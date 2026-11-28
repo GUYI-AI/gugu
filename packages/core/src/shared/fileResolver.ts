@@ -253,9 +253,9 @@ export function createFileResolver(providers: FileProviders) {
   function resolveFile(ref: FileRef, actor: FileActor, options: { purpose: 'preview'; metadata?: FileMetadata; signal?: AbortSignal }): Promise<ResolvedPreview>
   /**
    * `lastKnown`: the version the caller already holds (a message's file, a version it read before). When this machine has
-   * its bytes they are read at once with no network, as this machine's own bytes are: a version never changes, and what
-   * changes around it (the file deleted or moved on, a member removed) is pushed to whoever shows it. Only a save, which
-   * cannot be taken back, asks the server first whether that version still stands. Not here: the file is resolved as ever.
+   * its bytes they are read at once, as this machine's own bytes are, and the server is asked once, behind them
+   * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
+   * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.
    */
   function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
   async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
@@ -290,7 +290,7 @@ export function createFileResolver(providers: FileProviders) {
       context.signal?.throwIfAborted()
       if (disposed) throw new Error('File handle is disposed')
     }
-    /** Bytes of a version the caller knew, read here without asking: before they are saved, whether that version still stands. */
+    /** Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands. */
     const stillStands = async () => {
       const now = await providers.metadata(context).catch((error: unknown) => {
         throw [403, 404].includes((error as { status?: number } | null)?.status ?? 0) ? new FileReadRevokedError('access') : error
@@ -299,13 +299,18 @@ export function createFileResolver(providers: FileProviders) {
       if (now.status === 'gone' || now.status === 'expired') throw new FileReadRevokedError(now.status)
       if (now.status === 'ready' && (now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes)) throw new FileReadRevokedError('revision')
     }
-    const open = async (): Promise<FileBytes> => kept ?? openFileBytes(providers, revision, context, local)
+    const open = async (): Promise<FileBytes> => {
+      if (!kept) return openFileBytes(providers, revision, context, local)
+      const acknowledged = stillStands()
+      acknowledged.catch(() => undefined)
+      return { ...kept, acknowledged }
+    }
     const get = () => opened ??= open().then(async file => {
       try {
         check()
         if (file.size !== revision.size_bytes) throw new Error('File snapshot size changed')
         // Only a reader that can take its display down reads before the acknowledgement; this machine's own bytes are read.
-        if (!options.showFirst) { await file.acknowledged; check() }
+        if (!options.showFirst && !kept) { await file.acknowledged; check() }
         return file
       } catch (error) { await file.dispose(); throw error }
     })
@@ -339,7 +344,7 @@ export function createFileResolver(providers: FileProviders) {
       fromDisk: async () => (await opened?.catch(() => undefined))?.here === true,
       ...(providers.saveTo ? { saveTo: async (directory: string, name: string, store?: boolean) => {
         check()
-        if (kept) await stillStands() // a saved copy cannot be taken back
+        if (kept) await (await get()).acknowledged // a saved copy cannot be taken back
         try { return await providers.saveTo!(revision, context, directory, name, store) }
         finally { await dispose() }
       } } : {}),

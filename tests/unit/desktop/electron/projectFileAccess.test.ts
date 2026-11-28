@@ -770,35 +770,35 @@ describe('local read fence and verified snapshot', () => {
     await file.dispose()
     expect(never).not.toHaveBeenCalled()
   })
-  // A version the reader already knew (a message's file): this machine's bytes of it are read with no network; a save asks first.
-  it('reads a known version\'s bytes here without asking; only a save asks whether that version still stands', async () => {
+  // A version the reader already knew (a message's file): this machine's bytes of it are read at once, the server asked once behind them.
+  it('reads a known version\'s bytes here before asking, then asks once: a version moved on or withdrawn takes them down', async () => {
     const known = { ...revision, source: 'managed-object' as const, item_id: 'remote' }
     const kept = () => ({ size: bytes.length, here: true as const, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) })
     const never = vi.fn(async () => { throw Error('Nothing is signed or fetched') })
-    const open = async (metadata: FileProviders['metadata']) => {
+    const ask = async (answer: FileMetadata | Error) => {
+      let release!: () => void
+      const asked = new Promise<void>(done => { release = done })
+      const metadata = vi.fn(async () => { await asked; if (answer instanceof Error) throw answer; return answer })
       const here = vi.fn(async () => kept())
-      const saveTo = vi.fn(async () => ({ path: '/saved' }))
-      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never, saveTo: saveTo as never })({ message_id: 'message' }, actor, { lastKnown: known })
+      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })
       if (file.status !== 'ready') throw Error('ready expected')
       expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
-      await expect(file.acknowledgement!()).resolves.toBeUndefined()
       expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
-      return { file, saveTo }
+      release()
+      return { file, metadata }
     }
-    const shown = vi.fn(async (): Promise<FileMetadata> => ({ status: 'ready', revision: known }))
-    const same = await open(shown)
-    expect(shown).not.toHaveBeenCalled()
-    await same.file.saveTo!('/dir', 'a.bin')
-    expect(shown).toHaveBeenCalledOnce()
-    expect(same.saveTo).toHaveBeenCalledOnce()
-    // A save of a version moved on, withdrawn, or not confirmed (offline) does not happen.
-    const moved = await open(async () => ({ status: 'ready', revision: { ...known, sha256: 'cd'.repeat(32) } }))
-    await expect(moved.file.saveTo!('/dir', 'a.bin')).rejects.toMatchObject({ reason: 'revision' })
-    const gone = await open(async () => ({ status: 'gone', sha256: known.sha256 }))
-    await expect(gone.file.saveTo!('/dir', 'a.bin')).rejects.toMatchObject({ reason: 'gone' })
-    const offline = await open(async () => { throw new TypeError('fetch failed') })
-    await expect(offline.file.saveTo!('/dir', 'a.bin')).rejects.toThrow('fetch failed')
-    for (const refused of [moved, gone, offline]) expect(refused.saveTo).not.toHaveBeenCalled()
+    const same = await ask({ status: 'ready', revision: known })
+    await expect(same.file.acknowledgement!()).resolves.toBeUndefined()
+    expect(same.metadata).toHaveBeenCalledOnce()
+    const moved = await ask({ status: 'ready', revision: { ...known, sha256: 'cd'.repeat(32) } })
+    await expect(moved.file.acknowledgement!()).rejects.toMatchObject({ reason: 'revision' })
+    const gone = await ask({ status: 'gone', sha256: known.sha256 })
+    await expect(gone.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
+    // Offline: the acknowledgement fails, but not as a refusal: a reader showing the bytes keeps them.
+    const offline = await ask(new TypeError('fetch failed'))
+    const unanswered = await offline.file.acknowledgement!().then(() => null, (error: unknown) => error)
+    expect(unanswered).toBeInstanceOf(TypeError)
+    expect(isFileReadRefusal(unanswered)).toBe(false)
     // Bytes that are not here: the file is resolved as ever, asked first.
     const metadata = vi.fn(async () => ({ status: 'gone' as const, sha256: null }))
     expect(await createFileResolver({ local: async () => null, here: async () => null, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })).toEqual({ status: 'gone', sha256: null })
