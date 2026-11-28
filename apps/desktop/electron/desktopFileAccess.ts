@@ -102,7 +102,7 @@ export function createDesktopFileAccess(deps: {
   const providers: FileProviders = { ...cloud,
     managed: (revision, context) => cachedRead(cloud.managed, revision, context),
     temporary: (revision, context) => cachedRead(cloud.temporary, revision, context),
-    local: localProjectFileProvider({ identity, read, root, env: deps.env, later }),
+    local: localProjectFileProvider({ identity, read, root, env: deps.env }),
     here: sha256 => here(sha256),
     // A held version read over this account's own SSH link is kept in the file cache too; a download streams the line.
     ssh: async (revision, context) => {
@@ -150,9 +150,9 @@ export function createDesktopFileAccess(deps: {
   /**
    * A file saved where the person says (`pick`: the save dialog; `null` saves nothing). The bytes are this machine's.
    * `known`: its bytes of the version the window already knows, saved without asking the server (local-first, as an
-   * open is). Otherwise the server says which version it is: a file this machine keeps itself is written from where it
-   * is, anything else from this machine's copy of it, read into the file cache first when it has none. `revision`: the
-   * version saved, for the window to know next time.
+   * open is). Otherwise the server says which version it is, written from this machine's copy of it (`here`: a version
+   * it holds is read where it is), read into the file cache first when it has none. `revision`: the version saved, for the
+   * window to know next time.
    */
   const download = async (
     ref: FileRef, actor: FileActor, pick: () => Promise<string | null>, known: FileBytes & { path?: string } | null, signal?: AbortSignal,
@@ -167,7 +167,7 @@ export function createDesktopFileAccess(deps: {
       const target = await pick()
       if (!target) return { saved: false }
       const context: FileContext = { ref, actor, ...(signal ? { signal } : {}) }, { revision } = file
-      if (!revision.sha256 || await providers.local(context)) await writeFileHandle(file, target, 0o644)
+      if (!revision.sha256) await writeFileHandle(file, target, 0o644)
       else {
         const copy = await here(revision.sha256)
           ?? (await cache.read(revision.sha256, () => saveTo(revision, context, cache.directory, revision.file_name, true)))!

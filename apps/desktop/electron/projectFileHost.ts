@@ -134,15 +134,18 @@ async function openHeldFile(revision: FileRevision, root: string, progress?: Fil
   return { size: blob.size, read: async (offset, length) => { requireFileRange(blob.size, offset, length); return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) }, dispose: async () => {} }
 }
 
-/** The person's own copy, before any metadata lookup; and, once an actor's metadata lookup has authorized it, where its bytes are read (fileResolver `open`). */
+/**
+ * The person's own copy, from this device's version records (no lookup), before any metadata lookup; and, once an actor's
+ * metadata lookup has authorized a version (`authorized`), where its bytes are read (fileResolver `open`).
+ */
 export function localProjectFileProvider(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  read: ReturnType<typeof createProjectFileReader>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv; later: ProjectFileVersionLookup
+  read: ReturnType<typeof createProjectFileReader>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv
 }) {
-  return async (context: FileContext) => {
+  return async (context: FileContext, authorized?: FileRevision) => {
     const identity = await deps.identity()
     if (context.actor.actorId !== identity.accountId || context.actor.accountId !== identity.accountId) return null
-    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, context.localOnly ? undefined : deps.later)
+    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, authorized && (async () => authorized))
     if (!revision) return null
     return { revision, async open() {
       if (context.download) return openProjectFileSource(revision, request => deps.read(request, context.actor.actorId))

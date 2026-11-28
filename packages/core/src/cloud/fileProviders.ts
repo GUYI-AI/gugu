@@ -296,13 +296,16 @@ export function cloudFileProviders(deps: {
         acknowledged.catch(() => undefined)
         return { size: file.size, read: (offset, length) => file.read(offset, length), dispose: () => file.dispose(), acknowledged }
       }
-      context.signal?.throwIfAborted()
-      const current = await metadata({ ...context, ref }) as Download
-      context.signal?.throwIfAborted()
-      changed(current)
-      if (encrypted) await request(context, 'file-read-complete', { download_id: lease!.download_id, as: context.actor.actorId })
-      context.signal?.throwIfAborted()
-      return destination ? await sink.commit() : file
+      // Whether the version still stands, asked once the bytes are read: a save waits for it, bytes for display do not
+      // (`acknowledged`), as with the combined acknowledgement above.
+      const acknowledge = async () => {
+        changed(await metadata({ ...context, ref }) as Download)
+        if (encrypted) await request(context, 'file-read-complete', { download_id: lease!.download_id, as: context.actor.actorId })
+      }
+      if (destination) { await acknowledge(); context.signal?.throwIfAborted(); return await sink.commit() }
+      const acknowledged = acknowledge()
+      acknowledged.catch(() => undefined)
+      return { size: file.size, read: (offset, length) => file.read(offset, length), dispose: () => file.dispose(), acknowledged }
     } catch (error) { await sink?.abort(); throw error } finally {
       dataKey?.fill(0); if (lease) delete lease.key; await source.dispose()
       // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.

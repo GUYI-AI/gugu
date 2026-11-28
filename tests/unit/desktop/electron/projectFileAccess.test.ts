@@ -12,7 +12,7 @@ import { chmod, mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, symlink, 
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createFileResolver, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
+import { createFileResolver, type FileMetadata, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
 import { ciphertextSize, copyVerifiedFile, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
 import { createProjectTransferHost } from '../../../../apps/desktop/electron/projectFileTransferHost'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
@@ -470,7 +470,7 @@ describe('the database\'s version record decides what this device holds', () => 
     // No version named: the current one, which only the database knows.
     expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env, later)).toEqual(renamed())
     expect(later).toHaveBeenCalledWith({ item_id: 'item' })
-    const provider = localProjectFileProvider({ identity, read: createProjectFileReader({ identity, root: async () => root, env, later }), root: async () => root, env, later })
+    const provider = localProjectFileProvider({ identity, read: createProjectFileReader({ identity, root: async () => root, env, later }), root: async () => root, env })
     const file = await createFileResolver({ local: provider, metadata: later as never, managed: later as never, ssh: later as never, temporary: later as never })({ ...ref, version: 2 }, actor)
     if (file.status !== 'ready') throw Error('ready expected')
     expect(file.revision).toMatchObject({ version: 2, file_name: 'renamed.bin' })
@@ -488,12 +488,13 @@ describe('the database\'s version record decides what this device holds', () => 
     expect(await access.held(revision.sha256!)).toBeNull()
     expect(never).not.toHaveBeenCalled()
   })
-  it('the composition root asks the database for that version as the owner', async () => {
+  it('the composition root asks the database for a version its records lack once, as the owner, and reads it here', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const network = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       expect(String(input)).toMatch(/\/functions\/v1\/attachments\/file-resolve$/)
-      expect(JSON.parse(String(init?.body))).toEqual({ ref: { item_id: 'item', version: 2 }, as: 'owner' })
-      return Response.json({ ...renamed(), status: 'ready' })
+      const body = JSON.parse(String(init?.body))
+      expect(body).toEqual({ refs: [{ item_id: 'item', version: 2 }], as: 'owner' })
+      return Response.json({ files: [{ ...renamed(), status: 'ready', ref: body.refs[0] }] })
     })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
     const file = await access.resolveAccount({ id: 'item' }, null, { version: 2 })
@@ -762,18 +763,47 @@ describe('local read fence and verified snapshot', () => {
   it('an agent reading by message gets the file on this disk, with no temporary transfer through the cloud', async () => {
     const read = createProjectFileReader({ identity, root: async () => root, env, later: noRecord })
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env, later: noRecord }), metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh: never, temporary: never }
+    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh: never, temporary: never }
     const file = await createFileResolver(providers)({ message_id: 'message' }, { accountId, actorId: 'agent' })
     if (file.status !== 'ready') throw Error('ready expected')
     expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
     await file.dispose()
     expect(never).not.toHaveBeenCalled()
   })
+  // A version the reader already knew (a message's file): this machine's bytes of it are read at once, the server asked once behind them.
+  it('reads a known version\'s bytes here before asking, then asks once: a version moved on or withdrawn takes them down', async () => {
+    const known = { ...revision, source: 'managed-object' as const, item_id: 'remote' }
+    const kept = () => ({ size: bytes.length, here: true as const, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) })
+    const never = vi.fn(async () => { throw Error('Nothing is signed or fetched') })
+    const ask = async (answer: FileMetadata) => {
+      let release!: () => void
+      const asked = new Promise<void>(done => { release = done })
+      const metadata = vi.fn(async () => { await asked; return answer })
+      const here = vi.fn(async () => kept())
+      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })
+      if (file.status !== 'ready') throw Error('ready expected')
+      expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
+      expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
+      release()
+      return { file, metadata }
+    }
+    const same = await ask({ status: 'ready', revision: known })
+    await expect(same.file.acknowledgement!()).resolves.toBeUndefined()
+    expect(same.metadata).toHaveBeenCalledOnce()
+    const moved = await ask({ status: 'ready', revision: { ...known, sha256: 'cd'.repeat(32) } })
+    await expect(moved.file.acknowledgement!()).rejects.toMatchObject({ reason: 'revision' })
+    const gone = await ask({ status: 'gone', sha256: known.sha256 })
+    await expect(gone.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
+    // Bytes that are not here: the file is resolved as ever, asked first.
+    const metadata = vi.fn(async () => ({ status: 'gone' as const, sha256: null }))
+    expect(await createFileResolver({ local: async () => null, here: async () => null, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })).toEqual({ status: 'gone', sha256: null })
+    expect(never).not.toHaveBeenCalled()
+  })
   // A held version is read where it is: checked once against its sha, no copy staged; changed after that, it reads no more.
   it('resolves locally before cloud lookup, is lazy, reads the file in place, and refuses bytes of a changed file', async () => {
     const read = vi.fn(reader())
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env, later: noRecord }), metadata: never, managed: never, ssh: never, temporary: never }
+    const providers: FileProviders = { local: localProjectFileProvider({ identity, read, root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never }
     const file = await createFileResolver(providers)(ref, actor)
     expect(file.status).toBe('ready'); expect(read).not.toHaveBeenCalled(); expect(never).not.toHaveBeenCalled()
     if (file.status !== 'ready') throw Error('ready expected')
@@ -787,12 +817,12 @@ describe('local read fence and verified snapshot', () => {
   it('a held file that no longer holds its sha is not opened', async () => {
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), root: async () => root, env, later: noRecord }), metadata: never, managed: never, ssh: never, temporary: never })(ref, actor)
+    const file = await createFileResolver({ local: localProjectFileProvider({ identity, read: reader(), root: async () => root, env }), metadata: never, managed: never, ssh: never, temporary: never })(ref, actor)
     if (file.status !== 'ready') throw Error('ready expected')
     await expect(file.read(0, 1)).rejects.toThrow('Local file changed')
   })
   it('requires cloud ACL for an agent rather than borrowing the person’s local permission', async () => {
-    const provider = localProjectFileProvider({ identity, read: reader(), root: async () => root, env, later: noRecord })
+    const provider = localProjectFileProvider({ identity, read: reader(), root: async () => root, env })
     expect(await provider({ ref, actor: { ...actor, actorId: 'agent' } })).toBeNull()
     accountId = 'other'
     expect(await provider({ ref, actor })).toBeNull()
