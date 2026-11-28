@@ -137,6 +137,8 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, readOnly, a
           {terminalConfiguration && <AgentHomeRow providerId={agent.id} machine={host.remote?.deviceId ?? null} disabled={readOnly || busy} />}
           {installation.managedVersions}
         </SettingsGroup>}
+        {/* Right after a download this is where a person signs the engine in (or adds a key). */}
+        {installation.connections}
       </MarketDetailCard>
       {confirmation}
     </>

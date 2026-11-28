@@ -374,6 +374,8 @@ export function ComposerModelMenu({
   settingNotice,
   menuNotice,
   onOpen,
+  modelUnlock,
+  onModelUnlock,
   onManageModels,
   contextThresholds,
   effortItems: allEffortItems,
@@ -638,6 +640,25 @@ export function ComposerModelMenu({
           )}
           {panel.modelRow === 'list' && (
             <>
+              {/* 「去登录」排在清单**最前面**(owner 2026-08-28:放末尾时它躺在咕咕那
+                  15 个模型下面,「我翻了半天才找到」)。
+                  ❌ 不进 Combobox.List:它不是这份清单里的一个取值,选了它不会变成「当前模型」。 */}
+              {modelUnlock ? (
+                <div className={styles.modelFilterRow}>
+                  <span className={styles.modelEffortLabel}>{modelUnlock.groupLabel}</span>
+                  <button
+                    type="button"
+                    className={styles.settingRowUnlock}
+                    title={modelUnlock.title}
+                    // 这颗钮跟着清单一起收走;登录菜单贴在常驻的模型触发器上,❌ 贴在一个马上离开页面的元素上。
+                    onClick={event => { onModelUnlock?.(modelTrigger.current ?? event.currentTarget); setModelPanelOpen(false); }}
+                    data-testid="composer-model-unlock"
+                  >
+                    {modelUnlock.label}
+                    {modelUnlock.detail ? <span className={styles.modelEffortLabel}>{modelUnlock.detail}</span> : null}
+                  </button>
+                </div>
+              ) : null}
               <Combobox.List className={styles.modelPanelList} after={modelPanelEnd}>
                 {(m: ComposerModelItem) => (
                   <Combobox.Item
