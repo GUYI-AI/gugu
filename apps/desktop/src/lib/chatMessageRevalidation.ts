@@ -46,20 +46,20 @@ export interface MessageOverlayRows {
 }
 
 // @@@msg-cache (#621/P2/#947) - the mutable BODY fields of an already-cached message that can change after
-// it was fetched and have no realtime: an edit rewrites content/content_type, a retract stamps
-// retracted_at. A delete (global or delete-for-me) removes the id from the view entirely — that case
-// is reported via `presentIds` below, not here.
+// it was fetched: an edit rewrites content/content_type, a retract stamps retracted_at. A delete (global or
+// delete-for-me) removes the id from the view entirely — that case is reported via `presentIds` below, not here.
 export interface MessageMutationPatch {
   content: string | null
   content_type: MessageContentType
   retracted_at: string | null
 }
 
-// @@@msg-cache (#621/P2/#947) - bounded reopen revalidation result over the cached window's ids. Carries
-// the reaction/delivery overlays AND the edit/retract body patches AND the set of ids that still exist for
-// this user (re-queried with the SAME deleted filters as getMessages). The caller patches surviving rows in
-// place and drops ids missing from `presentIds` — NO body refetch of new messages. This is the second
-// staleness vector the persistent L2 cache introduces: edit/retract/delete-while-closed (no realtime).
+// @@@msg-cache (#621/P2/#947) - bounded window check over the cached window's ids. Carries the reaction/delivery
+// overlays (and "not delivered" marks) AND the edit/retract body patches AND the set of ids that still exist for this
+// user (re-queried with the SAME deleted filters as getMessages). The caller patches surviving rows in place and drops
+// ids missing from `presentIds` — NO body refetch of new messages. It runs on an open only when the held window may be
+// stale: the first open after a restart, or a revision that marked the chat while it was closed (@@@window-verified,
+// store/chatWindowVerification.ts). A reopen of a window nothing marked draws what it holds and skips this check.
 export interface WindowRevalidation {
   overlays: Map<string, MessageOverlay>
   mutations: Map<string, MessageMutationPatch>
