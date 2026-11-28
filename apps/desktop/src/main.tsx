@@ -42,10 +42,12 @@ import { isAnimationWindowVisible } from '@gugu/session-shared/animation-visibil
 import { installPerfCounterResponder } from './lib/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
+import { installBackendRestEgress } from './lib/backendRestEgress'
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()
 installPerfCounterResponder(window.electronAPI)
+installBackendRestEgress(window.electronAPI)
 installErrorSummaryConsent()
 // The shared getter also installs this document's native/DOM visibility listeners.
 isAnimationWindowVisible()

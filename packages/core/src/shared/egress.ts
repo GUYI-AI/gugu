@@ -11,13 +11,14 @@
  * from a proxy, which is the proxy refusing us.
  *
  * In a host process, nothing installed means a bug (a call before the host set up its network), so it throws rather than
- * quietly using whatever the runtime has. Browser runtimes (renderer, App pages, mobile) use the runtime's own.
+ * quietly using whatever the runtime has. Browser runtimes (renderer, App pages, mobile) use the runtime's own, except
+ * the desktop window, which installs one that has main make its PostgREST requests (@@@backend-rest-in-main).
  */
 
 import { anySignal } from './anySignal'
 import { runtimeEgress } from './egress/runtime'
 import { networkResponse } from './egress/response'
-export { runtimeEgress } from './egress/runtime'
+export { runtimeBackend, runtimeEgress } from './egress/runtime'
 
 /** `connect`: no usable connection to the target (name lookup, refusal, reset). The rest name who to look at. */
 export type EgressErrorKind = 'connect' | 'proxy' | 'proxy-auth' | 'tls' | 'timeout'
