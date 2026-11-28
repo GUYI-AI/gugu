@@ -5,12 +5,11 @@
 //
 // 可见继承来源、参与靠说话:这个 hook 只负责把服务端算好的 is_participant 端上来,
 // ❌ 不在客户端二次判断谁看得见谁被通知(那归 RLS 与数据库触发器,客户端再判一遍就是第二个属主)。
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { replica, useReplica } from '../lib/replica'
 import type { ChatItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { topicService } from '../lib/topics'
 import { rendererLogger } from '../lib/log'
-import { useAuth } from '../store/auth'
 import { ingestMessages } from '../lib/messageIngest'
 import { imSelectors, openImRepositoryNow } from '../lib/imRepository'
 import { ACCOUNT_REVISION_CURSOR_KEY } from '../lib/accountRevisionRuntime'
@@ -80,6 +79,8 @@ function withTopic(topics: TopicSummary[], topicChatId: string, row: TopicSummar
 export const topicsOfChat = replica({
   name: 'topicsOfChat',
   scope: 'account',
+  // Read once; after that only `invalidateTopicsOn` marks it invalid (❌ a re-read on every open).
+  fresh: Infinity,
   read: async (owner: string, sourceChatId: string): Promise<TopicSummary[]> => {
     const { rows, record } = await readTopics(owner, sourceChatId)
     record()
@@ -88,17 +89,12 @@ export const topicsOfChat = replica({
 })
 
 /**
- * @param subscribeAccountRevision 订阅 chat_changed。话题的新建、改名、归档、成员变化和新消息,服务端都会给来源线的
- *   每个成员发一条 chat_changed,entity_id 是那条话题(gugu-supabase 20261106120000)。这里只重读那一条 ——
- *   否则对端要重开这条线才看得见新话题(#1588)。来源线自己的 chat_changed(每条消息一次)没有 entity_id,与这份清单无关。
+ * 一条线的话题清单（account replica 的读数）。它何时失效归 `invalidateTopicsOn`，❌ 不归挂着的界面：
+ * 界面关着时的变化同样作数，所以打开时不再整条重读。
  */
-export function useTopicsOfChat(
-  sourceChatId: string | null,
-  subscribeAccountRevision?: SubscribeAccountRevision,
-): UseTopicsOfChatResult {
-  const userId = useAuth().user?.id ?? null
+export function useTopicsOfChat(sourceChatId: string | null): UseTopicsOfChatResult {
   // Keyed by the line: switching lines never hands out the previous line's topics, and a line seen before has its topics
-  // on the first frame (#6519) while it is read again.
+  // on the first frame (#6519).
   const reading = useReplica(topicsOfChat, sourceChatId ? [sourceChatId] : null)
   // null until the line's topics are read: no anchor card and no topic list yet, ❌ an empty list that says「没有话题」.
   const topics = reading.state === 'value' ? reading.value : null
@@ -106,45 +102,6 @@ export function useTopicsOfChat(
   const loading = !!sourceChatId && reading.state === 'unknown'
 
   const reload = useCallback(() => { if (sourceChatId) void topicsOfChat.refresh(sourceChatId) }, [sourceChatId])
-
-  useEffect(() => {
-    if (!sourceChatId || !subscribeAccountRevision) return
-    let active = true
-    // A later read of the same topic supersedes an earlier one still in flight.
-    const latest = new Map<string, number>()
-    let reads = 0
-    const refresh = async (topicChatId: string) => {
-      const read = ++reads
-      latest.set(topicChatId, read)
-      const current = () => active && latest.get(topicChatId) === read
-      // Bound before the awaits: a topic read for this account lands in it (❌ the next one's line).
-      const entry = topicsOfChat.at(sourceChatId)
-      try {
-        const { rows, record } = await readTopics(userId, sourceChatId, topicChatId)
-        if (!current()) return
-        record()
-        entry.set((shown) => shown ? withTopic(shown, topicChatId, rows[0]) : shown)
-      } catch (err) {
-        if (!current()) return
-        // One topic could not be read: read the whole line again (I1).
-        topicsLog.error({ error: err, sourceChatId, topicChatId }, 'read topic failed; reading the line again')
-        reload()
-      }
-    }
-    const unsubscribe = subscribeAccountRevision('chat_changed', (operations) => {
-      for (const operation of operations) {
-        const { chatId, entityId } = readRevisionResourceKey(operation.payload, 'chat_changed')
-        if (chatId !== sourceChatId || !entityId) continue
-        // The whole-line read still in flight may predate this change: read the line again instead.
-        if (topicsOfChat.isFetching(sourceChatId)) reload()
-        else void refresh(entityId)
-      }
-    })
-    return () => {
-      active = false
-      unsubscribe()
-    }
-  }, [sourceChatId, subscribeAccountRevision, reload, userId])
 
   const bySourceMessageId = useMemo(() => {
     if (!topics) return null
@@ -158,4 +115,47 @@ export function useTopicsOfChat(
   }, [topics])
 
   return { topics, bySourceMessageId, loading, error: failure ? failure.message ?? String(failure) : null, reload }
+}
+
+/**
+ * 话题的新建、改名、归档、成员变化和新消息,服务端都会给来源线的每个成员发一条 chat_changed,entity_id 是那条话题
+ * (gugu-supabase 20261106120000)。来源线自己的 chat_changed(每条消息一次)没有 entity_id,与这份清单无关。
+ * 账号级订阅，线开着关着都收：显示着的线只重读那一条话题(否则对端要重开这条线才看得见新话题,#1588);
+ * 没显示的线只标为失效，下次打开时读一次。
+ */
+export function invalidateTopicsOn(userId: string, subscribeAccountRevision: SubscribeAccountRevision): () => void {
+  // A later read of the same topic supersedes an earlier one still in flight.
+  const latest = new Map<string, number>()
+  let reads = 0
+  let active = true
+  const refreshOne = async (sourceChatId: string, topicChatId: string) => {
+    const read = ++reads
+    latest.set(topicChatId, read)
+    const current = () => active && latest.get(topicChatId) === read
+    // Bound before the awaits: a topic read for this account lands in it (❌ the next one's line).
+    const entry = topicsOfChat.at(sourceChatId)
+    try {
+      const { rows, record } = await readTopics(userId, sourceChatId, topicChatId)
+      if (!current()) return
+      record()
+      entry.set((shown) => shown ? withTopic(shown, topicChatId, rows[0]) : shown)
+    } catch (err) {
+      if (!current()) return
+      // One topic could not be read: read the whole line again (I1).
+      topicsLog.error({ error: err, sourceChatId, topicChatId }, 'read topic failed; reading the line again')
+      void topicsOfChat.refresh(sourceChatId)
+    }
+  }
+  const unsubscribe = subscribeAccountRevision('chat_changed', (operations) => {
+    for (const operation of operations) {
+      const { chatId, entityId } = readRevisionResourceKey(operation.payload, 'chat_changed')
+      if (!entityId) continue
+      const shown = topicsOfChat.peek(chatId)
+      // Shown with a value and no whole-line read on its way: patch that one topic. Otherwise mark the line invalid
+      // (a read in flight may predate this change; a line nobody shows is read when it is next opened).
+      if (topicsOfChat.isShown(chatId) && shown.state === 'value' && !topicsOfChat.isFetching(chatId)) void refreshOne(chatId, entityId)
+      else void topicsOfChat.refresh(chatId)
+    }
+  })
+  return () => { active = false; unsubscribe() }
 }

@@ -14,7 +14,7 @@ import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupMembersBlock } from './GroupInfoRows'
 import { GroupNameInlineEdit } from './GroupNameInlineEdit'
-import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
+import { useGroupChatSettings } from './useGroupChatSettings'
 import { TopicMark } from './TopicMark'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -38,8 +38,8 @@ export function TopicDetailsMain({ chat, currentUserId, membersPage, onClose, on
   const sourceChatId = chat.source_chat_id ?? null
   const { chats } = useChatStore('chats')
   const source = sourceChatId ? chats.find((row) => row.id === sourceChatId) : undefined
-  const { snapshot, authorityRevision } = useRoomCollab(chat.id, 'topic', sourceChatId)
-  const { settings, update } = useGroupChatSettings(chat.id, snapshot ? groupRoleRevision(snapshot) : undefined, authorityRevision)
+  const { snapshot } = useRoomCollab(chat.id, 'topic')
+  const { settings, update } = useGroupChatSettings(chat.id)
   const [page, setPage] = useState<'main' | 'members'>('main')
   const [confirmLeave, setConfirmLeave] = useState(false)
   const [leaving, setLeaving] = useState(false)

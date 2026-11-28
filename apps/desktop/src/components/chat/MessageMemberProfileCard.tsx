@@ -8,7 +8,6 @@ import type { ActiveMemberProfile, MemberProfileHandle } from '../memberProfileM
 type LayerProps = {
   card: MemberProfileHandle
   memberProfiles: Record<string, MemberProfileCardModel>
-  authorityRevision: number
   chatId: string | null
   currentUserId: string | null
   isRoomChat: boolean
@@ -26,14 +25,13 @@ export function MessageMemberProfileLayer(props: LayerProps) {
 }
 
 /** The card a message avatar opened, refreshed from the roster and scoped to the topic it was opened in. */
-function MessageMemberProfileCard({ opened, card, memberProfiles, authorityRevision, chatId, currentUserId, isRoomChat, groupEditControlsFor, onOpenUserChat, onWhisper }: LayerProps & { opened: ActiveMemberProfile }) {
+function MessageMemberProfileCard({ opened, card, memberProfiles, chatId, currentUserId, isRoomChat, groupEditControlsFor, onOpenUserChat, onWhisper }: LayerProps & { opened: ActiveMemberProfile }) {
   const latest = memberProfiles[opened.member.id]
   const profile = latest ? { ...opened, member: latest } : opened
   const mainChat = useActiveChatIdentity()
   const mainTopicChatId = mainChat?.kind === 'topic' ? mainChat.id : null
   const shown = useTopicScopedMemberProfile({
     profile,
-    authorityRevision,
     mainTopicChatId,
     currentUserId,
     groupEditControlsFor,

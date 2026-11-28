@@ -119,8 +119,6 @@ export interface MessageListRowProps {
   topicAnchors: ReadonlyMap<string, TopicSummary[]> | null | undefined
   onOpenTopicAnchor: ((topicChatId: string) => void) | undefined
   /** 这条线上「agent 超过 5 个已自动转 passive」的那条系统消息(每条线至多一条)。 */
-  agentFloodNoticeMessageId: string | null | undefined
-  onAgentFloodUndone: (() => void) | undefined
   onOpenFile: ((meta: ParsedAttachment, message?: MessageItem) => void) | undefined
   onMentionMember: ((target: MentionTarget) => void) | undefined // @@@6386 入群灰字里点名字 → 输入框插 @
   // @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；onEnterSelectMode 透传给气泡「多选」菜单项。
@@ -168,13 +166,12 @@ type Handlers = Pick<MessageListRowProps, 'onReaction' | 'onQuote' | 'onForward'
   onShowMessage?: (id: string) => void
   onOpenTopic?: (messageId: string) => void
   onOpenTopicAnchor?: (topicChatId: string) => void
-  onAgentFloodUndone?: () => void
   onOpenFile?: (meta: ParsedAttachment, message?: MessageItem) => void
   onMentionMember?: (target: MentionTarget) => void
   onEnterSelectMode?: (msg: MessageItem) => void
 }
-type OptionalHandler = 'onShowMessage' | 'onOpenTopic' | 'onOpenTopicAnchor' | 'onAgentFloodUndone' | 'onOpenFile' | 'onMentionMember' | 'onEnterSelectMode'
-const OPTIONAL_HANDLERS: readonly OptionalHandler[] = ['onShowMessage', 'onOpenTopic', 'onOpenTopicAnchor', 'onAgentFloodUndone', 'onOpenFile', 'onMentionMember', 'onEnterSelectMode']
+type OptionalHandler = 'onShowMessage' | 'onOpenTopic' | 'onOpenTopicAnchor' | 'onOpenFile' | 'onMentionMember' | 'onEnterSelectMode'
+const OPTIONAL_HANDLERS: readonly OptionalHandler[] = ['onShowMessage', 'onOpenTopic', 'onOpenTopicAnchor', 'onOpenFile', 'onMentionMember', 'onEnterSelectMode']
 
 /** What one row draws. Every field is a primitive or a reference that only changes when this row's message changes. */
 type RowView = {
@@ -241,8 +238,9 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
       selected: props.selectedIds.has(msg.id),
       anchoredTopics: props.topicAnchors?.get(msg.id),
-      // @@@5856 自动调档那条系统消息用专门的版式渲染:居中、说清改了哪几个、就地一键全撤。
-      agentFloodNotice: msg.id === props.agentFloodNoticeMessageId && msg.content_type === 'system',
+      // @@@5856 自动调档那条系统消息用专门的版式渲染:居中、说清改了哪几个、就地一键全撤。消息自己说它是哪条
+      // (client_message_id = agent-flood:<id>),每条各读自己的台账行,已撤回的画「已撤回」(❌ 每次打开再查一次「最新那条」)。
+      agentFloodNotice: parseSystemNotice(msg)?.kind === 'agent-flood',
     }
     const before = previous.get(msg.id)
     views.set(msg.id, before && sameShallow(before, view) ? before : view)
@@ -352,7 +350,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
       {view.taskRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.taskRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
-        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
+        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} />
       ) : !selectMode && notice?.kind === 'member-joined' ? (
         <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
       ) : (

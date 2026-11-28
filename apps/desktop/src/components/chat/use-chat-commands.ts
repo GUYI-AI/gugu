@@ -1,17 +1,15 @@
 import { createContext, useState, type RefObject } from 'react'
-import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
-import { groupRoleRevision, useGroupChatSettings } from './useGroupChatSettings'
+import { useGroupChatSettings } from './useGroupChatSettings'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 
 export const GroupRenameContext = createContext<{ request: number } | null>(null)
 
 /** Commands reveal the chat's info and its name's editor there; all validation and saving stay there. */
-export function useChatCommands({ chatId, isGroup, visible, surface, openSettings, snapshot }: {
+export function useChatCommands({ chatId, isGroup, visible, surface, openSettings }: {
   chatId: string | null; isGroup: boolean; visible: boolean; surface: RefObject<HTMLElement | null>
-  snapshot: GroupCollabSnapshot | null
   openSettings: () => void
 }) {
-  const { settings } = useGroupChatSettings(isGroup ? chatId : null, groupRoleRevision(snapshot))
+  const { settings } = useGroupChatSettings(isGroup ? chatId : null)
   const [rename, setRename] = useState({ chatId, count: 0 })
   useCommandProvider({
     scopeId: 'session-sub',

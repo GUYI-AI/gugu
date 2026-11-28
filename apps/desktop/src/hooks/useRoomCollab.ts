@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import type { GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
 import { i18n } from '@/i18n'
 import { chatService, GroupCollabEmptyError } from '../lib/chat'
@@ -8,9 +8,6 @@ import { rendererLogger } from '../lib/log'
 import { replica, useReplica } from '../lib/replica'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { withTimeout } from '../lib/withTimeout'
-import { useAuth } from '../store/auth'
-import { useChatStore } from '../store/chatContext'
-import { useRoomAuthorityRevision } from './useRoomAuthorityRevision'
 
 const groupCollabLog = rendererLogger('chat/group-collab')
 
@@ -29,6 +26,7 @@ type RoomKind = 'group' | 'topic'
 export const groupRoster = replica({
   name: 'groupRoster',
   scope: 'account',
+  fresh: Infinity,
   read: async (owner: string, chatId: string, kind: RoomKind): Promise<GroupCollabSnapshot> => {
     const repository = await openedImRepository(owner)
     // A malformed local copy is not a cloud transient: it fails this read loudly, ❌ read around it from the cloud.
@@ -72,19 +70,14 @@ if (typeof window !== 'undefined') {
 export type RoomCollabError = 'not-participant' | 'failed' | null
 
 /**
- * The room on screen: its roster (null until read, and for a topic this viewer no longer takes part in), whether the
- * last read failed, and the authority revision that its member and collab events bump. `openNonce`: a reopen of the same
- * room (mobile) reads again.
+ * The room on screen: its roster (null until read, and for a topic this viewer no longer takes part in) and whether the
+ * last read failed. When it is read again is the account's revisions' (@@@room-invalidation), ❌ the mount's.
  */
-export function useRoomCollab(chatId: string | null, chatKind: RoomKind, sourceChatId: string | null = null, openNonce = 0) {
-  const { user } = useAuth()
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
+export function useRoomCollab(chatId: string | null, chatKind: RoomKind) {
   const reading = useReplica(groupRoster, chatId ? [chatId, chatKind] : null)
   const reload = useCallback(() => chatId ? groupRoster.refresh(chatId) : Promise.resolve(), [chatId])
-  useEffect(() => { if (chatId && openNonce) void groupRoster.refresh(chatId) }, [chatId, openNonce])
-  const authorityRevision = useRoomAuthorityRevision({ chatId, sourceChatId, isRoom: !!chatId, userId: user?.id ?? null, loadGroupCollab: reload, subscribeAccountRevision })
   const failure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error: RoomCollabError = !failure ? null : failure instanceof GroupCollabEmptyError && chatKind === 'topic' ? 'not-participant' : 'failed'
   const snapshot = reading.state === 'value' && error !== 'not-participant' ? reading.value : null
-  return { snapshot, error, reload, authorityRevision }
+  return { snapshot, error, reload }
 }

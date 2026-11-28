@@ -44,13 +44,11 @@ export type AgentFloodSystemNoticeProps = {
   messageId: string
   /** 服务端写的原文;按读者语言说(systemNoticeText),在这里算,换语言时跟着变 */
   content: string
-  /** 撤回成功后让上层刷新成员档位 */
-  onUndone?: () => void
 }
 
 const floodLog = rendererLogger('chat/agent-flood')
 
-export function AgentFloodSystemNotice({ messageId, content, onUndone }: AgentFloodSystemNoticeProps) {
+export function AgentFloodSystemNotice({ messageId, content }: AgentFloodSystemNoticeProps) {
   const { t } = useTranslation('messaging')
   const reading = useReplica(agentFloodAdjustment, [messageId])
   const adjustment = reading.state === 'value' ? reading.value : null
@@ -70,14 +68,13 @@ export function AgentFloodSystemNotice({ messageId, content, onUndone }: AgentFl
       // RPC 返回即代表台账那行真的落了 undone_at(它在同一个事务里改的),所以这不是乐观更新;
       // 失败会从 await 抛出来,走下面的 catch,按钮保持原样。
       entry.set((prev) => (prev ? { ...prev, undone_at: new Date().toISOString() } : prev))
-      onUndone?.()
     } catch (err) {
       floodLog.error({ error: err, messageId }, 'agent flood undo failed')
       setUndoError({ messageId })
     } finally {
       setBusy(false)
     }
-  }, [adjustment, busy, messageId, onUndone])
+  }, [adjustment, busy, messageId])
 
   const undone = !!adjustment?.undone_at
 

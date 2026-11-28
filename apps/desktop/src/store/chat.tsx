@@ -63,6 +63,7 @@ import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
 import { i18n } from '../i18n'
 import { rendererLogger } from '../lib/log'
 import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/kinds/reaction'
+import { invalidateRoomsOn } from '../hooks/roomInvalidation'
 const revisionLog = rendererLogger('chat/account-revision')
 export function ChatProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth(), user = active ? authenticatedUser : null
@@ -492,9 +493,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       chatProjection.attach(userId, subscribeAccountRevision),
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRevisions(subscribeAccountRevision),
-      // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
-      subscribeAccountRevision('group_collab_changed', () => undefined),
-      subscribeAccountRevision('workspace_changed', () => undefined),
+      invalidateRoomsOn(userId, subscribeAccountRevision), // @@@room-invalidation: closed rooms' changes count too
       subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {

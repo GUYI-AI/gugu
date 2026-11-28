@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { readComposer } from '../../../support/composerEditor'
 import { act, createElement } from 'react'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
@@ -17,6 +17,8 @@ import { captureOpenedChats } from '../../../support/openedChats'
 import { InitialResizeObserver } from '../../../support/initialResizeObserver'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { invalidateRoomsOn } from '../../../../apps/desktop/src/hooks/roomInvalidation'
+import { queryClient as replicaClient } from '../../../../apps/desktop/src/lib/replica'
 
 
 
@@ -126,6 +128,7 @@ beforeEach(async () => {
 afterEach(() => {
   repository.close()
   harness.cleanup()
+  replicaClient.clear()
 })
 
 describe('ChatAreaPanel agent activity placement', () => {
@@ -220,22 +223,21 @@ describe('ChatAreaPanel agent activity placement', () => {
     expect(members.querySelector('[data-unknown]')).not.toBeNull()
   })
 
-  it('reloads group collab when the same chat is reopened on mobile (openNonce bump) (#461)', async () => {
+  it('a reopen of the same chat on mobile (openNonce bump) draws the held roster without reading it again (#461)', async () => {
     const groupChat = chat({ id: 'chat-1', kind: 'group', name: 'Ops' })
     vi.mocked(chatService.getGroupCollab).mockClear()
 
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
       chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: groupChat, messages: [] },
     })
-    const before = vi.mocked(chatService.getGroupCollab).mock.calls.length
-    expect(before).toBeGreaterThanOrEqual(1)
+    expect(vi.mocked(chatService.getGroupCollab)).toHaveBeenCalledTimes(1)
 
-    // Reopening the SAME chat on mobile bumps openNonce without changing activeChatId — the reset clears the
-    // collab snapshot, so the load effect must refire to refill it (the #461 asymmetry this guards).
+    // @@@room-invalidation: a reopen is no reason to read; a revision naming the room is (invalidateRoomsOn).
     await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 1 }), {
       chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: groupChat, messages: [] },
     })
-    expect(vi.mocked(chatService.getGroupCollab).mock.calls.length).toBeGreaterThan(before)
+    expect(vi.mocked(chatService.getGroupCollab)).toHaveBeenCalledTimes(1)
+    expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.chatHeaderMembersButton}"] [data-unknown]`)).toBeNull()
   })
 
   it('coalesces a burst of collab triggers into a single refetch (#597)', async () => {
@@ -252,9 +254,11 @@ describe('ChatAreaPanel agent activity placement', () => {
         return () => undefined
       })
       vi.mocked(chatService.getGroupCollab).mockClear()
+      const stop = invalidateRoomsOn('user-1', subscribeAccountRevision as never)
+      onTestFinished(stop)
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
-        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, subscribeAccountRevision, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
+        chat: { createTopic: topicServiceMock.createTopic, getImRepository: getImRepositoryMock, activeChatId: 'chat-1', activeChat: chat({ id: 'chat-1', kind: 'group', name: 'Ops' }), messages: [] },
       })
       const afterOpen = vi.mocked(chatService.getGroupCollab).mock.calls.length
       expect(afterOpen).toBeGreaterThanOrEqual(1)
@@ -283,9 +287,10 @@ describe('ChatAreaPanel agent activity placement', () => {
         if (event === 'chat_members_changed') onChange = listener
         return () => undefined
       }
+      onTestFinished(invalidateRoomsOn('viewer-1', subscribeAccountRevision as never))
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
         auth: { id: 'viewer-1' },
-        chat: { getImRepository: getImRepositoryMock, subscribeAccountRevision, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },
+        chat: { getImRepository: getImRepositoryMock, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },
       })
       const settings = vi.mocked(chatService.getGroupChatSettings)
       const before = settings.mock.calls.length

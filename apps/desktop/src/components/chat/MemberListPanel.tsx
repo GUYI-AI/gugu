@@ -34,7 +34,7 @@ import type { MemberProfileChatTarget } from '../MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from '../memberProfileModels'
 import { Popover } from '../ui/Popover'
 import { useGroupMemberPanelControls } from './GroupMemberPanelControls'
-import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
+import { useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useViewState } from '../../lib/viewStateTable'
 import type { ReactNode } from 'react'
@@ -229,8 +229,10 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
   const { identitiesById: identities } = useChatStore('identitiesById')
   const { devices } = useDevicesStore()
   const { contacts } = useContactsStore()
-  // The conversation owns the roster. Opening this drawer only requests a quiet refresh.
-  useEffect(() => { void load() }, [load])
+  // The conversation owns the roster and its revisions keep it current (@@@room-invalidation): opening this drawer reads
+  // only a roster not read (or failed), ❌ a quiet refresh on every open.
+  const unread = !snapshot
+  useEffect(() => { if (unread) void load() }, [load, unread])
 
   const agents = useMemo<GroupAgentItem[]>(() => snapshot?.agents ?? [], [snapshot])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
@@ -241,7 +243,7 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
   const agentMembers = useMemo(() => unified.filter((member) => member.type === 'agent'), [unified])
 
-  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, snapshot ? groupRoleRevision(snapshot) : undefined)
+  const ownSettings = useGroupChatSettings(settingsState ? null : chatId)
   const { settings, error: settingsError, reload: reloadSettings } = settingsState ?? ownSettings
   const reload = useCallback(async () => { reloadSettings(); await load() }, [reloadSettings, load])
   const group = useGroupMemberPanelControls({

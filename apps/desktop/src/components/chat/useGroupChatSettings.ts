@@ -1,8 +1,8 @@
 import { messageForUser } from '@/lib/userFacingError';
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { replica, useEntry, useReplica } from '../../lib/replica'
 import { useTranslation } from 'react-i18next'
-import type { GroupChatSettings, GroupCollabSnapshot, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
+import type { GroupChatSettings, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { chatService } from '../../lib/chat'
 import { rendererLogger } from '../../lib/log'
 
@@ -23,8 +23,8 @@ function pick(source: GroupChatSettings, keys: readonly SettingsKey[]): Partial<
 /**
  * @@@6418 群设置的读与写。每一项改动**即时落库**(原来 9 项攒到底部「保存」一起写,关抽屉就丢)。
  *
- * - 读:一个群一份读数(groupSettings 读模型),聊天区、成员页、菜单、命令共用一次读;每次打开面板再读一次(不订阅
- *   chat_meta_changed,别的管理员改的靠这次读到)。没读到 = null(画占位),失败 fail-loud(#1125),❌ 显示默认值假装读到了。
+ * - 读:一个群一份读数(groupSettings 读模型),聊天区、成员页、菜单、命令共用一次读。读过之后只在
+ *   chat_meta_changed(别的管理员改了设置)或自己的成员行(角色)变了时失效(@@@room-invalidation),❌ 每次打开再读。没读到 = null(画占位),失败 fail-loud(#1125),❌ 显示默认值假装读到了。
  *   读和写交叠时这次读作废(它可能早于那次写):留着屏幕上那份,等写都回来再读一次。
  * - 写:先把改动乐观地写进本地,再 updateGroupChatSettings。
  *   几次写可能同时在路上(连拨几个开关),所以**每次写只认领自己那几个字段**:
@@ -32,12 +32,6 @@ function pick(source: GroupChatSettings, keys: readonly SettingsKey[]): Partial<
  *   · 失败时只把「这次写的字段」回滚到改之前 —— 不会顺带撤掉同时成功的另一项(或刚传好的头像)。
  *   同一字段被连写两次时,只有最后一次发出的那次有资格改它(per-field 序号)。
  */
-/** Settings carry the viewer's authority: re-read them when a projected role changes, not on every roster refresh. */
-export function groupRoleRevision(snapshot: GroupCollabSnapshot | null): string | undefined {
-  if (!snapshot) return undefined
-  return [...snapshot.humans, ...snapshot.agents].map((member) => `${member.id}:${member.role}`).sort().join(',')
-}
-
 // Writes in flight per chat, the per-field claim of the last write, and whether a read overlapped one (module level:
 // every surface of a chat shares one reading, so they share its writes too).
 const writes = new Map<string, { seq: number; inFlight: number; rereadAfter: boolean; latest: Map<SettingsKey, number> }>()
@@ -50,6 +44,7 @@ const writesOf = (chatId: string) => {
 export const groupSettings = replica({
   name: 'groupSettings',
   scope: 'account',
+  fresh: Infinity,
   read: async (_owner: string, chatId: string): Promise<GroupChatSettings> => {
     const w = writesOf(chatId)
     const seqAtStart = w.seq
@@ -105,7 +100,7 @@ export function warmRowAuthority(chatId: string): void {
   if (groupSettings.peek(chatId).state === 'unknown') void groupSettings.prefetch(chatId)
 }
 
-export function useGroupChatSettings(chatId: string | null, revision?: string, authorityRevision = 0) {
+export function useGroupChatSettings(chatId: string | null) {
   const { t } = useTranslation('messaging')
   const reading = useReplica(groupSettings, chatId ? [chatId] : null)
   const settings = reading.state === 'value' ? reading.value : null
@@ -114,21 +109,6 @@ export function useGroupChatSettings(chatId: string | null, revision?: string, a
   const [writeError, setError] = useState<{ chatId: string | null; message: string } | null>(null)
   const error = writeError && writeError.chatId === chatId ? writeError.message
     : readFailure ? t('group.settings.loadFailed', { reason: String(readFailure.message ?? readFailure) }) : null
-
-  // A role change re-reads in place (the first roster load is not a change); so does an authority revision.
-  const seenRevision = useRef<{ chatId: string | null; revision?: string }>({ chatId })
-  useEffect(() => {
-    const seen = seenRevision.current
-    if (seen.chatId !== chatId) seenRevision.current = { chatId, revision }
-    else if (seen.revision && revision && seen.revision !== revision) { seen.revision = revision; if (chatId) void groupSettings.refresh(chatId) }
-    else if (!seen.revision) seen.revision = revision
-  }, [chatId, revision])
-  const seenAuthority = useRef(authorityRevision)
-  useEffect(() => {
-    if (seenAuthority.current === authorityRevision) return
-    seenAuthority.current = authorityRevision
-    if (chatId) void groupSettings.refresh(chatId)
-  }, [chatId, authorityRevision])
 
   const update = useCallback(async (input: UpdateGroupChatSettingsInput): Promise<boolean> => {
     if (!chatId || groupSettings.peek(chatId).state !== 'value') {

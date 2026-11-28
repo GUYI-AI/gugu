@@ -5,7 +5,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { ChatItem, MessageItem, TopicSummary } from '@gugu/core/shared/types/chat'
 import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
-import type { AccountRevisionEvent, AccountRevisionListener } from '@/lib/accountRevisionCoordinator'
 import { topicService } from '@/lib/topics'
 import { useChatStore } from '@/store/chatContext'
 import { topicsSourceChatId, useTopicsOfChat } from './useTopics'
@@ -29,7 +28,6 @@ type UseTopicSurfaceArgs = {
   refreshLine: (chatId: string) => Promise<unknown>
   /** 开不出话题时叫一声(必填:静默失败比报错难查)。 */
   onCreateFailed: (error: unknown) => void
-  subscribeAccountRevision: (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void
 }
 
 export type TopicSurface = {
@@ -43,7 +41,7 @@ export type TopicSurface = {
   openTopicFromMessage: (sourceMessageId: string) => Promise<void>
 }
 
-export function useTopicSurface({ chat, messages, lineSettled, refreshLine, subscribeAccountRevision, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
+export function useTopicSurface({ chat, messages, lineSettled, refreshLine, onCreateFailed }: UseTopicSurfaceArgs): TopicSurface {
   const { createTopic } = useChatStore('createTopic')
   const chatId = chat?.id ?? null
   const topicChatId = chat?.kind === 'topic' ? chat.id : null
@@ -54,7 +52,6 @@ export function useTopicSurface({ chat, messages, lineSettled, refreshLine, subs
   // 清单只有一个属主:useTopicsOfChat。锚点卡与顶栏话题面板读的是同一份,❌ 不各拉各的。
   const { topics: read, bySourceMessageId, reload: reloadTopics } = useTopicsOfChat(
     topicChatId ? chat?.source_chat_id ?? null : topicsSourceChatId(chat),
-    subscribeAccountRevision,
   )
   const topics = useMemo(() => read ?? [], [read])
 

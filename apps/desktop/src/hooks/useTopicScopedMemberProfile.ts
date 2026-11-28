@@ -1,9 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useReplica } from '../lib/replica'
 import type { MemberProfileCardModel, MemberProfileEditControls } from '../components/MemberProfileCard'
 import type { ActiveMemberProfile } from '../components/memberProfileModels'
 import { useListenModeEditControls } from '../components/chat/useListenModeEditControls'
-import { groupRoleRevision, useGroupChatSettings } from '../components/chat/useGroupChatSettings'
+import { useGroupChatSettings } from '../components/chat/useGroupChatSettings'
 import { groupRoster } from './useRoomCollab'
 
 /**
@@ -14,20 +14,16 @@ import { groupRoster } from './useRoomCollab'
 export function useTopicScopedMemberProfile(opts: {
   profile: ActiveMemberProfile | null
   mainTopicChatId: string | null
-  authorityRevision?: number
   currentUserId: string | null
   groupEditControlsFor: (profile: MemberProfileCardModel) => MemberProfileEditControls | undefined
 }): { profile: ActiveMemberProfile; editControls: MemberProfileEditControls | undefined } | null {
-  const { profile, mainTopicChatId: topicChatId, currentUserId, groupEditControlsFor, authorityRevision = 0 } = opts
+  const { profile, mainTopicChatId: topicChatId, currentUserId, groupEditControlsFor } = opts
   const roster = useReplica(groupRoster, topicChatId ? [topicChatId, 'topic'] : null)
   const load = () => topicChatId ? groupRoster.refresh(topicChatId) : Promise.resolve()
 
-  const openedMemberId = profile?.member.id
-  useEffect(() => { if (topicChatId && openedMemberId) void groupRoster.refresh(topicChatId) }, [topicChatId, openedMemberId])
-
   // A failed read, including lost participation, cannot confirm a topic membership.
   const topicSnapshot = roster.state === 'value' && !roster.error ? roster.value : null
-  const { settings, reload } = useGroupChatSettings(topicChatId, topicSnapshot ? groupRoleRevision(topicSnapshot) : undefined, authorityRevision)
+  const { settings, reload } = useGroupChatSettings(topicChatId)
   const topicEditControlsFor = useListenModeEditControls({
     chatId: topicChatId,
     currentUserId,

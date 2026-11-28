@@ -14,7 +14,7 @@ import { ChatManagementActions } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { AnnouncementDrawer } from './AnnouncementDrawer'
-import { groupRoleRevision, useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
+import { useGroupChatSettings, type GroupChatSettingsState } from './useGroupChatSettings'
 import { isManagePage, useSettingsPages, type OpenablePage } from './useSettingsPages'
 import { SettingsNavRow, SettingsPageFrame, SettingsPageHead } from './groupSettingsUi'
 import {
@@ -83,10 +83,10 @@ export function GroupMembersSection({
   const mobileShell = useMobileShell()
   const { page, push, pop, canPop } = useSettingsPages(chatId, initialPage)
 
-  const ownSettings = useGroupChatSettings(settingsState ? null : chatId, groupRoleRevision(snapshot))
+  const ownSettings = useGroupChatSettings(settingsState ? null : chatId)
   const { settings, error: settingsError, setError: setSettingsError, update, setAvatarUrl } = settingsState ?? ownSettings
-  // A shared hook outlives this panel: opening the panel reads again (ownSettings has just read on its own mount).
-  const reloadShared = settingsState?.reload
+  // A shared hook outlives this panel: opening it reads only what is not read (a failed first read); a value is current (@@@room-invalidation).
+  const reloadShared = settingsState && !settingsState.settings ? settingsState.reload : undefined
   useEffect(() => { reloadShared?.() }, [reloadShared])
   const viewerRole = settings?.my_role ?? null
   const viewerIsManager = settings?.can_manage === true

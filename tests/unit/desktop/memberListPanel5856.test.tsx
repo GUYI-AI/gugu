@@ -52,6 +52,8 @@ vi.mock('../../../apps/desktop/src/lib/topics', () => ({
 
 const { chatService, GroupCollabEmptyError } = await import('../../../apps/desktop/src/lib/chat')
 const { topicService } = await import('../../../apps/desktop/src/lib/topics')
+const { queryClient: replicaClient } = await import('../../../apps/desktop/src/lib/replica')
+const { invalidateTopicsOn } = await import('../../../apps/desktop/src/hooks/useTopics')
 const { MemberListPanelFixture: MemberListPanel } = await import('../../support/MemberListPanelFixture')
 const { AgentFloodSystemNotice } = await import('../../../apps/desktop/src/components/chat/AgentFloodSystemNotice')
 
@@ -113,7 +115,8 @@ beforeEach(() => {
   // Member controls project the authoritative management capabilities.
   getSettings.mockResolvedValue(settingsRow(null, 5))
 })
-afterEach(() => { harness.cleanup(); vi.clearAllMocks(); vi.useRealTimers(); clearAgentModelNameOverrides() })
+// Room readings are read once per account and then only when a revision names them (@@@room-invalidation): each case starts empty.
+afterEach(() => { harness.cleanup(); vi.clearAllMocks(); vi.useRealTimers(); clearAgentModelNameOverrides(); replicaClient.clear() })
 
 // 页头归宿主画;测试宿主把标题与动作原样摆出来(话题改名框、邀请按钮都在这两块里)。
 const head = (title: ReactNode, actions: ReactNode) => createNode(Fragment, null, title, actions)
@@ -477,10 +480,12 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
   it('话题的 chat_changed 重读那条话题时保留私聊话题阈值框的草稿、DOM 和焦点', async () => {
     const values = seedSettings()
     const listeners = new Set<AccountRevisionListener>()
-    await renderSettings(undefined, (_event, listener) => {
+    const subscribe: ChatContextValue['subscribeAccountRevision'] = (_event, listener) => {
       listeners.add(listener)
       return () => { listeners.delete(listener) }
-    })
+    }
+    const stop = invalidateTopicsOn('owner-1', subscribe)
+    await renderSettings(undefined, subscribe)
     const input = inputs()[0]
     await act(async () => {
       input.focus()
@@ -506,6 +511,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     expect(input.value).toBe('12')
     await act(async () => { input.blur() })
     expect(updateSettings).toHaveBeenLastCalledWith('topic-1', { agent_flood_threshold: 12 })
+    stop()
   })
   it('没有本地草稿时 chat_changed 更新群阈值的权威值', async () => {
     const values = seedSettings()

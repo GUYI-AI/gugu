@@ -41,7 +41,8 @@ vi.mock('../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/cha
 const { chatService } = await import('../../../apps/desktop/src/lib/chat')
 const { GroupMembersSection } = await import('../../../apps/desktop/src/components/chat/GroupMembersSection')
 const { GroupAddMembersHost } = await import('../../../apps/desktop/src/components/chat/GroupAddMembersSheet')
-const { useGroupChatSettings } = await import('../../../apps/desktop/src/components/chat/useGroupChatSettings')
+const { useGroupChatSettings, groupSettings } = await import('../../../apps/desktop/src/components/chat/useGroupChatSettings')
+const { invalidateRoomsOn } = await import('../../../apps/desktop/src/hooks/roomInvalidation')
 const { NATIVE_BACK_EVENT } = await import('../../../apps/desktop/src/components/ui/sheetStack')
 const getSettings = vi.mocked(chatService.getGroupChatSettings)
 const updateSettings = vi.mocked(chatService.updateGroupChatSettings)
@@ -179,24 +180,50 @@ describe('#6418 群聊设置 —— 并发与非法输入(code review 回归)', 
   })
 })
 
-describe('settings follow the viewer authority, not roster object identity', () => {
-  it('a roster refresh with the same roles keeps the loaded settings; a role change re-reads them', async () => {
+describe('@@@room-invalidation settings are read again when a revision names them, not when a surface opens', () => {
+  type Listener = (operations: readonly { revision: string; event: string; payload: unknown }[]) => void
+  let listeners: Map<string, Set<Listener>>
+  let stop: () => void = () => undefined
+  beforeEach(() => {
+    listeners = new Map()
+    stop = invalidateRoomsOn('owner-1', ((event: string, listener: Listener) => {
+      const bucket = listeners.get(event) ?? new Set<Listener>()
+      listeners.set(event, bucket)
+      bucket.add(listener)
+      return () => bucket.delete(listener)
+    }) as never)
+  })
+  afterEach(() => stop())
+  const emit = (event: string, payload: Record<string, unknown>) => act(async () => {
+    for (const listener of listeners.get(event) ?? []) listener([{ revision: '9', event, payload }])
+    await Promise.resolve()
+  })
+
+  it('a roster refresh, even with changed roles of others, keeps the loaded settings', async () => {
     const props = await renderDrawer('owner-1')
     expect(getSettings).toHaveBeenCalledTimes(1)
-    await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [...SNAPSHOT.humans] } })
+    await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'owner'), humanItem('member-1', 'admin')] } })
     expect(getSettings).toHaveBeenCalledTimes(1)
     expect(q('[data-testid="group-settings-manage"]')).not.toBeNull()
-    await renderSection('owner-1', { ...props, snapshot: { ...SNAPSHOT, humans: [humanItem('owner-1', 'owner'), humanItem('member-1', 'admin')] } })
-    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after a role change')
   })
-  it('the first roster load after opening is not a role change', async () => {
-    const props = await renderDrawer('owner-1', { snapshot: { ...SNAPSHOT, humans: [] } })
-    await renderSection('owner-1', { ...props, snapshot: SNAPSHOT })
+  it('this viewer\'s own membership changing re-reads them; another member\'s, or its private fields, do not', async () => {
+    await renderDrawer('owner-1')
+    await emit('chat_members_changed', { chat_id: 'chat-1', user_id: 'member-1', tombstone: false, kind: 'roster' })
+    await emit('chat_members_changed', { chat_id: 'chat-1', user_id: 'owner-1', tombstone: false, kind: 'own' })
+    await new Promise((resolve) => setTimeout(resolve, 400))
     expect(getSettings).toHaveBeenCalledTimes(1)
+    await emit('chat_members_changed', { chat_id: 'chat-1', user_id: 'owner-1', tombstone: false, kind: 'roster' })
+    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after own membership changed')
+  })
+  it('chat_meta_changed re-reads them', async () => {
+    await renderDrawer('owner-1')
+    getSettings.mockResolvedValue(settingsRow({ group_prompt: '另一位管理员改的' }))
+    await emit('chat_meta_changed', { chat_id: 'chat-1' })
+    await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after chat_meta_changed')
   })
 })
 
-describe('settings held above the panel (the chat area): opening the panel reads', () => {
+describe('settings held above the panel (the chat area)', () => {
   // As ChatAreaPanel: the hook stays mounted with the chat, the panel comes and goes with its tab.
   function Host({ open, ...props }: { open: boolean } & Record<string, unknown>) {
     const settingsState = useGroupChatSettings('chat-1')
@@ -223,32 +250,31 @@ describe('settings held above the panel (the chat area): opening the panel reads
     expect(q('[role="alert"]')).toBeNull()
   })
 
-  it('reopening shows what another manager changed meanwhile', async () => {
+  it('reopening the panel reads nothing: the value is kept current by its revisions', async () => {
     await renderHost(true)
     await waitForCondition(() => rules().includes('先写 spec'), 'first open')
     await renderHost(false)
-    getSettings.mockResolvedValue(settingsRow({ group_prompt: '另一位管理员改的' }))
     await renderHost(true)
-    await waitForCondition(() => rules().includes('另一位管理员改的'), 'the new value on reopening')
+    expect(getSettings).toHaveBeenCalledTimes(1)
   })
 
   it('a read that started before a write does not put the old value back', async () => {
     await renderHost(true)
     await waitForCondition(() => rules().includes('先写 spec'), 'first open')
-    await renderHost(false)
     let finishRead!: (row: GroupChatSettings) => void
     const readsBefore = getSettings.mock.calls.length
     getSettings.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve }))
     updateSettings.mockImplementation(async () => settingsRow({ allow_member_invite: true }))
-    await renderHost(true)
-    await waitForCondition(() => typeof finishRead === 'function', 'the read on opening is in flight')
+    // A revision names the settings (another manager changed them): a read goes out.
+    await act(async () => { void groupSettings.refresh('chat-1') })
+    await waitForCondition(() => typeof finishRead === 'function', 'the revision\'s read is in flight')
     await click(q('[data-testid="group-settings-manage"]'))
     await click(switchByLabel('允许普通成员邀请联系人'))
     await waitForCondition(() => updateSettings.mock.calls.length === 1, 'the write went out')
     getSettings.mockResolvedValue(settingsRow({ allow_member_invite: true }))
     await act(async () => { finishRead(settingsRow()); await Promise.resolve(); await Promise.resolve() })
     expect(switchByLabel('允许普通成员邀请联系人')?.getAttribute('aria-checked')).toBe('true')
-    // The opening read and the one read again after the dropped read: the manage page's threshold row reads the same
+    // The revision's read and the one read again after the dropped read: the manage page's threshold row reads the same
     // reading (it used to read the settings itself, a third time).
     await waitForCondition(() => getSettings.mock.calls.length === readsBefore + 2, 'the dropped read is read again')
   })
@@ -264,8 +290,7 @@ describe('settings held above the panel (the chat area): opening the panel reads
     const readsBefore = getSettings.mock.calls.length
     let finishRead!: (row: GroupChatSettings) => void
     getSettings.mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve }))
-    await renderHost(false)
-    await renderHost(true)
+    await act(async () => { void groupSettings.refresh('chat-1') })
     await waitForCondition(() => typeof finishRead === 'function', 'the read started during the write')
     getSettings.mockResolvedValue(settingsRow({ allow_member_invite: true }))
     await act(async () => { finishRead(settingsRow()); await Promise.resolve(); await Promise.resolve() })

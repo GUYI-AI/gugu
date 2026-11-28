@@ -89,7 +89,7 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
     else if (item.bottom > frame.bottom) viewport.scrollTop += item.bottom - frame.bottom
   }, [active, all])
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
-  const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
+  const { settings, error } = useGroupChatSettings(rows.length ? chatId : null)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
   const canClose = !error && settings?.can_manage === true && (sourceRole === 'unknown' || settings.my_role === sourceRole)
   useEffect(

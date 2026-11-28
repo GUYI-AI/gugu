@@ -30,11 +30,10 @@ function GroupThreshold({ chatId }: { chatId: string }) {
 function TopicThresholds({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const subscribeChatChanged = useChatChangedSubscription()
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const selectId = useId()
   const [selectedId, setSelectedId] = useState('')
   const [revision, setRevision] = useState(0)
-  const { topics, loading, error, reload } = useTopicsOfChat(chatId, subscribeAccountRevision)
+  const { topics, loading, error, reload } = useTopicsOfChat(chatId)
   const selected = topics ? topics.find((topic) => topic.chat_id === selectedId) ?? topics[0] : undefined
   useEffect(() => subscribeChatChanged((ids) => {
     if (ids.includes(chatId) || (selected && ids.includes(selected.chat_id))) setRevision((value) => value + 1)

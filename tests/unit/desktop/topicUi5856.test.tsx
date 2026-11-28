@@ -29,7 +29,7 @@ vi.mock('../../../apps/desktop/src/lib/chatMessageRevalidation', async (importOr
   loadMessageAgentWakes: async (ids: string[]) => new Map(ids.map((id) => [id, new Set(id === 'topic-own-message' ? ['read'] : [])])),
 }))
 
-const { useTopicsOfChat, topicsSourceChatId } = await import('../../../apps/desktop/src/hooks/useTopics')
+const { useTopicsOfChat, topicsSourceChatId, invalidateTopicsOn } = await import('../../../apps/desktop/src/hooks/useTopics')
 const { useTopicSurface } = await import('../../../apps/desktop/src/hooks/useTopicSurface')
 const { TopicAnchorCard } = await import('../../../apps/desktop/src/components/chat/TopicAnchorCard')
 const { canSourceTopic } = await import('../../../apps/desktop/src/components/chat/topicAnchorModels')
@@ -340,6 +340,26 @@ describe('useTopicsOfChat', () => {
     expect([...observed.byMessage!.keys()]).toEqual(['msg-b'])
   })
 
+  it('@@@room-invalidation 重开一条线不再重读;线关着时到的 chat_changed 让下次打开读一次', async () => {
+    const listeners = new Set<(operations: readonly { revision: string; event: string; payload: unknown }[]) => void>()
+    const stop = invalidateTopicsOn('user-1', ((_event: string, listener: never) => { listeners.add(listener); return () => listeners.delete(listener) }) as never)
+    listTopicsOfChat.mockResolvedValue([topic({ chat_id: 'topic-r', source_message_id: 'msg-r' })])
+    await harness.render(createElement(Probe, { sourceChatId: 'chat-R' }))
+    await act(async () => { await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenCalledTimes(1)
+    await harness.render(createElement(Probe, { sourceChatId: null }))
+    await harness.render(createElement(Probe, { sourceChatId: 'chat-R' }))
+    await act(async () => { await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenCalledTimes(1)
+    await harness.render(createElement(Probe, { sourceChatId: null }))
+    await act(async () => { for (const listener of listeners) listener([{ revision: '2', event: 'chat_changed', payload: { chat_id: 'chat-R', entity_id: 'topic-r' } }]) })
+    expect(listTopicsOfChat).toHaveBeenCalledTimes(1)
+    await harness.render(createElement(Probe, { sourceChatId: 'chat-R' }))
+    await act(async () => { await Promise.resolve() })
+    expect(listTopicsOfChat).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
   it('sourceChatId 为 null 时不请求（话题上不再开话题，单层不嵌套）', async () => {
     await harness.render(createElement(Probe, { sourceChatId: null }))
     expect(listTopicsOfChat).not.toHaveBeenCalled()
@@ -554,15 +574,18 @@ describe('an open topic follows its summary for every reader, member or not', ()
   let lineMessages: MessageItem[]
   let surface: ReturnType<typeof useTopicSurface> | null
   function Probe({ chat }: { chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> }) {
-    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled: true, refreshLine, subscribeAccountRevision, onCreateFailed: vi.fn() })
+    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled: true, refreshLine, onCreateFailed: vi.fn() })
     return null
   }
   async function mount(chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>) {
     await renderWithAppProviders(harness, createNode(Probe, { chat }), { chat: chatWindowStub() })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
   }
+  let stopInvalidation: () => void = () => undefined
+  afterEach(() => stopInvalidation())
   beforeEach(() => {
     listeners = new Map()
+    stopInvalidation = invalidateTopicsOn('user-1', subscribeAccountRevision as never)
     lineMessages = []
     surface = null
     refreshLine.mockReset().mockResolvedValue(undefined)

@@ -67,7 +67,7 @@ describe('a message link into another chat', () => {
         isGroupChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
         selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId, threeParty: undefined,
         readReceiptHandle: undefined, memberProfileOpener: undefined, onOpenTopic: undefined, topicAnchors: undefined, onOpenTopicAnchor: undefined,
-        agentFloodNoticeMessageId: undefined, onAgentFloodUndone: undefined, onOpenFile: undefined, onMentionMember: undefined }
+        onOpenFile: undefined, onMentionMember: undefined }
       return <><button onClick={() => setChat('a')}>Open chat a</button><button onClick={follow}>Follow the link</button>
         <div data-chat={chat} style={{ height: 560, width: '100%', display: 'flex', flexDirection: 'column' }}>
           <MessageList key={chat} rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}

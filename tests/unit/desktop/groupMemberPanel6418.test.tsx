@@ -129,7 +129,7 @@ describe('member drawer uses the conversation snapshot', () => {
     expect(getSettings).not.toHaveBeenCalled()
     expect(harness.container.querySelector('[data-member-row="codex"]')).not.toBeNull()
   })
-  it('renders known names, roles and agent metadata while the refresh is pending, including on reopen', async () => {
+  it('renders known names, roles and agent metadata on open and reopen without reading the roster again', async () => {
     const refresh = vi.fn(() => new Promise<void>(() => {}))
     const render = () => renderWithAppProviders(harness, createNode(ControlledMemberListPanel, {
       chatId: 'chat-1', chatKind: 'group', head, snapshot: SNAPSHOT, onReload: refresh,
@@ -140,7 +140,7 @@ describe('member drawer uses the conversation snapshot', () => {
     await harness.render(null)
     await render()
     expect(harness.container.querySelector('[data-member-row="codex"]')?.textContent).toContain('gpt-5.4')
-    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(refresh).not.toHaveBeenCalled()
     expect(getGroupCollab).not.toHaveBeenCalled()
   })
 })

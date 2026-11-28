@@ -30,6 +30,8 @@ export const fileStorageUsage = replica({
   },
   // An attachment change while a slow read is retrying shares that read (❌ cancel it and start another).
   refreshJoinsRead: true,
+  // Good for one poll period: a reopen within it reads nothing; a change it can name (@@@room-invalidation) reads at once.
+  fresh: 60_000,
   retry: true,
   retryDelay: (attempt) => Math.min(1_000 * 2 ** Math.min(attempt, 5), 30_000),
   refreshEvery: 60_000,
