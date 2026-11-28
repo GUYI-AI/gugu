@@ -51,7 +51,8 @@ function signIn() {
 }
 beforeEach(() => { harness = createReactHarness() })
 afterEach(() => { harness.cleanup(); realtime.opened = []; realtime.leaves = null; server.reads = [] })
-const closeDelay = () => new Promise((resolve) => setTimeout(resolve, 1100))
+// A let-go channel closes after the current task.
+const closeDelay = settle
 
 function Panel({ chatId, agents }: { chatId: string | null; agents: string[] }) {
   useAgentPresenceChannel(chatId ? chatPresenceChannel(chatId) : null, agents)

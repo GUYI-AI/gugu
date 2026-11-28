@@ -13,12 +13,11 @@ export const chatPresenceChannel = (chatId: string) => `presence:chat:${chatId}`
 
 // One subscription per channel name, however many surfaces hold it (a chat open on the chats tab and as a session-page
 // block): a second join of the same topic would collide with the first. Its agents are the union of its holders'.
-// Let go of, it closes a moment later: React lets go and holds again in adjacent commits (switching back to a chat, a
-// panel hidden while a block of the same chat shows, StrictMode), and a topic re-joined before its leave finished
-// lands on the leaving channel (realtimeChannel.ts unsubscribeAuthenticatedRealtimeChannel). A reopen still waits for
-// that leave on this side: the client lets go of the old channel object first. The realtime client settles a leave as
-// soon as it is sent, and the server's answer follows on the same socket, ahead of the new join.
-const CLOSE_DELAY_MS = 1000
+// Let go of, it closes after the current task: React lets go and holds again in adjacent commits (a panel hidden while a
+// block of the same chat shows, StrictMode), and a topic re-joined before its leave finished lands on the leaving
+// channel (realtimeChannel.ts unsubscribeAuthenticatedRealtimeChannel). A reopen later than that waits for the leave
+// on this side: the client lets go of the old channel object first. The realtime client settles a leave as soon as it
+// is sent, and the server's answer follows on the same socket, ahead of the new join.
 type Holding = {
   holders: Map<object, readonly string[]>
   channel: ManagedRealtimeChannel | null
@@ -52,7 +51,7 @@ function release(channel: string, holder: object): void {
     holdAgentPresenceChannel(channel, scopeOf(holding))
     return
   }
-  holding.closing = setTimeout(() => close(channel, holding), CLOSE_DELAY_MS)
+  holding.closing = setTimeout(() => close(channel, holding))
 }
 
 function close(channel: string, holding: Holding): void {
