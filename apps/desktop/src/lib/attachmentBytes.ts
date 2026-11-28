@@ -32,9 +32,9 @@ export async function resolveAttachment(source: AttachmentSource, options: { sho
  * @@@local-first - Which version an immutable source is (a message's file, an attachment, a chat-folder version) is its
  * message's to say, or learned from its first resolve and remembered beside the bytes, in this account's Cache Storage:
  * opening it again shows that version's bytes on this machine (this run's preview read, this machine's disk, the kept copy)
- * without waiting for the server, which is asked once behind them (the resolver's `lastKnown`). Only bytes that are not
- * here are authorized and fetched. A version the server no longer stands behind (withdrawn, a member removed, moved on) is
- * forgotten and its shown bytes taken down.
+ * without asking the server (the resolver's `lastKnown`; a save asks first). Only bytes that are not here are authorized
+ * and fetched. A network read the server refuses (withdrawn, a member removed, moved on) forgets the version and takes its
+ * shown bytes down.
  */
 const versionKey = (accountId: string, sourceKey: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/source/${encodeURIComponent(sourceKey)}`
 const versions = new Map<string, FileRevision>()

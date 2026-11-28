@@ -12,7 +12,7 @@ import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
 import { attachmentBytes, attachmentPreview, downloadAttachment, localAttachmentUrl, openAttachmentInSystemApp, sourceKeyOf } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
-import { FileReadRevokedError, isFileIntegrityError, type FileProgress } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileIntegrityError, isFileReadRefusal, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
 import { holderOfflineText, offlineHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
@@ -209,8 +209,13 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     }, { retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
       (done) => {
         release = done.release
-        // Shown before the server acknowledged the read: a refusal takes it down and says why.
-        done.acknowledged?.catch((error) => { if (!live) return; void release?.(); release = undefined; setRead(previewFailure(error, t)) })
+        // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
+        // nothing about the bytes: they stay.
+        done.acknowledged?.catch((error) => {
+          if (!live) return
+          if (!isFileReadRefusal(error)) { fileOpenLog.warn({ error }, 'read acknowledgement did not arrive; the shown bytes stay'); return }
+          void release?.(); release = undefined; setRead(previewFailure(error, t))
+        })
         if (!live) { void release?.(); return }
         setRead(done)
       },
