@@ -1,3 +1,4 @@
+import { annotatedMessageText } from '@gugu/session-core/acp/client';
 import { hasAttachmentDeliveryHints } from '@gugu/session-chat-ui/headless';
 import type { ChatAttachment, ChatState, DeliveryMessagePresentation } from '@gugu/session-chat-ui';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
@@ -11,10 +12,16 @@ import { openImageViewer } from '@/lib/imageViewer';
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { originalSize } from '@/components/chat/originalSize';
+import { enUSAnnotationMessages, zhCNAnnotationMessages } from '@renderer/localization/messages-annotations';
 import { keptDataUrl } from './kept-data-urls';
 
 export function originalMessagePresentation(message: MessageItem): DeliveryMessagePresentation | null {
-  if (message.content_type !== 'attachment' || message.retracted_at) return null;
+  if (message.retracted_at) return null;
+  if (message.annotations?.length) {
+    const words = message.content_type === 'attachment' ? parseAttachmentContent(message.content, message)?.caption : message.content;
+    return { message, text: annotatedMessageText(words ?? '', message.annotations) };
+  }
+  if (message.content_type !== 'attachment') return null;
   const attachment = parseAttachmentContent(message.content, message);
   if (!attachment) return null;
   // A picture opens in the viewer over the conversation it is drawn in (`openTranscriptImage`), by its folder file when it
@@ -26,6 +33,11 @@ export function originalMessagePresentation(message: MessageItem): DeliveryMessa
   return { text: attachment.caption ?? '', attachments: [{ id: sentAttachmentLink(message.id), name: attachment.fileName,
     kind: attachment.kind === 'image' ? 'image' : 'file', ...(href ? { href } : {}), ...(size ? { imageDimensions: size } : {}) }] };
 }
+
+// Earlier hosts put the annotation prompt inside the words. Its heading is only a lookup hint:
+// an ordinary message quoting the same text stays intact unless its original row actually has annotations.
+const legacyHeadings = [enUSAnnotationMessages, zhCNAnnotationMessages].flatMap(copy =>
+  [copy['annotations.prompt.allComments'], copy['annotations.prompt.browserComments']]);
 
 /** The task page and both DM hosts resolve the same source ID with the current person's permissions. */
 export function connectDeliveredMessagePresentation(state: ChatState, load: (id: string) => Promise<MessageItem | null>, onError: (id: string, error: unknown) => void): () => void {
@@ -41,8 +53,9 @@ export function connectDeliveredMessagePresentation(state: ChatState, load: (id:
       for (const text of texts) {
         for (const segment of readDeliveryEnvelope(text)?.segments ?? []) {
           const id = segment.facts?.messageId?.replace(/^msg:/, '');
-          // Plain text needs no extra read. Attachment transport hints are not a presentation.
-          if (!id || requested.has(id) || !hasAttachmentDeliveryHints(segment.body)) continue;
+          if (!id || requested.has(id)) continue;
+          if (!segment.facts?.hasAnnotations && !hasAttachmentDeliveryHints(segment.body)
+            && !legacyHeadings.some(heading => segment.body.startsWith(heading + '\n') || segment.body.includes('\n\n' + heading + '\n'))) continue;
           requested.add(id);
           void load(id).then(message => {
             if (!live || !message || message.id !== id) return;

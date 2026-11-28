@@ -194,7 +194,7 @@ export function AgentConversationView({ layout, composerContent, shown = true, o
     return connectDeliveredMessagePresentation(props.state, async id => {
       const [{ chatService }, { getCurrentAuthUserId }] = await Promise.all([import('@/lib/chat'), import('@/lib/supabase')]);
       return chatService.getMessageById(id, await getCurrentAuthUserId());
-    }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original attachment message'));
+    }, (messageId, error) => rendererLogger('chat/delivery-presentation').warn({ messageId, error }, 'Could not load original message'));
   }, [props.state]);
   const hasComposerContent = !!composerContent;
   useEffect(() => {

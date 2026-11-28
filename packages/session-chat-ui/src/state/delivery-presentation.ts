@@ -2,7 +2,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
 import type { ChatMessage } from '../model';
 
 /** Display data read as the current person from the original IM message. Never provider input. */
-export type DeliveryMessagePresentation = Pick<ChatMessage, 'text' | 'attachments'>;
+export type DeliveryMessagePresentation = Pick<ChatMessage, 'text' | 'attachments'> & { message?: import('@gugu/core/shared/types/chat').MessageItem };
 
 /**
  * These reserved lines are added by the inbox attachment adapter (`attachmentLocationLines`), inside a delivery envelope

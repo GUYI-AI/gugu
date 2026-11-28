@@ -144,6 +144,7 @@ type CommonEnvelopeFacts = {
   listenMode?: ListenMode | null
   replyTo?: { messageId: string; fromId: string; from: string | null; preview: string } | null
   threadContext?: string | null
+  annotationContext?: string | null
   /**
    * **这一条消息自己**的附加上下文（issue mention 等），不是会话级的东西。
    * 它必须待在信封里而不是拼在 `content` 前后：一旦拼进去，provider 落库时它就与用户自己的话
@@ -246,6 +247,7 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
         : '  <group_rules removed="true"/>',
     )
   }
+  if (facts.annotationContext) lines.push(`  <annotations><![CDATA[${toCdata(facts.annotationContext)}]]></annotations>`)
   if (facts.threadContext) {
     lines.push(`  <thread_context><![CDATA[${toCdata(facts.threadContext)}]]></thread_context>`)
   }
@@ -309,6 +311,7 @@ export type DeliveryReadFacts = {
   inReplyTo: string | null
   replyTo: { messageId: string; fromId: string; from: string | null; preview: string } | null
   threadContext: string | null
+  hasAnnotations?: true
   messageContext: string | null
 }
 
@@ -434,6 +437,7 @@ export function foldDeliveryEnvelope(text: string, bodyChars: number): string | 
     const reply = childElement(envelope, 'reply_to')
     folded.push([
       envelope.source.slice(0, envelope.openingEnd),
+      ...(segment.facts.hasAnnotations ? ['  <annotations/>'] : []),
       ...(reply ? [`  ${reply.children.length ? `${reply.source.slice(0, reply.openingEnd - 1)}/>` : reply.source}`] : []),
       `<![CDATA[${toCdata(segment.body.slice(0, bodyChars))}]]>`,
       '</gugu_delivery>',
@@ -536,6 +540,7 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
       replyTo: reply && replyMsg && replyFromId
         ? { messageId: replyMsg, fromId: replyFromId, from: reply.attrs.get('from') || null, preview: textOf(reply) }
         : null,
+      ...(childElement(envelope, 'annotations') ? { hasAnnotations: true as const } : {}),
       threadContext: textOf(childElement(envelope, 'thread_context')) || null,
       messageContext: textOf(childElement(envelope, 'message_context')) || null,
     },
@@ -694,6 +699,7 @@ export interface AgentDeliveryEnvelopeInput {
   contentType?: string | null
   /** From the actor-scoped registry projection, never inferred from the message body. */
   widgetId?: string | null
+  annotationContext?: string | null
   content: string
   replyTo: { messageId: string; senderUserId: string; content: string } | null
   threadRootId: string | null
@@ -886,6 +892,7 @@ function contextFacts(
           preview: replyPreview(input.replyTo.content),
         }
       : null,
+    annotationContext: input.annotationContext,
     threadContext: context.threadContext ?? null,
     // #6562 通知里只有表情(库不存名字),名字从 picker 用的同一份目录补进这一条的附加上下文。
     messageContext: [context.messageContext, systemSender ? describeReactions(input.content) : undefined]

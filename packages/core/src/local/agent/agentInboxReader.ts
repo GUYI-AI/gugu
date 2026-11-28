@@ -46,7 +46,7 @@ import { turnFailureMarker, turnFailureReason } from '../../shared/ui/systemNoti
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
-import { annotationPromptText } from '../../shared/turnAnnotations'
+import { annotatedMessageText, annotationPromptText } from '../../shared/turnAnnotations'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
 const log = coreLogger('agent-inbox-reader')
@@ -1024,6 +1024,7 @@ async function prepareMessage(
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
+      annotationContext: annotationPromptText(row.annotations ?? undefined),
       content,
       replyTo: row.replyToMessageId && row.replyToSenderUserId
         ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
@@ -1136,7 +1137,7 @@ function startThreadSeed(
   return null
 }
 
-/** The words as delivered: an attachment's reference lines follow the text, then the comments sent beside it. */
+/** The readable message and attachment references. The envelope carries the agent's annotation context separately. */
 function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
@@ -1148,8 +1149,7 @@ function deliveredContent(row: AgentInboxUnreadRow): string {
   const where: AttachmentWhere | null = attachment?.source.kind === 'gone' ? 'gone'
     : itemId ? { fetch: groupFileLink(itemId) }
     : attachment?.source.kind === 'message' && row.fileBlobId ? { fetch: storedMessageLink(row.chatId, row.id) } : null
-  // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  return [`${row.content}${attachmentLocationLines(itemId, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+  return annotatedMessageText(`${row.content}${attachmentLocationLines(itemId, where)}`, row.annotations)
 }
 
 /** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */
