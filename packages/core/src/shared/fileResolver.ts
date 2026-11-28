@@ -150,7 +150,8 @@ export type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired
  * for a while — the line is stuck, and the read picks up where it stopped once they flow again; the next report clears it.
  */
 export type FileProgress = (done: number, total: number, stalled?: true) => void
-export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
+/** `localOnly`: answered from this device's records and bytes alone, never a lookup (`resolveFile`'s option). */
+export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress; localOnly?: true }
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
@@ -241,7 +242,7 @@ export function createFileResolver(providers: FileProviders) {
     if (!actor.accountId || !actor.actorId) throw new Error('File reader is not signed in')
     fileRefKey(ref)
     const cancellation = new AbortController()
-    const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal: options.signal, ...(options.progress ? { progress: options.progress } : {}) }
+    const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal: options.signal, ...(options.progress ? { progress: options.progress } : {}), ...(options.localOnly ? { localOnly: true } : {}) }
     context.signal?.throwIfAborted()
     const local = await providers.local(context)
     if (options.localOnly && !local) return null

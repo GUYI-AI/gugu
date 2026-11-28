@@ -149,7 +149,7 @@ const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
   : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
   async local(context) {
-    const revision = await native('local', context) as FileRevision | null
+    const revision = await native('local', context, context.localOnly ? { localOnly: true } : {}) as FileRevision | null
     return revision ? { revision, async open() { return { ...servedBytes(context, await nativeWithProgress('open', context, { revision }) as ServedFile), here: true } } } : null
   },
   async ssh(revision, context) {

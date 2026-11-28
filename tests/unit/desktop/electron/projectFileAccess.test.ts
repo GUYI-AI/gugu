@@ -494,7 +494,9 @@ describe('the database\'s version record decides what this device holds', () => 
       return Response.json({ ...renamed(), status: 'ready' })
     })
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
-    const file = await access.resolveAccount({ id: 'item' }, null, { version: 2, localOnly: true })
+    const file = await access.resolveAccount({ id: 'item' }, null, { version: 2 })
+    expect(await access.resolveAccount({ id: 'item' }, null, { version: 3, localOnly: true }), 'a local probe never asks').toBeNull()
+    expect(network).toHaveBeenCalledOnce()
     if (file?.status !== 'ready') throw Error('ready expected')
     expect(file.revision.file_name).toBe('renamed.bin')
     expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
@@ -515,6 +517,9 @@ describe('the database\'s version record decides what this device holds', () => 
     expect(elsewhere).toHaveBeenCalledWith({ item_id: 'item' })
     expect(await readProjectFile(ref, 'owner', 'host-device', env, elsewhere)).toEqual(revision)
     expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env, async () => revision)).toEqual(revision)
+    // Without a lookup only the records answer: the newest version kept here, and a version they lack is a plain miss.
+    expect(await readProjectFile({ item_id: 'item' }, 'owner', 'host-device', env)).toEqual(revision)
+    expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env)).toBeNull()
   })
   it('refuses a version the database does not have', async () => {
     expect(await readProjectFile({ ...ref, version: 2 }, 'owner', 'host-device', env, async () => null)).toBeNull()
@@ -646,17 +651,12 @@ describe('what the window reads over the network is kept in this machine\'s file
 })
 
 describe('local read fence and verified snapshot', () => {
-  it('the production composition root opens by item or folder path asking only which version is current, without bytes from the cloud, auth refresh or an SSH dial', async () => {
+  it('the production composition root opens a local probe by item or folder path from this device\'s records alone: no network, auth refresh or SSH dial', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     await rememberProjectFile({ ...revision, workspace: { path: 'file.bin', parent_id: null, created_at: '2026-10-24T00:00:00Z', updated_at: '2026-10-24T00:00:00Z', created_by: 'owner', source_message_ids: [] } }, 'owner', env)
-    // The one metadata question a current-version read asks: the database names this device's version 1 as current.
-    const current = vi.fn(async (input: string | URL | Request) => {
-      if (!/\/functions\/v1\/attachments\/file-resolve$/.test(String(input))) throw new Error('Unexpected network request')
-      return Response.json({ ...revision, status: 'ready' })
-    })
     const network = vi.fn(async () => { throw new Error('Unexpected network request') })
     const links = vi.fn(() => null)
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links, tempRoot, fetch: current as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links, tempRoot, fetch: network as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
     expect(access.handlers('realtime')).toEqual({})
     expect(Object.keys(access.handlers('ssh'))).toEqual(['file.read'])
     for (const named of [{ id: 'item' }, { chat: 'group', name: 'file.bin' }]) {

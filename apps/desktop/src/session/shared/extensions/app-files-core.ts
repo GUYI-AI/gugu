@@ -1005,7 +1005,8 @@ export function createAppFiles(platform: FilesPlatform) {
   }
 
   async function open(surface: FileSurface, args: { ref: ChatFileRef; readOnly?: boolean; deferDetails?: boolean; expectedVersion?: number }, opening?: PreparedChatFile): Promise<AppFileOpened> {
-    const local = await localFile(surface, args.ref);
+    // The version the page knows (its entry's) is answered by this device's records, if it keeps it; the current one is asked.
+    const local = args.expectedVersion === undefined ? null : await localFile(surface, args.ref, args.expectedVersion);
     if (local) return storedOpen(surface, local.entry, 'ro', local.self, local.file);
     const { token, userId } = await platform.account();
     const actor = surface.asAgent ?? userId;
@@ -1238,11 +1239,7 @@ export function createAppFiles(platform: FilesPlatform) {
      * link names only the file): the chat is the file's own, in the answer.
      */
     async groupFile(chatId: string | undefined, itemId: string) {
-      const local = await localRevision(String(itemId));
-      if (local) {
-        if (chatId !== undefined && local.chat_id !== chatId) throw new AppFileError('not-found', 'No such file in this chat');
-        return { chatId: local.chat_id!, itemId: local.item_id!, name: local.file_name, typedName: typedFileName({ name: local.file_name, contentType: local.content_type }), file: { document: false, contentType: local.content_type, version: local.version!, size: local.size_bytes } };
-      }
+      // Its current version is the database's to say: this device's records know only the versions it keeps.
       const { token, userId } = await platform.account();
       const row = await itemById(token, String(itemId), userId);
       if (row && chatId !== undefined && row.chat_id !== chatId) chatId = await resourceChatIdOf(token, chatId, userId);

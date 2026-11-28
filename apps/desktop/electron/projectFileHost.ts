@@ -150,7 +150,7 @@ export function localProjectFileProvider(deps: {
   return async (context: FileContext) => {
     const identity = await deps.identity()
     if (context.actor.actorId !== identity.accountId || context.actor.accountId !== identity.accountId) return null
-    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, deps.later)
+    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, context.localOnly ? undefined : deps.later)
     if (!revision) return null
     return { revision, async open() {
       if (context.download) return openProjectFileSource(revision, request => deps.read(request, context.actor.actorId))
