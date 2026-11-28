@@ -89,8 +89,6 @@ import { usePhoneAssistant } from '../mobile/assistant/usePhoneAssistant'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
-import { readAgentCreateDefaults, rememberAgentCreateProject } from '../lib/agentCreateDefaults'
-import { rememberedChatProject } from '@gugu/core/shared/ui/agentCreateDefaultsModels'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
@@ -873,8 +871,6 @@ function InnerLayout({
     const host: SessionpageMessageHost = {
       // Through the outbox like any message: durable, retried, idempotent on its id.
       async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-      rememberedTaskProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-      rememberTaskProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
     }
     w.__GUGU_SESSIONPAGE_MESSAGES__ = host
     return () => {

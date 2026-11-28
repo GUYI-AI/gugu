@@ -1,4 +1,8 @@
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { DisplayIdentity } from './displayIdentity'
+import { useChatSummariesSelect } from './chatSummariesBridge'
+import { readIdentityDirectoryBridge } from './identityDirectoryBridge'
+import { readSelfIdentityBridge } from './selfIdentityBridge'
 
 /** One working directory of my agents in a chat: a device's path, and which of my agents work there. */
 export type AgentDirectory = { readonly deviceId: string; readonly path: string; readonly agentIds: readonly string[] }
@@ -29,4 +33,22 @@ export function myAgentDirectories(
   // Grouped by device (in the order each device first appears), member order within one.
   const devices = [...new Set([...byKey.values()].map((dir) => dir.deviceId))]
   return [...byKey.values()].sort((a, b) => devices.indexOf(a.deviceId) - devices.indexOf(b.deviceId))
+}
+
+const NO_MEMBERS: readonly string[] = []
+const noBridge = () => () => {}
+
+/** The task page: this chat's directories (myAgentDirectories over its members, read through the shell's bridges). */
+export function useChatAgentDirectories(chatId: string): AgentDirectory[] {
+  const members = useChatSummariesSelect((summaries) => summaries.get(chatId)?.memberUserIds ?? NO_MEMBERS)
+  const directory = readIdentityDirectoryBridge()
+  const identities = useSyncExternalStore(directory?.subscribe ?? noBridge, () => directory?.getSnapshot() ?? null, () => null)
+  const self = readSelfIdentityBridge()
+  const me = useSyncExternalStore(self?.subscribe ?? noBridge, () => self?.getSnapshot()?.userId ?? null, () => null)
+  // A member not read yet adds nothing until it is: ask for the missing ones.
+  useEffect(() => {
+    const missing = members.filter((id) => !identities?.[id])
+    if (missing.length > 0) directory?.ensure(missing)
+  }, [members, identities, directory])
+  return useMemo(() => myAgentDirectories(members, identities ?? {}, me), [members, identities, me])
 }

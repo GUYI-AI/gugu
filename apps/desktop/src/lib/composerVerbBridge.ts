@@ -1,6 +1,6 @@
 // 输入框此刻是不是「新任务」(gugu-dev#181「输入框」:框里「+」右边那个词,选了它,框就换成新任务的框)。
 //
-// 按对话记:每个对话一格。壳那棵树的输入框(InputArea)写,会话页那棵读 —— 项目块据此把新任务的框摆在群聊底下、
+// 按对话记:每个对话一格。壳那棵树的输入框(InputArea)写,会话页那棵读 —— 对话块据此把新任务的框摆在对话底下、
 // 浮出文件夹卡;对话页也读,据此收起自己的框。同一个 window 对象 + 一个 window 事件(与 chatSummariesBridge 同一做法),
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
@@ -24,7 +24,7 @@ function verbs(): Map<string, ComposerVerb> {
 export interface ComposerVerbChat {
   name: string
   joinable: boolean
-  /** #2599 a group or one of its topics: an agent created here lives in that group, so the project field starts empty. */
+  /** #2599 a group or one of its topics: an agent created here lives in that group; the folder field offers my agents' folders there. */
   inGroup: boolean
 }
 

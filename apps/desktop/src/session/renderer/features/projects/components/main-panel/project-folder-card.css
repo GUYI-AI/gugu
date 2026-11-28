@@ -106,9 +106,6 @@
   /* 指到哪张,哪张整张浮到最前(压过行内 z-index):一手牌里被压住的那几张靠它读全。 */
   z-index: 999 !important;
 }
-.gg-folder-paper-slot.is-dropping {
-  animation: gg-folder-drop calc(var(--dur-slow) * 2.4) var(--fc-ease) both;
-}
 .gg-folder-paper {
   position: relative;
   display: block;
@@ -173,26 +170,10 @@
 .gg-folder-paper__meta.is-running {
   color: var(--live-fg);
 }
-.gg-folder-paper__check,
-.gg-folder-paper__fresh {
+.gg-folder-paper__check {
   margin-left: auto;
   flex: none;
   color: var(--live-fg);
-}
-.gg-folder-paper__fresh {
-  /* 窄栏里纸跟着收窄:「刚挂上」让位给机器标签和勾,挤不下就省略。 */
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-size-xs);
-  line-height: 16px;
-  font-weight: 600;
-}
-/* 那台机器的项目这一端没读到:列的是上次的。 */
-.gg-folder-paper__stale {
-  color: var(--danger-fg);
 }
 .gg-folder-paper__check {
   display: inline-flex;
@@ -201,12 +182,6 @@
 .gg-folder-card.is-open .gg-folder-paper[aria-pressed='true'] .gg-folder-paper__check {
   visibility: visible;
 }
-@keyframes gg-folder-drop {
-  0% { opacity: 0; transform: translate(var(--tx), -150px) rotate(-10deg); }
-  45% { opacity: 1; }
-  100% { opacity: 1; transform: translate3d(var(--tx), var(--ty), 0) rotate(var(--rot)); }
-}
-
 /* 机器标签(纸上、卡面上同一个) */
 .gg-folder-chip {
   display: inline-flex;
@@ -337,75 +312,6 @@
   font-size: var(--font-size-xs);
   color: var(--muted-fg);
 }
-.gg-folder-card__add {
-  border: 0;
-  padding: 0;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--fg);
-  color: var(--bg);
-  transition: opacity var(--dur-fast), transform var(--dur-fast) var(--fc-ease);
-}
-.gg-folder-card__add:hover {
-  opacity: 0.85;
-}
-.gg-folder-card__add:active {
-  transform: scale(0.94);
-}
-.gg-folder-card__add svg {
-  width: 15px;
-  height: 15px;
-}
-.gg-folder-card__error {
-  font-size: var(--font-size-sm);
-  line-height: 18px;
-  color: var(--muted-fg);
-}
-.gg-folder-card__error button {
-  height: auto;
-  padding: 0;
-  margin-left: 6px;
-  color: var(--fg);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.gg-folder-card__drop-hint {
-  position: absolute;
-  left: 50%;
-  top: -10px;
-  transform: translate(-50%, -100%);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
-  color: var(--live-fg);
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0;
-  transition: opacity var(--dur-med);
-  pointer-events: none;
-}
-.gg-folder-card.is-dragover .gg-folder-card__drop-hint {
-  opacity: 1;
-}
-.gg-folder-card.is-dragover .gg-folder-card__stage {
-  transform: perspective(1000px) translateY(-5px) scale(1.015);
-}
-.gg-folder-card.is-dragover .gg-folder-card__front-edge path:first-child {
-  stroke: var(--live);
-  stroke-width: 1.5;
-}
-.gg-folder-card.is-landing .gg-folder-card__front,
-.gg-folder-card.is-landing .gg-folder-card__front-edge {
-  animation: gg-folder-bump var(--dur-slow) var(--fc-ease);
-}
-@keyframes gg-folder-bump {
-  40% { transform: translateY(4px); }
-}
 .gg-folder-card__hint {
   font-size: var(--font-size-sm);
   line-height: 18px;
@@ -419,13 +325,4 @@
     animation: none !important;
     transition: none !important;
   }
-}
-.gg-folder-paper__branch {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-size-xs);
-  font-weight: 400;
-  color: var(--muted-fg);
 }

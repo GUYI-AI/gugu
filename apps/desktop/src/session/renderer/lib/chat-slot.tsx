@@ -21,7 +21,7 @@ export function ChatPartSlot({ chatId, part, className }: { chatId: string; part
   return <span ref={ref} className={className} data-chat-part={part} />;
 }
 
-/** Keep the project home in its renderer context, inside the empty conversation column. */
+/** Draw task-page content (the chat's folder card) in its renderer context, inside the empty conversation column. */
 export function ChatEmptyContent({ chatId, children }: { chatId: string; children: ReactNode }) {
   const slots = readShellSlots();
   const target = useSyncExternalStore(
