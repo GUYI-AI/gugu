@@ -6,7 +6,7 @@ import { MoreHorizontal } from '@/lib/icons'
 import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
-import { canEditAgentListenMode, groupInviteAccess, isProjectGroupChat } from '../../lib/groupMemberPermissions'
+import { canEditAgentListenMode, groupInviteAccess } from '../../lib/groupMemberPermissions'
 import { transferGroupOwner } from '../../lib/groupAdmin'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { MemberProfilePopover, MemberProfileRoot } from '../MemberProfilePopover'
@@ -138,7 +138,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       onChangeRole: isGroup && manageable ? (role) => { void setRole(profile, role) } : undefined,
       onChangeListenMode: canEditListenMode(profile) ? (mode) => { void setListenMode(profile, mode) } : undefined,
       transferOwner: canTransferOwner(profile)
-        ? isProjectGroupChat(chatId) ? { blockedReason: t('group.memberList.transferOwnerProjectGroup') } : { onTransfer: () => { void transferOwner(profile) } }
+        ? { onTransfer: () => { void transferOwner(profile) } }
         : undefined,
       canRemove: manageable || owned || self,
       removeLabel: !isGroup ? topicRemovalLabel(profile) : undefined,
@@ -147,7 +147,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       busy,
       editError: error,
     }
-  }, [busy, canEditListenMode, canManage, canTransferOwner, chatId, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, t, topicRemovalHint, topicRemovalLabel, transferOwner])
+  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, t, topicRemovalHint, topicRemovalLabel, transferOwner])
 
   const profileTrigger = useCallback((memberId: string): { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null => {
     const profile = profileOf(memberId)
@@ -156,7 +156,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
 
 
   // 项目群不拉人类进来:「添加成员」还在(加自己的 agent),人类那一页换成原因(GroupAddMembersSheet)。
-  const { showInvite } = groupInviteAccess(chatId, chatKind, settings)
+  const { showInvite } = groupInviteAccess(chatKind, settings)
   const mobile = useMobileShell()
 
 

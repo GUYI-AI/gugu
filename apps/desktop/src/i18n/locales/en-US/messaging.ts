@@ -496,7 +496,6 @@ export default {
     "mentionRoleHuman": "Person",
     "placeholder": "Write a message…",
     "mobilePlaceholder": "Write a message…",
-    "projectGroupPlaceholder": "Message {{name}}… @ to mention an agent",
     "removeAttachment": "Remove {{fileName}}",
     "sendFailed": "Message was not sent: {{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -559,7 +558,6 @@ export default {
     "title": "Forward"
   },
   "group": {
-    "projectGroupNoInvite": "A project group holds only you and your agents. To work with others, start a group chat in Chats.",
     "addMember": "Add member",
     "agentFlood": {
       "ledgerLoadFailed": "Could not load the record of this automatic change, so undo is unavailable. Reopen this chat later and try again.",
@@ -604,7 +602,6 @@ export default {
       "revokeAdmin": "Remove admin",
       "transferOwner": "Transfer ownership",
       "transferOwnerConfirm": "Transfer group ownership to {{name}}? {{name}} becomes the owner and you become an admin; only the new owner can transfer it again.",
-      "transferOwnerProjectGroup": "A project group's owner is the project's owner, so its ownership cannot be transferred yet.",
       "transferOwnerUnavailable": "The server does not support transferring group ownership yet. Try again after it is updated.",
       "search": "Search members, owners or engines",
       "setActive": "Switch to proactive",

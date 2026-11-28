@@ -25,9 +25,7 @@ describe('transferGroupOwner', () => {
     await expect(transferGroupOwner('group', 'heir')).rejects.toThrow('服务端尚不支持转让群主')
   })
 
-  it('explains the project-group refusal and passes other refusals through unchanged', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: 'P0001', message: 'project_group_transfer_unsupported' } })
-    await expect(transferGroupOwner('group', 'heir')).rejects.toThrow("A project group's owner is the project's owner")
+  it('passes other refusals through unchanged', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'group_owner_required' } })
     await expect(transferGroupOwner('group', 'heir')).rejects.toThrow('group_owner_required')
   })
