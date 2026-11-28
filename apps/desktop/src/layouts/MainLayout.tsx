@@ -89,8 +89,6 @@ import { usePhoneAssistant } from '../mobile/assistant/usePhoneAssistant'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
-import { readAgentCreateDefaults, rememberAgentCreateProject } from '../lib/agentCreateDefaults'
-import { rememberedChatProject } from '@gugu/core/shared/ui/agentCreateDefaultsModels'
 import { createOptimisticDmChat, createOptimisticGroupChat } from '@gugu/core/shared/ui/chatModels'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
@@ -377,11 +375,6 @@ function InnerLayout({
   const backFromPhoneChat = useCallback(() => {
     if (!phoneChatPage.current?.back()) navigateMobile(leavePhoneChat, 'pop')
   }, [leavePhoneChat])
-  const [newProjectRequest, setNewProjectRequest] = useState(0)
-  const openNewProject = useCallback(() => navigateMobile(() => {
-    setActiveTab('contacts')
-    setNewProjectRequest((n) => n + 1)
-  }, 'push'), [setActiveTab])
   const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) && !assistantOnPhone ? activeChatId : null
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
@@ -878,8 +871,6 @@ function InnerLayout({
     const host: SessionpageMessageHost = {
       // Through the outbox like any message: durable, retried, idempotent on its id.
       async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-      rememberedTaskProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-      rememberTaskProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
     }
     w.__GUGU_SESSIONPAGE_MESSAGES__ = host
     return () => {
@@ -1076,7 +1067,6 @@ function InnerLayout({
                       }, 'push')}
                       onScan={handleScan}
                       onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
-                      onNewProject={mobile ? openNewProject : undefined}
                     />
                   </div>
                   {mobile && showSessionCreate && (
@@ -1099,10 +1089,8 @@ function InnerLayout({
                     active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
                     externalContactId={externalContactId}
                     scanSeed={scanSeed}
-                    newProjectRequest={newProjectRequest}
                     onOpenMe={() => selectTab('settings')}
                     onPushedChange={setPartnersPushed}
-                    onLeave={() => navigateMobile(() => setActiveTab('chats'), 'pop')}
                     onSwitchToChat={handleSwitchToChat}
                     onOpenGroupChat={handleOpenGroupChat}
                     onOpenProjectGroup={(chatId) => navigateMobile(() => {

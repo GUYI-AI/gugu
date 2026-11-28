@@ -4,7 +4,7 @@ import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboar
 import { sessionNavContextFor } from '@renderer/features/sidebar/session-keyboard-nav-listener';
 
 /**
- * 项目块里浮着的文件夹卡(gugu-dev#181):键没有别的主人时,按 Esc 卡就让开;直接打字卡不让开,打的字落进新任务的框。
+ * 对话块里浮着的文件夹卡(gugu-dev#181):键没有别的主人时,按 Esc 卡就让开;直接打字卡不让开,打的字落进新任务的框。
  * owner 10-26:「怎么输入框一打字，彩色文件夹就消失了，这不对」—— 卡只在选了一张文件夹或按 Esc 时收起。
  *
  * 在 window 的捕获阶段接:输入框里的 Esc 是会话键盘导航的「离开输入框」,它挂在 document 上,处理完就停止冒泡,

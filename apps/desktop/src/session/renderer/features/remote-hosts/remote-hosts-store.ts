@@ -27,7 +27,7 @@ import {
   subscribeMachineLink,
   type MachineLinkState,
 } from '@renderer/lib/machine-clients';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
+import { publishAgentSessions } from '@renderer/features/sessions/stores/agent-sessions-bridge';
 import { aliasFixedId, machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
@@ -36,7 +36,6 @@ import { log } from '@renderer/utils/logger';
 import { hostConnectionState, type HostConnectionState } from './connection-status';
 import { findHomeProject } from './machine-home';
 import {
-  accountBindingsOf,
   accountCopyKey,
   accountCopyReplacesLive,
   accountFoldersOf,
@@ -210,9 +209,8 @@ export class RemoteHostsStore {
       isAssistantHome: (deviceId) => this.device(deviceId)?.assistantHome === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
-    // 各台机器上的本地项目绑的项目群(群操作、任务卡用;❌ 用它定侧栏有哪些项目)。
-    projectGroupsStore.start(
-      () => [...this.hosts.entries()].filter(([, state]) => state.synced).map(([deviceId]) => deviceId),
+    // Which agent is which session (this computer's and every connected machine's): a profile card's 「发消息」 opens it.
+    reaction(
       () => [
         ...[...appState.projects.projects.values()].flatMap((project) => {
           if (machineRegistry.machineOf(project.id)) return [];
@@ -222,8 +220,10 @@ export class RemoteHostsStore {
             })));
         }),
         ...this.allListedSessions().map(({ summary }) => ({ projectId: summary.projectId, sessionId: summary.conversationId, agentUserId: summary.agent?.userId })),
-      ],
-      () => sidebarStore.sidebarProjects.map(({ id }) => id)
+      ].flatMap(({ agentUserId, projectId, sessionId }) => agentUserId ? [[agentUserId, { projectId, sessionId }] as const] : [])
+        .sort(([a], [b]) => a.localeCompare(b)),
+      (sessions) => publishAgentSessions(new Map(sessions)),
+      { fireImmediately: true, equals: comparer.structural }
     );
     subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
     onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
@@ -801,7 +801,7 @@ export class RemoteHostsStore {
 
   /**
    * #113 没连着那台机器时,它的项目清单与群绑定照账号上记着的那份。这一端还没读到过账号上的那份就不动(❌ 拿空清单把侧栏里
-   * 它的项目清掉);连着时以那台机器此刻的回答为准(syncProjects、projectGroupsStore.refresh),这时看到的账号上那份记下来:
+   * 它的项目清掉);连着时以那台机器此刻的回答为准(syncProjects),这时看到的账号上那份记下来:
    * 断开之后它没变,就照旧列着连着时读到的(见 accountCopyReplacesLive)。
    */
   private applyAccountProjects(deviceId: string): void {
@@ -815,7 +815,6 @@ export class RemoteHostsStore {
     if (!this.accountIsNewer(deviceId)) return;
     const sessions = this.sessionsOf(deviceId).sessions;
     appState.projects.syncMachineProjects(deviceId, accountProjectsOf(deviceId, records), sessions, 'account');
-    projectGroupsStore.applyBindings(deviceId, accountBindingsOf(deviceId, records), 'account');
   }
 
   /** #113 账号上那份比这一端经连接读到的新(或这一端还没经连接读到过它):没连着时以账号上那份为准。 */

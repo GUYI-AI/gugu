@@ -16,11 +16,10 @@ import type { ComposerVerbLook, InitialSessionState } from '@renderer/features/s
 import { useInitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
-import { ComposerProjectPicker } from './composer-context-tray';
-import { describeImplicitProjectFailure, machineComposerProps } from './use-machine-create-target';
+import { TaskPlacePicker } from './task-place-picker';
+import { placeKey, usePlaceWorkspace, type TaskPlace } from './task-places';
+import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { useNewSessionMachine } from '@renderer/features/remote-hosts/use-new-session-machine';
-import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
 import { ComposerTray } from './composer-tray';
@@ -36,17 +35,14 @@ import { NEW_SESSION_DRAFT_KEY, composerDrafts } from './composer-drafts';
 import { Illustration } from '@/components/ui/Illustration';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
-// 新建页与项目首页、会话页共用底部 composer。Project context is optional in the UI.
-// The current session-page task model still requires a
-// projectId internally, so an unscoped task runs in an isolated app-owned git directory; choosing a
-// project replaces that internal context with the selected repository. Projectless sends stay in
-// the global Tasks section; selected-project sends stay under that project.
+// 新建页与对话里派任务共用底部 composer。A folder is optional in the UI. The session-page task model still requires a
+// projectId internally: a chosen folder is the local project at that path on its machine (task-places), and no folder
+// runs in that machine's isolated app-owned task workspace.
 
-// Exported so the project home and the chat's task dispatch reuse this exact createSession input and submission path;
-// the context tray controls are shared too (composer-context-tray.tsx). 新建页在这份共享 composer 上加标题。
+// Exported so the chat's task dispatch reuses this exact createSession input and submission path; the folder picker is
+// shared too (task-place-picker.tsx). 新建页在这份共享 composer 上加标题。
 export const NewSessionComposer = observer(function NewSessionComposer(props: Omit<NewSessionComposerProps, 'sessionSettings'>) {
   const { settings, reload } = useSessionSettings();
   // The composer seeds its state once: its place is held until these are read (❌ factory defaults a late value cannot change).
@@ -236,34 +232,19 @@ export const NewSessionPage = observer(function NewSessionPage({
   agentSelection,
 }: NewSessionPageProps) {
   const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
-  // An unselected project is a real first-class state, not an alias for projects[0].
+  // No folder chosen is a real first-class state (that machine's task workspace), not an alias for the first folder.
+  const [place, setPlace] = useState<TaskPlace | undefined>(undefined);
   const implicitProject = useReplica(implicitSessionHome, []);
   const implicitProjectId = implicitProject.state === 'value' ? implicitProject.value : undefined;
   const implicitProjectError = implicitProject.state === 'error'
     ? describeImplicitProjectFailure(implicitProject.error, translate)
     : null;
-
-  const effectiveProjectId = selectedId ?? implicitProjectId;
-  const openProject = (projectId: string | undefined) => {
-    setSelectedId(projectId);
-    if (!projectId) return;
-    // 人先选了别的机器再选项目,而那台机器有这个项目的文件夹:进了项目块就在那台上开(在那台上真建了任务才记上账号)。
-    // 机器还是默认的「这台电脑」(没人选过),或那台没有这个项目的文件夹(它不是候选):❌ 拿它盖掉这个项目记着的机器。
-    const machine = remote && sidebarStore.projectMembersOf(projectId).some((id) => machineRegistry.machineOf(id) === remote.deviceId)
-      ? remote.deviceId : undefined;
-    // gugu-dev#181 ⑩:选项目 = 去那个项目里开新任务,写好的话跟着进项目块新任务框的草稿。
-    prepareProjectTask(projectId, NEW_SESSION_DRAFT_KEY, machine);
-    navigate('project', { projectId });
-  };
-
-  // 项目入口。原本是贴在输入框左上角的单项页签,现在收进通栏托盘 —— 托盘还同时承载
-  // 环境与分支,信息密度换的是"发任务前一眼确认跑在哪"。
-  // gugu #2525: 控件本体抽到 composer-context-tray.tsx,与项目页、对话里派任务共用一份。
-  // 项目选择器列账号下的全部项目,与机器无关;没选项目时机器选择器定在哪台的任务工作区里跑。
-  const { remote, machineContext, devicePicker } = useNewSessionMachine(agentSelection ? agentSelection.deviceId ?? null : undefined);
-  const projectPicker = <ComposerProjectPicker selectedId={selectedId} onSelect={openProject} />;
+  // 在哪个文件夹开工(task-place-picker);没选文件夹时机器选择器定在哪台的任务工作区里跑。
+  const { remote, machineContext: pickedContext, devicePicker } = useNewSessionMachine(agentSelection ? agentSelection.deviceId ?? null : undefined);
+  const placeContext = useMachineCreateContext(place?.machine ? { deviceId: place.machine, projectId: place.projectId } : null);
+  const workspaceId = usePlaceWorkspace(place);
+  const machineContext = place ? placeContext : pickedContext;
+  const placePicker = <TaskPlacePicker chosen={place} inGroup={null} onChoose={setPlace} />;
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
@@ -275,21 +256,22 @@ export const NewSessionPage = observer(function NewSessionPage({
       <div className={sessionComposerDockBandClassName}>
         <div className={sessionComposerDockedWidthClassName}>
           <ComposerTray
-            projectPicker={projectPicker}
-            devicePicker={devicePicker}
+            projectPicker={placePicker}
+            devicePicker={place ? null : devicePicker}
             host={machineContext?.host ?? machineLibraryHost(null)}
           >
             <NewSessionComposer
               // 换机器 = 换一个创建目标:整棵重挂,上一台机器的选择(agent、模型)不带到下一台;
               // 写好的话经 draftKey 那一格跟着走。
-              key={remote?.deviceId ?? 'local'}
-              preferredProvider={agentSelection && remote?.deviceId === agentSelection.deviceId ? agentSelection.agentId : undefined}
+              key={place ? placeKey(place) : remote?.deviceId ?? 'local'}
+              preferredProvider={agentSelection && !place && remote?.deviceId === agentSelection.deviceId ? agentSelection.agentId : undefined}
               draftKey={NEW_SESSION_DRAFT_KEY}
-              {...machineComposerProps(machineContext, { projectId: effectiveProjectId })}
+              workspaceId={workspaceId}
+              {...machineComposerProps(machineContext, { projectId: place ? place.projectId : implicitProjectId })}
               onSessionCreated={onSessionCreated}
             />
           </ComposerTray>
-          {implicitProjectError && !selectedId ? (
+          {implicitProjectError && !place ? (
             <p className="mt-3 text-center text-xs text-foreground-destructive">
               {implicitProjectError}
             </p>

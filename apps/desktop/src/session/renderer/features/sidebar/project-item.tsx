@@ -13,7 +13,6 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { sessionKeyboardNav } from './session-keyboard-nav';
 import { OneListProjectRow } from './project-row-parts';
-import { useSidebarChatSignals } from '@/lib/sidebarChatsBridge';
 import { openChatOnScreen } from '@renderer/features/chats/open-chat';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useUnavailableProjects } from '@/lib/projectRecovery';
@@ -57,8 +56,6 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({ project
   // gugu-dev#181 项目就是群(账号上的项目 = 它的项目群):项目群从哪个话题叫到了你,壳发过来的那一份。
   const groupChatId = ref?.chatId;
   const unavailable = useUnavailableProjects()?.find(row => row.id === projectId || row.chatId === groupChatId);
-  const chatSignals = useSidebarChatSignals();
-  const callingTopic = chatSignals?.groupCallingTopic.get(groupChatId ?? '');
 
   if (ref?.kind === 'group') return <OneListGroupProjectRow projectId={projectId} chatId={ref.chatId} name={ref.name} activeAt={ref.activeAt} unavailable={unavailable} />;
   if (!project) return null;
@@ -67,8 +64,6 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({ project
   const projectName = ref?.name || project.name;
   const projectLabel = projectName ?? 'project';
   const openProject = () => {
-    // 行尾的数里有话题叫到你:话题不是项目行的子行,这一下就是去读它的入口(owner 11-07「红点消不掉」)。
-    if (callingTopic && groupChatId) return openChatOnScreen(callingTopic.chatId, false);
     // behavior session-page「键盘导航」: the project row is a station too, so a click moves the cursor
     // onto it — ↓ afterwards continues from here.
     sessionKeyboardNav.syncCursorFromPointer({ kind: 'project', projectId });

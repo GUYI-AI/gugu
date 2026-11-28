@@ -60,15 +60,6 @@ export const COMMANDS = defineCommands({
     defaultHotkey: 'Mod+L',
     category: 'Navigation',
   },
-  'app.newProject': {
-    whenSessionPageHidden: 'reveal',
-    label: 'New Project',
-    labelKey: 'sidebar.addProject',
-    description: 'Add a new local or SSH project',
-    iconKey: 'folder-plus',
-    defaultHotkey: 'Mod+Shift+N',
-    category: 'Navigation',
-  },
   'app.newSession': {
     whenSessionPageHidden: 'reveal',
     label: 'New Task',

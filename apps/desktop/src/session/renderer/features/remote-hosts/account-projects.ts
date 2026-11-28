@@ -1,9 +1,8 @@
-// #113 账号上记着的一台机器的项目(product spec「项目」:项目记在账号上)换成会话页里同一套形状:项目清单、群绑定、文件夹。
+// #113 账号上记着的一台机器的项目换成会话页里同一套形状:项目清单、文件夹。
 // 没连着那台机器时,侧栏、项目首页、文件夹卡读的都是这一份;连着时以那台机器此刻的回答为准。
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import type { ProjectFolder } from '@shared/core/projects/project-folders';
-import type { ProjectGroupBinding } from '@shared/core/projects/project-groups';
 import type { LocalProject } from '@shared/projects';
 import { machineCodec } from '@renderer/lib/machine-routing';
 
@@ -38,15 +37,6 @@ export function accountProjectsOf(deviceId: string, records: readonly DeviceProj
       updatedAt: createdAt,
     };
   });
-}
-
-/** 群绑定(同那台机器 `projects.listProjectGroupBindings()` 的回答)。 */
-export function accountBindingsOf(deviceId: string, records: readonly DeviceProject[]): ProjectGroupBinding[] {
-  return inbound(deviceId, records).flatMap((record) =>
-    record.chatId
-      ? [{ projectId: record.localProjectId, chatId: record.chatId }]
-      : []
-  );
 }
 
 /**

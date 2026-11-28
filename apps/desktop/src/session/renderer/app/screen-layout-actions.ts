@@ -16,7 +16,6 @@ import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
 import { contentKey, MAX_SCREEN_BLOCKS, screenLayout, type ScreenBlockContent, type ScreenLayoutSnapshot, type ScreenSession, type WindowableContent } from './screen-layout';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { chatViewOf, roomListsSession, roomOfEntry } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { tabFullscreen } from '@renderer/features/tabs/tab-fullscreen';
 import { dropShapeOf, hideDropHighlight, showDropHighlight, type DropShape } from '@renderer/lib/drop-highlight';
@@ -205,7 +204,7 @@ function showUnderEntry(content: ScreenBlockContent): void {
 }
 
 /**
- * 它算在哪一行入口下:住在这屏群里的智能体 = 这屏的入口;话题 = 它的群(项目群认项目那一行),不管从群里、通知还是链接打开。
+ * 它算在哪一行入口下:住在这屏群里的智能体 = 这屏的入口;话题 = 它的群,不管从群里、通知还是链接打开。
  * 别的 = null(它自己就是入口)。
  */
 function entryFor(content: ScreenBlockContent): string | null {
@@ -213,8 +212,7 @@ function entryFor(content: ScreenBlockContent): string | null {
   if (content.kind !== 'chat') return null;
   const room = topicRoomOf(content.chatId);
   if (!room) return null;
-  const projectId = projectGroupsStore.rowProjectOfChat(room);
-  return contentKey(projectId ? { kind: 'project', projectId } : { kind: 'chat', chatId: room });
+  return contentKey({ kind: 'chat', chatId: room });
 }
 
 /** 话题开在哪个群(它的来源线);不是话题 = null。 */
@@ -224,7 +222,7 @@ function topicRoomOf(chatId: string): string | null {
 
 /**
  * 手机的会话页 = 只摆一块的这一屏:同一个 screenLayout、同一条入口规则(话题算在它的群下),❌ 另记一份「群 → 上次话题」。
- * 手机没有项目块,项目群那一行就是它自己。返回会话页该画的那条对话。
+ * 返回会话页该画的那条对话。
  * · `fromRow`:从列表点的一行。列表盖着会话页,点的正是这屏的入口 = 回到这屏(它名下的话题),
  *   ❌ 当成桌面上「在屏里再点一次那一行 = 回群本身」;别的入口照桌面摆出来(群名下记着话题 = 回到话题)。
  * · 不是 `fromRow`:会话页已经在画 `chatId`(选了话题条的「群聊」、链接、通知、返回栈):这屏跟着它;
@@ -386,11 +384,10 @@ export function showOnScreen(content: ScreenBlockContent): void {
 
 /**
  * 回到群本身(群标题、已经在这个群的屏里再点它那一行):这个群名下记着的那一屏(从群里点开的私聊、智能体)不要了,
- * 群单独一屏。项目群认它的项目块,同 openChatOnScreen。
+ * 群单独一屏。
  */
 export function navigateToGroupRoot(chatId: string, beside = false): void {
-  const projectId = projectGroupsStore.rowProjectOfChat(chatId);
-  const root: ScreenBlockContent = projectId ? { kind: 'project', projectId } : { kind: 'chat', chatId };
+  const root: ScreenBlockContent = { kind: 'chat', chatId };
   if (beside) return showBesideOnScreen(root);
   tabFullscreen.exit();
   screenLayout.showRoot(root);

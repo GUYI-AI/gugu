@@ -288,7 +288,6 @@ export default {
     "createTask": "新建任务",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
-    "newProject": "新项目",
     "delete": "删除",
     "disableNotifications": "关闭通知",
     "deleteFailed": "无法删除这条对话",
@@ -494,7 +493,6 @@ export default {
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
-    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及智能体",
     "removeAttachment": "移除 {{fileName}}",
     "sendFailed": "消息发送失败：{{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -556,7 +554,6 @@ export default {
     "title": "转发"
   },
   "group": {
-    "projectGroupNoInvite": "项目群只有你和你的 agent。要与其他人协作，请在对话中新建群聊。",
     "addMember": "添加成员",
     "agentFlood": {
       "ledgerLoadFailed": "无法读取此次自动调整的记录，暂时无法撤回。请稍后重新打开此对话后重试。",
@@ -601,7 +598,6 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerProjectGroup": "项目群的群主就是项目主人，暂不支持转让。",
       "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
       "search": "搜索成员、主人或引擎",
       "setActive": "改为主动",
@@ -1011,23 +1007,6 @@ export default {
     "helpSend": "选择 agent",
     "helpAsk": "补充要做的事",
     "helpConfirm": "改动前先确认",
-  },
-  "projectRecovery": {
-    "unavailable": "失效",
-    "folderMissing": "本机找不到文件夹",
-    "restore": "恢复",
-    "clean": "清理",
-    "cancel": "取消",
-    "cleanLabel": "清理失效项目",
-    "cleanTitle": "清理 {{count}} 个失效项目？",
-    "cleanBody": "这些项目的群将被收起，之后仍可恢复。",
-    "checkFailed": "无法核对项目状态，请稍后重试。",
-    "incompleteHistory": "恢复记录不完整，请联系维护者核对。",
-    "invalidDirectory": "请选择一个可用的文件夹。",
-    "inspectFailed": "无法读取此文件夹，请检查访问权限。",
-    "pathConflict": "此文件夹已属于其他项目，请选择其他文件夹。",
-    "stateChanged": "项目状态已变化，请重新确认。",
-    "failed": "操作未完成，请检查文件夹访问权限和项目群权限后重试。"
   },
   "filePill": {
     "picked": "选自第 {{version}} 版"

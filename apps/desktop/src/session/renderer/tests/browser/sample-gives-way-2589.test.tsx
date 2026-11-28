@@ -21,7 +21,6 @@ const chatStore = vi.hoisted(() => {
   };
 });
 const OWNER = vi.hoisted(() => ({ ownerId: 'u1', ownerName: 'Ana', ownerAvatar: null }));
-const NO_GROUPS = vi.hoisted(() => new Set<string>());
 
 // 壳那棵树:真的 ChatListSlotHost(它把聊天列表画进侧栏那一格、把 listedGroups 发给会话页);聊天列表的行用一个替身,
 // 和真的一样从同一份聊天 store 读、在同一次渲染里画。账号上还没进聊天列表的项目,也和真的一样(#2548 ChatListPanel 的
@@ -60,7 +59,6 @@ vi.mock('@/components/ChatListPanel', async () => {
 vi.mock('@/components/chat/InnerSidebarTopics', () => ({ InnerSidebarTopics: () => null }));
 vi.mock('@/hooks/useNativeAgentChats', () => ({ useNativeAgentChats: <T,>(chats: T) => chats }));
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => () => {} }));
-vi.mock('@/lib/projectGroupChatsBridge', () => ({ useProjectGroupChats: () => NO_GROUPS }));
 vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => OWNER }));
 // 会话页这棵树:真的 SidebarOneList 与 useSampleProject;行本身用替身(这里只数行)。
 vi.mock('@/lib/sampleProject', () => ({

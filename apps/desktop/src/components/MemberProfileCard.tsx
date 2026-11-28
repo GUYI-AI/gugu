@@ -27,7 +27,7 @@ import { peopleContacts } from './contacts/contactSelectors'
 import { useContactsStore } from '../store/contactsContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
-import type { AgentSession } from '@/session/renderer/features/projects/stores/project-group-chats-bridge'
+import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { isImeComposing } from '@/lib/ime'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
@@ -124,8 +124,8 @@ export interface MemberProfileEditControls {
   onChangeRole?: (role: GroupMemberRole) => Promise<void> | void
   // @@@1208 (#857 收尾) listen-mode 变更:agent 的主人看它时父级才给这个回调,分段控件变可交互(否则只读镜像)。
   onChangeListenMode?: (mode: ListenMode) => Promise<void> | void
-  /** The group owner looking at another human: hand the group over (asks first), or why this group cannot be handed over. */
-  transferOwner?: { onTransfer: () => void } | { blockedReason: string }
+  /** The group owner looking at another human: hand the group over (asks first). */
+  transferOwner?: { onTransfer: () => void }
   canRemove?: boolean
   removeLabel?: string
   /** What the removal does, shown under the button (topics: the person can still read it). */
@@ -453,14 +453,11 @@ export function MemberProfileCard({
               variant="secondary"
               data-profile-transfer-owner={member.id}
               className="w-full"
-              onClick={'onTransfer' in editControls.transferOwner ? editControls.transferOwner.onTransfer : undefined}
-              disabled={editBusy || !('onTransfer' in editControls.transferOwner)}
+              onClick={editControls.transferOwner.onTransfer}
+              disabled={editBusy}
             >
               {t('group.memberList.transferOwner', { ns: 'messaging' })}
             </Button>
-          ) : null}
-          {editControls?.transferOwner && 'blockedReason' in editControls.transferOwner ? (
-            <div className="text-[length:var(--font-caption)] leading-[1.4] text-[var(--faint-fg)]" data-profile-transfer-owner-hint={member.id}>{editControls.transferOwner.blockedReason}</div>
           ) : null}
           {editControls?.canRemove ? (
             <button
