@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase', async () => {
 })
 vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { navigation: { currentViewId: 'home' } }, sidebarStore: { sidebarProjects: [{ id: 'actual-project' }] },
+  appState: { navigation: { currentViewId: 'home' } }, sidebarStore: {},
 }))
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { focusedBlockId: null, blocks: new Map() } }))
 vi.mock('@renderer/app/screen-layout-actions', () => ({ isScreenView: () => false, showOnScreen: vi.fn(), showBesideOnScreen: vi.fn() }))

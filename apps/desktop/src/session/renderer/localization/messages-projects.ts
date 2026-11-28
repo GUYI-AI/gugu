@@ -103,8 +103,6 @@ export const enUSProjectMessages = {
     'The default projects directory already has “{name}” and every numbered copy of it. Move or rename one of them, then send again.',
   'projects.sample.convert.create': 'The project was not created. Make sure the default projects directory exists and can be written to, then send again.',
   'projects.sample.convert.files': "The sample's files were not written into the project folder. Make sure that folder can be written to, then send again.",
-  'projects.sample.convert.group': 'The project group was not created. Check your connection, then send again.',
-  'projects.sample.convert.row': 'The project was created but has not appeared in your projects yet. Send again later.',
   'projects.sample.convert.record': "Your account's record of the sample could not be read or saved. Check your connection, then send again.",
   'projects.sample.convert.open':
     'The project was created but could not be opened. Send again; if that does not work, open the project from the sidebar and send your message there.',
@@ -365,8 +363,6 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.sample.convert.noFreeFolder': '默认项目目录中「{name}」及其所有编号副本均已存在。请移动或重命名其中一个，然后重新发送。',
   'projects.sample.convert.create': '项目创建失败。请确认默认项目目录存在且可写入，然后重新发送。',
   'projects.sample.convert.files': '无法将示例文件写入项目文件夹。请确认该文件夹可写入，然后重新发送。',
-  'projects.sample.convert.group': '项目群创建失败。请检查网络后重新发送。',
-  'projects.sample.convert.row': '项目已创建，但尚未出现在项目列表中。请稍后重新发送。',
   'projects.sample.convert.record': '无法读取或保存账号中的示例记录。请检查网络后重新发送。',
   'projects.sample.convert.open': '项目已创建，但无法打开。请重新发送；如仍失败，请从侧栏打开该项目并在其中发送消息。',
   'projects.sample.dismissFailed': '无法从你的账号中移除示例项目',

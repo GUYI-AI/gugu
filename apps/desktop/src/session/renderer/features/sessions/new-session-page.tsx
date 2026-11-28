@@ -17,7 +17,7 @@ import { useInitialSessionState } from '@renderer/features/sessions/session-conf
 import { SessionStateProvider } from '@renderer/features/sessions/session-config/session-state-context';
 import { useNavigate, useParams } from '@renderer/lib/layout/navigation-provider';
 import { TaskPlacePicker } from './task-place-picker';
-import { placeKey, usePlaceWorkspace, type TaskPlace } from './task-places';
+import { placeKey, takeNewTaskPlace, usePlaceWorkspace, type TaskPlace } from './task-places';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { useNewSessionMachine } from '@renderer/features/remote-hosts/use-new-session-machine';
 import { useWakeCloudOnInput } from '@renderer/features/remote-hosts/use-wake-cloud-once';
@@ -101,7 +101,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** 这一框是「新任务 / 定时任务」:框换色、标签进框(gugu-dev#181)。 */
   verb?: ComposerVerbLook;
   /**
-   * #7341 这个项目里从哪个文件夹开工(项目首页的文件夹卡 / 托盘上选的那一个)。
+   * #7341 这个项目里从哪个文件夹开工(群里的文件夹卡 / 托盘上选的那一个)。
    * 缺省 = 项目根目录。只能是这个项目的文件夹 —— 不是的,主进程建会话时拒掉(fail loud)。
    */
   workspaceId?: string | null;
@@ -116,7 +116,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
-  // Repository store warms lazily; touching it keeps parity with the project home / modal.
+  // Repository store warms lazily; touching it keeps parity with the modal.
   if (projectId) void getGitRepositoryStore(projectId);
 
   const state = useCreateSessionState(
@@ -233,7 +233,7 @@ export const NewSessionPage = observer(function NewSessionPage({
 }: NewSessionPageProps) {
   const { translate } = useSessionMessages();
   // No folder chosen is a real first-class state (that machine's task workspace), not an alias for the first folder.
-  const [place, setPlace] = useState<TaskPlace | undefined>(undefined);
+  const [place, setPlace] = useState<TaskPlace | undefined>(takeNewTaskPlace);
   const implicitProject = useReplica(implicitSessionHome, []);
   const implicitProjectId = implicitProject.state === 'value' ? implicitProject.value : undefined;
   const implicitProjectError = implicitProject.state === 'error'

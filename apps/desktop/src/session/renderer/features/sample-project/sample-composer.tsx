@@ -1,21 +1,18 @@
 import { observer } from 'mobx-react-lite';
 import { useMemo } from 'react';
 import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
-import { setComposerVerb } from '@/lib/composerVerbBridge';
 import {
   dismissSampleProject,
   readSampleProject,
   recordSampleProjectConversion,
 } from '@/lib/sampleProject';
 import { forgetSampleProjectOnScreen } from '@renderer/app/screen-layout-actions';
-import { openChatOnScreen } from '@renderer/features/chats/open-chat';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { asMounted, getProjectManagerStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { composerDrafts, projectDraftKey, type ComposerHandoff } from '@renderer/features/sessions/composer-drafts';
+import { NEW_SESSION_DRAFT_KEY, composerDrafts, type ComposerHandoff } from '@renderer/features/sessions/composer-drafts';
 import { composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
 import { NewSessionComposer } from '@renderer/features/sessions/new-session-page';
 import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section';
+import { requestNewTaskPlace } from '@renderer/features/sessions/task-places';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName } from '@renderer/features/sessions/session-composer-styles';
 import { fetchAppSettingValue } from '@renderer/features/settings/app-settings-client';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -29,19 +26,15 @@ import { log } from '@renderer/utils/logger';
 import { sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import type { SampleProjectContent } from './content/types';
 import { convertSampleProject, sampleConversionOf, type SampleConversionDeps, type SampleConversionFailure } from './sample-conversion';
-import { whenGroupRowShown } from './sample-group-row';
 
 type Translate = ReturnType<typeof useSessionMessages>['translate'];
 
-/** 示例那一框写了一半的话暂存在这一格;变成项目那一刻整格挪进那个项目的新任务框(prepareProjectTask)。 */
+/** 示例那一框写了一半的话暂存在这一格;变成项目那一刻整格挪进新任务页的那一格(NEW_SESSION_DRAFT_KEY)。 */
 export const SAMPLE_DRAFT_KEY = 'sample-project';
-
-/** 示例变成项目之后,要等它那一行出现在左侧列表里多久(群进聊天列表、项目表重读)。 */
-const ROW_WAIT_MS = 20_000;
 
 /**
  * #2569 示例底下是和项目里一样的新任务框(同一个 NewSessionComposer:智能体、模型、权限照新任务的默认)。
- * 还没有项目,所以按发送 = 先把示例变成这个人自己的项目(sample-conversion),再由那个项目的新任务框把这一句发出去。
+ * 还没有项目,所以按发送 = 先把示例变成这个人自己的文件夹(sample-conversion),再由新任务页(选好这个文件夹)把这一句发出去。
  * 发不了要说为什么:还没有装好的智能体、正在装;变的哪一步没成、接下来能怎么做(原因进日志);❌ 只把发送键灰掉。
  */
 export const SampleComposer = observer(function SampleComposer({ ownerId, content }: { ownerId: string; content: SampleProjectContent }) {
@@ -131,10 +124,6 @@ export function sampleConversionFailureLine(failure: SampleConversionFailure, tr
       return translate('projects.sample.convert.create');
     case 'files':
       return translate('projects.sample.convert.files');
-    case 'group':
-      return translate('projects.sample.convert.group');
-    case 'row':
-      return translate('projects.sample.convert.row');
     case 'record':
       return translate('projects.sample.convert.record');
     case 'open':
@@ -144,7 +133,7 @@ export function sampleConversionFailureLine(failure: SampleConversionFailure, tr
 
 /**
  * 变成项目的每一步落到哪:建项目走「新建项目」那一条(CreateProjectNameForm 同一个 createProject,默认项目目录 + 名字),
- * 文件写进项目文件夹,项目群 ensureProjectGroup,这一句经 prepareProjectTask 交给项目的新任务框(和换项目带草稿同一条)。
+ * 文件写进项目文件夹,这一句挪进新任务页的草稿、新任务页选好这个文件夹(requestNewTaskPlace)。
  */
 function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: Translate): SampleConversionDeps {
   return {
@@ -152,7 +141,6 @@ function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: 
     signedIn: () => readAssistantShellBridge()?.getSnapshot()?.ownerId === userId,
     readKey: () => readSampleProject(userId),
     recordProject: (projectId) => recordSampleProjectConversion(userId, { projectId }),
-    recordGroup: (projectId, chatId) => recordSampleProjectConversion(userId, { projectId, chatId }),
     dismiss: () => dismissSampleProject(userId),
     // 项目已经交出去了,示例那一块不在了:框下说不了,用一条提示说(下次读键时会再删,见 use-sample-project)。
     dismissFailed: () => toast({ tier: 'error', title: translate('projects.sample.dismissFailed'), description: translate('projects.sample.dismissFailedHint') }),
@@ -183,35 +171,19 @@ function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: 
       const written = await rpc.workspace.files.writeFile(projectId, workspaceId, name, text);
       if (!written.success) throw new Error('message' in written.error ? written.error.message : written.error.type);
     },
-    ensureGroup: async (projectId) => {
-      const group = await rpc.projects.ensureProjectGroup(projectId);
-      if (!group.success) throw new Error(group.error.message);
-      return group.data.chatId;
-    },
-    whenRowShown: (chatId, nudge, open) => {
-      // 人又按了一次发送(上次停在这一步):这算人按的重试,可以叫项目表再读一次(account-projects-store 抬头)。
-      if (nudge) void accountProjectsStore.refresh();
-      return whenGroupRowShown(chatId, open, ROW_WAIT_MS);
-    },
     handOff: (projectId) => {
+      const path = getProjectStore(projectId)?.data?.path;
+      if (!path) throw new Error(`project ${projectId} has no folder path`);
       const draft = composerDrafts.forKey(SAMPLE_DRAFT_KEY);
       draft.setHandoff(turn);
-      prepareProjectTask(projectId, SAMPLE_DRAFT_KEY);
-      if (composerDrafts.forKey(projectDraftKey(projectId)) !== draft) {
+      composerDrafts.moveToEmpty(SAMPLE_DRAFT_KEY, NEW_SESSION_DRAFT_KEY);
+      if (composerDrafts.forKey(NEW_SESSION_DRAFT_KEY) !== draft) {
         draft.setHandoff(null);
-        throw new Error(`project ${projectId} already has an unsent first message`);
+        throw new Error('the new-task box already has an unsent message');
       }
-      appState.navigation.navigate('project', { projectId });
+      requestNewTaskPlace({ machine: null, path, projectId });
+      appState.navigation.navigate('new-session');
       forgetSampleProjectOnScreen();
-    },
-    // 项目在别的电脑上,这台电脑没有它的文件夹:和点它那一行一样打开它的群,这一句带进群里的新任务框(派到哪台电脑由人在那里选)。
-    // 交过去的只有这一句话:示例的说明进不了那一框,示例的文件在那台电脑的项目文件夹里。
-    handOffToGroup: (chatId) => {
-      const words = composerDrafts.get(SAMPLE_DRAFT_KEY);
-      setComposerVerb(chatId, 'task', words, { name: accountProjectsStore.project(chatId)?.name ?? '', joinable: true, inGroup: true });
-      openChatOnScreen(chatId, false);
-      forgetSampleProjectOnScreen();
-      composerDrafts.discard(SAMPLE_DRAFT_KEY);
     },
     logError: (message, error) => log.error(`[sample-project] ${message}`, { error: error instanceof Error ? error.message : String(error) }),
   };
