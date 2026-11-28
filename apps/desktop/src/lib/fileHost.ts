@@ -4,8 +4,7 @@ import { useDevicesStore } from '../store/devicesContext'
 import { i18n } from '../i18n'
 import { UI_EVENTS } from './uiEvents'
 import { fileMetadata } from './fileAccess'
-import { chatFileMetadata } from './fileMetadataReplica'
-import { useReplica } from './replica'
+import { replica, useReplica } from './replica'
 import { rendererLogger } from './log'
 
 const log = rendererLogger('file-host')
@@ -13,17 +12,27 @@ const log = rendererLogger('file-host')
 export type FileHost = { device: string; account: string }
 
 /**
- * A project chat's file kept on the machine that sent this version (uploaded only when someone opens it): which machine
- * and whose account.
- * Null for every other file, and while unknown: it only says where the file is, so a failed read draws nothing.
+ * A project chat's file kept on the machine that sent its current version (uploaded only when someone opens it): which
+ * machine and whose account. Null for every other file, and while unknown: it only says where the file is, so a failed
+ * read draws nothing. A version's machine never changes, so the answer changes only with the current version, which
+ * `workspace_changed` names (@@@room-invalidation): read once, then when that revision names the item.
  */
+export const fileHostOf = replica({
+  name: 'file-host',
+  scope: 'account',
+  fresh: Infinity,
+  keep: 5 * 60_000,
+  read: async (_accountId: string, itemId: string): Promise<FileHost | null> => {
+    const metadata = await fileMetadata(itemId)
+    return metadata.status === 'ready' && metadata.revision.source === 'local' && metadata.revision.host_device_id && metadata.revision.host_account_id
+      ? { device: metadata.revision.host_device_id, account: metadata.revision.host_account_id }
+      : null
+  },
+})
+
 export function useFileHost(itemId: string | null): FileHost | null {
-  const reading = useReplica(chatFileMetadata, itemId ? [itemId, null] : null)
-  if (reading.state !== 'value') return null
-  const metadata = reading.value
-  return metadata.status === 'ready' && metadata.revision.source === 'local' && metadata.revision.host_device_id && metadata.revision.host_account_id
-    ? { device: metadata.revision.host_device_id, account: metadata.revision.host_account_id }
-    : null
+  const reading = useReplica(fileHostOf, itemId ? [itemId] : null)
+  return reading.state === 'value' ? reading.value : null
 }
 
 /** The machine that keeps a version, while it is off: its name (`''` when it has none), and the version that is waiting on it. */

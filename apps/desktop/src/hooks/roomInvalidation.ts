@@ -2,6 +2,7 @@ import { readMemberRosterRevision, readRevisionResourceKey, type AccountRevision
 import { agentFloodAdjustment } from '../lib/agentFloodAdjustments'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { fileStorageUsage } from '../components/chat/fileStorageUsage'
+import { fileHostOf } from '../lib/fileHost'
 import { groupSettings } from '../components/chat/useGroupChatSettings'
 import { groupRoster } from './useRoomCollab'
 import { invalidateTopicsOn } from './useTopics'
@@ -26,6 +27,7 @@ const ALL = '*'
  *   which carries its role (any room: a topic's authority follows its source line).
  * - topics: chat_changed naming a topic (`invalidateTopicsOn`).
  * - file storage usage: workspace_changed, message_file_changed (reservations also lapse by time: the model's poll).
+ * - which machine keeps a chat file's current version (`fileHostOf`): workspace_changed naming the item.
  * - agent-flood ledger rows: chat_members_changed (an undo is listen modes going back).
  * - a closed conversation's held overlays and read positions: reactions, receipts, read positions, who is in it
  *   (`WindowVerification`, @@@window-verified).
@@ -64,7 +66,13 @@ export function invalidateRoomsOn(userId: string, subscribeAccountRevision: Subs
     }),
     subscribeAccountRevision('group_collab_changed', (operations) => later(pending.rosters, chatIdsOf('group_collab_changed', operations))),
     subscribeAccountRevision('chat_meta_changed', () => later(pending.settings, [ALL])),
-    subscribeAccountRevision('workspace_changed', (operations) => later(pending.storage, chatIdsOf('workspace_changed', operations))),
+    subscribeAccountRevision('workspace_changed', (operations) => {
+      later(pending.storage, chatIdsOf('workspace_changed', operations))
+      for (const operation of operations) {
+        const itemId = readRevisionResourceKey(operation.payload, 'workspace_changed').entityId
+        if (itemId) void fileHostOf.refresh(itemId)
+      }
+    }),
     subscribeAccountRevision('message_file_changed', (operations) => later(pending.storage, chatIdsOf('message_file_changed', operations))),
     invalidateTopicsOn(userId, subscribeAccountRevision),
     windows.watch(userId, subscribeAccountRevision),
