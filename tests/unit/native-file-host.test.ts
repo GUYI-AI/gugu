@@ -31,9 +31,12 @@ async function fixture() {
 
 describe('native file capabilities are scoped and never expose incomplete originals', () => {
   it('publishes as the authenticated owner and refuses a lost account or closed window', async () => {
-    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' } }
+    const f = await fixture(), request = { chatId: 'group', file: { name: 'file.bin', path: join(f.root, 'file.bin'), size: 3, contentType: 'application/octet-stream' }, accountProject: true }
     await expect(f.host.publish(1, request)).resolves.toEqual({ id: 'item', version: 1 })
-    expect(f.publish).toHaveBeenCalledWith('group', request.file, 'owner', undefined, undefined)
+    // The window says whether the chat is one of the account's projects; the publisher is handed its word, for a plan too.
+    expect(f.publish).toHaveBeenCalledWith('group', request.file, 'owner', undefined, undefined, true)
+    await expect(f.host.publish(1, { chatId: 'group', accountProject: false })).resolves.toBe(true)
+    expect(f.publication).toHaveBeenCalledWith('group', 'owner', false)
     f.account(null)
     await expect(f.host.publish(1, request)).rejects.toThrow('unavailable')
     expect(f.publish).toHaveBeenCalledOnce()

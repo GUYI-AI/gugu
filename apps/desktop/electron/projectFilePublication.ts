@@ -25,9 +25,10 @@ export type ProjectFileNextVersion = { itemId: string; expectedVersion: number }
  * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the account's
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
  * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
- * names its files before the agent's DM exists).
+ * names its files before the agent's DM exists). `accountProject`: whether the chat is one of this account's projects, as
+ * the caller already knows (the window reads the account's project list once); not given, the publisher asks.
  */
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; task?: boolean; itemId?: string }
+export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; task?: boolean; itemId?: string; accountProject?: boolean }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
@@ -43,22 +44,22 @@ export function createProjectFilePublisher(deps: {
   storage(): Promise<FileStorage>
   /** This device's project bound to the chat — the one the account records for it (device_projects), so the publication names a project the account knows. */
   project(chatId: string): Promise<string | undefined>
-  /** Whether the chat is one of this account's projects (its project group), whatever folders its machines bind. */
+  /** Whether the chat is one of this account's projects (its project group), whatever folders its machines bind: asked only when the caller does not say. */
   projectChat(chatId: string): Promise<boolean>
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
   /** Null: not a project chat, so the ordinary upload decides. */
-  const place = async (chatId: string, task = false) => {
+  const place = async (chatId: string, task = false, accountProject?: boolean) => {
     const identity = await deps.identity()
     if (task) return { identity, projectId: DEVICE_STORE, storage: null }
     const bound = await deps.project(chatId)
-    if (!bound && !await deps.projectChat(chatId)) return null
+    if (!bound && !(accountProject ?? await deps.projectChat(chatId))) return null
     return { identity, projectId: bound ?? DEVICE_STORE, storage: await deps.storage() }
   }
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
-    store?: Parameters<Publisher>[4], { message, next, task, itemId }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
-    const here = await place(chatId, task)
+    store?: Parameters<Publisher>[4], { message, next, task, itemId, accountProject }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
+    const here = await place(chatId, task, accountProject)
     if (!here) return null
     if (here.storage?.proactive_upload) return store ? store() : null
     const handed = file.path
@@ -120,7 +121,7 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, store, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return Object.assign(publish, { async local(chatId: string) { const here = await place(chatId); return !!here && !here.storage?.proactive_upload } })
+  return Object.assign(publish, { async local(chatId: string, accountProject?: boolean) { const here = await place(chatId, false, accountProject); return !!here && !here.storage?.proactive_upload } })
 }
 
 /**

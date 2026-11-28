@@ -152,11 +152,11 @@ function fixture(proactive = false, identity = { accountId: 'owner', deviceId: '
     if (name === 'workspace_get_as') return [row]
     throw new Error(`Unexpected RPC ${name}`)
   })
-  const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
+  const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {}), projectChat = vi.fn(async (chat: string) => chat !== 'ordinary')
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
     root: async id => id === 'project' ? root : id === 'device-store' ? store : null, project: async chat => chat === 'group' ? 'project' : undefined, rpc, env, preview,
-    storage: async () => ({ ...DEFAULT_FILE_STORAGE, proactive_upload: proactive, ...storage }), projectChat: async chat => chat !== 'ordinary' })
-  return { publish, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
+    storage: async () => ({ ...DEFAULT_FILE_STORAGE, proactive_upload: proactive, ...storage }), projectChat })
+  return { publish, rpc, store: cloud, preview, projectChat, account: (value: string) => { accountId = value } }
 }
 describe('project file publication runs before document conversion or cloud upload', () => {
   it('publishes only metadata by default and stores authentic workspace fields in the existing local index', async () => {
@@ -300,6 +300,29 @@ describe('a published image offers its preview', () => {
     f.preview.mockRejectedValueOnce(new Error('preview refused'))
     await expect(f.publish('group', image, null, 'owner', undefined, { message })).resolves.toMatchObject({ message: { id: 'message' } })
     await vi.waitFor(() => expect(logged.warn).toHaveBeenCalledWith({ item: 'item', error: 'Error: preview refused' }, 'image preview offer failed'))
+  })
+})
+
+// A chat send's window reads the account's project list once and says so with each publication: nothing is asked per file.
+describe('the caller\'s word on whether the chat is one of the account\'s projects', () => {
+  it('decides an unbound chat\'s place without asking the backend', async () => {
+    const f = fixture()
+    await expect(f.publish.local('elsewhere', true)).resolves.toBe(true)
+    await expect(f.publish.local('elsewhere', false)).resolves.toBe(false)
+    expect(await f.publish('elsewhere', file, null, 'owner', f.store, { accountProject: false })).toBeNull()
+    expect(f.rpc).not.toHaveBeenCalled(); expect(f.store).not.toHaveBeenCalled()
+    await f.publish('elsewhere', file, null, 'owner', undefined, { accountProject: true })
+    expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_chat: 'elsewhere', p_project: 'device-store' })
+    expect(f.projectChat).not.toHaveBeenCalled()
+  })
+  it('a chat bound here is a project whatever the caller says; the storage setting is still read at commit', async () => {
+    const f = fixture()
+    await expect(f.publish.local('group', false)).resolves.toBe(true)
+    // The setting changed to upload after the plan: the commit reads it again and hands the file to the ordinary uploader.
+    const changed = fixture(true)
+    expect(await changed.publish('elsewhere', file, null, 'owner', changed.store, { accountProject: true })).toEqual(row)
+    expect(changed.store).toHaveBeenCalledOnce(); expect(changed.rpc).not.toHaveBeenCalled()
+    expect(f.projectChat).not.toHaveBeenCalled(); expect(changed.projectChat).not.toHaveBeenCalled()
   })
 })
 
