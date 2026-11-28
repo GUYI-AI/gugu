@@ -23,6 +23,12 @@ export function annotationTargetName(target: string): string {
   return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1) || target;
 }
 
+/** The readable text of a message, including comments sent without a separate caption. */
+export function annotatedMessageText(words: string, annotations: readonly TurnAnnotation[] | null | undefined): string {
+  if (!annotations?.length) return words;
+  return [words, ...annotations.map(a => [a.target, a.comment].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n');
+}
+
 /** The agent's one text block for a message's annotations, ahead of the person's own words. */
 export function annotationPromptText(annotations: readonly TurnAnnotation[] | undefined): string | null {
   return annotations?.length ? annotations.map(annotation => annotation.promptText).join('\n\n') : null;

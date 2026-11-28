@@ -50,7 +50,7 @@ import { turnFailureMarker } from '../../shared/ui/systemNotice'
 import { sessionArchiveRefusesMessage, type SessionArchivalState } from '../../shared/sessionArchival'
 import { beginInboxAttempt, clearInboxReceiptRetry, clearInboxRetry, resetInboxRetries, retryInboxFailure, retryInboxReceipt } from './inboxRetry'
 import { isTransientNetworkError } from '../../shared/networkError'
-import { annotationPromptText } from '@gugu/session-core/acp/client'
+import { annotatedMessageText, annotationPromptText } from '@gugu/session-core/acp/client'
 import { annotationsFromRow } from '../../cloud/messageItem'
 
 const log = coreLogger('agent-inbox-reader')
@@ -1019,8 +1019,8 @@ async function prepareMessage(
   const where: AttachmentWhere | null = !attachment ? null
     : attachment.source.kind === 'gone' ? 'gone' : { fetch: { source_message_id: `msg:${row.id}` } }
   const item = attachment?.source.kind === 'item' ? { itemId: attachment.source.itemId, version: attachment.source.version } : null
-  // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  const content = [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+  // Keep the readable body in the delivery even offline. The agent's location and selected source travel beside it.
+  const content = annotatedMessageText(`${row.content}${attachmentLocationLines(item, where)}`, row.annotations)
   const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
   const chat = { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
     ownDm: (row.chatKind === 'dm' || row.chatKind === 'ai') && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
@@ -1032,6 +1032,7 @@ async function prepareMessage(
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
+      annotationContext: annotationPromptText(row.annotations ?? undefined),
       content,
       replyTo: row.replyToMessageId && row.replyToSenderUserId
         ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
@@ -1076,6 +1077,7 @@ function rebuildEnvelopeWithThreadContext(
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
+      annotationContext: annotationPromptText(row.annotations ?? undefined),
       content,
       replyTo: row.replyToMessageId && row.replyToSenderUserId
         ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
