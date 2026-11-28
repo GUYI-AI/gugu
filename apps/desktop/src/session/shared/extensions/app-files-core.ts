@@ -886,7 +886,7 @@ export function createAppFiles(platform: FilesPlatform) {
     }
     return file;
   }
-  async function localFile(surface: FileSurface, ref: ChatFileRef, version?: number) {
+  async function localFile(surface: FileSurface, ref: ChatFileRef, version: number) {
     const file = await fileFor(surface, ref, version, true);
     if (!file) return null;
     const r = file.revision, metadata = r.workspace;
@@ -1691,8 +1691,7 @@ export function createAppFiles(platform: FilesPlatform) {
     },
 
     async downloadSource(surface: FileSurface, args: { ref: ChatFileRef }): Promise<DownloadSource> {
-      const local = await localFile(surface, args.ref);
-      if (local) return { name: savedFileName(local.entry), kind: 'file', file: local.file };
+      // The current version is the database's to say; its bytes are read here first when this machine keeps them (`fileFor`).
       const { token, userId } = await platform.account();
       const row = await readable(surface, { token, userId }, args.ref, 'saving');
       const name = savedFileName({ name: row.filename, contentType: row.content_type });
@@ -1764,19 +1763,14 @@ export function createAppFiles(platform: FilesPlatform) {
 
     /**
      * `files.forward`: what the forward page sends — each file read as a download reads it (the page's own file, or
-     * `files:read`: forwarding a reference gives no one more than reading it does), all of one chat. A working copy's
-     * file goes as its chat file at the version the computer published.
+     * `files:read`: forwarding a reference gives no one more than reading it does), all of one chat, each at its
+     * current version.
      */
     async forwardTargets(surface: FileSurface, args: { refs: ChatFileRef[] }): Promise<AppForwardFilesDetail> {
       if (args.refs.length === 0) throw new AppFileError('invalid', 'files.forward(files): give one file or more');
       const { token, userId } = await platform.account();
+      // The version sent is the current one, as the database says: this device's records know only the versions it keeps.
       const files = await Promise.all(args.refs.map(async (ref) => {
-        const local = await localFile(surface, ref);
-        if (local) {
-          const file = { chatId: local.file.revision.chat_id!, itemId: local.entry.id, version: local.entry.version!, name: local.entry.name, document: false };
-          await local.file.dispose();
-          return file;
-        }
         const row = await readable(surface, { token, userId }, ref, 'forwarding');
         return { chatId: row.chat_id, itemId: row.id, version: row.version, name: row.filename, document: row.kind === 'document' };
       }));
