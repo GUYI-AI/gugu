@@ -35,7 +35,7 @@ function AgentFaces({ agentIds }: { agentIds: readonly string[] }) {
       {agentIds.slice(0, AVATARS_SHOWN).map((id) => (
         <Avatar key={id} seed={id} name={identities?.[id]?.display_name ?? ''} avatarUrl={identities?.[id]?.avatar} size="xs" isAgent still />
       ))}
-      {more > 0 ? <small className="pl-1.5 text-foreground-passive">{`+${more}`}</small> : null}
+      {more > 0 ? <small className="pl-2 text-foreground-passive">{`+${more}`}</small> : null}
     </span>
   );
 }
@@ -80,7 +80,7 @@ export const TaskPlacePicker = observer(function TaskPlacePicker({
       onClick={() => choose(place)}
       title={place.path}
       data-testid="task-place"
-      className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-row-hover disabled:opacity-50 disabled:hover:bg-transparent"
+      className="flex w-full min-w-0 items-center gap-2 h-8 rounded-md px-2 text-left hover:bg-row-hover disabled:opacity-50 disabled:hover:bg-transparent"
     >
       <Folder className="size-3.5 shrink-0" />
       <span className="min-w-0 shrink truncate">{basenameFromAnyPath(place.path) || place.path}</span>
@@ -124,7 +124,7 @@ export const TaskPlacePicker = observer(function TaskPlacePicker({
               aria-pressed={device === machine}
               onClick={() => setDevice(device === machine ? undefined : machine)}
               data-testid="task-place-device-filter"
-              className={cn('rounded-md px-2 py-0.5 text-xs hover:bg-row-hover', device === machine ? 'bg-row-selected text-foreground' : 'text-foreground-muted')}
+              className={cn('h-6 rounded-md px-2 text-xs hover:bg-row-hover', device === machine ? 'bg-row-selected text-foreground' : 'text-foreground-muted')}
             >
               {machineLabel(machine, translate)}
             </button>
@@ -141,7 +141,7 @@ export const TaskPlacePicker = observer(function TaskPlacePicker({
         <button
           type="button"
           data-testid="task-place-pick"
-          className="flex w-full items-center gap-2 rounded-md border-t border-border px-2 py-1.5 text-left hover:bg-row-hover"
+          className="flex w-full items-center gap-2 rounded-md h-8 border-t border-border px-2 text-left hover:bg-row-hover"
           onClick={() => {
             void pickOther().catch((error: unknown) => {
               log.error('[tasks] choosing a folder for the new task failed', { machine: device ?? null, error });

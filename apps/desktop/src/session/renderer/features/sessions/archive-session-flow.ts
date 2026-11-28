@@ -120,8 +120,8 @@ async function undoArchive(archived: ArchivedSessionRef[]): Promise<void> {
   }
 }
 
-export function requestArchiveSession(args: { projectId: string; sessionId: string }): void {
-  const { projectId, sessionId } = args;
+export function requestArchiveSession(args: { sessionId: string }): void {
+  const { sessionId } = args;
   if (!sessionRegistry.get(sessionId)?.sessions.has(sessionId)) {
     log.error('[gugu-archive] 要归档的会话不在列表里', { sessionId });
     return;

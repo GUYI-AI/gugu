@@ -251,7 +251,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
             // task 全部活会话时才离开)。
             const sessionId = archiveTargetSessionId();
             if (!sessionId) return;
-            requestArchiveSession({ projectId, sessionId });
+            requestArchiveSession({ sessionId });
           },
         },
 

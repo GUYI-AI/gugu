@@ -37,7 +37,7 @@ export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sess
     innerSidebarChat.get() === null;
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
-    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),
+    archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ sessionId })),
     'copy-id': () => void copySessionId(sessionId),
   };
   return (
