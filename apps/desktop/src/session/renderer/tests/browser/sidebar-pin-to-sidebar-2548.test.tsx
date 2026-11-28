@@ -1,5 +1,5 @@
 /**
- * #2548 固定到左侧栏: the session row menu offers it for a top-level session only, and clicking it writes through the
+ * #2548 固定到左侧栏: the session row menu offers it for every session, a child too, and clicking it writes through the
  * row's own session store. It is set once per agent, so by the shared order (session/shared/menu-table.ts
  * @@@menu-order) it is the first row of 更多.
  */
@@ -45,7 +45,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
     remoteSession: () => undefined,
     agentNameOnHoverEnabled: false,
-    expandedProjectIds: new Set<string>(),
     launchedByAssistant: () => false,
   },
 }))
@@ -135,8 +134,8 @@ it('already pinned: offers 取消固定到左侧栏, which unpins', async () => 
   expect(state.setSessionPinnedToSidebar.mock.calls).toEqual([['conv-1', false]])
 })
 
-it('a child session never offers it', async () => {
+it('a child session offers it too', async () => {
   state.parentSessionId = 'parent-1'
   const items = await openMenu()
-  expect(sidebarItem(items), `menu: ${labels(items).join(' | ')}`).toBeUndefined()
+  expect(sidebarItem(items)?.textContent?.trim(), `menu: ${labels(items).join(' | ')}`).toMatch(/^(固定到左侧栏|Pin to sidebar)$/)
 })

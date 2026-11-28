@@ -33,7 +33,7 @@ export type SessionMenuItem = MenuTableItem<SessionMenuAction>
 export type SessionMenuState = {
   /** 置顶 acts on the row this agent shows as in the left list (see {@link SessionMenuPin}). */
   pinned: boolean
-  /** 固定到左侧栏: null = not offered (a child session never is a row of the left list). */
+  /** 固定到左侧栏: null = not offered (the row drawing it has no agent to pin). */
   sidebarPin: 'pin' | 'unpin' | null
   /** The task is already archived: no archive. */
   archived?: boolean
@@ -134,7 +134,7 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   // Archive: how every finished task ends, so as frequent as tasks are started. Undone from its toast or history, so
   // not destructive: the last top-level row.
   if (!state.archived) items.push({ id: 'archive', label: session('task.archiveTaskTitle'), icon: 'archive' })
-  // 更多 — pin to the sidebar: set once for an agent that lives in a group or project.
+  // 更多 — pin to the sidebar: set once for an agent that lives in a group or under a parent session.
   if (state.sidebarPin) {
     items.push(state.sidebarPin === 'unpin'
       ? { id: 'sidebar-pin', label: session('task.unpinFromSidebar'), icon: 'sidebar-off', fold: true }

@@ -16,9 +16,10 @@ import { openSidebarSession } from './sidebar-session-item';
 import { withMountedSession } from './with-mounted-session';
 
 /**
- * #2548 a top-level task outside every project whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent): no
- * agent conversation stands for it, so it is drawn as the conversation row it would be (OneListRow) wearing the session's
- * own avatar and status, with its title and when it was last used. A click opens the task as its sidebar row always did.
+ * #2548 a session the one list draws without a conversation behind it: a top-level task whose session has no 咕咕
+ * identity (sidebarStore.tasksWithoutAgent), or a pinned agent's session when the chat list has no DM with that agent
+ * (pinsWithoutChat). It is drawn as the conversation row it would be (OneListRow) wearing the session's own avatar and
+ * status, with its title. A click opens the session as its sidebar row always did.
  * Right click = the session menu (session/shared/session-menu.ts, entry 'one-list-task'): the same
  * rename / archive / copy id, through the same flows, as the task's sidebar row.
  */

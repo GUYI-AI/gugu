@@ -52,7 +52,6 @@ const state = vi.hoisted(() => ({
   live: null as unknown as Live,
   items: [] as Item[],
   agents: new Map<string, string>(),
-  projectChats: new Map<string, string>(),
   placementReads: 0,
   openChatOnScreen: vi.fn(),
   navigateToGroupRoot: vi.fn(),
@@ -60,7 +59,6 @@ const state = vi.hoisted(() => ({
   closeInfoTab: vi.fn(),
   infoShown: false,
   openSessionWhenReady: vi.fn(),
-  prepareProjectTask: vi.fn(),
   toggleIdleExpanded: vi.fn(),
   moveSessionUnder: vi.fn(),
   showDropHighlight: vi.fn(),
@@ -78,16 +76,6 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { bindingFor: (id: string) => (state.agents.has(id) ? { agentUserId: state.agents.get(id) } : undefined) },
 }));
-// The account project list: each project here has one local project (its row id) and its group (projectChats).
-const localOfChat = (chatId: string) => [...state.projectChats].find(([, chat]) => chat === chatId)?.[0];
-vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
-  accountProjectsStore: {
-    get projects() { return [...state.projectChats].map(([, chatId]) => ({ chatId, archived: false })); },
-    projectOfLocal: (projectId: string) => (state.projectChats.has(projectId) ? { chatId: state.projectChats.get(projectId) } : undefined),
-    membersOf: (chatId: string) => { const local = localOfChat(chatId); return local ? [local] : []; },
-    representativeOf: (chatId: string) => localOfChat(chatId),
-  },
-}));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: (...args: unknown[]) => state.openChatOnScreen(...args) }));
 // The group head goes back to the group itself (#2709): whatever was opened from it and parked on its screen goes.
 vi.mock('@renderer/app/screen-layout-actions', async (original) => ({ ...(await original<Record<string, unknown>>()), navigateToGroupRoot: (...args: unknown[]) => state.navigateToGroupRoot(...args) }));
@@ -99,7 +87,6 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   closeInfoTab: (...args: unknown[]) => state.closeInfoTab(...args),
   infoTabOf: () => (state.infoShown ? { shown: true } : null),
 }));
-vi.mock('@renderer/features/projects/project-task-entry', () => ({ prepareProjectTask: (...args: unknown[]) => state.prepareProjectTask(...args) }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
 vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 vi.mock('./sample-inner-sidebar', () => ({ SampleInnerSidebar: () => null }));
@@ -110,11 +97,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
       state.placementReads += 1;
       return { nodeById: new Map(state.items.map((entry) => [entry.id, { item: entry, children: [] }])) };
     },
-    get sidebarProjects() {
-      return [...state.projectChats].map(([id, chatId]) => ({ kind: 'local', id, chatId }));
-    },
-    projectMembersOf: (row: string) => [row],
-    rowProjectIdOf: (id: string) => id,
     remoteSession: () => null,
     expandedSessionIds: new Set<string>(),
     get idleExpandedProjectIds() { return state.live.shownMore; },
@@ -198,19 +180,17 @@ beforeEach(() => {
   state.openInfoTab.mockClear();
   state.closeInfoTab.mockClear();
   state.infoShown = false;
-  state.prepareProjectTask.mockClear();
   // #2599 where each lives: `mine-in-group` was created in Planning; `mine-elsewhere` in a DM; `member-only` in a DM too, though
-  // it is a member of both groups; `shop-chat-agent` in the shop project's group with no project chosen (so in the project).
+  // it is a member of both groups; `shop-task`, `shop-idle` and `shop-chat-agent` in the Shop group.
   state.items = [
     item('mine-in-group', 'p-x', running, 0, null, 'group'),
     item('mine-elsewhere', 'p-y', idle, 0, null, 'dm'),
-    item('shop-task', 'p-shop', running),
-    item('shop-idle', 'p-shop'),
+    item('shop-task', 'p-shop', running, 0, null, 'shop-chat'),
+    item('shop-idle', 'p-shop', idle, 0, null, 'shop-chat'),
     item('member-only', 'p-y', running, 0, null, 'dm'),
     item('shop-chat-agent', 'p-y', idle, 0, null, 'shop-chat'),
   ];
   state.agents = new Map([['mine-in-group', 'agent-a'], ['mine-elsewhere', 'agent-b'], ['member-only', 'agent-m'], ['shop-chat-agent', 'agent-c']]);
-  state.projectChats = new Map([['p-shop', 'shop-chat']]);
   publishChatSummaries([
     { id: 'group', kind: 'group', name: 'Planning', unread_count: 0, member_user_ids: ['agent-a', 'agent-m', 'human', 'someone-elses-agent'] },
     { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0, member_user_ids: ['agent-a', 'agent-m'] },
@@ -233,9 +213,8 @@ afterEach(() => {
 // Navigation puts what it points at on the screen (screen-layout-actions in the app): the screen's entry is what the column hangs on.
 // `fromColumn` = one of the column's rows opened it (sidebar-session-item: inside the screen, which stays the entry's).
 const screenContent = (view: string, params: Record<string, unknown>): ScreenBlockContent | undefined => {
-  const { chat, project, session } = params as { chat?: { chatId: string }; project?: { projectId: string }; session?: { sessionId: string } };
+  const { chat, session } = params as { chat?: { chatId: string }; session?: { sessionId: string } };
   if (view === 'chat' && chat) return { kind: 'chat', chatId: chat.chatId };
-  if (view === 'project' && project) return { kind: 'project', projectId: project.projectId };
   if (view === 'session' && session) return { kind: 'session', projectId: '', sessionId: session.sessionId };
 };
 const go = (currentViewId: string, viewParamsStore: Record<string, unknown>, fromColumn = false) =>
@@ -248,7 +227,6 @@ const go = (currentViewId: string, viewParamsStore: Record<string, unknown>, fro
 /** A modal view (the market, an App's page) over the page: the navigation's current view changes, the page under it does not. */
 const openModal = (viewId: string) => act(() => runInAction(() => { state.live.currentViewId = viewId; }));
 const openChat = (chatId: string) => go('chat', { chat: { chatId } });
-const openProject = (projectId: string) => go('project', { project: { projectId } });
 const openSession = (sessionId: string, fromColumn = false) => go('session', { session: { sessionId } }, fromColumn);
 
 describe('inner sidebar', () => {
@@ -267,17 +245,9 @@ describe('inner sidebar', () => {
     expect(readShellSlots()!.getSlots().has('inner-topics:group')).toBe(true);
   });
 
-  it('a project: Topics above Agents, as a group (v16) — its own sessions plus agents created in its group with no project; members living elsewhere are not listed (#2599)', async () => {
-    openProject('p-shop');
-    await render();
-    expect(sections()).toEqual(['topics', 'agents']);
-    expect(host.textContent).toContain('sidebar.agents');
-    expect(sessionRows()).toEqual(['shop-chat-agent', 'shop-idle', 'shop-task']);
-  });
-
   it('#3367 a sub-session dragged onto the Agents header goes back to the top level; a top-level one is not taken', async () => {
     state.items = [...state.items, item('shop-sub', 'p-shop', idle, 0, 'shop-task')];
-    openProject('p-shop');
+    openChat('shop-chat');
     await render();
     const header = host.querySelector<HTMLElement>('[data-inner-sidebar-section="agents"] > div')!;
     const drag = (type: 'dragover' | 'drop', sessionId: string) => {
@@ -298,7 +268,7 @@ describe('inner sidebar', () => {
   });
 
   it("agent rows lead with the agent's own avatar: every row asks the session row for it (mock v33)", async () => {
-    openProject('p-shop');
+    openChat('shop-chat');
     await render();
     const rows = [...host.querySelectorAll<HTMLElement>('[data-session-row]')];
     expect(rows).toHaveLength(3);
@@ -340,12 +310,6 @@ describe('inner sidebar', () => {
     expect(readComposerVerb('group')).toBe('task');
     // The create flow brings up its composer itself. It must not also fire the heading.
     expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(3);
-
-    openProject('p-shop');
-    await render();
-    await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
-    expect(state.prepareProjectTask).toHaveBeenCalledWith('p-shop');
-    expect(state.navigateToGroupRoot).toHaveBeenLastCalledWith('shop-chat');
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {
@@ -389,11 +353,11 @@ describe('inner sidebar', () => {
 
   it('one flat list, no 「needs you」 / 「running」 headers, most recent first; needs you past 10 still shows; one 「Show more」 opens to Collapse', async () => {
     state.items = [
-      ...Array.from({ length: 5 }, (_, index) => item(`idle-${index}`, 'p-shop', idle, 100 - index)),
-      ...Array.from({ length: 7 }, (_, index) => item(`run-${index}`, 'p-shop', running, 90 - index)),
-      item('asks', 'p-shop', waiting, 0),
+      ...Array.from({ length: 5 }, (_, index) => item(`idle-${index}`, 'p-shop', idle, 100 - index, null, 'shop-chat')),
+      ...Array.from({ length: 7 }, (_, index) => item(`run-${index}`, 'p-shop', running, 90 - index, null, 'shop-chat')),
+      item('asks', 'p-shop', waiting, 0, null, 'shop-chat'),
     ];
-    openProject('p-shop');
+    openChat('shop-chat');
     await render();
     expect(host.querySelector('[data-agent-group]'), 'no group headers').toBeNull();
     expect(sessionRows()).toEqual([...Array.from({ length: 5 }, (_, index) => `idle-${index}`), ...Array.from({ length: 5 }, (_, index) => `run-${index}`), 'asks']);
@@ -405,11 +369,11 @@ describe('inner sidebar', () => {
 
   it('#2630 the session open in the main area never folds away; an open fork expands its parent once', async () => {
     state.items = [
-      ...Array.from({ length: 12 }, (_, index) => item(`idle-${index}`, 'p-shop', idle, 100 - index)),
-      item('parent', 'p-shop', idle, 0),
+      ...Array.from({ length: 12 }, (_, index) => item(`idle-${index}`, 'p-shop', idle, 100 - index, null, 'shop-chat')),
+      item('parent', 'p-shop', idle, 0, null, 'shop-chat'),
       item('fork', 'p-shop', idle, 0, 'parent'),
     ];
-    openProject('p-shop');
+    openChat('shop-chat');
     await render();
     expect(sessionRows()).toEqual(Array.from({ length: 10 }, (_, index) => `idle-${index}`));
     expect(moreRows()).toEqual(['sidebar.showMore:3']);
@@ -472,8 +436,8 @@ describe('inner sidebar', () => {
     expect(expand.closest('[data-shell-restore-lane]')).not.toBeNull();
     expect(expand.textContent, 'no number on it').toBe('');
 
-    // Remembered globally: another group (and a project) opens folded too.
-    openProject('p-shop');
+    // Remembered globally: another group opens folded too.
+    openChat('shop-chat');
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="shop-chat"]'), 'mounted, its slot closed').not.toBeNull();
     expect(innerFrame.folded).toBe(true);
@@ -529,52 +493,36 @@ describe('inner sidebar', () => {
     act(() => shell.unmount());
   });
 
-  it("a project's task opened from anywhere (a rail avatar, not the column) keeps the project's column, and folded its restore button", async () => {
+  it('back to a group after another group: its agent screen comes back with the group, lit and with its fold button; contacts in between change nothing', async () => {
     const restore = document.body.appendChild(document.createElement('div'));
     const restoreRoot = createRoot(restore);
     await act(async () => restoreRoot.render(<InnerSidebarRestore />));
-    go('session', { session: { sessionId: 'shop-idle', projectId: 'p-shop' } });
-    await render();
-    expect(host.querySelector('[data-inner-sidebar-chat="shop-chat"]'), 'a project task lost its column').not.toBeNull();
-    expect(innerSidebarChat.get()).toEqual({ kind: 'project', chatId: 'shop-chat' });
-    act(() => setInnerSidebarFolded(true));
-    await render();
-    expect(restore.querySelector('button[aria-label="sidebar.expandInner"]'), 'folded, the column had no way back').not.toBeNull();
-    act(() => setInnerSidebarFolded(false));
-    act(() => restoreRoot.unmount());
-    restore.remove();
-  });
-
-  it('back to a project after another group: its agent screen comes back with the project, lit and with its fold button; contacts in between change nothing', async () => {
-    const restore = document.body.appendChild(document.createElement('div'));
-    const restoreRoot = createRoot(restore);
-    await act(async () => restoreRoot.render(<InnerSidebarRestore />));
-    const project = { kind: 'project', chatId: 'shop-chat' };
+    const shop = { kind: 'group', chatId: 'shop-chat' };
     const foldButton = () => restore.querySelector('button[aria-label="sidebar.expandInner"]');
-    // In the project, one of its agents opened from the column, the column folded.
-    openProject('p-shop');
+    // In the group, one of its agents opened from the column, the column folded.
+    openChat('shop-chat');
     await render();
     openSession('shop-task', true);
     act(() => setInnerSidebarFolded(true));
     await render();
-    expect(innerSidebarChat.get()).toEqual(project);
+    expect(innerSidebarChat.get()).toEqual(shop);
     expect(foldButton()).not.toBeNull();
     // Contacts and back (the screen stays as it was): unchanged.
     go('contacts', {});
     await render();
     openSession('shop-task');
     await render();
-    expect(innerSidebarChat.get()).toEqual(project);
+    expect(innerSidebarChat.get()).toEqual(shop);
     expect(foldButton()).not.toBeNull();
-    // Another group, then the project again: its agent screen comes back (#2709) …
+    // Another group, then this group again: its agent screen comes back (#2709) …
     openChat('group');
     await render();
-    openProject('p-shop');
-    expect(screenLayout.focusedSession?.sessionId, 'the agent screen parked under the project comes back').toBe('shop-task');
+    openChat('shop-chat');
+    expect(screenLayout.focusedSession?.sessionId, 'the agent screen parked under the group comes back').toBe('shop-task');
     openSession('shop-task');
     await render();
-    // … and with it the project: its row stays lit, the fold button is there, the column unfolds onto it.
-    expect(innerSidebarChat.get()).toEqual(project);
+    // … and with it the group: its row stays lit, the fold button is there, the column unfolds onto it.
+    expect(innerSidebarChat.get()).toEqual(shop);
     expect(foldButton()).not.toBeNull();
     act(() => setInnerSidebarFolded(false));
     await render();

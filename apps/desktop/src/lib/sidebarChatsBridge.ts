@@ -36,15 +36,15 @@ export type SidebarChatView = {
 }
 
 /**
- * #2548 固定到左侧栏: an agent of mine that lives in a group or a project, pinned to the top of the one list.
+ * #2548 固定到左侧栏: an agent of mine that lives in a group, pinned to the top of the one list.
  * 会话页 → 壳: the task page knows my sessions and where their agents live; the shell draws the agent's DM row.
  */
 export type SidebarPinnedAgent = {
   readonly agentUserId: string
   /** The pinned session: 取消固定到左侧栏 writes it. */
   readonly sessionId: string
-  /** Where the agent lives (the group, or the project's project group): its row says so, and clicking it opens that. */
-  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string }
+  /** The group the agent lives in: its row says so, and clicking it opens that. A standalone agent = null. */
+  readonly home: { readonly name: string; readonly chatId: string } | null
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -181,15 +181,6 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
 }
-
-/**
- * #2548 壳 → 会话页: an account project with no conversation row yet stands among the conversation rows at its time
- * (lib/sidebarOneList, OneListProjectLine). Where is the chat list's to say, the row is the task page's to draw (it needs
- * the task page's own context): the chat list leaves an empty element there, a shell slot (lib/shellSlots) under this key
- * with the project's group chat id, and the task page draws the project's row into it.
- */
-export const ONE_LIST_PROJECT_SLOT_PREFIX = 'one-list-project:'
-export const oneListProjectSlotKey = (chatId: string) => `${ONE_LIST_PROJECT_SLOT_PREFIX}${chatId}`
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'
 

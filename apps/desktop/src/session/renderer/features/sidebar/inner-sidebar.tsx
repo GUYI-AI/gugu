@@ -21,8 +21,6 @@ import { chatBlockOnScreen } from '@renderer/features/chats/group-participant-ac
 import { screenLayout } from '@renderer/app/screen-layout';
 import { navigateToGroupRoot } from '@renderer/app/screen-layout-actions';
 import { blockReturnDropTarget } from '@renderer/app/block-grip';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { sampleProjectInView } from '@renderer/features/sample-project/sample-project-view';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { useInnerColumnMoving, useInnerSidebarCrowded, useInnerSidebarFrame } from '@renderer/lib/layout/layout-provider';
@@ -69,10 +67,10 @@ import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent
 import { SampleInnerSidebar } from './sample-inner-sidebar';
 import { SidebarSessionItem } from './sidebar-session-item';
 
-// #2548 内层侧栏:桌面上打开一个用户群或一个项目时,左边列表与对话之间多出来的一列(手机永不出现)。分区顺序:群里「话题」在上、「我的智能体」在下;项目与群同序。
+// #2548 内层侧栏:桌面上打开一个群时,左边列表与对话之间多出来的一列(手机永不出现)。分区顺序:「话题」在上、「我的智能体」在下。
 // 私聊(连派过子会话的智能体)没有这一列(推翻 #2574):子会话从它的详情页进。
 // 手机永不出现是结构上的:这一列住在会话页的工作区里,手机壳不画工作区(check-ui-visual-spec 守着「任务渲染层只在桌面」)。
-// 这一列只重排现有的组件:头一行是侧栏顶上那几行动作行(SidebarMenuButton)画这个群 / 项目自己,分区头是侧栏分区头,
+// 这一列只重排现有的组件:头一行是侧栏顶上那几行动作行(SidebarMenuButton)画这个群自己,分区头是侧栏分区头,
 // 智能体行是任务区那一行(SidebarSessionItem,行首换成 agent 自己的头像:agentAvatar),话题行由壳画进「话题」那一格(components/ChatListSlotHost.tsx →
 // InnerSidebarTopics,同一个动作行的样子)。这一列里 ❌ 找的框:找东西用列表顶上那个搜索(开着群时先搜这个群,sidebar-search-trigger)。
 // 这一列可以收起(inner-sidebar-fold):收起是全局的,正文左上角浮出展开钮(InnerSidebarRestore)。
@@ -88,16 +86,9 @@ function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarV
     if (!chatId) return { kind: 'other' };
     return chatViewOf(chatId, summaries);
   }
-  if (currentViewId === 'project') {
-    const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
-    return projectId ? { kind: 'project', chatId: accountProjectsStore.projectOfLocal(projectId)?.chatId } : { kind: 'other' };
-  }
   if (currentViewId === 'session') {
     const sessionId = openSessionId();
-    if (!sessionId) return { kind: 'other' };
-    const projectId = (viewParamsStore.session as { projectId?: string } | undefined)?.projectId;
-    const projectChatId = projectId ? accountProjectsStore.projectOfLocal(projectId)?.chatId : undefined;
-    return { kind: 'session', sessionId, ...(projectChatId ? { projectChatId } : {}) };
+    return sessionId ? { kind: 'session', sessionId } : { kind: 'other' };
   }
   return { kind: 'other' };
 }
@@ -111,7 +102,7 @@ function openSessionId(): string | null {
 
 // 它住在 inner-sidebar-anchor(轻,列表顶上的搜索也读它);从这里照旧拿得到。
 export { innerSidebarChat };
-export { chatScope, isProjectChat, listedProjectIds, mySidebarAgents } from './inner-sidebar-scope';
+export { chatScope, mySidebarAgents } from './inner-sidebar-scope';
 
 /**
  * What the inner sidebar is drawn for: a chat's id, `'sample'` for the sample project, null while it is not drawn (none, or
@@ -143,7 +134,7 @@ export const InnerSidebar = observer(function InnerSidebar() {
     return () => publishInnerSidebarPresent(false);
   }, []);
   // 头一行是这一列自己:群 / 项目开着它的对话时。
-  const headActive = (view.kind === 'chat' || view.kind === 'project') && view.chatId === next?.chatId;
+  const headActive = view.kind === 'chat' && view.chatId === next?.chatId;
   // 示例项目(#709)那一块正看着:这一列画示例自己(打包在 app 里的内容,❌ 群、❌ 网络)。它不是哪一个对话,所以 ❌ 进 innerSidebarChat;
   // 账号上的键说它不在了(刚移除),这一列跟那一行同时收。
   const sample = useSampleProject();
@@ -289,15 +280,12 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const { translate } = useSessionMessages();
   const { chatId } = anchor;
   const name = summary?.name ?? '';
-  // 项目的代表本地项目(与侧栏那一行同一个);一个文件夹都没有的项目没有 —— 新智能体走群那一条,封面按群取色(同 partnerProjects)。
-  const rowProjectId = anchor.kind === 'project' ? accountProjectsStore.representativeOf(chatId) : undefined;
-  // 同输入框「+」右边那个「新任务」:项目走项目行「+」那一条(prepareProjectTask),群把这个群的框换成新任务;都回到群本身(navigateToGroupRoot)。
+  // 同输入框「+」右边那个「新任务」:把这个群的框换成新任务,回到群本身(navigateToGroupRoot)。
   const newAgent = () => {
-    if (rowProjectId) prepareProjectTask(rowProjectId);
-    else setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
+    setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
     navigateToGroupRoot(chatId);
   };
-  // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
+  // #2600 群戴群自己的头像(没设 = 成员拼图)。
   const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside); }} trailingButtons={1}

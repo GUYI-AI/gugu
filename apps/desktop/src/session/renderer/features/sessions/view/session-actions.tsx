@@ -94,11 +94,11 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       commandsFor(sessionId, rename, legacyHistory) {
         const session = sessionRegistry.get(pageSessionId)?.sessions.get(sessionId);
         if (!session) return [];
-        const pin = rowPinOf(projectId, sessionId, {
+        const pin = rowPinOf(sessionId, {
           pinned: session.data.isPinned === true,
           setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
         });
-        const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: session.data.parentSessionId, isPinnedToSidebar: session.data.isPinnedToSidebar });
+        const sidebarPin = sidebarPinMenuAction(session.data.isPinnedToSidebar);
         const harness = agents?.find((agent) => agent.id === session.data.providerId);
         const run: Partial<Record<SessionMenuAction, () => void>> = {
           pin: () => pin.setPinned(!pin.pinned),

@@ -1,48 +1,46 @@
 // @vitest-environment jsdom
-// GUYI-AI/gugu#2548 rows of the one list that are not a conversation yet: an account project whose group chat is not in
-// the chat list stands among the conversation rows (in the place the chat list leaves for it); a task with no agent
-// identity and the sample are drawn as conversation rows after every conversation row.
+// GUYI-AI/gugu#2548 rows of the one list that are not a conversation: a pinned agent of mine the chat list has no DM row
+// for stands above the conversations as its pinned session's row; a task with no agent identity and the sample are
+// drawn as conversation rows after every conversation row.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatSummary } from '@/lib/chatSummariesBridge';
+import type { ChatAgentEntry } from './chat-agents';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const state = vi.hoisted(() => ({
-  /** The account project rows (sidebarStore.sidebarProjects), each with its project group. */
-  projects: [] as { id: string; chatId: string }[],
-  /** The shell slots: the places the chat list left for project rows, under oneListProjectSlotKey. */
-  slots: new Map<string, HTMLElement>(),
   /** Top-level standalone tasks whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent). */
   tasks: [] as { projectId: string; sessionId: string }[],
   sampleShown: false,
-  accountStatus: 'ready' as 'loading' | 'ready' | 'error',
-  leftOpen: true,
+  /** My sessions in the sidebar (mySidebarAgents). */
+  agents: [] as ChatAgentEntry[],
+  /** Sessions pinned to the sidebar (固定到左侧栏). */
+  pinned: new Set<string>(),
+  /** The chat list's conversations, as the task page reads them. */
+  summaries: new Map<string, ChatSummary>(),
 }));
-vi.mock('@/lib/shellSlots', () => ({ readShellSlots: () => ({ subscribeSlots: () => () => {}, getSlots: () => state.slots }) }));
-vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
-  accountProjectsStore: { get status() { return state.accountStatus; } },
-}));
-vi.mock('@renderer/features/projects/components/account-projects-error', () => ({
-  AccountProjectsError: () => <p data-row="account-projects-error" />,
-}));
-vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: state.leftOpen }) }));
 vi.mock('@renderer/features/sample-project/use-sample-project', () => ({
   useSampleProject: () => ({ shown: state.sampleShown, settled: true, owner: { id: 'me', name: 'Me', avatarUrl: null } }),
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   sidebarStore: {
-    get sidebarProjects() { return state.projects; },
     get tasksWithoutAgent() { return state.tasks; },
   },
 }));
-// The chat list is drawn into this slot by the shell's tree (ChatListPanel, its own tests); here it stands for every
-// activity-sorted conversation row, with the places it left for project rows between them.
-vi.mock('./sidebar-chats-section', () => ({
-  SidebarChatsSection: () => <div data-region="sidebar-chat-list" ref={(element) => { if (element) for (const slot of state.slots.values()) element.append(slot); }} />,
+vi.mock('@/lib/chatSummariesBridge', () => ({ useChatSummaries: () => state.summaries }));
+vi.mock('./inner-sidebar-scope', () => ({
+  mySidebarAgents: () => state.agents,
+  chatScope: (anchor: { chatId: string }) => ({ bornHere: (chatId: string) => chatId === anchor.chatId }),
 }));
-vi.mock('./project-item', () => ({
-  SidebarProjectItem: ({ projectId }: { projectId: string }) => <div data-row={`project:${projectId}`} />,
+vi.mock('./sidebar-pin-actions', () => ({
+  sidebarSessionFacts: (_projectId: string, sessionId: string) => ({ isPinnedToSidebar: state.pinned.has(sessionId), archivedAt: null, lastInteractedAt: null }),
+}));
+// The chat list is drawn into this slot by the shell's tree (ChatListPanel, its own tests); here it stands for every
+// activity-sorted conversation row, the DM rows of pinned agents that have one among them.
+vi.mock('./sidebar-chats-section', () => ({
+  SidebarChatsSection: () => <div data-region="sidebar-chat-list" />,
 }));
 vi.mock('./sample-project-row', () => ({ SampleProjectSidebar: () => <div data-row="sample" /> }));
 vi.mock('./one-list-task-row', () => ({
@@ -54,12 +52,11 @@ const { SidebarOneList } = await import('./sidebar-one-list');
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
-  state.projects = [{ id: 'with-group', chatId: 'chat-1' }, { id: 'no-group-b', chatId: 'chat-b' }, { id: 'no-group-a', chatId: 'chat-a' }];
-  state.slots = new Map();
   state.tasks = [];
   state.sampleShown = true;
-  state.accountStatus = 'ready';
-  state.leftOpen = true;
+  state.agents = [];
+  state.pinned = new Set();
+  state.summaries = new Map();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -71,41 +68,14 @@ afterEach(() => {
 const render = () => act(async () => root.render(<SidebarOneList />));
 /** Everything the list draws, top to bottom: the conversation rows' slot, then each row of its own. */
 const order = () => [...host.querySelectorAll<HTMLElement>('[data-region="sidebar-chat-list"], [data-row]')].map((node) => node.dataset.row ?? 'conversations');
-/** A place the chat list left for a project row among its conversation rows. */
-const slot = (chatId: string) => {
-  const element = document.createElement('div');
-  element.dataset.oneListProject = chatId;
-  state.slots.set(`one-list-project:${chatId}`, element);
-  return element;
-};
+const summary = (kind: string, peerUserId: string | null, name: string | null = null) =>
+  ({ kind, peerUserId, name, unreadCount: 0, isMarkedUnread: false, hasMessages: false, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all' }) as unknown as ChatSummary;
+const agent = (id: string, agentUserId: string, extra: Partial<ChatAgentEntry> = {}): ChatAgentEntry => ({ id, projectId: 'p', time: 0, agentUserId, ...extra });
 
-describe('rows that are not a conversation yet', () => {
+describe('rows that are not a conversation', () => {
   it('the sample comes after every conversation row', async () => {
     await render();
     expect(order()).toEqual(['conversations', 'sample']);
-  });
-
-  // The chat list places them by time (ChatListPanel, lib/sidebarOneList placeProjectLines); this side draws the row.
-  it('an account project whose group chat is not listed is drawn into the place the chat list left for it, among its rows', async () => {
-    const b = slot('chat-b');
-    const a = slot('chat-a');
-    await render();
-    expect(b.querySelector('[data-row]')?.getAttribute('data-row')).toBe('project:no-group-b');
-    expect(a.querySelector('[data-row]')?.getAttribute('data-row')).toBe('project:no-group-a');
-    expect(host.querySelector('[data-sidebar-one-list-tail] [data-row^="project:"]')).toBeNull();
-  });
-
-  it('other shell slots are not project places', async () => {
-    const other = document.createElement('div');
-    state.slots.set('chat:chat-b', other);
-    await render();
-    expect(other.childElementCount).toBe(0);
-  });
-
-  it('a place for a project that has just left the account project list stays empty (the chat list drops it next)', async () => {
-    const gone = slot('chat-gone');
-    await render();
-    expect(gone.childElementCount).toBe(0);
   });
 
   // A standalone task is its agent's conversation row; one whose session has no identity has no conversation to be.
@@ -115,23 +85,42 @@ describe('rows that are not a conversation yet', () => {
     expect(order()).toEqual(['conversations', 'task:pty-new', 'task:pty-old', 'sample']);
   });
 
-  it('the account project list unread: the list ends with that line and its retry, not on the rail', async () => {
-    state.accountStatus = 'error';
-    await render();
-    expect(order()).toEqual(['conversations', 'sample', 'account-projects-error']);
-    // The list is an observer (memoized) over plain test state: remount so it reads the new state.
-    state.sampleShown = false;
-    await act(async () => root.render(<SidebarOneList key="no-rows" />));
-    expect(order()).toEqual(['conversations', 'account-projects-error']);
-    state.leftOpen = false;
-    await act(async () => root.render(<SidebarOneList key="rail" />));
-    expect(order()).toEqual(['conversations']);
-  });
-
   it('no sample when it is not shown', async () => {
     state.sampleShown = false;
     await render();
     expect(order()).toEqual(['conversations']);
+  });
+});
+
+// Every owned agent is reachable: pinned (固定到左侧栏), it gets a row although no DM with it exists.
+describe('a pinned agent the chat list has no DM row for', () => {
+  it('an agent that only shares a group with me: its pinned session is a row above the conversations', async () => {
+    state.summaries = new Map([['group-b', summary('group', null, 'B')]]);
+    state.agents = [agent('a-session', 'agent-a', { bornInChatId: 'elsewhere' })];
+    state.pinned = new Set(['a-session']);
+    await render();
+    expect(order()).toEqual(['task:a-session', 'conversations', 'sample']);
+  });
+
+  it('once a DM with it exists, the chat list draws its row and this one goes', async () => {
+    state.summaries = new Map([['dm-a', summary('dm', 'agent-a')]]);
+    state.agents = [agent('a-session', 'agent-a')];
+    state.pinned = new Set(['a-session']);
+    await render();
+    expect(order()).toEqual(['conversations', 'sample']);
+  });
+
+  it('a child agent (moved under another session): pinned, it gets a row of its own too', async () => {
+    state.agents = [agent('parent', 'agent-p'), agent('child', 'agent-c', { parentSessionId: 'parent' })];
+    state.pinned = new Set(['child']);
+    await render();
+    expect(order()).toEqual(['task:child', 'conversations', 'sample']);
+  });
+
+  it('not pinned: no row here (it stays under its parent or its group)', async () => {
+    state.agents = [agent('parent', 'agent-p'), agent('child', 'agent-c', { parentSessionId: 'parent' })];
+    await render();
+    expect(order()).toEqual(['conversations', 'sample']);
   });
 });
 

@@ -59,11 +59,11 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const [appsOpen, setAppsOpen] = useState(false);
   if (!store) return null;
   const command = (id: string) => commands.find((candidate) => candidate.id === `session:${id}` && (candidate.isAvailable?.() ?? true));
-  const pin = rowPinOf(projectId, sessionId, {
+  const pin = rowPinOf(sessionId, {
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: store.data.parentSessionId, isPinnedToSidebar: store.data.isPinnedToSidebar });
+  const sidebarPin = sidebarPinMenuAction(store.data.isPinnedToSidebar);
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };
@@ -104,7 +104,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
             options={(['all', 'important', 'none'] as const).map((level) => ({ value: level, label: translate(`details.notify.${level}`) }))} />} /> : null}
         {command('pin') ? <DetailsRow icon={<Pin />} label={translate('details.pin')} testId="session-details-pin"
           end={<DetailsSwitch on={pin.pinned} onChange={(on) => pin.setPinned(on)} label={translate('details.pin')} />} onClick={() => pin.setPinned(!pin.pinned)} /> : null}
-        {sidebarPin && command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
+        {command('sidebar-pin') ? <DetailsRow icon={<PanelLeft />} label={translate('details.pinToSidebar')} testId="session-details-sidebar-pin"
           end={<DetailsSwitch on={sidebarPin === 'unpin'} onChange={(on) => setPinnedToSidebar(projectId, sessionId, on)} label={translate('details.pinToSidebar')} />}
           onClick={() => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin')} /> : null}
         {children.length > 0 ? <DropdownMenu.Root modal={false}>
