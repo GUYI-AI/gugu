@@ -125,10 +125,11 @@ export class ChatHistoryWindow {
   }
 
   /**
-   * 发送动作把窗口钉回底部(C3)。窗口本就含尾(无 hasNewer)⇒ 立即恢复跟尾并返回 true;
-   * 窗口是一段离尾的历史 ⇒ 返回 false,由调用方拉最新页(load('latest') 结束时自己恢复跟尾)。
+   * 发送动作把窗口钉回底部(C3)。窗口本就含尾(无 hasNewer)⇒ 立即恢复跟尾并返回 true;正在拉最新页 ⇒ true
+   * (load('latest') 结束时自己恢复跟尾);窗口是一段离尾的历史 ⇒ 返回 false,由调用方拉最新页。
    */
   followForSend = (): boolean => {
+    if (this.state.loading === 'latest') return true
     if (this.state.hasNewer) return false
     const following = this.setFollowingTail(true)
     if (following) this.publish({ ...this.state, navigation: 'latest', navigationVersion: this.state.navigationVersion + 1 })

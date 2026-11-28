@@ -418,6 +418,37 @@ describe('打开会话的第一帧', () => {
     } finally { upload.resolve('unused'); harness.cleanup() }
   })
 
+  // The file path pins to the latest page as the text path does: it draws its row without waiting for that page.
+  it('draws a file sent from an off-tail window while the latest page is still being read, and keeps it in that page', async () => {
+    network.resolve()
+    const all = Array.from({ length: 200 }, (_, index) => message({ id: `pin-${index + 1}`, chat_id: 'chatA', seq: index + 1 }))
+    const latest = deferred<MessageItem[]>()
+    let holdLatest = false
+    vi.mocked(chatService.getMessages).mockImplementation(async (_chat, _user, way, limit = 40, before, after) =>
+      way === 'loadOlder' ? all.filter((row) => row.seq < before!).slice(-limit)
+        : way === 'loadNewer' ? all.filter((row) => row.seq > after!).slice(0, limit) : holdLatest ? latest.promise : all.slice(-40))
+    vi.mocked(chatService.getMessageById).mockImplementation(async (id) => all.find((row) => row.id === id) ?? null)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pending-pin')
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const upload = deferred<string>()
+    uploads.declare.mockImplementation(() => upload.promise)
+    const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
+    try {
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.messages.at(-1)?.seq).toBe(200), WAIT)
+      await act(async () => { await scopedLines.get('chatA')!.loadMessageAnchor('pin-20') })
+      expect(scopedLines.get('chatA')!.messageWindow.hasNewer).toBe(true)
+      holdLatest = true
+      // Awaiting the send cannot wait for the latest page: that page has not answered.
+      let rowId: unknown
+      await act(async () => { rowId = await scopedLines.get('chatA')!.sendAttachments([new File(['body'], 'pin.txt')]) })
+      expect(scopedLines.get('chatA')!.messageWindow.messages.find((row) => row.seq < 0)?.id).toBe(rowId)
+      await act(async () => { latest.resolve(all.slice(-40)) })
+      await vi.waitFor(() => expect(scopedLines.get('chatA')!.messageWindow.hasNewer).toBe(false), WAIT)
+      expect(scopedLines.get('chatA')!.messageWindow.messages.some((row) => row.id === rowId)).toBe(true)
+      expect(scopedLines.get('chatA')!.messageWindow.messages.some((row) => row.id === 'pin-200')).toBe(true)
+    } finally { latest.resolve(all.slice(-40)); upload.resolve('unused'); harness.cleanup() }
+  })
+
   it('builds the optimistic reply preview from the sending viewport history, outside the account tail', async () => {
     network.resolve()
     const all = Array.from({ length: 200 }, (_, index) => message({ id: `reply-${index + 1}`, chat_id: 'chatA', seq: index + 1, content: `old ${index + 1}` }))

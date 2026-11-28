@@ -446,6 +446,13 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       throw err
     }
   }, [userId, cache, completeIdentities, noteFreshMessageRead, revalidateWindowOverlays])
+  // C3 发送把窗口钉回底部,不等它画:含尾的窗口立即恢复跟尾(确认行按尾巴接上);离尾的历史段拉最新页 —— load 同步标上
+  // loading 'latest',此后落下的乐观行和它的确认行都留在窗口里、并入那一页。已在拉就不重开。
+  const pinToLatestForSend = useCallback((chatId: string, viewport?: ConversationViewport) => {
+    if (!cache.history(chatId, viewport).followForSend()) {
+      void loadHistoryPage('latest', chatId, viewport).catch((error) => revisionLog.error({ error }, 'pin to latest on send failed'))
+    }
+  }, [cache, loadHistoryPage])
   const loadMessageAnchor = useCallback(async (messageId: string, targetChatId = activeChatIdRef.current, viewport?: ConversationViewport, commit?: UnreadLocatorCommit) => {
     if (!userId || !targetChatId) return
     const targetWindow = cache.history(targetChatId, viewport)
@@ -659,12 +666,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       if (threadRootId) {
         setThreadMessagesFor(targetChatId, (prev) => [...prev, tempMsg])
       } else {
-        // C3 发送把窗口钉回底部:含尾的窗口立即恢复跟尾(确认行按尾巴接上,不被当成窗口外丢掉);
-        // 离尾的历史段先拉最新页(页里保留这条乐观行及其确认行)。已在拉就不重开。
-        const targetWindow = cache.history(targetChatId, viewport)
-        if (!targetWindow.followForSend() && targetWindow.getSnapshot().loading !== 'latest') {
-          void loadHistoryPage('latest', targetChatId, viewport).catch((error) => revisionLog.error({ error }, 'pin to latest on send failed'))
-        }
+        pinToLatestForSend(targetChatId, viewport)
         setMessagesAndCache((prev) => [...prev, tempMsg], targetChatId)
       }
 
@@ -691,7 +693,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       // @@@threads (#957) — 返回消息 id,供「新建话题」首条发完后 openThread(它) 进入话题。
       return id
     },
-    [userId, chatsRef, cache, setThreadMessagesFor, setMessagesAndCache, loadHistoryPage],
+    [userId, chatsRef, cache, setThreadMessagesFor, setMessagesAndCache, pinToLatestForSend],
   )
 
   const outboxActions = useMemo(() => bindOutboxActions(outboxRef, userId), [userId])
@@ -753,11 +755,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const chat = chatsRef.current.find((row) => row.id === chatId)
     const toUserIds = opts.toUserIds?.length ? opts.toUserIds
       : (chat?.kind === 'dm' || chat?.kind === 'ai') && chat.peer_user_id ? [chat.peer_user_id] : null
-    if (!opts.threadRootId) {
-      if (!cache.history(chatId, viewport).followForSend()) await loadHistoryPage('latest', chatId, viewport)
-    }
+    if (!opts.threadRootId) pinToLatestForSend(chatId, viewport)
     return sendAttachmentBatch({ ...opts, files, chatId, senderId: userId, toUserIds, appendMessage, outbox: outboxRef.current! })
-  }, [userId, chatsRef, appendMessage, cache, loadHistoryPage])
+  }, [userId, chatsRef, appendMessage, pinToLatestForSend])
 
   const pinChat = useCallback(async (chatId: string, pinned: boolean) => {
     if (!userId) throw new Error('Not authenticated')
