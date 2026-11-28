@@ -1,22 +1,22 @@
 import { chatDb } from './supabase'
+import { knownChatKind, noteChatKinds } from './chatKinds'
 
-type ChatKind = 'dm' | 'ai' | 'group'
-
-export async function getChatKind(chatId: string, operation: string): Promise<ChatKind> {
+/** The list's kind (`chatKinds`); a chat it has not written is read once. */
+async function chatKind(chatId: string): Promise<string | undefined> {
+  const known = knownChatKind(chatId)
+  if (known) return known
   const { data, error } = await chatDb
     .from('chats')
     .select('kind')
     .eq('id', chatId)
     .maybeSingle()
   if (error) throw new Error(error.message)
-
   const kind = (data as { kind?: unknown } | null)?.kind
-  if (kind === 'dm' || kind === 'ai' || kind === 'group') return kind
-  throw new Error(`${operation}: unknown chat kind for ${chatId}`)
+  if (typeof kind === 'string') noteChatKinds([{ id: chatId, kind }])
+  return typeof kind === 'string' ? kind : undefined
 }
 
 export async function requireThreadCapableChat(chatId: string, operation: string): Promise<void> {
-  if ((await getChatKind(chatId, operation)) !== 'group') {
-    throw new Error(`${operation}: private chats do not support threads`)
-  }
+  const kind = await chatKind(chatId)
+  if (kind !== 'group') throw new Error(`${operation}: threads are only in groups (${chatId} is ${kind ?? 'unknown'})`)
 }

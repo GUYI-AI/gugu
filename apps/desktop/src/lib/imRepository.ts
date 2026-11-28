@@ -20,6 +20,7 @@ import { initializeMessages, ingestMessages, retireClosedMessageAccount } from '
 import { messageWindow } from './messageWindows'
 import { compareChatsByActivityDesc } from '@gugu/core/shared/ui/chatModels'
 import { captureMessagePosition } from '@gugu/core/shared/ui/messageTimeline'
+import { noteChatKinds } from './chatKinds'
 import {
   IM_STORE_NAMES,
   migrateLegacyChatList,
@@ -423,6 +424,7 @@ export async function replaceChatRows(repository: AccountImRepository, chats: re
 const storedFrom = new WeakMap<object, ChatItem>()
 
 export function writeChatRows(repository: AccountImRepository, transaction: ImRepositoryTransaction, chats: readonly ChatItem[]): void {
+  noteChatKinds(chats)
   writeChatRowChanges(repository, transaction, diffChatRows(imSelectors.chatRowsById(repository.snapshot()), chats))
 }
 
@@ -488,8 +490,9 @@ export async function replaceChatRowsAndIdentities(
   await repository.transaction((transaction) => {
     const people = typeof identities === 'function' ? identities() : identities
     // Evaluate inside the serialized write: an older queued snapshot cannot undo a confirmed deletion.
-    const changes = diffChatRows(imSelectors.chatRowsById(repository.snapshot()),
-      (typeof chats === 'function' ? chats() : chats).filter(chat => !isConversationDeleted?.(chat.id)))
+    const rows = (typeof chats === 'function' ? chats() : chats).filter(chat => !isConversationDeleted?.(chat.id))
+    noteChatKinds(rows)
+    const changes = diffChatRows(imSelectors.chatRowsById(repository.snapshot()), rows)
     for (const chat of changes.changed) {
       assertIdentityClosure('conversation list', chat.member_user_ids ?? [], people)
       if (chat.peer_user_id) assertIdentityClosure('conversation list', [chat.peer_user_id], people)
