@@ -14,10 +14,12 @@ export const teamSession = replica({
   scope: 'account',
   tags: [TEAM],
   read: async (owner): Promise<{ context: CurrentTeamContext; profile: TeamProfile }> => {
-    const context = await teamApi.context()
+    // Both at once (one wait, not two: this read gates the whole window); the context's refusals are said first.
+    const [context, read] = await Promise.all([teamApi.context(), teamApi.profile().then((value) => ({ value }), (error: unknown) => ({ error }))])
     if (context.kind !== 'team') throw new TeamApiError('team_identity_required')
     if (context.member_state !== 'active') throw new TeamApiError('membership_disabled')
-    const profile = await teamApi.profile()
+    if ('error' in read) throw read.error
+    const profile = read.value
     if (context.member_identity_id !== owner || profile.team.id !== context.team_id || profile.membership.id !== context.member_id
       || profile.membership.identity_id !== context.member_identity_id
       || profile.membership.state !== 'active' || profile.membership.role !== context.role
