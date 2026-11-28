@@ -20,7 +20,6 @@ registerLocaleNamespace('mobileTaskFlow', {
     attachmentAccountChanged: '账号已切换。附件和任务保留在原账号的草稿中。',
     attachmentOriginalMissing: '原附件已不可用，请在原任务草稿中重新选择。',
     machine: '机器',
-    noProject: '不选项目',
     noMachine: '没有可用的机器',
     noFolderHere: '此机器上暂无该项目的文件夹',
     draftRecovery: {
@@ -72,7 +71,6 @@ registerLocaleNamespace('mobileTaskFlow', {
     attachmentAccountChanged: 'The account changed. The files and task remain in the original account’s draft.',
     attachmentOriginalMissing: 'The original file is unavailable. Select it again in the original task draft.',
     machine: 'Machine',
-    noProject: 'No project',
     noMachine: 'No machine available',
     noFolderHere: 'This project has no folder on this machine',
     draftRecovery: {

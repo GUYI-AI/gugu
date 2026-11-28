@@ -258,11 +258,10 @@ vi.mock('../../../../apps/desktop/src/components/ContactsPanel', async () => {
 vi.mock('../../../../apps/desktop/src/mobile/partners/PhonePartnersPage', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
-    PhonePartnersPage: ({ active, onPushedChange, onOpenProjectGroup }: { active: boolean; onPushedChange: (pushed: boolean) => void; onOpenProjectGroup: (chatId: string) => void }) => (
+    PhonePartnersPage: ({ active, onPushedChange }: { active: boolean; onPushedChange: (pushed: boolean) => void }) => (
       React.createElement('div', { 'data-testid': 'mock-phone-partners', 'data-active': String(active) },
         React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-push', onClick: () => onPushedChange(true) }, 'push'),
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-pop', onClick: () => onPushedChange(false) }, 'pop'),
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-group', onClick: () => onOpenProjectGroup('project-chat') }, 'group'))
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-pop', onClick: () => onPushedChange(false) }, 'pop'))
     )
   }
 })
@@ -726,21 +725,6 @@ describe('MainLayout', () => {
       await publishChats({ chats: [], activeChatId: null })
       await publishChats({ chats: [{ id: 'chat-1' }] })
       expect(chatPageShown()).toBe(false)
-      expect(tabBarShown()).toBe(true)
-    })
-    it('returns to Partners when a project group opened there goes away', async () => {
-      platformMock.kind = 'capacitor'
-      platformMock.capabilities.sessionHost = false
-      chatStoreMock.chats = [{ id: 'project-chat' }]
-      chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
-      await harness.render(createNode(MainLayout, { user }))
-      await clickElement(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileContactsNav}"]`) as HTMLElement)
-      await clickElement(harness.container.querySelector('[data-testid="mock-phone-partners-group"]') as HTMLElement)
-      expect(chatPageShown(), 'positive control: the project group is open').toBe(true)
-      await publishChats({ chats: [], activeChatId: null })
-      expect(chatPageShown()).toBe(false)
-      expect(pageActive('contacts')).toBe(true)
-      expect(harness.container.querySelector('[data-testid="mock-phone-partners"]')?.getAttribute('data-active')).toBe('true')
       expect(tabBarShown()).toBe(true)
     })
     it('goes back to the tab it was opened from after a notification opened it', async () => {

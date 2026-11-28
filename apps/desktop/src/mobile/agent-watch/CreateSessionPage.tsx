@@ -1,6 +1,5 @@
-import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -25,15 +24,13 @@ import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { rememberRunMachine, useProjectRunMachine } from '@renderer/features/projects/components/main-panel/project-run-machine'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { accountProjects, createMachines, runCandidates } from '../../components/session-watch/create-target'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
+import { createMachines } from '../../components/session-watch/create-target'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
@@ -117,19 +114,13 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
   const { t } = useTranslation('main')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
-  const cloudComputer = useCloudComputer()
   const { isHome, label: machineLabel } = useMachineLabel()
   const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
-  // 账号上的项目(accountProjectsStore,桌面项目选择器同一份)。
-  const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
-  const projects = useMemo(() => accountProjects(accountList, devices, cloudSnapshotOf(cloudComputer)?.deviceId ?? null), [accountList, devices, cloudComputer])
-  // 默认不选项目(桌面 New task 同:`No project · 默认机器`)。
-  const [projectKey, setProjectKey] = useState<string | null>(null)
-  const project = projects.find((one) => one.chatId === projectKey) ?? null
-  const rows = useMemo(() => createMachines(project, machines), [project, machines])
-  const runKey = project?.chatId ?? ''
-  const { machine: machineId, pick } = useProjectRunMachine(runKey, runCandidates(rows, project), project?.chatId)
+  const rows = useMemo(() => createMachines(machines), [machines])
+  // The device picked here; until then (or once it is gone) the first that takes work now, else the first.
+  const [picked, pick] = useState<string | null>(null)
+  const machineId = rows.some((row) => row.device.device_id === picked) ? picked : (rows.find((row) => row.available) ?? rows[0])?.device.device_id
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, taskGroup?.chatId) : null
   const submittedDeviceId = draftKey ? readAttachmentCreationDevice(draftKey) : null
   const projectTask = usePhoneProjectTaskFolder(taskGroup?.chatId)
@@ -141,9 +132,9 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
   const editingMachine = machine ?? (submittedDeviceId && previousMachine.current?.device.device_id !== submittedDeviceId ? undefined : previousMachine.current)
   const targetMachines = projectTask ? (machine ? [machine] : []) : rows
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
-    <CreateTarget projects={projects} project={project} onProject={setProjectKey} machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
+    <CreateTarget machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${taskGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} projectTask={projectTask?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
+      busy={busy} configuration={configuration} projectTask={projectTask?.control} scopeChatId={taskGroup?.chatId ?? null} />
   )
 
   if (!editingMachine) {
@@ -160,18 +151,14 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
-      projectId={machine?.localProjectId ?? null}
       targetAvailable={!!machine && (!projectTask || machine.available)}
-      cwd={projectTask?.machine?.path ?? undefined}
+      directory={projectTask?.machine?.path ?? undefined}
       draftKey={draftKey}
       overlay={projectTask?.overlay}
       target={target}
       taskGroup={taskGroup}
       onBack={onBack}
-      onCreated={(...created) => {
-        rememberRunMachine(projectTask ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
-        onCreated(editingMachine.device, ...created)
-      }}
+      onCreated={(...created) => onCreated(editingMachine.device, ...created)}
     />
   )
 }
@@ -179,8 +166,7 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
 /** Device choices change catalogs while retaining the existing composer and native composition. */
 function CreateOnMachine({
   device,
-  projectId,
-  cwd,
+  directory,
   draftKey,
   overlay,
   target,
@@ -190,12 +176,11 @@ function CreateOnMachine({
   onCreated,
 }: {
   device: Device
-  /** 选了项目时那台机器上的本地项目;null = 不选项目(那台的任务工作区)。手机任务宿主用它自己报的那个项目。 */
-  projectId: string | null
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
   target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
   targetAvailable: boolean
-  cwd?: string
+  /** The folder chosen on the chat's folder card: the task starts in that directory on `device`. None = that machine's task workspace. */
+  directory?: string
   draftKey: string | null
   overlay?: ReactNode
   taskGroup: TaskGroup | null
@@ -280,9 +265,9 @@ function CreateOnMachine({
   }
 
   const blocker = options ? createBlocker(options, selection) : null
-  const readingModelDefault = (!!cwd || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
+  const readingModelDefault = (!!directory || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
   const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
-  const modelReadFailed = !!cwd && modelsState === 'failed' && !models
+  const modelReadFailed = !!directory && modelsState === 'failed' && !models
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed') : modelNeedsSignIn ? t('agentWatch.create.modelHarnessState.auth-required') : readingModelDefault ? t('agentWatch.create.modelLoading') : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
@@ -328,9 +313,8 @@ function CreateOnMachine({
         if (phoneAttempt && phoneAttempt.prompt !== text) throw new Error(tFlow('errors.sendOriginalFirst'))
         let request: SessionpageSessionCreateRequest = attachmentAttempt ?? phoneAttempt ?? {
           ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
-          // 手机任务宿主跑它自己报的那个项目;电脑上不带 = 那台的任务工作区。
-          ...(phone ? (options.projects[0] ? { projectId: options.projects[0].id } : {}) : projectId ? { projectId } : {}),
-          ...(cwd ? { cwd } : {}),
+          // 手机任务宿主跑它自己报的那个项目;电脑上给了目录 = 在那个目录里开工,不给 = 那台的任务工作区。
+          ...(phone ? (options.projects[0] ? { projectId: options.projects[0].id } : {}) : directory ? { projectPath: directory } : {}),
           harness: selection.harness!,
           prompt: text,
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.

@@ -6,7 +6,6 @@ import { isOwnedAgentPeer, useOwnedAgentEntries } from '@/lib/ownedAgentConversa
 import { useChatStore } from '@/store/chatContext'
 import { useTopicsOfChat } from '@/hooks/useTopics'
 import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { agentFamilies, type ChatAgentScope } from '@renderer/features/sidebar/chat-agents'
 import { followInnerSidebar, viewAnchor, type InnerSidebarRoomAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
 import { columnAgents, standaloneAgentAnchor } from '@renderer/features/sidebar/inner-sidebar-column'
@@ -28,12 +27,10 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     projectId: projectKey(deviceId, session.projectId), parentSessionId: session.parentConversationId,
     time: Date.parse(session.lastInteractedAt ?? '') || 0, agentUserId: session.agent?.userId,
     bornInChatId: session.bornInChatId })))
-  const projects = accountProjectsStore.projects.filter(project => !project.archived)
-  const projectIds = new Set(projects.flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))))
-  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind,
-    projectIds: room.kind === 'project' ? projects.filter(project => project.chatId === room.chatId).flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))) : [],
+  // A room's agents are the ones born in it (or one of its topics); there are no projects to live in.
+  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind, projectIds: [],
     bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId,
-    inProject: id => projectIds.has(id) })
+    inProject: () => false })
   const agentAnchor = (id: string) => standaloneAgentAnchor(id, families, rows)
   const entryId = entry?.startsWith('chat:') ? entry.slice(5) : null
   const entryAnchor = entryId ? viewAnchor(chatViewOf(entryId, summaries))

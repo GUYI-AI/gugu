@@ -1,6 +1,7 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ComponentProps } from 'react'
 import { PhoneViewportContext, usePhoneViewport } from './usePhoneViewport'
 import './PhoneViewportShell.css'
+import './phoneRemoteSettings'
 
 /** Keep keyboard geometry in shell chrome: resizing must not rerender every retained page. */
 export function PhoneViewportShell({ mobile, ref, className, style, children, ...props }: ComponentProps<'div'> & { mobile: boolean }) {

@@ -5,7 +5,7 @@ export const PHONE_COMPOSER_MENU_BAR = {
   room: ['topics', 'agents'],
   agent: ['work', 'skills', 'agents'],
   roomAgent: ['work', 'skills', 'topics', 'agents'],
-  create: ['work', 'project', 'skills'],
+  create: ['work', 'skills'],
   projectTask: ['work', 'folder', 'skills'],
 } as const
 
