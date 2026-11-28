@@ -9,7 +9,8 @@ import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
 import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, localCopy, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { DEVICE_STORE, createFileResolver, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
-import { parseFileStorage } from '@gugu/core/shared/fileStorage'
+import { deviceUploads } from '@gugu/core/shared/fileStorage'
+import { readServerConnectVia } from '@gugu/core/cloud/serverConnectVia'
 import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
@@ -180,7 +181,11 @@ export function createDesktopFileAccess(deps: {
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
-    async storage() { const { auth, db } = await identityDb(); return parseFileStorage(await readUserSettingsConfig(db as unknown as SettingsTableClient, auth.userId, 'user')) },
+    async uploads() {
+      const [{ auth, db }, { deviceId }] = await Promise.all([identityDb(), identity()])
+      const config = await readUserSettingsConfig(db as unknown as SettingsTableClient, auth.userId, 'user')
+      return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
+    },
   })
   /** The bytes of a version this device holds in a project, found by its sha: read where they are, checked against it. */
   const held = async (sha256: string): Promise<Blob | null> => {

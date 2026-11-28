@@ -1,5 +1,5 @@
 import { readOwnSettings, updateOwnSettingsKey } from './ownSettings'
-import { parseFileStorage, type FileStorage } from '@gugu/core/shared/fileStorage'
+import { DEVICE_FILE_UPLOAD_KEY, parseFileStorage, type FileStorage } from '@gugu/core/shared/fileStorage'
 import { chatDb } from './supabase'
 
 // 「文件存储与读取」的读写(规则在 @gugu/core/shared/fileStorage)。宿主不缓存这一格:后端每次用到时现读,改完下一次就生效。
@@ -16,6 +16,11 @@ export async function writeFileStorage(userId: string, change: Partial<FileStora
     ...(value as Record<string, unknown> | undefined), ...parseFileStorage({ file_storage: value }), ...change,
   }))
   return parseFileStorage(saved.config)
+}
+
+/** One device's own choice for the files sent from it (deviceUploads): the other devices' choices stay as they are. */
+export async function writeDeviceUpload(userId: string, deviceId: string, upload: boolean): Promise<void> {
+  await updateOwnSettingsKey(userId, USER_SCOPE, DEVICE_FILE_UPLOAD_KEY, (value) => ({ ...(value as Record<string, unknown> | undefined), [deviceId]: upload }))
 }
 
 /** What the 「文件存储与读取」 dashboard shows: the caller's own cloud copies (chat.file_storage_overview_as). */

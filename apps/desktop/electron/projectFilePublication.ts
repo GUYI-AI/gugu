@@ -14,7 +14,6 @@ import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
-import type { FileStorage } from '@gugu/core/shared/fileStorage'
 import type { FilesPlatform } from '../src/session/shared/extensions/app-files-core'
 
 export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
@@ -23,7 +22,7 @@ export type SelectedProjectFile = { name: string; path: string; size: number; co
 /** The file this publication is the next version of, and the version it started from (`file_device_publish`'s `p_expected`). */
 export type ProjectFileNextVersion = { itemId: string; expectedVersion: number }
 /**
- * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the account's
+ * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and this device's
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
  * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
  * names its files before the agent's DM exists).
@@ -42,18 +41,16 @@ export function createProjectFilePublisher(deps: {
   /** This device's store (DEVICE_STORE), where every copy it sends is kept. */
   store(): Promise<string>
   rpc: Rpc; env?: NodeJS.ProcessEnv
-  /** The file storage setting files sent from this device follow. */
-  storage(): Promise<FileStorage>
+  /** Files sent from this device go up to the cloud (its own file storage setting, deviceUploads). */
+  uploads(): Promise<boolean>
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
-  const place = async (task = false) => ({ identity: await deps.identity(), storage: task ? null : await deps.storage() })
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
     store?: Parameters<Publisher>[4], { message, next, task, itemId }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
-    const here = await place(task)
-    if (here.storage?.proactive_upload) return store ? store() : null
+    if (!task && await deps.uploads()) return store ? store() : null
     const handed = file.path
-    const { identity } = here
+    const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
     const root = canonicalPath(await deps.store())
     if (!isAbsolute(file.path)) throw new Error('Choose an original file on this computer')
@@ -111,7 +108,7 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, store, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return Object.assign(publish, { async local() { return !(await place()).storage?.proactive_upload } })
+  return Object.assign(publish, { async local() { return !await deps.uploads() } })
 }
 
 /**

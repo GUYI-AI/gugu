@@ -58,6 +58,12 @@ import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
 import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '../devices/DeviceMachineConfigurations'
 import { DeviceRenameField } from '../devices/DeviceRenameField'
+import { deviceUploads } from '@gugu/core/shared/fileStorage'
+import { writeDeviceUpload } from '../../lib/fileStorage'
+import { ownSettings } from '../../lib/ownSettings'
+import { useAuth } from '../../store/auth'
+import { useMobileShell } from '@/hooks/useMobileShell'
+import { DeviceFileUploadControl } from './FileStorageSection'
 import { useDeviceRename } from '../../hooks/useDeviceRename'
 
 async function saveDevicePermission(channel: string, args: unknown): Promise<void> {
@@ -143,9 +149,24 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
         subtitle={renameFailed ? <span className="text-[var(--danger-fg)]">{renameFailed}</span> : undefined}
         backLabel={t('devices.deviceActions.back')} onBack={onBack} />}
       {versions}
+      {!isPhoneDevice(selected) && <DeviceFileUpload device={selected} />}
       <OtherDeviceActions device={selected} compact={embedded} machineOnline={device.is_online || configurations?.some(version => version.is_online) === true} />
     </SettingsPage>
   )
+}
+
+/** Another device's own choice for the files sent from it (this device's is in 「文件存储」). */
+function DeviceFileUpload({ device }: { device: Device }) {
+  const mobile = useMobileShell()
+  const userId = useAuth().user?.id
+  const row = useReplica(ownSettings, userId ? ['user'] : null)
+  const [failed, setFailed] = useState('')
+  if (row.state !== 'value' || !userId) return null
+  const uploads = deviceUploads(row.value, device.device_id, device.capabilities.connect_via)
+  return <SettingsGroup footer={failed ? <SettingsNote tone="danger">{failed}</SettingsNote> : undefined}>
+    <DeviceFileUploadControl id={`device-file-mode-${device.device_id}`} name={device.label} uploads={uploads} mobile={mobile}
+      onChange={upload => { setFailed(''); writeDeviceUpload(userId, device.device_id, upload).catch((cause: unknown) => setFailed(messageForUser(cause))) }} />
+  </SettingsGroup>
 }
 
 /** Compatibility route: local and remote device pages both summarize grants. */
