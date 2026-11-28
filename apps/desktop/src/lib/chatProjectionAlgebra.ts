@@ -217,7 +217,10 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
   }
   switch (event) {
     case 'chat_meta_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
+      // entity_id: the conversation's own row changed (a settings column; name, avatar and status are on the list row).
+      // chat_id alone: this account's alias for the group. Neither changes its last message.
+      if (!chatId) throw new Error(`${event} revision requires chat_id`)
+      return entityId ? [entityKey('chat', chatId)] : [entityKey('override', `group/${chatId}`)]
     case 'chat_changed':
       return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? '')]
     case 'message_created':
