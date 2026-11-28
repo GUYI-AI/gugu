@@ -192,6 +192,12 @@ export function repairServiceDefinition(warn: Out): void {
   } catch (error) { warn(`Could not update the service definition: ${String(error)}`) }
 }
 
+function startSystemdService(): { ok: boolean; out: string } {
+  return reachSystemdUserSession()
+    ? tryRun('systemctl', ['--user', 'start', names().systemdUnit])
+    : { ok: false, out: 'The systemd user session is unavailable' }
+}
+
 /** A renewed login wakes the existing manager; a live server discovers it in its login wait. */
 export function restartServerAfterLogin(out: Out): void {
   if (!process.env.GUGU_SERVER_HOME) return
@@ -201,9 +207,7 @@ export function restartServerAfterLogin(out: Out): void {
   if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run gugu-server status for details.`); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
-    result = reachSystemdUserSession()
-      ? tryRun('systemctl', ['--user', 'start', names().systemdUnit])
-      : { ok: false, out: 'The systemd user session is unavailable' }
+    result = startSystemdService()
   } else if (process.platform === 'darwin' && fs.existsSync(plistPath())) {
     const uid = os.userInfo().uid
     result = tryRun('launchctl', ['kickstart', `gui/${uid}/${names().launchdLabel}`])
@@ -222,6 +226,17 @@ export function stopSystemdService(): void {
   if (!reachSystemdUserSession()) throw new Error('无法连接 systemd 用户会话，server 尚未停止。')
   const result = tryRun('systemctl', ['--user', 'stop', names().systemdUnit])
   if (!result.ok) throw new Error(`systemd 停止 server 失败:${result.out}`)
+}
+
+/** Stop any start or restart job. The caller may bring the host back for fresh task archival. */
+export function stopRegisteredSystemdService(): (() => void) | undefined {
+  if (process.platform !== 'linux' || !fs.existsSync(unitPath())) return
+  stopSystemdService()
+  return () => {
+    clearStopped(serverHome())
+    const result = startSystemdService()
+    if (!result.ok) throw new Error(`Could not restart the server for task archival: ${result.out}`)
+  }
 }
 
 function lingerEnabled(user: string): boolean {
@@ -324,6 +339,28 @@ function registerCron(executable: string, home: string): boolean {
   }
 }
 
+async function unloadLaunchd(run: (args: string[]) => ReturnType<typeof tryRun>): Promise<void> {
+  const uid = String(os.userInfo().uid)
+  const absent = (r: ReturnType<typeof tryRun>) => !r.ok && /Could not find (?:service|domain)\b/.test(r.stderr)
+  for (const domain of [`gui/${uid}`, `user/${uid}`]) {
+    const target = `${domain}/${names().launchdLabel}`
+    const before = run(['print', target])
+    if (absent(before)) continue
+    if (!before.ok) throw new Error(`Could not inspect the launchd service: ${before.out}`)
+    const seconds = Number(before.stdout.match(/exit timeout\s*=\s*(\d+)/)?.[1])
+    const deadline = Date.now() + (seconds > 0 ? seconds * 1000 + 5000 : CONFIRM_TIMEOUT_MS)
+    const bootout = run(['bootout', target])
+    if (!bootout.ok && !absent(bootout)) throw new Error(`Could not unload the launchd service: ${bootout.out}`)
+    for (;;) {
+      const state = run(['print', target])
+      if (absent(state)) break
+      if (!state.ok) throw new Error(`Could not confirm that the launchd service unloaded: ${state.out}`)
+      if (Date.now() >= deadline) throw new Error('The launchd service did not unload before its exit deadline')
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+  }
+}
+
 async function registerLaunchd(out: Out, executable: string, home: string): Promise<void> {
   const uid = String(os.userInfo().uid)
   const domains = [`gui/${uid}`, `user/${uid}`]
@@ -333,24 +370,10 @@ async function registerLaunchd(out: Out, executable: string, home: string): Prom
     trace.push(`launchctl ${args.join(' ')}: status=${r.status}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`)
     return r
   }
-  const fail = (reason: string): never => { throw new Error(`${reason}\n${trace.join('\n')}`) }
-  const absent = (r: ReturnType<typeof tryRun>) => !r.ok && /Could not find (?:service|domain)\b/.test(r.stderr)
-  // Remove every old registration before publishing a new one in either domain.
-  for (const domain of domains) {
-    const target = `${domain}/${names().launchdLabel}`
-    const before = run(['print', target])
-    if (absent(before)) continue
-    if (!before.ok) fail('Could not inspect the existing launchd service')
-    const seconds = Number(before.stdout.match(/exit timeout\s*=\s*(\d+)/)?.[1])
-    const deadline = Date.now() + (seconds > 0 ? seconds * 1000 + 5000 : CONFIRM_TIMEOUT_MS)
-    if (!run(['bootout', target]).ok) fail('Could not unload the existing launchd service')
-    for (;;) {
-      const state = run(['print', target])
-      if (absent(state)) break
-      if (!state.ok) fail('Could not confirm that the launchd service unloaded')
-      if (Date.now() >= deadline) fail('The launchd service did not unload before its exit deadline')
-      await new Promise(resolve => setTimeout(resolve, 100))
-    }
+  try {
+    await unloadLaunchd(run)
+  } catch (error) {
+    throw new Error(`${String(error)}\n${trace.join('\n')}`, { cause: error })
   }
   fs.mkdirSync(path.dirname(plistPath()), { recursive: true })
   fs.writeFileSync(plistPath(), launchdPlist(executable, home, logFile()))
@@ -362,7 +385,7 @@ async function registerLaunchd(out: Out, executable: string, home: string): Prom
       return
     }
   }
-  fail('launchctl bootstrap failed')
+  throw new Error(`launchctl bootstrap failed\n${trace.join('\n')}`)
 }
 
 // ── 此刻在跑的那一个 ─────────────────────────────────────────────────────────────
@@ -636,10 +659,9 @@ export function guardReplacement(home: string, before: RunningServer, target: st
   createServerUpdateStateWriter(home).set('switching', target)
 }
 
-export function uninstallService(out: Out): void {
+export async function uninstallService(out: Out): Promise<void> {
   if (process.platform === 'darwin') {
-    const uid = String(os.userInfo().uid)
-    for (const domain of [`gui/${uid}`, `user/${uid}`]) tryRun('launchctl', ['bootout', `${domain}/${names().launchdLabel}`])
+    await unloadLaunchd((args) => tryRun('launchctl', args))
     fs.rmSync(plistPath(), { force: true })
   } else {
     if (fs.existsSync(unitPath())) {
