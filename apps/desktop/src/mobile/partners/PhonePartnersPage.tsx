@@ -32,7 +32,6 @@ import { useToast } from '@/components/toastContext'
 import { messageForUser } from '@/lib/userFacingError'
 import { projectRpcOn } from './projectRpc'
 import { partnerFriends, partnerGroupAgents, partnerProjects, projectSessions, type PartnerProject } from './partnersModel'
-import { PhoneNewProjectPage, type CreatedProject } from './PhoneNewProjectPage'
 import { PhoneProjectContacts } from './PhoneProjectContacts'
 import { ChatGroupAvatar } from '@/components/chat/ChatGroupAvatar'
 import './partners.css'
@@ -42,8 +41,7 @@ type PartnersPage =
   | { kind: 'requests' }
   | { kind: 'add'; seed: { query: string; token: number } | null }
   | { kind: 'friend'; contactId: string }
-  | { kind: 'project'; key: string; created?: CreatedProject }
-  | { kind: 'newProject'; fromOutside: boolean }
+  | { kind: 'project'; key: string }
 
 /** 入口行:ContactsPanel NavButton 的手机几何(44 高、20 图标、16 字、计数、尾部 ›)。 */
 function NavRow({ icon, label, badge, testId, onClick }: { icon: ReactNode; label: string; badge?: number; testId?: string; onClick: () => void }) {
@@ -68,10 +66,8 @@ export function PhonePartnersPage({
   active,
   externalContactId,
   scanSeed,
-  newProjectRequest,
   onOpenMe,
   onPushedChange,
-  onLeave,
   onSwitchToChat,
   onOpenGroupChat,
   onOpenProjectGroup,
@@ -81,12 +77,8 @@ export function PhonePartnersPage({
   active: boolean
   externalContactId?: string
   scanSeed?: { route: QrScanRoute; token: number } | null
-  /** 「消息」右上「新项目」:每次加一就推进新项目页。 */
-  newProjectRequest?: number
   onOpenMe: () => void
   onPushedChange: (pushed: boolean) => void
-  /** 从「消息」进来的新项目页退回去:回到「消息」。 */
-  onLeave: () => void
   onSwitchToChat?: (target: ContactUser) => void
   onOpenGroupChat?: (group: ContactGroupChat) => void
   /** 打开项目群(落在群聊页签)。 */
@@ -121,10 +113,6 @@ export function PhonePartnersPage({
     if (route.nav === 'group_join') setGroupInviteJoin({ publicId: route.publicId, joinToken: route.joinToken, token: Date.now() })
     else setStack([{ kind: 'add', seed: { query: route.query, token: Date.now() } }])
   }, [scanSeed])
-  useEffect(() => {
-    if (!newProjectRequest) return
-    setStack([{ kind: 'newProject', fromOutside: true }])
-  }, [newProjectRequest])
 
   const machines = useMemo(() => directoryMachines(devices, isHome), [devices, isHome])
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
@@ -171,10 +159,7 @@ export function PhonePartnersPage({
   const groupAgentActions = useAgentRowActions({ onSelect: (agent) => push({ kind: 'friend', contactId: agent.id }) })
 
   const projectPage = (page: Extract<PartnersPage, { kind: 'project' }>) => {
-    const created = page.created
-    const project: PartnerProject | null = projects.find((candidate) => candidate.key === page.key)
-      // 刚建的项目:账号上那一份还没刷到,先照建的时候知道的画。
-      ?? (created ? { key: page.key, chatId: created.chatId, name: created.name, createdAt: created.createdAt, coverId: created.localProjectId, members: [{ deviceId: created.deviceId, localProjectId: created.localProjectId }] } : null)
+    const project: PartnerProject | null = projects.find((candidate) => candidate.key === page.key) ?? null
     if (!project) return null
     const sessions = projectSessions(project, id => sessionsOf(id).sessions, id => sessionsOf(id).hostOnline)
     return (
@@ -216,15 +201,6 @@ export function PhonePartnersPage({
       }
       case 'project':
         return projectPage(top)
-      case 'newProject':
-        return (
-          <PhoneNewProjectPage
-            active={active}
-            onBack={top.fromOutside && stack.length === 1 ? onLeave : pop}
-            // 建好了:新项目页换成它的通讯录,返回回到「伙伴」首页(新项目就在列表里)。
-            onCreated={(created) => navigateMobile(() => setStack([{ kind: 'project', key: created.chatId ?? `${created.deviceId}:${created.localProjectId}`, created }]), 'replace')}
-          />
-        )
     }
   })()
 

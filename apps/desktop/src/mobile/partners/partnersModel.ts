@@ -4,7 +4,6 @@ import type { SessionpageSessionSummary } from '@gugu/session-core/session-recor
 import { displayName, groupContacts } from '@/lib/contactsListSort'
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { contactAgents, peopleContacts } from '@/components/contacts/contactSelectors'
-import { safePathSegment } from '@/session/shared/path-name'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
 import type { AssistantHomeRow } from '@/lib/assistantHome'
 import { phoneAccountProjects } from '../phoneAccountProjects'
@@ -139,16 +138,4 @@ export function projectAgents(
 
 export function agentName(agent: ProjectAgent): string {
   return agent.contact ? displayName(agent.contact) : agent.work ?? agent.id
-}
-
-/** 新项目的文件夹:默认是那台机器默认项目目录下、跟项目同名的一个新的空文件夹。 */
-export function newProjectPath(defaultDirectory: string, name: string): string {
-  return `${defaultDirectory.replace(/[\\/]+$/, '')}/${name}`
-}
-
-/** 项目名就是新文件夹的名字:同电脑「新建项目」那一条(safePathSegment 原样认得它才行)。 */
-export function projectNameProblem(name: string): 'empty' | 'invalid' | null {
-  const trimmed = name.trim()
-  if (!trimmed) return 'empty'
-  return safePathSegment(trimmed, '') === trimmed ? null : 'invalid'
 }

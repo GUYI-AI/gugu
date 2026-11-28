@@ -82,7 +82,6 @@ export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
 
   'commandHelp.app.settings': '打开应用设置',
   'commandHelp.app.library': '打开市场',
-  'commandHelp.app.newProject': '添加一个本地或 SSH 项目',
   'commandHelp.app.newSession': '在这个项目里新建任务',
   'commandHelp.app.sessionHistory': '在一个列表里查看咕咕任务和本机 Claude Code、Codex 会话：打开、恢复已归档的，或导入还没导入的',
   'commandHelp.app.newGroupChat': '新建一个群聊',
