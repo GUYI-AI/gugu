@@ -1,10 +1,8 @@
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { copyVerifiedFile } from '@gugu/core/shared/fileCipher'
 import { fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { inWorkspace, readWorkspaceChunk, streamFileRange } from './session/main/core/files/workspace-transfer'
 import { readProjectFile, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
-import { createFileSink } from './fileSnapshot'
 import { nextPartBytes, SMALLEST_PART_BYTES } from '@shared/extensions/working-copy-upload'
 
 export const PROJECT_FILE_READ = 'file.read'
@@ -115,12 +113,6 @@ export async function openProjectFileSource(revision: FileRevision, read: Projec
     askAhead()
     return bytes
   } }
-}
-
-/** A held version's bytes (parts or a stream) into a private snapshot, verified against its sha before anyone reads it. */
-export async function snapshotProjectFile(revision: FileRevision, source: FileBytes, tempRoot: string, signal?: AbortSignal): Promise<FileBytes> {
-  try { return await copyVerifiedFile(revision, source, await createFileSink(tempRoot, revision.size_bytes), signal) }
-  finally { await source.dispose() }
 }
 
 /**

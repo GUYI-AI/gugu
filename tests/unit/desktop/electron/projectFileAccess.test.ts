@@ -13,11 +13,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFileResolver, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
-import { ciphertextSize, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
+import { ciphertextSize, copyVerifiedFile, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
 import { createProjectTransferHost } from '../../../../apps/desktop/electron/projectFileTransferHost'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
 import { createFileCache, createNodeFileResolver, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
-import { createProjectFileReader, localProjectFileProvider, openProjectFileSource, snapshotProjectFile } from '../../../../apps/desktop/electron/projectFileHost'
+import { createProjectFileReader, localProjectFileProvider, openProjectFileSource } from '../../../../apps/desktop/electron/projectFileHost'
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
@@ -34,6 +34,8 @@ const actor = { accountId: 'owner', actorId: 'owner' }
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const identity = async () => ({ accountId, deviceId: 'host-device' })
 const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: noRecord })
+/** A held version's parts copied into private staging, verified against its sha as they are written. */
+const snapshotHeld = async (signal?: AbortSignal) => copyVerifiedFile(revision, await openProjectFileSource(revision, request => reader()(request, 'owner')), await createFileSink(tempRoot, revision.size_bytes), signal)
 
 // A save reads through the chunk cache (so a save that dies resumes); a finished or refused save leaves no chunks behind.
 const chunksLeft = () => readdir(tempRoot).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error })
@@ -556,7 +558,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     const { access, revisions, reads, state, network, read } = cloud({ remote: content }), sha = revisions.remote!.sha256!
     const first = await read('remote')
     expect(first.here).toBe(true)
-    expect(digest(await first.read(0, first.size))).toBe(sha)
+    expect(digest(Buffer.concat([await first.read(0, 524_288), await first.read(524_288, first.size - 524_288)]))).toBe(sha)
     await first.dispose()
     // In the cache, not in the store agents are handed paths into.
     expect(await cached()).toEqual([sha])
@@ -635,10 +637,10 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect([first.status, second.status]).toEqual(['rejected', 'rejected'])
     expect(failing).toHaveBeenCalledTimes(2)
   })
-  it('reads the file store before the cache: what an agent saved there is not cached again', async () => {
+  it('reads the file store before the cache, and the main resolver (Apps, agents) reads this machine\'s copy before anything is signed', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(300_000, 9)
-    const { access, revisions, reads } = cloud({ remote: content }), sha = revisions.remote!.sha256!
+    const { access, revisions, reads, network } = cloud({ remote: content }), sha = revisions.remote!.sha256!
     const file = await access.resolve({ item_id: 'remote', version: 1 }, actor)
     if (file.status !== 'ready') throw new Error('Missing fixture')
     await saveToFileStore(file, home)
@@ -646,7 +648,12 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(digest(await kept!.read(0, kept!.size))).toBe(sha)
     await kept!.dispose()
     await expect(stat(join(home, 'file-cache'))).rejects.toMatchObject({ code: 'ENOENT' })
+    const again = await access.resolve({ item_id: 'remote', version: 1 }, actor)
+    if (again.status !== 'ready') throw new Error('Missing fixture')
+    expect(digest(await again.read(0, content.length))).toBe(sha)
+    await again.dispose()
     expect(reads.remote).toBe(1)
+    expect(network.mock.calls.filter(([url]) => String(url).endsWith('/file-download'))).toHaveLength(1)
   })
 })
 
@@ -802,7 +809,7 @@ describe('local read fence and verified snapshot', () => {
   })
   it('rejects same-size SHA changes before exposing a snapshot and removes staging', async () => {
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
-    await expect(snapshotProjectFile(revision, await openProjectFileSource(revision, request => reader()(request, 'owner')), tempRoot)).rejects.toThrow('SHA-256 mismatch')
+    await expect(snapshotHeld()).rejects.toThrow('SHA-256 mismatch')
     expect(await readdir(tempRoot)).toEqual([])
   })
   it('anchors current metadata, then detects modification, unbinding and account changes', async () => {
@@ -825,7 +832,7 @@ describe('local read fence and verified snapshot', () => {
     expect((await stat(join(tempRoot, dir!))).mode & 0o777).toBe(0o700)
     await sink.abort(); expect(await readdir(tempRoot)).toEqual([])
     const signal = AbortSignal.abort(new Error('cancelled'))
-    await expect(snapshotProjectFile(revision, await openProjectFileSource(revision, request => reader()(request, 'owner')), tempRoot, signal)).rejects.toThrow('cancelled')
+    await expect(snapshotHeld(signal)).rejects.toThrow('cancelled')
     expect(await readdir(tempRoot)).toEqual([])
   })
 })
@@ -834,7 +841,7 @@ describe('the owner’s already-held SSH link', () => {
   it.each(['absent', 'other-account', 'agent'])('does not attach when %s', async kind => {
     const links = { owned: vi.fn(async () => kind !== 'absent'), open: vi.fn(), protocol: () => 18, hold: vi.fn(), tap: vi.fn(), send: vi.fn() }
     const who = kind === 'other-account' ? { accountId: 'other', actorId: 'other' } : kind === 'agent' ? { ...actor, actorId: 'agent' } : actor
-    expect(await ownSshFileProvider(links, tempRoot)(revision, { ref, actor: who })).toBeNull()
+    expect(await ownSshFileProvider(links)(revision, { ref, actor: who })).toBeNull()
     expect(links.tap).not.toHaveBeenCalled(); expect(links.send).not.toHaveBeenCalled(); expect(links.open).not.toHaveBeenCalled()
   })
 })

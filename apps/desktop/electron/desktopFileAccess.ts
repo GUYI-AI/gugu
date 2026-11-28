@@ -7,7 +7,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
 import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, localCopy, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
-import { DEVICE_STORE, createFileResolver, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { DEVICE_STORE, createFileResolver, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
 import { parseFileStorage } from '@gugu/core/shared/fileStorage'
 import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
@@ -81,15 +81,39 @@ export function createDesktopFileAccess(deps: {
   /** The same held versions as `read`, as one stream on a device link (`file.stream`). */
   const stream = createProjectFileStreamer({ identity, root, env: deps.env, later })
   const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
-  const providers = { ...cloudFileProviders({ endpoint, metadata, cache: createFileChunkCache(deps.tempRoot), sink: size => createFileSink(deps.tempRoot, size) }),
+  const cache = createFileCache(fileCacheDirectory(deps.home)), log = coreLogger('file-cache')
+  const cloud = cloudFileProviders({ endpoint, metadata, cache: createFileChunkCache(deps.tempRoot), sink: size => createFileSink(deps.tempRoot, size) })
+  /**
+   * A read over the network, kept in this machine's file cache once the server acknowledged it, so the next read of its sha
+   * is here (`here`). A copy may be shown before that acknowledgement; keeping it only saves a later read, and failing to
+   * never takes down what was read. A historical object without a sha has no place in the cache and is only read.
+   */
+  const cachedRead = async (read: FileProviders['managed'], revision: FileRevision, context: FileContext): Promise<FileBytes> => {
+    const file = await read(revision, context)
+    const { sha256, file_name: name, content_type: type } = revision
+    if (!sha256) return file
+    const keep = () => cache.read(sha256, () => storeFileBytes(cache.directory, sha256, name, type, file))
+      .then(kept => kept?.dispose(), (error: unknown) => log.warn({ error }, 'read copy not kept'))
+    const acknowledged = (file.acknowledged ?? Promise.resolve()).then(keep)
+    acknowledged.catch(() => undefined)
+    // The read's own copy goes only once the cache has its bytes.
+    return { ...file, here: true, acknowledged, dispose: () => acknowledged.catch(() => undefined).then(() => file.dispose()) }
+  }
+  const providers: FileProviders = { ...cloud,
+    managed: (revision, context) => cachedRead(cloud.managed, revision, context),
+    temporary: (revision, context) => cachedRead(cloud.temporary, revision, context),
     local: localProjectFileProvider({ identity, read, root, env: deps.env, later }),
-    ssh: async (...args: Parameters<ReturnType<typeof ownSshFileProvider>>) => {
-      const links = deps.links(); return links ? ownSshFileProvider(links, deps.tempRoot)(...args) : null
+    here: sha256 => here(sha256),
+    // A held version read over this account's own SSH link is kept in the file cache too; a download streams the line.
+    ssh: async (revision, context) => {
+      const links = deps.links(), source = links ? await ownSshFileProvider(links)(revision, context) : null
+      if (!source || context.download) return source
+      const { sha256, file_name: name, content_type: type } = revision
+      try { return (await cache.read(sha256!, () => storeFileBytes(cache.directory, sha256!, name, type, source)))! } finally { await source.dispose() }
     },
   }
   const saveTo = createFileSaver(providers)
   const resolve = createFileResolver({ ...providers, saveTo })
-  const cache = createFileCache(fileCacheDirectory(deps.home)), log = coreLogger('file-cache')
   const blobBytes = (blob: Blob): FileBytes => ({
     size: blob.size, here: true, dispose: async () => {},
     read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
@@ -103,31 +127,13 @@ export function createDesktopFileAccess(deps: {
     return kept ? blobBytes(kept) : cache.read(sha256)
   }
   /**
-   * A cloud file as this desktop's window reads it. What comes over the network is kept in this machine's file cache, so a
-   * later open or download reads it here: a managed object is read straight into the cache, and a copy another device
-   * relays, which may be shown before its read is acknowledged, is kept once it is. A historical object without a sha
-   * has no place in the cache and is only read.
+   * The window's cloud reads (`nativeFileHost` op `cloud`…): this machine's copy when it has one, else read and kept. A
+   * preview is a video's signed address, which Chromium's media loader reads itself, or an image's small copy as bytes; an
+   * image without one is shown from the file, read like any file.
    */
-  const cachedRead = async (revision: FileRevision, context: FileContext): Promise<FileBytes> => {
-    if (revision.source !== 'managed-object') {
-      const file = await providers.temporary(revision, context)
-      // Keeping it only saves a later read: failing to never takes down what was read.
-      const { sha256, file_name: name, content_type: type } = revision
-      const keep = () => cache.read(sha256!, () => storeFileBytes(cache.directory, sha256!, name, type, file))
-        .then(kept => kept?.dispose(), (error: unknown) => log.warn({ error }, 'relayed copy not kept'))
-      const acknowledged = (file.acknowledged ?? Promise.resolve()).then(keep)
-      acknowledged.catch(() => undefined)
-      return { ...file, here: true, acknowledged }
-    }
-    if (!revision.sha256) return providers.managed(revision, context)
-    return (await cache.read(revision.sha256, () => saveTo(revision, context, cache.directory, revision.file_name, true)))!
-  }
-  /**
-   * The window's cloud reads (`nativeFileHost` op `cloud`…). A preview is a video's signed address, which Chromium's media
-   * loader reads itself, or an image's small copy as bytes; an image without one is shown from the file, read like any file.
-   */
-  const cloud = {
-    read: cachedRead,
+  const windowReads = {
+    read: async (revision: FileRevision, context: FileContext) => (revision.sha256 ? await here(revision.sha256) : null)
+      ?? (revision.source === 'managed-object' ? providers.managed : providers.temporary)(revision, context),
     async preview(revision: FileRevision, context: FileContext) {
       const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
       return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
@@ -202,7 +208,7 @@ export function createDesktopFileAccess(deps: {
     const projectRoot = revision ? await root(revision.host_project_id!) : null
     return revision && projectRoot ? heldFileBlob(revision, projectRoot).catch(() => null) : null
   }
-  return { providers, resolve, resolveAccount, read, stream, drain, publish, held, here, cloud, download,
+  return { providers, resolve, resolveAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

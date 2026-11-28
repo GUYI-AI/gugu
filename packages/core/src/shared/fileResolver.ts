@@ -155,6 +155,8 @@ export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
+  /** This machine's own bytes of a sha (its store, a version it holds, its file cache), verified, without the network. */
+  here?(sha256: string, context: FileContext): Promise<FileBytes | null>
   /** Must check the current account, device and project binding locally, before any cloud lookup. */
   local(context: FileContext): Promise<{ revision: FileRevision; open(): Promise<FileBytes> } | null>
   metadata(context: FileContext): Promise<FileMetadata>
@@ -218,6 +220,9 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
     finally { await source.dispose() }
   }
   if (local) return consume(await local.open())
+  // Bytes this machine already has are read here: nothing is signed or fetched for them.
+  const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
+  if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
     // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
