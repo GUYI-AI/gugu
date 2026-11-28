@@ -84,7 +84,9 @@ export class AcpTimelineFeed implements TimelineFeed {
       if (!snapshot || generation !== this.generation) return;
       this.state = applySnapshot(this.state, snapshot);
       this.changed();
-      await value(this.host.sessionSubscribe({ conversationId, subscriptionId: id, cursor: snapshot.cursor, terminalPatch: true }));
+      // The snapshot in hand is drawn now: the host sends what follows its cursor, so the acknowledgement is not waited for.
+      void value(this.host.sessionSubscribe({ conversationId, subscriptionId: id, cursor: snapshot.cursor, terminalPatch: true }))
+        .catch((error: unknown) => { if (generation === this.generation) this.failed(error) });
       return;
     }
     // Listen before subscribing: a batch pushed between the answer and the listener would be lost.
