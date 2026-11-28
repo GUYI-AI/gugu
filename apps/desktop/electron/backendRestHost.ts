@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { ipcMain, type IpcMain, type WebContents } from 'electron'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { EgressError, egress } from '@gugu/core/shared/egress'
 import { createLogger } from './lib/logger'
@@ -8,14 +8,29 @@ const log = createLogger('backend-rest')
 // The body is already decoded here; the window must not read these as a description of it.
 const BODY_FRAMING = new Set(['content-encoding', 'content-length', 'transfer-encoding'])
 
-/** The window's PostgREST requests, made here (@@@backend-rest-in-main). Deadlines are the window's: it aborts. */
-export function registerBackendRestHost(): void {
-  const inFlight = new Map<string, AbortController>()
-  ipcMain.handle(BACKEND_REST_FETCH, async (event, request: BackendRestRequest): Promise<BackendRestAnswer> => {
+/**
+ * The window's PostgREST requests, made here (@@@backend-rest-in-main). Deadlines are the window's: it aborts.
+ * Requests are held per page: a reload restarts the page's ids, and a page that goes away (closed, reloaded, its
+ * renderer gone) aborts what it still waits for.
+ */
+export function registerBackendRestHost(ipc: Pick<IpcMain, 'handle' | 'on'> = ipcMain): void {
+  const pages = new Map<WebContents, Map<string, AbortController>>()
+  const inFlight = (sender: WebContents): Map<string, AbortController> => {
+    const held = pages.get(sender)
+    if (held) return held
+    const requests = new Map<string, AbortController>()
+    const gone = () => { for (const controller of requests.values()) controller.abort(); requests.clear() }
+    sender.on('did-start-navigation', (event) => { if (event.isMainFrame && !event.isSameDocument) gone() })
+    sender.on('render-process-gone', gone)
+    sender.once('destroyed', () => { gone(); pages.delete(sender) })
+    pages.set(sender, requests)
+    return requests
+  }
+  ipc.handle(BACKEND_REST_FETCH, async (event, request: BackendRestRequest): Promise<BackendRestAnswer> => {
     if (!isBackendRestUrl(request.url, getSupabaseUrl())) throw new Error('backend-rest: not a PostgREST request to the configured backend')
-    const key = `${event.sender.id}:${request.id}`
+    const requests = inFlight(event.sender)
     const controller = new AbortController()
-    inFlight.set(key, controller)
+    requests.set(request.id, controller)
     const started = performance.now()
     try {
       const response = await egress.fetch(request.url, { method: request.method, headers: request.headers, body: request.body, signal: controller.signal, timeoutMs: 0 })
@@ -27,8 +42,9 @@ export function registerBackendRestHost(): void {
       if (error instanceof EgressError) return { ok: false, kind: error.kind }
       throw error
     } finally {
-      inFlight.delete(key)
+      // A reloaded page may already hold this id for a request of its own.
+      if (requests.get(request.id) === controller) requests.delete(request.id)
     }
   })
-  ipcMain.on(BACKEND_REST_ABORT, (event, id: string) => inFlight.get(`${event.sender.id}:${id}`)?.abort())
+  ipc.on(BACKEND_REST_ABORT, (event, id: string) => pages.get(event.sender)?.get(id)?.abort())
 }

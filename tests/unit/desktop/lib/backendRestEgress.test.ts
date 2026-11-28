@@ -55,3 +55,17 @@ it('an abort in the window aborts main\'s request', async () => {
   expect(h.sent).toEqual([[BACKEND_REST_ABORT, (h.invoke.mock.calls[0]![1] as BackendRestRequest).id]])
   release({ ok: false, aborted: true })
 })
+
+it('an abort while the body is still read never reaches main', async () => {
+  const h = host(async () => ({ ok: true, status: 200, statusText: 'OK', headers: [], body: new ArrayBuffer(0) }))
+  installBackendRestEgress(h)
+  let finish!: () => void
+  const body = new ReadableStream<Uint8Array>({ start(stream) { finish = () => { stream.enqueue(new TextEncoder().encode('{}')); stream.close() } } })
+  const controller = new AbortController()
+  const pending = egress.fetch(REST, { method: 'POST', body, duplex: 'half', signal: controller.signal } as RequestInit)
+  controller.abort()
+  finish()
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(h.invoke).not.toHaveBeenCalled()
+  expect(h.sent).toEqual([])
+})

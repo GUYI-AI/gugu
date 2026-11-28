@@ -26,6 +26,7 @@ export function installBackendRestEgress(host: HostIpc | undefined): void {
       id, url: request.url, method: request.method, headers: [...request.headers],
       body: request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.text(),
     }
+    signal?.throwIfAborted() // aborted while the body was read: main never hears of it
     const abort = () => host.eventSend(BACKEND_REST_ABORT, id)
     signal?.addEventListener('abort', abort, { once: true })
     try {
