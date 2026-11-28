@@ -492,13 +492,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       chatProjection.attach(userId, subscribeAccountRevision),
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRevisions(subscribeAccountRevision),
-      invalidateRoomsOn(userId, subscribeAccountRevision, cache.verification), // @@@room-invalidation: closed rooms' changes count too
+      invalidateRoomsOn(userId, subscribeAccountRevision, cache.verification, // @@@room-invalidation: closed rooms' changes count too
+        (chatId) => chatsRef.current.flatMap((chat) => chat.source_chat_id === chatId ? [chat.id] : [])),
       subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
-  }, [userId, cache, chatProjection, subscribeAccountRevision, loadChats])
+  }, [userId, cache, chatsRef, chatProjection, subscribeAccountRevision, loadChats])
 
   const readChatWindow = useCallback((chatId: string) => {
     if (imRepositoryRef.current?.accountId === userId) seedCacheFromDisk(cache, imRepositoryRef.current, chatId)

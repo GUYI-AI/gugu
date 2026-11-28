@@ -23,18 +23,20 @@ const ALL = '*'
  * Rooms → events:
  * - roster: chat_members_changed, group_collab_changed (a topic's roster also follows its source line: refresh every
  *   topic roster, only shown ones read); a member added from this window (`groupCollabChanged`).
- * - settings: chat_meta_changed (every settings column, gugu-supabase 20261128…), and this viewer's own membership,
- *   which carries its role (any room: a topic's authority follows its source line).
+ * - settings: chat_meta_changed naming the room (every settings column, gugu-supabase 20261128153500; a group's also
+ *   names its topics, whose inherited flood threshold follows the group's row), and this viewer's own membership, which
+ *   carries its role (every room: a topic's authority follows its source line).
  * - topics: chat_changed naming a topic (`invalidateTopicsOn`).
  * - file storage usage: workspace_changed, message_file_changed (reservations also lapse by time: the model's poll).
  * - which machine keeps a chat file's current version (`fileHostOf`): workspace_changed naming the item.
- * - agent-flood ledger rows: chat_members_changed (an undo is listen modes going back).
+ * - agent-flood ledger rows: a roster chat_members_changed (an undo is listen modes going back; `own` never is).
  * - a closed conversation's held overlays and read positions: reactions, receipts, read positions, who is in it
  *   (`WindowVerification`, @@@window-verified).
  * A burst (a group open's revisions, a local add) settles for SETTLE_MS into one read per room (#597). `own` member
  * revisions (a member's private fields) change no roster and no authority.
  */
-export function invalidateRoomsOn(userId: string, subscribeAccountRevision: SubscribeAccountRevision, windows: WindowVerification): () => void {
+export function invalidateRoomsOn(userId: string, subscribeAccountRevision: SubscribeAccountRevision, windows: WindowVerification,
+  topicsOf: (chatId: string) => readonly string[]): () => void {
   const pending = { rosters: new Set<string>(), settings: new Set<string>(), storage: new Set<string>() }
   let timer: ReturnType<typeof setTimeout> | undefined
   const flush = () => {
@@ -42,7 +44,8 @@ export function invalidateRoomsOn(userId: string, subscribeAccountRevision: Subs
     const { rosters, settings, storage } = pending
     for (const chatId of rosters) void groupRoster.refresh(chatId)
     if (rosters.size) void groupRoster.refresh(undefined, 'topic')
-    if (settings.size) void groupSettings.refresh()
+    if (settings.has(ALL)) void groupSettings.refresh()
+    else for (const chatId of settings) void groupSettings.refresh(chatId)
     for (const chatId of storage) void fileStorageUsage.refresh(chatId)
     for (const set of [rosters, settings, storage]) set.clear()
   }
@@ -60,12 +63,14 @@ export function invalidateRoomsOn(userId: string, subscribeAccountRevision: Subs
   const stops = [
     subscribeAccountRevision('chat_members_changed', (operations) => {
       const roster = operations.map((operation) => readMemberRosterRevision(operation.payload)).filter((revision) => !revision.own)
+      if (!roster.length) return
       later(pending.rosters, roster.map((revision) => revision.chatId))
       if (roster.some((revision) => revision.memberId === userId)) later(pending.settings, [ALL])
       void agentFloodAdjustment.refresh()
     }),
     subscribeAccountRevision('group_collab_changed', (operations) => later(pending.rosters, chatIdsOf('group_collab_changed', operations))),
-    subscribeAccountRevision('chat_meta_changed', () => later(pending.settings, [ALL])),
+    subscribeAccountRevision('chat_meta_changed', (operations) =>
+      later(pending.settings, chatIdsOf('chat_meta_changed', operations).flatMap((chatId) => [chatId, ...topicsOf(chatId)]))),
     subscribeAccountRevision('workspace_changed', (operations) => {
       later(pending.storage, chatIdsOf('workspace_changed', operations))
       for (const operation of operations) {

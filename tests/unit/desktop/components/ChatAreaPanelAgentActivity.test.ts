@@ -255,7 +255,7 @@ describe('ChatAreaPanel agent activity placement', () => {
         return () => undefined
       })
       vi.mocked(chatService.getGroupCollab).mockClear()
-      const stop = invalidateRoomsOn('user-1', subscribeAccountRevision as never, new WindowVerification(() => false))
+      const stop = invalidateRoomsOn('user-1', subscribeAccountRevision as never, new WindowVerification(() => false), () => [])
       onTestFinished(stop)
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
@@ -289,7 +289,7 @@ describe('ChatAreaPanel agent activity placement', () => {
         if (event === 'chat_members_changed') memberListeners.push(listener)
         return () => undefined
       }
-      onTestFinished(invalidateRoomsOn('viewer-1', subscribeAccountRevision as never, new WindowVerification(() => false)))
+      onTestFinished(invalidateRoomsOn('viewer-1', subscribeAccountRevision as never, new WindowVerification(() => false), () => []))
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
         auth: { id: 'viewer-1' },
         chat: { getImRepository: getImRepositoryMock, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },

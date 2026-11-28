@@ -192,7 +192,7 @@ describe('@@@room-invalidation settings are read again when a revision names the
       listeners.set(event, bucket)
       bucket.add(listener)
       return () => bucket.delete(listener)
-    }) as never, new WindowVerification(() => false))
+    }) as never, new WindowVerification(() => false), () => [])
   })
   afterEach(() => stop())
   const emit = (event: string, payload: Record<string, unknown>) => act(async () => {
@@ -216,8 +216,11 @@ describe('@@@room-invalidation settings are read again when a revision names the
     await emit('chat_members_changed', { chat_id: 'chat-1', user_id: 'owner-1', tombstone: false, kind: 'roster' })
     await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after own membership changed')
   })
-  it('chat_meta_changed re-reads them', async () => {
+  it('chat_meta_changed naming this group re-reads them; naming another group does not', async () => {
     await renderDrawer('owner-1')
+    await emit('chat_meta_changed', { chat_id: 'other-group' })
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(getSettings).toHaveBeenCalledTimes(1)
     getSettings.mockResolvedValue(settingsRow({ group_prompt: '另一位管理员改的' }))
     await emit('chat_meta_changed', { chat_id: 'chat-1' })
     await waitForCondition(() => getSettings.mock.calls.length === 2, 'settings re-read after chat_meta_changed')
