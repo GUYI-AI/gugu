@@ -191,6 +191,17 @@ export function isFresh(cache: ProjectionCache, key: EntityKey, revision: string
   return !!cell && compareStamp(cell.stamp, revision) >= 0
 }
 
+/**
+ * A conversation's preview (what this viewer may see of its last message) can only have moved when its row's last
+ * message did: a newly read row whose last-message fields equal the held row's leaves the preview as it is.
+ */
+export function lastMessageMoved(held: ChatValue | null | undefined, read: ChatValue | null): boolean {
+  if (!read) return false
+  if (!held) return true
+  return held.last_message_at !== read.last_message_at || held.last_message_preview !== read.last_message_preview
+    || held.next_message_seq !== read.next_message_seq
+}
+
 // ── operation → 它命名了哪些键 ───────────────────────────────────────────────
 
 export type ProjectionOperation = {
@@ -222,7 +233,8 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       return entityId ? [entityKey('chat', chatId)] : [entityKey('override', `group/${chatId}`)]
     case 'chat_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? '')]
+      // Any write to the row. Its preview follows only if the row's last message moved (`lastMessageMoved`).
+      return [entityKey('chat', chatId ?? '')]
     case 'message_created':
     case 'message_deleted':
     case 'reaction_changed':

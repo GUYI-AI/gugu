@@ -31,7 +31,9 @@ import {
   foldBatch,
   EMPTY_PLANNER,
   membershipId,
+  isFresh,
   joinCell,
+  lastMessageMoved,
   missingDependencies,
   observe,
   observeKeys,
@@ -43,6 +45,7 @@ import {
   splitKey,
   splitMembershipId,
   type Cell,
+  type ChatValue,
   type EntityFamily,
   type EntityKey,
   type PlannerState,
@@ -514,11 +517,15 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           settled.push(key)
         }
       }
+      const moved = cells.filter(([key, cell]) => splitKey(key).family === 'chat'
+        && lastMessageMoved(cache.get(key)?.value as ChatValue | null | undefined, cell.value as ChatValue | null))
+        .map(([key]) => entityKey('preview', splitKey(key).id))
       merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
 
-      const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
+      const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled),
+        ...moved.filter(key => !isFresh(cache, key, cursor))]
       if (missing.length === 0) continue
       const dirty = new Map(planner.dirty)
       for (const key of missing) dirty.set(key, cursor)
