@@ -1,7 +1,7 @@
 // 输入框此刻是不是「新任务」(gugu-dev#181「输入框」:框里「+」右边那个词,选了它,框就换成新任务的框)。
 //
-// 按对话记:每个对话一格。壳那棵树的输入框(InputArea)写,会话页那棵读 —— 对话块据此把新任务的框摆在对话底下、
-// 浮出文件夹卡;对话页也读,据此收起自己的框。同一个 window 对象 + 一个 window 事件(与 chatSummariesBridge 同一做法),
+// 按对话记:每个对话一格。壳那棵树的输入框(InputArea)写,会话页那棵读 —— 对话块据此把新任务的框摆在对话底下;
+// 对话页也读,据此收起自己的框。同一个 window 对象 + 一个 window 事件(与 chatSummariesBridge 同一做法),
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 
@@ -66,29 +66,9 @@ export function setComposerVerb(chatId: string, verb: ComposerVerb | null, carry
   if (verb && chat) chats().set(chatId, chat)
   const map = verbs()
   if (!verb && !map.has(chatId)) return
-  if (verb) {
-    map.set(chatId, verb)
-    // Choosing the word again while it is already chosen is a request of its own (the folder card floats up again).
-    requests().set(chatId, (requests().get(chatId) ?? 0) + 1)
-  } else map.delete(chatId)
+  if (verb) map.set(chatId, verb)
+  else map.delete(chatId)
   window.dispatchEvent(new Event(EVENT))
-}
-
-const REQUEST_KEY = '__GUGU_COMPOSER_VERB_REQUESTS__'
-
-function requests(): Map<string, number> {
-  const holder = window as unknown as Record<string, unknown>
-  let map = holder[REQUEST_KEY] as Map<string, number> | undefined
-  if (!map) {
-    map = new Map()
-    holder[REQUEST_KEY] = map
-  }
-  return map
-}
-
-/** How many times the word has been chosen in this conversation: each choice counts, also one made while it was already chosen. */
-export function useComposerVerbRequest(chatId: string): number {
-  return useSyncExternalStore(subscribe, () => requests().get(chatId) ?? 0, () => 0)
 }
 
 /** 选词那一刻框里写着的话;取一次就没了。 */

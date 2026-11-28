@@ -211,11 +211,11 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('the 「+」 menu holds 新建群聊, 新建项目, 添加联系人, in that order, each the existing action', async () => {
+  it('the 「+」 menu holds 新建群聊, 添加联系人, in that order, each the existing action', async () => {
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'task.projectNew', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact']);
 
     await click(q('sidebar-create-create-group')!);
     expect(state.request).toHaveBeenLastCalledWith('create-group');
@@ -254,7 +254,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(q('sidebar-create-agent')!.hasAttribute('inert')).toBe(true);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'task.projectNew', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact']);
     await click(q('sidebar-create-create-agent')!);
     expect(create).toHaveBeenCalledTimes(1);
   });

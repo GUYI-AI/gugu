@@ -18,13 +18,11 @@ vi.mock('../../../apps/desktop/src/components/assistant/AssistantProjectsLibrary
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness() })
 afterEach(() => h.cleanup())
-it('draws no 资料 home of its own (the assistant App does); opens the screens the App asks for', async () => {
+it('draws no 资料 home of its own (the assistant App does)', async () => {
   const props: PhonePageProps = { assistant: { id: 'a', display_name: '咕咕', avatar: null, created_at: null }, chatId: 'dm', ownerName: null,
     homeDeviceId: null, cloudDeviceId: null, home: null, machine: { state: 'opening' }, askInChat: vi.fn(), sub: null, go: vi.fn(), open: vi.fn() }
   await h.render(<PhoneProfile {...props} />)
   expect(h.container.textContent).toBe('')
-  await h.render(<PhoneProfile {...props} sub="library:workspace" />)
-  expect(h.container.querySelector('[data-testid="library-page-workspace"]')).not.toBeNull()
 })
 
 it.each([['devices', '设备'], ['devices:this-phone', '这台手机'], ['devices:offline-mac', '离线 Mac']])('names the %s page once without an inner back button', async (sub, title) => {

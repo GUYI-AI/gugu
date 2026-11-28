@@ -48,16 +48,14 @@ describe('app.newTask (⌘N / command palette "New Task")', () => {
   });
 
   // #5690: it used to open `taskModal`, the old title + linked-issue dialog that
-  // behavior session-resume says must not exist. New tasks start from a first message.
-  it('goes to the project home composer instead of opening the old create dialog', () => {
+  // behavior session-resume says must not exist. New tasks start from a first message, on the new task page, wherever it is asked.
+  it('goes to the new task page instead of opening the old create dialog', () => {
     mocks.navigation.currentViewId = 'session';
     mocks.navigation.viewParamsStore = { session: { projectId: 'project-1', sessionId: 'task-1' } };
 
-    const newSession = appCommands().find((command) => command.id === 'app.newSession');
-    expect(newSession).toBeDefined();
-    newSession!.execute();
+    appCommands().find((command) => command.id === 'app.newSession')!.execute();
 
-    expect(mocks.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(mocks.navigate).toHaveBeenCalledWith('new-session');
     expect(mocks.showModal).not.toHaveBeenCalled();
   });
 

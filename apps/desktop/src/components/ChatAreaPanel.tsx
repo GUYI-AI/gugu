@@ -80,10 +80,6 @@ import { useChatSearch } from './chat/useChatSearch'
 import { searchInChat } from '@renderer/features/global-search/search-session'
 export { ChatNotificationLevelControl } from './chat/ChatNotificationLevelControl'
 import { ChatSettingsPanel } from './chat/ChatSettingsPanel'
-import { useInChatSlot } from '../lib/shellSlots'
-import { myAgentDirectories } from '../lib/agentDirectories'
-import { useChatHasMessages } from '../lib/chatSummariesBridge'
-import { ChatPartSlot } from '../session/renderer/lib/chat-slot'
 interface ChatAreaPanelProps {
   imPage?: boolean // see useImPageTab
   /** 这块面显示哪条会话:对话页给列表选中的那条,「助理」App 给和它的私聊(#7199);不给 = 跟着那条活的线(store/chatLineScope.tsx)。 */
@@ -151,9 +147,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const openFilePreview = filePreview.open
   filePreviewCloseRef.current = filePreview.close
   const handleOpenSettingsDrawer = useCallback(() => { if (activeChatId) openInfoTab(activeChatId) }, [activeChatId])
-  // A chat on the session page with no message yet, where my agents work in some directory: the session page draws its folder card there.
-  const hasMyDirectories = useInChatSlot() && myAgentDirectories(activeChat?.member_user_ids ?? [], identitiesById, user?.id).length > 0
-  const emptyFolders = useChatHasMessages(hasMyDirectories ? activeChatId ?? undefined : undefined) === false
   const openConversationOrAgentSettings = handleOpenSettingsDrawer
   // #1319 — anchor for the header ⋯ menu. The menu is portalled to document.body and positioned with
   // position:fixed off this button's rect, so an ancestor's overflow:hidden (the header) can't clip it.
@@ -533,7 +526,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       >
         {filePreview.beside(<ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel" className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
-        {emptyFolders ? <ChatPartSlot chatId={activeChat.id} part="empty" className="flex min-h-0 min-w-0 flex-1 flex-col" /> : <div
+        <div
           style={{
             flex: 1,
             minHeight: 0,
@@ -675,7 +668,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       </ChatBottomDock>
 
 
-        </div>}
+        </div>
         </ChatPaneContent>)}
 
         {inTabs(infoPage)}

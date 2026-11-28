@@ -1,6 +1,6 @@
 import { tabFullscreen, WORKSPACE_ANCHOR } from '@renderer/features/tabs/tab-fullscreen';
 import { observer } from 'mobx-react-lite';
-import { useRef, type CSSProperties, type DragEvent, type RefObject } from 'react';
+import { type CSSProperties, type DragEvent } from 'react';
 import { Settings } from '@/lib/icons';
 import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
@@ -30,12 +30,7 @@ import {
   type MentionDrop,
 } from './screen-layout-actions';
 import { BlockGrip, CloseSplitBlock } from './block-grip';
-import { ChatEmptyContent, ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
-import { useChatAgentDirectories } from '@/lib/agentDirectories';
-import { useChatHasMessages } from '@/lib/chatSummariesBridge';
-import { useComposerVerb } from '@/lib/composerVerbBridge';
-import { ChatFolderCard } from '@renderer/features/projects/components/main-panel/chat-folder-card';
-import { useFloatingCardKeys, useFloatingCardShown } from './floating-card-keys';
+import { ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
@@ -163,7 +158,6 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
   const { translate } = useSessionMessages();
   const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
-  const dockRef = useRef<HTMLDivElement>(null);
   const actions = <ChatPartSlot chatId={chatId} part="actions" className="flex items-center" />;
   return (
     <ChatPanes
@@ -186,36 +180,11 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
       body={
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ChatSlot chatId={chatId} className="flex min-h-0 min-w-0 flex-1 flex-col" />
-          {/* 还没有消息的对话:我的 agent 在这里用着的文件夹卡在正中(壳留的那一格,ChatAreaPanel)。 */}
-          <ChatEmptyContent chatId={chatId}>
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4"><ChatFolderCard chatId={chatId} /></div>
-          </ChatEmptyContent>
-          <ChatTaskCard chatId={chatId} dockRef={dockRef} />
           {/* 对话的输入框选了「新任务 / 定时任务」:那个框收起,这里换上对应的框(结果回这个对话)。 */}
-          <div ref={dockRef} className="relative z-30"><ComposerVerbDock chatId={chatId} /></div>
+          <div className="relative z-30"><ComposerVerbDock chatId={chatId} /></div>
         </div>
       }
     />
-  );
-});
-
-/**
- * 对话里开新任务(gugu-dev#181「输入框」):有消息的对话里,我的 agent 在这里用着的文件夹卡浮到对话上面 —— 整片统一淡下去
- * (只淡不虚:整栏的模糊每帧都要重算),卡和新任务的框在最上面。点一张文件夹 = 新任务从那里开工,卡让开;按 Esc 卡也让开。
- * 打字不让开(owner 10-26)。点卡旁边的空白不让开(owner 10-23)。我在这里一个 agent 都没有 = 不浮卡,只有新任务的框。
- */
-const ChatTaskCard = observer(function ChatTaskCard({ chatId, dockRef }: { chatId: string; dockRef: RefObject<HTMLDivElement | null> }) {
-  const verb = useComposerVerb(chatId);
-  const hasMessages = useChatHasMessages(chatId);
-  const folders = useChatAgentDirectories(chatId);
-  const [cardShown, hideCard] = useFloatingCardShown(chatId);
-  const floating = verb === 'task' && cardShown && hasMessages === true && folders.length > 0;
-  useFloatingCardKeys(floating, hideCard, dockRef);
-  if (!floating) return null;
-  return (
-    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-(--em-surface-base)/65 px-4 pb-32" data-chat-task-card="">
-      <ChatFolderCard chatId={chatId} floating onChosen={hideCard} />
-    </div>
   );
 });
 

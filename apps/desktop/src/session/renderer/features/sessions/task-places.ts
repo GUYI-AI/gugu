@@ -18,11 +18,13 @@ export type TaskPlace = {
   readonly machine: string | null;
   readonly path: string;
   readonly projectId: string | undefined;
+  /** My agents working there (the folders in use in a group). */
+  readonly agentIds?: readonly string[];
 };
 
 export const placeKey = (place: Pick<TaskPlace, 'machine' | 'path'>) => `${place.machine ?? ''}\u0000${place.path}`;
 
-/** The place each chat's next task starts in, chosen on its folder card or in the composer's folder picker. */
+/** The place each chat's next task starts in, chosen in the composer's folder picker. */
 const chosenPlaces = observable.map<string, TaskPlace>({}, { deep: false });
 
 export function choosePlace(chatId: string, place: TaskPlace): void {
@@ -62,7 +64,7 @@ export function chatPlaces(folders: readonly AgentDirectory[], localDeviceId: st
     const own = sessions
       .filter((entry) => entry.agentUserId !== undefined && folder.agentIds.includes(entry.agentUserId))
       .sort((a, b) => b.time - a.time)[0];
-    const place = { machine: machineOfDevice(folder.deviceId, localDeviceId), path: folder.path, projectId: own?.projectId };
+    const place = { machine: machineOfDevice(folder.deviceId, localDeviceId), path: folder.path, projectId: own?.projectId, agentIds: folder.agentIds };
     if (own && (!latest || own.time > latest.time)) latest = { place, time: own.time };
     return place;
   });

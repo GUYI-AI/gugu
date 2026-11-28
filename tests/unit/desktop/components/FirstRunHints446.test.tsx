@@ -109,16 +109,16 @@ describe('contextual hints at the entries each device draws', () => {
     expect(bubble('assistant')).toBeNull()
   })
 
-  it('desktop: draws no collaboration hint and records opening a project', async () => {
+  it('desktop: draws no collaboration hint and records adding someone to a group', async () => {
     const old = addEntry('desktop', 'collaboration')
-    const project = document.createElement('button')
-    project.dataset.projectRow = 'p-1'
-    old.region.append(project)
+    const addMenu = document.createElement('button')
+    addMenu.dataset.groupAddMenu = ''
+    old.region.append(addMenu)
     await mount('desktop')
     await waitForCondition(() => io.read.mock.calls.length === 1, 'account read')
     expect(bubble('collaboration')).toBeNull()
-    await clickElement(project)
-    await waitForCondition(() => account?.dismissed.includes('collaboration') === true, 'opened project saved')
+    await clickElement(addMenu)
+    await waitForCondition(() => account?.dismissed.includes('collaboration') === true, 'group add saved')
   })
 
   it.each(['phone', 'desktop'] as const)('%s: skips observing entries with no remaining hints', async (device) => {

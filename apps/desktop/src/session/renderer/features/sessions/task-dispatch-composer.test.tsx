@@ -52,7 +52,7 @@ vi.mock('./implicit-session-home-project', async () => {
   return { implicitSessionHome: replica({ name: 'implicitSessionHome', scope: 'account', read: () => new Promise<string>(() => {}), fresh: Infinity }) };
 });
 vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
-vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
+vi.mock('@renderer/lib/machine-routing', async (original) => ({ ...await original<object>(), machineRegistry: { machineOf: () => null } }));
 
 const { TaskDispatchComposer } = await import('./task-dispatch-composer');
 const { followRendererSession, queryClient } = await import('@/lib/replica');

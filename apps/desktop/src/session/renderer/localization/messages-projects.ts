@@ -122,97 +122,16 @@ export const enUSProjectMessages = {
   'projects.sample.wrote': 'Wrote {files}',
   'projects.sample.shared': 'Shared in the group: {files}',
   'projects.sample.posted': 'Replied in the group',
-  'projects.home.connecting': 'Connecting to the project; you can send once it is ready…',
-  // 卡片头「N 个文件夹 · N 个会话」:两个数各自取单复数,再拼起来(❌「1 folders」)。
-  'projects.folders.meta': '{folders}, {sessions}',
-  'projects.folders.folderCount_one': '{count} folder',
-  'projects.folders.folderCount_other': '{count} folders',
-  'projects.folders.sessionCount_one': '{count} session',
-  'projects.folders.sessionCount_other': '{count} sessions',
-  'projects.folders.agentTotal_one': '{count} agent in total',
-  'projects.folders.agentTotal_other': '{count} agents in total',
-  'projects.folders.agentCount': '{count} total',
-  'projects.folders.scopeUnavailable': 'This project’s folder on the selected machine is unavailable. Check the connection or choose another machine.',
-  'projects.folders.addMachine': 'Add a new device…',
-  'projects.folders.agentMore_one': '{count} more agent',
-  'projects.folders.agentMore_other': '{count} more agents',
-  'projects.folders.running': '{count} running',
-  'projects.folders.runningHere': '{count} running here',
-  'projects.folders.idleHere': 'No sessions',
-  'projects.folders.sessionsHere_one': '{count} session',
-  'projects.folders.sessionsHere_other': '{count} sessions',
-  'projects.folders.root': 'Project root',
-  'projects.folders.fresh': 'Just attached',
-  'projects.folders.stale': 'Stale',
-  'projects.folders.hintClosed_one': 'Open the card to view its {count} folder, then choose where to start the new task.',
-  'projects.folders.hintClosed_other': 'Open the card to view its {count} folders, then choose where to start the new task.',
-  'projects.folders.hintOpen': 'Choose a folder for the new task. Click the card again to close it.',
-  'projects.folders.hintFloating': 'Choose a folder for the new task. Press Esc to close.',
-  'projects.folders.hintFloatingTouch': 'Tap a folder to start the new task there',
-  'projects.folders.attach': 'Attach a folder',
-  'projects.folders.cardLabel': 'Folders of {projectName}',
-  'projects.folders.dropHint': 'Drop to attach to {projectName}',
-  'projects.folders.loadFailed': 'Could not read this project’s folders',
-  'projects.folders.loading': 'Reading folders…',
-  'projects.folders.retry': 'Retry',
-  'projects.folders.attachDialogTitle': 'Attach a folder to {projectName}',
-  'projects.folders.attachDialogMessage': 'The folder becomes part of {projectName}; sessions can start there.',
-  'projects.picker.noFolder': 'No folder',
-  'projects.picker.deviceUnavailable': '{device} · unavailable',
-  'projects.picker.pickFolderOn': 'Pick a folder on {machine}…',
-  'projects.picker.readFailed': 'Could not read this project’s folders',
-  'projects.folders.attached': 'Attached {path} to {projectName}',
-  'projects.folders.detached': '{path} is no longer part of {projectName}',
-  'projects.folders.undo': 'Undo',
-  'projects.folders.detach': 'Remove from project',
-  'projects.folders.detachLast': 'A project must have at least one folder. To remove it, delete the project.',
-  'projects.folders.errorDetach': 'Could not remove the folder. Try again',
-  'projects.folders.errorNotDirectory': 'Only folders can be attached',
-  'projects.folders.errorFull': '{projectName} already has {max} folders. Detach one you no longer use first',
-  'projects.folders.errorIsProjectRoot': 'That folder is the project {projectName} itself',
-  'projects.folders.errorOtherProject': 'That folder already belongs to {projectName}',
-  'projects.folders.errorAttach': 'Could not attach the folder. Try again',
-  'projects.folders.pickerTitle': 'Start in',
-  'projects.folders.attachOn': 'Attach a folder on',
-  'projects.folders.attachedOn': 'Attached {path} on {machine} to {projectName}',
-  'projects.folders.mergeTitle': 'Merge {name} into {projectName}?',
-  'projects.folders.mergeDescription_one': '{name} on {machine} already has {count} session. That session’s agent will join the {projectName} project group; its old group stays as history.',
-  'projects.folders.mergeDescription_other': '{name} on {machine} already has {count} sessions. Their agents will join the {projectName} project group; its old group stays as history.',
-  'projects.folders.mergeConfirm': 'Merge',
-  'projects.titlebar.remove': 'Remove Project',
-  'projects.fallbackName': 'this project',
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.setupFailed': 'Failed to set up project',
   'projects.error.openFailed': 'Failed to open project',
   'projects.error.notFoundAtPath': 'No project found at {path}',
   'projects.error.configuredPath': 'the configured path',
-  'projects.notFound.title': 'Project not found',
-  'projects.notFound.detail': 'The project directory no longer exists at the configured path.',
-  'projects.accessBlocked.title': "Could not read the project folder",
-  'projects.accessBlocked.detail':
-    'Reading this folder timed out. On macOS, allow access to this location in Privacy settings, then retry.',
-  'projects.accessBlocked.openSettings': 'Open Privacy Settings',
-  'projects.error.retry': 'Retry',
-  'projects.error.accountList': "Could not load your projects.",
-
-  // ── projects: pending creation ─────────────────────────────────────────
-  'projects.pending.registering': 'Registering',
-  'projects.pending.genericError': 'An error occurred',
-  'projects.pending.dismiss': 'Dismiss',
-
-  // ── projects: directory browser ────────────────────────────────────────
-  'projects.remoteDir.useThis': 'Use this directory',
-  'projects.remoteDir.selectDirectory': 'Select a directory',
 
   // ── projects: directory tree (web local folder picker) ────────────────
   'projects.dirTree.label': 'Folders',
   'projects.dirTree.loadFailed': 'Could not read',
   'projects.dirTree.homeUnavailable': 'Could not find the home directory on the host',
-  // 原属 projects.remote.*,那一组随 #5058「下线远程项目入口」一起删了。文案一字不改地搬过来:
-  // 「使用现有文件夹」用的就是这一句,它与远程无关,只是当初共用了那个目录浏览器。
-  'projects.dirTree.notAGitRepo':
-    'This directory is not a git repository; work will happen in it directly (an agent can initialize one if needed).',
 
   // ── projects: GitHub account select ────────────────────────────────────
   // "GitHub CLI" and "OAuth" are proper nouns and stay verbatim.
@@ -221,33 +140,10 @@ export const enUSProjectMessages = {
   'projects.github.default': 'Default',
 
   // ── projects: creation entry points ────────────────────────────────────
-  'projects.create.nameTitle': 'Name the project',
-  'projects.create.nameTitleOnMachine': 'Name the project on {machine}',
-  'projects.create.nameLabel': 'Project name',
-  'projects.create.cancel': 'Cancel',
-  'projects.create.pickFolderTitle': 'Use an existing folder',
-  'projects.create.pickFolderMessage': 'Choose a folder to use as the project',
-  'projects.create.folderUnusable': 'Cannot use this folder',
-  'projects.create.folderNameUnreadable': 'Could not read the folder name from the path',
-  'projects.create.folderUnusableDetail':
-    'Check that the folder still exists and that you can read and write it, or pick a different one.',
-  'projects.create.restoreFailed': 'Project not restored',
-  'projects.create.restoreIncomplete': 'The recovery record is incomplete. Contact the maintainers to check it.',
-  'projects.create.restoreCheckPermissions':
-    'Check the folder access permissions and the project group permissions, then try again.',
-  'projects.create.blankProject': 'New blank project',
-  'projects.create.existingFolder': 'Use an existing folder',
-  'projects.create.creating': 'Creating…',
-  'projects.create.save': 'Save',
-  'projects.create.failed': 'Could not create the project',
   'projects.create.providerLocal': 'local',
   'projects.create.providerSsh': 'SSH',
   'projects.create.pathConflict':
     'The selected path is already used by the {provider} project "{name}" ({id}). Remove or move that project before creating another one.',
-  'projects.create.noDefaultDirectory': 'No default projects directory is configured. Set one in settings first.',
-  'projects.create.directoryUnread': 'Couldn’t read the default projects directory.',
-  'projects.create.retryRead': 'Retry',
-  'projects.create.invalidName': 'A project name cannot contain path separators or reserved characters.',
 
   // ── projects: delete confirmation ──────────────────────────────────────
   'projects.delete.title': 'Delete project',
@@ -261,12 +157,6 @@ export const enUSProjectMessages = {
     'If this automation belongs to an archived task, it will be kept and hidden until that task is restored. Otherwise, it will be detached and will not run until attached to another project:',
   'projects.delete.detachWarning_other':
     'Automations belonging to archived tasks will be kept and hidden until those tasks are restored. Other automations will be detached and will not run until attached to another project:',
-
-  // ── projects: task list ────────────────────────────────────────────────
-
-  // ── projects: pull requests ────────────────────────────────────────────
-  // PR titles, branches, numbers and author logins are raw GitHub data.
-
 } as const;
 
 type ProjectMessageKey = keyof typeof enUSProjectMessages;
@@ -381,93 +271,16 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.sample.wrote': '写了 {files}',
   'projects.sample.shared': '发到群里：{files}',
   'projects.sample.posted': '在群里回复',
-  'projects.home.connecting': '正在连接项目，就绪后可发送…',
-  'projects.folders.meta': "{folders}，{sessions}",
-  'projects.folders.folderCount_one': '{count} 个文件夹',
-  'projects.folders.folderCount_other': '{count} 个文件夹',
-  'projects.folders.sessionCount_one': '{count} 个会话',
-  'projects.folders.sessionCount_other': '{count} 个会话',
-  'projects.folders.agentTotal_one': '共 {count} 个 Agent',
-  'projects.folders.agentTotal_other': '共 {count} 个 Agent',
-  'projects.folders.agentCount': '共 {count} 个',
-  'projects.folders.scopeUnavailable': '所选机器上这个项目的文件夹暂不可用，请检查连接或换一台机器。',
-  'projects.folders.addMachine': '添加新设备…',
-  'projects.folders.agentMore_one': '另有 {count} 个 Agent',
-  'projects.folders.agentMore_other': '另有 {count} 个 Agent',
-  'projects.folders.running': '{count} 个运行中',
-  'projects.folders.runningHere': '{count} 个会话在此运行',
-  'projects.folders.idleHere': '暂无会话',
-  'projects.folders.sessionsHere_one': '{count} 个会话',
-  'projects.folders.sessionsHere_other': '{count} 个会话',
-  'projects.folders.root': '项目根目录',
-  'projects.folders.fresh': '刚添加',
-  'projects.folders.stale': '上次的',
-  'projects.folders.hintClosed_one': '点击卡片展开 {count} 个文件夹，选择新任务的工作目录。',
-  'projects.folders.hintClosed_other': '点击卡片展开 {count} 个文件夹，选择新任务的工作目录。',
-  'projects.folders.hintOpen': '选择新任务的工作目录，再次点击卡片可收起。',
-  'projects.folders.hintFloating': '选择新任务的工作目录，按 Esc 可关闭。',
-  'projects.folders.hintFloatingTouch': '点击文件夹，在其中开始新任务',
-  'projects.folders.attach': '添加文件夹',
-  'projects.folders.cardLabel': '「{projectName}」的文件夹',
-  'projects.folders.dropHint': '松开以添加到「{projectName}」',
-  'projects.folders.loadFailed': '无法读取此项目的文件夹',
-  'projects.folders.loading': '正在读取文件夹…',
-  'projects.folders.retry': '重试',
-  'projects.folders.attachDialogTitle': '添加文件夹到「{projectName}」',
-  'projects.folders.attachDialogMessage': '添加后该文件夹将成为「{projectName}」的一部分，新会话可在其中启动。',
-  'projects.picker.noFolder': '暂无文件夹',
-  'projects.picker.deviceUnavailable': '{device} · 暂不可用',
-  'projects.picker.pickFolderOn': '在{machine}上选择文件夹…',
-  'projects.picker.readFailed': '无法读取此项目的文件夹',
-  'projects.folders.attached': '已将 {path} 添加到「{projectName}」',
-  'projects.folders.detached': '{path} 已从「{projectName}」移除',
-  'projects.folders.undo': '撤销',
-  'projects.folders.detach': '从项目中移除',
-  'projects.folders.detachLast': '项目至少需要一个文件夹。如需移除，请删除项目。',
-  'projects.folders.errorDetach': '无法移除文件夹，请重试',
-  'projects.folders.errorNotDirectory': '只能添加文件夹',
-  'projects.folders.errorFull': '{projectName} 已有 {max} 个文件夹，请先移除不再使用的文件夹',
-  'projects.folders.errorIsProjectRoot': '该文件夹即项目「{projectName}」本身',
-  'projects.folders.errorOtherProject': '该文件夹已属于项目「{projectName}」',
-  'projects.folders.errorAttach': '无法添加文件夹，请重试',
-  'projects.folders.pickerTitle': '工作目录',
-  'projects.folders.attachOn': '在以下设备上添加文件夹',
-  'projects.folders.attachedOn': '已将 {machine} 上的 {path} 添加到「{projectName}」',
-  'projects.folders.mergeTitle': '将「{name}」合并到「{projectName}」？',
-  'projects.folders.mergeDescription_one': '{machine} 上的项目「{name}」已有 {count} 个会话。合并后，这些会话的 agent 将加入「{projectName}」的项目群；原有群聊保留为历史记录。',
-  'projects.folders.mergeDescription_other': '{machine} 上的项目「{name}」已有 {count} 个会话。合并后，这些会话的 agent 将加入「{projectName}」的项目群；原有群聊保留为历史记录。',
-  'projects.folders.mergeConfirm': '合并',
-  'projects.titlebar.remove': '移除项目',
-  'projects.fallbackName': '此项目',
 
   // ── projects: mount failure panels ─────────────────────────────────────
-  'projects.error.setupFailed': '项目设置失败',
   'projects.error.openFailed': '无法打开项目',
   'projects.error.notFoundAtPath': '在 {path} 找不到项目',
   'projects.error.configuredPath': '配置的路径',
-  'projects.notFound.title': '找不到项目',
-  'projects.notFound.detail': '配置路径下的项目目录已不存在。',
-  'projects.accessBlocked.title': '无法读取项目目录',
-  'projects.accessBlocked.detail':
-    '读取目录超时。在 macOS 上，请在隐私设置中允许访问该位置后重试。',
-  'projects.accessBlocked.openSettings': '打开隐私设置',
-  'projects.error.retry': '重试',
-  'projects.error.accountList': '项目列表读取失败。',
-
-  // ── projects: pending creation ─────────────────────────────────────────
-  'projects.pending.registering': '正在注册',
-  'projects.pending.genericError': '发生错误',
-  'projects.pending.dismiss': '关闭',
-
-  // ── projects: directory browser ────────────────────────────────────────
-  'projects.remoteDir.useThis': '使用此目录',
-  'projects.remoteDir.selectDirectory': '选择目录',
 
   // ── projects: directory tree (web local folder picker) ────────────────
   'projects.dirTree.label': '文件夹',
   'projects.dirTree.loadFailed': '读取失败',
   'projects.dirTree.homeUnavailable': '找不到宿主的家目录',
-  'projects.dirTree.notAGitRepo': '该目录不是 git 仓库，将直接在其中工作（agent 可按需自行初始化）。',
 
   // ── projects: GitHub account select ────────────────────────────────────
   // "GitHub CLI" and "OAuth" are proper nouns and stay verbatim.
@@ -476,31 +289,10 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.github.default': '默认',
 
   // ── projects: creation entry points ────────────────────────────────────
-  'projects.create.nameTitle': '为项目命名',
-  'projects.create.nameTitleOnMachine': '在 {machine} 上新建项目',
-  'projects.create.nameLabel': '项目名称',
-  'projects.create.cancel': '取消',
-  'projects.create.pickFolderTitle': '使用现有文件夹',
-  'projects.create.pickFolderMessage': '选择要作为项目使用的文件夹',
-  'projects.create.folderUnusable': '无法使用此文件夹',
-  'projects.create.folderNameUnreadable': '无法从路径中读取文件夹名称',
-  'projects.create.folderUnusableDetail': '请确认该文件夹存在且你有读写权限，或选择其他文件夹。',
-  'projects.create.restoreFailed': '项目未恢复',
-  'projects.create.restoreIncomplete': '恢复记录不完整，请联系维护者核对。',
-  'projects.create.restoreCheckPermissions': '请检查文件夹访问权限和项目群权限后重试。',
-  'projects.create.blankProject': '新建空白项目',
-  'projects.create.existingFolder': '使用现有文件夹',
-  'projects.create.creating': '创建中…',
-  'projects.create.save': '保存',
-  'projects.create.failed': '项目创建失败',
   'projects.create.providerLocal': '本地',
   'projects.create.providerSsh': 'SSH',
   'projects.create.pathConflict':
     '所选路径已被{provider}项目“{name}”（{id}）占用。请先删除或移动该项目，再创建新项目。',
-  'projects.create.noDefaultDirectory': '未配置默认项目目录，请先到设置中配置',
-  'projects.create.directoryUnread': '没读到默认项目目录。',
-  'projects.create.retryRead': '重试',
-  'projects.create.invalidName': '项目名称不能包含路径分隔符或系统保留字符',
 
   // ── projects: delete confirmation ──────────────────────────────────────
   'projects.delete.title': '删除项目',
@@ -511,10 +303,4 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.delete.description': '将从项目列表移除“{projectLabel}”，并归档其中的任务；可从任务历史恢复。文件夹和 worktree 会保留。',
   'projects.delete.detachWarning_one': '若该自动化属于归档任务，它会保留，并在任务恢复前隐藏；否则将从项目分离，在挂到其他项目之前不会运行：',
   'projects.delete.detachWarning_other': '归档任务的自动化会保留，并在任务恢复前隐藏；其他自动化将从项目分离，在挂到其他项目之前不会运行：',
-
-  // ── projects: task list ────────────────────────────────────────────────
-
-  // ── projects: pull requests ────────────────────────────────────────────
-  // PR titles, branches, numbers and author logins are raw GitHub data.
-
 };

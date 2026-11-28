@@ -10,10 +10,9 @@ import { chat, clickElement, createNode, createReactHarness, displayIdentity, re
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
-import { chatTabSlotKey, InChatSlot, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
+import { chatTabSlotKey, installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { isFolderItem } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-panel-item'
 import { closeChatTab, closeInfoTab, focusedChatTab, infoTabOf, openInfoTab, panelTabsOf, showChatOnly, showChatTab, shownPanelTab } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
-import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
 
 const { getImRepositoryMock } = vi.hoisted(() => ({ getImRepositoryMock: vi.fn() }))
 const shell = vi.hoisted(() => ({ mobile: false }))
@@ -77,11 +76,11 @@ afterEach(() => {
   title.remove()
 })
 
-async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'ai' = 'group', mobile = false, project = false, hideRunningStatus = false) {
+async function renderPanel(blockHost?: { actions: HTMLElement | null; title: HTMLElement | null; tabs: HTMLElement | null }, kind: 'group' | 'dm' | 'ai' = 'group', mobile = false, hideRunningStatus = false) {
   shell.mobile = mobile
   const chrome = hideRunningStatus ? { placeholder: 'Chat', attachGlyph: null, hideRunningStatus: true } : undefined
   const panel = createNode(ChatAreaPanel, { openNonce: 0, blockHost, mobile, ...(chrome ? { chrome } : {}) })
-  await renderWithAppProviders(harness, project ? createNode(InChatSlot.Provider, { value: { projectName: 'Settings project' } }, panel) : panel, {
+  await renderWithAppProviders(harness, panel, {
     chat: {
       getImRepository: getImRepositoryMock,
       activeChatId: 'group-1',
@@ -166,19 +165,6 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
     })
   }
 
-  it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', unread_count: 0, name: 'Settings project', last_message_at: null }])
-    try {
-      await renderPanel({ actions, title, tabs: null }, 'group', false, true)
-      const home = harness.container.querySelector('[data-chat-part="empty"]')
-      expect(home, 'the project home has a place inside the same conversation surface').not.toBeNull()
-      await openDetailsFromCapsule()
-      expect(infoTabOf('group-1')?.shown, 'the group info is a tab beside the chat').toBe(true)
-      expect(harness.container.contains(home)).toBe(true)
-    } finally {
-      await act(async () => { closeInfoTab('group-1') })
-    }
-  })
   it('without blockHost keeps its own header with the title and the action icons', async () => {
     await renderPanel()
     expect(header(), 'chat page / phone / web: the header row is still there').not.toBeNull()
@@ -294,7 +280,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   // owner 10-26「这些空白空间」:助理和面板里的任务聊天不显示运行条(assistant-app 10-19),那一行就不该留着 ——
   // 留着就是输入框上面一条 42px 的空带。
   it('reserves no running bar row when the chat hides running status (assistant)', async () => {
-    await renderPanel(undefined, 'ai', false, false, true)
+    await renderPanel(undefined, 'ai', false, true)
     expect(harness.container.querySelector('[data-running-bar-slot]')).toBeNull()
   })
 

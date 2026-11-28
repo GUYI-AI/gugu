@@ -29,7 +29,10 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     get tasksWithoutAgent() { return state.tasks; },
   },
 }));
-vi.mock('@/lib/chatSummariesBridge', () => ({ useChatSummaries: () => state.summaries }));
+vi.mock('@/lib/chatSummariesBridge', () => ({
+  useChatSummaries: () => state.summaries,
+  useChatSummariesSelect: <T,>(select: (summaries: Map<string, ChatSummary>) => T) => select(state.summaries),
+}));
 vi.mock('./inner-sidebar-scope', () => ({
   mySidebarAgents: () => state.agents,
   chatScope: (anchor: { chatId: string }) => ({ bornHere: (chatId: string) => chatId === anchor.chatId }),
@@ -124,7 +127,7 @@ describe('a pinned agent the chat list has no DM row for', () => {
   });
 });
 
-describe('they are drawn as a project group\'s conversation row is (ListRow + project cover), not as the old folder row', () => {
+describe('the sample project is drawn as a group\'s conversation row is (ListRow + cover), not as the old folder row', () => {
   it('cover, name, no time (界面减法 #66), then the chip and the preview in the list row\'s slots; a click opens, so does a ⌘ click (no split from the one list)', async () => {
     const { OneListProjectRow } = await import('./project-row-parts');
     const open = vi.fn();
@@ -141,16 +144,5 @@ describe('they are drawn as a project group\'s conversation row is (ListRow + pr
     await act(async () => row.click());
     await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
     expect(open.mock.calls).toEqual([[], []]);
-  });
-
-  it('a project with no group chat yet: nothing said, so an empty preview line, same two lines', async () => {
-    const { OneListProjectRow } = await import('./project-row-parts');
-    await act(async () => root.render(<OneListProjectRow name="App" faceId="project-app" preview="" selected={false} onOpen={vi.fn()} />));
-    const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
-    expect(row.querySelector('.gg-list-row-leading [data-group-face]'), 'a project wears the face a group does').not.toBeNull();
-    expect(row.querySelector('.gg-chip')).toBeNull();
-    expect(row.querySelector('.gg-list-row-meta')).toBeNull();
-    expect(row.querySelectorAll('.gg-list-row-line')).toHaveLength(2);
-    expect(row.querySelector('.gg-list-row-subtitle')!.textContent).toBe('');
   });
 });
