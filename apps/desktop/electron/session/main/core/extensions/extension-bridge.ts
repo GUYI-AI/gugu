@@ -1346,17 +1346,6 @@ function chatRead(chatId: string, includeMembers = true): Promise<void> {
 const unread = (chatId: string) => (error: unknown) =>
   log.warn('The chat could not be read', { chatId, message: error instanceof Error ? error.message : String(error) });
 
-/** The account's record of this machine's projects moved: a group's pages read its folders again and are told. */
-export function projectFoldersPublished(): void {
-  for (const chatId of chatsWithPages()) {
-    const drawn = chatsDrawnIn.get(chatId);
-    if (drawn?.chat?.kind !== 'group') continue;
-    void chatRead(chatId, drawn.members !== undefined).then(() => {
-      for (const [id, binding] of bindings) if (binding.resourceChat === chatId) pushContext(id);
-    }, unread(chatId));
-  }
-}
-
 /** The chats some page is drawn in: where a change to a person, which names no chat, may move who is shown. */
 export function chatsWithPages(): string[] {
   return [...new Set([...bindings.values()].flatMap((binding) => (binding.resourceChat ? [binding.resourceChat] : [])))];

@@ -18,7 +18,7 @@ export type PlaceIdentity = { display_name: string; avatar?: string | null; agen
 export function placesOfChats(
   chats: readonly PlaceChat[],
   identities: Readonly<Record<string, PlaceIdentity | undefined>>,
-  options: { me: string; enabled: ReadonlySet<string>; projects?: ReadonlySet<string>; here?: boolean },
+  options: { me: string; enabled: ReadonlySet<string>; here?: boolean },
 ): EnablePlace[] {
   const topics = new Map<string, string[]>();
   for (const chat of chats) {
@@ -41,7 +41,6 @@ export function placesOfChats(
       id: chat.id,
       kind: 'group',
       name: chat.name,
-      project: options.projects?.has(chat.id) ?? false,
       enabled: options.enabled.has(chat.id),
       avatar: chat.avatar ?? null,
       memberCount: chat.member_user_ids?.length ?? 0,

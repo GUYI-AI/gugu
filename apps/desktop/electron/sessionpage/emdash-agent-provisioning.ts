@@ -30,6 +30,7 @@ import { joinBirthGroup } from './sessionpage-birth-group-join'
 // insert error) THROWS so session start fails rather than launching a codex agent that silently can't
 // message back.
 import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
+import type { SessionpageChatContext } from '../../src/session/shared/prompt-injection'
 import { randomUUID } from 'node:crypto'
 import { createLogger } from '../lib/logger'
 import {

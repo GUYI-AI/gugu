@@ -255,14 +255,6 @@ import { flushLogWrites, setLogFileOwner } from '@main/lib/file-logger'
 import { setSessionMessageOutboxReady } from '@main/core/sessions/session-message-router'
 import { sessionProcess } from '@main/core/sessions/session-process'
 export { sessionProcess }
-// #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主接上实现(对照 / 登录态 / 云端都在宿主那边);
-// 宿主那份对照的唯一写口每写一次就经这里让渲染层重读。
-export {
-  notifyProjectGroupBindingChanged,
-  setProjectGroupHost,
-  type ProjectGroupHost,
-  type ProjectGroupSubject,
-} from '@main/core/projects/project-group-host'
 export {
   localSessionIds,
   setOtherMachines,
@@ -2269,22 +2261,17 @@ export async function emdashOpenSessionFile(
 /**
  * @@@sessionpage TASKPAGE-FUSION — the authoritative inventory the gugu host reconciles its social-side
  * projection against (session-page spec ⑨: the session page is the single source of truth; gugu's contacts and
- * groups are a projection of it). `sessionIds` = conversations that still EXIST, including archived;
- * `projectIds` = projects that still exist. The host reaps any session-page agent whose conversation is absent
- * here. Missing project inventory never archives its cloud group. Visibility and existence are separate:
+ * groups are a projection of it). `sessionIds` = conversations that still EXIST, including archived. The host
+ * reaps any session-page agent whose conversation is absent here. Visibility and existence are separate:
  * an archived conversation keeps its identity, name, relationships and group seat.
  */
 export async function emdashSessionpageInventory(): Promise<{
   sessionIds: string[]
-  projectIds: string[]
   archival: NonNullable<ReturnType<typeof sessionArchivalState>>[]
 }> {
   const archival = sessionArchivalInventory()
-  // Detaching folders only hides a project. Its historical group must survive reaping.
-  const projectRows = await getProjects({ includeHidden: true })
   return {
     sessionIds: archival.map((state) => state.sessionId),
-    projectIds: projectRows.map((p) => p.id),
     archival,
   }
 }

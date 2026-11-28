@@ -349,8 +349,6 @@ import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpag
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
 import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
-import { createSessionpageProjectGroupHost, ensureProjectNoticeAccess } from './sessionpage/sessionpage-project-group-binding'
-import { forgetProjectGroupId, onProjectGroupMappingChanged } from './sessionpage/sessionpage-project-groups'
 import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mapping'
 import {
   clearLocalSessionDeliveryFailuresForTest,
@@ -570,8 +568,6 @@ import { setAccountAccessTokenReader, setAccountFileResolver } from '@main/core/
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { setAssistantHomeDeviceResolver } from '@main/core/app/assistant-home-controller'
-import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
-import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
 import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
 import type {
   EmdashSessionStartInfo as EmdashStartInfo,
@@ -832,7 +828,6 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
 // #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
-let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
@@ -2820,7 +2815,6 @@ function onHumanAuthSessionChanged(): void {
   })
   deviceRuntimeHost?.notifyAuthChanged()
   tunnelMachines?.accountChanged()
-  deviceProjectsPublisher?.notify()
   // 登录一到就认本机(认出即通知窗口重读设备表);登出时答 null,下次登录认出来会再通知一次。
   void localDeviceId()
   void handOffWechatIfAny()
@@ -5493,8 +5487,6 @@ app.whenReady().then(async () => {
       }
       return { text,accepted: async () => {} }
     })
-    // 项目的跨设备身份由宿主的群对照维护；每次写入后通知渲染层重读。
-    emdash.setProjectGroupHost(createSessionpageProjectGroupHost({ getAuth: getSessionpageAuth, env: process.env }))
     emdash.setAssistantProjectCleanupOwner(async () => (await getSessionpageAuth())?.userId ?? null, localDeviceId, async () => {
       const auth = await getSessionpageAuth()
       if (!auth) return []
@@ -5504,7 +5496,6 @@ app.whenReady().then(async () => {
     })
     onElectronCloudAnswer(() => { void emdash.runPendingAssistantProjectCleanup().catch(error =>
       createLogger('assistant-project-cleanup').error({ error: String(error) }, 'Project cleanup remains pending')) })
-    onProjectGroupMappingChanged(({ projectId }) => emdash.notifyProjectGroupBindingChanged(projectId))
     setSessionpageAgentCardRevoker(revokeAgentCards)
     // @@@task-shell-port (#5057) 「咕咕自营模型」那五个钩子的实现与网页版无头宿主共用一份
     // (sessionpage-platform-hooks.ts)。❌ 别把实现搬回这里:网页版就是因为实现只住在这个文件里,
@@ -6792,27 +6783,6 @@ app.whenReady().then(async () => {
         // unhandledRejection —— 会话页后端直接起不来(e2e 的 launchApp 阶段现形,dev 的 vite 产物顺序
         // 不同所以只在生产打包里暴露)。
         emdash.onEmdashSessionpageReapTrigger(runSessionpageReap)
-        // #113 这台机器的项目记到账号上(桌面与 server 同一份):现在记一次,之后一变就再记。订阅同上要在 boot 之后。
-        deviceProjectsPublisher ??= createDeviceProjectsPublisher({
-          getAuth: () => desktopAuthProvider().getAuth(),
-          deviceId: () => localDeviceId(),
-          client: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceProjectsRpcClient,
-          records: () => emdash.listDeviceProjectRecords(),
-          dropBindings: async (ownerUserId, localProjectIds) => {
-            for (const projectId of localProjectIds) await forgetProjectGroupId(projectId, ownerUserId)
-          },
-          warn: (message, fields) => createLogger('device-projects').warn(fields, message),
-          onPublished: () => {
-            emdash.projectFoldersPublished()
-            emdash.deviceProjectsPublished()
-          },
-        })
-        try {
-          emdash.onDeviceProjectsMaybeChanged(() => deviceProjectsPublisher?.notify())
-        } catch (error) {
-          createLogger('device-projects').error({ err: error }, '订不上项目变化:账号上这台机器的项目只在开机与登录时更新')
-        }
-        deviceProjectsPublisher.notify()
         // #4008 —— 把会话页会话的 agent 状态接成咕咕侧的运行事实:「它在不在干活」是**读**会话页的状态,
         // 不再从「有没有一条投递命令正在执行」反推 —— 用户在会话页自己敲的回合、agent 之间的接力、以及
         // 一注入就返回的 transport,在咕咕的单聊/列表/群里都如实显示运行中。

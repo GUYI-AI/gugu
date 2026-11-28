@@ -16,11 +16,11 @@ export const SERVER_ACTIVITY_STALE_MS = 60_000
  * 照 VS Code / Zed 的「客户端与 server 版本对不上就明说」(Zed 发了旧客户端不认的消息直接断线:zed#42474),
  * 只是不要求逐版本相等 —— server 自动升级、桌面自动升级,两边总有先后。
  */
-// 20: a stream's head names the version it streams, so a first read names none. 19 adds
+// 21: groups are projects — a machine binds no project to a group; both ends refuse each other below it. 20: a stream's head names the version it streams, so a first read names none. 19 adds
 // `file.stream` / `files.stream` on a device link (raw `D` frames). A desktop reads a linked machine's file only as that
 // stream; the server still answers `file.read` parts for 18 desktops (MIN_CLIENT_PROTOCOL). 18 adds the task input
 // admission decision.
-export const REMOTE_PROTOCOL_VERSION = 20
+export const REMOTE_PROTOCOL_VERSION = 21
 /**
  * server 报给桌面:桌面的协议版本低于它 = 这台电脑上的咕咕太旧。
  *
@@ -86,6 +86,11 @@ export const REMOTE_PROTOCOL_VERSION = 20
  *     zero-byte read before it). A 19 server refuses a stream with no etag, so the desktop needs 20 (MIN_SERVER_PROTOCOL;
  *     owner 11-26: a machine below it is upgraded when the desktop reaches it, over SSH as for any version mismatch). The
  *     server still answers 18 and 19 desktops (their zero-byte read and pinned streams), so MIN_CLIENT_PROTOCOL stays.
+ * 21: groups are projects; a machine no longer binds its projects to groups, and the project-group calls (bindings,
+ *     ensure / bind / unbind) are gone from the remote router. An older host would still found a project group for a
+ *     task started from a new desktop, and an older desktop would call verbs a new host no longer has. Hard cut
+ *     (owner 11-28): each side refuses the other below 21 through the existing client_outdated / server_outdated path
+ *     (the desktop updates the other machine as for any version mismatch). Both floors are 21, no step-down window.
  *
  * 向下兼容一档(owner 10-28,换版打断 7 条车道之后):两边只差一档时照常连,由**新的一侧**降级 ——
  * 16 ↔ 15 的文字与窗口照常互通;附件输入要求 16，旧宿主明确拒绝。14 的改文件降级在升到 16 时移除。
@@ -93,12 +98,11 @@ export const REMOTE_PROTOCOL_VERSION = 20
  * 老宿主见到更高的号会当成版本信号、要求当场换版,有 agent 在跑也照换。差两档以上才说「太旧」。
  * 下一次加一时,两个下沿跟着抬到新号减一,并删掉上一档的降级。
  */
-export const MIN_CLIENT_PROTOCOL = 18
+export const MIN_CLIENT_PROTOCOL = 21
 /**
- * 桌面 / 手机自己的要求:那台机器报的协议版本低于它 = 那台机器上的咕咕太旧。20 不留降级一档:19 的 server 不认不带 etag 的
- * 读,而这台桌面的第一次读不带(见上 20)。
+ * 桌面 / 手机自己的要求:那台机器报的协议版本低于它 = 那台机器上的咕咕太旧。21 不留降级一档(见上 21)。
  */
-export const MIN_SERVER_PROTOCOL = 20
+export const MIN_SERVER_PROTOCOL = 21
 
 /** 开窗时报给那台机器的协议:它比这台低、但还在兼容的一档里,就照它的报(见上);说不出 = 报自己的。纯函数。 */
 export function helloProtocol(serverProtocol: number | null | undefined, own = REMOTE_PROTOCOL_VERSION, minServer = MIN_SERVER_PROTOCOL): number {

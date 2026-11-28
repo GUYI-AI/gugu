@@ -10,7 +10,6 @@ import type { LocalProject, ProjectRecoveryError, UnavailableProject } from '@sh
 import { getLocalProjectByPath, getProjectById, getProjectPathOccupant, getProjects } from './getProjects';
 import { getLocalProjectPathStatus } from './create-local-project';
 import { ensureRepositoryWorkspace } from './ensure-repository-workspace';
-import { listProjectGroupBindings } from './project-groups';
 import { getProjectOwningAttachedFolder } from './project-folders';
 import { publishProjectVisibility } from './project-visibility';
 import { projectEvents } from '../project-events';
@@ -19,26 +18,16 @@ import { projectRootRestoredChannel } from '@shared/core/projects/projectEvents'
 
 /** Same directory probe as openProject; inspection failures are never evidence of a missing folder. */
 export async function listUnavailableProjects(): Promise<UnavailableProject[]> {
-  const [rows, bindings] = await Promise.all([getProjects(), listProjectGroupBindings()]);
-  if (!bindings.success) throw new Error(bindings.error.message);
-  const chats = new Map(bindings.data.map(row => [row.projectId, row.chatId]));
-  const local = rows.filter(row => row.kind !== 'workspace' && !row.rootFolderDetached);
-  const states = new Map(local.map(row => [row.id, getDirectoryStatus(row.path)]));
-  return local.filter(row => {
-    if (states.get(row.id)?.kind !== 'not-directory') return false;
-    const chatId = chats.get(row.id);
-    // A project group with another usable (or unverified) local folder is not lost on this computer.
-    return !chatId || !local.some(other => chats.get(other.id) === chatId && states.get(other.id)?.kind !== 'not-directory');
-  }).map(row => ({ id: row.id, name: row.name, path: row.path, chatId: chats.get(row.id) ?? null }));
+  const rows = await getProjects();
+  return rows.filter(row => row.kind !== 'workspace' && !row.rootFolderDetached && getDirectoryStatus(row.path).kind === 'not-directory')
+    .map(row => ({ id: row.id, name: row.name, path: row.path }));
 }
 
 /** Exact retained path only: moved or renamed folders never inherit an old project's identity. */
 export async function findRetainedProjectAtPath(path: string): Promise<UnavailableProject | null> {
   const project = await getLocalProjectByPath(path);
   if (!project || project.kind === 'workspace') return null;
-  const bindings = await listProjectGroupBindings();
-  if (!bindings.success) throw new Error(bindings.error.message);
-  return { id: project.id, name: project.name, path: project.path, chatId: bindings.data.find(row => row.projectId === project.id)?.chatId ?? null };
+  return { id: project.id, name: project.name, path: project.path };
 }
 
 export async function inspectProjectRecovery(projectId: string, folder: string): Promise<Result<{ path: LocalProject['path']; isGitRepo: boolean }, ProjectRecoveryError>> {
@@ -60,7 +49,7 @@ export async function inspectProjectRecovery(projectId: string, folder: string):
   return ok({ path, isGitRepo: status.isGitRepo });
 }
 
-/** User-selected repair only. The original project, root workspace, sessions and group mapping stay in place. */
+/** User-selected repair only. The original project, root workspace and sessions stay in place. */
 export async function restoreProjectFolder(projectId: string, folder: string): Promise<Result<LocalProject, ProjectRecoveryError>> {
   const inspected = await inspectProjectRecovery(projectId, folder);
   if (!inspected.success) return inspected;

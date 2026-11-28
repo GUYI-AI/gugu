@@ -2,7 +2,7 @@ import { metadataSeparator } from '@/i18n/format'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import '../../i18n/registerMessagingCatalog'
-import { Folder, Monitor, Plus, X } from '@/lib/icons'
+import { Monitor, Plus, X } from '@/lib/icons'
 import { HERE_ALL, type EnablePlace } from '../../session/shared/extensions/host-actions'
 import type { PlaceChange } from '../../session/shared/extensions/app-places'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -41,7 +41,6 @@ function PlaceMarks({ place }: { place: EnablePlace }) {
   return (
     <>
       {place.kind === 'agent' ? <Chip mark="agent">{t('chatArea.appEnable.agent')}</Chip> : null}
-      {place.project ? <Chip mark="project"><Folder size={11} />{t('chatArea.appEnable.project')}</Chip> : null}
       {place.card ? <Chip mark="card">{t('chatArea.appEnable.cardGroup')}</Chip> : null}
     </>
   )
