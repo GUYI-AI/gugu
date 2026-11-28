@@ -261,7 +261,10 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
       throw new UninstallFailure('unknown', error instanceof Error ? error.message : String(error))
     }
     if (deps.signal.aborted) throw new UninstallFailure('cancelled')
-    if (result.code === 255) throw new UninstallFailure(classifySshFailure(result.stderr), lastLines(result.stderr))
+    if (result.code === 255) {
+      const reason = classifySshFailure(result.stderr)
+      throw new UninstallFailure(reason === 'unknown' && run.snapshot().phase === 'uninstalling' ? 'sshInterrupted' : reason, lastLines(result.stderr))
+    }
     return result
   }
 

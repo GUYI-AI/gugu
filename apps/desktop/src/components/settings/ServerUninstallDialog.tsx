@@ -1,4 +1,3 @@
-import { messageForUser } from '@/lib/userFacingError'
 import { archiveOwnedAgent } from '@/lib/archiveOwnedAgent'
 import { HistoryBatchJob } from '@renderer/features/session-history/history-batch-job'
 import { rpcOn } from '@renderer/lib/ipc'
@@ -30,7 +29,16 @@ const muted = 'text-[var(--muted-fg)]'
 
 /** 失败原因 → 一句人话。SSH 那几种与「添加一台机器」同一套说法。 */
 function reasonKey(reason: NonNullable<ServerUninstallState['failure']>['reason']): string {
-  return reason === 'uninstallFailed' || reason === 'revokeFailed' || reason === 'registrationFailed' || reason === 'updateRequired' ? `devices.uninstall.${reason}` : `devices.addServer.reasons.${reason}`
+  switch (reason) {
+    case 'uninstallFailed':
+    case 'revokeFailed':
+    case 'registrationFailed':
+    case 'updateRequired':
+    case 'sshInterrupted':
+      return `devices.uninstall.${reason}`
+    default:
+      return `devices.addServer.reasons.${reason}`
+  }
 }
 
 async function archiveServerTasks(deviceId: string, listBoundAgents: DevicesContextValue['listBoundAgents']): Promise<void> {
@@ -239,7 +247,7 @@ export function ServerUninstallDialog({
 
         {phase === 'failed' && state?.failure && (
           <div className={`${body} text-[var(--danger-fg)]`}>
-            {state.failure.detail ? messageForUser(state.failure.detail) : t('devices.uninstall.failed', { reason: t(reasonKey(state.failure.reason)) })}
+            {t('devices.uninstall.failed', { reason: t(reasonKey(state.failure.reason)) })}
           </div>
         )}
 

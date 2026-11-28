@@ -79,7 +79,7 @@ export type ServerUninstallInspection = {
  */
 export type ServerUninstallPhase = 'inspecting' | 'confirm' | 'uninstalling' | 'done' | 'failed' | 'cancelled'
 
-export type ServerUninstallFailureReason = ServerSshInstallFailureReason | 'uninstallFailed' | 'revokeFailed' | 'registrationFailed' | 'updateRequired'
+export type ServerUninstallFailureReason = ServerSshInstallFailureReason | 'uninstallFailed' | 'revokeFailed' | 'registrationFailed' | 'updateRequired' | 'sshInterrupted'
 
 export type ServerUninstallState = {
   runId: string

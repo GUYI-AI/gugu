@@ -489,6 +489,8 @@ describe('#6264 卸载的状态机', () => {
     const inspection = { code: 0, stdout: inspectOut }
     const lost = harness([inspection, { code: 255, stderr: 'ssh: Connection refused' }], true)
     expect(await lost.done).toMatchObject({ phase: 'failed', failure: { reason: 'connectionRefused' } })
+    const interrupted = harness([inspection, { code: 255, stderr: '(node:9) ExperimentalWarning: SQLite is an experimental feature' }], true)
+    expect(await interrupted.done).toMatchObject({ phase: 'failed', failure: { reason: 'sshInterrupted' } })
     const refused = harness([inspection, { code: 1, stderr: '__GUGU_UNINSTALL_REVOKE_FAILED__\n' }], true)
     expect(await refused.done).toMatchObject({ phase: 'failed', failure: { reason: 'revokeFailed' } })
   })

@@ -660,13 +660,20 @@ describe('DevicesSection interaction', () => {
       },
       prompt: null, failure: null,
     }
+    let pushState: ((state: ServerUninstallState) => void) | undefined
     const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
       if (channel === 'server-ssh-machines:describe') return [{ deviceId: 'srv', display: 'alice@box' }]
       if (channel === 'server-ssh-machines:uninstall-start') return { runId: confirming.runId, state: confirming }
       if (channel === 'server-ssh-machines:uninstall-confirm') return true
       return null
     })
-    ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = {
+      invoke,
+      eventOn: (channel: string, callback: (state: ServerUninstallState) => void) => {
+        if (channel === 'server-ssh-machines:uninstall-state') pushState = callback
+        return () => undefined
+      },
+    }
     hostSessions.getSessions.mockReset().mockRejectedValue(new Error('Task host is offline'))
     try {
       const value = store({
@@ -682,6 +689,11 @@ describe('DevicesSection interaction', () => {
       await act(async () => { buttonByText(dialog, '卸载').click() })
       expect(invoke).toHaveBeenCalledWith('server-ssh-machines:uninstall-confirm', confirming.runId)
       expect(hostSessions.getSessions).not.toHaveBeenCalled()
+      await act(async () => {
+        pushState!({ ...confirming, phase: 'failed', failure: { reason: 'sshInterrupted', detail: 'ExperimentalWarning: SQLite' } })
+      })
+      expect(dialog.textContent).toContain('卸载完成前 SSH 连接已断开')
+      expect(dialog.textContent).not.toContain('ExperimentalWarning')
     } finally {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }
