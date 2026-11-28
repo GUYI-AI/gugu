@@ -594,6 +594,23 @@ it('text sent with a file is delivered after that file, never before it', async 
   expect(send.mock.calls[0][3]).toBe('caption-text')
   f.wiring.dispose()
 })
+it('a cloud file commits with its sha256 and size, no upload key; the text clicked after it waits only for that commit', async () => {
+  const f = wiringHarness('cloud-1')
+  const answer = deferred<Record<string, unknown>>()
+  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockReturnValue(answer.promise)
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  const send = vi.spyOn(chatService, 'sendMessage').mockImplementation(async (_chat, _sender, _content, id) => persistedMessage(id!))
+  const file = { ...optimisticMessage('cloud-1'), content_type: 'attachment' as const, image_dimensions: { width: 4, height: 3 } }
+  await f.wiring.stageAttachment(file)
+  await f.wiring.enqueue(enqueueInput('after-file'))
+  await f.wiring.commitAttachment(file, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(file.id, 'photo.png'))
+  await vi.waitFor(() => expect(commit).toHaveBeenCalledOnce())
+  expect(commit.mock.calls[0]![1]).toEqual({ ...nativeCommit(file.id, 'photo.png'), sha256: 'ab'.repeat(32), size_bytes: 5, width: 4, height: 3 })
+  expect(send, 'the text keeps its place behind the file').not.toHaveBeenCalled()
+  answer.resolve({ ...persistedMessage(file.id), content_type: 'attachment' })
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce())
+  f.wiring.dispose()
+})
 it('a native publication that keeps failing is shown failed and resent from its row while this run holds the file', async () => {
   vi.useFakeTimers()
   const f = wiringHarness('native-refused')

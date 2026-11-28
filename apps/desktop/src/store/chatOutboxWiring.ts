@@ -4,7 +4,7 @@ import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
-import { attachmentsEndpoint, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
+import { attachmentsEndpoint, commitCloudChatAttachment, commitPreparedChatAttachment, prepareChatAttachment, type PreparedChatAttachment } from '../lib/attachmentsEndpoint'
 import { parseComposerCard } from '@gugu/core/shared/ui/taskCardModels'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { topicService, type CreateTopicInput, type CreatedTopic } from '../lib/topics'
@@ -62,8 +62,7 @@ export interface OutboxWiringIo {
 export interface OutboxWiring {
   outbox: ChatOutbox
   stageAttachment(message: MessageItem, dependsOn?: string): Promise<void>
-  /** `uploadAgainWith`: uploads this run's bytes again as the same row, for when the commit finds the upload gone. */
-  commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string, uploadAgainWith?: () => void): Promise<void>
+  commitAttachment(message: MessageItem, prepared: PreparedChatAttachment, commit: Omit<CommitArgs, 'staging_key'>, timing?: AttachmentSendTiming, dependsOn?: string): Promise<void>
   /** The row's bytes did not go up; this run still holds them, so its failed row offers `retry`. */
   failAttachmentUpload(messageId: string, error: unknown, reason: string, retry: () => void): Promise<void>
   forward(source: MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number], targetChatId: string, senderUserId: string, opts?: { toUserIds?: string[]; sendGroup?: { id: string; size: number } }): Promise<void>
@@ -219,10 +218,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   const topicResults = new Map<string, CreatedTopic | undefined>()
   // Failed uploads whose File this run still holds: retrying sends those bytes again. A reload forgets them (select the file again).
   const uploadRetries = new Map<string, () => void>()
-  // Rows whose commit found the upload gone while this run holds the file: uploaded again as soon as they fail.
-  const uploadAgain = new Set<string>()
-  // Rows already uploaded again on their own since the person last sent or resent them.
-  const uploadedAgain = new Set<string>()
   const retryable = (record: OutboxRecord) => !record.dependencyDiscarded && (uploadRetries.has(record.clientMessageId)
     || (record.operation?.kind !== 'upload' && (record.operation?.kind !== 'nativeAttachment' || nativeFiles.has(record.clientMessageId))))
   // clientMessageId → 本次会话里发送方交来的投递前置。送达/丢弃即删;失败保留,手动重试会再跑一次。
@@ -230,7 +225,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   // 状态迁移 → 乐观行 local_send_state(pending/sending 统一显示「发送中」,failed 显示「未送达」)。
   function reflectState(record: OutboxRecord): void {
     if (!active) return
-    if (record.state === 'failed' && uploadAgain.delete(record.clientMessageId)) { resend(record.clientMessageId); return }
     const state = record.state === 'failed' ? 'failed' : 'sending'
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
@@ -264,7 +258,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     nativeFiles.delete(record.clientMessageId)
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
-    uploadedAgain.delete(record.clientMessageId)
     dropSentFile(record.clientMessageId)
     dropAttachmentUpload(record.clientMessageId)
     if (!active) return
@@ -286,7 +279,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (record.operation?.kind !== 'nativeAttachment') attachmentTimings.get(record.clientMessageId)?.finish('success', 'outbox')
     attachmentTimings.delete(record.clientMessageId)
     uploadRetries.delete(record.clientMessageId)
-    uploadedAgain.delete(record.clientMessageId)
     adoptSentFile(record.clientMessageId, persisted)
     if (!active) return
     const user = io.user()
@@ -344,20 +336,21 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     deliver: async (record, signal) => {
       const operation = record.operation
       if (operation?.kind === 'topic') return topicService.createTopic(operation.input)
-      if (operation?.kind === 'upload') throw new UploadAgainError(false)
+      if (operation?.kind === 'upload') throw new UploadAgainError()
       let raw: Record<string, unknown> | undefined
       if (operation?.kind === 'attachment') {
         const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
-        raw = await timing.stage('commit', record.attempts + 1, async () => commitAttachment(attachmentAttemptEndpoint(await attachmentsEndpoint(), signal), operation.commit), signal).catch((error: unknown) => {
+        const commit = operation.commit
+        raw = await timing.stage('commit', record.attempts + 1, async () => {
+          const endpoint = attachmentAttemptEndpoint(await attachmentsEndpoint(), signal)
+          // A row an older build queued holds the upload key it was planned under; a row now asks for its permit in its commit.
+          return 'staging_key' in commit ? commitAttachment(endpoint, commit) : commitCloudChatAttachment(endpoint, commit)
+        }, signal).catch((error: unknown) => {
           if (!(error instanceof AttachmentsError) || error.route !== 'commit' || error.code !== 'expired') throw error
-          // The upload's permit lapsed (a resend long after the first try): its bytes must go up again. If this run still
-          // holds the file, that happens at once as the same row; otherwise the row asks for the file again.
-          // At most once per send the person started: a file whose upload and commit outlast the permit would loop.
-          const held = uploadRetries.has(record.clientMessageId), again = held && !uploadedAgain.has(record.clientMessageId)
-          rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId, heldBytes: held, uploadingAgain: again,
-            alreadyUploadedAgain: held && !again }, 'attachment commit found its upload permit lapsed')
-          if (again) { uploadedAgain.add(record.clientMessageId); uploadAgain.add(record.clientMessageId) }
-          throw new UploadAgainError(held)
+          // Only an older build's row finds its permit lapsed (a commit asking for its own moves to the next permit). Its
+          // bytes stayed with that run, so the row asks for the file again.
+          rendererLogger('chat/outbox').warn({ messageId: record.clientMessageId }, 'attachment commit found its upload permit lapsed')
+          throw new UploadAgainError()
         })
       }
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
@@ -416,7 +409,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (record.attempts > 0 || !file) {
       const sent = await readBack()
       if (sent) return sent
-      if (!file) throw new UploadAgainError(false)
+      if (!file) throw new UploadAgainError()
     }
     try {
       const raw = await timing.stage('commit', record.attempts + 1, async () => commitPreparedChatAttachment(await attachmentsEndpoint(), { local: file }, commit), undefined, { timeoutMs: null })
@@ -430,19 +423,16 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     }
   }
 
-  /** Sends a failed row again: its bytes again when this run holds them and they never went up (or went stale), else its commit. */
+  /** Sends a failed row again: its file again when this run holds it and it was never prepared, else its commit. */
   function resend(clientMessageId: string): void {
     if (!active) return
     const again = uploadRetries.get(clientMessageId)
     if (again) {
       void outbox.resumeUpload(clientMessageId).then((resumed) => {
         if (uploadRetries.get(clientMessageId) !== again) return
-        // Its bytes went up and only the commit failed: the ordinary retry resends that, keeping the bytes in hand in
-        // case that commit finds the upload gone.
+        // It was prepared and only the commit failed: the ordinary retry resends that.
         if (!resumed) return outbox.retry(clientMessageId)
         uploadRetries.delete(clientMessageId)
-        // This upload is the one a send may make: should its commit still find the permit lapsed, the row stops.
-        uploadedAgain.add(clientMessageId)
         again()
       }).catch((err) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
       return
@@ -455,12 +445,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     async stageAttachment(message, dependsOn) {
       await outbox.stageUpload(outboxRecordForMessage(message, { kind: 'upload' }, dependsOn))
     },
-    async commitAttachment(message, prepared, commit, timing = attachmentSendTiming(message.id, message.chat_id), dependsOn, uploadAgainWith) {
-      // The bytes stay in hand until the row is sent: a commit that finds its upload gone sends them again.
-      if (uploadAgainWith) uploadRetries.set(message.id, uploadAgainWith)
+    async commitAttachment(message, prepared, commit, timing = attachmentSendTiming(message.id, message.chat_id), dependsOn) {
       attachmentTimings.set(message.id, timing)
-      const operation: OutboxOperation = 'staging_key' in prepared
-        ? { kind: 'attachment', commit: { ...commit, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
+      const operation: OutboxOperation = 'sha256' in prepared
+        ? { kind: 'attachment', commit: { ...commit, sha256: prepared.sha256, size_bytes: prepared.size_bytes, ...message.image_dimensions } }
         : { kind: 'nativeAttachment', commit }
       if ('local' in prepared) nativeFiles.set(message.id, prepared.local)
       if (!await outbox.commitUpload(outboxRecordForMessage(message, operation, dependsOn))) nativeFiles.delete(message.id)
@@ -616,8 +604,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       io.setThreadMessages((prev) => rows.reduce((list, row) => upsertMessageById(list, row), prev), chatId)
     },
     retrySend(clientMessageId) {
-      // The person resends: the row may upload itself again once more.
-      uploadedAgain.delete(clientMessageId)
       resend(clientMessageId)
     },
     discardSend(clientMessageId) {

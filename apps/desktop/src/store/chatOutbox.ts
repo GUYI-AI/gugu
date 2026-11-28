@@ -17,15 +17,14 @@ const NATIVE_PUBLICATION_MS = 10 * 60_000
 
 /** What is stored: the record without the outbox's own state. */
 export type ChatSend = Omit<OutboxRecord, 'clientMessageId' | 'dependsOn' | 'dependencyDiscarded' | 'state' | 'attempts' | 'lastError' | 'updatedAt'> & {
-  /** The file's bytes are being declared: the row holds its lane until its commit. */
+  /** The file is being prepared (hashed): the row holds its lane until its commit. */
   uploading?: true
 }
 
-/** Thrown by `deliver` when the row's uploaded bytes can no longer be sent: the row fails as one whose file must go up again. */
+/** Thrown by `deliver` when the row's file is no longer in this run: the row fails as one whose file must be selected again. */
 export class UploadAgainError extends OutboxRejected {
-  /** `held`: this run still holds the file, so the person can resend it; otherwise it must be selected again. */
-  constructor(readonly held: boolean) {
-    super(held ? i18n.t('composer.failureReason.timeout', { ns: 'messaging' }) : i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), 'needs-file')
+  constructor() {
+    super(i18n.t('outbox.selectFileAgain', { ns: 'messaging' }), 'needs-file')
   }
 }
 
@@ -73,7 +72,7 @@ export interface ChatOutbox {
   /** Durable enqueue: resolves once on disk, not when delivered. */
   enqueue(record: OutboxRecord): Promise<void>
   retry(clientMessageId: string): Promise<void>
-  /** A file row that keeps its place while its bytes are declared. */
+  /** A file row that keeps its place while its file is prepared. */
   stageUpload(record: OutboxRecord): Promise<void>
   commitUpload(record: OutboxRecord): Promise<boolean>
   has(clientMessageId: string): boolean
