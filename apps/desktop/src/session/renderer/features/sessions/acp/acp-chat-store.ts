@@ -332,10 +332,14 @@ export class AcpChatStore {
       if (settlements !== this.hostSettlements) runInAction(() => { this.hostSettlements = settlements; });
     };
     const historyFailed = (error: unknown) => this._toastError('acpFailure.refreshHistory', error);
+    // Drawn but not followed: the same failed state, and retry, as a history that could not be read at all.
+    const historyLost = (error: unknown) => {
+      if (!this._disposed) void this._openFailed(error, this._historyGeneration, this._linkOpenings, true);
+    };
     const historyMachine = machineRegistry.machineOf(sessionId);
     this._history = runtimeView ? null : historyMachine
       ? new RemoteTimelineFeed(sessionId, historyMachine, historyChanged, historyFailed)
-      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex');
+      : new AcpTimelineFeed(sessionId, historyChanged, historyFailed, () => this._sessionRecord()?.providerId === 'codex', historyLost);
     if (this._history) this.hostSettlements = this._history.state.settlements;
     registerSessionCommands(runtimeSessionId, () =>
       this.commands.map((command) => command.name)

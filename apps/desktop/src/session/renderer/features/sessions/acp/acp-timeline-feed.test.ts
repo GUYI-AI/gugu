@@ -140,6 +140,21 @@ describe('local session history', () => {
     expect(host.subscribe.mock.calls[0][0].recordEvents).toBeUndefined();
     feed.close();
   });
+  it('draws the snapshot before the subscription answers; a refused subscription is the open\'s failure, not a toast', async () => {
+    host.snapshot.mockResolvedValue({ ok: true, value: snapshot });
+    let refuse!: (result: unknown) => void;
+    host.subscribe.mockImplementation(() => new Promise((resolve) => { refuse = resolve; }));
+    const failed = vi.fn(), lost = vi.fn(), changed = vi.fn();
+    const feed = new AcpTimelineFeed('S', changed, failed, () => false, lost);
+    await feed.open();
+    expect(feed.opened).toBe(true);
+    expect(changed).toHaveBeenCalled();
+    refuse({ ok: false, error: { code: 'session_gone', message: 'no such session' } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lost).toHaveBeenCalledWith(expect.objectContaining({ code: 'session_gone' }));
+    expect(failed).not.toHaveBeenCalled();
+    feed.close();
+  });
   it('keeps the ordinary snapshot path for other providers', async () => {
     host.snapshot.mockResolvedValue({ ok: true, value: snapshot });
     const feed = new AcpTimelineFeed('S', vi.fn(), vi.fn());

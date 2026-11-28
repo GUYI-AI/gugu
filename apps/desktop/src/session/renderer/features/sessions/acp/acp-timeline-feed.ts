@@ -56,6 +56,8 @@ export class AcpTimelineFeed implements TimelineFeed {
     /** A read the feed started itself (a new snapshot after a gap) failed. */
     private readonly failed: (error: unknown) => void,
     private readonly eventDriven: () => boolean = () => false,
+    /** Opening drew its snapshot but could not follow it: the page holds a timeline that will not move (load error). */
+    private readonly lost: (error: unknown) => void = failed,
   ) {}
 
   get opened(): boolean {
@@ -85,8 +87,9 @@ export class AcpTimelineFeed implements TimelineFeed {
       this.state = applySnapshot(this.state, snapshot);
       this.changed();
       // The snapshot in hand is drawn now: the host sends what follows its cursor, so the acknowledgement is not waited for.
+      // A refused subscription after an open is the page's failure (`lost`, with its retry); after a gap, a failed re-read.
       void value(this.host.sessionSubscribe({ conversationId, subscriptionId: id, cursor: snapshot.cursor, terminalPatch: true }))
-        .catch((error: unknown) => { if (generation === this.generation) this.failed(error) });
+        .catch((error: unknown) => { if (generation === this.generation) (recovering ? this.failed : this.lost)(error) });
       return;
     }
     // Listen before subscribing: a batch pushed between the answer and the listener would be lost.
