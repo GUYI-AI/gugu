@@ -77,6 +77,7 @@ export default {
     "confirming": "Confirming…",
     "confirmedSource": "Invitation source confirmed: {{code}}",
     "claimUnavailable": "This account cannot currently add an invitation source.",
+    "continueNote": "Continue confirms this invitation source. You can also leave it empty and add it later in Account.",
     "optionalNote": "Use Confirm invitation source after entering a code. You can continue without one and add it later in Account.",
     "condition": {
       "verified_login": "A friend counts after their first verified login and source confirmation.",
