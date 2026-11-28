@@ -954,7 +954,6 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(agentsForOwner(roster, null).map((r) => r.gugu_user_id)).toEqual([b!.guguAgentUserId])
     expect(roster).toHaveLength(2)
-    expect(res.archivedGroups, '群不动').toBe(0)
     expect(localSessionDeliveryTarget.liveSessionIdByAgent(a!.guguAgentUserId)).toBeNull()
   })
   it('reuses an active binding without resetting its status; restoring archive alone resets it to idle', async () => {
@@ -988,7 +987,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     await provisionCreated(
       { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'] }))
-    expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
+    expect(res).toEqual({ reapedAgents: 0 })
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(roster).toHaveLength(1)
   })
@@ -998,7 +997,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     // 「家在本机、这份名册里没有」。回收只看本安装自己的名册行与会话清单,不去云端按缺席找人。
     for (const inventory of [{ sessionIds: [] }, { sessionIds: ['conv-here'] }]) {
       const res = await reconcileSessionpageAgents(reapDeps(inventory))
-      expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
+      expect(res).toEqual({ reapedAgents: 0 })
     }
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(rpcCalls.map((call) => call.name)).not.toContain('remove_owned_agent')
@@ -1023,7 +1022,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     const res = await reconcileSessionpageAgents({
       ...reapDeps({ sessionIds: ['conv-a'] }),
     })
-    expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
+    expect(res).toEqual({ reapedAgents: 0 })
     expect(roster).toHaveLength(1)
   })
   it('用户自己建的 agent(无会话绑定)绝不被碰', async () => {
@@ -1147,51 +1146,6 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
   })
 })
 
-describe('#7341 别的机器上的 agent', () => {
-  describe('listGroupAgentsOnOtherDevices(默认的那一问)', () => {
-    const membersOf = (rows: Array<{ user_id: string }> | null, error: { message: string } | null = null) => ({
-      from: () => ({ select: () => ({ eq: async () => ({ data: rows, error }) }) }),
-    })
-    const usersOf = (rows: Array<{ id: string; type: string; device_id: string | null }>) => ({
-      from: () => ({ select: () => ({ in: async (_column: string, ids: string[]) => ({ data: rows.filter((r) => ids.includes(r.id)), error: null }) }) }),
-    })
-    it('只数家在别的机器上的 agent:人、群主自己、本机的 agent 都不算;不知道在哪的 agent 按「别处」算', async () => {
-      const { listGroupAgentsOnOtherDevices } = await import(REAPER)
-      const got = await listGroupAgentsOnOtherDevices({
-        chat: membersOf([{ user_id: 'owner-1' }, { user_id: 'human-2' }, { user_id: 'agent-here' }, { user_id: 'agent-there' }, { user_id: 'agent-unknown' }]),
-        identity: () => usersOf([
-          { id: 'owner-1', type: 'human', device_id: null },
-          { id: 'human-2', type: 'human', device_id: null },
-          { id: 'agent-here', type: 'agent', device_id: 'device-1' },
-          { id: 'agent-there', type: 'agent', device_id: 'device-2' },
-          { id: 'agent-unknown', type: 'agent', device_id: null },
-        ]),
-        chatId: 'chat-1',
-        deviceId: 'device-1',
-        ownerUserId: 'owner-1',
-      })
-      expect(got).toEqual(['agent-there', 'agent-unknown'])
-    })
-    it('群里只有群主 ⇒ 不必再查身份', async () => {
-      const { listGroupAgentsOnOtherDevices } = await import(REAPER)
-      const identity = vi.fn(() => usersOf([]))
-      expect(await listGroupAgentsOnOtherDevices({
-        chat: membersOf([{ user_id: 'owner-1' }]), identity, chatId: 'chat-1', deviceId: 'device-1', ownerUserId: 'owner-1',
-      })).toEqual([])
-      expect(identity).not.toHaveBeenCalled()
-    })
-    it('读成员失败 ⇒ 抛(调用方据此不归档,❌ 当成「没人在用」)', async () => {
-      const { listGroupAgentsOnOtherDevices } = await import(REAPER)
-      await expect(listGroupAgentsOnOtherDevices({
-        chat: membersOf(null, { message: 'permission denied' }),
-        identity: () => usersOf([]),
-        chatId: 'chat-1',
-        deviceId: 'device-1',
-        ownerUserId: 'owner-1',
-      })).rejects.toThrow(/permission denied/)
-    })
-  })
-})
 // 放在文件最后:它要一个从没读出过非空清单的回收器进程(那是模块级事实,前面的用例早把它置真了),
 // resetModules 之后的模块不该再被别的用例继承。
 describe('#3969 新进程第一次归档唯一的任务', () => {

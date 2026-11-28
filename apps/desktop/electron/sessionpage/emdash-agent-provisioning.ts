@@ -14,10 +14,8 @@ import { joinBirthGroup } from './sessionpage-birth-group-join'
 //      otherwise by gugu's global serial convention (Codex 1 / Claude 2…) — either way the readable name IS
 //      the addressing name (spec ⑨: an agent looks a peer's name up in the contact directory to get its id,
 //      then sends by id), so BOTH sources pass the same exact-collision bump,
-//   2. spec ⑨「项目 = 群」: if the conversation belongs to a session-page PROJECT, place that agent in the gugu
-//      group mirroring that project (owner is a member → they watch the project's agents talk as an
-//      ordinary group chat). A conversation with NO project gets NO group — it is simply a DM agent
-//      contact. ❌ no catch-all group,
+//   2. seat that agent in the chat it was created in (session_spawn's chat_id, an App's chat), through the
+//      ordinary group admission (joinBirthGroup); an agent created in no chat is a DM contact only,
 //   3. write the local roster record so the deliver dispatcher's findLocalAgentByGuguUserId gate finds it
 //      and the wrapped ACP bridge routes the deliver onto the session-page control channel (never a gugu-native
 //      engine spawn, never pty), and
@@ -73,10 +71,8 @@ import {
   SESSIONPAGE_PROJECT_CACHE_KEY,
 } from '@main/core/sessionpage/sessionpage-session-agent'
 
-/** Roster-record cache keys binding a gugu agent to its session-page conversation, its project + task, and
- *  (project-scoped conversations only) the gugu group mirroring its project. Projectless conversations store
- *  empty project/group → they are plain DM agent-contacts, not group members (spec ⑨). project+task ids let
- *  task/project reconciliation archive this binding without deleting its identity. */
+/** Roster-record cache keys binding a gugu agent to its session-page conversation and the chat it joined when it
+ *  was created (empty: a DM contact only). The project key is only read on records older releases wrote. */
 // 这三格另有一个读者:会话页会话自己的 MCP 面(`@main/core/sessionpage/sessionpage-session-agent`,
 // spawn 回执据此说出对话该落在哪个项目群)。写者在这边、读者在那边,键名各写一份就会在改名时
 // 无声分家 —— 读者查不到、回执悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
@@ -96,7 +92,6 @@ export const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
  * 「云端还没这一行」与「云端那一行没了」的区别,否则会把一条正在起的会话的名册行删掉。
  */
 export const CLOUD_STATE_CACHE_KEY = AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY
-/** Fallback group name when the project's display name can't be resolved. */
 /**
  * The session page's sentinel "implicit task-home project" — the execution context it gives a task created BEFORE the
  * user opens a repository. The session page never renders it as a selectable project, so to the user such a
@@ -1111,9 +1106,6 @@ function startCloudProvision(job: {
           agentType: job.agentType,
           deviceId,
           localPath: job.localPath,
-          groupName: null,
-          priorGroupChatId: null,
-          newGroupChatId: null,
         })
         break
       } catch (error) {

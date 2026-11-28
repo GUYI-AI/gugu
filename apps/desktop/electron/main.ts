@@ -5723,13 +5723,13 @@ app.whenReady().then(async () => {
         },
         env: process.env,
       })
-        .then(({ reapedAgents, archivedGroups }) => {
+        .then(({ reapedAgents }) => {
           // Always log the boot passes (a silent "nothing happened" is indistinguishable from "never ran" —
           // that ambiguity already hid an ordering bug once). Per-trigger passes log only when they act,
           // since a plain tab detach fires the trigger too and would otherwise spam the log.
-          if (reason.startsWith('boot') || reapedAgents || archivedGroups) {
+          if (reason.startsWith('boot') || reapedAgents) {
             console.log(
-              `[sessionpage] session-page reap (${reason}): reaped ${reapedAgents} agent(s), archived ${archivedGroups} group(s)`,
+              `[sessionpage] session-page reap (${reason}): reaped ${reapedAgents} agent(s)`,
             )
           }
         })

@@ -268,10 +268,10 @@ describe('archiveSession', () => {
       await bind('kept-identity', 'incident');
       fixture.sqlite.exec("INSERT INTO workspaces (id,type,kind,location,path,key) VALUES ('incident-root','local','project-root','local','/repo','incident-root'); UPDATE projects SET repository_workspace_id='incident-root' WHERE id='p1';");
       await (await import('../projects/operations/deleteProject')).deleteProject('p1');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 0, archivedGroups: 0 });
+      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 0 });
       expect(archivedAt('incident')).not.toBeNull();
       await bind('orphan-identity', 'legacy-missing');
-      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 1, archivedGroups: 0 });
+      expect(await reconcileSessionpageAgents(deps)).toEqual({ reapedAgents: 1 });
       const roster = await listAgents(env);
       expect(roster.find(row => row.gugu_user_id === 'orphan-identity')?.status).toBe('archived');
       expect(roster.find(row => row.gugu_user_id === 'kept-identity')?.status).not.toBe('archived');

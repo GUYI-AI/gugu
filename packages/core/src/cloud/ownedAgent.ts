@@ -84,12 +84,6 @@ export interface ProvisionSessionpageAgentOneTripInput {
   agentType: AgentType
   deviceId: string
   localPath?: string | null
-  /** 有项目才给:群名(= 项目名)。null ⇒ 不碰任何群。 */
-  groupName?: string | null
-  /** 映射里记着的项目群 id('' / null = 没有)。服务端核它还在不在、归档没有。 */
-  priorGroupChatId?: string | null
-  /** 要建新群时用的 id(客户端预生成,建没建看返回值)。 */
-  newGroupChatId?: string | null
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>
 }
 
@@ -131,9 +125,10 @@ export async function provisionSessionpageAgentOneTrip(
       p_agent_type: input.agentType,
       p_device_id: input.deviceId,
       p_local_path: input.localPath ?? null,
-      p_group_chat_id: input.priorGroupChatId || null,
-      p_new_group_id: input.newGroupChatId || null,
-      p_group_name: input.groupName ?? null
+      // The client no longer asks this RPC for a group; the agent joins its birth chat through ordinary admission.
+      p_group_chat_id: null,
+      p_new_group_id: null,
+      p_group_name: null
     })
   })
   if (!response.ok) {
