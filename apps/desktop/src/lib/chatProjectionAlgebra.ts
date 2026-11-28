@@ -198,8 +198,9 @@ export function isFresh(cache: ProjectionCache, key: EntityKey, revision: string
 export function lastMessageMoved(held: ChatValue | null | undefined, read: ChatValue | null): boolean {
   if (!read) return false
   if (!held) return true
+  // next_message_seq alone moves for a whisper this viewer cannot see: its preview stays. A message this viewer can see
+  // reaches it as message_created, which reads the preview itself.
   return held.last_message_at !== read.last_message_at || held.last_message_preview !== read.last_message_preview
-    || held.next_message_seq !== read.next_message_seq
 }
 
 // ── operation → 它命名了哪些键 ───────────────────────────────────────────────

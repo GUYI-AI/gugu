@@ -16,6 +16,7 @@ describe('a conversation row change reads only what it changed', () => {
     expect(lastMessageMoved(row, { ...row, name: 'b' })).toBe(false)
     expect(lastMessageMoved(row, { ...row, last_message_preview: 'hi (edited)' })).toBe(true)
     expect(lastMessageMoved(row, { ...row, next_message_seq: 5, last_message_at: 't2' })).toBe(true)
+    expect(lastMessageMoved(row, { ...row, next_message_seq: 5 }), 'a whisper this viewer cannot see').toBe(false)
     expect(lastMessageMoved(undefined, row)).toBe(true)
     expect(lastMessageMoved(row, null)).toBe(false)
   })
