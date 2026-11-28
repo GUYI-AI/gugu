@@ -10,7 +10,6 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -145,7 +144,6 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
   const linkOnMachine = async (machine: string | null, path: string): Promise<boolean> => {
     try {
       const linked = await linkFolderOnMachine(linkDeps, { rowId, machine, path });
-      projectGroupsStore.refreshAll();
       // 那台机器的项目清单变了(多了一个 / 绑了群):重读一遍,下次它离线时侧栏照样列着(❌ 只在连上那一刻读过)。
       const resyncMachine = () => (machine ? void remoteHostsStore.syncProjects(machine) : undefined);
       resyncMachine();
@@ -161,8 +159,7 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
             void linked
               .undo()
               .then((ok) => {
-                projectGroupsStore.refreshAll();
-                resyncMachine();
+                          resyncMachine();
                 if (ok) toast({ title: translate('projects.folders.detached', { path: shortHome(path), projectName: displayName }) });
               })
               .catch(failLinking);

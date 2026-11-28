@@ -21,8 +21,6 @@ import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { useAssistantShell } from '../session/renderer/features/assistant/assistant-shell'
 import { isDuplicateAssistantChat } from '../lib/assistantChatList'
-import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
-import { useAssistantWorkrooms } from './assistant/useAssistantWorkrooms'
 import { useChatStore } from '../store/chatContext'
 import { ChatRowContextMenu } from './chat/ChatRowContextMenu'
 import { warmRowAuthority } from './chat/useGroupChatSettings'
@@ -576,16 +574,14 @@ export function ChatListPanel({
   const listReadFailed = chatsLoadFailed && imChats.length === 0
   const chats = useNativeAgentChats(imChats)
   useOwnedAgentEntries()
-  const projectGroupChats = useProjectGroupChats()
   const membershipProjection = useMemo(createChatMembershipProjection, [])
   const membership = membershipProjection(chats, identitiesById)
-  const workrooms = useAssistantWorkrooms(assistantShell, membership.key)
   // #2548 the desktop sidebar is one list: the task page's left sidebar publishes that it is mounted (never on the phone).
   // Agents pinned to it (固定到左侧栏) are published by the task page, which knows the sessions and where they live.
   const sidebarPins = useSidebarPinnedAgents()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
-  // An agent's home is a room the list shows: the assistant's hidden workrooms are no home (an agent only there keeps its own row).
-  const homeChats = useMemo(() => chats.filter((chat) => !isDuplicateAssistantChat(chat, assistantShell, workrooms)), [chats, assistantShell, workrooms])
+  // An agent's home is a room the list shows: the assistant's own DM is no home.
+  const homeChats = useMemo(() => chats.filter((chat) => !isDuplicateAssistantChat(chat, assistantShell)), [chats, assistantShell])
   const agentHomes = useAgentHomes(oneList, homeChats, sidebarPins)
   // An account project whose project group is not in this list yet stands among the conversations at its time (#2548).
   const projectLines = useOneListProjectLines(oneList, chats)
@@ -647,17 +643,16 @@ export function ChatListPanel({
   const hasSearchQuery = listQuery.trim().length > 0
   // @@@empty-dm-not-listed — 没有过消息的单聊不占列表行(判据在 core,见 isChatListed)。搜索是一次明确的
   // 指名道姓,不受此约束:搜得到就打得开,不然会话页开出来的空私聊只剩通讯录一条路。
-  // 桌面项目群归项目块；手机消息列表一段对话一行，话题只从对话页签进入(#446)。
-  const isProjectGroupLine = (chat: ChatItem) => projectGroupChats.has(chat.kind === 'topic' ? (chat.source_chat_id ?? '') : chat.id)
+  // 手机消息列表一段对话一行，话题只从对话页签进入(#446)。
   const shownAsLead = lead ? leadChatId : null
   const listedByActivity = (chat: ChatItem) => hasSearchQuery || isChatListed(chat, { activeChatId: selectedChatId, hasDraft: Boolean(drafts[chat.id]?.trim()) })
   const visibleIds = new Set(visibleConversationRows(chats).map(chat => chat.id))
   const isListed = (chat: ChatItem) =>
     (hasSearchQuery || visibleIds.has(chat.id)) &&
-    !isDuplicateAssistantChat(chat, assistantShell, workrooms)
+    !isDuplicateAssistantChat(chat, assistantShell)
       && chat.id !== shownAsLead
       && (agentHomes ? oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
-        : (!mobile || chat.kind !== 'topic') && (mobile || !isProjectGroupLine(chat)) && listedByActivity(chat))
+        : (!mobile || chat.kind !== 'topic') && listedByActivity(chat))
   // @@@5856 沉降:长期无活动的话题落到底部的「更早」。它**只是列表位置**,不是话题的一种状态 ——
   // 话题没有开关(product spec)。任何人发一句,last_message_at 前移,这一条自己就浮回来了。
   // 搜索时不分段:搜索是一次指名道姓,沉下去的照样要搜得到。
@@ -680,7 +675,7 @@ export function ChatListPanel({
     // isListed / matchesSearch 都是每次渲染新建的闭包,进依赖数组等于不缓存;
     // 它们的输入(chats / 搜索词 / 草稿 / 当前会话)已经在下面列全了。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chats, listQuery, selectedChatId, drafts, assistantShell, workrooms, projectGroupChats, shownAsLead, mobile, agentHomes, inSidebar])
+  }, [chats, listQuery, selectedChatId, drafts, assistantShell, shownAsLead, mobile, agentHomes, inSidebar])
   const isTopLevel = (c: ChatItem) => isTopLevelChatRow(c, topicNesting, isListed, matchesSearch)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
   const sidebarPinned = agentHomes ? sidebarPinnedRows(chats, sidebarPins, isTopLevel) : []
@@ -730,7 +725,7 @@ export function ChatListPanel({
     } })), loadingChats)
     // Read the exact render predicates; the diagnostic never changes their decisions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, assistantShell, workrooms, shownAsLead, projectGroupChats])
+  }, [mobile, inSidebar, imChats, chats, visibleChatIds, loadingChats, selectedChatId, drafts, listQuery, assistantShell, shownAsLead])
 
   useEffect(() => {
     if (focusedChatId && visibleChatIds.includes(focusedChatId)) return

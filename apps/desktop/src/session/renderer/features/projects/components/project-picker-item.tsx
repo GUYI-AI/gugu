@@ -7,7 +7,6 @@ import { MachineRow } from '@renderer/features/remote-hosts/machine-picker';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { remoteChoice } from '@renderer/features/remote-hosts/use-new-session-machine';
 import { projectLinkDeps } from '@renderer/features/projects/project-link-deps';
-import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { getProjectStore, projectDisplayName } from '@renderer/features/projects/stores/project-selectors';
 import { carryRunMachine } from '@renderer/features/projects/components/main-panel/project-run-machine';
@@ -142,7 +141,6 @@ const ChoiceList = observer(function ChoiceList({ project, folders, readFailed, 
         : projectLinkDeps(project.name, () => 0, async () => ({ success: true, data: { chatId: project.chatId } })),
       { rowId: rowId ?? project.chatId, machine, path },
     );
-    projectGroupsStore.refreshAll();
     if (machine) void remoteHostsStore.syncProjects(machine);
     if (!linked.ok) throw linked.error;
     onSelect(linked.projectId);

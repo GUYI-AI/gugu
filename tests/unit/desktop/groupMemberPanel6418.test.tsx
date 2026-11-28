@@ -20,7 +20,7 @@ import { notifyManager } from '@tanstack/react-query'
 import type { ActiveMemberProfile } from '../../../apps/desktop/src/components/memberProfileModels'
 import type { MemberProfileCardModel } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { closeInfoTab, infoTabOf, openInfoTab } from '../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
-import { publishProjectGroupChats } from '../../../apps/desktop/src/session/renderer/features/projects/stores/project-group-chats-bridge'
+import { publishAgentSessions } from '../../../apps/desktop/src/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import type { MemberProfileChatTarget } from '../../../apps/desktop/src/components/MemberProfileCard'
 import { DevicesContext } from '../../../apps/desktop/src/store/devicesContext'
 import { removeDeviceSessions, updateDeviceSessions } from '../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
@@ -111,7 +111,7 @@ afterEach(() => {
   shell.mobile = false
   closeInfoTab('group-navigation')
   closeInfoTab('other-group-navigation')
-  publishProjectGroupChats([], new Map(), new Map())
+  publishAgentSessions(new Map())
   removeDeviceSessions('navigation-device')
 })
 
@@ -173,7 +173,7 @@ async function click(element: HTMLElement | null) {
 
 describe('#969 leaving the group info page', () => {
   async function renderMembers(onOpenUserChat = vi.fn()) {
-    publishProjectGroupChats([], new Map(), new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
+    publishAgentSessions(new Map([['claude', { projectId: 'project-1', sessionId: 'session-1' }]]))
     updateDeviceSessions('navigation-device', { sessions: [{
       conversationId: 'session-1', projectId: 'project-1', title: 'Task', harness: 'claude', runtime: 'acp',
       agentStatus: null, lastInteractedAt: null, supported: true, agent: { userId: 'claude' },
