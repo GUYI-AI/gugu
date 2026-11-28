@@ -339,7 +339,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
-      return resolveOutboxRecipients(record, (chatId, userId) => chatService.getDmPeerUserId(chatId, userId))
+      // The list row usually knows the peer by delivery time (it did not at enqueue); only an unlisted chat is read.
+      return resolveOutboxRecipients(record, async (chatId, userId) => io.chats().find((chat) => chat.id === chatId)?.peer_user_id ?? chatService.getDmPeerUserId(chatId, userId))
     },
     deliver: async (record, signal) => {
       const operation = record.operation
