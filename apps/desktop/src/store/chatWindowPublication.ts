@@ -27,12 +27,13 @@ export type WindowObserver = {
 
 /** The main window's L1/L2, delta and result-side degrade path also opens topics and blocks. */
 export async function openCachedChatWindow(options: {
-  chatId: string; userId: string; cache: Map<string, MessageItem[]>; history: ChatHistoryWindow
+  chatId: string; userId: string; cache: ChatWindowCache; history: ChatHistoryWindow
   getRepository: () => Promise<AccountImRepository>
   expectedTailSeq: number | null; hasPositiveUnread: boolean
   observer: WindowObserver
   commit: (rows: MessageItem[], replaceTail: boolean, hasMoreOlder?: boolean) => void
-  revalidate: () => Promise<void>
+  /** Check the held window's overlays against the server: true = every part answered; rejects when it failed. */
+  revalidate: () => Promise<boolean | undefined>
 }): Promise<void> {
   const { chatId, userId, cache, observer } = options
   const repository = await options.getRepository()
@@ -52,14 +53,23 @@ export async function openCachedChatWindow(options: {
     // A topic visible to an observer may have no list row. Only a server delta proves its tail.
     hasPositiveUnread: options.hasPositiveUnread || options.expectedTailSeq === null,
   })
-  const readSeqs = chatService.getOtherMembersReadSeqs(chatId, userId)
-    .then((seqs) => { if (observer.current()) observer.readSeqs(seqs) })
-    .catch((error: unknown) => rendererLogger('chat/window').error({ error, chatId }, 'member read seqs load failed'))
+  // @@@window-verified: what nothing has named since the last check is drawn as held, without asking again.
+  const verified = cache.verification.begin(chatId)
+  const log = rendererLogger('chat/window')
+  log.debug({ chatId, plan: plan.kind, overlaysClean: verified.overlaysClean, readsHeld: !!verified.reads }, 'open')
+  const heldReads = verified.reads
+  if (heldReads) observer.readSeqs(heldReads)
+  const readSeqs = heldReads ? Promise.resolve() : chatService.getOtherMembersReadSeqs(chatId, userId)
+    .then((seqs) => { verified.readsChecked(seqs); if (observer.current()) observer.readSeqs(seqs) })
+    .catch((error: unknown) => log.error({ error, chatId }, 'member read seqs load failed'))
+  // The check logs its own failure; a failed or partial check leaves the window unclean.
+  const revalidate = () => verified.overlaysClean ? Promise.resolve() : options.revalidate()
+    .then((complete) => { if (complete) verified.overlaysChecked() }, () => undefined)
   const finalize = async (rows: MessageItem[], replaceTail: boolean, hasMoreOlder?: boolean) => {
     if (!observer.current()) return
     options.commit(rows, replaceTail, hasMoreOlder)
     observer.ready(hasMoreOlder)
-    await Promise.all([options.revalidate(), readSeqs])
+    await Promise.all([revalidate(), readSeqs])
   }
   if (plan.kind === 'paintRevalidateOnly') {
     await finalize(cache.get(chatId) ?? [], false)

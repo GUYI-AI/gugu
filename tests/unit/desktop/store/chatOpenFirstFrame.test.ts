@@ -164,7 +164,7 @@ describe('打开会话的第一帧', () => {
     vi.mocked(chatService.getMessageById).mockResolvedValue(null)
     scopedFrames.length = 0
     scopedLines.clear()
-    vi.mocked(chatService.revalidateWindow).mockImplementation(async (ids) => ({ overlays: new Map(), mutations: new Map(), presentIds: new Set(ids) }))
+    vi.mocked(chatService.revalidateWindow).mockImplementation(async (ids) => ({ overlays: new Map(), mutations: new Map(), presentIds: new Set(ids), complete: true }))
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
     revisionListeners.clear()
     projectionStub.reset()
@@ -512,6 +512,54 @@ describe('打开会话的第一帧', () => {
       watermarks.resolve({ b1: 1 })
       harness.cleanup()
     }
+  })
+
+  it('@@@window-verified reopens a chat nothing named since its check without checking again; a closed change is checked', async () => {
+    network.resolve()
+    vi.mocked(chatService.getOtherMembersReadSeqs).mockImplementation(async (chatId): Promise<Record<string, number>> => chatId === 'chatA' ? { a1: 1 } : {})
+    const emit = (event: string, payload: Record<string, unknown>) => act(async () => {
+      for (const listener of revisionListeners.get(event) ?? []) await listener([{ event, revision: '1', payload }])
+    })
+    const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    const leaveA = async () => {
+      await act(async () => { select('chatB') })
+      await vi.waitFor(() => expect(framesOf('chatB').at(-1)?.messages.map((row) => row.id)).toEqual(['msgB1']), WAIT)
+      await settle()
+    }
+    const reopenA = async (reads: Record<string, number>) => {
+      vi.mocked(chatService.revalidateWindow).mockClear()
+      vi.mocked(chatService.getOtherMembersReadSeqs).mockClear()
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.memberReadSeqs).toEqual(reads), WAIT)
+      await settle()
+    }
+    const harness = await mount()
+    try {
+      await act(async () => { select('chatA') })
+      await vi.waitFor(() => expect(chatService.revalidateWindow).toHaveBeenCalled(), WAIT)
+      await settle()
+      await leaveA()
+      await reopenA({ a1: 1 })
+      expect(chatService.revalidateWindow).not.toHaveBeenCalled()
+      expect(chatService.getOtherMembersReadSeqs).not.toHaveBeenCalled()
+
+      // While closed: a reaction voids the held overlays; a read position with its value is applied as it comes.
+      await leaveA()
+      await emit('reaction_changed', { chat_id: 'chatA', entity_id: 'msgA1' })
+      await emit('member_read_changed', { chat_id: 'chatA', entity_id: 'a1', last_read_seq: 2 })
+      await reopenA({ a1: 2 })
+      expect(chatService.revalidateWindow).toHaveBeenCalledTimes(1)
+      expect(chatService.getOtherMembersReadSeqs).not.toHaveBeenCalled()
+
+      // A partial check does not count as one.
+      await leaveA()
+      await emit('reaction_changed', { chat_id: 'chatA', entity_id: 'msgA1' })
+      vi.mocked(chatService.revalidateWindow).mockImplementationOnce(async (ids) => ({ overlays: new Map(), mutations: new Map(), presentIds: new Set(ids), complete: false }))
+      await reopenA({ a1: 2 })
+      await leaveA()
+      await reopenA({ a1: 2 })
+      expect(chatService.revalidateWindow).toHaveBeenCalledTimes(1)
+    } finally { harness.cleanup() }
   })
 
   it('retains a peer arrival while a secondary cold page is pending', async () => {

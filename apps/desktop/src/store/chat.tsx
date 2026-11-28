@@ -360,15 +360,13 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     async (chatId: string, throwOnError = false) => {
       if (!userId) return
       const epoch = getMessageSnapshotEpoch(chatId)
-      const cached = cache.rows(chatId)
-      if (!cached || cached.length === 0) return
-      const ids = cached.filter((m) => m.seq >= 0).map((m) => m.id)
+      const ids = cache.rows(chatId).filter((m) => m.seq >= 0).map((m) => m.id)
       if (ids.length === 0) return
       try {
         const revalidation = await chatService.revalidateWindow(ids, userId)
         if (epoch !== getMessageSnapshotEpoch(chatId) || imRepositoryScope.disposed) return
         const queriedIds = new Set(ids)
-        setMessagesAndCache((rows) => applyMessageWindowRevalidation(rows, queriedIds, revalidation), chatId)
+        setMessagesAndCache((rows) => applyMessageWindowRevalidation(rows, queriedIds, revalidation), chatId); return revalidation.complete
       } catch (err) {
         if (!isLifecycleCancellation(err)) console.error('[ChatStore] revalidateWindowOverlays failed', err) // #2187 取消≠失败
         if (throwOnError) throw err
@@ -493,13 +491,13 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       chatProjection.attach(userId, subscribeAccountRevision),
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRevisions(subscribeAccountRevision),
-      invalidateRoomsOn(userId, subscribeAccountRevision), // @@@room-invalidation: closed rooms' changes count too
+      invalidateRoomsOn(userId, subscribeAccountRevision, cache.verification), // @@@room-invalidation: closed rooms' changes count too
       subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe()
     }
-  }, [userId, chatProjection, subscribeAccountRevision, loadChats])
+  }, [userId, cache, chatProjection, subscribeAccountRevision, loadChats])
 
   const readChatWindow = useCallback((chatId: string) => {
     if (imRepositoryRef.current?.accountId === userId) seedCacheFromDisk(cache, imRepositoryRef.current, chatId)
@@ -523,7 +521,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
           if (hasOlder !== undefined) cache.history(chatId).setHasOlder(hasOlder)
           applyMessagesSnapshot(chatId, rows, null, epoch)
         },
-        revalidate: () => revalidateWindowOverlays(chatId),
+        revalidate: () => revalidateWindowOverlays(chatId, true),
       })
     } finally { foregroundDone?.(); revalidateInFlightRef.current.delete(chatId) }
   }, [applyMessagesSnapshot, cache, catchupPriority, chatsRef, expectedTailSeq, getImRepository, getMessageSnapshotEpoch, imRepositoryScope.disposed, revalidateWindowOverlays, userId])

@@ -18,6 +18,7 @@ import { InitialResizeObserver } from '../../../support/initialResizeObserver'
 import type { ChatContextValue } from '../../../../apps/desktop/src/store/chatContext'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { invalidateRoomsOn } from '../../../../apps/desktop/src/hooks/roomInvalidation'
+import { WindowVerification } from '../../../../apps/desktop/src/store/chatWindowVerification'
 import { queryClient as replicaClient } from '../../../../apps/desktop/src/lib/replica'
 
 
@@ -254,7 +255,7 @@ describe('ChatAreaPanel agent activity placement', () => {
         return () => undefined
       })
       vi.mocked(chatService.getGroupCollab).mockClear()
-      const stop = invalidateRoomsOn('user-1', subscribeAccountRevision as never)
+      const stop = invalidateRoomsOn('user-1', subscribeAccountRevision as never, new WindowVerification(() => false))
       onTestFinished(stop)
 
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, { openNonce: 0 }), {
@@ -282,12 +283,13 @@ describe('ChatAreaPanel agent activity placement', () => {
   it('re-reads topic settings for a source-group membership revision, ignoring other groups', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
-      let onChange: AccountRevisionListener = () => {}
+      const memberListeners: AccountRevisionListener[] = []
+      const onChange: AccountRevisionListener = (operations) => { for (const listener of memberListeners) void listener(operations) }
       const subscribeAccountRevision = (event: string | readonly string[], listener: AccountRevisionListener) => {
-        if (event === 'chat_members_changed') onChange = listener
+        if (event === 'chat_members_changed') memberListeners.push(listener)
         return () => undefined
       }
-      onTestFinished(invalidateRoomsOn('viewer-1', subscribeAccountRevision as never))
+      onTestFinished(invalidateRoomsOn('viewer-1', subscribeAccountRevision as never, new WindowVerification(() => false)))
       await renderWithAppProviders(harness, createNode(ChatAreaPanel, {}), {
         auth: { id: 'viewer-1' },
         chat: { getImRepository: getImRepositoryMock, setActiveChatId: vi.fn(), activeChatId: 'topic-1', activeChat: chat({ id: 'topic-1', kind: 'topic', source_chat_id: 'source-1' }), messages: [] },

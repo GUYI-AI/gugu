@@ -57,7 +57,7 @@ export type ChatLine = RealtimeMessageMutators & MemberReadSeqsStore & {
   /** 增量不足以落地时的整读补洞。throwOnError 时失败要抛,让修订派发退避重试(R6)。 */
   healMessageGap: (chatId: string, throwOnError: boolean) => Promise<void>
   /** 窗口里已有行的覆盖层(表情/送达/读者)与删改的有界重验证。 */
-  revalidateWindowOverlays: (chatId: string, throwOnError: boolean) => Promise<void>
+  revalidateWindowOverlays: (chatId: string, throwOnError: boolean) => Promise<unknown>
 }
 
 type SubscribeAccountRevision = (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void

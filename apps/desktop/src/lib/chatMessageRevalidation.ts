@@ -64,6 +64,8 @@ export interface WindowRevalidation {
   overlays: Map<string, MessageOverlay>
   mutations: Map<string, MessageMutationPatch>
   presentIds: Set<string>
+  /** Every chunk answered; false when a failed body chunk was skipped (its ids kept as present). */
+  complete: boolean
 }
 
 export function applyMessageWindowRevalidation(
@@ -219,11 +221,12 @@ export function foldMessageOverlays(
 async function loadWindowBodyMutations(
   messageIds: string[],
   userId: string
-): Promise<{ mutations: Map<string, MessageMutationPatch>; presentIds: Set<string>; rows: MessageItem[] }> {
+): Promise<{ mutations: Map<string, MessageMutationPatch>; presentIds: Set<string>; rows: MessageItem[]; complete: boolean }> {
   const mutations = new Map<string, MessageMutationPatch>()
   const presentIds = new Set<string>()
   const rows: MessageItem[] = []
-  if (messageIds.length === 0) return { mutations, presentIds, rows }
+  let complete = true
+  if (messageIds.length === 0) return { mutations, presentIds, rows, complete }
   for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
     const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
     const { data, error } = await chatDb
@@ -239,6 +242,7 @@ async function loadWindowBodyMutations(
       )
       // Skip this chunk — treat its ids as present (unknown) so a transient error never deletes rows.
       for (const id of chunk) presentIds.add(id)
+      complete = false
       continue
     }
     // Reuse the canonical row mapper, then keep only the mutable body fields (content / content_type /
@@ -255,7 +259,7 @@ async function loadWindowBodyMutations(
       })
     }
   }
-  return { mutations, presentIds, rows }
+  return { mutations, presentIds, rows, complete }
 }
 
 export async function applyMessageOverlays(items: MessageItem[], userId: string): Promise<MessageItem[]> {
@@ -271,7 +275,7 @@ export async function revalidateMessageWindow(
   userId: string
 ): Promise<WindowRevalidation> {
   // The window writes below carry the overlays; persisting them separately would write each row twice.
-  const [overlays, { mutations, presentIds, rows }] = await Promise.all([
+  const [overlays, { mutations, presentIds, rows, complete }] = await Promise.all([
     fetchMessageOverlays(messageIds, userId),
     loadWindowBodyMutations(messageIds, userId),
   ])
@@ -282,5 +286,5 @@ export async function revalidateMessageWindow(
       ...(local?.rows ?? []).filter(row => !presentIds.has(row.id)).map(row => ({ type: 'delete' as const, chatId: row.chat_id, id: row.id })),
     ], revisions: [] })
   }
-  return { overlays, mutations, presentIds }
+  return { overlays, mutations, presentIds, complete }
 }

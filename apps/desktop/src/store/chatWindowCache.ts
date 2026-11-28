@@ -3,6 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { ChatHistoryWindow, type HistoryWindow } from './chatHistoryWindow'
 import { trimToMessageWindow } from './chatMessageWindow'
+import { WindowVerification } from './chatWindowVerification'
 
 export type ConversationSnapshot = {
   messageWindow: HistoryWindow
@@ -32,6 +33,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   }
   /** Read positions the account already holds, so a newly opened conversation paints its receipts in its first frame. */
   readSeqsOf: (chatId: string) => Record<string, number> | undefined = () => undefined
+  /** What a closed conversation's held overlays and read positions still know (@@@window-verified). */
+  readonly verification = new WindowVerification((chatId) => this.isObserved(chatId))
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; receipts: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
@@ -64,6 +67,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     this.getHistory(chatId)?.reset(chatId)
     for (const viewport of this.listeners.get(chatId)?.values() ?? []) viewport.window?.reset(chatId)
     this.patchView(chatId, { activeThreadRootId: null, threadMessages: [], loadingThread: false, memberReadSeqs: {} })
+    this.verification.forget(chatId)
     const deleted = super.delete(chatId)
     if (deleted) this.publish(chatId)
     return deleted
@@ -144,6 +148,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
       if (listeners.size === 0) {
         this.listeners.delete(chatId)
         const history = this.histories.get(chatId)
+        if (history) this.verification.closed(chatId, history.view.memberReadSeqs)
         history?.stopReading?.(); history?.window.invalidate(); history?.stop(); this.histories.delete(chatId)
         const rows = this.get(chatId)
         if (rows) super.set(chatId, trimToMessageWindow(rows))

@@ -5,6 +5,7 @@ import { fileStorageUsage } from '../components/chat/fileStorageUsage'
 import { groupSettings } from '../components/chat/useGroupChatSettings'
 import { groupRoster } from './useRoomCollab'
 import { invalidateTopicsOn } from './useTopics'
+import type { WindowVerification } from '../store/chatWindowVerification'
 
 type SubscribeAccountRevision = (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void
 
@@ -26,10 +27,12 @@ const ALL = '*'
  * - topics: chat_changed naming a topic (`invalidateTopicsOn`).
  * - file storage usage: workspace_changed, message_file_changed (reservations also lapse by time: the model's poll).
  * - agent-flood ledger rows: chat_members_changed (an undo is listen modes going back).
+ * - a closed conversation's held overlays and read positions: reactions, receipts, read positions, who is in it
+ *   (`WindowVerification`, @@@window-verified).
  * A burst (a group open's revisions, a local add) settles for SETTLE_MS into one read per room (#597). `own` member
  * revisions (a member's private fields) change no roster and no authority.
  */
-export function invalidateRoomsOn(userId: string, subscribeAccountRevision: SubscribeAccountRevision): () => void {
+export function invalidateRoomsOn(userId: string, subscribeAccountRevision: SubscribeAccountRevision, windows: WindowVerification): () => void {
   const pending = { rosters: new Set<string>(), settings: new Set<string>(), storage: new Set<string>() }
   let timer: ReturnType<typeof setTimeout> | undefined
   const flush = () => {
@@ -64,6 +67,7 @@ export function invalidateRoomsOn(userId: string, subscribeAccountRevision: Subs
     subscribeAccountRevision('workspace_changed', (operations) => later(pending.storage, chatIdsOf('workspace_changed', operations))),
     subscribeAccountRevision('message_file_changed', (operations) => later(pending.storage, chatIdsOf('message_file_changed', operations))),
     invalidateTopicsOn(userId, subscribeAccountRevision),
+    windows.watch(userId, subscribeAccountRevision),
   ]
   return () => {
     clearTimeout(timer)

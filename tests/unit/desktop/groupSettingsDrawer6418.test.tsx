@@ -43,6 +43,7 @@ const { GroupMembersSection } = await import('../../../apps/desktop/src/componen
 const { GroupAddMembersHost } = await import('../../../apps/desktop/src/components/chat/GroupAddMembersSheet')
 const { useGroupChatSettings, groupSettings } = await import('../../../apps/desktop/src/components/chat/useGroupChatSettings')
 const { invalidateRoomsOn } = await import('../../../apps/desktop/src/hooks/roomInvalidation')
+const { WindowVerification } = await import('../../../apps/desktop/src/store/chatWindowVerification')
 const { NATIVE_BACK_EVENT } = await import('../../../apps/desktop/src/components/ui/sheetStack')
 const getSettings = vi.mocked(chatService.getGroupChatSettings)
 const updateSettings = vi.mocked(chatService.updateGroupChatSettings)
@@ -191,7 +192,7 @@ describe('@@@room-invalidation settings are read again when a revision names the
       listeners.set(event, bucket)
       bucket.add(listener)
       return () => bucket.delete(listener)
-    }) as never)
+    }) as never, new WindowVerification(() => false))
   })
   afterEach(() => stop())
   const emit = (event: string, payload: Record<string, unknown>) => act(async () => {

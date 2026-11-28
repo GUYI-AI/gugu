@@ -393,16 +393,16 @@ export const chatService = {
 
   /** @@@msg-cache-incremental (#621) - overlay-only refresh of already-cached message ids (no body
    *  re-fetch). Revalidates reactions / delivery state for the visible window so dropping the per-open
-   *  full load doesn't let mutable overlays (which have no realtime for reactions/retract) go stale. */
+   *  full load doesn't let mutable overlays (reactions, receipts a closed window did not hear) go stale. */
   async fetchMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
     return loadMessageOverlays(messages, userId)
   },
 
-  /** @@@msg-cache (#621/P2/#947) - bounded reopen revalidation over the cached window's ids: reactions +
-   *  delivery overlays AND edit/retract body patches AND which ids still exist for this user (deleted rows
-   *  fall out of `presentIds`). gugu has no realtime for delete/edit/retract, so this single bounded sweep
-   *  keeps the persistent L2 cache correct on reopen WITHOUT a body refetch of new messages. The overlay
-   *  fetch and the body-mutation sweep run in parallel. */
+  /** @@@msg-cache (#621/P2/#947) - bounded revalidation over a held window's ids: reactions + delivery overlays,
+   *  body patches and which ids still exist for this user (deleted rows fall out of `presentIds`). Account ingest
+   *  applies deletions and body refreshes to every chat as they arrive; a closed window misses reactions, receipts
+   *  and read positions, so a reopen runs this only when one of those named it since its last check
+   *  (@@@window-verified). The overlay fetch and the body-mutation sweep run in parallel. */
   async revalidateWindow(
     messageIds: string[],
     userId: string
