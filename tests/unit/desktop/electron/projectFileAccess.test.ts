@@ -21,7 +21,7 @@ import { createProjectFileReader, localProjectFileProvider, openProjectFileSourc
 import { ownSshFileProvider } from '../../../../apps/desktop/electron/projectFileSsh'
 import { createDesktopFileAccess } from '../../../../apps/desktop/electron/desktopFileAccess'
 import { deviceFile, writeDeviceIdCache } from '@gugu/core/cloud/deviceRuntime'
-import { forgetProjectGroupId, readProjectFile, rememberProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
+import { readProjectFile, rememberProjectFile } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
 
 const { __actualRename: actualRename } = await import('node:fs/promises') as unknown as { __actualRename: (from: string, to: string) => Promise<void> }
 let home: string, root: string, tempRoot: string, env: NodeJS.ProcessEnv
@@ -33,6 +33,14 @@ const noRecord = async () => null
 const actor = { accountId: 'owner', actorId: 'owner' }
 const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const identity = async () => ({ accountId, deviceId: 'host-device' })
+/** An old version's project → chat binding, as older versions left it in the mapping file (the product only reads it now); null removes it. */
+async function bindOldProject(projectId: string, chatId: string | null) {
+  const path = join(home, 'taskpage-project-groups.json')
+  const mapping = await readFile(path, 'utf8').then(JSON.parse, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return { owners: {} }; throw error })
+  const mine = (mapping.owners ??= {}).owner ??= {}
+  if (chatId) mine[projectId] = chatId; else delete mine[projectId]
+  await writeFile(path, JSON.stringify(mapping))
+}
 const reader = () => createProjectFileReader({ identity, root: async id => id === 'project' ? root : null, env, later: noRecord })
 
 // A save reads through the chunk cache (so a save that dies resumes); a finished or refused save leaves no chunks behind.
@@ -391,7 +399,7 @@ beforeEach(async () => {
   env = { GUGU_HOME: home }; accountId = 'owner'
   await mkdir(root); await writeFile(join(root, 'file.bin'), bytes)
   revision = { source: 'local', item_id: 'item', version: 1, chat_id: 'group', file_name: 'file.bin', content_type: 'application/octet-stream', size_bytes: bytes.length, sha256: digest(bytes), host_account_id: 'owner', host_device_id: 'host-device', host_project_id: 'project', relative_path: 'file.bin' }
-  await rememberProjectGroupId('project', 'group', 'owner', env)
+  await bindOldProject('project', 'group')
   await rememberProjectFile(revision, 'owner', env)
 })
 afterEach(async () => {
@@ -409,13 +417,13 @@ describe('account/project revision cache', () => {
     }
     const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
     expect(mapping).not.toContain(root)
-    await rememberProjectGroupId('project', 'other-group', 'owner', env)
+    await bindOldProject('project', 'other-group')
     expect(await readProjectFile(ref, 'owner', 'host-device', env, noRecord)).toBeNull()
   })
-  it('serializes concurrent cache writes with group writes; an unbound project holds nothing', async () => {
+  it('serializes concurrent cache writes; an unbound old project holds nothing', async () => {
     await Promise.all(Array.from({ length: 4 }, (_, n) => rememberProjectFile({ ...revision, item_id: `item-${n}` }, 'owner', env)))
     for (let n = 0; n < 4; n++) expect(await readProjectFile({ item_id: `item-${n}`, version: 1 }, 'owner', 'host-device', env, noRecord)).not.toBeNull()
-    await forgetProjectGroupId('project', 'owner', env)
+    await bindOldProject('project', null)
     expect(await readProjectFile(ref, 'owner', 'host-device', env, noRecord)).toBeNull()
   })
   it.each(['../secret', '/absolute', 'file/../secret', 'C:\\secret', 'a\u0000b'])('rejects unsafe path %j at publication and cache read', async relative_path => {
@@ -434,13 +442,12 @@ describe('account/project revision cache', () => {
 })
 
 describe('the database\'s version record decides what this device holds', () => {
-  // Audit item 5: project_remove_device then project_restore_device ("Keeps files"). Files this device sent before stay
-  // readable by the other members: unlinking only makes them unreadable while the project is not bound to the chat.
-  it('remove then restore: a version this device sent is readable again, from the cache and with the cache gone', async () => {
+  // A version an older release sent from a project is held while the old mapping still binds that project to its chat.
+  it('unbound then bound again: an old version this device sent is readable again, from the cache and with the cache gone', async () => {
     const record = vi.fn(async () => revision)
-    await forgetProjectGroupId('project', 'owner', env)
+    await bindOldProject('project', null)
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toBeNull()
-    await rememberProjectGroupId('project', 'group', 'owner', env)
+    await bindOldProject('project', 'group')
     expect(await readProjectFile(ref, 'owner', 'host-device', env, record)).toEqual(revision)
     expect(record).not.toHaveBeenCalled()
     // The cache is rebuildable: without it the database's record answers, and is cached again.
@@ -479,7 +486,7 @@ describe('the database\'s version record decides what this device holds', () => 
   it('finds a held version by its sha, read in place, and not once the file no longer holds it', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const never = vi.fn(async () => { throw Error('Network must remain unused') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), identityDb: never as never })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: never as typeof fetch, rpc: never as never, env, home, deviceStore: join(home, 'project-files'), identityDb: never as never })
     expect(digest(new Uint8Array(await (await access.held(revision.sha256!))!.arrayBuffer()))).toBe(revision.sha256)
     expect(await access.held('f'.repeat(64))).toBeNull()
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
@@ -493,7 +500,7 @@ describe('the database\'s version record decides what this device holds', () => 
       expect(JSON.parse(String(init?.body))).toEqual({ ref: { item_id: 'item', version: 2 }, as: 'owner' })
       return Response.json({ ...renamed(), status: 'ready' })
     })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: network as never, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
     const file = await access.resolveAccount({ id: 'item' }, null, { version: 2, localOnly: true })
     if (file?.status !== 'ready') throw Error('ready expected')
     expect(file.revision.file_name).toBe('renamed.bin')
@@ -540,7 +547,7 @@ describe('what the window reads over the network is kept in this machine\'s file
       return new Response(content.subarray(from, to + 1) as Uint8Array<ArrayBuffer>, { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${content.length}` } })
     })
     const never = vi.fn(async () => { throw new Error('Unexpected request') })
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), identityDb: never as never })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }), root: async () => root, links: () => null, tempRoot, fetch: network as typeof fetch, rpc: never, env, home, deviceStore: join(home, 'project-files'), identityDb: never as never })
     const read = (id: string) => access.cloud.read(revisions[id]!, { ref: { item_id: id, version: 1 }, actor })
     return { access, revisions, reads, state, network, read }
   }
@@ -656,7 +663,7 @@ describe('local read fence and verified snapshot', () => {
     })
     const network = vi.fn(async () => { throw new Error('Unexpected network request') })
     const links = vi.fn(() => null)
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, project: async () => 'project', links, tempRoot, fetch: current as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
+    const access = createDesktopFileAccess({ auth: async () => ({ userId: accountId, accessToken: 'memory-only-token' }), root: async () => root, links, tempRoot, fetch: current as typeof fetch, rpc: network, env, home, deviceStore: join(home, 'project-files'), identityDb: network as never })
     expect(access.handlers('realtime')).toEqual({})
     expect(Object.keys(access.handlers('ssh'))).toEqual(['file.read'])
     for (const named of [{ id: 'item' }, { chat: 'group', name: 'file.bin' }]) {
@@ -810,7 +817,7 @@ describe('local read fence and verified snapshot', () => {
     const source = await openProjectFileSource(revision, request => reader()(request, 'owner'))
     await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
     await expect(source.read(0, 1)).rejects.toThrow('changed during read')
-    await forgetProjectGroupId('project', 'owner', env)
+    await bindOldProject('project', null)
     await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('unavailable')
     accountId = 'other'
     await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('device owner')

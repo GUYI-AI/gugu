@@ -657,7 +657,6 @@ describe('conversation provider respawn state', () => {
       pty,
       session: item,
       text: 'system bootstrap',
-      projectPath: '/tmp/ws-1',
     });
   });
 

@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProjectFilePublisher, writeTaskCopy } from '../../../../apps/desktop/electron/projectFilePublication'
-import { DEFAULT_FILE_STORAGE } from '@gugu/core/shared/fileStorage'
-import { forgetProjectGroupId, readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
-import type { FileStorage } from '@gugu/core/shared/fileStorage'
+import { readProjectFile } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
 const logged = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: logged.warn, error: vi.fn(), debug: vi.fn() }) }))
 const copyFault = vi.hoisted(() => ({ mode: '' }))
@@ -29,7 +27,6 @@ beforeEach(async () => {
   copyFault.mode = ''
   home = await mkdtemp(join(tmpdir(), 'gugu-file-publication-153-')); root = join(home, 'project'); store = join(home, 'project-files'); env = { GUGU_HOME: home }
   await mkdir(root); await mkdir(store); await writeFile(join(root, file.name), data)
-  await rememberProjectGroupId('project', 'group', 'owner', env)
 })
 
 describe('external selections become durable copies in the device store through the same publisher', () => {
@@ -145,8 +142,7 @@ describe('external selections become durable copies in the device store through 
 })
 const publishedPaths = (f: ReturnType<typeof fixture>) => f.rpc.mock.calls.filter(([name]) => name === 'file_device_publish').map(([, args]) => args.p_path as string)
 afterEach(async () => { expect(home.startsWith(join(tmpdir(), 'gugu-file-publication-153-'))).toBe(true); await rm(home, { recursive: true, force: true }) })
-/** `project`: this device's project bound to the chat (here 'project' for 'group'); `projectChat`: whether the chat is one of the account's projects (here, any chat but 'ordinary'). */
-function fixture(proactive = false, identity = { accountId: 'owner', deviceId: 'device' }, storage: Partial<FileStorage> = {}) {
+function fixture(uploads = false, identity = { accountId: 'owner', deviceId: 'device' }) {
   let accountId = identity.accountId
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
     if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item', file_version: 1 } } : {}) }
@@ -155,8 +151,8 @@ function fixture(proactive = false, identity = { accountId: 'owner', deviceId: '
   })
   const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
-    store: async () => store, project: async chat => chat === 'group' ? 'project' : undefined, rpc, env, preview,
-    storage: async () => ({ ...DEFAULT_FILE_STORAGE, proactive_upload: proactive, ...storage }), projectChat: async chat => chat !== 'ordinary' })
+    store: async () => store, rpc, env, preview,
+    uploads: async () => uploads })
   return { publish, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
 }
 describe('project file publication runs before document conversion or cloud upload', () => {
@@ -171,7 +167,7 @@ describe('project file publication runs before document conversion or cloud uplo
     expect(Object.values(publication)).not.toContain(root)
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ workspace: { path: row.path, created_at: row.created_at, created_by: row.created_by }, sha256: publication.p_sha })
   })
-  it('reuses the one ordinary uploader only when proactive upload was explicitly enabled', async () => {
+  it('reuses the one ordinary uploader only when this device uploads its files', async () => {
     const f = fixture(true)
     expect(await f.publish('group', file, null, 'owner', f.store)).toEqual(row)
     expect(f.store).toHaveBeenCalledOnce()
@@ -180,9 +176,8 @@ describe('project file publication runs before document conversion or cloud uplo
   })
   it('plans without publishing and commits a message in the same existing publication RPC', async () => {
     const f = fixture(), message = { message_id: 'message', chat_id: 'group', sender_user_id: 'owner', file_name: file.name, to_user_ids: ['member'], caption: 'caption' }
-    await expect(f.publish.local('group')).resolves.toBe(true)
-    await expect(fixture(true).publish.local('group')).resolves.toBe(false)
-    await expect(f.publish.local('ordinary')).resolves.toBe(false)
+    await expect(f.publish.local()).resolves.toBe(true)
+    await expect(fixture(true).publish.local()).resolves.toBe(false)
     expect(f.rpc).not.toHaveBeenCalled()
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toBeNull()
     await expect(f.publish('group', { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }, null, 'owner', undefined, { message }))
@@ -190,7 +185,7 @@ describe('project file publication runs before document conversion or cloud uplo
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_message: message })
     expect(f.store).not.toHaveBeenCalled()
   })
-  it('publishes a file inside the bound folder as its own snapshot: editing the original never changes the sent version', async () => {
+  it('publishes a file inside a project folder as its own snapshot: editing the original never changes the sent version', async () => {
     const f = fixture(), selected = { name: file.name, path: join(root, file.name), size: data.length, contentType: file.contentType }
     expect(await f.publish('group', selected, null, 'owner')).toEqual(row)
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
@@ -208,11 +203,6 @@ describe('project file publication runs before document conversion or cloud uplo
     expect(await f.publish('group', { name: file.name, path: '', size: data.length, contentType: file.contentType }, null, 'owner')).toBeNull()
     expect(f.store).not.toHaveBeenCalled()
     expect(f.rpc).not.toHaveBeenCalled()
-  })
-  it('leaves non-project uploads with their existing uploader', async () => {
-    const f = fixture()
-    expect(await f.publish('ordinary', file, null, 'owner', f.store)).toBeNull()
-    expect(f.rpc).not.toHaveBeenCalled(); expect(f.store).not.toHaveBeenCalled()
   })
   // An App's upload (an agent's new text, a page's pick) is bytes with a name: imported as a project-owned copy, like a
   // paste — never read as a project path named by its title (#719: workspace__create with content answered "not found").
@@ -237,14 +227,14 @@ describe('project file publication runs before document conversion or cloud uplo
     const f = fixture(), original = f.rpc.getMockImplementation()!
     f.rpc.mockImplementation(async (name, args) => { if (name === 'workspace_get_as') f.account('other'); return original(name, args) })
     await expect(f.publish('group', file, null, 'owner')).rejects.toThrow('account changed')
-    const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')
+    const mapping = await readFile(join(home, 'taskpage-project-groups.json'), 'utf8').catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return ''; throw error })
     expect(mapping).not.toContain('"sha256"')
   })
 })
 
-// A project chat has no host: a device keeps what it sends in its device store, whether or not it binds a project to the chat.
-describe('every device keeps what it sends into a project chat', () => {
-  it('a device with no project bound to the chat keeps the file in its device store and names it', async () => {
+// A chat has no host: each device keeps what it sends into it in its own device store.
+describe('every device keeps what it sends into a chat', () => {
+  it('another device keeps the file in its own device store and names it', async () => {
     const f = fixture(false, { accountId: 'owner', deviceId: 'laptop' })
     expect(await f.publish('elsewhere', file, null, 'owner')).toEqual(row)
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
@@ -252,15 +242,14 @@ describe('every device keeps what it sends into a project chat', () => {
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'laptop', env, noRecord)).toMatchObject({ host_device_id: 'laptop', host_project_id: 'device-store', chat_id: 'group' })
   })
-  it('a bound device keeps it in its device store too, never in the project; a next version is kept by whichever device writes it', async () => {
+  it('a device keeps it in its device store, never in a project folder; a next version is kept by whichever device writes it', async () => {
     const f = fixture()
     await f.publish('group', file, null, 'owner', undefined, { next: { itemId: 'item', expectedVersion: 1 } })
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
     expect(publication).toMatchObject({ p_project: 'device-store', p_device: 'device', p_expected: 1 })
     expect(await readFile(join(store, String(publication.p_path)))).toEqual(Buffer.from(data))
     expect(await readdir(root)).toEqual([file.name])
-    // Found by device and path alone: still held once the project is no longer bound to the chat.
-    await forgetProjectGroupId('project', 'owner', env)
+    // Found by device and path alone: no project binding is consulted.
     expect(await readProjectFile({ item_id: 'item', version: 1 }, 'owner', 'device', env, noRecord)).toMatchObject({ host_project_id: 'device-store', relative_path: publication.p_path })
     const other = fixture(false, { accountId: 'member', deviceId: 'laptop' })
     await other.publish('elsewhere', file, null, 'member', undefined, { next: { itemId: 'item', expectedVersion: 2 } })
@@ -310,26 +299,3 @@ describe('a published image offers its preview', () => {
   })
 })
 
-// Audit item 4: "is this a project chat" is the account's project list (chat.project_groups), not a count of device rows.
-describe('a project chat is one of the account\'s projects, as the backend lists them', () => {
-  it('a project group with no folder on any machine keeps its files here; a chat that is no project uploads', async () => {
-    const { createDesktopFileAccess } = await import('../../../../apps/desktop/electron/desktopFileAccess')
-    const { deviceFile, writeDeviceIdCache } = await import('@gugu/core/cloud/deviceRuntime')
-    await writeDeviceIdCache(deviceFile(env, 'owner'), 'device')
-    const asked: string[] = []
-    const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: null, error: null }) }
-    const db = {
-      rpc: async (fn: string, args: { p_chat_id: string }) => {
-        asked.push(fn)
-        return { data: args.p_chat_id === 'folderless-project', error: null }
-      },
-      from: (table: string) => { asked.push(table); return settings },
-    }
-    const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }) as never, root: async () => root, project: async () => undefined,
-      links: () => null, tempRoot: join(home, 'snapshots'), fetch: vi.fn() as never, rpc: vi.fn(), env,
-      deviceStore: store, home: store, identityDb: () => db as never })
-    expect(await access.publish.local('folderless-project')).toBe(true)
-    expect(await access.publish.local('a-dm')).toBe(false)
-    expect(asked.filter((name) => name !== 'user_settings')).toEqual(['is_my_project', 'is_my_project'])
-  })
-})

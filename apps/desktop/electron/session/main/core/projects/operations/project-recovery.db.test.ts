@@ -9,13 +9,12 @@ import type { AppDb } from '@main/db/client';
 import { projects, sessions, workspaces } from '@main/db/schema';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
 
-const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, close: vi.fn(), bindings: [] as { projectId: string; chatId: string }[] }));
+const state = vi.hoisted(() => ({ db: undefined as AppDb | undefined, close: vi.fn() }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('No test database'); return state.db; } }));
 vi.mock('../project-manager', () => ({ projectManager: { closeProject: state.close } }));
 vi.mock('../project-events', () => ({ projectEvents: { _emit: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('./project-visibility', () => ({ publishProjectVisibility: vi.fn() }));
-vi.mock('./project-groups', () => ({ listProjectGroupBindings: async () => ({ success: true, data: state.bindings }) }));
 vi.mock('./project-folders', () => ({ getProjectOwningAttachedFolder: async () => undefined }));
 vi.mock('./create-local-project', () => ({ getLocalProjectPathStatus: async (folder: string) => ({ isDirectory: fs.statSync(folder).isDirectory(), isGitRepo: false }) }));
 import { findRetainedProjectAtPath, inspectProjectRecovery, listUnavailableProjects, restoreProjectFolder } from './project-recovery';
@@ -30,7 +29,6 @@ beforeEach(async () => {
   old = canonicalPath(path.join(root, 'gone')); selected = canonicalPath(path.join(root, 'selected'));
   fs.mkdirSync(selected);
   state.close.mockReset().mockResolvedValue({ success: true });
-  state.bindings = [{ projectId: 'original', chatId: 'retained-group' }];
   fixture.db.insert(projects).values({ id: 'original', name: '论文伴读', path: old, repositoryWorkspaceId: 'original-root' }).run();
   fixture.db.insert(workspaces).values({ id: 'original-root', type: 'local', kind: 'project-root', path: old, key: computeWorkspaceKey(old) }).run();
   fixture.db.insert(sessions).values({ id: 'old-session', projectId: 'original', workspaceId: 'original-root' }).run();
@@ -39,7 +37,7 @@ afterEach(() => { vi.restoreAllMocks(); fixture.close(); state.db = undefined; f
 
 describe('explicit local project recovery', () => {
   it('only lists confirmed missing folders and performs no cleanup writes', async () => {
-    expect(await listUnavailableProjects()).toEqual([{ id: 'original', name: '论文伴读', path: old, chatId: 'retained-group' }]);
+    expect(await listUnavailableProjects()).toEqual([{ id: 'original', name: '论文伴读', path: old }]);
     expect(fixture.db.select().from(projects).all()).toHaveLength(1);
     expect(state.close).not.toHaveBeenCalled();
     fs.mkdirSync(old);
@@ -53,18 +51,12 @@ describe('explicit local project recovery', () => {
     }) as typeof fs.statSync);
     expect(await listUnavailableProjects()).toEqual([]);
   });
-  it('does not mark a group lost when another local folder of that group is available', async () => {
-    fixture.db.insert(projects).values({ id: 'available', name: 'same group', path: selected }).run();
-    state.bindings.push({ projectId: 'available', chatId: 'retained-group' });
-    expect(await listUnavailableProjects()).toEqual([]);
-  });
-  it('changes the original project and root atomically while retaining session and group identities', async () => {
+  it('changes the original project and root atomically while retaining session identities', async () => {
     const result = await restoreProjectFolder('original', selected);
     expect(result).toMatchObject({ success: true, data: { id: 'original', path: selected, repositoryWorkspaceId: 'original-root' } });
     expect(fixture.db.select().from(projects).all()).toHaveLength(1);
     expect(fixture.db.select().from(workspaces).where(eq(workspaces.id, 'original-root')).get()).toMatchObject({ path: selected, key: computeWorkspaceKey(selected) });
     expect(fixture.db.select().from(sessions).get()).toMatchObject({ id: 'old-session', projectId: 'original', workspaceId: 'original-root' });
-    expect(state.bindings).toEqual([{ projectId: 'original', chatId: 'retained-group' }]);
   });
   it('rejects another project or workspace at the target without changing either root', async () => {
     fixture.db.insert(workspaces).values({ id: 'other-root', type: 'local', path: selected, key: computeWorkspaceKey(selected) }).run();
@@ -75,7 +67,7 @@ describe('explicit local project recovery', () => {
   });
   it('matches an original directory after cleanup, but never guesses renamed or unrelated folders', async () => {
     fs.mkdirSync(old);
-    expect(await findRetainedProjectAtPath(old)).toMatchObject({ id: 'original', chatId: 'retained-group' });
+    expect(await findRetainedProjectAtPath(old)).toEqual({ id: 'original', name: '论文伴读', path: old });
     const renamed = canonicalPath(path.join(root, 'renamed'));
     fs.renameSync(old, renamed);
     expect(await findRetainedProjectAtPath(renamed)).toBeNull();

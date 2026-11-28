@@ -12,7 +12,6 @@ vi.mock('@gugu/core/cloud/agentIdentityReconcile', () => ({
 }))
 const SUT = '../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning'
 const REAPER = '../../../../apps/desktop/electron/sessionpage/sessionpage-agent-reaper'
-const IMPLICIT_PROJECT = '00000000-0000-4000-8000-000000000001'
 interface RosterRec {
   status?: string
   id: string
@@ -30,8 +29,6 @@ interface Tombstone { gugu_user_id: string; name: string; reaped_at: string; con
 const tombstones: Tombstone[] = []
 const removedRuntimeSessions: string[] = []
 let serverSerials = new Map<string, number>()
-/** #7341 create_gugu_group 进来的那一刻:返回一个错误就当云端这样答了(模拟预留的 id 撞主键)。 */
-let beforeCreateGroup: ((args: Record<string, unknown>) => { error: { code: string; message: string } } | void) | null = null
 vi.mock('@gugu/core', () => ({
   recordReapedAgents: vi.fn(async (entries: Tombstone[]) => {
     tombstones.push(...entries)
@@ -192,18 +189,6 @@ function makeFakeChat() {
         if (!dm) { dm = { target, chatId: `dm-${dms.length + 1}` }; dms.push(dm) }
         return { data: dm.chatId, error: null }
       }
-      if (name === 'create_gugu_group') {
-        const hooked = beforeCreateGroup?.(args)
-        if (hooked) return hooked
-        groups.push({
-          chatId: String(args.p_chat_id),
-          name: String(args.p_name),
-          members: [
-            String(args.p_owner_user_id),
-            ...((args.p_initial_members as Array<{ user_id: string }>) ?? []).map((m) => m.user_id),
-          ],
-        })
-      }
       return { error: null }
     },
   }
@@ -237,49 +222,14 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-delivery-owne
   },
 }))
 let home = ''
-/**
- * identity.provision_taskpage_agent 的假服务端:收下客户端预生成的 agent id;有群名时按映射里那个群的状态
- * 二选一 —— 在且活着 ⇒ 加座位;归档了 ⇒ 用新 id 另建;不存在 ⇒ 就用映射里那个 id 建。
- */
-async function fakeProvisionOneTrip(input: {
-  agentId: string
-  displayName: string
-  groupName?: string | null
-  priorGroupChatId?: string | null
-  newGroupChatId?: string | null
-}) {
-  if (!input.groupName || !input.priorGroupChatId) {
-    return { agentId: input.agentId, displayName: input.displayName, groupChatId: '', groupCreated: false, priorGroupState: 'none' }
-  }
-  const prior = groups.find((g) => g.chatId === input.priorGroupChatId)
-  if (prior && prior.status !== 'archived') {
-    prior.members.push(input.agentId)
-    return { agentId: input.agentId, displayName: input.displayName, groupChatId: prior.chatId, groupCreated: false, priorGroupState: 'active' }
-  }
-  // 当前供给走 one-trip RPC；同一份冲突注入也必须进入这条测试服务端路径。
-  const collision = !prior ? beforeCreateGroup?.({ p_chat_id: input.priorGroupChatId }) : undefined
-  if (collision) {
-    if (collision.error.code !== '23505') throw new Error(collision.error.message)
-    const raced = groups.find((g) => g.chatId === input.priorGroupChatId)
-    if (raced) {
-      raced.members.push(input.agentId)
-      return { agentId: input.agentId, displayName: input.displayName, groupChatId: raced.chatId, groupCreated: false, priorGroupState: 'active' }
-    }
-    // 服务端能看见但当前账号不在其中的群，按 foreign 返回一个新群；客户端须回写映射。
-    const chatId = String(input.newGroupChatId)
-    groups.push({ chatId, name: input.groupName, members: ['owner-1', input.agentId] })
-    return { agentId: input.agentId, displayName: input.displayName, groupChatId: chatId, groupCreated: true, priorGroupState: 'foreign' }
-  }
-  const chatId = prior ? String(input.newGroupChatId) : input.priorGroupChatId
-  groups.push({ chatId, name: input.groupName, members: ['owner-1', input.agentId] })
-  return { agentId: input.agentId, displayName: input.displayName, groupChatId: chatId, groupCreated: true, priorGroupState: prior ? 'archived' : 'missing' }
+/** identity.provision_taskpage_agent 的假服务端:收下客户端预生成的 agent id。群不在这一发里(出生群在落地后单独加入)。 */
+async function fakeProvisionOneTrip(input: { agentId: string; displayName: string }) {
+  return { agentId: input.agentId, displayName: input.displayName, groupChatId: '', groupCreated: false, priorGroupState: 'none' }
 }
 const deps = {
   getAuth: async () => ({ accessToken: 'token', refreshToken: 'refresh', userId: 'owner-1' }),
   resolveDeviceId: async () => 'device-1',
   provisionOneTrip: fakeProvisionOneTrip,
-  resolveProjectName: async (projectId: string) =>
-    ({ 'proj-alpha': '阿尔法项目', 'proj-beta': '贝塔项目' })[projectId] ?? null,
   get env(): NodeJS.ProcessEnv {
     return { GUGU_HOME: home } as NodeJS.ProcessEnv
   },
@@ -322,7 +272,6 @@ beforeEach(async () => {
   registered.length = 0
   clearedDeliveryOwners.length = 0
   serverSerials = new Map()
-  beforeCreateGroup = null
   vi.clearAllMocks()
   // #6396 本进程发过的号是模块级事实(序号只增不减);每条用例是一个新账号的起点。
   const { resetSessionpageCloudProvisioningForTests } = await import(SUT)
@@ -332,7 +281,7 @@ afterEach(async () => {
   if (home) await rm(home, { recursive: true, force: true })
   home = ''
 })
-describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () => {
+describe('spec ⑨ 创建侧:不建群、不自动建私聊 / 序号命名', () => {
   it('replays interrupted creates through the same owner-scoped roster task binding', async () => {
     const { sessionpageAgentSessionForStart, SESSION_CACHE_KEY, OWNER_CACHE_KEY, PARKED_SESSION_CACHE_KEY } = await import(SUT)
     roster.push({ id: 'assistant-record', name: 'Gugu', agent_type: 'claude-code', gugu_user_id: 'assistant',
@@ -347,29 +296,9 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     roster[0]!.cache![PARKED_SESSION_CACHE_KEY] = 'interrupted-task'
     expect(await sessionpageAgentSessionForStart('assistant', 'owner-1')).toBe('interrupted-task')
   })
-  it('同一项目的两个会话 → 同一个群,群名 = 项目名', async () => {
-    const a = await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const b = await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    expect(groups, '一项目一群:只建了一个群').toHaveLength(1)
-    expect(groups[0].name, '群名 = 项目名').toBe('阿尔法项目')
-    expect(groups[0].members, '群里有 owner + 两个 agent').toEqual(
-      expect.arrayContaining(['owner-1', a!.guguAgentUserId, b!.guguAgentUserId]))
-  })
-  it('不同项目 → 不同的群(❌ 全局共享的兜底大群)', async () => {
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-beta' }, deps)
-    await settleCloud()
-    expect(groups.map((g) => g.name).sort()).toEqual(['贝塔项目', '阿尔法项目'].sort())
-    expect(new Set(groups.map((g) => g.chatId)).size).toBe(2)
-  })
-  it('@@@no-auto-dm 无项目的会话 → 既不建群,也不建私聊', async () => {
+  it('@@@no-auto-dm 新会话 → 既不建群,也不建私聊', async () => {
     const solo = await provisionCreated(
-      { sessionId: 'conv-solo', providerId: 'codex', surface: 'tui', cwd: '/w/solo', projectId: '' }, deps)
+      { sessionId: 'conv-solo', providerId: 'codex', surface: 'tui', cwd: '/w/solo' }, deps)
     await settleCloud()
     expect(solo?.chatId, '没开过私聊 ⇒ 没有锚,这是合法状态').toBe('')
     expect(groups, '不建群').toHaveLength(0)
@@ -390,20 +319,6 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     expect(rpcCalls.filter((call) => call.name === 'open_dm')).toHaveLength(2)
     expect((roster[0].cache as Record<string, string>).sessionpage_direct_chat_id).toBe(first)
   })
-  it('@@@no-auto-dm 隐式 task-home 项目同样不建私聊', async () => {
-    const solo = await provisionCreated(
-      { sessionId: 'conv-implicit', providerId: 'codex', surface: 'tui', cwd: '/w/x', projectId: IMPLICIT_PROJECT }, deps)
-    expect(solo?.chatId).toBe('')
-    expect(groups).toHaveLength(0)
-    expect(dms).toHaveLength(0)
-  })
-  it('@@@no-auto-dm 有项目的会话:群照建,私聊照样不建', async () => {
-    await provisionCreated(
-      { sessionId: 'conv-p', providerId: 'codex', surface: 'tui', cwd: '/w/p', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    expect(groups, '群照建').toHaveLength(1)
-    expect(dms, '私聊不建').toHaveLength(0)
-  })
   it('@@@no-auto-dm owner 早先开过私聊 → provision 只查不建,把那一条接回来当锚', async () => {
     roster.push({
       id: 'rec-chatted', name: 'Codex 1', agent_type: 'codex', gugu_user_id: 'chatted-agent',
@@ -412,7 +327,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     const opened = seedExistingDm('chatted-agent')
     const { settleSessionpageCloudProvisioning } = await import(SUT)
     await provisionCreated(
-      { sessionId: 'conv-chatted', providerId: 'codex', surface: 'tui', cwd: '/w/c', projectId: '' }, deps)
+      { sessionId: 'conv-chatted', providerId: 'codex', surface: 'tui', cwd: '/w/c' }, deps)
     await settleSessionpageCloudProvisioning()
     expect(rpcCalls.some((c) => c.name === 'open_dm'), '查到了也不该再调 open_dm').toBe(false)
     expect(dms, '❌ 不许因为这次 provision 多出第二条').toHaveLength(1)
@@ -427,7 +342,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
       cache: { emdash_session_id: 'conv-legacy', sessionpage_group_chat_id: '', emdash_project_id: '' },
     })
     const got = await provisionCreated(
-      { sessionId: 'conv-legacy', providerId: 'codex', surface: 'tui', cwd: '/w/l', projectId: '' }, deps)
+      { sessionId: 'conv-legacy', providerId: 'codex', surface: 'tui', cwd: '/w/l' }, deps)
     expect(got?.chatId, '没开过就是没有').toBe('')
     expect(rpcCalls.some((c) => c.name === 'open_dm'), '❌ 不回填').toBe(false)
     expect(dms).toHaveLength(0)
@@ -439,22 +354,9 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
       cache: { emdash_session_id: 'conv-warm', sessionpage_group_chat_id: 'chat-existing', emdash_project_id: '' },
     })
     const got = await provisionCreated(
-      { sessionId: 'conv-warm', providerId: 'codex', surface: 'tui', cwd: '/w/w', projectId: '' }, deps)
+      { sessionId: 'conv-warm', providerId: 'codex', surface: 'tui', cwd: '/w/w' }, deps)
     expect(got?.chatId).toBe('chat-existing')
     expect(rpcCalls.some((c) => c.name === 'open_dm'), '缓存命中就不该再开一次').toBe(false)
-  })
-  it('@@@no-auto-dm 存量项目 agent 缺群 → 补群,但不补私聊', async () => {
-    roster.push({
-      id: 'rec-proj', name: 'Codex 1', agent_type: 'codex', gugu_user_id: 'proj-agent',
-      cache: { emdash_session_id: 'conv-proj', sessionpage_group_chat_id: '', emdash_project_id: 'proj-x' },
-    })
-    const { settleSessionpageCloudProvisioning } = await import(SUT)
-    const got = await provisionCreated(
-      { sessionId: 'conv-proj', providerId: 'codex', surface: 'tui', cwd: '/w/p', projectId: 'proj-x' }, deps)
-    await settleSessionpageCloudProvisioning()
-    expect(groups, '缺群要补 —— 群不是可有可无的锚').toHaveLength(1)
-    expect(got?.chatId, '私聊没开过就还是没有').toBe('')
-    expect(rpcCalls.some((c) => c.name === 'open_dm'), '项目成员关系不触发建私聊').toBe(false)
   })
   it.each([
     {
@@ -485,7 +387,6 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
         providerId,
         surface: 'tui',
         cwd: '/w',
-        projectId: '',
         ...(displayName ? { displayName } : {}),
       }, deps)
     }
@@ -501,7 +402,6 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
             providerId,
             surface,
             cwd: '/w',
-            projectId: '',
           },
           deps,
         )
@@ -512,7 +412,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
   })
   it('opencode ACP 会话拿到身份,按引擎序号命名', async () => {
     const provisioned = await provisionCreated(
-      { sessionId: 'conv-oc', providerId: 'opencode', surface: 'acp', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-oc', providerId: 'opencode', surface: 'acp', cwd: '/w' }, deps)
     expect(provisioned?.guguAgentUserId, 'opencode 会话必须有身份').toBeTruthy()
     expect(roster.map((r) => r.name)).toEqual(['OpenCode 1'])
     expect(roster[0]?.agent_type).toBe('opencode')
@@ -520,7 +420,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
   })
   it('opencode task-TUI 会话拿到身份(serve/attach 升档 → router+native)', async () => {
     const provisioned = await provisionCreated(
-      { sessionId: 'conv-oc-tui', providerId: 'opencode', surface: 'tui', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-oc-tui', providerId: 'opencode', surface: 'tui', cwd: '/w' }, deps)
     expect(provisioned?.guguAgentUserId, 'opencode TUI 会话必须有身份').toBeTruthy()
     expect(roster.map((r) => r.name)).toEqual(['OpenCode 1'])
     expect(registered).toEqual([
@@ -529,11 +429,11 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
   })
   it('a failed provisioning attempt cannot clear an existing ACP owner', async () => {
     await provisionCreated(
-      { sessionId: 'conv-switch', providerId: 'kimi', surface: 'acp', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-switch', providerId: 'kimi', surface: 'acp', cwd: '/w' }, deps)
     expect(registered).toHaveLength(1)
     const clearedBefore = [...clearedDeliveryOwners]
     await expect(provisionCreated(
-      { sessionId: 'conv-switch', providerId: 'no-such-agent', surface: 'tui', cwd: '/w', projectId: '' }, deps),
+      { sessionId: 'conv-switch', providerId: 'no-such-agent', surface: 'tui', cwd: '/w' }, deps),
     ).rejects.toThrow("Unknown agent plugin 'no-such-agent'")
     expect(clearedDeliveryOwners).toEqual(clearedBefore)
     expect(registered.map((entry) => entry.sessionId)).toEqual(['conv-switch'])
@@ -564,58 +464,9 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
       "Agent plugin 'gemini' does not declare a tui sessionpage integration",
     )
   })
-  it('旧服务端替换归档群的回执不能覆盖原映射，显式恢复后仍接回原群', async () => {
-    await provisionCreated(
-      { sessionId: 'conv-g1', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-gamma' }, deps)
-    await settleCloud()
-    const first = groups.find((g) => g.name && g.members.length)!
-    first.status = 'archived'
-    await provisionCreated(
-      { sessionId: 'conv-g2', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-gamma' }, deps)
-    await settleCloud()
-    const { readProjectGroupId } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups')
-    expect(await readProjectGroupId('proj-gamma', 'owner-1', deps.env)).toBe(first.chatId)
-    expect(roster.find((r) => r.cache?.emdash_session_id === 'conv-g2')?.cache).toMatchObject({ sessionpage_group_chat_id: '' })
-    expect(first.members, '新 agent 没被塞进归档群').toHaveLength(2)
-    first.status = 'active'
-    await provisionCreated(
-      { sessionId: 'conv-g3', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-gamma' }, deps)
-    await settleCloud()
-    expect(roster.find((r) => r.cache?.emdash_session_id === 'conv-g3')?.cache).toMatchObject({ sessionpage_group_chat_id: first.chatId })
-    const { settleSessionpageCloudProvisioning } = await import(SUT)
-    await provisionCreated(
-      { sessionId: 'conv-g1', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-gamma' }, deps)
-    await settleSessionpageCloudProvisioning()
-    expect(roster.find((r) => r.cache?.emdash_session_id === 'conv-g1')?.cache).toMatchObject({ sessionpage_group_chat_id: first.chatId })
-    expect(await readProjectGroupId('proj-gamma', 'owner-1', deps.env)).toBe(first.chatId)
-  })
-  it('reuses a group only for the exact cached project and clears it when projectless', async () => {
-    const alpha = await provisionCreated(
-      { sessionId: 'conv-move', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    const alphaGroup = groups[0].chatId
-    const { settleSessionpageCloudProvisioning } = await import(SUT)
-    const beta = await provisionCreated(
-      { sessionId: 'conv-move', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: 'proj-beta' }, deps)
-    await settleSessionpageCloudProvisioning()
-    const betaGroup = groups[1].chatId
-    expect(beta?.chatId).toBe(alpha?.chatId)
-    expect(betaGroup).not.toBe(alphaGroup)
-    expect(roster[0]?.cache).toMatchObject({
-      emdash_project_id: 'proj-beta',
-      sessionpage_group_chat_id: betaGroup,
-    })
-    const projectless = await provisionCreated(
-      { sessionId: 'conv-move', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: '' }, deps)
-    expect(projectless?.chatId).toBe(alpha?.chatId)
-    expect(roster[0]?.cache).toMatchObject({
-      emdash_project_id: '',
-      sessionpage_group_chat_id: '',
-    })
-  })
   it('boot registration excludes archived rows using the shared roster view', async () => {
     const { registerExistingSessionpageAgents } = await import(SUT)
-    await provisionCreated({ sessionId: 'archived-boot', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: '' }, deps)
+    await provisionCreated({ sessionId: 'archived-boot', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     archiveAgentRecord(roster[0])
     expect(await registerExistingSessionpageAgents({ GUGU_HOME: home }, { ownerUserId: 'owner-1' })).toBe(0)
     expect(roster[0].cache?.emdash_session_id).toBe('archived-boot')
@@ -728,7 +579,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     const { resolveSessionTuiHostAdapter } = await import('@gugu/session-plugins/agents')
     expect(resolveSessionTuiHostAdapter('droid')).toBe('droid-daemon-v1')
     const provisioned = await provisionCreated(
-      { sessionId: 'droid-conv', providerId: 'droid', surface: 'tui', cwd: '/w', projectId: '' },
+      { sessionId: 'droid-conv', providerId: 'droid', surface: 'tui', cwd: '/w' },
       deps,
     )
     expect(provisioned?.guguAgentUserId).toBeTruthy()
@@ -743,12 +594,12 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
   })
   it('只有已验证为 addressable 的任务页 provider 才 provision', async () => {
     expect(await provisionCreated(
-      { sessionId: 'c', providerId: 'auggie', surface: 'tui', cwd: '/w', projectId: 'proj-alpha' }, deps)).toMatchObject({
+      { sessionId: 'c', providerId: 'auggie', surface: 'tui', cwd: '/w' }, deps)).toMatchObject({
       guguAgentUserId: expect.any(String),
     })
     expect(roster).toHaveLength(1)
     expect(await provisionCreated(
-      { sessionId: 'pi', providerId: 'pi', surface: 'tui', cwd: '/w', projectId: 'proj-alpha' }, deps)).toMatchObject({
+      { sessionId: 'pi', providerId: 'pi', surface: 'tui', cwd: '/w' }, deps)).toMatchObject({
       guguAgentUserId: expect.any(String),
     })
     expect(roster).toHaveLength(2)
@@ -758,7 +609,7 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
     const seen: Array<{ sessionId: string; displayName: string; agentUserId: string }> = []
     const off = onSessionpageAgentProvisioned((e: { sessionId: string; displayName: string; agentUserId: string }) => seen.push(e))
     const p = await provisionCreated(
-      { sessionId: 'conv-ann', providerId: 'claude', surface: 'tui', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-ann', providerId: 'claude', surface: 'tui', cwd: '/w' }, deps)
     off()
     expect(seen).toHaveLength(1)
     expect(seen[0].sessionId, '按会话寻址').toBe('conv-ann')
@@ -768,11 +619,11 @@ describe('spec ⑨ 创建侧:项目=群 / 无项目=私聊 / 序号命名', () =
   it('重开同一会话(幂等复用)也照播 —— 否则重开后入口又是死的', async () => {
     const { onSessionpageAgentProvisioned } = await import(SUT)
     await provisionCreated(
-      { sessionId: 'conv-re', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-re', providerId: 'codex', surface: 'tui', cwd: '/w' }, deps)
     const seen: Array<{ displayName: string }> = []
     const off = onSessionpageAgentProvisioned((e: { displayName: string }) => seen.push(e))
     await provisionCreated(
-      { sessionId: 'conv-re', providerId: 'codex', surface: 'tui', cwd: '/w', projectId: '' }, deps)
+      { sessionId: 'conv-re', providerId: 'codex', surface: 'tui', cwd: '/w' }, deps)
     off()
     expect(roster, '没有第二个身份').toHaveLength(1)
     expect(seen).toHaveLength(1)
@@ -783,7 +634,7 @@ describe('#6396 序号只增不减', () => {
   const provisionFresh = async (sessionId: string, extra: Record<string, unknown> = {}, withDeps: Parameters<typeof provisionCreated>[1] = deps) => {
     const { settleSessionpageCloudProvisioning } = await import(SUT)
     const got = await provisionCreated(
-      { sessionId, providerId: 'claude', surface: 'acp', cwd: '/w', projectId: '', ...extra },
+      { sessionId, providerId: 'claude', surface: 'acp', cwd: '/w', ...extra },
       withDeps,
     )
     await settleSessionpageCloudProvisioning()
@@ -888,63 +739,47 @@ describe('#6396 序号只增不减', () => {
       oneTripCalls.length = 0
       serverLift = 0
     })
-    it('入群失败仍使身份就绪,清空名册群,不撤身份或项目群映射', async () => {
-      await provisionFresh('conv-seed', { projectId: 'proj-alpha' })
-      const group = groups[0]!
-      const calls: string[] = []
-      const fullGroup = {
-        ...oneTripDeps,
-        provisionOneTrip: async (input: { agentId: string; displayName: string; priorGroupChatId?: string | null }) => {
-          calls.push(input.priorGroupChatId ?? '')
-          return { agentId: input.agentId, displayName: input.displayName, groupChatId: '', groupCreated: false, priorGroupState: 'join_failed:member_limit_reached' }
-        },
-      }
-      const first = await provisionFresh('conv-no-seat', { projectId: 'proj-alpha' }, fullGroup)
+    // An agent born in a chat joins it once its identity lands; a refused join (here: the chat is not there) leaves the
+    // identity ready, records no chat on the roster, keeps the failure for a retry, and removes nothing.
+    it('出生群入群失败仍使身份就绪,名册不记群,失败留待重试,不撤身份', async () => {
+      const refused = { ...oneTripDeps, takeBirthGroup: async () => ({ chatId: 'missing-chat', asTask: true }) }
+      const first = await provisionFresh('conv-no-seat', {}, refused)
       const { awaitSessionpageCloudIdentity } = await import(SUT)
       await expect(awaitSessionpageCloudIdentity(first.guguAgentUserId)).resolves.toBeUndefined()
       expect(roster.find((r) => r.gugu_user_id === first.guguAgentUserId)?.cache).toMatchObject({
         sessionpage_cloud_identity_state: 'ready', sessionpage_group_chat_id: '',
+        sessionpage_birth_group_join_failed: { chatId: 'missing-chat', asTask: true },
       })
-      expect(group.members).not.toContain(first.guguAgentUserId)
-      expect(calls).toEqual([group.chatId])
-      await provisionFresh('conv-next', { projectId: 'proj-alpha' }, fullGroup)
-      expect(calls).toEqual([group.chatId, group.chatId])
+      expect(rpcCalls.filter((c) => c.name === 'add_group_agent').map((c) => c.args.p_chat_id)).toEqual(['missing-chat'])
       expect(tombstones).toEqual([])
     })
-    // #2347:入群在身份落地时才发生,可能被拒(群满)。会话的项目说明只在确认进了群时说「已经是群成员」;
-    // 没确认就如实说没确认、怎么查,被拒之后重开也照样带上项目群,❌ 整段消失。
-    it('项目说明只在确认入群后才说已是成员;没进群时如实说明,重开也一样', async () => {
-      const { buildSessionpageProjectContextBlock } = await import('../../../../apps/desktop/src/session/shared/prompt-injection')
-      await provisionFresh('conv-seed-2347', { projectId: 'proj-alpha' })
-      const group = groups[0]!
-      const fullGroup = {
-        ...oneTripDeps,
-        provisionOneTrip: async (input: { agentId: string; displayName: string }) =>
-          ({ agentId: input.agentId, displayName: input.displayName, groupChatId: '', groupCreated: false, priorGroupState: 'join_failed:member_limit_reached' }),
-      }
-      const claimsMembership = /already a member of that group/
-      const born = await provisionFresh('conv-full-2347', { projectId: 'proj-alpha' }, fullGroup)
-      expect(born.projectContext).toMatchObject({ groupChatId: group.chatId, membership: 'unconfirmed' })
-      const bornBlock = buildSessionpageProjectContextBlock(born.projectContext)
-      expect(bornBlock).toContain(group.chatId)
+    // #2347:入群在身份落地时才发生,可能被拒。会话说明只在确认进了它所在的群时说「已经是群成员」;
+    // 没确认就如实说没确认、怎么查,被拒之后重开也照样带上那个群,❌ 整段消失。
+    it('会话说明只在确认入群后才说已是成员;没进群时如实说明,重开也一样', async () => {
+      const { buildSessionpageChatContextBlock } = await import('../../../../apps/desktop/src/session/shared/prompt-injection')
+      const claimsMembership = /is a member of it/
+      // Born in a chat that refuses the seat.
+      const refused = { ...oneTripDeps, sessionChatOf: async () => 'full-chat', takeBirthGroup: async () => ({ chatId: 'full-chat', asTask: true }) }
+      const born = await provisionFresh('conv-full-2347', {}, refused)
+      expect(born.chatContext).toEqual({ chatId: 'full-chat', membership: 'unconfirmed' })
+      const bornBlock = buildSessionpageChatContextBlock(born.chatContext)
+      expect(bornBlock).toContain('full-chat')
       expect(bornBlock).not.toMatch(claimsMembership)
       expect(bornBlock).toMatch(/profile_whoami/)
 
-      const reopened = await provisionFresh('conv-full-2347', { projectId: 'proj-alpha' }, fullGroup)
+      const reopened = await provisionFresh('conv-full-2347', {}, refused)
       expect(reopened.guguAgentUserId).toBe(born.guguAgentUserId)
-      expect(reopened.projectContext, '被拒后重开:项目群仍在说明里,但不说已是成员').toMatchObject({ groupChatId: group.chatId, membership: 'unconfirmed' })
-      expect(buildSessionpageProjectContextBlock(reopened.projectContext)).not.toMatch(claimsMembership)
+      expect(reopened.chatContext, '被拒后重开:群仍在说明里,但不说已是成员').toEqual({ chatId: 'full-chat', membership: 'unconfirmed' })
+      expect(buildSessionpageChatContextBlock(reopened.chatContext)).not.toMatch(claimsMembership)
 
-      const seated = {
-        ...oneTripDeps,
-        provisionOneTrip: async (input: { agentId: string; displayName: string }) =>
-          ({ agentId: input.agentId, displayName: input.displayName, groupChatId: group.chatId, groupCreated: false, priorGroupState: 'joined' }),
-      }
-      const joined = await provisionFresh('conv-seat-2347', { projectId: 'proj-alpha' }, seated)
-      expect(joined.projectContext?.membership, '刚起、还没落地:未确认').toBe('unconfirmed')
-      const back = await provisionFresh('conv-seat-2347', { projectId: 'proj-alpha' }, oneTripDeps)
-      expect(back.projectContext).toMatchObject({ groupChatId: group.chatId, membership: 'member' })
-      expect(buildSessionpageProjectContextBlock(back.projectContext)).toMatch(claimsMembership)
+      // Born in a chat that seats it.
+      groups.push({ chatId: 'open-chat', name: '开放群', members: ['owner-1'] })
+      const seated = { ...oneTripDeps, sessionChatOf: async () => 'open-chat', takeBirthGroup: async () => ({ chatId: 'open-chat', asTask: true }) }
+      const joined = await provisionFresh('conv-seat-2347', {}, seated)
+      expect(joined.chatContext?.membership, '刚起、还没落地:未确认').toBe('unconfirmed')
+      const back = await provisionFresh('conv-seat-2347', {}, seated)
+      expect(back.chatContext).toEqual({ chatId: 'open-chat', membership: 'member' })
+      expect(buildSessionpageChatContextBlock(back.chatContext)).toMatch(claimsMembership)
     })
     // 第 19 条(10-12):开户本身失败,#5419 撤掉这次铸的身份;会话照跑,手里还是发给它的 gugu MCP 卡。
     // 这条会话再起来要铸新身份 —— 先收旧身份的卡,host 才肯给新身份发卡(同一条会话不许换主体)。撤行那一刻 ❌ 收:
@@ -1058,7 +893,7 @@ describe('#6396 序号只增不减', () => {
   })
 })
 describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
-  const reapDeps = (inventory: { sessionIds: string[]; projectIds: string[] }) => ({
+  const reapDeps = (inventory: { sessionIds: string[] }) => ({
     getAuth: deps.getAuth,
     resolveDeviceId: deps.resolveDeviceId,
     getInventory: async () => inventory,
@@ -1067,15 +902,15 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
   it('orphan archival retains the identity for a later task Restore', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     await provisionCreated(
-      { sessionId: 'conv-keep', providerId: 'codex', surface: 'tui', cwd: '/w/k', projectId: '' }, deps)
+      { sessionId: 'conv-keep', providerId: 'codex', surface: 'tui', cwd: '/w/k' }, deps)
     const gone = await provisionCreated(
-      { sessionId: 'conv-archived', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: '' }, deps)
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-keep'], projectIds: [] }))
+      { sessionId: 'conv-archived', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
+    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-keep'] }))
     expect(res.reapedAgents).toBe(1)
     expect(tombstones).toEqual([])
     expect(roster.find(row => row.gugu_user_id === gone!.guguAgentUserId)?.status).toBe('archived')
     const again = await provisionCreated(
-      { sessionId: 'conv-archived', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: '' }, deps)
+      { sessionId: 'conv-archived', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     expect(again?.guguAgentUserId, '取消归档后再驱动 ⇒ 重新开户').toBeTruthy()
     expect(again!.guguAgentUserId).toBe(gone!.guguAgentUserId)
   })
@@ -1083,10 +918,10 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     const asB = { ...deps, getAuth: async () => ({ accessToken: 'token-b', refreshToken: 'r', userId: 'owner-B' }) }
     const a = await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: '' }, deps)
+      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     const b = await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: '' }, asB)
-    const inventory = { sessionIds: ['conv-a'], projectIds: [] }
+      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b' }, asB)
+    const inventory = { sessionIds: ['conv-a'] }
     const asAReap = await reconcileSessionpageAgents(reapDeps(inventory))
     expect(asAReap.reapedAgents, 'A 不收 B 的').toBe(0)
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
@@ -1105,25 +940,25 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
       registerOfflineLocalSessionDelivery,
     } = await import('../../../../apps/desktop/electron/sessionpage/local-session-delivery')
     const a = await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     const b = await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b' }, deps)
     registerOfflineLocalSessionDelivery(a!.guguAgentUserId, {
       sessionId: 'conv-a',
       providerId: 'codex',
     })
     const res = await reconcileSessionpageAgents(
-      reapDeps({ sessionIds: ['conv-b'], projectIds: ['proj-alpha'] }),
+      reapDeps({ sessionIds: ['conv-b'] }),
     )
     expect(res.reapedAgents).toBe(1)
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(agentsForOwner(roster, null).map((r) => r.gugu_user_id)).toEqual([b!.guguAgentUserId])
     expect(roster).toHaveLength(2)
-    expect(res.archivedGroups, '项目还在 → 群不动').toBe(0)
+    expect(res.archivedGroups, '群不动').toBe(0)
     expect(localSessionDeliveryTarget.liveSessionIdByAgent(a!.guguAgentUserId)).toBeNull()
   })
   it('reuses an active binding without resetting its status; restoring archive alone resets it to idle', async () => {
-    const input = { sessionId: 'conv-status', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', projectId: 'proj-alpha' }
+    const input = { sessionId: 'conv-status', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a' }
     const first = await provisionCreated(input, deps)
     await settleCloud()
     roster[0].status = 'working'
@@ -1135,36 +970,24 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
   })
   it('never attempts identity or membership removal when the task is missing', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated({ sessionId: 'missing', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
+    groups.push({ chatId: 'birth-chat', name: '出生群', members: ['owner-1'] })
+    await provisionCreated({ sessionId: 'missing', providerId: 'codex', surface: 'tui', cwd: '/w/a' },
+      { ...deps, takeBirthGroup: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps)
+    await settleCloud()
     const members = [...groups[0].members]
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['missing'], projectIds: ['proj-alpha'] }))
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: ['proj-alpha'] }))
+    expect(members).toHaveLength(2)
+    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['missing'] }))
+    await reconcileSessionpageAgents(reapDeps({ sessionIds: [] }))
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(groups[0].members).toEqual(members)
     expect(roster[0].status).toBe('archived')
     expect(tombstones).toEqual([])
   })
-  it('项目行缺席只收本机失效任务，群状态、成员和持久绑定不变', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    const { readProjectGroupId } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups')
-    await provisionCreated({ sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const groupId = groups[0].chatId
-    const members = [...groups[0].members]
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: [] }))
-    expect(res).toEqual({ reapedAgents: 1, archivedGroups: 0 })
-    expect(chatUpdates).toEqual([])
-    expect(rpcCalls.filter(call => call.name === 'archive_group_as')).toEqual([])
-    expect(groups[0].members).toEqual(members)
-    expect(await readProjectGroupId('proj-alpha', 'owner-1', deps.env)).toBe(groupId)
-    expect(agentsForOwner(roster, null)).toHaveLength(0)
-    expect(roster).toHaveLength(1)
-  })
   it('什么都没少 → 一个都不摘(不会误删)', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
+      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
+    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'] }))
     expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
     expect(roster).toHaveLength(1)
@@ -1173,7 +996,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     // device_id 按(机器, 账号, tier)派生,不跟数据目录走:另一个实例、重装前、清空名册之前铸的 agent 在云端都是
     // 「家在本机、这份名册里没有」。回收只看本安装自己的名册行与会话清单,不去云端按缺席找人。
-    for (const inventory of [{ sessionIds: [], projectIds: [] }, { sessionIds: ['conv-here'], projectIds: ['proj-here'] }]) {
+    for (const inventory of [{ sessionIds: [] }, { sessionIds: ['conv-here'] }]) {
       const res = await reconcileSessionpageAgents(reapDeps(inventory))
       expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
     }
@@ -1183,177 +1006,64 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
   it('清单中缺失的任务归档名册,仍在的任务保持活动', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b' }, deps)
     const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: ['conv-b'], projectIds: ['proj-alpha'] }),
+      ...reapDeps({ sessionIds: ['conv-b'] }),
     })
     expect(res.reapedAgents, '缺失任务只归档它自己的名册').toBe(1)
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
-    expect(agentsForOwner(roster, null).map((r) => r.name), '同项目里活着的 agent 不受牵连').toEqual(['Codex 2'])
+    expect(agentsForOwner(roster, null).map((r) => r.name), '活着的 agent 不受牵连').toEqual(['Codex 2'])
   })
   it('detach 不点名任何会话 → 一个都不摘(会话还活着)', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a' }, deps)
     const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }),
+      ...reapDeps({ sessionIds: ['conv-a'] }),
     })
     expect(res).toEqual({ reapedAgents: 0, archivedGroups: 0 })
     expect(roster).toHaveLength(1)
   })
-  it('项目里最后一个 agent 被摘走 → 同项目的下一个会话仍回到原来那个群', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const firstGroupId = groups[0].chatId
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: ['proj-alpha'] }))
-    expect(res.reapedAgents).toBe(1)
-    expect(agentsForOwner(roster, null)).toHaveLength(0)
-    expect(roster).toHaveLength(1)
-    await provisionCreated(
-      { sessionId: 'conv-c', providerId: 'codex', surface: 'tui', cwd: '/w/c', projectId: 'proj-alpha' }, deps)
-    expect(groups[0].chatId, '回到原来那个群').toBe(firstGroupId)
-    expect(groups, '❌ 没有多出第二个同名群').toHaveLength(1)
-  })
-  it('暂时丢失项目行后恢复同ID，继续使用原群而非新建同名群', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    const { readProjectGroupId } = await import('../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups')
-    await provisionCreated({ sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const firstGroupId = groups[0].chatId
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    expect((await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: [] }))).archivedGroups).toBe(0)
-    expect(await readProjectGroupId('proj-alpha', 'owner-1', deps.env)).toBe(firstGroupId)
-    await provisionCreated({ sessionId: 'conv-d', providerId: 'codex', surface: 'tui', cwd: '/w/d', projectId: 'proj-alpha' }, deps)
-    expect(groups).toHaveLength(1)
-    expect(groups[0].chatId).toBe(firstGroupId)
-    expect(await readProjectGroupId('proj-alpha', 'owner-1', deps.env)).toBe(firstGroupId)
-  })
-  it('清单不自洽(有会话却零项目)→ 拒绝归档任何群,只按会话摘 agent', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-alpha' }, deps)
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-b'], projectIds: [] }))
-    expect(res.archivedGroups, '不自洽 → 一个群都不归档').toBe(0)
-    expect(chatUpdates, '没有任何 chats 被改状态').toEqual([])
-    expect(res.reapedAgents, '摘 agent 照常(它只依赖会话清单)').toBe(1)
-  })
-  it('本机项目行和会话都为空，也不是群归档授权', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: [] }))
-    expect(res.archivedGroups).toBe(0)
-    expect(chatUpdates).toEqual([])
-  })
   it('用户自己建的 agent(无会话绑定)绝不被碰', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     roster.push({ id: 'rec-own', name: '我的助手', agent_type: 'codex', gugu_user_id: 'mine', cache: null })
-    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: [], projectIds: [] }))
+    const res = await reconcileSessionpageAgents(reapDeps({ sessionIds: [] }))
     expect(res.reapedAgents).toBe(0)
     expect(roster.map((r) => r.gugu_user_id)).toEqual(['mine'])
   })
 })
-describe('项目→群 映射:并发不丢条目、读失败必出声', () => {
-  const MAPPING = '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
-  const OWNER = 'owner-1'
-  it('两个项目并发写入,两条都在(❌ 后写覆盖先写)', async () => {
-    const { rememberProjectGroupId, readProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    await Promise.all([
-      rememberProjectGroupId('proj-alpha', 'chat-alpha', OWNER, env),
-      rememberProjectGroupId('proj-beta', 'chat-beta', OWNER, env),
-    ])
-    expect(await readProjectGroupId('proj-alpha', OWNER, env)).toBe('chat-alpha')
-    expect(await readProjectGroupId('proj-beta', OWNER, env)).toBe('chat-beta')
-  })
-  it('文件坏了 → 抛错,而不是当成「这个项目还没有群」(那样会重复建群)', async () => {
-    const { readProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    await writeFile(join(home, 'taskpage-project-groups.json'), '{ 这不是 JSON', 'utf8')
-    await expect(readProjectGroupId('proj-alpha', OWNER, env)).rejects.toThrow(/unreadable/)
-  })
-  it('首次运行(文件不存在)不吵:那是正常状态', async () => {
-    const { readProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await readProjectGroupId('proj-alpha', OWNER, env)).toBeNull()
-    expect(spy).not.toHaveBeenCalled()
-    spy.mockRestore()
-  })
-  it('按账号分区:同一项目两个账号各记各的群,互不覆盖', async () => {
-    const { rememberProjectGroupId, readProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    await rememberProjectGroupId('proj-alpha', 'chat-of-A', 'owner-A', env)
-    await rememberProjectGroupId('proj-alpha', 'chat-of-B', 'owner-B', env)
-    expect(await readProjectGroupId('proj-alpha', 'owner-A', env)).toBe('chat-of-A')
-    expect(await readProjectGroupId('proj-alpha', 'owner-B', env)).toBe('chat-of-B')
-    expect(await readProjectGroupId('proj-alpha', 'owner-C', env), '没记过的账号什么都拿不到').toBeNull()
-  })
-  it('v1 平铺文件:条目先当「不知道归谁」给任何账号候选,被认领后归入该账号、平铺条目清掉', async () => {
-    const { rememberProjectGroupId, readProjectGroupId, forgetProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    await writeFile(join(home, 'taskpage-project-groups.json'), JSON.stringify({ 'proj-alpha': 'chat-v1' }), 'utf8')
-    expect(await readProjectGroupId('proj-alpha', 'owner-A', env), 'v1 条目对 A 是候选').toBe('chat-v1')
-    expect(await readProjectGroupId('proj-alpha', 'owner-B', env), 'v1 条目对 B 也是候选').toBe('chat-v1')
-    await rememberProjectGroupId('proj-alpha', 'chat-v1', 'owner-A', env)
-    const written = JSON.parse(await readFile(join(home, 'taskpage-project-groups.json'), 'utf8')) as {
-      owners: Record<string, Record<string, string>>
-      unowned: Record<string, string>
-    }
-    expect(written.owners['owner-A']).toEqual({ 'proj-alpha': 'chat-v1' })
-    expect(written.unowned, '认领后平铺条目清掉,B 不再拿它当候选').toEqual({})
-    expect(await readProjectGroupId('proj-alpha', 'owner-B', env)).toBeNull()
-    await forgetProjectGroupId('proj-alpha', 'owner-A', env)
-    expect(await readProjectGroupId('proj-alpha', 'owner-A', env)).toBeNull()
-  })
-  it('同机项目共群:映射只记「项目 → 群」,撤销一个不误删另一个;旧文件里的 representatives 读时不认、写时去掉', async () => {
-    const { rememberProjectGroupId, listProjectGroupIds, forgetProjectGroupId } = await import(MAPPING)
-    const env = { GUGU_HOME: home } as NodeJS.ProcessEnv
-    await writeFile(join(home, 'taskpage-project-groups.json'), JSON.stringify({ owners: {}, unowned: {}, representatives: { [OWNER]: { 'chat-shared': 'z-target' } } }))
-    await rememberProjectGroupId('z-target', 'chat-shared', OWNER, env)
-    await rememberProjectGroupId('a-source', 'chat-old', OWNER, env)
-    await rememberProjectGroupId('a-source', 'chat-shared', OWNER, env)
-    expect(await listProjectGroupIds(OWNER, env)).toEqual([
-      { projectId: 'z-target', chatId: 'chat-shared' },
-      { projectId: 'a-source', chatId: 'chat-shared' },
-    ])
-    await forgetProjectGroupId('a-source', OWNER, env)
-    expect(await listProjectGroupIds(OWNER, env)).toEqual([{ projectId: 'z-target', chatId: 'chat-shared' }])
-    expect(JSON.parse(await readFile(join(home, 'taskpage-project-groups.json'), 'utf8'))).not.toHaveProperty('representatives')
-  })
-})
 const FOOTPRINT = '../../../../apps/desktop/electron/sessionpage/agent-local-footprint'
 describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户', () => {
-  it('replaces a removed identity only on explicit Restore, keeping the session binding and only its project group', async () => {
+  it('replaces a removed identity only on explicit Restore, keeping the session binding and taking its seat back in the session chat', async () => {
     const { provisionSessionpageAgentForSession } = await import(SUT)
     const { releaseAgentLocalFootprint } = await import(FOOTPRINT)
-    const info = { sessionId: 'same-session', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', projectId: 'proj-alpha', displayName: 'Codex 1' }
-    const original = await provisionSessionpageAgentForSession(info, deps)
+    const info = { sessionId: 'same-session', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', displayName: 'Codex 1' }
+    groups.push({ chatId: 'session-chat', name: '会话群', members: ['owner-1'] })
+    const inChat = { ...deps, sessionChatOf: async () => 'session-chat' }
+    const original = await provisionSessionpageAgentForSession(info, inChat)
     await settleCloud()
     await releaseAgentLocalFootprint({ agentUserId: original!.guguAgentUserId, identityRemoved: true, env: deps.env })
     await releaseAgentLocalFootprint({ agentUserId: original!.guguAgentUserId, identityRemoved: true, env: deps.env })
     expect(tombstones).toHaveLength(1)
     expect(tombstones[0]).toMatchObject({ gugu_user_id: original!.guguAgentUserId, conversation_id: info.sessionId })
-    expect(await provisionSessionpageAgentForSession(info, deps)).toBeNull()
+    expect(await provisionSessionpageAgentForSession(info, inChat)).toBeNull()
     const takeBirthGroup = vi.fn(async () => ({ chatId: 'old-social-group', asTask: true }))
     const { setSessionpageAgentCardRevoker } = await import(SUT)
     const revokedCards: string[] = []
     setSessionpageAgentCardRevoker(async (agentUserId: string) => { revokedCards.push(agentUserId) })
-    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, { ...deps, takeBirthGroup })
+    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, { ...inChat, takeBirthGroup })
     await settleCloud()
     // The removed identity's Gugu MCP card must go first, or the restored session cannot get one.
     expect(revokedCards).toEqual([original!.guguAgentUserId])
     setSessionpageAgentCardRevoker(null)
     expect(replacement!.guguAgentUserId).not.toBe(original!.guguAgentUserId)
     expect(roster).toHaveLength(1)
-    expect(roster[0]).toMatchObject({ gugu_user_id: replacement!.guguAgentUserId, cache: { emdash_session_id: info.sessionId, emdash_project_id: info.projectId } })
-    expect(groups.filter(group => group.members.includes(replacement!.guguAgentUserId)).map(group => group.name)).toEqual(['阿尔法项目'])
-    expect(await provisionSessionpageAgentForSession(info, { ...deps, takeBirthGroup })).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
+    expect(roster[0]).toMatchObject({ gugu_user_id: replacement!.guguAgentUserId, cache: { emdash_session_id: info.sessionId, sessionpage_group_chat_id: 'session-chat' } })
+    // The old identity's birth-group invitation is not consumed: the replacement sits only in the session's chat.
+    expect(groups.filter(group => group.members.includes(replacement!.guguAgentUserId)).map(group => group.chatId)).toEqual(['session-chat'])
+    expect(await provisionSessionpageAgentForSession(info, { ...inChat, takeBirthGroup })).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
     await settleCloud()
     expect(takeBirthGroup).not.toHaveBeenCalled()
     expect(roster.map(row => row.gugu_user_id)).not.toContain(original!.guguAgentUserId)
@@ -1363,7 +1073,7 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
   it('restores again after a second removal of the same session', async () => {
     const { provisionSessionpageAgentForSession } = await import(SUT)
     const { releaseAgentLocalFootprint } = await import(FOOTPRINT)
-    const info = { sessionId: 'cycled-session', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', projectId: 'proj-alpha', displayName: 'Codex 1' }
+    const info = { sessionId: 'cycled-session', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', displayName: 'Codex 1' }
     const first = await provisionSessionpageAgentForSession(info, deps)
     await settleCloud()
     await releaseAgentLocalFootprint({ agentUserId: first!.guguAgentUserId, identityRemoved: true, env: deps.env })
@@ -1381,7 +1091,7 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
 
   async function provisionOne(sessionId: string) {
     return provisionCreated(
-      { sessionId, providerId: 'codex', surface: 'tui', cwd: '/w', projectId: '' },
+      { sessionId, providerId: 'codex', surface: 'tui', cwd: '/w' },
       deps,
     )
   }
@@ -1437,143 +1147,7 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
   })
 })
 
-describe('#7341 项目群跨设备:预留的群 id、别的机器还在用的群不归档', () => {
-  const MAPPING = '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
-  const env = (): NodeJS.ProcessEnv => ({ GUGU_HOME: home } as NodeJS.ProcessEnv)
-  const reapDeps = (inventory: { sessionIds: string[]; projectIds: string[] }) => ({
-    getAuth: deps.getAuth,
-    resolveDeviceId: deps.resolveDeviceId,
-    getInventory: async () => inventory,
-    env: env(),
-  })
-  const archived = () => chatUpdates.filter((u) => u.patch.status === 'archived').map((u) => u.id)
-
-  it('对照里是一个云端还没建的群(预留的 / 另一台机器并进来时记下的)⇒ 第一个 agent 就用这个 id 建群', async () => {
-    const { rememberProjectGroupId } = await import(MAPPING)
-    await rememberProjectGroupId('proj-alpha', 'reserved-group', 'owner-1', env())
-    const a = await provisionCreated(
-      { sessionId: 'conv-r', providerId: 'codex', surface: 'tui', cwd: '/w/r', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    expect(groups.map((g) => g.chatId), '❌ 另起一个 id(两台机器会各记各的群)').toEqual(['reserved-group'])
-    expect(groups[0]!.members).toContain(a!.guguAgentUserId)
-  })
-
-  it('预留的 id 刚被别处用它建出来(撞主键)⇒ 加座位进那个群', async () => {
-    const { rememberProjectGroupId, readProjectGroupId } = await import(MAPPING)
-    await rememberProjectGroupId('proj-alpha', 'reserved-taken', 'owner-1', env())
-    beforeCreateGroup = vi.fn((args) => {
-      if (args.p_chat_id !== 'reserved-taken') return
-      groups.push({ chatId: 'reserved-taken', name: '阿尔法项目', members: ['owner-1'] })
-      return { error: { code: '23505', message: 'duplicate key value violates unique constraint "chats_pkey"' } }
-    })
-    const a = await provisionCreated(
-      { sessionId: 'conv-r', providerId: 'codex', surface: 'tui', cwd: '/w/r', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    expect(beforeCreateGroup).toHaveBeenCalledOnce()
-    expect(groups.map((g) => g.chatId)).toEqual(['reserved-taken'])
-    expect(groups[0]!.members).toContain(a!.guguAgentUserId)
-    expect(await readProjectGroupId('proj-alpha', 'owner-1', env())).toBe('reserved-taken')
-  })
-
-  it('预留的 id 撞上一个这个账号看不见的群 ⇒ 另建一个,对照改指它', async () => {
-    const { rememberProjectGroupId, readProjectGroupId } = await import(MAPPING)
-    await rememberProjectGroupId('proj-alpha', 'reserved-foreign', 'owner-1', env())
-    beforeCreateGroup = vi.fn((args) => args.p_chat_id === 'reserved-foreign'
-      ? { error: { code: '23505', message: 'duplicate key value violates unique constraint "chats_pkey"' } }
-      : undefined)
-    await provisionCreated(
-      { sessionId: 'conv-r', providerId: 'codex', surface: 'tui', cwd: '/w/r', projectId: 'proj-alpha' }, deps)
-    await settleCloud()
-    expect(groups).toHaveLength(1)
-    expect(beforeCreateGroup).toHaveBeenCalledOnce()
-    expect(groups[0]!.chatId).not.toBe('reserved-foreign')
-    expect(await readProjectGroupId('proj-alpha', 'owner-1', env())).toBe(groups[0]!.chatId)
-  })
-
-  it('项目在这台机器上没了，不查其他设备也保留群和原绑定', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    const { listProjectGroupIds } = await import(MAPPING)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const groupId = groups[0]!.chatId
-    const checker = vi.fn(async () => ['agent-on-the-other-machine'])
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: [], projectIds: [] }),
-      listGroupAgentsElsewhere: checker,
-    })
-    expect(checker).not.toHaveBeenCalled()
-    expect(res.archivedGroups).toBe(0)
-    expect(archived(), '别的机器还在用 ⇒ ❌ 归档').toEqual([])
-    expect(await listProjectGroupIds('owner-1', env()), '保留原绑定供恢复').toEqual([{ projectId: 'proj-alpha', chatId: groupId }])
-    expect(res.reapedAgents, '本机这个项目的 agent 照样收').toBe(1)
-  })
-
-  it('群里只剩本机的 agent，仍不自动归档', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const groupId = groups[0]!.chatId
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: [], projectIds: [] }),
-      listGroupAgentsElsewhere: async () => [],
-    })
-    expect(res.archivedGroups).toBe(0)
-    expect(archived()).toEqual([])
-    expect(groups[0]!.chatId).toBe(groupId)
-  })
-
-  it('本地项目缺席不再发起其他设备查询，断网也保留绑定', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    const { listProjectGroupIds } = await import(MAPPING)
-    await provisionCreated({ sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const groupId = groups[0]!.chatId
-    await reconcileSessionpageAgents(reapDeps({ sessionIds: ['conv-a'], projectIds: ['proj-alpha'] }))
-    const checker = vi.fn(async () => { throw new Error('network down') })
-    expect(await reconcileSessionpageAgents({ ...reapDeps({ sessionIds: [], projectIds: [] }), listGroupAgentsElsewhere: checker }))
-      .toEqual({ reapedAgents: 1, archivedGroups: 0 })
-    expect(checker).not.toHaveBeenCalled()
-    expect(archived()).toEqual([])
-    expect(await listProjectGroupIds('owner-1', env())).toEqual([{ projectId: 'proj-alpha', chatId: groupId }])
-    expect(roster[0].status).toBe('archived')
-  })
-  it('本机设备还没解析出来 ⇒ 判不了别的机器,这一轮不归档', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    await provisionCreated(
-      { sessionId: 'conv-b', providerId: 'codex', surface: 'tui', cwd: '/w/b', projectId: 'proj-beta' }, deps)
-    const checker = vi.fn(async () => [])
-    // 会话都还在(这一轮不收 agent),只有 proj-alpha 没了:单看「项目群归不归档」这一格。
-    const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: ['conv-a', 'conv-b'], projectIds: ['proj-beta'] }),
-      resolveDeviceId: async () => null,
-      listGroupAgentsElsewhere: checker,
-    })
-    expect(res.archivedGroups).toBe(0)
-    expect(checker).not.toHaveBeenCalled()
-    expect(archived()).toEqual([])
-  })
-
-  it('同群另一个本机项目还在，两条绑定都保留', async () => {
-    const { reconcileSessionpageAgents } = await import(REAPER)
-    const { rememberProjectGroupId, listProjectGroupIds } = await import(MAPPING)
-    await provisionCreated(
-      { sessionId: 'conv-a', providerId: 'codex', surface: 'tui', cwd: '/w/a', projectId: 'proj-alpha' }, deps)
-    const groupId = groups[0]!.chatId
-    await rememberProjectGroupId('proj-beta', groupId, 'owner-1', env())
-    const checker = vi.fn(async () => [])
-    const res = await reconcileSessionpageAgents({
-      ...reapDeps({ sessionIds: [], projectIds: ['proj-beta'] }),
-      listGroupAgentsElsewhere: checker,
-    })
-    expect(res.archivedGroups).toBe(0)
-    expect(archived()).toEqual([])
-    expect(checker, '本机就判得出来,不必问云端').not.toHaveBeenCalled()
-    expect(await listProjectGroupIds('owner-1', env())).toEqual(expect.arrayContaining([{ projectId: 'proj-alpha', chatId: groupId }, { projectId: 'proj-beta', chatId: groupId }]))
-  })
-
+describe('#7341 别的机器上的 agent', () => {
   describe('listGroupAgentsOnOtherDevices(默认的那一问)', () => {
     const membersOf = (rows: Array<{ user_id: string }> | null, error: { message: string } | null = null) => ({
       from: () => ({ select: () => ({ eq: async () => ({ data: rows, error }) }) }),
@@ -1623,23 +1197,25 @@ describe('#7341 项目群跨设备:预留的群 id、别的机器还在用的群
 describe('#3969 新进程第一次归档唯一的任务', () => {
   it('retains identity, name and seats through archive reconciliation, restart and restored provisioning', async () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
-    const input = { sessionId: 'conv-kept', providerId: 'codex', surface: 'tui' as const, cwd: '/w/kept', projectId: 'proj-alpha' }
-    const original = await provisionCreated(input, deps)
+    const input = { sessionId: 'conv-kept', providerId: 'codex', surface: 'tui' as const, cwd: '/w/kept' }
+    groups.push({ chatId: 'birth-chat', name: '出生群', members: ['owner-1'] })
+    const born = { ...deps, takeBirthGroup: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps
+    const original = await provisionCreated(input, born)
     await settleCloud()
     const name = roster[0].name
     const members = [...groups[0].members]
     const inventory = { getAuth: deps.getAuth, resolveDeviceId: deps.resolveDeviceId,
-      getInventory: async () => ({ sessionIds: ['conv-kept'], projectIds: ['proj-alpha'] }), env: { GUGU_HOME: home } }
+      getInventory: async () => ({ sessionIds: ['conv-kept'] }), env: { GUGU_HOME: home } }
     expect((await reconcileSessionpageAgents(inventory)).reapedAgents).toBe(0)
     vi.resetModules()
     const restarted = await import(REAPER)
     expect((await restarted.reconcileSessionpageAgents(inventory)).reapedAgents).toBe(0)
-    const restored = await provisionCreated(input, deps)
+    const restored = await provisionCreated(input, born)
     await settleCloud()
     expect(restored?.guguAgentUserId).toBe(original?.guguAgentUserId)
     expect(roster[0].name).toBe(name); expect(roster).toHaveLength(1)
     expect(groups[0].members).toEqual(members); expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
-    const fresh = await provisionCreated({ ...input, sessionId: 'conv-new', cwd: '/w/new' }, deps)
+    const fresh = await provisionCreated({ ...input, sessionId: 'conv-new', cwd: '/w/new' }, born)
     await settleCloud()
     expect(fresh?.guguAgentUserId).not.toBe(original?.guguAgentUserId)
     expect(roster).toHaveLength(2); expect(groups[0].members).toHaveLength(members.length + 1)
@@ -1648,17 +1224,17 @@ describe('#3969 新进程第一次归档唯一的任务', () => {
     vi.resetModules()
     const { reconcileSessionpageAgents } = await import(REAPER)
     const only = await provisionCreated(
-      { sessionId: 'conv-only', providerId: 'codex', surface: 'tui', cwd: '/w/o', projectId: 'proj-alpha' }, deps)
+      { sessionId: 'conv-only', providerId: 'codex', surface: 'tui', cwd: '/w/o' }, deps)
     const emptyInventory = {
       getAuth: deps.getAuth,
       resolveDeviceId: deps.resolveDeviceId,
-      getInventory: async () => ({ sessionIds: [], projectIds: ['proj-alpha'] }),
+      getInventory: async () => ({ sessionIds: [] }),
       env: { GUGU_HOME: home } as NodeJS.ProcessEnv,
     }
     const unnamed = await reconcileSessionpageAgents(emptyInventory)
     expect(unnamed.reapedAgents, '空清单不是删除的证据').toBe(0)
     expect(roster).toHaveLength(1)
-    await reconcileSessionpageAgents({ ...emptyInventory, getInventory: async () => ({ sessionIds: ['conv-only'], projectIds: ['proj-alpha'] }) })
+    await reconcileSessionpageAgents({ ...emptyInventory, getInventory: async () => ({ sessionIds: ['conv-only'] }) })
     const missing = await reconcileSessionpageAgents(emptyInventory)
     expect(missing.reapedAgents).toBe(1)
     expect(rpcCalls.filter(call => call.name === 'remove_owned_agent' || call.name === 'cleanup_removed_group_agent')).toEqual([])
