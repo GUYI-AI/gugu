@@ -224,13 +224,11 @@ export class AccountProjectsStore {
   }
 
   /**
-   * 这个群是不是这个账号的项目,按此刻读到的那份答(发文件时决定文件留在这台电脑还是上传)。还没读到 = 等这次读;上次读失败 =
-   * 再读一次;仍读不到就抛 —— ❌ 拿缓存那份或「不是项目」顶上:那会把项目群的文件悄悄传上云。
+   * 这个群是不是这个账号的项目,按此刻读到的那份答(发文件时决定文件留在这台电脑还是上传)。还没读到或读失败 = undefined:
+   * 由 main 自己判(绑在这台电脑上的群不用问;没绑的问一次后端)—— ❌ 拿「不是项目」顶上:那会把项目群的文件悄悄传上云。
    */
-  async isProject(chatId: string): Promise<boolean> {
-    if (this.status !== 'ready') await (this.inFlight ?? this.refresh());
-    if (this.status !== 'ready') throw new Error(`The account's projects are not read: ${this.error ?? 'still loading'}`);
-    return !!this.project(chatId);
+  knownProject(chatId: string): boolean | undefined {
+    return this.status === 'ready' ? !!this.project(chatId) : undefined;
   }
 }
 

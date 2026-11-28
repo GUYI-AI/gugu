@@ -315,6 +315,13 @@ describe('the caller\'s word on whether the chat is one of the account\'s projec
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_chat: 'elsewhere', p_project: 'device-store' })
     expect(f.projectChat).not.toHaveBeenCalled()
   })
+  it('when the window does not know its project list, a chat bound here asks nothing and an unbound one asks once', async () => {
+    const f = fixture()
+    await expect(f.publish.local('group', undefined)).resolves.toBe(true)
+    expect(f.projectChat).not.toHaveBeenCalled()
+    await expect(f.publish.local('ordinary', undefined)).resolves.toBe(false)
+    expect(f.projectChat).toHaveBeenCalledOnce()
+  })
   it('a chat bound here is a project whatever the caller says; the storage setting is still read at commit', async () => {
     const f = fixture()
     await expect(f.publish.local('group', false)).resolves.toBe(true)

@@ -34,10 +34,13 @@ async function publishNative(args: Record<string, unknown>) {
   try { return await window.electronAPI!.invoke('files:publish', args) }
   catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
 }
-/** Whether a chat's file stays on this device is decided by the account's project list, which this window already reads. */
-async function accountProject(chatId: string): Promise<boolean> {
+/**
+ * Whether an unbound chat's file stays on this device: the account's project list, which this window already reads. Never
+ * waited for: before the list is read (or when its read failed) main decides, asking only for a chat this device does not bind.
+ */
+async function accountProject(chatId: string): Promise<boolean | undefined> {
   const { accountProjectsStore } = await import('@/session/renderer/features/projects/stores/account-projects-store')
-  return accountProjectsStore.isProject(chatId)
+  return accountProjectsStore.knownProject(chatId)
 }
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
