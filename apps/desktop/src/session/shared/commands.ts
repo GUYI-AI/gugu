@@ -437,8 +437,8 @@ export const COMMANDS = defineCommands({
   },
   'session.projectHome': {
     defaultHotkey: 'ArrowLeft',
-    label: 'Project Home',
-    description: "Jump to the parent project's home, where a new task is started",
+    label: 'New Task',
+    description: 'Jump to the new task page',
     category: 'Navigation',
     conflictBehavior: 'allow',
     ignoreWhenCodeEditorFocused: true,

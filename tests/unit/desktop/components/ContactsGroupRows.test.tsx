@@ -29,7 +29,6 @@ const chats = [
 ]
 const device = {
   device_id: 'mini', label: 'mac-mini', is_current_device: false, is_online: true,
-  projects: [{ localProjectId: 'p1', name: 'gugu', rootPath: '~/work/gugu', createdAt: '2026-11-01T00:00:00Z', chatId: 'project', folders: [] }],
 } as unknown as Device
 
 async function render() {
@@ -44,11 +43,10 @@ async function render() {
 const row = (id: string) => harness.container.querySelector(`[data-testid="contacts-section-pane"] [data-group-id="${id}"]`) as HTMLElement
 
 describe('contacts Groups page', () => {
-  it('rows say who is inside, which folder, the last activity and unread; newest activity first', async () => {
+  it('rows say who is inside, the last activity and unread; newest activity first', async () => {
     await render()
     const ids = [...harness.container.querySelectorAll<HTMLElement>('[data-testid="contacts-section-pane"] [data-group-id]')].map((r) => r.dataset.groupId)
     expect(ids).toEqual(['project', 'old', 'quiet'])
-    expect(row('project').textContent).toContain('gugu')
     expect(row('project').textContent).toContain('1 人 · 2 Agent')
     expect(row('project').querySelector('[data-slot="chip"][data-shape="count"]')?.textContent).toBe('3')
     expect(row('project').hasAttribute('data-emphasis')).toBe(true)
@@ -57,13 +55,12 @@ describe('contacts Groups page', () => {
     expect(row('old').textContent).not.toContain('名成员')
   })
 
-  it('the drawer is the group profile: number, project folder, no invented group type', async () => {
+  it('the drawer is the group profile: number, no invented group type', async () => {
     await render()
     await clickElement(row('project'))
     const drawer = harness.container.querySelector('[data-testid="contacts-detail-drawer"]') as HTMLElement
-    expect(drawer.textContent).toContain('项目群 · 3 位成员')
-    expect(drawer.textContent).toContain('项目文件夹')
-    expect(drawer.textContent).toContain('mac-mini · ~/work/gugu')
+    expect(drawer.textContent).toContain('3 位成员')
+    expect(drawer.textContent).not.toContain('项目群')
     expect(drawer.textContent).not.toContain('群类型')
     expect(drawer.textContent).toContain('发消息')
   })

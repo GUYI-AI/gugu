@@ -40,10 +40,9 @@ const mocks = vi.hoisted(() => ({
 /** 这次进会话历史带的那一部分(useParams('session-history'));默认什么都不带。 */
 const entry = vi.hoisted(() => ({ params: {} as Record<string, unknown> }));
 // #6956 推到渲染层的事件:按机器分(与真 onMachineEvent 同一个判据,null = 本机),用例自己当主进程往里发。
-// 离线机器的心跳摘要(remoteHostsStore.sessionsOf)、账号上的项目(accountProjectsStore,`bound` = 各台上绑着 webapp 的本地项目)与本地项目表:用例自己摆。
+// 离线机器的心跳摘要(remoteHostsStore.sessionsOf)与本地项目表:用例自己摆。
 const world = vi.hoisted(() => ({
   digests: {} as Record<string, unknown[]>,
-  bound: [] as Array<{ deviceId: string; localProjectId: string }>,
   projects: new Map<string, { id: string; name: string; data: { path: string } }>(),
   projectMachine: {} as Record<string, string>,
 }));
@@ -162,25 +161,16 @@ import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
 import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { runInAction } from 'mobx';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
-
-/** 账号上的项目:webapp(这台电脑上的 p1,加上用例绑在别的机器上的)。 */
-function seedAccounts(): void {
-  thisDeviceId.set([], 'this-computer');
-  runInAction(() => {
-    accountProjectsStore.list = [{ chatId: 'chat-webapp', name: 'webapp', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'this-computer', localProjectId: 'p1' }, ...world.bound] }];
-    accountProjectsStore.status = 'ready';
-  });
-}
 
 const NOW = Date.now();
 const WEBAPP = '/Users/me/work/webapp';
 const BILLING = '/Users/me/work/billing-service';
 /** 主进程给的节 key:webapp 在项目群 chat-webapp 里。 */
 const WEBAPP_SECTION = 'project:chat-webapp';
+/** 离线那台 off 上的 webapp 目录(心跳摘要里的 cwd)。 */
+const OFF_WEBAPP = '/home/off/webapp';
 
 function gugu(overrides: Partial<SessionHistoryRow> & { key: string }): SessionHistoryRow {
   const sessionId = overrides.key.replace('gugu:', '');
@@ -384,8 +374,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     // 别的机器默认什么都没有(它们一直和本机一起被问);要它们有行的用例自己摆。
     mocks.remoteListDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
     world.digests = {};
-    world.bound = [];
-    seedAccounts();
+    thisDeviceId.set([], 'this-computer');
     world.projects = new Map();
     world.projectMachine = {};
     mocks.remoteImport.mockImplementation((_machine: string, _params: { providerSessionId: string }) =>
@@ -696,9 +685,7 @@ describe('会话历史(按目录分节)核心合同', () => {
   });
 
   it('全部机器一起读:同一个项目在本机与 d22 上的任务进同一节,行上标机器;离线那台不去问', async () => {
-    // d22 上的 webapp 是另一台上的本地项目 rp1,与本机 p1 绑在同一个项目群上 ⇒ d22 的主进程也给 project:chat-webapp 这一节。
-    world.bound = [{ deviceId: 'dev-d22', localProjectId: 'rp1' }];
-    seedAccounts();
+    // d22 上的 webapp 是另一台上的本地项目 rp1,与本机 p1 在同一个项目群里 ⇒ d22 的主进程也给 project:chat-webapp 这一节。
     const remoteRow = gugu({ key: 'gugu:remote-w', title: 'd22 上的 webapp 任务', directory: '/home/alice/webapp', updatedAt: NOW - 5 * 60 * 60 * 1000, gugu: { projectId: 'rp1', sessionId: 'remote-w', runtime: 'acp' } });
     mocks.remoteListDirectories.mockImplementation((machine: string) =>
       Promise.resolve(
@@ -805,12 +792,10 @@ describe('会话历史(按目录分节)核心合同', () => {
     }
   });
 
-  it('离线的机器:心跳摘要里的任务按项目归节、行标离线,节尾写哪台离线;点得开的照侧栏的判据打开', async () => {
-    world.bound = [{ deviceId: 'dev-off', localProjectId: 'offp' }];
-    seedAccounts();
+  it('离线的机器:心跳摘要里的任务按目录归节、行标离线,节尾写哪台离线;点得开的照侧栏的判据打开', async () => {
     const summary = (conversationId: string, title: string, at: string, supported: boolean) => ({
       conversationId, projectId: 'offp', title, harness: 'codex', runtime: 'acp', agentStatus: null,
-      lastInteractedAt: at, supported,
+      lastInteractedAt: at, supported, cwd: OFF_WEBAPP,
     });
     world.digests = {
       'dev-off': [
@@ -819,22 +804,23 @@ describe('会话历史(按目录分节)核心合同', () => {
       ],
     };
     render();
-    // 离线那台的行当场就有(心跳摘要),本机的行要等主进程回来:等整节到齐再比次序。
-    const webapp = screen.getByTestId('session-history-section').first();
-    await expandUntil(() =>
-      expect(webapp.getByTestId('session-history-row').all().map((row) => row.element().getAttribute('data-row-key'))).toEqual([
-        'dev-off/gugu:off-1', 'gugu:zebra', 'gugu:alpha', 'dev-off/gugu:off-2',
-      ])
-    );
-    expect(webapp.element().getAttribute('data-section-key')).toBe('project:chat-webapp');
-    expect(webapp.getByTestId('session-history-row-offline').all()).toHaveLength(2);
-    await expect.element(webapp.getByTestId('session-history-section-offline')).toHaveTextContent('off 离线');
+    // 离线那台的行当场就有(心跳摘要),本机的行要等主进程回来:等各节到齐再比。
+    const sectionKeyed = (key: string) => screen.getByTestId('session-history-section').all().find((s) => s.element().getAttribute('data-section-key') === key);
+    const offline = () => sectionKeyed(`dir:dev-off:${OFF_WEBAPP}`)!;
+    await expandUntil(() => {
+      expect(sectionKeyed(WEBAPP_SECTION)).toBeDefined();
+      expect(offline().getByTestId('session-history-row').all().map((row) => row.element().getAttribute('data-row-key'))).toEqual([
+        'dev-off/gugu:off-1', 'dev-off/gugu:off-2',
+      ]);
+    });
+    expect(offline().getByTestId('session-history-row-offline').all()).toHaveLength(2);
+    await expect.element(offline().getByTestId('session-history-section-offline')).toHaveTextContent('off 离线');
     // 别的节里没有离线的行:没有这一句。
-    expect(screen.getByTestId('session-history-section').nth(1).getByTestId('session-history-section-offline').all()).toHaveLength(0);
+    expect(sectionKeyed(WEBAPP_SECTION)!.getByTestId('session-history-section-offline').all()).toHaveLength(0);
     expect(mocks.remoteListDirectories.mock.calls.some(([machine]) => machine === 'dev-off')).toBe(false);
 
-    const actions = webapp.getByTestId('session-history-action').all();
-    expect((actions[3].element() as HTMLButtonElement).disabled).toBe(true);
+    const actions = offline().getByTestId('session-history-action').all();
+    expect((actions[1].element() as HTMLButtonElement).disabled).toBe(true);
     (actions[0].element() as HTMLElement).click();
     await vi.waitFor(() =>
       expect(mocks.openLink).toHaveBeenCalledWith({ kind: 'session', sessionId: 'off-1', projectId: 'offp', deviceId: 'dev-off' })

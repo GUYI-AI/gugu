@@ -96,7 +96,7 @@ export class MachineRegistry {
    * 别人转述的(那台没连着时账号上记着的那份、App 交来的文件夹所在机器、发到那台机器去的参数):只给还没主的 id 定主。
    * 同一台机器可能挂着两条设备行(重装 / 换了设备 id,旧行还在),旧行的账号副本照样写着那批 id —— 让它改主,
    * 每次设备列表一刷新,项目就被旧行抢走、它的工作区和会话却还在活的那台名下,一次调用里的 id 分到两台机器上。
-   * 主只由那台机器自己的回答改(register),与侧栏「连着的那台优先于离线的旧行」(groupRowOrder)同一条。
+   * 主只由那台机器自己的回答改(register)。
    */
   propose(deviceId: string, ids: Iterable<string>): void {
     for (const id of ids) {

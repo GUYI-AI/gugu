@@ -25,7 +25,6 @@ import { readShellSlots } from '@/lib/shellSlots';
 import { AssistantProjectsLibrary } from '@/components/assistant/AssistantProjectsLibrary';
 import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
 import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
-import { useAssistantMachine } from '@renderer/features/assistant/assistant-data';
 import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
 import { AssistantShellPageFrame } from '@renderer/features/assistant/assistant-ui';
 import type { AssistantFigure, AssistantLayerScreen } from '@shared/extensions/assistant-binding';
@@ -265,12 +264,9 @@ function HostPageLayer({ extensionId, kind, onCollapse }: { extensionId: string;
 
 /** The built-in panel's own 项目 page, as its row opens it (assistant-profile.tsx). */
 function AssistantProjectsPage() {
-  const shell = useAssistantShell();
-  const home = shell?.assistant ? shell.home : null;
-  const machine = useAssistantMachine(shell?.assistant?.id ?? null, shell?.chatId ?? null, home, shell?.chatReadFailed);
   // As the built-in panel asks in its chat: the draft goes into the assistant's own composer; the App sees none of it.
   const askInChat = (text: string) => readAssistantShellBridge()?.fillChatDraft(text);
-  return <AssistantProjectsLibrary machine={machine.data} askInChat={askInChat} />;
+  return <AssistantProjectsLibrary askInChat={askInChat} />;
 }
 
 /** The host page over the App's panel, with the host's own controls (`onCollapse`: the panel's collapse; null: none). */

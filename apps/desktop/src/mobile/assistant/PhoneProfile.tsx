@@ -15,12 +15,11 @@ import { useDeviceRename } from '@/hooks/useDeviceRename'
 import { Pencil } from '@/lib/icons'
 import { PageHead } from '@/session/renderer/features/assistant/assistant-ui-parts'
 import type { PhonePageProps } from './MobileAssistantApp'
-import { AssistantProjectsLibrary } from '@/components/assistant/AssistantProjectsLibrary'
 import './phone-profile.css'
 
 /**
  * The phone's own screens under 资料 (the assistant App draws 资料 itself): its settings and their sections, the model and
- * 换形象 pages, devices, and the 项目 / 能力 volumes — each opened as `gugu.assistant.open` opens it.
+ * 换形象 pages, devices, and the 能力 volume — each opened as `gugu.assistant.open` opens it.
  */
 export function PhoneProfile(input: PhonePageProps) {
   const props: PhonePageProps = input.sub?.startsWith('settings:') ? { ...input,
@@ -30,9 +29,8 @@ export function PhoneProfile(input: PhonePageProps) {
   const { t } = useTranslation('assistant')
   const settings = useTranslation('settings').t
   const devices = useDevicesStore()
-  const { sub, go, machine, cloudDeviceId } = props
+  const { sub, go, cloudDeviceId } = props
   const deviceRename = useDeviceRename()
-  if (sub === 'library:workspace') return <AssistantProjectsLibrary machine={machine.state === 'ready' ? machine.machine : null} askInChat={props.askInChat} />
 
   if (sub === 'settings') return <div className="ta-page ta-phone-profile"><PageHead title={t('nav.settings')} /><div className="ta-skin">
     <AssistantSettingsPage panelNavigation sections={['devices']} onOpenPage={(tab) => props.open({ tab })} onOpenSection={(section) => go(`settings:${section}`)} />

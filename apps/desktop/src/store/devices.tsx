@@ -19,7 +19,6 @@ import { useReplica } from '../lib/replica'
 import { withDeviceProjects } from '@gugu/core/cloud/deviceProjects'
 import { withProjectsRead } from './deviceProjectsRead'
 import { listMyDeviceProjects } from '../lib/deviceProjects'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 import { desktopIpc } from '../platform/desktopIpc'
@@ -84,17 +83,6 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   }, [userId])
   const cloudSnapshot = cloudSnapshotOf(cloud)
   const refused = useWakeRefusal(cloudSnapshot)
-
-  // 账号上的项目(项目的唯一来源,桌面与手机同一份):登录的人交给它,什么时候再读由它自己订;登出清空。
-  const signedOut = !authLoading && !authenticatedUser
-  useEffect(() => {
-    if (signedOut) {
-      accountProjectsStore.clear()
-      return
-    }
-    if (!userId) return
-    return accountProjectsStore.start(userId, subscribeAccountRevision)
-  }, [userId, signedOut, subscribeAccountRevision])
 
   // gugu_devices 任何增删改都落账号 revision journal。初始拉取 + durable cursor 覆盖订阅建立前与离线期间的变更。
   // 每条带着是哪一台、是那一行还是它的项目:只读变了的那一样(心跳每 30 秒一条,从前每条都把整个账号的设备和项目重读一遍)。
