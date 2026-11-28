@@ -13,7 +13,6 @@ import { SidebarContainer, SidebarContent } from './sidebar-primitives';
 import { sessionKeyboardNav } from './session-keyboard-nav';
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { SidebarOneListEmpty } from './sidebar-one-list-empty';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { SidebarOneList } from './sidebar-one-list';
@@ -75,7 +74,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
   // The page laid out, ❌ a modal over it (@@@page-modal): the market opened over a group keeps the group's row lit.
   const { pageView: currentView } = useWorkspaceSlots();
   const { isLeftOpen } = useWorkspaceLayoutContext();
-  const { translate } = useSessionMessages();
 
   // #5818 侧栏每一行 hover 要说「这一行是哪个 agent」:本机花名册整份读一次,之后靠 provisioned /
   // renamed 两条既有事件增量更新。要这张表的就是侧栏,所以由它点火;start() 幂等,收起再展开不重读。

@@ -377,8 +377,7 @@ describe('SidebarStore: 别的机器上的会话归到那台机器的项目下',
     for (const id of ['rt-asst', 'rt-kid', 'rt-other']) sessionRegistry.release(id);
   });
 
-  // owner 2026-10-01:别的机器上的 agent 也挂在本机的 agent 下面(反过来也一样),会话列表按「谁派的谁」成组,
-  // 行首的机器标记由 parentProjectId 判(父会话与它不在同一台机器上才画)。
+  // owner 2026-10-01:别的机器上的 agent 也挂在本机的 agent 下面(反过来也一样),会话列表按「谁派的谁」成组。
   it('跨机器的 child 挂在父会话下面', () => {
     acquire('lt-parent', IMPLICIT_SESSION_HOME_PROJECT_ID, 'lc-parent');
     acquire('rt-child', 'd22-app', 'rc-child', 'lc-parent');

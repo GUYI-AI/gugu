@@ -2,7 +2,6 @@ import { installAssistantWorkLedgerHost } from '../../../../sessionpage/assistan
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
-import { err, ok } from '@gugu/session-shared';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionPaneTab } from '@gugu/session-core/session-record/contract';

@@ -24,6 +24,7 @@ import { useAssistantMachine } from '@renderer/features/assistant/assistant-data
 import { connectorOrder } from '@renderer/features/assistant/assistant-connector-order';
 import { useOpenConnector } from '@renderer/features/assistant/assistant-home-integrations';
 import { useAssistantShell } from '@renderer/features/assistant/assistant-shell';
+import { recentPlaces } from '@renderer/features/sessions/task-places';
 import {
   appAssistantConnectorSchema,
   appAssistantConnectorsOf,

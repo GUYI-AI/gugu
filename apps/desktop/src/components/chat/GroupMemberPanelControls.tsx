@@ -147,7 +147,7 @@ export function useGroupMemberPanelControls({ chatId, chatKind, settings, snapsh
       busy,
       editError: error,
     }
-  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, t, topicRemovalHint, topicRemovalLabel, transferOwner])
+  }, [busy, canEditListenMode, canManage, canTransferOwner, error, isGroup, isSelfLeaving, ownsAgent, remove, setListenMode, setRole, topicRemovalHint, topicRemovalLabel, transferOwner])
 
   const profileTrigger = useCallback((memberId: string): { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null => {
     const profile = profileOf(memberId)

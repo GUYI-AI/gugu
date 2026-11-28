@@ -130,8 +130,6 @@ export type ChatAgentRow = {
   sessionId: string;
   depth: number;
   hasChildren: boolean;
-  /** 挂在父会话下的行:父会话的项目(行组件据此决定要不要标项目名)。 */
-  parentProjectId?: string;
   /** 分支计数那枚药丸(子会话数、其中在跑的)。 */
   summary: SessionBranchSummary;
 };
@@ -172,7 +170,7 @@ export function chatAgentSection(entries: readonly ChatAgentEntry[], disclosure:
   const summaries = summarizeSessionBranches(forest);
   const roots = [...forest].sort((a, b) => compareAgentEntries(a.item, b.item));
   const rows: ChatAgentRow[] = [];
-  const visit = (node: SessionTreeNode<ChatAgentEntry>, depth: number, parentProjectId?: string) => {
+  const visit = (node: SessionTreeNode<ChatAgentEntry>, depth: number) => {
     const summary = summaries.get(node.item.id);
     if (!summary) throw new Error(`Session branch summary missing for ${node.item.id}`);
     rows.push({
@@ -180,11 +178,10 @@ export function chatAgentSection(entries: readonly ChatAgentEntry[], disclosure:
       sessionId: node.item.id,
       depth,
       hasChildren: node.children.length > 0,
-      parentProjectId,
       summary,
     });
     if (!disclosure.expanded.has(node.item.id)) return;
-    for (const child of node.children) visit(child, depth + 1, node.item.projectId);
+    for (const child of node.children) visit(child, depth + 1);
   };
   const holds = (node: SessionTreeNode<ChatAgentEntry>): boolean => node.item.id === disclosure.open || node.children.some(holds);
   const stays = (root: SessionTreeNode<ChatAgentEntry>) => sidebarStateGroup(root.item.presentation ?? null) === 'needs-you' || holds(root);

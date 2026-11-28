@@ -39,7 +39,7 @@ import {
 const devicesLog = rendererLogger('devices')
 
 export function DevicesProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
-  const { user: authenticatedUser, loading: authLoading } = useAuth()
+  const { user: authenticatedUser } = useAuth()
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const userId = active ? authenticatedUser?.id ?? null : null
   // 第一帧就用上次那份铺开(读模型的快照),❌ 不是空列表 + 转圈;重读一返回就换成此刻的事实。

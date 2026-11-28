@@ -402,7 +402,6 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
               sessionId={row.sessionId}
               rowVariant="section"
               depth={row.depth}
-              parentProjectId={row.parentProjectId}
               hasChildren={row.hasChildren}
               expanded={sidebarStore.expandedSessionIds.has(row.sessionId)}
               treeSummary={row.summary}

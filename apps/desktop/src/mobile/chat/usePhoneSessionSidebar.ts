@@ -28,9 +28,8 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     time: Date.parse(session.lastInteractedAt ?? '') || 0, agentUserId: session.agent?.userId,
     bornInChatId: session.bornInChatId })))
   // A room's agents are the ones born in it (or one of its topics); there are no projects to live in.
-  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind, projectIds: [],
-    bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId,
-    inProject: () => false })
+  const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({
+    bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId })
   const agentAnchor = (id: string) => standaloneAgentAnchor(id, families, rows)
   const entryId = entry?.startsWith('chat:') ? entry.slice(5) : null
   const entryAnchor = entryId ? viewAnchor(chatViewOf(entryId, summaries))

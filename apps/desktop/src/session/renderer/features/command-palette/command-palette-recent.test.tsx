@@ -193,7 +193,7 @@ describe('renderer task opening and empty Recent', () => {
   });
 
   it('keeps the real sidebar ordering and shared interaction timestamps unchanged', async () => {
-    const sidebarIds = () => fixture.sidebar!.placement.entries.get(PROJECT)!.map(row => row.id);
+    const sidebarIds = () => fixture.sidebar!.placement.entries.map(row => row.id);
     expect(sidebarIds()).toEqual(allIds);
     const beforeTimes = sharedTimes();
     openOld();

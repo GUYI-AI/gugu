@@ -73,8 +73,6 @@ export type SidebarSessionItemProps = {
   /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */
   rowVariant?: 'tree' | 'section';
   depth?: number;
-  /** 父会话所在的项目(挂在父会话下的行才有),用来判断这一行要不要挂机器标记。 */
-  parentProjectId?: string;
   hasChildren?: boolean;
   expanded?: boolean;
   treeSummary?: SessionBranchSummary;
@@ -111,7 +109,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   sessionId,
   rowVariant = 'tree',
   depth = 0,
-  parentProjectId,
   hasChildren = false,
   expanded = false,
   treeSummary,
