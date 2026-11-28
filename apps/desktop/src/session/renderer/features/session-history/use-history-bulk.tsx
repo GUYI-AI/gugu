@@ -397,7 +397,7 @@ export function useHistoryBulk(deps: {
           removeSocialIdentity,
         });
         // 归档掉正开着的那条,屏上那一块跟着收(与 archiveSessionNow 同一步)。
-        for (const ref of outcome.archived) leaveSessionView(ref.projectId, ref.sessionId);
+        for (const ref of outcome.archived) leaveSessionView(ref.sessionId);
         return outcome;
       },
       ({ done, failed, notAttempted }) => {

@@ -35,7 +35,6 @@ export function useLinkNavigation(input: {
   openSender?: (sender: ContactUser, sourceChatId?: string) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, extensionId: string, tab: string) => void
-  openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (extensionId: string, tab: string) => void
   openAssistant: (tasks: boolean) => string | void
@@ -141,17 +140,6 @@ export function useLinkNavigation(input: {
           if(task){window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT,{detail:task}));return 'own' as const}
         }
         // Any other session: the host's task list brings it up (openLinkWith → its sessionProject / bringUp).
-        return
-      }
-      if (target.kind === 'project') {
-        if (!readMobileShell()) state.openProject(target.projectId)
-        else {
-          const [{ deviceSessionsOf, liveDeviceSessions }, { readCachedDevices }, { APP_SHOW_SESSION_EVENT }] = await Promise.all([
-            import('../session/shared/remote-sessions/session-directory'), import('../store/devicesCache'), import('../session/shared/extensions/app-runtime-protocol'),
-          ])
-          if (!readCachedDevices().some((device) => deviceSessionsOf(device, liveDeviceSessions()).projects.some((project) => project.id === target.projectId))) throw new Error('Project is not in your task list')
-          window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { projectId: target.projectId } }))
-        }
         return
       }
       if (target.kind === 'server-login') {

@@ -3,7 +3,6 @@ import { desktopIpc } from '../../../platform/desktopIpc'
 import { finishSignedOut } from '../../../lib/authLogout'
 import { sessionCoordinator } from '../../../lib/sessionCoordinator'
 import { observeRendererSession } from '../../../lib/sessionPublication'
-import { forgetCachedAccountProjectsForOwner } from '../../../session/renderer/features/projects/stores/account-projects-cache'
 import { createAccountClosureV2Controller } from './accountClosureV2Controller'
 
 const notifyClosed = () => {
@@ -28,7 +27,6 @@ export function accountClosureV2Controller() {
       if (sessionCoordinator.getSnapshot().session?.user.id) {
         throw Object.assign(new Error('A new login owns the renderer'), { code: 'wrong_local_owner' })
       }
-      forgetCachedAccountProjectsForOwner(owner)
     }, finishClosedAccount) : null
   return controller
 }

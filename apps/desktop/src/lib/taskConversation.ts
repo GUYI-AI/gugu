@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
+import { directoryDevices, directoryRows, liveDeviceSessions, subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 
 /**
  * The conversation a session's tab is in (`AppWhere.conversation`): the person's private chat with that session's agent, as
@@ -8,7 +8,7 @@ import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, sub
  * yet (its private chat is made when it is provisioned).
  */
 export function useTaskConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  // Subscribed to the one value it is (a chat id), as useTaskProjectChat below: a device heartbeat re-renders nothing here.
+  // Subscribed to the one value it is (a chat id): a device heartbeat re-renders nothing here.
   const read = useCallback(() => taskConversation(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
@@ -22,21 +22,3 @@ function taskConversation(sessionId: string | null | undefined, deviceId?: strin
     .find((row) => row.session.conversationId === sessionId && (!deviceId || row.deviceId === deviceId))?.session.chatId ?? null
 }
 
-/**
- * The task's project group, for Files' chat root. Other Apps keep the task's private conversation. Subscribed to the one
- * value it is (a chat id): device heartbeats and session-list changes that leave it as it was re-render nothing.
- */
-export function useTaskProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  const read = useCallback(() => taskProjectChat(sessionId, deviceId), [sessionId, deviceId])
-  return useSyncExternalStore(subscribeDeviceSessions, read)
-}
-
-function taskProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  if (!sessionId) return null
-  const devices = directoryDevices()
-  const listed = listedSession(deviceId ? devices.filter((device) => device.device_id === deviceId) : devices, liveDeviceSessions(), sessionId)
-  if (!('row' in listed)) return null
-  const { row } = listed
-  return devices.find((device) => device.device_id === row.deviceId)?.projects
-    ?.find((project) => project.localProjectId === row.session.projectId)?.chatId ?? null
-}

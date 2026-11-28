@@ -39,7 +39,6 @@ import { sessionKeyboardNav } from './session-keyboard-nav';
 import { SessionRowShell } from './sidebar-session-row';
 import type { SessionBranchSummary } from './sidebar-session-branch';
 import { nestVerdict, sessionDropTarget } from './session-drop-target';
-import { ProjectBadge } from './remote-host-chip';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { useRowHoverCardOpen, useRowHoverCardTrigger } from '@/components/ui/rowHoverCardController';
 import { SidebarIdentityCard, sidebarIdentityCard } from './sidebar-identity-card';
@@ -211,17 +210,14 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const requestArchive = () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId }));
 
   // 置顶 = the row this task shows as in the left list (rowPinOf), the same state the tab and the chat list show.
-  const pin = rowPinOf(projectId, sessionId, {
+  const pin = rowPinOf(sessionId, {
     pinned: row.isPinned,
     setPinned: (pinned) => withMountedSession(projectId, sessionId, (_session, manager) => void manager.setSessionPinned(sessionId, pinned)),
   });
   const isPinned = pin.pinned;
   const setPinned = pin.setPinned;
-  // #2548 固定到左侧栏 sits next to 置顶, same shape; offered per sidebarPinMenuAction (top-level only).
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({
-    parentSessionId: row.parentSessionId,
-    isPinnedToSidebar: row.isPinnedToSidebar,
-  });
+  // #2548 固定到左侧栏 sits next to 置顶, same shape (sidebarPinMenuAction).
+  const sidebarPin = sidebarPinMenuAction(row.isPinnedToSidebar);
 
   // The row's session menu: the one table (session/shared/session-menu.ts) the tab, the chat list and the phone draw from.
   const menuRun: Partial<Record<SessionMenuAction, () => void>> = {
@@ -255,14 +251,9 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   // 也只是这一行加粗,❌ 出数字(owner 11-05);数字只在聊天页那一行。
   const doneUnread = (agentUserId ? presentation?.emphasis === true : row.status === 'idle' && !row.seen) || notificationCount > 0;
 
-  // owner 10-28:会话列表里不标机器(机器只在悬停卡里写)。只剩一样:挂在父会话下、与父会话不在同一个项目行的 child 标它的项目。
-  const projectLabel =
-    parentProjectId !== undefined ? sidebarStore.nestedProjectLabel(projectId, parentProjectId) : null;
-  const badge = projectLabel ? <ProjectBadge label={projectLabel} /> : null;
-
+  // owner 10-28:会话列表里不标机器(机器只在悬停卡里写)。
   const badges = (
     <>
-      {badge}
       {row.statusSourceFault !== null ? (
         // spec hook-status-derivation「打断边:会话在场文件」:声明了的状态来源读不出 —— 任务照常,只是按 Esc
         // 打断后状态可能不更新。与 fork / 助理那两条同一个形状:前缀小图标,hover 出原因。

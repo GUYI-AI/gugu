@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // #2569 the sample's footer is the new-task composer a project has. It says why it cannot send (no agent ready, one
-// installing), sends by turning the sample into the person's project through the app's own steps, and hands the typed
-// message to that project's new-task box with the sample's context; a step that fails is said under the box and the
-// message stays.
+// installing), sends by turning the sample into the person's local project through the app's own steps, and hands the
+// typed message to the new-task page, that folder chosen, with the sample's context; a step that fails is said under the
+// box and the message stays.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,14 +30,11 @@ const io = vi.hoisted(() => ({
   ensureMounted: vi.fn(),
   inspect: vi.fn(),
   writeFile: vi.fn(),
-  ensureGroup: vi.fn(),
-  listed: new Set<string>(),
   navigate: vi.fn(),
   forget: vi.fn(),
+  requestPlace: vi.fn(),
   logError: vi.fn(),
   toast: vi.fn(),
-  setComposerVerb: vi.fn(),
-  openChat: vi.fn(),
   signedIn: 'u' as string | null,
 }));
 
@@ -71,23 +68,9 @@ vi.mock('@/lib/sampleProject', () => ({
   dismissSampleProject: async () => { await io.dismiss(); },
 }));
 vi.mock('@/lib/assistantShellBridge', () => ({ readAssistantShellBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
-vi.mock('@/lib/composerVerbBridge', () => ({ setComposerVerb: io.setComposerVerb }));
-// The chat list has loaded (the shell published it); the account projects above are drawn as rows.
-vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ listedGroups: new Set<string>() }), subscribeSidebarChatSignals: () => () => {} }));
-vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: io.openChat }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: io.forget }));
-vi.mock('@renderer/features/projects/project-task-entry', async () => {
-  const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
-  return { prepareProjectTask: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
-});
-vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
-  accountProjectsStore: {
-    project: (chatId: string) => (io.listed.has(chatId) ? { chatId, name: '周末去杭州' } : undefined),
-    get projects() { return [...io.listed].map((chatId) => ({ chatId, name: '周末去杭州', archived: false, bindings: [] })); },
-    refresh: vi.fn(),
-  },
-}));
+vi.mock('@renderer/features/sessions/task-places', () => ({ requestNewTaskPlace: io.requestPlace }));
 vi.mock('@renderer/features/projects/stores/project-selectors', () => {
   const projects = new Map<string, unknown>();
   return {
@@ -100,7 +83,11 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => {
       },
       ensureMounted: io.ensureMounted,
     }),
-    getProjectStore: (projectId: string) => ({ error: undefined, mountedProject: { data: { repositoryWorkspaceId: `${projectId}:folder` } } }),
+    getProjectStore: (projectId: string) => ({
+      error: undefined,
+      data: { path: `/folder/of/${projectId}` },
+      mountedProject: { data: { repositoryWorkspaceId: `${projectId}:folder` } },
+    }),
     asMounted: (store: { mountedProject?: unknown } | undefined) => store?.mountedProject,
   };
 });
@@ -109,7 +96,7 @@ vi.mock('@renderer/features/settings/app-settings-client', () => ({
 }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: {
-    projects: { inspectProjectPath: io.inspect, ensureProjectGroup: io.ensureGroup },
+    projects: { inspectProjectPath: io.inspect },
     workspace: { files: { writeFile: io.writeFile } },
   },
 }));
@@ -117,7 +104,7 @@ vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { nav
 vi.mock('@renderer/utils/logger', () => ({ log: { error: io.logError, warn: vi.fn() } }));
 
 const { SampleComposer, SAMPLE_DRAFT_KEY } = await import('./sample-composer');
-const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
+const { composerDrafts, NEW_SESSION_DRAFT_KEY } = await import('@renderer/features/sessions/composer-drafts');
 const { resetSampleConversion, sampleConversion, sampleConversionOf } = await import('./sample-conversion');
 const { zhCNSampleProject } = await import('./content/zh-CN');
 
@@ -146,18 +133,12 @@ beforeEach(() => {
   io.key = { version: 1, dismissed: false };
   io.directory = '/Users/p/projects';
   io.taken = new Set();
-  io.listed = new Set();
   io.signedIn = 'u';
-  for (const mock of [io.record, io.dismiss, io.createProject, io.ensureMounted, io.inspect, io.writeFile, io.ensureGroup, io.navigate, io.forget, io.logError, io.toast, io.setComposerVerb, io.openChat]) mock.mockReset();
+  for (const mock of [io.record, io.dismiss, io.createProject, io.ensureMounted, io.inspect, io.writeFile, io.navigate, io.forget, io.requestPlace, io.logError, io.toast]) mock.mockReset();
   let created = 0;
-  io.createProject.mockImplementation(async () => {
-    const projectId = `project-${++created}`;
-    io.listed.add(`chat-of-${projectId}`);
-    return projectId;
-  });
+  io.createProject.mockImplementation(async () => `project-${++created}`);
   io.inspect.mockImplementation(async ({ path }: { path: string }) => ({ isDirectory: io.taken.has(path), isGitRepo: false }));
   io.writeFile.mockResolvedValue({ success: true, data: { success: true, bytesWritten: 1 } });
-  io.ensureGroup.mockImplementation(async (projectId: string) => ({ success: true, data: { chatId: `chat-of-${projectId}` } }));
   composerDrafts.set(SAMPLE_DRAFT_KEY, typed);
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
@@ -166,7 +147,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   composerDrafts.discard(SAMPLE_DRAFT_KEY);
-  composerDrafts.discard(projectDraftKey('project-1'));
+  composerDrafts.discard(NEW_SESSION_DRAFT_KEY);
 });
 
 describe('the sample project\'s composer (#2569)', () => {
@@ -199,7 +180,7 @@ describe('the sample project\'s composer (#2569)', () => {
     expect(io.composer).toMatchObject({ blocked: false, blockReason: null });
   });
 
-  it('sending makes the project in the default directory beside a taken name, writes the three files, makes the group, and hands the message over', async () => {
+  it('sending makes the project in the default directory beside a taken name, records it, writes the three files, and hands the message to the new-task page in that folder', async () => {
     io.taken.add('/Users/p/projects/周末去杭州');
     await render();
     await send();
@@ -210,18 +191,19 @@ describe('the sample project\'s composer (#2569)', () => {
     expect(io.writeFile.mock.calls.map(([projectId, folder, name, body]) => [projectId, folder, name, body])).toEqual(
       zhCNSampleProject.files.map((file) => ['project-1', 'project-1:folder', file.name, file.text]),
     );
-    expect(io.ensureGroup).toHaveBeenCalledWith('project-1');
-    expect(io.record.mock.calls.map(([became]) => became)).toEqual([{ projectId: 'project-1' }, { projectId: 'project-1', chatId: 'chat-of-project-1' }]);
-    // The typed message now belongs to the project's new-task box, with the sample's request and files as context.
-    const moved = composerDrafts.forKey(projectDraftKey('project-1'));
+    expect(io.record.mock.calls.map(([became]) => became)).toEqual([{ projectId: 'project-1' }]);
+    // The typed message now belongs to the new-task page's box, with the sample's request and files as context.
+    const moved = composerDrafts.forKey(NEW_SESSION_DRAFT_KEY);
     expect(moved.prompt).toBe(typed);
     expect(moved.handoff).toMatchObject({ sendWhenReady: true, picked: input });
     const request = zhCNSampleProject.messages.find((message) => message.kind === 'task');
     expect(moved.handoff?.hiddenContext).toContain(request && 'text' in request ? request.text : 'missing request');
     for (const file of zhCNSampleProject.files) expect(moved.handoff?.hiddenContext).toContain(file.name);
-    expect(io.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(composerDrafts.get(SAMPLE_DRAFT_KEY)).toBe('');
+    expect(io.requestPlace).toHaveBeenCalledWith({ machine: null, path: '/folder/of/project-1', projectId: 'project-1' });
+    expect(io.navigate).toHaveBeenCalledWith('new-session');
     expect(io.forget).toHaveBeenCalledOnce();
-    expect(sampleConversion).toMatchObject({ owner: 'u', status: 'handed-off', chatId: 'chat-of-project-1' });
+    expect(sampleConversion).toMatchObject({ owner: 'u', status: 'handed-off' });
     // #2589 review 5: dismissed on the account at the hand-off, ❌ left to the task's in-memory completion.
     expect(io.dismiss).toHaveBeenCalledOnce();
   });
@@ -230,7 +212,7 @@ describe('the sample project\'s composer (#2569)', () => {
     io.dismiss.mockRejectedValueOnce(new Error('settings row locked'));
     await render();
     await send();
-    expect(io.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(io.navigate).toHaveBeenCalledWith('new-session');
     expect(io.toast).toHaveBeenCalledWith({ tier: 'error', title: 'projects.sample.dismissFailed', description: 'projects.sample.dismissFailedHint' });
     expect(JSON.stringify(io.logError.mock.calls)).toContain('settings row locked');
   });
@@ -247,19 +229,15 @@ describe('the sample project\'s composer (#2569)', () => {
     );
   });
 
-  // #2589 review 2
-  it('on another computer than the one that made it: opens that project\'s group with the message in its new-task box; makes nothing', async () => {
-    io.key = { version: 2, dismissed: false, projectId: 'project-on-the-laptop', chatId: 'chat-of-the-laptop-project' };
-    io.listed.add('chat-of-the-laptop-project');
+  it('the new-task box already holds an unsent message: says what to do next, keeps the sample\'s message, opens nothing', async () => {
+    composerDrafts.set(NEW_SESSION_DRAFT_KEY, 'something else');
     await render();
     await send();
-    expect(io.createProject).not.toHaveBeenCalled();
-    expect(io.ensureGroup).not.toHaveBeenCalled();
-    expect(io.setComposerVerb).toHaveBeenCalledWith('chat-of-the-laptop-project', 'task', typed, { name: '周末去杭州', joinable: true, inGroup: true });
-    expect(io.openChat).toHaveBeenCalledWith('chat-of-the-laptop-project', false);
-    expect(io.forget).toHaveBeenCalledOnce();
-    expect(io.dismiss).toHaveBeenCalledOnce();
-    expect(composerDrafts.get(SAMPLE_DRAFT_KEY)).toBe('');
+    expect(host.querySelector<HTMLElement>('[role="alert"]')?.dataset.sampleComposerFailure).toBe('open');
+    expect(composerDrafts.get(SAMPLE_DRAFT_KEY)).toBe(typed);
+    expect(composerDrafts.forKey(SAMPLE_DRAFT_KEY).handoff).toBeNull();
+    expect(io.navigate).not.toHaveBeenCalled();
+    expect(io.dismiss).not.toHaveBeenCalled();
   });
 
   // #2589 review 1
@@ -298,27 +276,27 @@ describe('the sample project\'s composer (#2569)', () => {
   });
 
   // The line under the box says what the person can do next; the internal reason goes to the log only (user-copy-leak-check).
-  it('the group cannot be made: says what to do next, logs why, keeps the message; sending again continues with the same project', async () => {
-    io.ensureGroup.mockResolvedValueOnce({ success: false, error: { type: 'cloud-failed', message: 'the cloud did not answer' } });
+  it('the files cannot be written: says what to do next, logs why, keeps the message; sending again continues with the same project', async () => {
+    io.writeFile.mockResolvedValueOnce({ success: false, error: { type: 'io', message: 'disk is full' } });
     await render();
     await send();
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('projects.sample.convert.group');
-    expect(JSON.stringify(io.logError.mock.calls)).toContain('the cloud did not answer');
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe('projects.sample.convert.files');
+    expect(JSON.stringify(io.logError.mock.calls)).toContain('disk is full');
     expect(composerDrafts.get(SAMPLE_DRAFT_KEY)).toBe(typed);
     expect(io.navigate).not.toHaveBeenCalled();
     await send();
     expect(io.createProject).toHaveBeenCalledOnce();
-    expect(io.navigate).toHaveBeenCalledWith('project', { projectId: 'project-1' });
+    expect(io.navigate).toHaveBeenCalledWith('new-session');
   });
 
   it('while it works, the send is held and the box says what is happening', async () => {
     let finish!: (value: unknown) => void;
-    io.ensureGroup.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    io.writeFile.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     await render();
     await send();
     expect(io.composer?.blocked).toBe(true);
     expect(host.querySelector('[data-sample-composer-status]')?.textContent).toBe('projects.sample.convert.working');
-    await act(async () => finish({ success: true, data: { chatId: 'chat-of-project-1' } }));
+    await act(async () => finish({ success: true, data: { success: true, bytesWritten: 1 } }));
     await flush();
     expect(sampleConversion.status).toBe('handed-off');
   });

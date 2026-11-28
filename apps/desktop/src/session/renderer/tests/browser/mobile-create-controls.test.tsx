@@ -30,12 +30,11 @@ machines.push({ ...machines[0]!, device: { ...machines[0]!.device, device_id: 'P
 const options: SessionpageSessionCreateOptions = { projects: [], lastUsed: null, harnesses: ['codex', 'claude', 'pi'].map((id) => ({ id, name: id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude Code' : 'Pi', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] })) }
 let root: Root | null = null, host: HTMLDivElement | null = null
 function Harness({ projectTask = false }: { projectTask?: boolean }) {
-  const [machineId, setMachine] = useState('Mac'), [projectId, setProject] = useState<string | null>(null)
+  const [machineId, setMachine] = useState('Mac')
   const [selection, setSelection] = useState<CreateSelection>({ harness: 'codex', model: null, effort: null, permissionMode: null })
   const [skills, setSkills] = useState<CreationSkill[]>([])
-  const projects = [{ chatId: 'project', name: '一个用于窄屏验收的长项目名称', homes: new Map<string, string>() }]
   return <><CreateTarget machines={machines} machine={machines.find((m) => m.device.device_id === machineId)} machineLabel={(d) => d.label}
-    onMachine={setMachine} projects={projects} project={projects.find((p) => p.chatId === projectId) ?? null} onProject={setProject} busy={false}
+    onMachine={setMachine} busy={false}
     projectTask={projectTask ? { open: false, onFolder: () => undefined } : undefined}
     configuration={{ options, selection, onChange: setSelection, models: null, modelsState: 'ready', skills, onSkills: setSkills }} />
     <div style={{ flex: '0 0 auto' }}><ChatComposer mobile editorOptions={{ inputTestId: 'chat-composer' }} onSubmit={vi.fn()} inputHeader={<SelectedCreationSkills skills={skills} onChange={setSkills} />} /></div>
@@ -63,17 +62,6 @@ it.each(['light', 'dark'] as const)('%s: configure first, then a text draft hide
   await page.getByTestId('agent-watch-create-model-device').click()
   await page.getByRole('radio', { name: 'Cloud' }).click()
   await page.getByRole('button', { name: '关闭', exact: true }).click()
-  await page.getByTestId('agent-watch-create-project').click()
-  const panel = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-controls-sheet"]')!
-  const project = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-project"]')!
-  const work = host!.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-model-device"]')!
-  await Promise.all(panel.getAnimations().map(animation => animation.finished))
-  expect(panel.getBoundingClientRect().width).toBe(320)
-  expect(project.getBoundingClientRect().top - panel.getBoundingClientRect().bottom).toBeCloseTo(8)
-  expect(panel.querySelector('.gg-phone-composer-sheet-handle')).toBeNull()
-  expect(project.getAttribute('aria-expanded')).toBe('true')
-  expect(work.getAttribute('aria-expanded')).toBe('false')
-  await page.getByRole('radio', { name: '一个用于窄屏验收的长项目名称' }).click()
   await page.getByTestId('agent-watch-create-skills').click()
   await page.getByRole('checkbox', { name: /会议记录/ }).click()
   await until('skill tag alone does not hide the menu', () => !!host?.querySelector('[data-testid="agent-watch-create-skill-tags"]') && !host?.querySelector('[data-phone-composer-controls][data-editing]'))

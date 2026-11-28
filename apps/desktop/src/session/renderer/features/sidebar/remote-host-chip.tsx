@@ -1,4 +1,4 @@
-import { Folder, Monitor, Server } from '@/lib/icons';
+import { Monitor, Server } from '@/lib/icons';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@renderer/lib/ui/tooltip';
 import { cn } from '@renderer/utils/utils';
 
@@ -23,22 +23,6 @@ export function HostMark({ local = false, label, dimmed = false, long = false, .
         }
       />
       <TooltipContent className={long ? 'max-w-72' : 'whitespace-nowrap'}>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** 挂在父会话下、却在别的项目里的会话,行首那枚项目标记(与机器标记同一个形状,悬停出项目名)。 */
-export function ProjectBadge({ label }: { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span data-project-badge={label} aria-label={label} className="text-foreground-tertiary-passive flex shrink-0 items-center">
-            <Folder className="size-3" />
-          </span>
-        }
-      />
-      <TooltipContent className="whitespace-nowrap">{label}</TooltipContent>
     </Tooltip>
   );
 }

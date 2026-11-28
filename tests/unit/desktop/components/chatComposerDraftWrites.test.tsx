@@ -17,19 +17,16 @@ import { i18n } from '../../../../apps/desktop/src/i18n'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewTask'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
-import { runInAction } from 'mobx'
-import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,
 }))
 
-// The task folder card's project is the account project of this group (accountProjectsStore); 'machine' has its folder.
-beforeEach(() => runInAction(() => {
-  accountProjectsStore.list = [{ chatId: 'chat', name: 'Project', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'machine', localProjectId: 'project' }] }]
-  accountProjectsStore.status = 'ready'
-}))
-afterEach(() => accountProjectsStore.clear())
+// The task folder card's folders are my agents' working directories in this group: my agent works in /project on 'machine'.
+const taskChat = {
+  chats: [chat({ id: 'chat', kind: 'group', name: 'Project group', member_user_ids: ['project-agent'] })],
+  identitiesById: { 'project-agent': { id: 'project-agent', type: 'agent', display_name: 'Codex', owner_user_id: 'owner', device_id: 'machine', local_path: '/project' } } as never,
+}
 
 let harness: ReturnType<typeof createReactHarness>
 const input = () => harness.container.querySelector<HTMLElement>('[data-testid="chat-composer"]')!
@@ -112,14 +109,11 @@ describe('chat editor draft writes', () => {
     vi.spyOn(sessionRpc, 'fetchCreateModels').mockResolvedValue({ harness: 'codex', transport: 'acp', models: [], efforts: [], selected: null, selectedEffort: null, harnessState: 'unknown', harnessReason: null, guguReason: null })
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
-        localProjectId: 'project', name: 'Project', rootPath: '/project', createdAt: '2026-10-26T00:00:00Z', chatId: 'chat',
-        folders: [{ workspaceId: 'workspace', kind: 'root', path: '/project', attachedAt: null }],
-      }] })] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')
-      await renderWithAppProviders(harness, <Host />)
+      await renderWithAppProviders(harness, <Host />, { auth: { id: 'owner' }, chat: taskChat })
       const chatInput = input()
       await act(async () => { writeComposer(chatInput, 'group message draft'); requestGroupAgentCreation('chat') })
       const sheet = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!

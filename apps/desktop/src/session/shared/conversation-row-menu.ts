@@ -1,8 +1,8 @@
 import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } from './menu-table'
 
 /**
- * One action table for a conversation — a DM with a person, a group, a topic, a project's group (menu-table.ts). The
- * topics popup of a group header, a project row and its contacts row draw from it. A chat-list row (desktop right-click,
+ * One action table for a conversation — a DM with a person, a group, a topic (menu-table.ts). The topics popup of a
+ * group header and a contacts row draw from it. A chat-list row (desktop right-click,
  * phone long-press) draws from the personal table below ({@link personalConversationMenu}).
  *
  * Dissolving a group and deleting a topic are in no menu (menu-table.ts @@@menu-order, rule 4): rare, irreversible and
@@ -10,10 +10,10 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
  */
 export type ConversationRowAction =
   | 'open-chat' | 'set-alias' | 'mark-read' | 'mark-unread' | 'pin' | 'notifications'
-  | 'mark-topics-read' | 'leave-group' | 'remove-contact' | 'remove-project'
-export type ConversationMenuEntry = 'topic-popup' | 'project-row' | 'contacts' | 'contacts-group'
+  | 'mark-topics-read' | 'leave-group' | 'remove-contact'
+export type ConversationMenuEntry = 'topic-popup' | 'contacts' | 'contacts-group'
 export type ConversationRowMenuState = {
-  kind: 'dm' | 'group' | 'topic' | 'project'
+  kind: 'dm' | 'group' | 'topic'
   hasUnread: boolean
   pinned?: boolean
   notificationsMuted?: boolean
@@ -28,7 +28,6 @@ export type ConversationRowMenuState = {
 export type ConversationMenuItem = MenuTableItem<ConversationRowAction>
 
 const LEAVE_IN_CONTACTS_OR_ROW = 'Leaving is on the group\'s own row in the chat list and in contacts.'
-const PROJECT_ROW = 'The project row stands for the project; its conversation\'s own actions are on its chat-list row.'
 /** The actions an entry leaves out, each with its reason. */
 export const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, ConversationRowAction> = {
   'topic-popup': {
@@ -37,14 +36,6 @@ export const CONVERSATION_MENU_EXCLUDES: MenuExcludes<ConversationMenuEntry, Con
     pin: 'The popup has its own topic pin, the icon on each row (it orders the topics in this popup).',
     notifications: 'The popup is a quick reader of the group\'s topics; notifications are on the topic\'s chat-list row.',
     'leave-group': LEAVE_IN_CONTACTS_OR_ROW,
-  },
-  'project-row': {
-    'open-chat': 'Clicking the row opens it.',
-    'mark-unread': PROJECT_ROW,
-    pin: PROJECT_ROW,
-    notifications: PROJECT_ROW,
-    'mark-topics-read': 'Only the topics popup lists one group\'s topics.',
-    'leave-group': PROJECT_ROW,
   },
   contacts: {
     'mark-topics-read': 'Only the topics popup lists one group\'s topics.',
@@ -71,11 +62,6 @@ function allItems(state: ConversationRowMenuState): ConversationMenuItem[] {
       ? { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' }
       : { id: 'mark-unread', label: contacts('contextMenu.markUnread'), icon: 'unread' },
   ]
-  if (state.kind === 'project') {
-    // Remove the project: rare and destructive, asks first; the project row's only other action (a short menu).
-    items.push({ id: 'remove-project', label: messaging('chatList.removeProject'), icon: 'trash', danger: true })
-    return items
-  }
   items.push(
     // Pin: a few times a week, keeping the conversations in hand at the top.
     { id: 'pin', label: messaging(state.pinned ? 'chatList.unpin' : 'chatList.pin'), icon: state.pinned ? 'unpin' : 'pin' },

@@ -11,9 +11,7 @@ import {
   remoteSessionKey,
 } from './remote-hosts-store';
 
-// 账号上的项目(accountProjectsStore 的来源):各用例给定那一份。
-const accountList = vi.hoisted(() => ({ projects: [] as Array<{ chatId: string; name: string; archived: boolean; bindings: Array<{ deviceId: string; localProjectId: string }> }> }));
-vi.mock('@/lib/deviceProjects', () => ({ listMyAccountProjects: async () => accountList.projects, listMyDeviceProjects: async () => ({}) }));
+vi.mock('@/lib/deviceProjects', () => ({ listMyDeviceProjects: async () => ({}) }));
 
 const device = (overrides: Partial<RemoteHostDevice> = {}): RemoteHostDevice => ({
   id: 'dev-1',
@@ -239,15 +237,10 @@ describe('没连着的机器照账号上记着的那份', () => {
   it('projects a legacy assistant host as Tasks by identity, including late identity and detached projects', async () => {
     const { appState, sidebarStore } = await import('@renderer/lib/stores/app-state');
     const { isWorkspaceProject } = await import('@renderer/features/sessions/session-home-project-constants');
-    const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
     const store = new RemoteHostsStore();
     const legacy = record({ localProjectId: 'legacy-assistant-project', name: 'renamed', folders: [] });
     const ordinary = record({ localProjectId: 'ordinary-project', name: '助理' });
-    // The assistant host's project is no account project; the ordinary one is.
-    accountList.projects = [{ chatId: 'chat-ordinary', name: '助理', archived: false, bindings: [{ deviceId: 'ordinary-machine', localProjectId: ordinary.localProjectId }] }];
     store.start();
-    await accountProjectsStore.refresh();
-    await vi.waitFor(() => expect(accountProjectsStore.status).toBe('ready'));
     const summary = { conversationId: 'legacy-conversation', projectId: legacy.localProjectId, projectName: 'renamed', title: 'existing history', harness: 'codex', runtime: 'acp' as const, agentStatus: null, lastInteractedAt: null, supported: true };
     let listed = [device({ id: 'legacy-cloud', isOnline: false, directTerminal: false, projects: [legacy], sessionDigest: [summary] }),
       device({ id: 'ordinary-machine', isOnline: false, directTerminal: false, projects: [ordinary] })];
@@ -263,13 +256,9 @@ describe('没连着的机器照账号上记着的那份', () => {
       expect(isWorkspaceProject(original)).toBe(true);
       expect(appState.projects.projects.get(legacy.localProjectId)).toBe(original);
       expect(original.data).toMatchObject({ id: legacy.localProjectId, path: '/srv/repo', rootFolderDetached: true });
-      expect(sidebarStore.orderedProjects.map(project => project.id)).not.toContain(legacy.localProjectId);
-      expect(sidebarStore.rowProjectIdOf(legacy.localProjectId)).toBe(legacy.localProjectId);
       expect(sidebarStore.placement.nodeById.get(summary.conversationId)?.item.projectId).toBe(legacy.localProjectId);
-      expect(sidebarStore.rowOfSession(legacy.localProjectId, summary.conversationId)).toBeNull();
       expect(store.listedProject(summary.conversationId)).toBe(legacy.localProjectId);
       expect(isWorkspaceProject(appState.projects.projects.get(ordinary.localProjectId)!)).toBe(false);
-      expect(sidebarStore.orderedProjects.map(project => project.id)).toContain(ordinary.localProjectId);
     } finally { off(); }
   });
 

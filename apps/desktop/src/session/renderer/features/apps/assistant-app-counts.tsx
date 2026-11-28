@@ -1,7 +1,7 @@
 // #1925 (API 44) 内置「助理」面板资料页那几行的数(设备、连接应用、项目)和开通「连应用」那一步的列表,按同一份读法读出来
 // 交给主进程,给读得到助理的 App 当 `status.counts` / `status.connectors`(assistant-binding.ts)。
 // 每一个数与内置那一行同源、同一个读缓存键:设备 = 壳的 deviceCount;连接应用 = 它家那台的集成 + 聊天渠道
-// (assistantApplicationCounts);项目 = 左栏的项目(appState.sidebar.orderedProjects)。
+// (assistantApplicationCounts);项目 = 我的任务最近在的文件夹(task-places recentPlaces)。
 // 每个数是一个读的状态:读到了(ready + 数)/ 还在读(loading)/ 读不到(unreadable,内置那一行说「暂时读不到资源」的时候)。❌ 拿 0 顶。
 // 列表 = 它家那台的集成(与连接应用那一行同一份读),按 connectorOrder 排:名字、图标(宿主自带那一套画成 data: 图)、连没连。
 // ❌ 账号名、❌ 连接里的任何东西。点一家 = `gugu.assistant.connect`,走内置那一步同一个 useOpenConnector(它家那台的连接框)。
@@ -18,7 +18,6 @@ import { assistantApplicationCounts } from '@/components/assistant/assistant-app
 import type { AssistantHomePlace } from '@/lib/assistantHome';
 import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
 import { platform } from '@/platform';
-import { appState } from '@renderer/lib/stores/app-state';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { useAssistantMachine } from '@renderer/features/assistant/assistant-data';
@@ -110,8 +109,8 @@ export const AssistantAppCountsSource = observer(function AssistantAppCountsSour
     connectedApps: machineFailed || appsFailed || refreshFailure(chat) !== null ? UNREADABLE
       : apps.state === 'value' && chat.state === 'value'
         ? ready(assistantApplicationCounts(apps.value.items, apps.value.configured, apps.value.statuses, chat.value)) : LOADING,
-    // The desktop's sidebar holds them; a window without the agent runtime has no such list to count.
-    projects: platform.capabilities.agentRuntime ? ready(appState.sidebar.orderedProjects.length) : UNREADABLE,
+    // The desktop's sessions hold them; a window without the agent runtime has no such list to count.
+    projects: platform.capabilities.agentRuntime ? ready(recentPlaces(new Set()).length) : UNREADABLE,
   });
   const connectors = appAssistantConnectorsOf(machineFailed || appsFailed ? UNREADABLE
     : apps.state === 'value' ? ready(connectorsOf(apps.value.items, apps.value.configured, i18n.language)) : LOADING);

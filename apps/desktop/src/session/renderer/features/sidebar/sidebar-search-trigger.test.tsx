@@ -44,10 +44,7 @@ it('with a group open, the panel opens scoped to that group', async () => {
   expect(chips).toEqual([{ kind: 'in', chatId: 'grp-1' }]);
 });
 
-it('a project, or no group, opens it unscoped', async () => {
-  runInAction(() => innerSidebarChat.set({ kind: 'project', chatId: 'project-chat' }));
-  await click();
-  expect(chips).toEqual([]);
+it('no group opens it unscoped', async () => {
   runInAction(() => innerSidebarChat.set(null));
   await click();
   expect(chips).toEqual([]);

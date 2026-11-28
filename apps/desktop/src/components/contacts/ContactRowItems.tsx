@@ -5,8 +5,6 @@ import { displayName } from '@/lib/contactsListSort'
 import { Avatar } from '../Avatar'
 import { AvatarUnread } from '../AvatarUnread'
 import { ListRow } from '../ui/ListRow'
-import { Chip } from '../ui/Chip'
-import { Folder } from '@/lib/icons'
 import { formatCalendarDay } from '@/i18n/format'
 import type { GroupRowFacts } from './groupRowFacts'
 import { ContactGroupAvatar, SelectionCheckbox } from './ContactSearch'
@@ -93,7 +91,6 @@ export function GroupSectionRow({
         emphasis={facts.calls > 0 || facts.news}
         leading={<AvatarUnread calls={facts.calls} news={facts.news}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
         title={groupDisplayName(group)}
-        accessory={facts.project ? <Chip className="gap-1"><Folder size={12} aria-hidden="true" />{facts.project.project.name}</Chip> : undefined}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}
         onClick={onSelect}

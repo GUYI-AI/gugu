@@ -1,5 +1,5 @@
 import { Command } from 'cmdk';
-import { FolderOpen, MessageSquare, Search } from '@/lib/icons';
+import { MessageSquare, Search } from '@/lib/icons';
 import { useObserver } from 'mobx-react-lite';
 import { useState } from 'react';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -8,14 +8,12 @@ import { commandDescription, commandLabel } from '@renderer/lib/commands/command
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { getEffectiveHotkey, isHostCommandId, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts';
 import { rpc } from '@renderer/lib/ipc';
-import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { Shortcut } from '@renderer/lib/ui/shortcut';
 import { COMMANDS } from '@shared/commands';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { getCommandIcon } from './command-icons';
 import { PALETTE_ITEM_CLASS } from './palette-item-styles';
-import { PaletteProjectsGroup } from './palette-projects-group';
 import { PaletteChatGroups } from './palette-chats';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { PaletteSessionItem } from './palette-session-item';
@@ -56,7 +54,6 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
   const commandsMode = query.startsWith('>');
   const search = commandsMode ? query.slice(1).trim() : query.trim();
   const debouncedQuery = useDebounce(search, 100);
-  const { navigate } = useNavigate();
   const keyboard = useShortcutOverrides();
   const { translate } = useSessionMessages();
   const reading = useReplica(commandPaletteSearch, commandsMode ? null : [debouncedQuery], { keepPrevious: true });
@@ -83,8 +80,6 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
         icon: def ? getCommandIcon(def.iconKey) : undefined, hotkey: hostId ? getEffectiveHotkey(hostId, keyboard) : null };
     })
     , search, ({ title, description }) => [title, description]));
-  // 本机索引负责召回(短查询的 LIKE 没有分数);排序与 @ 选人同一套,同分保留索引给的顺序。
-  const ranked = results ? rankPaletteMatches(results, search, (item) => [item.title], { recallOnly: true }) : null;
   const tasks = useObserver(() => {
     if (!results) return null;
     const recent = commandsMode || search ? [] : recentTaskIds();
@@ -101,7 +96,6 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
       ...item, deviceLabel: remoteHostsStore.device(item.deviceId)!.label,
     })), search, sidebarStore.assistantAgentId, recent);
   });
-  const projects = ranked ? ranked.filter((item) => item.kind === 'project') : null;
 
   return (
     <Command className="flex flex-col overflow-hidden" shouldFilter={false} loop>
@@ -150,16 +144,6 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
                 })}
               </Command.Group>
             )}
-            {search ? projects && projects.length > 0 && (
-              <Command.Group heading={translate('palette.projects')} className={readingGroupClass}>
-                {projects.map((item) => (
-                  <Command.Item key={item.id} value={`project:${item.id}`} className={PALETTE_ITEM_CLASS}
-                    onSelect={() => { done(); navigate('project', { projectId: item.id }); }}>
-                    <FolderOpen size={14} /><span className="flex-1 truncate">{item.title}</span>
-                  </Command.Item>
-                ))}
-              </Command.Group>
-            ) : <PaletteProjectsGroup currentProjectId={undefined} limit={5} onDone={done} navigate={navigate} />}
             <PaletteChatGroups query={search} groupClassName={GROUP_CLASS} onDone={done} />
             {/* Switching is by name only; what was said is the search panel's: the last row hands the words over. */}
             {search && (

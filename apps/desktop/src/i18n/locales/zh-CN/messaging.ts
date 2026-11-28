@@ -308,7 +308,6 @@ export default {
     "emptyHintMobile": "请在「项目」页右上角创建智能体以开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
-    "removeProject": "移除项目",
     "markAllRead": "全部标为已读",
     "markAllReadFailed": "未能全部标为已读，请重试",
     "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",

@@ -14,17 +14,14 @@ import { publishRendererSession } from '@/lib/sessionPublication'
 import { chatService } from '@/lib/chat'
 import { i18n } from '@/i18n'
 import '@/i18n/registerMessagingCatalog'
-import { createReactHarness, device, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, createReactHarness, device, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
-import { runInAction } from 'mobx'
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 
-// The task folder card's project is the account project of this group (accountProjectsStore); 'machine' has its folder.
-beforeEach(() => runInAction(() => {
-  accountProjectsStore.list = [{ chatId: 'position-task', name: '测试项目', archived: false, activeAt: '2026-01-01T00:00:00.000Z', bindings: [{ deviceId: 'machine', localProjectId: 'project' }] }]
-  accountProjectsStore.status = 'ready'
-}))
-afterEach(() => accountProjectsStore.clear())
+// The task folder card's folders are my agents' working directories in this group: my agent works in /fixture on 'machine'.
+const taskChat = {
+  chats: [chat({ id: 'position-task', kind: 'group', name: '测试项目', member_user_ids: ['position-agent'] })],
+  identitiesById: { 'position-agent': { id: 'position-agent', type: 'agent', display_name: 'Codex', owner_user_id: 'owner', device_id: 'machine', local_path: '/fixture' } } as never,
+}
 import '@gugu/session-ui/styles/global'
 import '@gugu/session-ui/theme/theme.css'
 import '@gugu/session-ui/theme/semantic.css'
@@ -68,10 +65,7 @@ const screenshotHead = import.meta.env.VITE_QA_SOURCE_HEAD as string | undefined
 
 function ProjectTaskComposer() {
   const base = useDevicesStore()
-  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
-    localProjectId: 'project', name: '测试项目', rootPath: '/fixture', createdAt: '2026-11-07T00:00:00Z', chatId: 'position-task',
-    folders: [{ workspaceId: 'workspace', kind: 'root', path: '/fixture', attachedAt: null }],
-  }] })] }}><PhoneGroupAgentCreation chatId="position-task" name="测试项目" /></DevicesContext.Provider>
+  return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><PhoneGroupAgentCreation chatId="position-task" name="测试项目" /></DevicesContext.Provider>
 }
 
 function Composer({ surface }: { surface: Surface }) {
@@ -123,7 +117,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     </header>
     <div style={{ flex: 1, minHeight: 80 }} />
     {surface === 'agent' ? <Composer surface={surface} /> : <ChatBottomDock reserve><Composer surface={surface} /></ChatBottomDock>}
-  </>, { contacts: {}, auth: { id: 'owner' } })
+  </>, { contacts: {}, auth: { id: 'owner' }, chat: taskChat })
   let composerHost: HTMLElement = harness.container
   if (surface === 'new-task') {
     await act(async () => { requestGroupAgentCreation('position-task') })

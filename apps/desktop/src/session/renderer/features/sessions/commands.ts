@@ -248,8 +248,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
           // 并且按**默认范围**走(只这一条)——一个不弹的确认不能替用户勾上递归。
           execute() {
             // 归档后离开这项 task 的视图由 requestArchiveSession 统一负责(只在这次归档带走了这项
-            // task 全部活会话时才离开)—— 它还认得独立任务住的隐藏 task-home 项目,这里原来那条
-            // 无条件 navigate('project') 会把人送进那个用户从没见过的项目主页。
+            // task 全部活会话时才离开)。
             const sessionId = archiveTargetSessionId();
             if (!sessionId) return;
             requestArchiveSession({ projectId, sessionId });
@@ -276,7 +275,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
           // 置顶 the row this task shows as in the left list, as every session menu does (sidebar-pin-actions `rowPinOf`).
           ...(() => {
             const row = sessionData
-              ? rowPinOf(projectId, sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore?.setPinned(pinned) })
+              ? rowPinOf(sessionData.id, { pinned: sessionData.isPinned === true, setPinned: (pinned) => void sessionPageStore?.setPinned(pinned) })
               : null;
             return {
               label: translateSessionMessage(row?.pinned ? 'task.unpin' : 'task.pin'),

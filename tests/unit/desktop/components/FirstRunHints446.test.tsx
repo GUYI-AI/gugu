@@ -57,7 +57,7 @@ function addEntry(device: Device, id: FirstRunHintId) {
   entry.dataset.firstRunHint = id
   entry.dataset.firstRunDevice = device
   if (device === 'desktop' && id === 'assistant') entry.dataset.rail = 'assistant'
-  if (id === 'collaboration') entry.innerHTML = device === 'phone' ? '<button data-testid="phone-partners-project">Project</button>' : '<button>Projects</button>'
+  if (id === 'collaboration') entry.innerHTML = device === 'phone' ? '<button data-testid="phone-partners-friend">Friend</button>' : '<button>Groups</button>'
   region.append(entry)
   document.body.append(region)
   cleanup.push(() => region.remove())

@@ -333,7 +333,6 @@ function InnerLayout({
       if (!page) throw new Error('App tab is unavailable')
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
-    openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: openChatTarget,
     openAssistant: (tasks) => {
       setOpenedPhoneApp(null); setActiveTab(mobile ? 'assistant' : 'tasks')
@@ -1093,9 +1092,6 @@ function InnerLayout({
                     onPushedChange={setPartnersPushed}
                     onSwitchToChat={handleSwitchToChat}
                     onOpenGroupChat={handleOpenGroupChat}
-                    onOpenProjectGroup={(chatId) => navigateMobile(() => {
-                      openChatTarget(chatId)
-                    }, 'push')}
                   />
                 </div>
               </div>

@@ -17,7 +17,7 @@ await import('../../../../apps/desktop/src/store/devicesRead')
 
 const mocks = vi.hoisted(() => ({
   listDevices: vi.fn(),
-  // The account project list also re-reads on identification (it subscribes itself): every subscriber is kept.
+  // Every subscriber to the identification is kept.
   identified: new Set<() => void>(),
 }))
 
@@ -25,7 +25,7 @@ vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ us
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: { listDevices: mocks.listDevices } }))
 // The assistant marker's resubscription watch (myAssistant, signal tier) rides the account's private bus: no socket in a unit test.
 vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ useMyAssistant: () => ({ state: 'value', value: { agentId: null, provisionDeviceId: null }, stale: false, error: null }) }))
-vi.mock('../../../../apps/desktop/src/lib/deviceProjects', () => ({ listMyDeviceProjects: async () => [], listMyAccountProjects: async () => [] }))
+vi.mock('../../../../apps/desktop/src/lib/deviceProjects', () => ({ listMyDeviceProjects: async () => [] }))
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({
   useChatStore: () => ({ subscribeAccountRevision: () => () => undefined }),
 }))

@@ -1,4 +1,3 @@
-import { FolderInput } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
 import React from 'react';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
@@ -14,7 +13,6 @@ import { SidebarContainer, SidebarContent } from './sidebar-primitives';
 import { sessionKeyboardNav } from './session-keyboard-nav';
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { SidebarOneListEmpty } from './sidebar-one-list-empty';
-import { useSidebarDrop } from './use-sidebar-drop';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { screenLayout } from '@renderer/app/screen-layout';
@@ -126,7 +124,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
     navigate('new-session');
   };
 
-  const { isDragOver, onDragOver, onDragEnter, onDragLeave, onDrop } = useSidebarDrop();
 
   // 壳画的对话列表要知道:正看着哪条对话(那一行高亮)。#2548 内层侧栏开着时是它那个群 / 项目:点进它里面的一个智能体,
   // 正文换成那条会话,那一行仍亮着(innerSidebarChat 是 mobx 的 box,这个 observer 读它就跟着变)。
@@ -158,7 +155,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // 界面减法 #10: the zero rail keeps the shell's warm translucent ground (no fill of its own); a line on its right
         // edge parts it from the content (#52).
         'relative flex h-full flex-col border-r border-border text-foreground-tertiary-muted transition-colors',
-        isDragOver && 'bg-background-2 ring-2 ring-inset ring-border-2',
         // 界面减法 #53 #69: a row is a 52px square block on the rail (padding 6 around its 40px avatar), 52 tall open, 6 apart; its
         // unread mark sits on the avatar's top-right corner (AvatarUnread) and the row has no end (no time, no muted bell). Its
         // text (name, preview) follows the open/close progress through the scroll box's mask (followNamesMask).
@@ -173,20 +169,8 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
         // Variables, ❌ padding classes on the box: the content layer spans the same gutters (@@@sidebar-blank-drags-window).
         'data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter:8px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[--sidebar-gutter-end:4px] data-[sidebar-rail]:[&_[data-region=sidebar-scroll]]:[scrollbar-gutter:stable]'
       )}
-      onDragOver={onDragOver}
-      onDragEnter={onDragEnter}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
     >
-      {isDragOver && (
-        <div className="pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center gap-2 bg-background-tertiary/80 backdrop-blur-sm">
-          <FolderInput className="size-8 text-foreground" />
-          <span className="text-xs font-medium text-foreground">
-            {translate('sidebar.dropToAddProject')}
-          </span>
-        </div>
-      )}
-      {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group, a project or the sample. */}
+      {/* The one-time bubble (C9) on the head comes up when the inner sidebar appears: a group or the sample. */}
       <RailHint list={listRef} />
       <SidebarOneListHead innerShownFor={innerSidebarShownFor.get()} />
       <SidebarContainer ref={belowRailRowRef} className="min-h-0 w-full flex-1 border-r-0">

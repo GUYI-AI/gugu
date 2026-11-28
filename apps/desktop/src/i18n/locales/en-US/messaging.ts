@@ -309,7 +309,6 @@ export default {
     "emptyHintMobile": "Use “Create agent” in Projects to start your first conversation",
     "enableNotifications": "Enable notifications",
     "markRead": "Mark as read",
-    "removeProject": "Remove Project",
     "markAllRead": "Mark all as read",
     "markAllReadFailed": "Could not mark chats as read. Try again.",
     "markAllReadPartial": "{{count}} chats could not be marked as read. Try again.",

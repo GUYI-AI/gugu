@@ -14,7 +14,6 @@ import { sessionRegistry } from '@renderer/features/sessions/stores/session-regi
 import type { SessionPageStore } from '@renderer/features/sessions/stores/session-store';
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
 import { CommandPaletteModal } from './command-palette-modal';
-import { sidebarOf } from '@renderer/features/sidebar/mirror-account-projects.testing';
 
 type ProjectManager = ConstructorParameters<typeof SidebarStore>[0];
 const fixture = vi.hoisted(() => ({
@@ -74,7 +73,6 @@ vi.mock('@renderer/lib/ui/shortcut', () => ({ Shortcut: () => null }));
 vi.mock('@renderer/lib/components/agent-status-indicator', () => ({ AgentStatusIndicator: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: vi.fn() }));
 vi.mock('@/lib/guguLinks', () => ({ followLink: vi.fn() }));
-vi.mock('./palette-projects-group', () => ({ PaletteProjectsGroup: () => null }));
 vi.mock('./palette-chats', () => ({ PaletteChatGroups: () => null }));
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
@@ -123,7 +121,7 @@ beforeEach(() => {
       mountedProject: { sessionManager: { sessions: pages, provisionSession: vi.fn(async () => {}) } } }]]),
     mountProject: vi.fn(async () => {}),
   } as unknown as ProjectManager;
-  fixture.sidebar = sidebarOf(fixture.projects);
+  fixture.sidebar = new SidebarStore(fixture.projects);
   fixture.results = freshIds.map(id => ({ kind: 'session', id, projectId: PROJECT, title: id,
     subtitle: '', score: 0, lastInteractedAt: pages.get(id)!.data.lastInteractedAt }));
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });

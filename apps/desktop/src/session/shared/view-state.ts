@@ -185,11 +185,9 @@ export type NavigationSnapshot = {
  * desktop sidebar (section folds, the 项目 | 对话 layout and page, #2548) and an unread `sessionSortBy`: restore ignores them.
  */
 export type SidebarSnapshot = {
-  expandedProjectIds?: string[];
   expandedSessionIds?: string[];
   idleExpandedProjectIds?: string[];
   /** What the user folded away (sidebar-folds). */
   folds?: string[];
-  projectOrder?: string[];
   sessionOrderByProject?: Record<string, string[]>;
 };

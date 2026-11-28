@@ -33,6 +33,19 @@ export function chosenPlace(chatId: string): TaskPlace | undefined {
   return chosenPlaces.get(chatId);
 }
 
+/** The place the next new-task page opens in, handed over from elsewhere (the sample project's folder); taken once. */
+let newTaskPlace: TaskPlace | undefined;
+
+export function requestNewTaskPlace(place: TaskPlace): void {
+  newTaskPlace = place;
+}
+
+export function takeNewTaskPlace(): TaskPlace | undefined {
+  const place = newTaskPlace;
+  newTaskPlace = undefined;
+  return place;
+}
+
 /** A directory's machine as this side routes it: this computer's device id reads as null. */
 export function machineOfDevice(deviceId: string, localDeviceId: string | null): string | null {
   return deviceId === localDeviceId ? null : deviceId;

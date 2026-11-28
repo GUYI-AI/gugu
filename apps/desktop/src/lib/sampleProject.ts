@@ -5,12 +5,12 @@ import { rendererLogger } from './log'
 // for it. This one account key is the only thing that decides whether it is shown. Only the new
 // first-run intro writes it, so accounts that existed before never get the sample; a dismissal keeps
 // the key, so the sample never comes back on any device.
-// #2569 the first message sent in the sample turns it into a real project. Version 2 records how far that got:
-// `projectId` once the project exists (a retry or another window continues with it, ❌ makes a second one), `chatId`
-// once its files are written and its group exists (the sample gives way wherever that project is listed).
+// #2569 the first message sent in the sample turns it into a real local project. Version 2 records `projectId` once
+// that project exists (a retry or another window continues with it, ❌ makes a second one; the sample gives way).
+// Older version 2 keys may also carry a `chatId` (the project group, now gone); it is accepted and ignored.
 export type SampleProjectState =
   | { version: 1; dismissed: boolean }
-  | { version: 2; dismissed: boolean; projectId: string; chatId?: string }
+  | { version: 2; dismissed: boolean; projectId: string }
 const KEY = 'sampleProject'
 const log = rendererLogger('sample-project')
 const listeners = new Set<(userId: string) => void>()
@@ -25,7 +25,7 @@ export function parseSampleProject(config: Record<string, unknown>): SampleProje
   if (version !== 2 || typeof projectId !== 'string' || !projectId || (chatId !== undefined && (typeof chatId !== 'string' || !chatId))) {
     throw new Error('Invalid sample project state')
   }
-  return { version: 2, dismissed, projectId, ...(chatId ? { chatId } : {}) }
+  return { version: 2, dismissed, projectId }
 }
 
 /** Read failures propagate: the caller shows no sample and logs, ❌ guesses either way. */
@@ -67,11 +67,11 @@ export async function dismissSampleProject(userId: string): Promise<void> {
  * #2569 Record how far turning the sample into a project got, on the latest row (another window may have written since).
  * A key that is gone or malformed is not guessed over: the save fails and says so.
  */
-export async function recordSampleProjectConversion(userId: string, became: { projectId: string; chatId?: string }): Promise<void> {
+export async function recordSampleProjectConversion(userId: string, became: { projectId: string }): Promise<void> {
   await updateOwnSettings(userId, 'user', (config) => {
     const state = parseSampleProject(config)
     if (!state) throw new Error('This account has no sample project to turn into a project')
-    return { ...config, [KEY]: { version: 2, dismissed: state.dismissed, projectId: became.projectId, ...(became.chatId ? { chatId: became.chatId } : {}) } }
+    return { ...config, [KEY]: { version: 2, dismissed: state.dismissed, projectId: became.projectId } }
   })
   notifySampleProject(userId)
 }
