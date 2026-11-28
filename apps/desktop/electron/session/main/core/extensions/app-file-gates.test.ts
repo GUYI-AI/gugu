@@ -16,7 +16,8 @@ const f = vi.hoisted(() => ({
   saveAskedAt: undefined as string | undefined,
   openIn: vi.fn(async () => undefined),
   windowsNames: false,
-  recorded: vi.fn(async () => null as { projectId: string; path: string } | null),
+  sessions: vi.fn(async () => ({ sessions: [] as unknown[], unreached: [] as unknown[] })),
+  agentSession: vi.fn(async () => null as { projectId: string; sessionId: string } | null),
   token: vi.fn(async () => null as string | null),
 }));
 // `windowsNames`: one case names saved files as Windows does (`:` saved as `_`) on this real disk. Only `entryPath`, the one
@@ -43,10 +44,10 @@ vi.mock('@main/lib/events', () => {
 vi.mock('@main/core/app/service', () => ({ appService: { openIn: f.openIn } }));
 vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
 vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: f.token, resolveAccountFile: vi.fn(), publishAccountFile: vi.fn() }));
-vi.mock('@shared/extensions/app-files-core', async (original) => ({ ...(await original<object>()), recordedProjectFolder: f.recorded }));
+vi.mock('@main/core/session-timeline/service', () => ({ sessionOfAgent: f.agentSession }));
 vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: {}, localFileService: { removed() {}, renamed() {} }, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/extensions/extension-icon', () => ({ renderExtensionIcon: vi.fn() }));
-vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: async (id: string) => id === 'dev-here' }) }));
+vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: async (id: string) => id === 'dev-here', sessions: f.sessions }) }));
 vi.mock('@main/core/extensions/app-programs-elsewhere', () => ({ sessionMachine: f.machine, callOnSessionMachine: f.remote }));
 vi.mock('@main/core/extensions/extension-agent-context', () => ({ agentSessionContext: async () => ({ workspaceRoot: f.root, projectId: 'p', workspaceId: 'w' }) }));
 vi.mock('@main/core/runtime/runtime-manager', () => ({ runtimeManager: { acquire: async () => ({ value: { git: { openWorktree: async () => { throw new Error('no git'); } } }, release: async () => undefined }) } }));
@@ -368,7 +369,7 @@ describe('listing', () => {
   });
 });
 
-describe('a project folder on another machine', () => {
+describe('a group folder on another machine', () => {
   const place = { workspace: 'folder:dev-b/w1' };
   it('asks for all-machines before anything goes there', async () => {
     f.capabilities.add('files:read');
@@ -387,31 +388,42 @@ describe('a project folder on another machine', () => {
     await expect(writeAppFileChunk(page(), { place, path: 'a.txt', offset: 0, data: '', done: true } as never)).rejects.toThrow(/read-only/);
     expect(f.remote).not.toHaveBeenCalled();
   });
-  it('opening one of its files opens it beside the page, in its project on that machine as the account records it', async () => {
+  it("opening one of its files opens it as its agent's session's file on that machine", async () => {
     f.capabilities.add('files:read').add('files:read:all-machines');
-    f.token.mockResolvedValue(`x.${Buffer.from(JSON.stringify({ sub: '22222222-2222-4222-8222-222222222222' })).toString('base64url')}.x`);
-    f.recorded.mockResolvedValueOnce({ projectId: 'p-b', path: '/home/b/repo' });
+    const listed = (deviceId: string, agent: string | null, listsAgents = true) => ({ deviceId, label: deviceId, listsAgents, session: { conversationId: `s-${agent}`, projectId: 'p-b', ...(agent ? { agent: { userId: agent } } : {}) } });
+    f.sessions.mockResolvedValueOnce({ sessions: [listed('dev-c', 'w1'), listed('dev-b', 'w9'), listed('dev-b', 'w1')], unreached: [] });
     await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toEqual({
-      kind: 'peek',
-      target: { kind: 'folder', place, deviceId: 'dev-b', projectId: 'p-b', workspaceId: 'w1', path: 'docs/x.pdf', absolutePath: '/home/b/repo/docs/x.pdf', name: 'x.pdf', ask: false },
+      kind: 'session',
+      target: { sessionId: 's-w1', projectId: 'p-b', deviceId: 'dev-b', path: 'docs/x.pdf', ask: false },
     });
-    expect(f.recorded).toHaveBeenLastCalledWith(expect.any(String), '22222222-2222-4222-8222-222222222222', { deviceId: 'dev-b', workspaceId: 'w1' });
-    // A Windows machine's path keeps its own separator.
-    f.recorded.mockResolvedValueOnce({ projectId: 'p-b', path: 'C:\\repo' });
-    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'docs/x.pdf' } })).resolves.toMatchObject({ target: { absolutePath: 'C:\\repo\\docs\\x.pdf' } });
   });
-  it('opening one of its files asks for all-machines, and says so when the account no longer has the folder', async () => {
+  it('opening one of its files asks for all-machines, and says why when its session is not found', async () => {
     f.capabilities.add('files:read');
     await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toThrow(/files:read:all-machines/);
     f.capabilities.add('files:read:all-machines');
-    f.token.mockResolvedValue(`x.${Buffer.from(JSON.stringify({ sub: '22222222-2222-4222-8222-222222222222' })).toString('base64url')}.x`);
-    f.recorded.mockResolvedValueOnce(null);
+    f.sessions.mockResolvedValueOnce({ sessions: [], unreached: [] });
     await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toMatchObject({ code: 'not-found' });
+    // A machine that could not be asked is not a folder that is gone.
+    f.sessions.mockResolvedValueOnce({ sessions: [], unreached: [{ deviceId: 'dev-b', label: 'B', detail: 'offline' }] });
+    await expect(openWithTarget(page(), { ref: { workspace: place.workspace, id: 'x.txt' } })).rejects.toMatchObject({ code: 'unavailable' });
   });
   it('watching one of its files hears nothing, and fails nothing', async () => {
     f.capabilities.add('files:read').add('files:read:all-machines');
     const stop = await watchAppFile(page(), { workspace: place.workspace, id: 'x.txt' }, () => undefined);
     expect(stop()).toBeUndefined();
+  });
+});
+
+describe("a group folder on this computer", () => {
+  it("is its agent's session's working copy here, and not-found when that agent has no task here", async () => {
+    f.capabilities.add('files:read');
+    fs.writeFileSync(path.join(f.root, 'a.txt'), 'here');
+    f.agentSession.mockResolvedValueOnce({ projectId: 'p', sessionId: 's-here' });
+    await expect(listAppFiles(page(), { place: { workspace: 'folder:dev-here/agent-1' } })).resolves.toEqual([expect.objectContaining({ id: 'a.txt' })]);
+    expect(f.agentSession).toHaveBeenLastCalledWith('agent-1');
+    releaseWorkingCopies(7);
+    f.agentSession.mockResolvedValueOnce(null);
+    await expect(listAppFiles(page(), { place: { workspace: 'folder:dev-here/agent-1' } })).rejects.toMatchObject({ code: 'not-found' });
   });
 });
 

@@ -164,18 +164,18 @@ describe('places and file refs, as a call names them', () => {
   });
 });
 
-describe('a project folder as a place', () => {
-  it('names its machine and its folder, and nothing else parses as one', () => {
-    expect(workspaceFolder({ workspace: folderWorkspace('dev-a', 'w1') })).toEqual({ deviceId: 'dev-a', workspaceId: 'w1' });
-    expect(workspaceTarget({ workspace: 'folder:dev-a/w1' })).toEqual({ folder: { deviceId: 'dev-a', workspaceId: 'w1' } });
+describe('a group folder as a place', () => {
+  it('names its machine and its agent, and nothing else parses as one', () => {
+    expect(workspaceFolder({ workspace: folderWorkspace('dev-a', 'w1') })).toEqual({ deviceId: 'dev-a', agentId: 'w1' });
+    expect(workspaceTarget({ workspace: 'folder:dev-a/w1' })).toEqual({ folder: { deviceId: 'dev-a', agentId: 'w1' } });
     expect(workspaceFolder({ workspace: 'session:s1' })).toBeNull();
     for (const bad of ['folder:', 'folder:a/', 'folder:/w', 'folder:a']) {
       expect(workspaceFolder({ workspace: bad })).toBeNull();
       expect(() => workspaceTarget({ workspace: bad })).toThrow();
     }
     // The rest is one key, looked up as it stands: it never becomes a path.
-    expect(workspaceFolder({ workspace: 'folder:a/b/c' })).toEqual({ deviceId: 'a', workspaceId: 'b/c' });
-    expect(workspaceFolder({ workspace: 'folder:a/..' })).toEqual({ deviceId: 'a', workspaceId: '..' });
+    expect(workspaceFolder({ workspace: 'folder:a/b/c' })).toEqual({ deviceId: 'a', agentId: 'b/c' });
+    expect(workspaceFolder({ workspace: 'folder:a/..' })).toEqual({ deviceId: 'a', agentId: '..' });
   });
 });
 

@@ -13,7 +13,6 @@ import {
   AppFileError,
   contentTypeOf,
   createAppFiles,
-  recordedProjectFolder,
   requireHandedOr,
   sourceMessageIdsOf,
   tooLargeError,
@@ -29,7 +28,7 @@ import {
   fileSearchOf,
   folderOf,
   isWorkspace,
-  workspaceFolder, workspaceSession,
+  sessionWorkspace, workspaceFolder, workspaceSession,
   workspaceTarget,
   placeKey,
   placeOf,
@@ -264,13 +263,13 @@ function chatSurface(page: DesktopFilePage): FileSurface {
 }
 
 /**
- * The folder on this computer a call names: a session's working copy, found the one way main finds a session's
- * (`agentSessionContext`, as an App tool call's `_meta` does); a project's root folder, the one its sessions run in
- * (`listProjectFolders`). A session not on this computer or with no such folder here, a project not on this computer,
- * is `not-found`; whether anything has opened it since this computer started does not matter. The same files, gates and
- * watch either way: a folder is a folder.
+ * The folder on this computer a call names, canonical (`@@@canonical-path`) and there: a session's working copy, found the
+ * one way main finds a session's (`agentSessionContext`, as an App tool call's `_meta` does); a group folder, the working copy
+ * of its agent's session here (the roster binds the agent to it); a project's root folder, the one its sessions run in
+ * (`listProjectFolders`). A session not on this computer or with no such folder here, an agent with no session here, a
+ * project not on this computer, is `not-found`; whether anything has opened it since this computer started does not matter.
+ * The same files, gates and watch either way: a folder is a folder.
  */
-/** A working copy's folder on this computer, as its record has it: canonical (`@@@canonical-path`), and there. */
 export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoot: CanonicalPath; projectId: string; workspaceId: string | null }> {
   const there = async (root: CanonicalPath) => {
     await fs.stat(root).catch(() => { throw new AppFileError('not-found', `${root} is no longer on this computer`); });
@@ -280,10 +279,10 @@ export async function localRootOf(place: WorkspacePlace): Promise<{ workspaceRoo
   if ('folder' in target) {
     const { otherMachines } = await import('@main/core/sessions/session-family');
     if (!(await otherMachines().isThisDevice(target.folder.deviceId))) throw new AppFileError('not-found', 'This folder is on another computer');
-    const { projectFolderOfWorkspace } = await import('@main/core/projects/operations/project-folders');
-    const folder = await projectFolderOfWorkspace(target.folder.workspaceId);
-    if (!folder) throw new AppFileError('not-found', 'This folder is no longer in a project on this computer');
-    return { workspaceRoot: await there(folder.path), projectId: folder.projectId, workspaceId: folder.workspaceId };
+    const { sessionOfAgent } = await import('@main/core/session-timeline/service');
+    const bound = await sessionOfAgent(target.folder.agentId);
+    if (!bound) throw new AppFileError('not-found', 'The agent this folder belongs to has no task on this computer');
+    return localRootOf({ workspace: sessionWorkspace(bound.sessionId) });
   }
   if ('project' in target) {
     const { projectRootFolder } = await import('@main/core/projects/operations/project-folders');
@@ -569,7 +568,7 @@ export async function watchAppFile(page: DesktopFilePage, value: unknown, hear: 
     return watchWorkingCopyFile(ref, ref.id, hear, handedOf(page));
   }
   const session = workspaceSession(ref);
-  // A project folder's file elsewhere is read as it stands: no session there to hear it through.
+  // A group folder's file elsewhere is read as it stands: its id names an agent, not a session to hear it through.
   return session ? hearElsewhere(session, { file: ref.id }, hear) : () => undefined;
 }
 
@@ -641,7 +640,7 @@ async function elsewhereGated(page: DesktopFilePage, place: WorkspacePlace): Pro
   return true;
 }
 
-/** A project folder's machine when that is another one; null for this computer's, and for any other kind of place. */
+/** A group folder's machine when that is another one; null for this computer's, and for any other kind of place. */
 async function folderElsewhere(place: WorkspacePlace): Promise<{ deviceId: string } | null> {
   const folder = workspaceFolder(place);
   if (!folder) return null;
@@ -656,6 +655,22 @@ async function sessionElsewhere(place: WorkspacePlace): Promise<{ sessionId: str
   const { sessionMachine } = await import('./app-programs-elsewhere');
   const machine = await sessionMachine(sessionId);
   return machine ? { sessionId, projectId: machine.projectId, deviceId: machine.deviceId } : null;
+}
+
+/**
+ * The session of one of my agents on another machine (a group folder there), as that machine lists its sessions. A machine
+ * that could not be asked, or too old to say whose a session is, is `unavailable` — never taken for one without it.
+ */
+async function agentSessionElsewhere(deviceId: string, agentId: string): Promise<{ sessionId: string; projectId: string | null }> {
+  const { otherMachines } = await import('@main/core/sessions/session-family');
+  const { sessions, unreached } = await otherMachines().sessions(null, { fresh: true });
+  const row = sessions.find((each) => each.deviceId === deviceId && each.session.agent?.userId === agentId);
+  if (row) return { sessionId: row.session.conversationId, projectId: row.session.projectId || null };
+  const unasked = unreached.some((machine) => machine.deviceId === deviceId || machine.deviceId === null)
+    || sessions.some((each) => each.deviceId === deviceId && !each.listsAgents);
+  throw new AppFileError(unasked ? 'unavailable' : 'not-found', unasked
+    ? 'The computer this folder is on could not be asked which task it belongs to'
+    : 'The agent this folder belongs to has no task on that computer');
 }
 
 /**
@@ -972,21 +987,13 @@ export async function openWithTarget(
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     return { kind: 'session', target: { sessionId: elsewhere.sessionId, projectId: elsewhere.projectId, deviceId: elsewhere.deviceId, path: name, ask } };
   }
-  // A project folder on another machine: the window opens it beside the page the way it opens one of this computer's, its
-  // bytes read on that machine (the window routes its project's calls there) — the project and path the account records.
+  // A group folder on another machine is its agent's session's working copy there: opened as that session's file is.
   const there = await folderElsewhere(ref);
   if (there) {
     mayTouch(page, ref, ['files:read', 'files:write'], 'opening');
     await elsewhereGated(page, ref);
-    const account = await signedIn();
-    if (!account) throw new AppFileError('denied', 'Nobody is signed in on this computer');
-    const { workspaceId } = workspaceFolder(ref)!;
-    const recorded = await recordedProjectFolder(account.token, account.userId, { deviceId: there.deviceId, workspaceId });
-    if (!recorded) throw new AppFileError('not-found', 'This folder is no longer in a project on that computer');
-    // That machine's own path: a Windows root keeps its separator.
-    const join = /^[A-Za-z]:\\/.test(recorded.path) ? path.win32.join : path.posix.join;
-    const absolutePath = join(recorded.path, name);
-    return { kind: 'peek', target: { kind: 'folder', place: { workspace: ref.workspace }, deviceId: there.deviceId, projectId: recorded.projectId, workspaceId, path: name, absolutePath, name: path.posix.basename(name), ask } };
+    const session = await agentSessionElsewhere(there.deviceId, workspaceFolder(ref)!.agentId);
+    return { kind: 'session', target: { ...session, deviceId: there.deviceId, path: name, ask } };
   }
   await outsideOnlyAsOpened(page, ref);
   const copy = await localFolder(page, ref);

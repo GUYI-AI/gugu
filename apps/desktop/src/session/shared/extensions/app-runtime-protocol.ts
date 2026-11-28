@@ -203,8 +203,8 @@ export interface AppWhere {
   widget?: AppWidget;
 }
 
-/** What a workspace id names: a session's working copy, or a project's root folder. */
-export type WorkspaceTarget = { session: string } | { project: string } | { folder: { deviceId: string; workspaceId: string } };
+/** What a workspace id names: a session's working copy, a project's root folder, or a group's folder (one of my agents' working copy). */
+export type WorkspaceTarget = { session: string } | { project: string } | { folder: { deviceId: string; agentId: string } };
 
 /**
  * A file, named so that where it lives is said: a working-copy file by its workspace and its path there (`id`, or `name`
@@ -240,15 +240,18 @@ export const sessionWorkspace = (sessionId: string): string => `session:${sessio
  */
 export const WORKSPACE_APP_ID = 'workspace';
 export const projectWorkspace = (projectId: string): string => `project:${projectId}`;
-/** One folder of a project, on the machine that has it (`ctx.chat.folders`): a project may hold several, on several machines. */
-export const folderWorkspace = (deviceId: string, workspaceId: string): string => `folder:${deviceId}/${workspaceId}`;
+/**
+ * One folder of a project group (`ctx.chat.folders`): the working copy of one of my agents in it, on the machine that agent
+ * works on. A group may hold several, on several machines.
+ */
+export const folderWorkspace = (deviceId: string, agentId: string): string => `folder:${deviceId}/${agentId}`;
 
-/** The project folder a workspace id names, and its machine; null for a session's or a project's. */
-export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; workspaceId: string } | null {
+/** The group folder a workspace id names: its machine and the agent whose working copy it is; null for a session's or a project's. */
+export function workspaceFolder(place: { workspace?: string | null } | null | undefined): { deviceId: string; agentId: string } | null {
   const match = place?.workspace ? WORKSPACE_ID.exec(place.workspace) : null;
   if (match?.[1] !== 'folder') return null;
   const at = match[2]!.indexOf('/');
-  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), workspaceId: match[2]!.slice(at + 1) } : null;
+  return at > 0 && at < match[2]!.length - 1 ? { deviceId: match[2]!.slice(0, at), agentId: match[2]!.slice(at + 1) } : null;
 }
 
 /** What a workspace id names. What is not one throws `invalid`. */
@@ -257,7 +260,7 @@ export function workspaceTarget(place: WorkspacePlace): WorkspaceTarget {
   if (!match) throw invalidPlace(`workspace is a working copy's id, as ctx.workspace.id gives it — ${JSON.stringify(place.workspace)} is not one`);
   if (match[1] === 'folder') {
     const folder = workspaceFolder(place);
-    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a project folder's id`);
+    if (!folder) throw invalidPlace(`${JSON.stringify(place.workspace)} is not a group folder's id`);
     return { folder };
   }
   return match[1] === 'session' ? { session: match[2]! } : { project: match[2]! };

@@ -233,9 +233,9 @@ export function chatForCapabilities<T extends ExtensionChat>(chat: T, capabiliti
   return rest as T;
 }
 
-/** One folder of a project group, as the account records it. Its machine may be offline, or no longer have it. */
+/** One folder of a group: the working copy of one of my agents in it, on that agent's machine. The machine may be offline. */
 export interface ExtensionChatFolder {
-  /** `folder:<device>/<workspace>`: the place `gugu.files.list({ workspace })` lists, on that machine. */
+  /** `folder:<device>/<agent>`: the place `gugu.files.list({ workspace })` lists, on that machine. */
   workspace: string;
   path: string;
   /** The machine's name. */
@@ -263,7 +263,7 @@ export interface ExtensionMember {
  * machine it is on) or a project's root folder. `id` is what `gugu.files` names it by (`{ workspace: id }`).
  */
 export interface ExtensionWorkspace {
-  /** `session:<id>`, `project:<id>` or `folder:<device>/<workspace>`: the place `gugu.files.list({ workspace: id })` lists. */
+  /** `session:<id>`, `project:<id>` or `folder:<device>/<agent>`: the place `gugu.files.list({ workspace: id })` lists. */
   id: string;
   /** The session it is the working copy of; absent for a project's root folder. */
   sessionId?: string;
