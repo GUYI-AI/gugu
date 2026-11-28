@@ -1,5 +1,5 @@
 import { advanceMemberReadSeq } from '@gugu/core/shared/ui/messageState'
-import { readDeliveryRevision, readMemberReadRevision, readMemberRosterRevision, readRevisionResourceKey, type AccountRevisionEvent, type AccountRevisionListener } from '../lib/accountRevisionCoordinator'
+import { readDeliveryRevision, readMemberReadRevision, readMemberRosterRevision, readMessageCreatedRevision, readRevisionResourceKey, type AccountRevisionEvent, type AccountRevisionListener } from '../lib/accountRevisionCoordinator'
 
 type SubscribeAccountRevision = (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void
 type Verified = { overlaysAt?: number; readsAt?: number; reads?: Record<string, number> }
@@ -12,16 +12,26 @@ type Verified = { overlaysAt?: number; readsAt?: number; reads?: Record<string, 
  * the current generation skips the check (the window check, active_members) and draws what it holds.
  * A read position that arrives with its value while closed is applied to the held positions instead of bumping.
  * In memory only: a restart checks once per chat.
+ *
+ * Two changes to "not delivered" marks (message_agent_delivery_blocks) come with no revision naming the chat:
+ * - an agent's session archived or restored (or the agent removed) back-fills marks on messages in its offline interval
+ *   and publishes only presence_changed. A change of its lifecycle (account status, session lifecycle revision) bumps
+ *   every chat's overlays, open or closed: archival is rare and the agent's chats are not known here.
+ * - a message this account sent from another device arrives as message_created without its marks (the sending device
+ *   got them in its send answer). One of mine in a closed chat bumps that chat.
  */
 export class WindowVerification {
   private readonly overlaysGen = new Map<string, number>()
   private readonly readsGen = new Map<string, number>()
   private readonly verified = new Map<string, Verified>()
+  /** Bumped for every chat at once (an agent's lifecycle changed); added to each chat's own overlays generation. */
+  private overlaysAll = 0
+  private readonly lifecycles = new Map<string, string>()
 
   constructor(private readonly isObserved: (chatId: string) => boolean) {}
 
   begin(chatId: string) {
-    const overlaysAt = this.overlaysGen.get(chatId) ?? 0, readsAt = this.readsGen.get(chatId) ?? 0
+    const overlaysAt = (this.overlaysGen.get(chatId) ?? 0) + this.overlaysAll, readsAt = this.readsGen.get(chatId) ?? 0
     const held = this.verified.get(chatId)
     return {
       overlaysClean: held?.overlaysAt === overlaysAt,
@@ -48,6 +58,23 @@ export class WindowVerification {
       }),
       subscribe('delivery_changed', (operations) => {
         for (const operation of operations) this.bump(this.overlaysGen, readDeliveryRevision(operation.payload).chatId)
+      }),
+      subscribe('message_created', (operations) => {
+        for (const operation of operations) {
+          const created = readMessageCreatedRevision(operation.payload)
+          if (!created.message || created.message.sender_user_id === userId) this.bump(this.overlaysGen, created.chatId)
+        }
+      }),
+      subscribe('presence_changed', (operations) => {
+        for (const operation of operations) {
+          const raw = operation.payload as { agent_user_id?: unknown; presence?: { account_status?: unknown; session_lifecycle_revision?: unknown } | null } | null
+          const id = typeof raw?.agent_user_id === 'string' ? raw.agent_user_id : null
+          // No carried presence (an identity lifecycle notification): its lifecycle may have changed.
+          const lifecycle = raw?.presence ? `${String(raw.presence.account_status)}:${String(raw.presence.session_lifecycle_revision)}` : null
+          if (id && lifecycle !== null && this.lifecycles.get(id) === lifecycle) continue
+          if (id && lifecycle !== null) this.lifecycles.set(id, lifecycle)
+          this.overlaysAll += 1
+        }
       }),
       subscribe('member_read_changed', (operations) => {
         for (const operation of operations) {
