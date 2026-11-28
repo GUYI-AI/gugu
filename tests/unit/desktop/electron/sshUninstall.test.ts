@@ -439,13 +439,14 @@ describe('#6264 卸载的状态机', () => {
     expect(await retry.done).toMatchObject({ phase: 'done', registrationRetained: false })
   })
 
-  it.each(['database unavailable', 'binding changed', 'only the refresh token was rejected'])
-    ('leaves the installation in place when revocation fails: %s', async (error) => {
-      const fixture = harness([inspected, prepared], true, async () => { throw new Error(error) })
-      expect(await fixture.done).toMatchObject({ phase: 'failed', failure: { reason: 'revokeFailed' } })
-      expect(fixture.scripts).toHaveLength(2)
-      expect(fixture.changeRegistration.mock.calls).toEqual([['revoke', SESSION]])
-    })
+  it.each([
+    'database unavailable', 'binding changed', 'only the refresh token was rejected',
+  ])('leaves the installation in place when revocation fails: %s', async (error) => {
+    const fixture = harness([inspected, prepared], true, async () => { throw new Error(error) })
+    expect(await fixture.done).toMatchObject({ phase: 'failed', failure: { reason: 'revokeFailed' } })
+    expect(fixture.scripts).toHaveLength(2)
+    expect(fixture.changeRegistration.mock.calls).toEqual([['revoke', SESSION]])
+  })
 
   it('keeps a replacement registration and its SSH details after the original installation is removed', async () => {
     const fixture = harness([inspected, prepared, removed], true, async action => action === 'revoke' ? 'revoked' : 'rebound')
