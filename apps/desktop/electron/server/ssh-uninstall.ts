@@ -17,7 +17,7 @@ import type {
 import type { ServerSshInstallPrompt } from '../../src/lib/serverSshInstall'
 import { buildSshArgs, classifySshFailure, lastLines, type SshTarget } from './ssh-install/logic'
 import type { SpawnSsh, SshRunResult } from './ssh-install/runner'
-import { desktopServerChannel, isServerSessionId, remoteServerPaths, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, serverNames, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
+import { desktopServerChannel, isServerSessionId, remoteServerPaths, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, serverNames, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { verifiedUninstallProcessesScript } from './ssh-uninstall-processes'
 
 export const INSPECT_BEGIN = '__GUGU_UNINSTALL_PROBE_BEGIN__'
@@ -38,6 +38,7 @@ const installationPaths = [
   'CLI="$H/current/bin/gugu-server"',
   'export GUGU_SERVER_HOME="$H"',
   `READY="$H/${UNINSTALL_ARCHIVE_RECEIPT}"`,
+  `PENDING="$H/${UNINSTALL_ARCHIVE_PENDING}"`,
 ]
 
 /** 看一眼:装没装、哪个版本、登着哪些账号(账号 id、有没有登录态、邮箱)。输出夹在两行标记之间。 */
@@ -49,7 +50,7 @@ export function inspectScript(): string {
     'if { [ -x "$CLI" ] && "$CLI" help 2>/dev/null | grep -q "gugu-server revoke-login.*--confirmed-session"; } || { [ ! -x "$CLI" ] && [ -f "$READY" ]; }; then echo supported=1; fi',
     'if [ ! -x "$CLI" ] && [ -f "$READY" ] && [ -n "$(sed -n \'2p\' "$READY")" ]; then echo cleanup_pending=1; fi',
     'printf "home=%s\\n" "$H"',
-    'if [ -f "$READY" ]; then printf "archived=%s\\n" "$(head -n 1 "$READY")"; fi',
+    'if [ -f "$READY" ]; then printf "archived=%s\\n" "$(head -n 1 "$READY")"; elif [ -f "$PENDING" ]; then printf "archived=%s\\n" "$(head -n 1 "$PENDING")"; fi',
     'echo "version=$(cat "$H/current/version" 2>/dev/null)"',
     'for d in "$H/account" "$H"/accounts/*/ "$H"/retired/*/; do',
     '  [ -L "${d%/}" ] && continue',
@@ -115,7 +116,7 @@ function uninstallPaths(userId: string): string[] {
 }
 
 /** Stop the archived host and report the exact session bound to its local login. */
-export function prepareUninstallScript(userId: string): string {
+export function prepareUninstallScript(userId: string, justArchived = true): string {
   return [
     ...uninstallPaths(userId),
     'if [ ! -x "$CLI" ]; then',
@@ -132,15 +133,22 @@ export function prepareUninstallScript(userId: string): string {
     '  if [ -f "$d/data/server-session.enc" ] && { [ "${d%/}" != "$H/account" ] || [ "$id" != "$OWNER" ]; }; then revoke_failed; fi',
     'done',
     'if [ -n "$account" ] && [ "$account" != "$OWNER" ]; then revoke_failed; fi',
+    // Record the completed archive before touching the job, so losing SSH after bootout can be resumed.
+    'owned_receipt() { [ "$(head -n 1 "$1" 2>/dev/null)" = "$OWNER" ]; }',
+    'if ! owned_receipt "$READY" && ! owned_receipt "$PENDING"; then',
+    justArchived ? '  f="$(mktemp "$H/.uninstall-archive.XXXXXX")" || exit 1' : '  revoke_failed',
+    '  if ! (umask 077; printf "%s\\n" "$OWNER" > "$f" && mv -f "$f" "$PENDING"); then rm -f "$f"; exit 1; fi',
+    'fi',
     // launchd KeepAlive can restart a force-stopped server until its job is unloaded.
     'if [ "$(uname -s)" = Darwin ] && ! "$CLI" service uninstall </dev/null; then exit 1; fi',
-    verifiedUninstallProcessesScript(),
-    // A failure or dropped reply after this point can be retried from SSH while the task host is stopped.
-    'if [ "$(head -n 1 "$READY" 2>/dev/null)" != "$OWNER" ]; then',
-    '  if ! (umask 077; printf "%s\\n" "$OWNER" > "$READY"); then exit 1; fi',
+    'if ! owned_receipt "$READY"; then owned_receipt "$PENDING" && mv -f "$PENDING" "$READY" || revoke_failed; fi',
+    // Reading the login stops its registered systemd unit first. Any remaining processes can then be stopped safely.
+    'if [ -n "$account" ]; then',
+    '  LOGIN="$("$CLI" revoke-login "$OWNER" --session-id </dev/null)" || revoke_failed',
     'fi',
-    '[ -n "$account" ] || revoke_failed',
-    '"$CLI" revoke-login "$OWNER" --session-id </dev/null || revoke_failed',
+    verifiedUninstallProcessesScript(),
+    '[ -n "${LOGIN:-}" ] || revoke_failed',
+    'printf "%s\\n" "$LOGIN"',
     '',
   ].join('\n')
 }
@@ -272,7 +280,7 @@ export async function runSshUninstall(target: SshTarget, run: UninstallRun, deps
     run.update((draft) => {
       draft.phase = 'uninstalling'
     })
-    const prepared = await ssh(prepareUninstallScript(deps.currentUserId))
+    const prepared = await ssh(prepareUninstallScript(deps.currentUserId, !inspection.archiveReady))
     checkUninstallStep(prepared)
     const prefix = SERVER_LOGIN_FOR_UNINSTALL + '='
     const sessions = prepared.stdout.split(/\r?\n/).filter(line => line.startsWith(prefix))

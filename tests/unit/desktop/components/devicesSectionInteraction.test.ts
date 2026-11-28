@@ -651,6 +651,41 @@ describe('DevicesSection interaction', () => {
       delete (window as unknown as { electronAPI?: unknown }).electronAPI
     }
   })
+  it('resumes an already archived uninstall without opening an offline task host', async () => {
+    const confirming: ServerUninstallState = {
+      runId: 'resume-uninstall', deviceId: 'srv', target: 'alice@box', phase: 'confirm',
+      inspection: {
+        installed: true, supported: true, archiveReady: true, home: '/Users/alice/.gugu-server', version: '1.0',
+        accounts: [{ email: null, signedIn: true, you: true }],
+      },
+      prompt: null, failure: null,
+    }
+    const invoke = vi.fn(async (channel: string, _arg?: unknown) => {
+      if (channel === 'server-ssh-machines:describe') return [{ deviceId: 'srv', display: 'alice@box' }]
+      if (channel === 'server-ssh-machines:uninstall-start') return { runId: confirming.runId, state: confirming }
+      if (channel === 'server-ssh-machines:uninstall-confirm') return true
+      return null
+    })
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { invoke, eventOn: () => () => undefined }
+    hostSessions.getSessions.mockReset().mockRejectedValue(new Error('Task host is offline'))
+    try {
+      const value = store({
+        devices: [device({ device_id: 'srv', label: 'Remote Mac', is_online: false, status: 'offline',
+          capabilities: { terminals: [], runtimes: [], host_kind: 'server' } })],
+      })
+      await act(async () => {
+        root.render(createElement(DevicesContext.Provider, { value }, createElement(DevicesSection)))
+      })
+      await flush()
+      await openMenuItem('settings-device-uninstall-button')
+      const dialog = document.body.querySelector<HTMLElement>('[data-testid="settings-device-uninstall-dialog"]')!
+      await act(async () => { buttonByText(dialog, '卸载').click() })
+      expect(invoke).toHaveBeenCalledWith('server-ssh-machines:uninstall-confirm', confirming.runId)
+      expect(hostSessions.getSessions).not.toHaveBeenCalled()
+    } finally {
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI
+    }
+  })
   it('#6264 在线的别的机器:菜单里有「重新连接」(侧栏机器名不再有菜单,这是它唯一的入口),点了交给任务页那一半', async () => {
     const reconnect = vi.fn()
     const w = window as unknown as Record<string, unknown>

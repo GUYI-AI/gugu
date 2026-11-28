@@ -7,6 +7,7 @@
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 
 export const UNINSTALL_ARCHIVE_RECEIPT = 'uninstall-archive-ready'
+export const UNINSTALL_ARCHIVE_PENDING = 'uninstall-archive-pending'
 export const SERVER_LOGIN_REVOKED = '__GUGU_SERVER_LOGIN_REVOKED__'
 export const SERVER_LOGIN_FOR_UNINSTALL = '__GUGU_SERVER_LOGIN_FOR_UNINSTALL__'
 

@@ -36,7 +36,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession } from './server-auth'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
-import { UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
+import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { EXIT_CONFIG } from './server-exit'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
 import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
@@ -215,6 +215,7 @@ async function pollUntilDone(
       prepareAccountLogin(serverHome(), userId)
       applyAccountEnv(userId)
       rmSync(join(serverHome(), UNINSTALL_ARCHIVE_RECEIPT), { force: true })
+      rmSync(join(serverHome(), UNINSTALL_ARCHIVE_PENDING), { force: true })
       writeAccountMeta(userId, email)
       writeStoredServerSession(tokens)
       // 重新登上了:之前「登录已失效 / 被移除」的说法作废。

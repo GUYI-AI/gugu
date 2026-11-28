@@ -1,9 +1,18 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { revokeServerLogin } from '../../../../apps/desktop/electron/server/server-revoke-login'
+import { readStoredServerSession } from '../../../../apps/desktop/electron/server/server-auth'
+import { revokeServerLogin, revokeStoredServerLogin } from '../../../../apps/desktop/electron/server/server-revoke-login'
+import { stopRegisteredSystemdService } from '../../../../apps/desktop/electron/server/server-service'
 
 vi.mock('../../../../apps/desktop/electron/server/server-auth', () => ({
   clearStoredServerSession: vi.fn(),
   readStoredServerSession: vi.fn(),
+}))
+
+vi.mock('../../../../apps/desktop/electron/server/server-service', () => ({
+  stopRegisteredSystemdService: vi.fn(),
 }))
 
 const owner = 'owner'
@@ -56,5 +65,31 @@ describe('revoking an installed server login', () => {
     const deps = store({ ...original, accessToken: access(1, '') })
     await expect(revokeServerLogin(owner, deps)).rejects.toThrow('does not identify')
     expect(deps.clear).not.toHaveBeenCalled()
+  })
+
+  it('stops the systemd restart before reading the archive and can retry after a fresh archive', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-uninstall-receipt-'))
+    try {
+      const receipt = path.join(home, 'uninstall-archive-ready')
+      fs.writeFileSync(receipt, `${owner}\n`)
+      const restart = vi.fn()
+      vi.mocked(stopRegisteredSystemdService).mockImplementationOnce(() => {
+        // A process force-stopped earlier restarted under systemd and invalidated the prior archive.
+        fs.rmSync(receipt)
+        return restart
+      })
+      await expect(revokeStoredServerLogin(owner, receipt)).rejects.toThrow(/ENOENT/)
+      expect(restart).toHaveBeenCalledOnce()
+      expect(readStoredServerSession).not.toHaveBeenCalled()
+
+      fs.writeFileSync(receipt, `${owner}\n`)
+      vi.mocked(readStoredServerSession).mockImplementationOnce(() => {
+        expect(stopRegisteredSystemdService).toHaveBeenCalledTimes(2)
+        return original
+      })
+      await expect(revokeStoredServerLogin(owner, receipt)).resolves.toBe(session)
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true })
+    }
   })
 })

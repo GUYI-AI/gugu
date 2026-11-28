@@ -37,12 +37,18 @@ export async function revokeServerLogin(userId: string, deps: UninstallLoginDeps
 }
 
 export async function revokeStoredServerLogin(userId: string, archiveReceipt: string, confirmedSession?: string): Promise<string> {
-  const archived = readFileSync(archiveReceipt, 'utf8')
   const { stopRegisteredSystemdService } = await import('./server-service')
-  stopRegisteredSystemdService()
-  if (readFileSync(archiveReceipt, 'utf8') !== archived) throw new Error('The server restarted after task archival')
+  const resume = stopRegisteredSystemdService()
+  let receipt: string
+  try {
+    receipt = readFileSync(archiveReceipt, 'utf8')
+  } catch (error) {
+    // A restart can invalidate the archive before systemd finishes stopping. Let the desktop archive again.
+    if (confirmedSession === undefined && (error as NodeJS.ErrnoException).code === 'ENOENT') resume?.()
+    throw error
+  }
   return revokeServerLogin(userId, {
-    receipt: archived,
+    receipt,
     read: readStoredServerSession,
     markRevoked: (receipt) => atomicWriteText(archiveReceipt, receipt),
     clear: clearStoredServerSession,

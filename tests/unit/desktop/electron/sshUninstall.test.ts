@@ -21,7 +21,7 @@ import { createSshMachineStore, registerSshMachinesIpc } from '../../../../apps/
 import { createServerUpdateStateWriter } from '../../../../apps/desktop/electron/server/server-updater'
 import type { SpawnSsh } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallState } from '../../../../apps/desktop/src/lib/serverSshMachines'
-import { binLauncher, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_RECEIPT } from '../../../../apps/desktop/electron/server/server-names'
+import { binLauncher, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from '../../../../apps/desktop/electron/server/server-names'
 import { migrateAccountLayout } from '../../../../apps/desktop/electron/server/server-boot.cjs'
 import { accountLockHolder } from '../../../../apps/desktop/electron/server/server-account-lock'
 
@@ -73,6 +73,13 @@ esac
 
 function useCurrentLayout(root: string): void {
   fs.renameSync(path.join(root, 'accounts', ME), path.join(root, 'account'))
+}
+
+function platformPath(home: string, platform: 'Darwin' | 'Linux'): string {
+  const commands = path.join(home, 'commands')
+  fs.mkdirSync(commands)
+  fs.writeFileSync(path.join(commands, 'uname'), `#!/bin/sh\necho ${platform}\n`, { mode: 0o755 })
+  return `${commands}:${process.env.PATH}`
 }
 
 /** 远端是 `sh -s` 读标准输入;这里把同一段脚本落成文件交给 sh(同步 spawn 不走 input,见 #3766)。 */
@@ -309,17 +316,79 @@ describe('sign-out before removing the program', () => {
     try {
       const root = fakeInstall(home)
       useCurrentLayout(root)
-      const commands = path.join(home, 'commands'), log = path.join(home, 'calls.log')
-      fs.mkdirSync(commands)
-      fs.writeFileSync(path.join(commands, 'uname'), '#!/bin/sh\necho Darwin\n', { mode: 0o755 })
+      const log = path.join(home, 'calls.log')
       fakeCli(root, `echo "$*" >> '${log}'`)
-      const commandPath = `${commands}:${process.env.PATH}`
+      const commandPath = platformPath(home, 'Darwin')
       expect(runSh(home, prepareUninstallScript(ME), commandPath)).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
       expect(fs.readFileSync(log, 'utf8').trim().split('\n'))
         .toEqual(['service uninstall', `revoke-login ${ME} --session-id`])
       expect(fs.existsSync(path.join(root, 'account/data/server-session.enc'))).toBe(true)
       expect(runSh(home, uninstallScript(ME, SESSION), commandPath)).toContain(UNINSTALLED_MARK)
       expect(fs.readFileSync(log, 'utf8').split('\n').filter(line => line === 'service uninstall')).toHaveLength(1)
+    } finally { fs.rmSync(home, { recursive: true, force: true }) }
+  })
+
+  it('keeps the confirmed archive after launchd unload if a process still cannot be verified', () => {
+    const home = tmp()
+    try {
+      const root = fakeInstall(home)
+      useCurrentLayout(root)
+      const commandPath = platformPath(home, 'Darwin')
+      const job = path.join(home, 'loaded-job')
+      fs.writeFileSync(job, '')
+      fakeCli(root, `if [ "$*" = 'service uninstall' ]; then rm -f '${job}'; fi`)
+      const node = path.join(root, 'current/node/bin')
+      fs.mkdirSync(node, { recursive: true })
+      fs.symlinkSync(process.execPath, path.join(node, 'node'))
+      fs.mkdirSync(path.join(root, 'data'))
+      const lock = path.join(root, 'data/server.lock')
+      fs.writeFileSync(lock, 'unverified')
+
+      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow('Cannot verify supervisor PID')
+      expect(fs.existsSync(job)).toBe(false)
+      expect(fs.readFileSync(path.join(root, UNINSTALL_ARCHIVE_RECEIPT), 'utf8')).toBe(`${ME}\n`)
+      expect(toInspection(parseInspectOutput(runSh(home, inspectScript()))!, ME).archiveReady).toBe(true)
+      expect(fs.existsSync(path.join(root, 'account/data/server-session.enc'))).toBe(true)
+
+      fs.rmSync(lock)
+      expect(runSh(home, prepareUninstallScript(ME, false), commandPath)).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
+    } finally { fs.rmSync(home, { recursive: true, force: true }) }
+  })
+
+  it('resumes after the SSH command ends between launchd unload and finalizing the receipt', () => {
+    const home = tmp()
+    try {
+      const root = fakeInstall(home)
+      useCurrentLayout(root)
+      const commandPath = platformPath(home, 'Darwin')
+      const job = path.join(home, 'loaded-job')
+      fs.writeFileSync(job, '')
+      fakeCli(root, `if [ "$*" = 'service uninstall' ] && [ -f '${job}' ]; then rm -f '${job}'; kill -HUP "$PPID"; fi`)
+
+      expect(() => runSh(home, prepareUninstallScript(ME), commandPath)).toThrow()
+      expect(fs.existsSync(job)).toBe(false)
+      expect(fs.existsSync(path.join(root, UNINSTALL_ARCHIVE_RECEIPT))).toBe(false)
+      expect(fs.readFileSync(path.join(root, UNINSTALL_ARCHIVE_PENDING), 'utf8')).toBe(`${ME}\n`)
+      expect(toInspection(parseInspectOutput(runSh(home, inspectScript()))!, ME).archiveReady).toBe(true)
+
+      expect(runSh(home, prepareUninstallScript(ME, false), commandPath)).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
+      expect(fs.existsSync(path.join(root, UNINSTALL_ARCHIVE_PENDING))).toBe(false)
+      expect(runSh(home, uninstallScript(ME, SESSION), commandPath)).toContain(UNINSTALLED_MARK)
+    } finally { fs.rmSync(home, { recursive: true, force: true }) }
+  })
+
+  it('cannot recreate an archive receipt on a retry after a new server startup cleared it', () => {
+    const home = tmp()
+    try {
+      const root = fakeInstall(home)
+      useCurrentLayout(root)
+      const commandPath = platformPath(home, 'Linux')
+      const log = path.join(home, 'calls.log')
+      fakeCli(root, `echo "$*" >> '${log}'`)
+      expect(() => runSh(home, prepareUninstallScript(ME, false), commandPath)).toThrow('UNINSTALL_REVOKE_FAILED')
+      expect(fs.existsSync(log)).toBe(false)
+      expect(toInspection(parseInspectOutput(runSh(home, inspectScript()))!, ME).archiveReady).toBe(false)
+      expect(runSh(home, prepareUninstallScript(ME), commandPath)).toContain(`${SERVER_LOGIN_FOR_UNINSTALL}=${SESSION}`)
     } finally { fs.rmSync(home, { recursive: true, force: true }) }
   })
 

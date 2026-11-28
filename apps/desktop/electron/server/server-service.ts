@@ -192,6 +192,12 @@ export function repairServiceDefinition(warn: Out): void {
   } catch (error) { warn(`Could not update the service definition: ${String(error)}`) }
 }
 
+function startSystemdService(): { ok: boolean; out: string } {
+  return reachSystemdUserSession()
+    ? tryRun('systemctl', ['--user', 'start', names().systemdUnit])
+    : { ok: false, out: 'The systemd user session is unavailable' }
+}
+
 /** A renewed login wakes the existing manager; a live server discovers it in its login wait. */
 export function restartServerAfterLogin(out: Out): void {
   if (!process.env.GUGU_SERVER_HOME) return
@@ -201,9 +207,7 @@ export function restartServerAfterLogin(out: Out): void {
   if (running) { out(`An active process already holds the server lock (pid ${running.pid}). Run gugu-server status for details.`); return }
   let result: { ok: boolean; out: string }
   if (process.platform === 'linux' && fs.existsSync(unitPath())) {
-    result = reachSystemdUserSession()
-      ? tryRun('systemctl', ['--user', 'start', names().systemdUnit])
-      : { ok: false, out: 'The systemd user session is unavailable' }
+    result = startSystemdService()
   } else if (process.platform === 'darwin' && fs.existsSync(plistPath())) {
     const uid = os.userInfo().uid
     result = tryRun('launchctl', ['kickstart', `gui/${uid}/${names().launchdLabel}`])
@@ -224,9 +228,15 @@ export function stopSystemdService(): void {
   if (!result.ok) throw new Error(`systemd 停止 server 失败:${result.out}`)
 }
 
-/** Prevent a unit that was force-stopped during uninstall from restarting while the login is being revoked. */
-export function stopRegisteredSystemdService(): void {
-  if (process.platform === 'linux' && fs.existsSync(unitPath())) stopSystemdService()
+/** Stop any start or restart job. The caller may bring the host back for fresh task archival. */
+export function stopRegisteredSystemdService(): (() => void) | undefined {
+  if (process.platform !== 'linux' || !fs.existsSync(unitPath())) return
+  stopSystemdService()
+  return () => {
+    clearStopped(serverHome())
+    const result = startSystemdService()
+    if (!result.ok) throw new Error(`Could not restart the server for task archival: ${result.out}`)
+  }
 }
 
 function lingerEnabled(user: string): boolean {

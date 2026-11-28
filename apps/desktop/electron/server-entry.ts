@@ -28,7 +28,7 @@ import { ensurePrivateDir, summarizeChanges, tightenServerTree } from './server/
 import { assertRuntimeBackend, ownPackageIdentity, packageBackend, packageIdentity, prepareInstallation } from './server/server-package-environment.mts'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { resolveServerHome } from './server/server-installation'
-import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
+import { SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server/server-names'
 import { inspectAccountLayout } from './server/server-startup'
 import { homeLockHolder } from './server/server-startup'
 import { installNodeEgress } from './egress/install-node'
@@ -212,6 +212,7 @@ async function runAccount(userId: string, directory: string): Promise<void> {
   if (!fs.statSync(directory).isDirectory()) throw new Error(`Account directory is unavailable: ${directory}`)
   applyAccountEnv(userId, process.env, directory)
   fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_RECEIPT), { force: true })
+  fs.rmSync(path.join(serverHome, UNINSTALL_ARCHIVE_PENDING), { force: true })
   ensureCaBundleForChildren(path.join(directory, 'data'))
   await import('./main')
 }
