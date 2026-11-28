@@ -43,8 +43,6 @@ export function signedInFileRpc(
 
 export function createDesktopFileAccess(deps: {
   auth(): Promise<RuntimeAuth | null>; root(projectId: string): Promise<string | null>
-  /** This device's project bound to a chat, as the account records it. */
-  project(chatId: string): Promise<string | undefined>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Where this device keeps the copies of what it sends (DEVICE_STORE). Versions sent before it are read in their projects. */
@@ -180,17 +178,9 @@ export function createDesktopFileAccess(deps: {
     return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}) })
   }
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
-  const publish = createProjectFilePublisher({ identity, store, project: deps.project, rpc: deps.rpc, env: deps.env,
+  const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
     async storage() { const { auth, db } = await identityDb(); return parseFileStorage(await readUserSettingsConfig(db as unknown as SettingsTableClient, auth.userId, 'user')) },
-    // The account's projects are its project groups (chat.project_groups), with or without a folder on any machine.
-    async projectChat(chatId) {
-      const { db } = await identityDb()
-      const { data, error } = await db.rpc('is_my_project', { p_chat_id: chatId })
-      if (error) throw new Error(`is_my_project: ${error.message}`)
-      if (typeof data !== 'boolean') throw new Error('is_my_project: unexpected answer')
-      return data
-    },
   })
   /** The bytes of a version this device holds in a project, found by its sha: read where they are, checked against it. */
   const held = async (sha256: string): Promise<Blob | null> => {

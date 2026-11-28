@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
-import { machineOutwardProjectIds } from '@main/core/projects/project-public-id';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import {
@@ -18,7 +17,6 @@ import {
   compareSessionHistorySections,
   displaySessionTitle,
   matchesSessionHistoryFilters,
-  projectSectionKey,
   type SessionHistoryDirectoryPage,
   type SessionHistoryDirectoryParams,
   type SessionHistoryDirectoryRow,
@@ -178,16 +176,15 @@ type Collected = {
   countsByStatus: Record<SessionHistoryRow['status'], number>;
   directories: SessionHistoryPage['directories'];
   local: SessionHistoryPage['local'];
-  /** 这一行归哪一节:项目群里的项目 → `project:<群>`;别的项目 → 项目路径;不在任何项目下的 → 它的仓库 / 目录;没有目录为 null。 */
+  /** 这一行归哪一节:项目目录;不在任何项目下的 → 它的仓库 / 目录;没有目录为 null。 */
   groupOf: (row: SessionHistoryRow) => { key: string | null; projectName: string | null };
 };
 
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
-  const [guguJoined, localProjects, outward, localPage] = await Promise.all([
+  const [guguJoined, localProjects, localPage] = await Promise.all([
     readGuguRows(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
-    machineOutwardProjectIds(),
     hasLocalSessionSource()
       ? getLocalSessionSource().list({
           // 全量:排序要在合并之后做,切页之前的任何截断都会把「最早」截没。
@@ -223,13 +220,8 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const localGroupOf = createLocalGroupOf(localProjects);
   // 项目路径在本机唯一(idx_projects_path):原件归到的那个项目路径就认得出是哪个项目。
   const projectAtPath = new Map<string, string>(localProjects.map((project) => [project.projectPath, project.projectId]));
-  // 一个账号项目一节(设计同事 2026-09-23 参照页:节名是「gugu」,❌ 每个 worktree 目录各一节):项目是账号级的,
-  // 本机项目在哪个项目群里,这一行就进那个群的节 —— 同一个群的几个本机项目、几台机器上的这个项目都并成一节。
-  // 不在项目群里的本机项目按它的路径一节。
-  const projectGroup = (projectId: string, path: string, name: string | null) => {
-    const chatId = outward(projectId);
-    return { key: chatId ? projectSectionKey(chatId) : path, projectName: name };
-  };
+  // 一个目录一节。
+  const projectGroup = (_projectId: string, path: string, name: string | null) => ({ key: path, projectName: name });
   const sessionHomeGroup = { key: SESSION_HOME_SECTION_KEY, projectName: null };
   // 咕咕行直接认它自己的项目(工作区 worktree 常常不在项目路径之下,按前缀猜会猜丢);独立任务与任务工作区
   // (#609 workspace:咕咕为自己的需要记的目录,不是项目)进任务那一节。本机行按仓库归,落在项目文件夹里的认那个项目。

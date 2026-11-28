@@ -52,7 +52,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashTakeBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashSessionChat, emdashSessionpageSessionFacts, emdashTakeBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage-rename-announcement'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
@@ -86,7 +86,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       capabilities: () => (capabilities ??= detectDeviceCapabilities()),
       warn: (message) => log.warn(`[session-host] session-page ${message}`),
     }),
-    resolveProjectName: (projectId) => emdashProjectName(projectId),
+    sessionChatOf: (sessionId) => emdashSessionChat(sessionId),
     takeBirthGroup: (sessionId) => emdashTakeBirthGroup(sessionId),
     sessionFacts: (target, options) => emdashSessionProvisionInput(target, options),
     listSessionFacts: () => emdashSessionpageSessionFacts(),
@@ -121,7 +121,6 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       providerId: info.providerId,
       surface: 'tui',
       cwd: info.cwd,
-      projectId: info.projectId,
       displayName: info.agentDisplayName,
       lifecycle: info.isResuming ? 'resume' : info.forkFromProviderSessionId ? 'fork' : 'fresh',
     })

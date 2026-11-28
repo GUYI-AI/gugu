@@ -33,35 +33,24 @@ type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
 /**
- * A project chat has no host: what this device sends into it stays on this device, as a copy in its device store found by
- * device and path alone (no project, no binding), and every member's device may send the next version of any file, which
- * it then keeps. Whether a file stays here or is uploaded is this account's own setting. The ordinary uploader stays shared.
+ * What this device sends into a chat stays on this device when its storage setting says so, as a copy in its device store
+ * found by device and path alone; every member's device may send the next version of any file, which it then keeps.
+ * Otherwise the ordinary uploader sends it to the cloud.
  */
 export function createProjectFilePublisher(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
   /** This device's store (DEVICE_STORE), where every copy it sends is kept. */
   store(): Promise<string>
   rpc: Rpc; env?: NodeJS.ProcessEnv
-  /** This account's own file storage setting. */
+  /** The file storage setting files sent from this device follow. */
   storage(): Promise<FileStorage>
-  /** This device's project bound to the chat (device_projects): such a chat keeps its files here. */
-  project(chatId: string): Promise<string | undefined>
-  /** Whether the chat is one of this account's projects (its project group), whatever folders its machines bind. */
-  projectChat(chatId: string): Promise<boolean>
   /** Offer an image's preview for its bytes; the publication never waits for it. */
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
-  /** Null: not a project chat, so the ordinary upload decides. */
-  const place = async (chatId: string, task = false) => {
-    const identity = await deps.identity()
-    if (task) return { identity, storage: null }
-    if (!await deps.project(chatId) && !await deps.projectChat(chatId)) return null
-    return { identity, storage: await deps.storage() }
-  }
+  const place = async (task = false) => ({ identity: await deps.identity(), storage: task ? null : await deps.storage() })
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
     store?: Parameters<Publisher>[4], { message, next, task, itemId }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
-    const here = await place(chatId, task)
-    if (!here) return null
+    const here = await place(task)
     if (here.storage?.proactive_upload) return store ? store() : null
     const handed = file.path
     const { identity } = here
@@ -122,7 +111,7 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, store, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return Object.assign(publish, { async local(chatId: string) { const here = await place(chatId); return !!here && !here.storage?.proactive_upload } })
+  return Object.assign(publish, { async local() { return !(await place()).storage?.proactive_upload } })
 }
 
 /**

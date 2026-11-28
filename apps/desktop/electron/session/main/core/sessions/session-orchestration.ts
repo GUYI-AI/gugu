@@ -15,9 +15,6 @@ import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type SessionPa
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
 import { receiveAssistantWorkReport, workReportSchema, type WorkReport } from '../../../../sessionpage/assistant-work';
-import { isProjectAgentAction, runProjectAgentAction, type ProjectAgentAction } from '../projects/project-agent-actions';
-import { machineLocalProjectOf, machineLocalProjectsOf, machineOutwardProjectIds } from '../projects/project-public-id';
-import { getProjectById } from '../projects/operations/getProjects';
 import { randomUUID } from 'node:crypto';
 import { sessionDirectMessageId } from './session-direct-identity';
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
@@ -38,7 +35,7 @@ import { pathToFileURL } from 'node:url';
 import { canonicalPath, inWorkingCopy } from '@gugu/session-core/files';
 import {
   localAgentForSession,
-  sessionpageProjectGroupForSession,
+  sessionpageChatForSession,
 } from '@main/core/sessionpage/sessionpage-session-agent';
 import { sessionService } from '@main/core/sessions/session-service';
 import { db } from '@main/db/client';
@@ -58,6 +55,7 @@ import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-a
 import { createStageLedger } from '@main/lib/stage-ledger';
 import { events } from '@main/lib/events';
 import {
+  sessionBornInChatId,
   sessionpageLegOfView,
   type Session,
   type SessionRuntime,
@@ -165,9 +163,8 @@ export type SessionAction =
       prompt: string;
       source_link?: string;
       title?: string;
-      /** The `project` parameter, decoded at the host boundary: a project id (its project group chat id), or a folder on this machine. */
-      project_id?: string;
-      project_path?: string;
+      /** The child's working directory on this machine; absent = the caller's working copy (remote: the task workspace). */
+      cwd?: string;
       parent_session_id?: string | null;
       transport?: SessionRuntime;
       /** Canonical plugin id returned by session_list_harnesses. */
@@ -175,7 +172,7 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (birth-groups.ts). */
+      /** A group of the owner's the child is born in — joined once its identity is minted (birth-groups.ts); absent = in no chat. */
       chat_id?: string;
     }
   | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
@@ -218,7 +215,6 @@ export type SessionAction =
   | { action: 'set_parent'; session_id: string; parent_session_id: string | null }
   /** #7221 schedule_*:建只给自己;看与取消可指名主人的另一条会话(agent-schedules.ts)。 */
   | AgentScheduleAction
-  | ProjectAgentAction
   | ActivityAction;
 
 // `SessionModel` 与它的取值规则搬去了 `./session-model-fact` —— 那一格的合同里有一条
@@ -237,7 +233,8 @@ export type SessionSnapshot = {
   /** 父级的远端祖先暂时够不着,与 session_set_parent 同一条回执。 */
   not_reached?: string[];
   /** The project's id (its project group chat id); null for a session in no project group. */
-  project_id: string | null;
+  /** The chat the session was created in (sessionBornInChatId); null = in no chat. */
+  chat_id: string | null;
   /** 跨机省略 project 时,说明实际落点及推导或回落原因。 */
   project_note?: string;
   title: string;
@@ -447,15 +444,13 @@ function snapshot(
   row: SessionRow,
   summaries: Record<string, SessionSummary>,
   model: SessionModel,
-  /** Outward project ids (project-public-id.ts): a session in no project group has project_id null. */
-  outward: (localProjectId: string) => string | null,
 ): SessionSnapshot {
   const transport = transportOf(row);
   const runtime = transport === 'acp' ? (summaries[row.id] ?? null) : null;
-  return { ...sessionMetadata(row, outward), model, runtime };
+  return { ...sessionMetadata(row), model, runtime };
 }
 
-function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => string | null): Omit<SessionSnapshot, 'model' | 'runtime'> {
+function sessionMetadata(row: SessionRow): Omit<SessionSnapshot, 'model' | 'runtime'> {
   const transport = transportOf(row);
   const status = parseAgentStatus(row.agentStatus);
   const remoteSpawner = row.config?.spawnedByRemote;
@@ -465,7 +460,7 @@ function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => s
     spawned_by_session_id: sessionSpawnerId(row),
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
-    project_id: outward(row.projectId),
+    chat_id: sessionBornInChatId(row.config),
     title: taskName(row),
     provider_id: row.provider ?? 'unknown',
     transport,
@@ -872,14 +867,11 @@ async function spawnSession(
     throw new Error('current session workspace is not ready');
   }
 
-  // #5665 child 是一条独立会话,这里选的只是它的工作目录:缺省和调用者共用同一份工作副本;点名了项目就落那个
-  // 项目的根工作区(与会话页新建会话同一步)。
-  const named = await namedPlacement(action);
+  // #5665 child 是一条独立会话,这里选的只是它的工作目录:缺省和调用者共用同一份工作副本;给了 cwd 就落那个目录的
+  // 根工作区(与会话页新建会话同一步)。
   let projectId = context.projectId;
   let workspaceId = caller.workspaceId;
-  if (named) {
-    ({ projectId, workspaceId } = await projectRootPlacement(named, `project ${action.project_path ?? action.project_id}`));
-  }
+  if (action.cwd) ({ projectId, workspaceId } = await directoryPlacement(action.cwd));
   signal?.throwIfAborted();
 
   // Shape is the caller's unless the agent asked for the other one — the same inheritance the provider,
@@ -908,11 +900,11 @@ async function spawnSession(
   // 回执里的通道由这一格决定，所以在建出任何东西之前就把它读定：读失败要在这里 fail loud，
   // ❌ 不能在 child 已经建好之后才炸，更不能吞掉错误悄悄退回点对点——那正是本来的 bug。
   // 读的是本机花名册文件，不进云端、不等引擎启动（spec:`spawn` 的返回不得阻塞在引擎启动上）。
-  const projectGroup = await sessionpageProjectGroupForSession(context.sessionId, process.env);
-  mark('project-group-resolved', {
-    // ❌ 别折成一个 hasGroup:false —— 「这条会话本来就没项目」与「压根查不到它的花名册记录」
-    // 落地都是退回点对点,但只有前者是对的,归因得能分开(见 SessionpageProjectGroup 的抬头)。
-    group: projectGroup.kind === 'group' ? 'yes' : projectGroup.reason,
+  const callerChat = await sessionpageChatForSession(context.sessionId, process.env);
+  mark('caller-chat-resolved', {
+    // ❌ 别折成一个 hasChat:false —— 「这条会话本来就不在群里」与「压根查不到它的花名册记录」落地都是退回点对点,
+    // 但只有前者是对的,归因得能分开(见 SessionpageChat 的抬头)。
+    chat: callerChat.kind === 'chat' ? 'yes' : callerChat.reason,
   });
   signal?.throwIfAborted();
 
@@ -957,45 +949,32 @@ async function spawnSession(
     signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds()),
+    ...snapshot(row, {}, await sessionModel(row)),
     ...(not_reached.length ? { not_reached } : {}),
     ...(action.assistant_work ? {assistant_work_target:{session_id:row.id,device_id:(await assistantWorkLedgerContext()).deviceId}} : {}),
-    // child 是本项目里生出来的，因此和 caller 同属这个群（[[agent-provisioning]] 的入群是它 session
-    // start 的一步）。点名了别的项目时 child 入的是那个项目的群，caller 不在里面 ⇒ 只有点对点。
+    // child 生在 chat_id 那个群里;caller 也在那个群 ⇒ 在群里回(child 入群是它 session start 的一步)。否则只有点对点。
     //
-    // 收件人用 child 的 **typed session 地址**，不是它的 user id —— 后者要到它自己 session start 才
-    // 铸出来，而 spec 写死 `spawn` 的返回不得阻塞在引擎启动上。`to_user_ids` 收这一形并在**发送
-    // 那一刻**解析（#4631 把「收件人怎么写」统一成 typed address，这一格是最后并进来的一个）。
-    // ⚠️ 少了这一格这条路由就是错的：群里无寻址的发言**唤不醒**任何人（`agentInboxReader` 的广播分支
-    // 要求发信人不是 agent），而 im 那道裸名守卫只在正文点了名字时才响 —— 那就成了「发成功了、没人醒」。
-    message_route: projectGroup.kind === 'group' && projectId === context.projectId
+    // 收件人用 child 的 **typed session 地址**，不是它的 user id —— 后者要到它自己 session start 才铸出来，而 spawn 的返回
+    // 不得阻塞在引擎启动上。`to_user_ids` 收这一形并在**发送那一刻**解析（#4631）。
+    // ⚠️ 少了这一格这条路由就是错的：群里无寻址的发言**唤不醒**任何人。
+    message_route: callerChat.kind === 'chat' && action.chat_id === callerChat.chatId
       ? {
           tool: 'message_send',
-          chat_id: projectGroup.groupChatId,
+          chat_id: callerChat.chatId,
           to_user_ids: [encodeTypedId('session', row.id)],
         }
       : { tool: 'session_message', to: [encodeTypedId('session', row.id)] },
   };
 }
 
-/** The `project` an agent named: a project id (its group; this machine's folder for it, project-public-id.ts) or a folder here. */
-async function namedPlacement(action: { project_id?: string; project_path?: string }) {
-  if (action.project_id) return { project_id: await machineLocalProjectOf(action.project_id) };
-  return action.project_path ? { project_path: action.project_path } : null;
-}
-
 /**
- * 项目 → 它的根工作区,child 就落在那里:与会话页「新建会话」、远端建会话同一步
- * (resolveProjectWorkspace:项目 id,或这台机器上的目录 —— 还不是项目的目录当场登记,不存在就说出来)。
- * 都不给 = 这台机器的隐式主目录项目。
+ * 目录 → 它的根工作区,child 就落在那里:与会话页「新建会话」、远端建会话同一步(resolveProjectWorkspace:还没登记的目录
+ * 当场登记,不存在就说出来)。不给 = 这台机器的隐式主目录。
  */
-async function projectRootPlacement(
-  project: { project_id?: string; project_path?: string },
-  what: string,
-): Promise<{ projectId: string; workspaceId: string }> {
+async function directoryPlacement(cwd: string | undefined): Promise<{ projectId: string; workspaceId: string }> {
   const { resolveProjectWorkspace } = await import('../session-timeline/create-session');
-  const resolved = await resolveProjectWorkspace({ projectId: project.project_id, projectPath: project.project_path ?? '' });
-  if (!resolved.ok) throw new Error(`${what} is not available: ${resolved.error.message}`);
+  const resolved = await resolveProjectWorkspace({ projectPath: cwd ?? '' });
+  if (!resolved.ok) throw new Error(`${cwd ? `cwd ${cwd}` : 'the task workspace'} on this machine is not available: ${resolved.error.message}`);
   return { projectId: resolved.value.projectId, workspaceId: resolved.value.repositoryWorkspaceId };
 }
 
@@ -1359,11 +1338,8 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
   });
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  const project = input.project?.trim();
-  const { projectId, workspaceId } = await projectRootPlacement(
-    project ? (/[/\\~]/.test(project) ? { project_path: project } : { project_id: project }) : {},
-    project ? `project ${project}` : 'this machine\'s home project',
-  );
+  // An App names the child's directory on this machine (its `project`); none = the task workspace.
+  const { projectId, workspaceId } = await directoryPlacement(input.project?.trim() || undefined);
   const requestedHarness = input.harness?.trim() || undefined;
   const requestedModel = input.model?.trim() || undefined;
   // A harness named is that one, offered here — as session_spawn takes it; none named is the new-session box's answer.
@@ -2088,7 +2064,6 @@ export async function runSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction(context, action);
   if (isActivityAction(action)) return runActivityAction(action);
   const caller = await callerRow(context);
   signal?.throwIfAborted();
@@ -2184,10 +2159,9 @@ function childrenOf(rows: SessionRow[], parentSessionId: string): SessionRow[] {
 
 async function listChildren(rows: SessionRow[], parentSessionId: string, signal?: AbortSignal): Promise<SessionSnapshot[]> {
   const summaries = await readAcpSessionSummaries();
-  const outward = await machineOutwardProjectIds();
   signal?.throwIfAborted();
   const children = await Promise.all(
-    childrenOf(rows, parentSessionId).map(async (row) => snapshot(row, summaries, await sessionModel(row), outward)),
+    childrenOf(rows, parentSessionId).map(async (row) => snapshot(row, summaries, await sessionModel(row))),
   );
   return children.sort(byLastActiveDesc);
 }
@@ -2198,10 +2172,9 @@ async function childMetadata(parentSessionId: string, signal?: AbortSignal) {
   const parent = sql`coalesce(${sessions.parentSessionId}, json_extract(${storedConfig}, '$.parentRemote.sessionId'),
     case when json_extract(${storedConfig}, '$.spawnedByRemote.nested') = 1 then json_extract(${storedConfig}, '$.spawnedByRemote.sessionId') end)`;
   const rows = await db.select().from(sessions).where(sql`${parent} = ${parentSessionId}`);
-  const outward = await machineOutwardProjectIds();
   signal?.throwIfAborted();
   // Schema-invalid/future config has the same null semantics as the ordinary row reader.
-  return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row, outward)).sort(byLastActiveDesc);
+  return childrenOf(rows, parentSessionId).map(row => sessionMetadata(row)).sort(byLastActiveDesc);
 }
 
 /** One page batch owns one sessions query, one summaries read and one selected model-KV query. */
@@ -2213,7 +2186,7 @@ async function readSessionDetails(sessionIds: readonly string[], signal?: AbortS
   signal?.throwIfAborted();
   const rows = await db.select().from(sessions).where(inArray(sessions.id, [...new Set(sessionIds)]));
   const byId = new Map(rows.map(row => [row.id, row]));
-  const [summaries, models, outward] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds), machineOutwardProjectIds()]);
+  const [summaries, models] = await Promise.all([readAcpSessionSummaries(), sessionPlatformModels(sessionIds)]);
   // Preview I/O runs on a small fixed pool inside the bounded batch (at most SESSION_PREVIEW_CONCURRENCY reads in flight,
   // never the unbounded per-row Promise.all). Serial reads gave up the overlap of file reads and parsing (#2007: ~2x slower
   // than the old unbounded fan-out on 512 KiB transcripts). Results are written by index so the order is the request's.
@@ -2225,7 +2198,7 @@ async function readSessionDetails(sessionIds: readonly string[], signal?: AbortS
       const id = sessionIds[i];
       const row = byId.get(id);
       if (!row) { result[i] = { session_id: id, preview: { error: { code: 'session_not_found', message: '这台机器上没有这条会话' } } }; continue; }
-      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null), outward);
+      const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null));
       if (row.archivedAt) { result[i] = value; continue; }
       try { result[i] = { ...value, preview: await sessionPreview(id) }; }
       catch (error) { result[i] = { ...value, preview: { error: { code: 'preview_failed', message: error instanceof Error ? error.message : String(error) } } }; }
@@ -2267,7 +2240,7 @@ async function runTargetAction(
   if (action.action === 'get') {
     const summaries = await readAcpSessionSummaries();
     signal?.throwIfAborted();
-    return { ...snapshot(target, summaries, await sessionModel(target), await machineOutwardProjectIds()), preview: await sessionPreview(target.id) };
+    return { ...snapshot(target, summaries, await sessionModel(target)), preview: await sessionPreview(target.id) };
   }
 
   if (action.action === 'stop') {
@@ -2289,7 +2262,7 @@ async function runTargetAction(
     const refreshed = fresh.find((row) => row.id === target.id);
     signal?.throwIfAborted();
     if (!refreshed) throw new Error('session disappeared after stop');
-    return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
+    return snapshot(refreshed, summaries, await sessionModel(refreshed));
   }
 
   if (action.action === 'archive') {
@@ -2321,15 +2294,6 @@ async function runTargetAction(
   throw new Error(`${(action as { action: string }).action} is not a session action`);
 }
 
-/**
- * A session action leaving this machine (the one exit, cross-machine-sessions.ts `call`). Project ids are already
- * account-level (the project group, project-public-id.ts), so nothing is translated; a local project id of this machine
- * is refused here, where its right id is known.
- */
-export async function assertOutboundProjectIds(action: object): Promise<void> {
-  const { project_id, source_project_id } = action as { project_id?: unknown; source_project_id?: unknown };
-  for (const id of [project_id, source_project_id]) if (typeof id === 'string') await machineLocalProjectsOf(id);
-}
 
 /** 本机发起方在跨机器请求里的自述;机器与 Agent ID 由宿主补。 */
 export async function sessionCallerFacts(
@@ -2338,13 +2302,13 @@ export async function sessionCallerFacts(
   const caller = await callerRow(context);
   const sender = await localEnvelopeSender(caller);
   const platform = await sessionPlatformModel(caller.id);
-  const group = await sessionpageProjectGroupForSession(caller.id, process.env);
+  const chat = await sessionpageChatForSession(caller.id, process.env);
   return {
     sessionId: caller.id,
     name: sender.title,
     harness: caller.provider ?? null,
     childHarness: (await callerChildHarnessDefault(caller.id, caller.provider ?? null)) ?? null,
-    ...(group.kind === 'group' ? { groupChatId: group.groupChatId } : {}),
+    ...(chat.kind === 'chat' ? { groupChatId: chat.chatId } : {}),
     transport: transportOf(caller),
     model: caller.config?.model ?? null,
     platformModel: platform ? platformOptionId(platform.modelId) : null,
@@ -2361,7 +2325,6 @@ export async function runRemoteSessionAction(
   signal?: AbortSignal,
 ): Promise<unknown> {
   signal?.throwIfAborted();
-  if (isProjectAgentAction(action)) return runProjectAgentAction({}, action);
   if (isActivityAction(action)) return runActivityAction(action);
   if (action.action === 'get_many') return readSessionDetails(action.session_ids, signal);
   if (action.action === 'children' && action.metadata_only) return childMetadata(action.session_id ?? caller.sessionId, signal);
@@ -2423,29 +2386,9 @@ async function spawnForRemoteCaller(
   });
   const prompt = action.prompt.trim();
   if (!prompt) throw new Error('prompt is required');
-  // 与本机同一条默认(spawnedBy):挂在发起会话下面(它在别的机器上,记在 config 里),点没点名项目都一样。
-  const named = await namedPlacement(action);
-
-  // 跨机默认与人在项目里选设备一样,按同一项目群找本机项目,落在根工作区。
-  // 没有关联仍走原任务工作区,但回执要说清原因与关联入口。
-  let matchedProjectId: string | undefined;
-  if (!named && caller.groupChatId) {
-    [matchedProjectId] = await machineLocalProjectsOf(caller.groupChatId);
-  }
-  const { projectId, workspaceId } = await projectRootPlacement(
-    named ?? (matchedProjectId ? { project_id: matchedProjectId } : {}),
-    named ? `project ${action.project_path ?? action.project_id} on this machine` : 'default project on this machine',
-  );
-  let projectNote: string | undefined;
-  if (!named) {
-    const project = await getProjectById(projectId);
-    if (!project) throw new Error(`Project not found: ${projectId}`);
-    projectNote = matchedProjectId
-      ? `Project "${project.name}" (root workspace, matched the caller's project group).`
-      : caller.groupChatId
-        ? `Task workspace "${project.name}": this device has no local project associated with the caller's project group. Use project_add_device to associate a folder first.`
-        : `Task workspace "${project.name}" (no caller project group supplied).`;
-  }
+  // 与本机同一条默认(spawnedBy):挂在发起会话下面(它在别的机器上,记在 config 里)。工作目录:给了 cwd 就是那个目录,
+  // 否则这台机器的任务工作区。
+  const { projectId, workspaceId } = await directoryPlacement(action.cwd);
   signal?.throwIfAborted();
 
   const transport: SessionRuntime = action.transport ?? caller.transport;
@@ -2510,8 +2453,7 @@ async function spawnForRemoteCaller(
     signal,
   });
   return {
-    ...snapshot(row, {}, await sessionModel(row), await machineOutwardProjectIds()),
-    ...(projectNote ? { project_note: projectNote } : {}),
+    ...snapshot(row, {}, await sessionModel(row)),
     ...(not_reached.length ? { not_reached } : {}),
     ...(action.assistant_work ? {assistant_work_target:{session_id:row.id,device_id:(await assistantWorkLedgerContext()).deviceId}} : {}),
     // 保留跨机 child 的点对点回信入口。

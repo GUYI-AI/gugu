@@ -603,9 +603,10 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'project_list', 'project_create', 'project_get', 'project_add_folder', 'project_remove_folder',
-  'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
+
+/** `session_spawn`'s chat_id for a child that joins no chat: the argument is required, so "none" is said, never implied. */
+export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
 
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
 export const SESSION_DETAILS_BATCH_SIZE = 32;
