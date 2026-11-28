@@ -209,7 +209,7 @@ it('shows reported update progress for a pending mismatch and keeps real transpo
   host.capabilities.server_update!.state = 'failed'
   expect(reportedSshUpdate(host, 'outdated')).toBe('updateFailed')
   host.capabilities.server_update = undefined
-  host.capabilities.remote_protocol = 20
+  host.capabilities.remote_protocol = 21
   host.capabilities.server_update_outcome = { kind: 'switched', request: 1 }
   expect(reportedSshUpdate(host, 'confirmationRequired')).toBeNull()
 })
