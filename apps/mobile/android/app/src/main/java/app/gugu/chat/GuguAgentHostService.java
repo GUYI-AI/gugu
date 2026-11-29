@@ -688,7 +688,7 @@ public class GuguAgentHostService extends Service {
         Notification.Builder builder = new Notification.Builder(this, "phone-agent-host").setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(false);
-        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前任务", cancel).build());
+        if (cancel != null) builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "停止当前 Agent", cancel).build());
         startForeground(7562, builder.build());
         notificationSignature = signature;
     }

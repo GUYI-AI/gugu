@@ -47,10 +47,17 @@ export function roomListsSession(room: InnerSidebarRoomAnchor, sessionId: string
   return myAgentsInChat(sidebarFamilies.get().entries, chatScope(room, summaries)).some((entry) => entry.id === sessionId);
 }
 
-/** A chat as the inner column reads it: a topic stands in its source line's column, as its own row. */
-export function chatViewOf(chatId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarView & { kind: 'chat' } {
+/**
+ * A chat as the inner column reads it: a topic stands in its source line's column, as its own row.
+ * A topic the reader has not joined has no summary; `unlistedSource` gives its source line (the inner column reads it from readableTopic).
+ */
+export function chatViewOf(
+  chatId: string,
+  summaries: ReadonlyMap<string, ChatSummary>,
+  unlistedSource: (chatId: string) => string | null = () => null
+): InnerSidebarView & { kind: 'chat' } {
   const summary = summaries.get(chatId);
-  const room = summary?.kind === 'topic' ? summary.sourceChatId : null;
+  const room = summary ? (summary.kind === 'topic' ? summary.sourceChatId : null) : unlistedSource(chatId);
   if (!room) return { kind: 'chat', chatId, chatKind: summary?.kind ?? null };
   return { kind: 'chat', chatId, chatKind: summaries.get(room)?.kind ?? null, roomChatId: room };
 }

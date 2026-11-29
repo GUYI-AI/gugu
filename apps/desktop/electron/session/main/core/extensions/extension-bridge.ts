@@ -62,7 +62,7 @@ import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-ho
 import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { rosterMoved, type MemberChange } from '@shared/extensions/app-files-core';
+import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { stopResourceWatches } from './app-resource-watches';
@@ -2083,7 +2083,12 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       if (!binding) return contextOutside(extensionId);
       // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
       // files API's own error), never left out: no `chat` would tell the App it is not in one.
-      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding));
+      // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
+      // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
+      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
+        if (!handedFileOf(binding) || !unanswered(error)) throw error;
+        log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
+      });
       return contextFor(binding, await workspaceOf(binding));
 
     case 'getAppState':

@@ -86,7 +86,7 @@ export default {
     "genericStorageError": "服务暂时无法保存这个 Agent，请稍后重试",
     "memory": "继承 {{tool}} 的记忆",
     "memoryUnavailable": "当前平台无法读取所选本机记忆",
-    "mobileBack": "返回会话列表",
+    "mobileBack": "返回 Agent 列表",
     "remoteFolders": {
       "connecting": "正在连接远程主机… {{seconds}} 秒",
       "empty": "该目录为空",
@@ -139,7 +139,7 @@ export default {
       "broadUseAnyway": "仍然使用",
       "broadPickAnother": "换一个"
     },
-    "title": "创建智能体",
+    "title": "创建 Agent",
     "unfinished": {
       "title": "未完成创建",
       "continue": "继续",
@@ -191,7 +191,7 @@ export default {
       "hostSilent": "{{machine}} 无响应，无法读取近期活动",
       "promptElsewhere": "来自其他来源的消息",
       "promptFailed": "无法读取这条消息",
-      "recordNotFound": "此设备无法读取该任务的记录",
+      "recordNotFound": "此设备无法读取该 Agent 的记录",
       "toolCount": "{{state}} ×{{count}}",
       "unavailable": "暂时无法获取近期活动"
     },
@@ -206,7 +206,7 @@ export default {
       "thinking": "思考中"
     },
     "toolCallUnit": "次工具调用",
-    "openSession": "进入任务对话",
+    "openSession": "进入 Agent 对话",
     "viewDetails": "{{name}} {{status}}，查看运行详情",
     "viewMore": "查看另外 {{count}} 个运行中的 Agent",
     "viewMore_one": "查看另外 {{count}} 个运行中的 Agent",
@@ -344,18 +344,18 @@ export default {
       "membersOnlyHint": "咕咕 {{model}} 需要开通会员。",
       "membersOnlyAction": "开通会员",
       "applying": "正在请求设备切换…",
-      "appliedHot": "已生效：当前会话已立即切换。",
-      "appliedReloadPreserved": "已生效：会话已重新打开，历史记录已恢复。",
+      "appliedHot": "已生效：运行中的 Agent 已立即切换。",
+      "appliedReloadPreserved": "已生效：Agent 已重新打开，历史记录已恢复。",
       "appliedReloadReplaced": "已生效：Agent 已开始新会话；咕咕中的对话记录已保留，但 Agent 不保留之前的上下文。",
       "appliedReloadRouteSwitched": "已生效：已切换计费路线。",
-      "appliedReload": "已生效：会话已重开。",
-      "appliedNextSession": "已保存：该 Agent 当前没有运行中的会话，将从下一个会话起生效。",
+      "appliedReload": "已生效：Agent 已重开。",
+      "appliedNextSession": "已保存：该 Agent 当前未在运行，将从下次启动起生效。",
       "applyFailed": "设备无法应用此选择，原因如下：",
       "pendingOnDevice": "已保存，将在该 Agent 的运行设备上线后生效。",
       "noDevice": "该 Agent 未绑定运行设备，模型选择无法生效。",
       "catalogUnavailable": "咕咕模型暂不可用，可先用 Agent 自带模型。",
       "noPlatformForEngine": "该 Agent 的引擎不支持咕咕提供的模型，将沿用其自身配置。",
-      "liveSessionHint": "如果该 Agent 有运行中的会话：支持时立即切换；否则将重新打开会话，并中断正在进行的回复。在咕咕提供的模型与自有模型之间切换时，部分引擎会开始新会话；咕咕中的对话记录均会保留。"
+      "liveSessionHint": "如果该 Agent 正在运行：支持时立即切换；否则将重新打开 Agent，并中断正在进行的回复。在咕咕提供的模型与自有模型之间切换时，部分引擎会开始新会话；咕咕中的对话记录均会保留。"
     },
     "nav": {
       "aiModel": "AI 模型",
@@ -372,8 +372,8 @@ export default {
       "avatar": "头像",
       "bio": "简介",
       "bioPlaceholder": "描述这个 Agent 的能力（可选）",
-      "deleteAgent": "归档会话",
-      "deleteFailed": "归档会话失败，请重试。",
+      "deleteAgent": "归档 Agent",
+      "deleteFailed": "归档 Agent 失败，请重试。",
       "deleting": "归档中…",
       "emptyFile": "头像文件不能为空",
       "idLabel": "Agent ID",
@@ -413,7 +413,7 @@ export default {
       "daysLater_one": "{{count}} 天后",
       "daysLater_other": "{{count}} 天后",
       "delete": "删除任务",
-      "deleteFailed": "归档任务失败，请重试。",
+      "deleteFailed": "删除定时任务失败，请重试。",
       "empty": "暂无定时任务",
       "enable": "启用",
       "everyDays": "每 {{count}} 天",
@@ -456,6 +456,6 @@ export default {
     }
   },
   "wizard": {
-    "starterRecoveryFailed": "开场任务恢复失败。请重试。"
+    "starterRecoveryFailed": "开场 Agent 恢复失败。请重试。"
   }
 } as const;

@@ -86,7 +86,7 @@ export default {
     "genericStorageError": "This Agent could not be saved right now. Try again later.",
     "memory": "Inherit {{tool}} memory",
     "memoryUnavailable": "This platform cannot read the selected local memory",
-    "mobileBack": "Back to conversations",
+    "mobileBack": "Back to agents",
     "remoteFolders": {
       "connecting": "Connecting to the remote host… {{seconds}}s",
       "empty": "This folder is empty",
@@ -191,7 +191,7 @@ export default {
       "hostSilent": "{{machine}} is not responding; recent activity cannot be read",
       "promptElsewhere": "A message from another source",
       "promptFailed": "This message could not be read",
-      "recordNotFound": "This device cannot read this task's record",
+      "recordNotFound": "This device cannot read this agent's record",
       "toolCount": "{{state}} ×{{count}}",
       "unavailable": "Recent activity is unavailable right now"
     },
@@ -206,7 +206,7 @@ export default {
       "thinking": "thinking"
     },
     "toolCallUnit": "tool calls",
-    "openSession": "Open task conversation",
+    "openSession": "Open agent conversation",
     "viewDetails": "{{name}} is {{status}}; view runtime details",
     "viewMore": "View {{count}} more running Agents",
     "viewMore_one": "View {{count}} more running Agent",
@@ -344,18 +344,18 @@ export default {
       "membersOnlyHint": "Gugu {{model}} needs a membership.",
       "membersOnlyAction": "Get membership",
       "applying": "Requesting the device to switch…",
-      "appliedHot": "Applied: the running task switched in place.",
-      "appliedReloadPreserved": "Applied: the task was reopened with its history restored.",
+      "appliedHot": "Applied: the running agent switched in place.",
+      "appliedReloadPreserved": "Applied: the agent was reopened with its history restored.",
       "appliedReloadReplaced": "Applied: the agent started a new session; the conversation history in Gugu is kept, but the agent does not retain its earlier context.",
       "appliedReloadRouteSwitched": "Applied: switched billing route.",
-      "appliedReload": "Applied: the task was reopened.",
-      "appliedNextSession": "Saved: this Agent has no running task right now; it takes effect from its next task.",
+      "appliedReload": "Applied: the agent was reopened.",
+      "appliedNextSession": "Saved: this agent is not running right now; it takes effect the next time it starts.",
       "applyFailed": "The device could not apply this selection. Reason:",
       "pendingOnDevice": "Saved. It takes effect once the device running this Agent is online.",
       "noDevice": "This Agent is not bound to a runtime device, so the model selection cannot take effect.",
       "catalogUnavailable": "Gugu's models are unavailable. Use the Agent's own model for now.",
       "noPlatformForEngine": "This Agent’s engine cannot use models provided by Gugu; it keeps its own configuration.",
-      "liveSessionHint": "If this Agent has a running task: it switches in place when it can; otherwise the task is reopened, interrupting the reply in progress. Switching between Gugu-provided and own models may start a new agent session for some engines; the conversation history in Gugu is kept either way."
+      "liveSessionHint": "If this agent is running: it switches in place when it can; otherwise the agent is reopened, interrupting the reply in progress. Switching between Gugu-provided and own models may start a new engine session for some engines; the conversation history in Gugu is kept either way."
     },
     "nav": {
       "aiModel": "AI model",
@@ -372,8 +372,8 @@ export default {
       "avatar": "Avatar",
       "bio": "Bio",
       "bioPlaceholder": "Describe this Agent’s capabilities (optional)",
-      "deleteAgent": "Archive session",
-      "deleteFailed": "Could not archive this session. Try again.",
+      "deleteAgent": "Archive agent",
+      "deleteFailed": "Could not archive this agent. Try again.",
       "deleting": "Archiving…",
       "emptyFile": "Avatar files cannot be empty",
       "idLabel": "Agent ID",
@@ -413,7 +413,7 @@ export default {
       "daysLater_one": "In {{count}} day",
       "daysLater_other": "In {{count}} days",
       "delete": "Delete task",
-      "deleteFailed": "Could not archive this task. Try again.",
+      "deleteFailed": "Could not delete the scheduled task. Try again.",
       "empty": "No scheduled tasks",
       "enable": "Enable",
       "everyDays": "Every {{count}} days",
@@ -456,6 +456,6 @@ export default {
     }
   },
   "wizard": {
-    "starterRecoveryFailed": "Could not restore the opening task. Try again."
+    "starterRecoveryFailed": "Could not restore the opening agent. Try again."
   }
 } as const;

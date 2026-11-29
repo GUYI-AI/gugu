@@ -5,7 +5,8 @@ import type { LocalUsageRequest, LocalUsageSnapshot } from '@gugu/core/shared/us
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
-import type { AppPlatform, FeedbackLogTail } from './types'
+import type { AppPlatform } from './types'
+import type { FeedbackAttachments } from '../../shared/feedback-attachments'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
 import { DEVICE_ACTIONS_CHANNELS } from '../lib/deviceActionsIpc'
@@ -107,7 +108,6 @@ export const electronPlatform: AppPlatform = {
     sessionHost: true,
     modelSettings: true,
     externalFileOpen: true,
-    logTail: true,
     appRelaunch: true,
     shareToApps: false,
     mobileApps: false,
@@ -166,10 +166,10 @@ export const electronPlatform: AppPlatform = {
     if (!api?.fetchChangelog) throw unavailable('Release notes')
     return api.fetchChangelog()
   },
-  async readLogTail() {
+  async collectFeedback(context) {
     const api = electronApi()
-    if (!api?.getFeedbackLogTail) throw unavailable('Log tail')
-    return (await api.getFeedbackLogTail()) as FeedbackLogTail
+    if (!api?.collectFeedback) throw unavailable('Feedback attachments')
+    return (await api.collectFeedback(context)) as FeedbackAttachments
   },
   async readDeviceFreeCreditsStatus() {
     const api = electronApi()

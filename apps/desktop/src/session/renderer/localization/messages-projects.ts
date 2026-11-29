@@ -152,11 +152,11 @@ export const enUSProjectMessages = {
   'projects.delete.checking': 'Checking project…',
   'projects.delete.checkTimeout': 'The device did not answer while checking the project. Try again once it is connected.',
   'projects.delete.description':
-    '"{projectLabel}" will be removed from the project list. Its tasks will be archived and can be restored from Task history. Files and worktrees will be kept.',
+    '"{projectLabel}" will be removed from the project list. Its agents will be archived and can be restored from Agent history. Files and worktrees will be kept.',
   'projects.delete.detachWarning_one':
-    'If this automation belongs to an archived task, it will be kept and hidden until that task is restored. Otherwise, it will be detached and will not run until attached to another project:',
+    'If this automation belongs to an archived agent, it will be kept and hidden until that agent is restored. Otherwise, it will be detached and will not run until attached to another project:',
   'projects.delete.detachWarning_other':
-    'Automations belonging to archived tasks will be kept and hidden until those tasks are restored. Other automations will be detached and will not run until attached to another project:',
+    'Automations belonging to archived agents will be kept and hidden until those agents are restored. Other automations will be detached and will not run until attached to another project:',
 } as const;
 
 type ProjectMessageKey = keyof typeof enUSProjectMessages;
@@ -184,7 +184,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.forceReload': '强制重新加载',
   'browser.openDevTools': '打开开发者工具',
   'browser.profile': '浏览器配置',
-  'browser.isolatedPerTask': '每个智能体独立',
+  'browser.isolatedPerTask': '每个 Agent 独立',
   'browser.manageProfiles': '管理配置…',
   'browser.zoom': '缩放',
   'browser.zoomOut': '缩小',
@@ -300,7 +300,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.delete.failed': '无法删除项目',
   'projects.delete.checking': '正在检查项目…',
   'projects.delete.checkTimeout': '检查项目时该设备无响应。请在连接恢复后重试。',
-  'projects.delete.description': '将从项目列表移除“{projectLabel}”，并归档其中的任务；可从任务历史恢复。文件夹和 worktree 会保留。',
-  'projects.delete.detachWarning_one': '若该自动化属于归档任务，它会保留，并在任务恢复前隐藏；否则将从项目分离，在挂到其他项目之前不会运行：',
-  'projects.delete.detachWarning_other': '归档任务的自动化会保留，并在任务恢复前隐藏；其他自动化将从项目分离，在挂到其他项目之前不会运行：',
+  'projects.delete.description': '将从项目列表移除“{projectLabel}”，并归档其中的 Agent；可从「Agent 历史」恢复。文件夹和 worktree 会保留。',
+  'projects.delete.detachWarning_one': '若该自动化属于已归档的 Agent，它会保留，并在该 Agent 恢复前隐藏；否则将从项目分离，在挂到其他项目之前不会运行：',
+  'projects.delete.detachWarning_other': '属于已归档 Agent 的自动化会保留，并在这些 Agent 恢复前隐藏；其他自动化将从项目分离，在挂到其他项目之前不会运行：',
 };

@@ -31,8 +31,8 @@ export function createWebSessionShellAnswers(hostInvoke: SessionShellInvoke): Se
       window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageShareAgent, { detail: { ...card, sessionId } }))
       return true
     },
-    openFeedback: async () => {
-      window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback))
+    openFeedback: async (context) => {
+      window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback, { detail: context ?? {} }))
       return true
     },
   }

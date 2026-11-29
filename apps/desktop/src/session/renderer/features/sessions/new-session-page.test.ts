@@ -500,8 +500,9 @@ describe('NewSessionPage', () => {
   it('keeps an editable composer with no folder chosen', async () => {
     await renderPage();
 
-    // Owner-approved task naming (#563), already synchronized by #573.
-    expect(container.textContent).toContain('新建任务');
+    // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
+    expect(container.textContent).toContain('新建 Agent');
+    expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(container.textContent).toContain('未选择文件夹');
     expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();

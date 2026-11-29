@@ -278,8 +278,8 @@ export default {
     "unreadableBody": "网络或账号权限异常。读取成功前，不会要求重新填写，也不会跳过引导。",
     "retry": "重试",
     "profileTitle": "个人资料",
-    "profileSub": "咕咕和你的智能体将使用这些信息称呼你。可在「设置 → 账户」中修改。",
-    "profileSubDesktop": "咕咕和你的智能体会用这些称呼你。",
+    "profileSub": "咕咕和你的 Agent 将使用这些信息称呼你。可在「设置 → 账户」中修改。",
+    "profileSubDesktop": "咕咕和你的 Agent 会用这些称呼你。",
     "avatar": "换头像",
     "avatarUploading": "正在上传…",
     "nameLabel": "称呼",
@@ -339,7 +339,7 @@ export default {
   "assistantUi": {
     "thread": {
       "scrollToBottom": "回到最新",
-      "emptyTitle": "此会话暂无内容",
+      "emptyTitle": "此 Agent 暂无内容",
       "placeholder": "回复…",
       "composerLabel": "回复输入框",
       "dictate": "语音输入",
@@ -388,20 +388,20 @@ export default {
       "loading": "正在读取机器…",
       "empty": "此账号下暂无机器。在电脑上安装咕咕并登录同一账号后，该机器将显示在此处。",
       "loadFailed": "读取机器列表失败",
-      "sessionCount": "{{count}} 个会话",
+      "sessionCount": "{{count}} 个 Agent",
       "online": "在线",
       "offline": "离线"
     },
     "sessions": {
-      "loadFailed": "读取会话失败",
+      "loadFailed": "读取 Agent 失败",
       "actionFailed": "操作失败",
-      "tasks": "任务",
+      "tasks": "Agent",
       "menu": "更多",
       "cancel": "取消",
-      "stop": "停止当前任务",
+      "stop": "停止当前 Agent",
       "pinned": "置顶",
-      "expandChildren": "展开 {{count}} 个子会话",
-      "collapseChildren": "收起 {{count}} 个子会话",
+      "expandChildren": "展开 {{count}} 个子 Agent",
+      "collapseChildren": "收起 {{count}} 个子 Agent",
       "notStarted": "启动失败",
       "harnessUnsupported": "无法在此处查看内容",
       "cannotOpen": "无法在此处打开",
@@ -416,7 +416,7 @@ export default {
     },
     "output": {
       "machineOnly": "仅可在该设备上打开",
-      "notOpened": "此会话尚未打开该文件。",
+      "notOpened": "此 Agent 尚未打开该文件。",
       "editedNotOpened": "Agent 已修改此文件，请在电脑上打开。",
       "fileMissing": "该文件已不在该设备上。",
       "fileChanged": "读取期间文件已被修改，请重试。",
@@ -444,8 +444,8 @@ export default {
       "outputTrimmed_one": "… 此预览省略了 {{count}} 字",
       "outputTrimmed_other": "… 此预览省略了 {{count}} 字",
       "loading": "正在读取时间线…",
-      "waitingRecord": "会话已启动，等待首条输出…",
-      "empty": "此会话暂无内容。",
+      "waitingRecord": "Agent 已启动，等待首条输出…",
+      "empty": "此 Agent 暂无内容。",
       "loadFailed": "无法打开时间线",
       "reload": "重新读取",
 
@@ -488,9 +488,9 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "title": "创建智能体",
+      "title": "创建 Agent",
       "pickMachine": "选择机器",
-      "welcome": "在 {{machine}} 上开始新任务",
+      "welcome": "在 {{machine}} 上新建 Agent",
       "placeholder": "输入任务内容",
       "project": "项目",
       "harness": "Harness",
@@ -533,9 +533,9 @@ export default {
         "no_usable_harness": "此机器上没有可用的 harness。",
         "pick_harness": "请先选择可用的 harness。"
       },
-      "creating": "正在该设备上创建会话",
+      "creating": "正在该设备上创建 Agent",
       "loadingOptions": "正在读取此机器的可用选项",
-      "failed": "会话创建失败",
+      "failed": "Agent 创建失败",
       "agentRuntimeMissing": "该设备上的咕咕缺少此 agent 所需的组件，请更新后重试。",
       "failure": {
         "model-service-unreachable": "该设备无法连接咕咕模型服务。请检查网络，或改用 agent 自带模型。",
@@ -546,7 +546,7 @@ export default {
         "folder-unavailable": "无法在该设备上打开项目文件夹。请确认文件夹存在，或选择其他项目。",
         "attachment-missing": "部分附件未传送到该设备，请重新添加后发送。",
         "machine-unreachable": "该设备无响应，请确认设备在线后重试。",
-        "start-failed": "会话启动失败，请重试。"
+        "start-failed": "Agent 启动失败，请重试。"
       },
       "optionsFailed": "无法读取此机器上的项目"
     },
@@ -571,10 +571,10 @@ export default {
       "unknownValue": "未知",
       "open": "选项",
       "close": "收起",
-      "title": "会话选项",
+      "title": "Agent 选项",
       "loading": "正在读取…",
-      "failed": "无法修改此会话的选项",
-      "none": "此会话当前没有可修改的选项。",
+      "failed": "无法修改此 Agent 的选项",
+      "none": "此 Agent 当前没有可修改的选项。",
       "mode": "权限档",
       "model": "模型",
       "effort": "推理档"
@@ -737,8 +737,8 @@ export default {
       "notificationsChat": "聊天消息通知",
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
-      "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
-      "notificationsScope": "此处仅设置咕咕消息的通知。项目中智能体的通知请在「项目」页设置。",
+      "notificationsEmpty": { "title": "暂无通知", "hint": "Agent 等你确认或出错时会显示在这里。" },
+      "notificationsScope": "此处仅设置咕咕消息的通知。项目中 Agent 的通知请在「项目」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
       "notificationsBlockedAction": "在「本机控制」中开启",
       "notificationsSound": "提示音",
@@ -769,7 +769,7 @@ export default {
       "notificationsAndroidUnconfirmed": "测试通知发送失败。请检查系统通知设置。",
       "notificationsAndroidOpen": "打开设置",
       "terminal": "允许以终端（TUI）模式启动 agent",
-      "terminalDescription": "开启后，新建任务时可以选「通用」或「终端」，默认仍是通用；已有任务不受影响。",
+      "terminalDescription": "开启后，新建 Agent 时可以选「通用」或「终端」，默认仍是通用；已有 Agent 不受影响。",
       "helpImprove": "帮助改进咕咕",
       "helpImproveDescription": "出错时自动发送错误摘要（错误类型、代码位置、版本、系统），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
@@ -784,8 +784,8 @@ export default {
     "guguNumberCopied": "已复制咕咕号",
     "guguNumberUnassigned": "咕咕号未分配",
     "my": "我的",
-    "newAgent": "创建智能体",
-    "newTask": "新建任务",
+    "newAgent": "创建 Agent",
+    "newTask": "新建 Agent",
     "apps": {
       "intro": "此手机上从聊天卡片或市场安装的应用。咕咕内置应用不在此列。",
       "empty": "暂无已安装应用。",
@@ -904,7 +904,7 @@ export default {
     "permissions": {
       "intro": "咕咕仅在需要时向系统申请这些权限。此处显示系统当前设置，从系统设置返回后将自动刷新。",
       "notifications": "通知",
-      "notificationsPurpose": "用于在智能体完成任务、等待你处理或收到聊天消息时通知你",
+      "notificationsPurpose": "用于在 Agent 完成任务、等待你处理或收到聊天消息时通知你",
       "batteryOptimization": "后台运行",
       "batteryOptimizationPurpose": "用于在切换到其他应用后继续及时通知；点击将咕咕移出系统电池优化名单",
       "camera": "相机",
@@ -937,7 +937,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "创建智能体",
+        "newAgent": "创建 Agent",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -996,8 +996,8 @@ export default {
     "mainNavigation": "主导航",
     "messages": "消息",
     "my": "我的",
-    "newAgent": "创建智能体",
-    "newTask": "新建任务",
+    "newAgent": "创建 Agent",
+    "newTask": "新建 Agent",
     "usage": "用量",
     "sessionExpired": {
       "description": "正在自动重试。恢复连接前，无法发送消息或新建 agent。",
@@ -1011,13 +1011,13 @@ export default {
       "hostConnectionLost": "会话页宿主连接已断开，正在重连。",
       "hostUnreachable": "无法连接会话页宿主。请确认宿主已启动，然后重新加载。",
       "hostDisconnectedDescription": "浏览器中的项目页需要本机的会话页宿主。请确认已通过 pnpm dev:web 启动宿主，或打开宿主启动日志中的地址。",
-      "errorDescription": "重新加载不会影响已保存的会话。",
+      "errorDescription": "重新加载不会影响已保存的 Agent。",
       "errorTitle": "项目页启动失败",
       "loading": "项目页加载中",
       "reload": "重新加载"
     },
     "tasks": "项目",
-    "sessionView": "会话",
+    "sessionView": "Agent",
     "apps": "市场",
     "appDockFailed": "无法修改左栏",
     "moreApps": "更多应用",
@@ -1035,15 +1035,15 @@ export default {
       "unreachable": "无法打开系统设置。请在系统「设置 → 应用 → 咕咕 → 权限」中开启相机。"
     },
     "toast": {
-      "agentCreateTimeout": "会话已创建，但 Agent 未能及时启动。请从项目区打开后重试。",
+      "agentCreateTimeout": "Agent 已创建，但未能及时启动。请从项目区打开后重试。",
       "openChatFailed": "无法打开会话，请检查网络后重试",
       "qrUnrecognized": "无法识别的二维码",
       "scanCameraPermissionDenied": "相机权限被拒绝",
       "scanFailed": "扫码失败：{{reason}}",
       "scanUnknownFailure": "扫码器无法启动",
       "shareNoGuguNumber": "{{name}} 尚未分配咕咕号，无法生成名片",
-      "shareUnavailable": "此会话暂无可分享的 agent 身份",
-      "taskCreated": "会话已创建",
+      "shareUnavailable": "此 Agent 暂无可分享的身份",
+      "taskCreated": "Agent 已创建",
       "unownedAgentDm": "他人的 Agent 不能私聊，请在共享群聊中与它协作"
     },
     "update": {

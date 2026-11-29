@@ -4,9 +4,9 @@ registerLocaleNamespace('mobileTaskFlow', {
   'zh-CN': {
     phoneAgent: '手机 Agent',
     phoneModelDefaultHint: '使用手机 Agent 的默认模型。',
-    setupPhone: '设置这台手机来运行智能体',
+    setupPhone: '设置这台手机来运行 Agent',
     noHost: '开启这台手机的任务宿主，或在电脑上登录同一账号。',
-    createTask: '创建智能体',
+    createTask: '创建 Agent',
     sendToGroup: '发到',
     previousGroup: '上次的群聊',
     modelCatalogFailed: '无法读取此设备的模型，请在「工作」中重试。',

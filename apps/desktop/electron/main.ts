@@ -91,10 +91,11 @@ import {
   initLogging,
   installConsoleBridge,
   switchLogFileForOwner,
-  readLogTailForFeedback,
   RENDERER_LOG_CHANNEL,
 } from './lib/logger'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
+import { collectFeedbackAttachments } from './lib/feedback-bundle'
+import type { FeedbackContext } from '../shared/feedback-attachments'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
@@ -989,6 +990,7 @@ function extensionActionsFor(sessionId: string) {
     hasApp: (extensionId) => inScopeOf(sessionpageSurfaceKey(sessionId), extensionId),
   })
 }
+let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
 let sessionpageLocalDelivery: SessionpageLocalDeliveryRouter | null = null
 // 开机重注册那一份 promise。一开始就**挂着**,boot 开始那一刻(见 `bootEmdashModule` 之后)接上真正的那一份:
 // 开机期间进来的投递、重启前那些卡的认回都等它,❌ 在它真开始之前就当成「已就绪」放过去。
@@ -1018,7 +1020,8 @@ function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
   return (sessionpageLocalDelivery ??= new SessionpageLocalDeliveryRouter(sessionpageDeliveryTargets(), {
     waitUntilReady: () => sessionpageAgentRehydration,
     archivalState: (sessionId) => loadEmdashBridge()?.emdashSessionArchivalState(sessionId) ?? null,
-    messageRefused: (sessionId, messageId, createdAt) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt) ?? false,
+    confirmedRevision: (agentId, state) => sessionpageArchival?.sync.confirmedRevision(agentId, state) ?? -1,
+    messageRefused: (sessionId, messageId, createdAt, revision) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt, revision) ?? false,
     wakeSession: async (sessionId) => {
       if (isQuitting) throw new Error('session-page host is shutting down; cannot wake a session')
       const emdash = loadEmdashBridge()
@@ -2465,9 +2468,12 @@ ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotat
 })
 ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
-// @@@4899 用户在反馈里勾了「附带日志」才走这条。读不到就让它抛到 renderer —— 界面当场取消
-// 勾选并说明,❌ 不许悄悄附一个空的(用户以为给了线索,排查方以为用户没日志)。
-ipcMain.handle('feedback:log-tail', () => readLogTailForFeedback())
+// What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
+ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
+  // The bundle carries session transcripts: only the main window's own page may ask, not an App's webview or a subframe.
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
+  return collectFeedbackAttachments(event.sender, context ?? {})
+})
 // #1931 The assistant's product rules: the trusted assistant App's, its last good copy, or the built-in copy.
 installProcessAssistantRules()
 // #7199 个人助理住在这台电脑上时,它的家在本机准备(工作目录、说明、禁用的工具、开通时主人留的那条记忆)。
@@ -2581,6 +2587,7 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
+  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
     const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
     const { url, previewId } = createBytesPreview(sha256, contentType, file)
@@ -2607,7 +2614,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
       const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
       return readDocumentText({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
-    publishFile: (chat, file, actor, message, next) => desktopFiles.publish(chat, file, null, actor, undefined, { message, next }),
+    publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
     attachments: attachmentUploads,
     grantKey: sessionpageSurfaceKey(sessionId),
     nativeSessionId: sessionId,
@@ -2667,7 +2674,7 @@ setAccountAccessTokenReader(async () => {
   const auth = await provider.getAuth()
   return auth?.accessToken ?? null
 })
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish)
+setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })
 
 // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
 ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
@@ -3004,9 +3011,13 @@ ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
   return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
 })
-ipcMain.handle('human-auth-session:clear', (event, reason: unknown) => {
+ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  return humanAuthSessionIpc.clear(reason)
+  const leaving = humanAuthUserId()
+  const cleared = await humanAuthSessionIpc.clear(reason)
+  // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
+  if (reason === 'signed-out' && leaving) await desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
+  return cleared
 })
 // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
 // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
@@ -4311,10 +4322,10 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unkn
   return true
 })
 
-// 会话页里的「报障」入口(命令面板 / 应用菜单 / GitHub 登录弹窗的 Having trouble)。会话页侧不自建
-// 反馈通路,main 只转达,由渲染层打开侧栏那一个问题反馈(product spec:落库 + 判重转 issue)。
-ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async () => {
-  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback)
+// 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
+// 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
+ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
   return true
 })
 
@@ -5445,8 +5456,10 @@ app.whenReady().then(async () => {
       } })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
-    app.once('will-quit', startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: (listener) => emdash.onEmdashSessionpageReapTrigger(listener) }))
+    sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      liveState: id => emdash.emdashSessionArchivalState(id),
+      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
+    app.once('will-quit', sessionpageArchival.stop)
     // @@@task-shell-port (#5012) 「给会话开账号」的口与网页版无头宿主共用(sessionpage-identity-host.ts);
     // 这里只喂它桌面版的四样:登录态、设备 id、项目名、会话事实。
     const sessionpageIdentityHost = createSessionpageIdentityHost({

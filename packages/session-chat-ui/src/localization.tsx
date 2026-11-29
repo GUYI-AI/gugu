@@ -41,7 +41,7 @@ const fallbackMessages = {
   'transcript.failed': 'Failed',
   'transcript.interrupted': 'Interrupted',
   'transcript.retryPhoneTask': 'Retry',
-  'transcript.retryPhoneTaskFailed': 'Could not retry the task',
+  'transcript.retryPhoneTaskFailed': 'Could not retry',
   'transcript.error': 'error',
   'transcript.awaitingPermission': 'Awaiting permission',
   // 计划审批卡（#7139）：头的状态词与 Claude 那几种开始方式。
@@ -210,8 +210,8 @@ const fallbackMessages = {
   'transcript.agentSendToThread': 'Sent to a topic',
   'transcript.agentSendWhisperIn': 'Whispered in {chat}',
   'transcript.agentSendWhisper': 'Whispered',
-  'transcript.agentSendToSession': 'Sent to another task',
-  'transcript.agentSendToSessions': 'Sent to {count} tasks',
+  'transcript.agentSendToSession': 'Sent to another agent',
+  'transcript.agentSendToSessions': 'Sent to {count} agents',
   'transcript.agentSending': 'sending…',
   'transcript.deliveryViaChat': 'via chat',
   'transcript.deliveryViaGroup': 'via group {chat}',
@@ -221,7 +221,7 @@ const fallbackMessages = {
   'transcript.questionWithdrawn': 'You withdrew the question',
   'transcript.deliveryWhisper': 'whisper',
   'transcript.deliveryViaApp': 'from app {app}',
-  'transcript.deliveryViaSession': 'from a task',
+  'transcript.deliveryViaSession': 'from an agent',
   'transcript.deliveryViaExtension': 'from an App',
   'transcript.deliveryFromGugu': 'from Gugu',
   'transcript.deliveryScheduled': 'scheduled, due now',
@@ -261,6 +261,7 @@ const fallbackMessages = {
   // ❌ 不许改成 Retry / Try again / 继续 —— 不能退回的 agent 没有这些能力
   //（证据链见 turn-outcome.def.tsx 顶部），换上去按钮就开始骗人。能退回时是下面的 rewindTurn。
   'transcript.restorePrompt': 'Restore prompt',
+  'transcript.reportTurn': 'Report a problem',
   'transcript.restorePromptHint': 'Put this prompt back in the composer (it is not re-sent)',
   // On a failed turn whose agent can step back: opens the message's editor; sending removes this turn first.
   'transcript.restoreFiles': 'Also restore the files it changed',
@@ -322,8 +323,8 @@ const fallbackMessages = {
   'transcript.condition.adapterLost': 'Lost the connection to the engine',
   'transcript.condition.startFailed': 'The engine could not start',
   'transcript.condition.historyFailed': 'Could not load the conversation history',
-  'transcript.condition.machineUnreachable': 'Cannot reach the machine this task runs on',
-  'transcript.condition.machineAttention': 'The machine this task runs on needs attention',
+  'transcript.condition.machineUnreachable': 'Cannot reach the machine this agent runs on',
+  'transcript.condition.machineAttention': 'The machine this agent runs on needs attention',
   'transcript.condition.membershipRequired': 'This Gugu model needs a membership',
   'transcript.condition.groupJoinFailed': 'This agent could not join the group chat it was started from',
   'transcript.hookNoticeFrom': 'from the {hook} hook',
