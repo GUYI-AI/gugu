@@ -38,6 +38,7 @@ it('applies a server coupon, opens one original intent and refreshes only after 
   await mount({ ...base, topupQuote, topupOrder: async (teamId, id) => ({ id, teamId, credits: 500, amountCny: '425.00', status }) }, open, settled)
   await until('the undiscounted coupon-free quote loads', () => /[¥￥]475/.test(document.body.textContent ?? ''))
   const count = topupQuote.mock.calls.length
+  await click('有优惠码？')
   await act(async () => { await userEvent.fill(page.getByRole('textbox', { name: '优惠码' }), 'NEWTEAM') })
   expect(topupQuote.mock.calls.length).toBe(count)
   expect(page.getByRole('button', { name: '支付' }).element()).toBeDisabled()
@@ -86,6 +87,6 @@ it('does not offer recharge to an ordinary member', async () => {
   const api = mockTeamApi('member'), topupQuote = vi.fn(api.topupQuote)
   harness = createReactHarness(); teamApiDouble.current = { ...api, topupQuote }
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate><TeamPage /></TeamAccessGate></TeamProvider>, { auth: teamUser })
-  await until('the ordinary team page loads', () => harness.container.querySelectorAll('.gg-team-settings-member').length > 0)
+  await until('the ordinary team page loads', () => harness.container.querySelectorAll('.gg-team-member').length > 0)
   expect(harness.container.textContent).not.toContain('充值'); expect(topupQuote).not.toHaveBeenCalled()
 })

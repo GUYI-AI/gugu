@@ -4,7 +4,7 @@ import { verifiedTeamRealtimeScope } from '../../../shared/team-realtime'
 import type {
   CurrentAccountContext, CurrentTeamContext, MyTeamUsage, TeamBillingSummary, TeamDirectoryMember,
   TeamMember, TeamMemberState, TeamMembership, TeamMonthScope, TeamPageResult, TeamProfile, TeamRole,
-  TeamDirectorySummary,
+  TeamDirectorySummary, TeamTopupRecord,
 } from './types'
 
 export function object(value: unknown, field: string): Record<string, unknown> {
@@ -149,4 +149,13 @@ export function directorySummary(value: unknown): TeamDirectorySummary {
   return { team_id: text(row.team_id, 'team_id'), team_name: text(row.team_name, 'team_name'), total_count, matching_count,
     team_balance_credits: credits(row.team_balance_credits, 'team_balance_credits'), billing_revision: revision(row.billing_revision, 'billing_revision'),
     scope: monthScope(row.scope), unit: { version: 2, currency: 'CNY', face_value: 1 }, members, next_cursor }
+}
+export function topupOrders(value: unknown): { orders: TeamTopupRecord[]; next_cursor: string | null } {
+  const row = object(value, 'orders')
+  return { orders: list(row.orders, 'orders').map(value => {
+    const order = object(value, 'order'), created_at = text(order.created_at, 'order.created_at'), amount_cny = text(order.amount_cny, 'order.amount_cny')
+    if (!Number.isFinite(Date.parse(created_at)) || !/^\d+\.\d{2}$/.test(amount_cny)
+      || (order.status !== 'paid' && order.status !== 'refunded' && order.status !== 'partially_refunded')) throw new TeamResponseError('order')
+    return { out_trade_no: text(order.out_trade_no, 'order.out_trade_no'), created_at, credits: credits(order.credits, 'order.credits'), amount_cny, status: order.status }
+  }), next_cursor: nullableText(row.next_cursor, 'next_cursor') }
 }
