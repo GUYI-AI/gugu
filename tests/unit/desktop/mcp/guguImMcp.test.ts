@@ -2135,6 +2135,20 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([])
   })
 
+  // A device that keeps what it sends keeps an agent's text file too (as a person's send from it): it is no document.
+  test('file_put of a text file on a device that keeps its files publishes it here, never uploading a document', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const note = join(dir, 'agent-after.txt')
+    writeFileSync(note, 'ssh-after')
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, version: 1, filename: 'agent-after.txt', kind: 'file', path: 'agent-after.txt' }))
+    const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: note }, h.deps))
+    expect(publishFile).toHaveBeenCalledOnce()
+    expect(put.path).toBe('agent-after.txt')
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
+  })
+
   test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
