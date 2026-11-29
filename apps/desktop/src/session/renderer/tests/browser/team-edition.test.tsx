@@ -172,7 +172,7 @@ it('shows the team pool with its latest three top-ups and the rest one click awa
   const card = harness.container.querySelector('.gg-team-lines')!.textContent
   expect(card).toContain('500 积分'); expect(card).toMatch(/[¥￥]475/); expect(card).toContain('已退款')
   await capture('admin-page')
-  await click('全部')
+  await click('充值记录')
   await until('the history dialog reads every top-up', () => document.querySelectorAll('[role=dialog] .gg-team-line').length === 4)
 })
 

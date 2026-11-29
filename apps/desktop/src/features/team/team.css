@@ -79,6 +79,7 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-usage-stop { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-md); margin-bottom: var(--spacing-md); }
 .gg-team-usage-meter { margin-top: var(--spacing-sm); }
 .gg-team-search { padding: var(--spacing-sm) var(--spacing-lg); }
+.gg-team-members > .gg-settings-card > div.gg-team-member.gg-settings-row { column-gap: var(--spacing-md); }
 .gg-team-member .gg-settings-row-leading { display: flex; align-items: center; gap: var(--spacing-sm); }
 .gg-team-member .gg-settings-row-control { display: flex; align-items: center; gap: var(--spacing-md); }
 .gg-team-role { padding: 0 6px; border-radius: 6px; background: var(--muted); color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); white-space: nowrap; }

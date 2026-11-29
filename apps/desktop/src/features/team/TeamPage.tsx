@@ -86,14 +86,14 @@ export function TeamPage() {
     if (card.scrollHeight - card.scrollTop - card.clientHeight < 80 && list.more) list.more()
   }
   return <SettingsPage className="gg-team-settings" data-testid="team-page">
-    <SettingsGroup presentation="summary" title={t('teamCredits')}>
+    <SettingsGroup presentation="summary" title={t('teamCredits')}
+      actions={recent?.next_cursor && <Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('topupHistory')}</Button>}>
       <div className="gg-team-balance">
         <div><strong>{summary && formatCredits(summary.team_balance_credits)}</strong>
           <SettingsNote tone={stop ? 'danger' : undefined} role={stop ? 'status' : undefined}>{stop ? teamFailureCopy(stop, t) : t('poolRule')}</SettingsNote></div>
         {admin && <Button variant="primary" onClick={() => setTopup(true)}>{t('recharge')}</Button>}
       </div>
-      {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} />
-        {recent.next_cursor && <Button variant="ghost" size="sm" onClick={() => setHistory(true)}>{t('all')}</Button>}</div>}
+      {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
     </SettingsGroup>
     <SettingsGroup className="gg-team-members" onScrollCapture={more}
       title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk() }} ariaLabel={t('memberList')}
