@@ -8,8 +8,6 @@
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
-import { isDuplicateAssistantChat } from './assistantChatList'
-import type { AssistantShellSnapshot } from './assistantShellBridge'
 import type { JoinedGroup } from './sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -68,13 +66,13 @@ const TOUR_EVENT = 'gugu:product-tour-on-screen'
  * 壳:从聊天列表那一份算出两枚页签和项目行上的数。项目群(及从它开出来的话题)的未读记在那个群名下,其余记进「对话」;免打扰的不算(gugu-dev#181:
  * 「对话」页签挂对话那边的未读总数,项目行与「项目」页签挂项目群的未读;owner 10-28:话题只算叫到你的)。只读未读数,真读了它自己会减。
  */
-export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, assistant: AssistantShellSnapshot | null = null, loaded = true): SidebarChatSignals {
+export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, loaded = true): SidebarChatSignals {
   const listedGroups = loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null
   let chatsUnread = 0
   const groupUnread = new Map<string, number>()
   const groupCallingTopic = new Map<string, SidebarCallingTopic>()
   for (const chat of chats) {
-    if (chat.unread_count <= 0 || chat.is_muted || isDuplicateAssistantChat(chat, assistant)) continue
+    if (chat.unread_count <= 0 || chat.is_muted) continue
     const line = chat.kind === 'topic' ? (chat.source_chat_id ?? chat.id) : chat.id
     // 项目群主线(含回复串)全算,话题只算叫到你的那几条(owner 10-28),项目行与「对话」页签同一个数。
     const count = chatAttention(chat).forYou

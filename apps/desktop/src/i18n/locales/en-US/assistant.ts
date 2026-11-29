@@ -1,4 +1,5 @@
 export default {
+  "retired": {"setup": "The personal assistant has been retired and can no longer be set up.", "chatNote": "The personal assistant has been retired; this conversation and its files stay. Its local memory is under assistant/.claude/memory/ in the Gugu data folder."},
   "resourceKinds": {"memory": "Memory", "personality": "Personality", "files": "Files", "skills": "Skills", "schedules": "Scheduled task", "integrations": "Application", "voice-notes": "Voice note", "tasks": "Task"},
   "library": {
     "emptyContent": "No instructions yet.",

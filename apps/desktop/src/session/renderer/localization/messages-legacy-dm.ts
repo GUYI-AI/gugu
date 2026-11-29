@@ -30,6 +30,7 @@ export const enUSLegacyDmMessages = {
   'conversationDelete.groupRequired': 'This conversation cannot be deleted as a group.',
   'conversationDelete.managerRequired': 'This action requires the group owner or an administrator.',
   'conversationDelete.notVisible': 'You no longer have access to this conversation.',
+  'assistant.retired': 'The personal assistant has been retired.',
 };
 export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, string> = {
   'humanDm.friendshipRequired': '请先添加对方为好友，再发送消息。',
@@ -63,4 +64,5 @@ export const zhCNLegacyDmMessages: Record<keyof typeof enUSLegacyDmMessages, str
   'conversationDelete.groupRequired': '这段对话不能按群聊删除。',
   'conversationDelete.managerRequired': '此操作需要群主或管理员权限。',
   'conversationDelete.notVisible': '你已无权访问这段对话。',
+  'assistant.retired': '个人助理已下线。',
 };
