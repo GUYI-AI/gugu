@@ -50,7 +50,11 @@ const mocks = vi.hoisted(() => ({
   handleCreateSession: vi.fn(),
   sessionSettings: { state: 'value', value: { autoApproveByDefault: false, includeIssueContextByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
-  reloadSettings: vi.fn()
+  reloadSettings: vi.fn(),
+  /** Projects listed here but not mounted (another machine's, until used), and why one could not open. */
+  unmounted: new Set<string>(),
+  projectError: undefined as string | undefined,
+  ensureMounted: vi.fn(async (_projectId: string) => {}),
 }));
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
@@ -66,6 +70,7 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
     return {
       id: projectId,
       name: projectId,
+      error: mocks.projectError,
       data,
       mountedProject: {
         data,
@@ -78,11 +83,12 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
     store?.mountedProject?.data ?? null,
   projectDisplayName: (store: { name?: string } | undefined) => store?.name,
   projectViewKind: () => 'ready',
-  getProjectManagerStore: () => ({ projects: new Map() })
+  getProjectManagerStore: () => ({ projects: new Map(), ensureMounted: mocks.ensureMounted })
 }));
 
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
-  getSessionPageStore: vi.fn()
+  getSessionPageStore: vi.fn(),
+  getSessionManagerStore: (projectId: string) => (mocks.unmounted.has(projectId) ? undefined : {}),
 }));
 
 // 提示走全 app 唯一的出口(#137);这里只看「发了什么」,不挂提示条。
@@ -495,6 +501,24 @@ describe('NewSessionPage', () => {
       await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: undefined, draftKey: 'sample-test', sendWithoutProject: send, blocked: true }))));
       expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
     } finally { composerDrafts.discard('sample-test'); }
+  });
+
+  // C1 migration check C8: a folder chosen on another machine is a project listed there, not mounted here; nothing else
+  // mounts it now that there is no project page, and the send stayed grey with no reason.
+  it('mounts the chosen folder\'s project when it is not mounted here; one that cannot open says why and holds the send', async () => {
+    mocks.prompt = '在这个目录里跑一下';
+    mocks.unmounted.add('remote-project');
+    try {
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'remote-project' }))));
+      expect(mocks.ensureMounted).toHaveBeenCalledWith('remote-project');
+      mocks.projectError = 'Folder not found on Windows 1';
+      await act(async () => root.render(localized(React.createElement(NewSessionComposer, { projectId: 'remote-project', placeholder: 'again' }))));
+      expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe('Folder not found on Windows 1');
+    } finally {
+      mocks.unmounted.clear();
+      mocks.projectError = undefined;
+    }
   });
 
   it('keeps an editable composer with no folder chosen', async () => {

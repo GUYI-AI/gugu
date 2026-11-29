@@ -4,7 +4,8 @@ import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useReplica } from '@/lib/replica';
-import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
+import { asMounted, getGitRepositoryStore, getProjectManagerStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
+import { getSessionManagerStore } from '@renderer/features/sessions/stores/session-selectors';
 import { useCreateSessionCallback } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewTaskSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
@@ -118,6 +119,13 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const repositoryWorkspaceId = (projectId ? asMounted(getProjectStore(projectId)) : undefined)?.data.repositoryWorkspaceId ?? null;
   // Repository store warms lazily; touching it keeps parity with the modal.
   if (projectId) void getGitRepositoryStore(projectId);
+  // A project on another machine is listed, not mounted, until it is used (ensureMounted): a folder chosen there is used
+  // here. Until it is mounted the send waits; one that cannot open says why where a blocked send does.
+  const unmounted = Boolean(projectId) && !getSessionManagerStore(projectId!);
+  useEffect(() => {
+    if (projectId && unmounted) void getProjectManagerStore().ensureMounted(projectId).catch(() => {});
+  }, [projectId, unmounted]);
+  const blockLine = blockReason ?? (unmounted && projectId ? getProjectStore(projectId)?.error ?? null : null);
 
   const state = useCreateSessionState(
     projectId,
@@ -166,7 +174,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   const canSend =
     (sendWithoutProject ? Boolean(initialSession.provider) : canCreate) &&
     !blocked &&
-    !blockReason &&
+    !blockLine &&
     !isContextPending &&
     !initialSession.providerError &&
     hasTurnContent &&
@@ -208,15 +216,15 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
           session-composer-styles.ts 里实测记过:嵌进 gugu 的会话页子树里 --color-* 家族解析为空,
           Tailwind v4 对未定义 color key 直接不出规则 → 报错文案会**无声**变成普通正文色。
           这是一条 fail-loud 提示,它的可见性本身就是功能的一部分,不能赌。 */}
-      {blockReason ? (
+      {blockLine ? (
         <p
           role="alert"
           className="border-t border-border px-4 py-2 text-xs text-[var(--em-foreground-destructive)]"
         >
-          {blockReason}
+          {blockLine}
         </p>
       ) : null}
-      {blocked || blockReason ? null : remoteInstall.note}
+      {blocked || blockLine ? null : remoteInstall.note}
       <CreateDeliveryError failure={deliveryError} noticeKey={`session-create:${draftKey ?? projectId ?? 'new'}`} />
     </div>
   );
