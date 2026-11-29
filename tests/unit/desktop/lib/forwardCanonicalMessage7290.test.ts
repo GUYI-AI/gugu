@@ -129,6 +129,8 @@ it('keeps the same card and file UUID through lost responses and retries without
   const send = acknowledgeCard()
   send.mockRejectedValueOnce(new TypeError('card response lost'))
   commit.mockRejectedValueOnce(new TypeError('file response lost'))
+  // The lost file commit never landed: its retry reads no message back and commits again.
+  vi.spyOn(chatService, 'getMessageById').mockResolvedValue(null)
   await f.wiring.forward(task(), 'destination', 'me')
   const ids = f.rows().map(row => row.id)
   let settled = false
