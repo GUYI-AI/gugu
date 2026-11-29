@@ -167,7 +167,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
   });
   const session = mapSessionRowToSession(restored, false);
   await publishProjectVisibility(projectId);
-  sessionEvents._emit('session:created', session);
+  sessionEvents._emit('session:created', session, Boolean(row.archivedAt && !removedIdentity));
   events.emit(sessionCreatedChannel, { session });
   return session;
 }

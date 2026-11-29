@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { createDeviceRpcRequestEnvelope, parseDeviceRpcReply } from '@gugu/core/cloud/deviceRpcProtocol'
 import { requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRevision } from '@gugu/core/shared/fileResolver'
 import type { SharedSshLinks } from './device-rpc-requester'
-import { PROJECT_FILE_STREAM, snapshotProjectFile } from './projectFileHost'
+import { PROJECT_FILE_STREAM } from './projectFileHost'
 
 export type HeldFileSshLinks = Pick<SharedSshLinks, 'tap' | 'send' | 'open'> & {
   /** Real owner SSH mappings only; tunnels and connections from another account are excluded. */
@@ -26,23 +26,20 @@ const ACK_EVERY_BYTES = 256 * 1024
 /**
  * A version kept on a machine this account reaches over its own SSH link: read over that link and nowhere else (owner
  * 11-22: one path, the file never goes to the cloud). A link that is down is opened again; a read that keeps failing says
- * so. Not an owned SSH machine = null (the resolver's other paths are for those).
+ * so. Not an owned SSH machine = null (the resolver's other paths are for those). The stream holds the link until it is
+ * disposed; its reader verifies the bytes against the sha as it keeps them.
  */
-export function ownSshFileProvider(links: HeldFileSshLinks, tempRoot: string) {
+export function ownSshFileProvider(links: HeldFileSshLinks) {
   return async (revision: FileRevision, context: FileContext) => {
     const deviceId = revision.host_device_id!, accountId = context.actor.accountId
     if (context.actor.actorId !== accountId || revision.host_account_id !== accountId || !await links.owned(deviceId, accountId)) return null
     const release = links.hold(deviceId)
-    let held = false
     try {
       await openLink(links, deviceId)
       // One stream of raw bytes; a server below MIN_SERVER_PROTOCOL refuses it as outdated (no part reader to fall back on).
       const source = await openProjectFileStream(revision, { links, deviceId, accountId, signal: context.signal }, context.progress)
-      // A snapshot is local once it is verified: the link is let go now. A download still reads the line until it is done.
-      if (!context.download) return await snapshotProjectFile(revision, source, tempRoot, context.signal)
-      held = true
       return { ...source, async dispose() { try { await source.dispose() } finally { release() } } }
-    } finally { if (!held) release() } // The window still owns the SSH link.
+    } catch (error) { release(); throw error } // The window still owns the SSH link.
   }
 }
 

@@ -4,6 +4,7 @@ import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
 import { refreshFailure, replica, useReplica } from '../../lib/replica'
 import { chatFileMetadata } from '../../lib/fileMetadataReplica'
+import { readableTopic } from '../../lib/readableTopic'
 import { messageById } from '../../lib/messageById'
 import { useChatStore } from '../../store/chatContext'
 import { quotedContentView } from '../chat/quotedContent'
@@ -138,6 +139,8 @@ function messageLabel(row: MessageItem, t: ReturnType<typeof useTranslation<'mes
 function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProps & { accountId: string; chatId: string; messageId?: string }) {
   const { t } = useTranslation('messaging')
   const { chats, identitiesById } = useChatStore('chats', 'identitiesById')
+  const joined = chats.find(row => row.id === chatId)
+  const topic = useReplica(readableTopic, messageId || joined ? null : [chatId])
   const reading = useReplica(messageById, messageId ? [messageId] : null)
   const message = { data: reading.state === 'value' ? reading.value : undefined, isError: refreshFailure(reading) !== null, isSuccess: reading.state === 'value' }
   let label: ReactNode = children
@@ -153,7 +156,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
     if (row) label = messageLabel(row, t, row.sender_user_id ? senderOf(identitiesById[row.sender_user_id]) : undefined)
     if (row?.file_item_id) open = (event) => { event.preventDefault(); openMessage(row) }
   } else {
-    const listed = chats.find(row => row.id === chatId)
+    const listed = joined ?? (topic.state === 'value' ? topic.value : null)
     // A group, a topic, a direct chat with a person or with an agent: the glyph the kind is drawn with, never a face.
     if (listed) {
       const peer = listed.peer_user_id ? identitiesById[listed.peer_user_id] : undefined
@@ -161,7 +164,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
       label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
       icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
         : listed.kind === 'ai' || peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
-    } else { unavailable = true; icon = null }
+    } else { unavailable = topic.state !== 'unknown'; icon = null }
   }
   // Unavailable: the words already name the kind, so the mark goes. A message read before whose read again failed keeps
   // its name, greyed (❌ drawn as current, ❌ its name dropped).
