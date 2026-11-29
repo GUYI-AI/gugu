@@ -1,3 +1,4 @@
+import { readableTopic } from '../lib/readableTopic'
 import { useSidebarChatView } from '../lib/sidebarChatsBridge'
 import { memo, useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
@@ -48,7 +49,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: AssistantChatHa
       {[...entries].flatMap(([key, element]) => {
         if (!key.startsWith(CHAT_SLOT_PREFIX)) return []
         const chatId = key.slice(CHAT_SLOT_PREFIX.length)
-        const chat = chats.find(chat => chat.id === chatId)
+        const chat = chats.find(chat => chat.id === chatId) ?? readableTopic.peekValue(chatId)
         if (!chat) return []
         const privateChat = chat.kind === 'dm' || chat.kind === 'ai'
         if (privateChat && !entryReady) return []

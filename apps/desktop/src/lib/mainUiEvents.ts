@@ -3,6 +3,7 @@
 // 载荷类型能写的写上;渲染层监听方读 detail 时仍是自己 cast(那是下一步)。
 import { defineEvent, type EventDefinition } from '../session/shared/lib/ipc/events'
 import type { UI_EVENTS } from './uiEvents'
+import type { FeedbackContext } from '../../shared/feedback-attachments'
 
 export const MAIN_UI_EVENTS = {
   updateReady: defineEvent<void>('update-ready'),
@@ -13,5 +14,5 @@ export const MAIN_UI_EVENTS = {
   sessionpageShareAgentUnavailable: defineEvent<string>('sessionpage-share-agent-unavailable'),
   // #6091 会话页改了自有 agent 的名字:通讯录缓存着 display_name,叫它刷新。
   ownedAgentRenamed: defineEvent<{ agentUserId: string; displayName: string }>('owned-agent-renamed'),
-  sessionpageOpenFeedback: defineEvent<void>('sessionpage-open-feedback'),
+  sessionpageOpenFeedback: defineEvent<FeedbackContext>('sessionpage-open-feedback'),
 } as const satisfies { readonly [K in keyof typeof UI_EVENTS]?: EventDefinition<unknown> }

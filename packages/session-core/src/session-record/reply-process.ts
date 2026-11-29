@@ -254,22 +254,6 @@ export function successfulGuguSendMessageId(item: ToolCallItem): string | null {
   return sentMessageId(item);
 }
 
-/** A confirmed reply to the owner's current input, never an agent's claim that it replied. */
-export function canYieldRepliedAssistant(turn: TranscriptTurn | null, nextText: string, ownerId: string): boolean {
-  if (!turn) return false;
-  const previous = replySource(turn, ownerId);
-  const next = replySourceText(nextText, ownerId);
-  if (!previous || !next || previous.fromId !== `user:${ownerId}` || next.fromId !== `user:${ownerId}`
-    || !(sourceChatMatches(previous, next.chat) || sourceChatMatches(next, previous.chat))) return false;
-  // A receipt from before a later steered input does not mean that later input has a reply.
-  const items = replyItems(turn);
-  const inputIndex = items.findLastIndex(item => item.kind === 'message' && item.role === 'user');
-  const lastTool = items.slice(inputIndex + 1).findLast(item => 'toolCallId' in item);
-  // An acknowledgement followed by real work is not a model-only trailing response.
-  return !!lastTool && 'toolCallId' in lastTool && isRootSend(lastTool)
-    && lastTool.status === 'done' && replySend(lastTool, previous) !== null && sentMessageId(lastTool) !== null;
-}
-
 export function replyProcesses(turns: readonly TranscriptTurn[], chatId: string): ReadonlyMap<string, ReplyProcess> {
   const results = new Map<string, ReplyProcess>();
   for (const turn of turns) {

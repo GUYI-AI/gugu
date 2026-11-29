@@ -79,7 +79,7 @@ import { RawAcpLog, type RawAcpEvent } from './raw-log';
 import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, type PromptRequest, type PromptResult } from './prompt-request';
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
-import { canYieldRepliedAssistant, replyItems } from '@gugu/session-core/session-record/reply-process';
+import { replyItems } from '@gugu/session-core/session-record/reply-process';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -155,8 +155,6 @@ export class SessionCell {
   private recordedDeliveryIds: ReadonlySet<string> | null | undefined = undefined;
   /** 这一轮的 cancel 是我们为插话发的 ⇒ 结算成 `interrupted_for_message`,而不是「你停止了这一轮」。 */
   private interruptedForMessage = false;
-  /** A replied assistant turn yields at its next tool boundary to this queued input (#566). */
-  private yieldingRepliedAssistant: string | null = null;
   /** Native steering acknowledges admission, not consumption. Keep uncertain inputs until a
    * subsequent tool call or a completed turn proves the provider moved past their admission. */
   private pendingNativeSteers: Array<{ prompt: QueuedPrompt; toolsAtAdmission: ReadonlySet<string> }> = [];
@@ -1481,7 +1479,6 @@ export class SessionCell {
   private closeTurnCompletion(result: Result<SessionPromptResult, AcpSendPromptError> = ok({ queued: false })): void {
     this.retrying = null;
     this.interruptedForMessage = false;
-    this.yieldingRepliedAssistant = null;
     this.nativeInputAfterStart = false;
     this.providerTurnFailure = null;
     this.providerStderrFailure = null;
@@ -2002,18 +1999,6 @@ export class SessionCell {
       return result;
     }
     if (this.reverting) return acpErr.sessionBusy('Conversation revert is in progress.');
-    if (!opts?.fromQueue && prompt.origin === 'communication' && this.machine.phase.kind === 'working'
-      && this.canYieldRepliedAssistant(prompt.text)) {
-      // QueuePrompt synchronously saves through the manager callback. The new input must
-      // remain outside the provider: native cancel withdraws all of its pending inputs.
-      const held = this.dispatchFor<AcpSendPromptError>({ type: 'QueuePrompt', prompt }, ['invalid_state']);
-      if (!held.success) return held;
-      this.yieldingRepliedAssistant = prompt.text;
-      this.yieldRepliedAssistantAtToolBoundary();
-      const queued = ok({ queued: true });
-      opts?.onAdmission?.(queued);
-      return queued;
-    }
     // Preserve input order; explicit queue steering (and the owner overtaking someone else's turn) may bypass waiting inputs.
     const steerIfBusy = opts?.steerIfBusy === true
       && (opts.fromQueue === true || opts.overtakeQueue === true || this.machine.queuedPrompts.length === 0);
@@ -2394,38 +2379,6 @@ export class SessionCell {
       this.push({ kind: 'prompt_result', requestId, error: toSerializedError(error) });
       return this.failedPrompt(toSerializedError(error));
     }
-  }
-
-  /**
-   * #566 A personal assistant that already sent its reply may yield its trailing turn to the owner's
-   * next message — only at a tool boundary with nothing else of the turn still in flight.
-   */
-  private canYieldRepliedAssistant(text: string): boolean {
-    const ownerId = this.deps.assistantOwnerId;
-    return ownerId !== undefined && !this.nativeInputAfterStart
-      && this.runningToolIds().size === 0 && this.lastRunningAgentCount === 0
-      && this.lastRunningCommandTaskIds.length === 0 && this.machine.pendingPermissions.length === 0
-      && canYieldRepliedAssistant(this.transcript.activeTurn, text, ownerId);
-  }
-
-  private yieldRepliedAssistantAtToolBoundary(): void {
-    const text = this.yieldingRepliedAssistant;
-    if (!text) return;
-    this.yieldingRepliedAssistant = null;
-    // A new tool can arrive while QueuePrompt synchronously saves. Abandon yielding,
-    // retaining the normal queue; never wait for that tool and then cancel its work.
-    if (this.deps.queuedPromptsPersisted?.() !== true || !this.canYieldRepliedAssistant(text)) return;
-    // 用户已经自己点了停止(phase 已是 cancelling)⇒ 这一轮是用户停的,❌ 改标成「为插话停下」。
-    if (this.machine.phase.kind !== 'working') return;
-    this.interruptedForMessage = true;
-    void this.cancel().then((result) => {
-      if (!result.success) {
-        this.deps.logger.warn('SessionCell: interrupt for mid-turn message failed', {
-          sessionId: this.sessionId,
-          error: result.error,
-        });
-      }
-    });
   }
 
   /** A refused preparation leaves the queued input in place and retries it with backoff. */

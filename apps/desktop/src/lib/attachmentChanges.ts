@@ -28,7 +28,3 @@ export function nextAttachmentChange(messageId: string): Promise<void> {
 export function useAttachmentChange(messageId: string | undefined): number {
   return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => attachmentChangeCount(messageId))
 }
-
-export function forgetAttachmentChanges(): void {
-  changes.clear()
-}

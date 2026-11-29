@@ -1,4 +1,5 @@
 export default {
+  "retired": {"setup": "The personal assistant has been retired and can no longer be set up.", "chatNote": "The personal assistant has been retired; this conversation and its files stay. Its local memory is under assistant/.claude/memory/ in the Gugu data folder."},
   "resourceKinds": {"memory": "Memory", "personality": "Personality", "files": "Files", "skills": "Skills", "schedules": "Scheduled task", "integrations": "Application", "voice-notes": "Voice note", "tasks": "Task"},
   "library": {
     "emptyContent": "No instructions yet.",
@@ -12,8 +13,8 @@ export default {
     "missingIndex": "No entry instructions yet", "longTerm": "Long-term knowledge and preferences",
     "guguProjects": "The same projects as the Gugu projects page.", "noGuguProjects": "No Gugu projects yet.", "stale": "Stale",
     "projectOrganizePrompt": "Read existing Gugu projects and help organize their documents and indexes. Do not create a separate project registry. Reuse Gugu project and folder attachment operations and check ownership before linking an existing folder.",
-    "projectFolderSessions_one": "{{count}} conversation",
-    "projectFolderSessions_other": "{{count}} conversations"
+    "projectFolderSessions_one": "{{count}} agent",
+    "projectFolderSessions_other": "{{count}} agents"
   },
   "links": {
     "task": "View work: {{title}}", "unavailable": "This reference was removed or is not accessible",
@@ -441,7 +442,7 @@ export default {
     "chatUnavailable": "This task is currently unavailable.",
     "starting": "Starting",
     "workState": { "active": "In progress", "completed": "Completed", "cancelled": "Cancelled", "failed": "Not completed" },
-    "collaborationLoading": "Loading the assistant’s collaboration with this task agent…",
+    "collaborationLoading": "Loading the assistant’s collaboration with this agent…",
     "collaborationUnavailable": "The complete collaboration history is currently unavailable.",
     "collaborationReady": "Includes assistant collaboration history",
     "collaborationOlder": "Load earlier collaboration",
@@ -794,19 +795,19 @@ export default {
     "usage": "View usage",
     "danger": "Close",
     "close": "Close Gugu",
-    "closeNote": "Clear its memories, personality, files and scheduled tasks. You choose whether to delete the sessions it started.",
-    "closeNoteComputer": "Its memories, personality and scheduled tasks are cleared and your chat with it is no longer shown; you choose whether to keep the sessions it started.",
+    "closeNote": "Clear its memories, personality, files and scheduled tasks. You choose whether to delete the agents it started.",
+    "closeNoteComputer": "Its memories, personality and scheduled tasks are cleared and your chat with it is no longer shown; you choose whether to keep the agents it started.",
     "closeAction": "Close"
   },
   "launched": "By assistant",
   "closeDialog": {
     "title": "Close {{name}}?",
     "body": "Its memories, personality, the files you gave it and its scheduled tasks are cleared, and your chat with it is no longer shown. This cannot be undone.",
-    "checking": "Checking which sessions it started…",
-    "deleteStarted_one": "Also delete the session it started ({{count}})",
-    "deleteStarted_other": "Also delete the sessions it started ({{count}})",
-    "keepStartedNote": "Leave this unticked to archive them. You can restore them from task history.",
-    "unreadable": "Could not read which sessions it started, so it cannot be closed now. Try again later.",
+    "checking": "Checking which agents it started…",
+    "deleteStarted_one": "Also delete the agent it started ({{count}})",
+    "deleteStarted_other": "Also delete the agents it started ({{count}})",
+    "keepStartedNote": "Leave this unticked to archive them. You can restore them from Agent history.",
+    "unreadable": "Could not read which agents it started, so it cannot be closed now. Try again later.",
     "confirm": "Close and clear",
     "closing": "Closing…",
     "closed": "Gugu closed",
@@ -815,9 +816,9 @@ export default {
     "failedAt": {
       "check": "Could not confirm whether it can be closed. No data has been deleted. Try again later.",
       "schedules": "Could not remove its scheduled tasks. No data has been deleted. Try again.",
-      "started": "Could not delete the sessions it started. The assistant itself was not deleted. Try again.",
+      "started": "Could not delete the agents it started. The assistant itself was not deleted. Try again.",
       "identity": "Could not delete the assistant. It has not been removed. Try again.",
-      "session": "The assistant has been deleted, but its remaining tasks could not be archived.",
+      "session": "The assistant has been deleted, but its remaining agents could not be archived.",
       "home": "The assistant has been deleted, but its environment was not fully cleared. It will be cleared again when you set up a new one."
     },
     "elsewhereTitle": "Close it on its runtime device",

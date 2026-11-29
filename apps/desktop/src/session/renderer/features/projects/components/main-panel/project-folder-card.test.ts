@@ -188,11 +188,11 @@ describe('ProjectFolderCard', () => {
       { projectId: 'p2', sessionId: 's9', group: 'working', time: 3, title: 'c' },
     ]);
     await renderCard(stateOf({}));
-    expect(container.textContent).toContain('2 个会话');
+    expect(container.textContent).toContain('2 个 Agent');
     expect(container.textContent).toContain('1 个运行中');
     expect(container.textContent).not.toContain('2 个运行中');
     // 在跑的那个会话从根目录开工 ⇒ 根目录那页写「1 个会话在此运行」。
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu')?.textContent).toContain('1 个会话在此运行');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu')?.textContent).toContain('1 个 Agent 在此运行');
     // 头像只来自这个项目自己的会话。
     expect([...container.querySelectorAll('img')].map((img) => img.getAttribute('src')).sort()).toEqual(['avatar:session:s1', 'avatar:session:s2']);
   });
@@ -203,7 +203,7 @@ describe('ProjectFolderCard', () => {
     }));
     mocks.entries.set('p1', [...entries, entries[0]!]);
     await renderCard(stateOf({}));
-    expect(container.textContent).toContain('8 个会话');
+    expect(container.textContent).toContain('8 个 Agent');
     expect(container.querySelectorAll('.gg-folder-card__agents img')).toHaveLength(6);
     expect(container.querySelector('.gg-folder-card__agents')?.getAttribute('title')).toBe('共 8 个 Agent');
     const more = container.querySelector('.gg-folder-card__more');
@@ -216,8 +216,8 @@ describe('ProjectFolderCard', () => {
     const stale = { ...OTHER, attachedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString() };
     await renderCard(stateOf({ folders: [...shown(ROOT, WT), { ...stale, offline: false, deviceId: null }], fresh: stale.workspaceId }));
     // WT 里开过一个会话、此刻歇着:写「1 个会话」,❌「还没有会话」。
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-wt')?.textContent).toContain('1 个会话');
-    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-supabase')?.textContent).toContain('暂无会话');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-wt')?.textContent).toContain('1 个 Agent');
+    expect(papers().find((p) => p.getAttribute('title') === '/www/gugu-supabase')?.textContent).toContain('暂无 Agent');
     // 十分钟前挂上的不再标「刚挂上」。
     expect(container.textContent).not.toContain('刚添加');
   });
@@ -265,7 +265,7 @@ describe('ProjectFolderCard', () => {
     // 摊开不换节点、不挪顺序:同一批 DOM 节点原地变位置,浏览器才有过渡可走(挪动 / 新挂的节点会瞬移)。
     expect(papers().length).toBe(nodesBefore.length);
     expect(papers().every((paper, i) => paper === nodesBefore[i])).toBe(true);
-    expect(container.textContent).toContain('选择新任务的工作目录，再次点击卡片可收起。');
+    expect(container.textContent).toContain('选择新 Agent 的工作目录，再次点击卡片可收起。');
 
     const extra = papers().find((p) => p.getAttribute('title') === '/www/gugu-web');
     await act(async () => extra?.click());

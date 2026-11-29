@@ -34,10 +34,8 @@ import { events, rpc } from '@renderer/lib/ipc';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
-import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import {
-  menuGiveFeedbackChannel,
   menuCloseChannel,
   menuCloseHandlerChannel,
   menuOpenSettingsChannel,
@@ -94,12 +92,6 @@ export function AppMenuEvents() {
       });
     });
   }, [showConfirmQuitModal]);
-
-  useEffect(() => {
-    return events.on(menuGiveFeedbackChannel, () => {
-      openShellFeedback();
-    });
-  }, []);
 
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {

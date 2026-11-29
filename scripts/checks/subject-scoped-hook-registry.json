@@ -125,5 +125,9 @@
   "apps/desktop/src/hooks/useRoomAuthorityRevision.ts::useRoomAuthorityRevision": {
     "how": "no-own-state",
     "why": "State is only a monotonic invalidation counter, not a permission or roster reading. Consumers reload settings for their current chat; subscriptions and pending timers are replaced when the chat, source group, or viewer changes."
+  },
+  "apps/desktop/src/hooks/useMessageMemberProfiles.ts::useMessageMemberProfiles": {
+    "how": "derived",
+    "why": "No state of its own: the profile map is computed during render (useMemo) from the chat, roster, statuses, identities and messages it is given; useStructurallyShared only keeps the previous object when its contents are equal, so a different chat yields its own map in the same render."
   }
 }
