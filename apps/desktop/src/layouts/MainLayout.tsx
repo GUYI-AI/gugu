@@ -774,7 +774,7 @@ function InnerLayout({
   const switchingRef = useRef(false)
   const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false) => {
     const existing = readChats().chats.find((chat) => (
-      (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === target.id
+      chat.kind === 'dm' && chat.peer_user_id === target.id
     ))
     // A group participant already owns its session; no DM record or network creation is needed to open it.
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return

@@ -3,7 +3,7 @@ import type { ChatItem, ChatKind } from '../types/chat'
 
 /**
  * @@@5856 「场所型」会话 = 群 + 话题。两者同形:都有自己的名字、自己的成员名单、自己的头像、
- * 自己的群规与响应档位;而 dm/ai 是「一条通向某个对端的线」,没有这些。
+ * 自己的群规与响应档位;而 dm 是「一条通向某个对端的线」,没有这些。
  *
  * 为什么要一个判据而不是逐处 `kind === 'group' || kind === 'topic'`:加 'topic' 之前产品里
  * 「群」与「场所」是同一个词,所以判断散落在 80 多处 —— 漏一处的表现不是报错,是「话题没有名字」
@@ -17,11 +17,11 @@ export function isRoomChat(kind: ChatKind): boolean {
 }
 
 /**
- * 私聊(dm / ai)整条读:点开就读到最新,❌ 按「看到哪条算哪条」(owner 11-05)。群与话题照旧读到看见的那条。
+ * 私聊(dm)整条读:点开就读到最新,❌ 按「看到哪条算哪条」(owner 11-05)。群与话题照旧读到看见的那条。
  * 这里只决定怎么读;聊天列表怎么画不归它管(行照旧出数字)。
  */
 export function readsWholeChat(kind: ChatKind): boolean {
-  return kind === 'dm' || kind === 'ai'
+  return kind === 'dm'
 }
 
 /** 一行会话的未读读数。三个字段语义不同,❌ 强求相等,❌ 在别处另算(owner 10-28、10-30)。 */
@@ -122,7 +122,7 @@ export function fallbackChatName(kind: ChatKind): string {
  * peerDisplayName 由调用方解析后传进来(渲染层才有 identity 映射),这样这个函数保持纯的、可单测,
  * 调用方也仍可以在解析失败时按自己的口径响一声(会话列表就走 resolveOrLoud)。
  *
- * ⚠️ **dm/ai 解析不出对端名字时返回空串,❌ 不许拿 fallbackChatName 冒充**(#1623 / #1624):
+ * ⚠️ **dm 解析不出对端名字时返回空串,❌ 不许拿 fallbackChatName 冒充**(#1623 / #1624):
  * 「一个看起来正常的假名字」会把「对端解析失败」这个 bug 藏起来 —— #1623 就是一条 agent 私聊的对端
  * 解析不出来、界面安静地画成「聊天」,名字丢了而看上去一切正常。resolveOrLoud 那份契约说得很死:
  * 数据层解析失败要响,渲染层才可以优雅。
@@ -168,10 +168,6 @@ function createOptimisticChat(
   }
 }
 
-export function createOptimisticAgentChat(chatId: string, agentUserId: string | null = null): ChatItem {
-  return createOptimisticChat(chatId, 'ai', '', agentUserId)
-}
-
 export function createOptimisticDmChat(chatId: string, peerUserId: string): ChatItem {
   return createOptimisticChat(chatId, 'dm', '', peerUserId)
 }
@@ -189,7 +185,7 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
 }
 
 /**
- * @@@empty-dm-not-listed — 单聊(dm/ai)要有过消息才在会话列表占一行。
+ * @@@empty-dm-not-listed — 单聊(dm)要有过消息才在会话列表占一行。
  *
  * 为什么:一条私聊 chat 行的存在只意味着「这个对端可寻址」,不意味着「有一段对话」。
  * 列表要回答的是「我有哪些正在进行的对话」,不是「我有哪些可寻址的对端」;后者是通讯录的职责。
@@ -296,14 +292,14 @@ export function mergeFetchedChatsPreservingActiveLocal(
   const preserveMissingActive = options.preserveMissingActive ?? true
   // @@@1618 — 不要让 getChats 偶发的瞬态 null 对端字段覆盖已解析的值。并发创建 agent 时,新 DM 的 chat_members
   // 行尚未提交 → getChats 的成员解析(otherUserIdMap 等)滞后返回 peer_user_id=null,会把乐观/已解析的 peer 抹掉
-  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm/ai 的对端不可变:
+  // → 「direct chat profile missing peer_user_id」warn 刷屏 + 抽屉对端资料瞬态缺失(#1618)。dm 的对端不可变:
   // fetched 缺 peer_user_id 而本地已有时,保留本地已解析的 peer_* / avatar(成员提交后下轮 getChats 自然带上)。
   const localById = new Map(currentChats.map((chat) => [chat.id, chat]))
   const merged = fetchedChats.map((fetched) => {
     const local = localById.get(fetched.id)
     if (local === fetched) return fetched
     let next = mergeConversationVisibility(fetched, local)
-    if ((fetched.kind === 'dm' || fetched.kind === 'ai') && !fetched.peer_user_id && local?.peer_user_id) {
+    if (fetched.kind === 'dm' && !fetched.peer_user_id && local?.peer_user_id) {
       next = {
         ...next,
         peer_user_id: local.peer_user_id,

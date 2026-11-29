@@ -1520,7 +1520,7 @@ async function findOwnerDirectChat(accessToken: string, guguAgentUserId: string)
     .from('chats')
     .select('id')
     .in('id', chatIds)
-    .in('kind', ['dm', 'ai'])
+    .eq('kind', 'dm')
     .in('status', ['active', 'stopped', 'paused'])
     .limit(1)
   if (chatsError) {

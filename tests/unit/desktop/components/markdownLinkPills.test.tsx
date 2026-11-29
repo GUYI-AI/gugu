@@ -62,7 +62,7 @@ afterEach(async () => {
 
 async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string) {
   const store = { chatsRead: true,
-    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'ai', peer_user_id: AGENT }],
+    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {

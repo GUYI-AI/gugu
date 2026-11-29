@@ -50,7 +50,7 @@ export function useOwnedAgentConversationEntry(input: {
     const asked = ++generation.current
     cancelGroupRequest.current?.()
     const store = state.readChats()
-    const peer = state.chats().find(chat => chat.id === chatId && (chat.kind === 'dm' || chat.kind === 'ai'))?.peer_user_id ?? peerId
+    const peer = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId
     const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
     if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === readAssistantShellBridge()?.getSnapshot()?.assistant?.id) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)

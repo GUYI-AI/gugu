@@ -427,7 +427,7 @@ export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessag
  * the group it grew out of, a private chat belongs to none (主人 10-05:「私聊也是得有面板的」). Read with the person's own
  * token. A private chat has no name of its own: it goes by the other one in it (`viewerId` is who looks), by the name
  * they gave themselves — never the viewer's remark for them, which is the viewer's own, not the App's. Null for a chat
- * with no workspace ('ai').
+ * with no workspace.
  */
 /** What the account records of a project group's folders (identity.device_projects, the reader's own machines only). */
 async function projectFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
@@ -1718,8 +1718,7 @@ export function createAppFiles(platform: FilesPlatform) {
 
     /**
      * `gugu.chats.list()`: the chats whoever reads is in — the person, or the agent (`asAgent`) — through the door an
-     * agent's `message_conversations` takes (`list_my_chats_as`, by the reader's own member rows), most recent first. Its
-     * old 1:1 'ai' chats are no `ExtensionChat` and are left out.
+     * agent's `message_conversations` takes (`list_my_chats_as`, by the reader's own member rows), most recent first.
      */
     async chats(as: { asAgent?: string | null } = {}): Promise<AppChat[]> {
       const { token, userId } = await platform.account();

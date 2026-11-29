@@ -68,7 +68,7 @@ const chatListLog = rendererLogger('chat/list')
 
 // @@@chat-list-agent-status (#437) - an agent chat is glanceable in the list when its presence shows
 function chatIsAgent(chat: ChatItem, identity?: { type: 'human' | 'agent' }): boolean {
-  return chat.kind === 'ai' || identity?.type === 'agent'
+  return identity?.type === 'agent'
 }
 
 // 一行头像上的状态点只属于 agent 行:就是那张 agent 表里那个 agent 的态。群和话题的头像不画状态点 ——
@@ -665,7 +665,7 @@ export function ChatListPanel({
   })
 
   const selectChat = useCallback((chat: ChatItem, focusTarget: 'composer' | 'sidebar' = 'composer') => {
-    if ((chat.kind === 'dm' || chat.kind === 'ai') && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id])) return
+    if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id])) return
     // gugu-dev#181 侧栏那一份:对话是会话页这屏的一块,请会话页摆出来(话题和群一样是一条主会话,#62)。
     if (inSidebar) {
       const sessionPage = readSessionpageViewRequestBridge()

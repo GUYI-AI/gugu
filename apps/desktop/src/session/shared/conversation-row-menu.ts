@@ -122,7 +122,7 @@ export function hasUnreadInRows(rows: readonly (Pick<ChatItem, 'first_unread' | 
 
 /** Personal list actions do not archive the task, leave its group or remove its contact. */
 export function conversationCanHide(kind: string | null): boolean {
-  return kind === 'dm' || kind === 'ai' || kind === 'group' || kind === 'topic'
+  return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
 export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'delete-chat'
 /** `agent`: the DM's peer is an Agent, whose history is its task's: no clearing. `canArchive`: it is my active Agent. */

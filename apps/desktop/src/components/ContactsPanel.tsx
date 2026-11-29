@@ -568,7 +568,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   const findDm = useCallback(
     (contactId: string) =>
       chats.find(
-        (c) => (c.kind === 'dm' || c.kind === 'ai') && c.peer_user_id === contactId
+        (c) => c.kind === 'dm' && c.peer_user_id === contactId
       ),
     [chats]
   )

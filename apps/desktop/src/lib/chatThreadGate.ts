@@ -1,6 +1,6 @@
 import { chatDb } from './supabase'
 
-type ChatKind = 'dm' | 'ai' | 'group'
+type ChatKind = 'dm' | 'group'
 
 export async function getChatKind(chatId: string, operation: string): Promise<ChatKind> {
   const { data, error } = await chatDb
@@ -11,7 +11,7 @@ export async function getChatKind(chatId: string, operation: string): Promise<Ch
   if (error) throw new Error(error.message)
 
   const kind = (data as { kind?: unknown } | null)?.kind
-  if (kind === 'dm' || kind === 'ai' || kind === 'group') return kind
+  if (kind === 'dm' || kind === 'group') return kind
   throw new Error(`${operation}: unknown chat kind for ${chatId}`)
 }
 

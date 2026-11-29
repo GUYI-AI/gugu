@@ -613,7 +613,7 @@ describe('a standalone agent with sub-agents', () => {
       // A sub-agent can have a DM with me too (it wrote to me); that does not make it a row of the list.
       { id: 'dm-s1', kind: 'dm', name: 'Sub one', peer_user_id: 'agent-s1', ...unread(0) },
       { id: 'dm-b', kind: 'dm', name: 'Bee', peer_user_id: 'agent-b', ...unread(0) },
-      { id: 'dm-a', kind: 'ai', name: 'Ace', peer_user_id: 'agent-a', ...unread(0) },
+      { id: 'dm-a', kind: 'dm', name: 'Ace', peer_user_id: 'agent-a', ...unread(0) },
     ]);
   });
 

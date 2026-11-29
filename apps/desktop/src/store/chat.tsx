@@ -617,7 +617,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       if (!targetChatId || !userId || (!content.trim() && !opts.annotations?.length)) return
       const targetChat = chatsRef.current.find((chat) => chat.id === targetChatId) ?? null
       const explicitToUserIds = opts.toUserIds?.length ? opts.toUserIds : null
-      const isDirectChat = targetChat?.kind === 'dm' || targetChat?.kind === 'ai'
+      const isDirectChat = targetChat?.kind === 'dm'
       const toUserIds =
         explicitToUserIds ??
         (isDirectChat && targetChat.peer_user_id ? [targetChat.peer_user_id] : null)
@@ -747,7 +747,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (!chatId || !userId) throw new Error(i18n.t('composer.attachmentContextMissing', { ns: 'messaging' }))
     const chat = chatsRef.current.find((row) => row.id === chatId)
     const toUserIds = opts.toUserIds?.length ? opts.toUserIds
-      : (chat?.kind === 'dm' || chat?.kind === 'ai') && chat.peer_user_id ? [chat.peer_user_id] : null
+      : chat?.kind === 'dm' && chat.peer_user_id ? [chat.peer_user_id] : null
     if (!opts.threadRootId) {
       if (!cache.history(chatId, viewport).followForSend()) await loadHistoryPage('latest', chatId, viewport)
     }

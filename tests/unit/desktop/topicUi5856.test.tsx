@@ -265,7 +265,6 @@ describe('一条会话在界面上叫什么(会话列表 / 转发目标 / 话题
   it('❌ dm/ai 的对端解析不出来时必须是空串,不许拿兜底名冒充(#1623 / #1624)', () => {
     // 假名字会把「对端解析失败」这个 bug 藏起来:#1623 就是一条 agent 私聊安静地画成「聊天」。
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, undefined)).toBe('')
-    expect(chatDisplayName({ kind: 'ai', name: '', peer_alias: null }, undefined)).toBe('')
     expect(chatDisplayName({ kind: 'dm', name: '', peer_alias: null }, '  ')).toBe('')
   })
 })

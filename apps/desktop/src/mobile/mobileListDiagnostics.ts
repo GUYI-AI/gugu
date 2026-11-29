@@ -84,7 +84,7 @@ export function createMobileListDiagnostics(output: (entry: Diagnostic) => void 
     },
     rows(rows: ReadonlyArray<{ id: string; facts: ListRowFacts }>, loading: boolean) {
       const next = new Map<string, ListRowFacts>(rows.map(({ id, facts: f }) => [id, {
-        kind: f.kind === 'dm' || f.kind === 'ai' || f.kind === 'group' || f.kind === 'topic' ? f.kind : 'unknown',
+        kind: f.kind === 'dm' || f.kind === 'group' || f.kind === 'topic' ? f.kind : 'unknown',
         listed: !!f.listed, rendered: !!f.rendered, searchMatch: !!f.searchMatch, owned: !!f.owned,
         imActivity: !!f.imActivity, projectedActivity: !!f.projectedActivity, selected: !!f.selected, draft: !!f.draft,
       }]))

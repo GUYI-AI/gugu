@@ -46,7 +46,7 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
   const { toast } = useToast()
   const markRead = useMarkChatsRead()
   const peer = identitiesById[chat.peer_user_id ?? '']
-  const agent = (chat.kind === 'dm' || chat.kind === 'ai') && peer?.type === 'agent'
+  const agent = chat.kind === 'dm' && peer?.type === 'agent'
   const ownedAgent = agent && user && peer.owner_user_id === user.id && !peer.removed_at ? peer : undefined
   const archivable = ownedAgent && !ownedAgent.session_archived_at ? ownedAgent : undefined
   const name = chatDisplayName(chat, peer?.display_name)

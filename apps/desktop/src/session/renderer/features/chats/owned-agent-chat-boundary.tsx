@@ -6,7 +6,7 @@ import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '@/l
 export function OwnedAgentChatBoundary({ chatId, children }: { chatId: string; children: ReactNode }) {
   const ready = useOwnedAgentEntries();
   const chat = useChatSummaries().get(chatId);
-  const privateChat = chat?.kind === 'dm' || chat?.kind === 'ai';
+  const privateChat = chat?.kind === 'dm';
   const owned = privateChat && isOwnedAgentPeer(chat.peerUserId);
   useEffect(() => { if (owned) openOwnedAgentEntry(chatId); }, [chatId, owned]);
   if (!chat || (privateChat && !ready) || owned) return null;

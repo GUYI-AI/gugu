@@ -123,7 +123,7 @@ function makeFakeChat() {
           }
         }
         if (table === 'chats' && ctx.ids) {
-          const wantsDm = !ctx.kinds || ctx.kinds.includes('dm') || ctx.kinds.includes('ai')
+          const wantsDm = !ctx.kinds || ctx.kinds.includes('dm')
           const pool = wantsDm ? dms.map((d) => d.chatId) : groups.map((g) => g.chatId)
           return { data: ctx.ids.filter((id) => pool.includes(id)).map((id) => ({ id })), error: null }
         }
@@ -148,6 +148,7 @@ function makeFakeChat() {
         eq(col: string, val: string) {
           if (col === 'id') ctx.id = val
           if (col === 'user_id') ctx.userId = val
+          if (col === 'kind') ctx.kinds = [val]
           if (ctx.patch && table === 'chats' && ctx.id) {
             chatUpdates.push({ table, patch: ctx.patch, id: ctx.id })
             ctx.patch = undefined
@@ -156,7 +157,6 @@ function makeFakeChat() {
         },
         in(col: string, values: string[]) {
           if (col === 'id') ctx.ids = values
-          if (col === 'kind') ctx.kinds = values
           return chain
         },
         limit: () => chain,

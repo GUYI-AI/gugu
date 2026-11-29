@@ -1706,7 +1706,7 @@ describe('MainLayout: agent sender-name entry', () => {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
       eventOn: () => () => {},
     } })
-    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'ai', peer_user_id: peer.id }] as never
+    if (scenario === 'existing-external') chatStoreMock.chats = [{ id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
     chatServiceMock.getOrCreateDM.mockResolvedValue('sender-dm')
     const { toast } = await renderMainLayoutWithToast()
     await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id }) })

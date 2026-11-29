@@ -36,7 +36,7 @@ function ReadConversation({ entry, readerKey }: { entry: NativeConversationVisib
   const agentId = useConversationSessionSummary(entry.sessionId, undefined, (summary) => summary?.agent?.userId)
   const { chats } = useChatStore('chats')
   useOwnedAgentEntries()
-  const chat = agentId && isOwnedAgentPeer(agentId) ? chats.find(chat => chat.peer_user_id === agentId && (chat.kind === 'dm' || chat.kind === 'ai')) : null
+  const chat = agentId && isOwnedAgentPeer(agentId) ? chats.find(chat => chat.peer_user_id === agentId && chat.kind === 'dm') : null
   return chat ? <ReadViewport key={chat.id} chat={chat} entry={entry} readerKey={readerKey} /> : null
 }
 export function NativeConversationReadHost() {

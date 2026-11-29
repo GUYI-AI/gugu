@@ -50,9 +50,9 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: AssistantChatHa
         const chatId = key.slice(CHAT_SLOT_PREFIX.length)
         const chat = chats.find(chat => chat.id === chatId)
         if (!chat) return []
-        const privateChat = chat.kind === 'dm' || chat.kind === 'ai'
+        const privateChat = chat.kind === 'dm'
         if (privateChat && !entryReady) return []
-        if ((chat?.kind === 'dm' || chat?.kind === 'ai') && isOwnedAgentPeer(chat.peer_user_id)) {
+        if (chat?.kind === 'dm' && isOwnedAgentPeer(chat.peer_user_id)) {
           return [createPortal(<OwnedAgentRedirect chatId={chatId} />, element, key)]
         }
         // Wait only while the initial directory read is unfinished. Missing identities can be permanent for human DMs.

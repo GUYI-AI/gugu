@@ -155,7 +155,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
       // A direct chat is named by the one on the other side, as the chat list names it.
       label = listed.kind === 'group' || listed.kind === 'topic' ? listed.name : peer?.display_name ?? listed.name
       icon = listed.kind === 'topic' ? TOPIC_MARK : listed.kind === 'group' ? GROUP_MARK
-        : listed.kind === 'ai' || peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
+        : peer?.type === 'agent' ? AGENT_MARK : PERSON_MARK
     } else { unavailable = true; icon = null }
   }
   // Unavailable: the words already name the kind, so the mark goes. A message read before whose read again failed keeps

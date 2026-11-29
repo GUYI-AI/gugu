@@ -39,7 +39,7 @@ export function shouldNotify(change: NotificationChange, context: NotificationCo
     // A legacy thread reply has no read position of its own: only the main line's is known.
     const readSeq = message.thread_root_id ? 0 : chat.last_read_seq
     if (message.seq <= readSeq) return false
-    if (chat.kind === 'dm' || chat.kind === 'ai') return true
+    if (chat.kind === 'dm') return true
     // The existing wire recipient sentinel '*' is @all, not a text-name match.
     return message.to_user_ids?.includes(accountId) === true || message.to_user_ids?.includes('*') === true
       || message.reply_to_sender_user_id === accountId

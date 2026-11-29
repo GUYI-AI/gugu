@@ -9,10 +9,9 @@ export type { AgentType } from '@gugu/core/agentTypes'
 
 // @@@1514 channel 概念已抹除(collapse 进 group)：公开 agent 好友会话原是独立 'channel' kind，
 // 因其本就多成员 + owner/admin/member 角色 + 共用 group_agent_states(结构即 group)而并入 group。
-// 'ai' = 本机自己的 agent 1:1 会话，与 channel 无关，保留。
 // @@@5856 'topic' = 话题：从一条已有消息长出来的独立工作线，有自己的成员名单（product spec）。
 // 它在会话列表里**缩进挂在来源那条线底下**，❌ 不占一行平级的会话——source_chat_id 既是溯源指针也是归属。
-export type ChatKind = 'dm' | 'group' | 'ai' | 'topic'
+export type ChatKind = 'dm' | 'group' | 'topic'
 export type ChatStatus = 'active' | 'stopped' | 'paused' | 'archived'
 export type MessageContentType = 'text' | 'card' | 'system' | 'attachment' | 'widget'
 export type MessageDeliveryStatus = 'delivered' | 'read'
@@ -53,7 +52,7 @@ export interface ChatItem {
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
   first_unread: ChatMessagePosition | null
   /**
-   * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm or AI chat every
+   * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm every
    * message from the other side. Marked unread counts at least 1.
    */
   calls: number

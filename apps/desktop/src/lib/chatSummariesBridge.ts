@@ -161,7 +161,7 @@ export function setChatRowNotificationLevel(chatId: string, level: ChatSummary['
 
 /** 会话页:我的这个 agent 在聊天列表里那一行(和它的私聊)。 */
 export function agentChatOf(agentUserId: string): { chatId: string; summary: ChatSummary } | null {
-  for (const [chatId, summary] of read() ?? []) if ((summary.kind === 'dm' || summary.kind === 'ai') && summary.peerUserId === agentUserId) return { chatId, summary }
+  for (const [chatId, summary] of read() ?? []) if (summary.kind === 'dm' && summary.peerUserId === agentUserId) return { chatId, summary }
   return null
 }
 

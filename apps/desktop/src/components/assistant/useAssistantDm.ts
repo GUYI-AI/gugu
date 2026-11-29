@@ -14,7 +14,7 @@ export type AssistantDm = { chatId: string | null; failed: { error: string } | n
 export function useAssistantDm(assistantId: string | null): AssistantDm {
   // 只订阅这条私聊的 id:会话列表每来一条消息都换一份,❌ 订阅整份会让挂着它的壳(桌面外壳也调手机壳的 hook)跟着整棵重渲。
   const existing = useChatStoreSelect((store) => assistantId
-    ? store.chats.find((chat) => (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === assistantId)?.id ?? null
+    ? store.chats.find((chat) => chat.kind === 'dm' && chat.peer_user_id === assistantId)?.id ?? null
     : null)
   const reading = useReplica(assistantDm, assistantId && !existing ? [assistantId] : null)
   const chatId = existing ?? (reading.state === 'value' ? reading.value : null)

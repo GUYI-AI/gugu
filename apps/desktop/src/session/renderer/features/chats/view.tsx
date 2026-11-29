@@ -18,7 +18,7 @@ export const chatView = {
   canActivate: (params: unknown): GuardResult => {
     const chatId = typeof params === 'object' && params !== null ? (params as { chatId?: unknown }).chatId : undefined;
     const chat = typeof chatId === 'string' ? readChatSummary(chatId) : null;
-    if ((chat?.kind === 'dm' || chat?.kind === 'ai') && isOwnedAgentPeer(chat.peerUserId)) {
+    if (chat?.kind === 'dm' && isOwnedAgentPeer(chat.peerUserId)) {
       openOwnedAgentEntry(chatId as string);
       return { ok: false, redirect: 'screen' };
     }

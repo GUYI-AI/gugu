@@ -430,7 +430,7 @@ export function missingDependencies(
       need(entityKey('preview', id))
       need(entityKey('unread', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
-      if ((cell.value as ChatValue).kind === 'dm' || (cell.value as ChatValue).kind === 'ai') {
+      if ((cell.value as ChatValue).kind === 'dm') {
         for (const member of membersOf(id)) if (member.user_id !== viewerId) {
           need(entityKey('identity', member.user_id))
           need(entityKey('override', member.user_id))
@@ -441,10 +441,10 @@ export function missingDependencies(
       // 我的成员行**蕴含**它的会话:成员行在、chat 行不在,就是那条会话刚被发布进收件箱。
       if (userId === viewerId) { need(entityKey('chat', chatId)); continue }
       need(entityKey('identity', userId))
-      // 对端会话(dm/ai)的对端:装配要它的 identity **与** override(备注名)。
+      // 对端会话(dm)的对端:装配要它的 identity **与** override(备注名)。
       // ⚠️ override 也必须在闭包里 —— 装配消费它,不问就等于冷启静默丢掉所有联系人备注。
       const kind = (cache.get(entityKey('chat', chatId))?.value as ChatValue | null | undefined)?.kind
-      if (kind === 'dm' || kind === 'ai') need(entityKey('override', userId))
+      if (kind === 'dm') need(entityKey('override', userId))
     }
   }
   return [...missing].sort()
@@ -504,7 +504,7 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
   // inbox publication 是独立事实,不是 membership 副作用(conversation-data):
   // 没发布的会话不进列表。
   if (!own || !own.inbox_published || own.conversation_deleted_at) return null
-  const isPeerChat = chat.kind === 'dm' || chat.kind === 'ai'
+  const isPeerChat = chat.kind === 'dm'
   const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
@@ -536,7 +536,7 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
     last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
     last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
     first_unread: locator?.first_unread ?? null,
-    // TRANSITIONAL (PR 4 step b: list_rows gives calls itself): rooms count what calls on you, dm / ai every message.
+    // TRANSITIONAL (PR 4 step b: list_rows gives calls itself): rooms count what calls on you, dm every message.
     calls: locator ? (isRoomChat(chat.kind) ? locator.addressed : locator.total) : 0,
     first_call: locator?.first_call ?? null,
     pinned_message_id: chat.pinned_message_id,
