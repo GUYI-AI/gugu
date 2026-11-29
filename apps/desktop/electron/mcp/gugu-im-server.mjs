@@ -2135,6 +2135,7 @@ async function handleTopic(args, deps) {
     if (joined.size === 0) {
       return JSON.stringify({
         ...row,
+        link: conversationLink(row.chat_id),
         member_user_ids_unavailable:
           'The topic exists, but its member list is not readable as you (your owner is not in it). '
           + 'Check again with topic_members and the topic\'s own chat_id.',
@@ -2144,6 +2145,7 @@ async function handleTopic(args, deps) {
     const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
     return JSON.stringify({
       ...row,
+      link: conversationLink(row.chat_id),
       member_user_ids: [...joined],
       ...(dropped.length
         ? {
@@ -2165,7 +2167,8 @@ async function handleTopic(args, deps) {
       p_source_chat_id: sourceChatId,
       p_as_user_id: deps.context.agentId,
     })
-    return Array.isArray(rows) ? rows : []
+    // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
+    return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
   }
   if (args.action === 'delete') {
     if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
