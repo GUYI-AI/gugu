@@ -70,11 +70,11 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
       expect(rect.y + rect.height / 2).toBe(slots[i].y + slots[i].height / 2)
     })
     // Every status mark is the avatar's bottom-right corner (Avatar.tsx @@@avatar-status-corner), 2px outside its edges:
-    // the pending task's own status, a project's needs-you mark and an ordinary agent's status (owner 11-24).
+    // the pending task's own status and an ordinary agent's status (owner 11-24). A group carries no mark.
     const pending = rows[1].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    const project = rows[2].querySelector<HTMLElement>('.gg-phone-message-avatar-badge')!.getBoundingClientRect()
     const ordinary = rows[3].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    for (const [mark, index] of [[pending, 1], [project, 2], [ordinary, 3]] as const) {
+    expect(rows[2].querySelector('.gg-phone-message-avatar-badge')).toBeNull()
+    for (const [mark, index] of [[pending, 1], [ordinary, 3]] as const) {
       expect(mark.right).toBe(slots[index].right + 2)
       expect(mark.bottom).toBe(slots[index].bottom + 2)
     }
