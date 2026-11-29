@@ -128,6 +128,33 @@ describe('chat editor draft writes', () => {
     } finally { Object.defineProperty(window, 'innerWidth', width) }
   })
 
+  // #4140 B4: a folder of my agents in the group is offered, not required — without one the task runs in the device's
+  // task workspace, as on desktop.
+  it('starts a phone task in a group with my agents\' folders without picking one', async () => {
+    const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 })
+    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card' })
+    vi.spyOn(sessionRpc, 'fetchCreateOptions').mockResolvedValue({ projects: [], lastUsed: null, harnesses: [
+      { id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['full-access'] },
+    ] })
+    vi.spyOn(sessionRpc, 'fetchCreateModels').mockResolvedValue({ harness: 'codex', transport: 'acp', models: [], efforts: [], selected: null, selectedEffort: null, harnessState: 'unknown', harnessReason: null, guguReason: null })
+    function Host() {
+      const base = useDevicesStore()
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><PhoneGroupAgentCreation chatId="chat" name="Group" /></DevicesContext.Provider>
+    }
+    try {
+      await import('@/mobile/agent-watch/CreateSessionPage')
+      await renderWithAppProviders(harness, <Host />, { auth: { id: 'owner' }, chat: taskChat })
+      await act(async () => { requestGroupAgentCreation('chat') })
+      const sheet = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
+      expect(sheet.querySelector('[data-testid="agent-watch-create-folder"]')).not.toBeNull()
+      await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'no folder task') })
+      await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', prompt: 'no folder task' }))
+      expect(created.mock.calls[0][1]).not.toHaveProperty('projectPath')
+    } finally { Object.defineProperty(window, 'innerWidth', width) }
+  })
+
   it('hydrates closed-chat writes once and preserves each chat on switching', async () => {
     let choose!: (chatId: string) => void
     function Host() {

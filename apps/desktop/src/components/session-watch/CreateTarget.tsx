@@ -83,7 +83,7 @@ export function CreateTarget({ machines, machine, onMachine, machineLabel: label
       {menu.includes('work') && <PhoneComposerControl label={t('modelDevice')} icon={<DeviceIcon device={machine?.device} />} active={workOpen} disabled={busy}
         menuExpanded={workOpen}
         testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
-      {menu.includes('folder') && projectTask && <PhoneComposerControl label={t('project')} icon={<Folder />} disabled={busy}
+      {menu.includes('folder') && projectTask && <PhoneComposerControl label={t('folder')} icon={<Folder />} disabled={busy}
         menuExpanded={projectTask.open}
         testId="agent-watch-create-folder" buttonRef={projectButton} onClick={() => projectTask.onFolder(projectButton)} />}
       {menu.includes('skills') && <PhoneComposerControl label={t('skills')} icon={<Sparkles />} active={view === 'skills'} disabled={busy || !machine?.available}

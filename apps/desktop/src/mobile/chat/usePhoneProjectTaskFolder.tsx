@@ -18,8 +18,9 @@ const AVATARS_SHOWN = 3
 
 /**
  * A chat's folders in the phone's new-task form: the working directories of my agents there, each tagged with its
- * device and showing the agents working in it. The chosen folder is where the task starts (its machine, and that path
- * as the directory). No directory of mine there = null.
+ * device and showing the agents working in it. A chosen folder is where the task starts (its machine, and that path
+ * as the directory); none chosen (the default) = the form's own device choice, a task workspace there. No directory of
+ * mine there = null.
  */
 export function usePhoneProjectTaskFolder(chatId: string | undefined) {
   const { t } = useTranslation('mobileCreateControls')
@@ -38,8 +39,11 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined) {
     : undefined
   const open = !!anchor
   const overlay = open ? (
-    <PhoneComposerSheet open anchor={anchor ?? undefined} title={t('project')} testId="phone-task-folder-card" onClose={() => setAnchor(null)}>
+    <PhoneComposerSheet open anchor={anchor ?? undefined} title={t('folder')} testId="phone-task-folder-card" onClose={() => setAnchor(null)}>
       <div className="flex flex-col py-1">
+        <ListRow mobile data-testid="phone-task-folder-none" title={t('folderNone')} selected={chosen === null}
+          onClick={() => { setChosenKey(null); setAnchor(null) }} leading={<Folder className="size-4" />}
+          trailing={chosen === null ? <Check className="size-4" /> : null} />
         {folders.map((folder) => {
           const row = deviceOf(folder.deviceId)
           const more = folder.agentIds.length - AVATARS_SHOWN
@@ -47,7 +51,7 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined) {
             <ListRow key={folderKey(folder)} mobile data-testid="phone-task-folder" title={basenameFromAnyPath(folder.path) || folder.path}
               selected={chosenKey === folderKey(folder)} onClick={() => { setChosenKey(folderKey(folder)); setAnchor(null) }}
               leading={<Folder className="size-4" />}
-              subtitle={`${row ? machineLabel(row) : folder.deviceId} · ${shortHome(folder.path)}`}
+              subtitle={`${row ? machineLabel(row) : folder.deviceId}: ${shortHome(folder.path)}`}
               trailing={<span className="flex items-center -space-x-1">
                 {folder.agentIds.slice(0, AVATARS_SHOWN).map((id) => (
                   <Avatar key={id} seed={id} name={identitiesById[id]?.display_name ?? ''} avatarUrl={identitiesById[id]?.avatar} size="xs" isAgent still />
