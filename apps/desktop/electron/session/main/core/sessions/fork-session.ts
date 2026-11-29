@@ -5,8 +5,9 @@ import {
   MAX_SESSION_TITLE_LENGTH,
   type Session,
 } from '@shared/core/sessions/sessions';
+import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { attachAgentToSession } from './attach-agent-to-session';
-import { mapSessionRowToSession } from './utils';
+import { mapSessionRowToSession, recordedSessionModelOption } from './utils';
 
 export type ForkSessionParams = {
   projectId: string;
@@ -58,6 +59,8 @@ export async function forkSession(params: ForkSessionParams): Promise<Session> {
   const forkFromProviderSessionId = providerSessionIdForFork(source);
   // #6269 分叉出来的会话是一条独立会话,工作目录与来源同一行 workspace(与 session_spawn / 扩展派活同一处)。
   if (!source.workspaceId) throw new Error('source session workspace is not ready');
+  // A fork is born in its source's group (as a task: no join notice), the one rule for every fork.
+  const sourceGroup = birthGroupOfConfig(row.config);
 
   // spec session-fork-share:「任意会话可 fork」——**分叉出来的会话与来源同 runtime**。
   // ⚠️ ❌ 不许跨 runtime:ACP 的会话 id 拿到 pty 里 resume 是无意义的,那会起一条自称
@@ -74,8 +77,10 @@ export async function forkSession(params: ForkSessionParams): Promise<Session> {
     },
     // 分叉照抄源会话的权限档 —— 分出来的会话不该比原来更放权,也不该更受限。
     ...(source.permissionMode !== undefined && { permissionMode: source.permissionMode }),
-    model: source.model,
+    // The recorded choice: a custom model keeps its connection (`source.model` alone is the bare runtime id).
+    model: recordedSessionModelOption(source),
     runtime: source.runtime ?? 'pty',
+    ...(sourceGroup ? { birthGroup: { chatId: sourceGroup.chatId, asTask: true } } : {}),
     // 源会话还没启动过时它没有 provider 会话 id。
     // pty:退回自己的 id —— 与产品里 pty 首启认领 session_id 的口径一致(那条 id 就是它的)。
     // ACP:❌ 不许退回 —— 会话 id 不是 provider 会话 id,拿它去 `session/fork` 找不到东西,

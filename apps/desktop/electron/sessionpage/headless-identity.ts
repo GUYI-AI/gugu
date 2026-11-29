@@ -46,7 +46,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacyBirthGroups, adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashSessionpageSessionFacts, emdashBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage-rename-announcement'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
@@ -173,6 +173,8 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       if (next) await identity.adoptCloudNames()
       // Once, after the cloud names: a legacy task's old title names its default-named identity (0043).
       if (next) await adoptLegacyTaskNames()
+      // Once: a session from before groups were the unit of work lives in its project's group (its forks are born there).
+      if (next) adoptLegacyBirthGroups(await identity.legacyProjectGroups())
       log.info('[session-host] identity auth ' + (next ? `set for ${next.userId}` : 'cleared'))
     },
     agentCard: (sessionId) => identity.agentCard(sessionId),

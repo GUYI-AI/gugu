@@ -823,6 +823,31 @@ describe('session orchestration', () => {
       expect(await sessionBirthGroup(row.id)).toEqual({ chatId: 'chat-7', asTask: false });
     });
 
+    it('a fork is born in its source\'s group, as a task, on its custom model; a session from before groups were the unit takes its project\'s group once', async () => {
+      const { sessionBirthGroup, adoptLegacyBirthGroups } = await import('./session-birth-group');
+      const { forkSession } = await import('./fork-session');
+      const insert = fixture.sqlite.prepare(`INSERT INTO sessions (id, project_id, workspace_id, provider, runtime, config) VALUES (?, ?, 'workspace-1', 'codex', 'pty', ?)`);
+      const config = (extra: Record<string, unknown>) => JSON.stringify({ version: '1', type: 'pty', agentDisplayName: 'Old', ...extra });
+      const customModel = 'custom:11111111-2222-4333-8444-555555555555:mock-tools';
+      insert.run('old-in-project', 'project-1', config({ model: customModel }));
+      insert.run('old-elsewhere', 'project-2', config({}));
+      insert.run('born-in-app-chat', 'project-1', config({ birthChatId: 'chat-7', birthJoinAnnounced: true }));
+      // project-1 had a group on this device (the suite's caller is in it too); project-2 had none. A row that already
+      // says where it was born keeps it.
+      expect(adoptLegacyBirthGroups(new Map([['project-1', 'project-group']]))).toBe(2);
+      expect(await sessionBirthGroup('old-in-project')).toEqual({ chatId: 'project-group', asTask: true });
+      expect(await sessionBirthGroup('old-elsewhere')).toBeNull();
+      expect(await sessionBirthGroup('born-in-app-chat')).toEqual({ chatId: 'chat-7', asTask: false });
+      expect(adoptLegacyBirthGroups(new Map([['project-1', 'project-group']]))).toBe(0);
+      mount('old-in-project');
+      const fork = await forkSession({ projectId: 'project-1', sourceSessionId: 'old-in-project' });
+      expect(await sessionBirthGroup(fork.id)).toEqual({ chatId: 'project-group', asTask: true });
+      // The model as recorded, its connection included (the bare runtime id runs the harness on its own sign-in).
+      expect(JSON.parse((fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(fork.id) as { config: string }).config).model).toBe(customModel);
+      mount('old-elsewhere');
+      expect(await sessionBirthGroup((await forkSession({ projectId: 'project-2', sourceSessionId: 'old-elsewhere' })).id)).toBeNull();
+    });
+
     // owner 10-14: started from a page an agent works — spawned by that agent, by session_spawn's rule (its child, whatever
     // project it lands in: owner 2026-10-30), and still the App's own agent.
     it('for the agent that works the page: spawned by it, its child even in a named project; still the App\'s', async () => {

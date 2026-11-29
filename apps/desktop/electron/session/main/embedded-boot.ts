@@ -2119,7 +2119,7 @@ export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> 
  */
 export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
 /** The chat a conversation was created in, as its row keeps it: what its identity's first mint joins; null = none. */
-export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group'
+export { sessionBirthGroup as emdashBirthGroup, adoptLegacyBirthGroups } from '@main/core/sessions/session-birth-group'
 
 export type EmdashSessionProvisionInput = {
   sessionId: string

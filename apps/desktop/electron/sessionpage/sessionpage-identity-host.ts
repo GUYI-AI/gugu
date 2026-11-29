@@ -1,4 +1,5 @@
 import { egress } from '@gugu/core/shared/egress'
+import { listDeviceProjects, type DeviceProjectsTableClient } from '@gugu/core/cloud/deviceProjects'
 import type { LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime'
 // @@@task-shell-port (#5012) — 「给会话开咕咕账号并绑到会话」这一套,桌面主进程与网页版无头宿主共用的口。
 //
@@ -93,6 +94,8 @@ export interface SessionpageIdentityHost extends SessionIdentityHost {
   publishPendingNames(): Promise<void>
   /** Take the cloud names of the owner's bound agents (renamed on another device); pending local names win. */
   adoptCloudNames(): Promise<void>
+  /** This device's projects that had a group, as the old version left them on the account: local project id → group. */
+  legacyProjectGroups(): Promise<Map<string, string>>
   agentCard(sessionId: string): Promise<SessionShellAgentCard | null>
   /** 侧栏身份卡要的那张表:本机名册(session_peers)的投影。 */
   agentNames(): Promise<SessionShellAgentName[]>
@@ -295,6 +298,12 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         .filter((agent) => agent.gugu_user_id && typeof agent.cache?.[SESSION_CACHE_KEY] === 'string')
       const cloud = await loadSessionpageCanonicalAgentIdentities(auth, bound.map((agent) => agent.gugu_user_id))
       for (const identity of cloud) await writeAgentName(identity.id, identity.display_name, 'cloud', env)
+    },
+    async legacyProjectGroups() {
+      const [auth, deviceId] = await Promise.all([deps.getAuth(), deps.resolveDeviceId()])
+      if (!auth || !deviceId) return new Map()
+      const projects = (await listDeviceProjects(makeIdentityClient(auth.accessToken) as unknown as DeviceProjectsTableClient, auth.userId, [deviceId]))[deviceId] ?? []
+      return new Map(projects.flatMap((project) => project.chatId ? [[project.localProjectId, project.chatId] as const] : []))
     },
     async publishPendingNames() {
       const auth = await deps.getAuth()

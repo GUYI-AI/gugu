@@ -5499,8 +5499,9 @@ app.whenReady().then(async () => {
     // Cloud names first (a rename on another device is a person's), then the one-time legacy names (0043).
     // Both need the projected roster, so they become available once the session host booted (below).
     const adoptTaskNames = createCloudTaskNameAdopter({
-      adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacyTaskNames()).then(() => undefined),
-      failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
+      adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacyTaskNames())
+        .then(() => sessionpageIdentityHost.legacyProjectGroups()).then((groups) => { emdash.adoptLegacyBirthGroups(groups) }),
+      failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names or legacy birth groups failed'),
     })
     const nativeInbox = emdash.startNativeConversationInboxHost({
       open: async target => (await sessionpageIdentityHost.ensureAgentAddress(target)).chatId, publication: sessionpageIdentityHost.nativePublication,
