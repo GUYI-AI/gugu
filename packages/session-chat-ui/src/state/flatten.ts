@@ -677,6 +677,8 @@ export function flattenTier(
         turnId: turn.id,
         outcome: turn.outcome,
         ...(prompt ? { prompt: prompt.text, promptItemId: prompt.itemId } : {}),
+        ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
+        ...(turn.endedAt !== undefined ? { endedAt: turn.endedAt } : {}),
       });
     }
 

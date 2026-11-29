@@ -92,10 +92,11 @@ import {
   initLogging,
   installConsoleBridge,
   switchLogFileForOwner,
-  readLogTailForFeedback,
   RENDERER_LOG_CHANNEL,
 } from './lib/logger'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
+import { collectFeedbackAttachments } from './lib/feedback-bundle'
+import type { FeedbackContext } from '../shared/feedback-attachments'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
@@ -2476,9 +2477,8 @@ ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotat
 })
 ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
-// @@@4899 用户在反馈里勾了「附带日志」才走这条。读不到就让它抛到 renderer —— 界面当场取消
-// 勾选并说明,❌ 不许悄悄附一个空的(用户以为给了线索,排查方以为用户没日志)。
-ipcMain.handle('feedback:log-tail', () => readLogTailForFeedback())
+// What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
+ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => collectFeedbackAttachments(event.sender, context ?? {}))
 // #1931 The assistant's product rules: the trusted assistant App's, its last good copy, or the built-in copy.
 installProcessAssistantRules()
 // #7199 个人助理住在这台电脑上时,它的家在本机准备(工作目录、说明、禁用的工具、开通时主人留的那条记忆)。
@@ -4329,10 +4329,10 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unkn
   return true
 })
 
-// 会话页里的「报障」入口(命令面板 / 应用菜单 / GitHub 登录弹窗的 Having trouble)。会话页侧不自建
-// 反馈通路,main 只转达,由渲染层打开侧栏那一个问题反馈(product spec:落库 + 判重转 issue)。
-ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async () => {
-  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback)
+// 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
+// 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
+ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
   return true
 })
 

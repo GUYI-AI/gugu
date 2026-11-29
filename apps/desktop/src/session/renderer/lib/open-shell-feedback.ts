@@ -5,11 +5,12 @@
 // 咕咕的问题反馈按 product spec 落库并判重转 GitHub issue,报障只该有这一个目的地。
 import { findSessionShellPort, isSessionShellUnsupported } from '@renderer/lib/shell-port';
 import { log } from '@renderer/utils/logger';
+import type { FeedbackContext } from '../../../../shared/feedback-attachments';
 
-export function openShellFeedback(): void {
+export function openShellFeedback(context?: FeedbackContext): void {
   const shell = findSessionShellPort();
   if (!shell) return;
-  void shell.openFeedback().catch((error: unknown) => {
+  void shell.openFeedback(context).catch((error: unknown) => {
     // 「这个形态的壳不提供」是已知状态,不是故障 —— 见 shell-port 的 SessionShellUnsupportedError。
     if (!isSessionShellUnsupported(error)) log.error('打开问题反馈失败', error);
   });

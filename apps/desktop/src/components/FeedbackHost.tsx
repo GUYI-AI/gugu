@@ -1,14 +1,29 @@
 import { useEffect, useState } from 'react'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { platform } from '../platform'
 import { FeedbackModal } from './FeedbackModal'
+import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
-/** Settings and session menus use the same feedback form, on desktop and mobile alike. */
+type Opened = { context: FeedbackContext; attachments: FeedbackAttachments | Error | null }
+
+/**
+ * Every feedback entry (an error turn, the avatar menu, settings, the session menus) opens this one form, on desktop
+ * and mobile alike. The attachments are gathered before the form draws, so the window screenshot shows what the
+ * person saw rather than the form.
+ */
 export function FeedbackHost() {
-  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState<Opened | null>(null)
   useEffect(() => {
-    const show = () => setOpen(true)
+    const show = (event: Event) => {
+      const context = ((event as CustomEvent<FeedbackContext | null>).detail ?? {}) as FeedbackContext
+      if (!platform.collectFeedback) { setOpened({ context, attachments: null }); return }
+      void platform.collectFeedback(context).then(
+        (attachments) => setOpened({ context, attachments }),
+        (error: unknown) => setOpened({ context, attachments: error instanceof Error ? error : new Error(String(error)) }),
+      )
+    }
     window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
     return () => window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, show)
   }, [])
-  return open ? <FeedbackModal onClose={() => setOpen(false)} /> : null
+  return opened ? <FeedbackModal context={opened.context} attachments={opened.attachments} onClose={() => setOpened(null)} /> : null
 }

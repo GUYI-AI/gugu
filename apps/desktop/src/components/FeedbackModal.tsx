@@ -1,4 +1,3 @@
-import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,17 +11,18 @@ import { platform } from '../platform'
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
 import { Unknown } from './ui/Unknown'
+import { formatBytes } from '../session/renderer/utils/formatBytes'
+import { listRealtimeChannelRegistry } from '../lib/realtimeChannel'
+import { detectHostOs } from '@shared/host-os'
+import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 import {
-  FEEDBACK_MODULES,
   FEEDBACK_CONTENT_MAX,
   FEEDBACK_SCREENSHOT_MAX_COUNT,
   validateFeedbackDraft,
   validateFeedbackScreenshot,
   submitFeedbackWithScreenshots,
   collectFeedbackDiagnostics,
-  feedbackDiagnosticsWithLog,
-  type FeedbackLogAttachment,
-  type FeedbackModule,
+  feedbackAttachmentFiles,
   type FeedbackValidationCode,
 } from '../lib/feedback'
 import {
@@ -35,30 +35,33 @@ import {
   type FeedbackDraftImage,
 } from '../lib/feedbackDraft'
 
+const OS_NAMES: Record<string, string> = { mac: 'macOS', win: 'Windows', linux: 'Linux' }
 
 // @@@2062 问题反馈弹窗:截图改「提交才上传」——草稿期图只以 dataURL 留本地(粘贴 Ctrl/Cmd+V 或选文件),
 // 关窗(X / 取消 / Esc / 背景点击)保留草稿到 IndexedDB、重开续填,提交时才上传进私有桶(未提交绝不上传,
 // 隐私红线天然满足)。单张删走缩略图右上角 ×(与关弹窗的 × 正交)。成功/失败/边界都有明确 toast,禁静默。
-export function FeedbackModal({ onClose }: { onClose: () => void }) {
+// 附件(窗口截图、会话记录、agent 记录、日志)由 FeedbackHost 在开窗前收好,这里只列出每一项和大小;
+// 一个「不附带诊断信息」总开关,❌ 逐项勾选或预览(v3)。
+export function FeedbackModal({ context, attachments, onClose }: {
+  context: FeedbackContext
+  /** null: this host gathers none (web, phone). An Error: gathering failed, said in the form. */
+  attachments: FeedbackAttachments | Error | null
+  onClose: () => void
+}) {
   const { t } = useTranslation('settings')
   const { user } = useAuth()
   const { toast } = useToast()
 
   const [content, setContent] = useState('')
-  const [module, setModule] = useState<FeedbackModule>('chat')
   const [shots, setShots] = useState<FeedbackDraftImage[]>([])
   const [submitting, setSubmitting] = useState(false)
-  // @@@4899 勾上那一刻就去读日志,❌ 不等到提交:读不到要当场取消勾选并说明,
-  // 而不是提交时静默漏掉(用户以为给了线索,排查方以为用户没日志)。
-  const [attachedLog, setAttachedLog] = useState<FeedbackLogAttachment | null>(null)
-  const [readingLog, setReadingLog] = useState(false)
+  const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
   // 提交成功后停在致谢态(而不是立刻关窗):感谢发生在用户已经付出之后,这一刻本来是空的。
   const [submitted, setSubmitted] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validationMessage = (code: FeedbackValidationCode): string => ({
     'content-required': t('feedback.validation.contentRequired'),
     'content-too-long': t('feedback.validation.contentTooLong', { max: FEEDBACK_CONTENT_MAX }),
-    'module-required': t('feedback.validation.moduleRequired'),
     'screenshot-count': t('feedback.validation.screenshotCount', { max: FEEDBACK_SCREENSHOT_MAX_COUNT }),
     'screenshot-type': t('feedback.validation.screenshotType'),
     'screenshot-size': t('feedback.validation.screenshotSize'),
@@ -66,13 +69,14 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
 
   // 版本:与「设置 → 关于」同一份(lib/appVersion.ts)。未知时诊断行画占位;提交时取值。
   const versionReading = useReplica(appVersion, [])
+  const [realtimeHealthy] = useState(() => listRealtimeChannelRegistry().every((channel) => channel.status === 'subscribed'))
 
   // 把当前表单快照进 ref,供关窗写草稿 + 载入时判「是否仍为空态」(避免闭包读到旧值)。
   const submittedRef = useRef(false)
-  const draftRef = useRef({ content, module, shots })
-  draftRef.current = { content, module, shots }
+  const draftRef = useRef({ content, shots })
+  draftRef.current = { content, shots }
 
-  // 开窗:载入上次未提交的草稿(文字 + 模块 + 图),续填。仅在表单仍是初始空态时回填——新挂载(重开)
+  // 开窗:载入上次未提交的草稿(文字 + 图),续填。仅在表单仍是初始空态时回填——新挂载(重开)
   // 是空态 → 续填;若 user 引用变化(owner token resync)重跑时用户可能正在编辑(非空)→ 不覆盖。
   // ❌ 不用 loadedRef「只载一次」守卫:它与 React StrictMode 双调用 + alive 清理相冲——run1 置 ref 后被
   // 自身 cleanup 设 alive=false 吞掉回填,run2 又被 ref 挡掉 → 重开草稿彻底丢(e2e 实测)。
@@ -84,7 +88,6 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
       const cur = draftRef.current
       if (cur.content !== '' || cur.shots.length > 0) return // 用户在编辑 → 别覆盖
       setContent(draft.content)
-      if (FEEDBACK_MODULES.some((m) => m.value === draft.module)) setModule(draft.module as FeedbackModule)
       setShots(draft.images)
     })
     return () => { alive = false }
@@ -133,7 +136,7 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
   const handleClose = () => {
     if (user && !submittedRef.current) {
       const d = draftRef.current
-      const draft = { content: d.content, module: d.module, images: d.shots }
+      const draft = { content: d.content, images: d.shots }
       if (isFeedbackDraftEmpty(draft)) void clearFeedbackDraft(user.id)
       else void saveFeedbackDraft(user.id, draft)
     }
@@ -147,23 +150,9 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
     onClose()
   }
 
-  const handleAttachLogChange = async (next: boolean) => {
-    if (!next) { setAttachedLog(null); return }
-    setReadingLog(true)
-    try {
-      const tail = await platform.readLogTail()
-      setAttachedLog({ text: tail.text, lines: tail.lines, truncated: tail.truncated })
-    } catch (error) { rendererLogger('actions/FeedbackModal').error({ error: error }, 'action failed');
-      setAttachedLog(null)
-      toast(t('feedback.attachLog.unavailable'), 'error', messageForUser(error))
-    } finally {
-      setReadingLog(false)
-    }
-  }
-
   const handleSubmit = async () => {
     if (!user) return
-    const invalid = validateFeedbackDraft({ content, module })
+    const invalid = validateFeedbackDraft({ content })
     if (invalid) {
       toast(validationMessage(invalid), 'info')
       return
@@ -173,11 +162,15 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
       await submitFeedbackWithScreenshots({
         userId: user.id,
         content,
-        module,
-        screenshots: shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
+        // 不再让人选「问题模块」:从哪一轮打开的已经说明了是哪一块。
+        module: context.turn ? 'turn' : 'app',
+        screenshots: [
+          ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
+          ...(withoutDiagnostics || attachments instanceof Error ? [] : feedbackAttachmentFiles(attachments)),
+        ],
         appVersion: await appVersion.fetch(),
         platform: platform.kind,
-        diagnostics: feedbackDiagnosticsWithLog(collectFeedbackDiagnostics(), attachedLog),
+        diagnostics: withoutDiagnostics ? {} : collectFeedbackDiagnostics(context),
       })
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
@@ -220,7 +213,8 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
           </div>
         ) : (
         <>
-        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: 16 }}>{t('feedback.title')}</h3>
+        <h3 style={{ fontSize: 'var(--font-heading)', fontWeight: 600, color: 'var(--text-primary)', marginBottom: context.summary ? 4 : 16 }}>{t('feedback.title')}</h3>
+        {context.summary && <div data-testid="feedback-summary" className="mb-3 text-xs text-[var(--faint-fg)]">{context.summary}</div>}
 
         <div style={{ overflowY: 'auto', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {/* 问题描述(必填,限长计数) */}
@@ -238,18 +232,6 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
               {content.length}/{FEEDBACK_CONTENT_MAX}
             </span>
           </div>
-
-          {/* 问题模块(下拉) */}
-          <div style={fieldLabel}>{t('feedback.module')}{required}</div>
-          <select
-            value={module}
-            onChange={(e) => setModule(e.target.value as FeedbackModule)}
-            style={{ width: '100%', padding: '8px 11px', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--text-primary)', outline: 'none', marginBottom: 14, boxSizing: 'border-box' }}
-          >
-            {FEEDBACK_MODULES.map((m) => (
-              <option key={m.value} value={m.value}>{t(`feedback.modules.${m.value}`)}</option>
-            ))}
-          </select>
 
           {/* 截图(可选,多张;粘贴或选文件;提交才上传) */}
           <div style={fieldLabel}>
@@ -296,31 +278,24 @@ export function FeedbackModal({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          {/* @@@4899 附带日志:opt-in。web / 移动壳没有本地日志文件,整块不渲染(❌ 渲染一个点不动的框) */}
-          {platform.capabilities.logTail && (
-            <div data-testid="feedback-attach-log" className="mb-2.5 flex items-start gap-2">
-              <Switch
-                checked={attachedLog !== null}
-                disabled={readingLog}
-                onCheckedChange={(next) => void handleAttachLogChange(next)}
-                aria-label={t('feedback.attachLog.label')}
-              />
-              <span className="text-xs leading-relaxed text-[var(--faint-fg)]">
-                {t('feedback.attachLog.label')}
-                {/* 不强制预览(owner 2026-09-03 定),但**附带了多少**要如实摆出来 */}
-                {attachedLog && (
-                  <span data-testid="feedback-attach-log-size" className="block text-[var(--text-primary)]">
-                    {t('feedback.attachLog.attached', { count: attachedLog.lines })}
-                  </span>
-                )}
-              </span>
+          {/* 会一起发送的东西:每一项和大小,一个总开关。只在点「提交」时上传。 */}
+          <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
+            <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
+            {attachments instanceof Error && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed', { error: messageForUser(attachments) })}</div>}
+            {attachments && !(attachments instanceof Error) && attachments.items.map((item) => (
+              <div key={item.kind} className="flex justify-between gap-2">
+                <span>{t(`feedback.attachments.${item.kind}`)}</span><span>{formatBytes(item.bytes)}</span>
+              </div>
+            ))}
+            <div className="flex justify-between gap-2">
+              {versionReading.state === 'value'
+                ? <span>{t('feedback.attachments.environment', { version: versionReading.value, platform: OS_NAMES[detectHostOs()] ?? platform.kind, connection: t(realtimeHealthy ? 'feedback.attachments.connected' : 'feedback.attachments.disconnected') })}</span>
+                : <Unknown className="w-48" />}
             </div>
-          )}
-
-          {/* 自动附带信息提示 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 'var(--radius-control)', background: 'var(--muted)', fontSize: 'var(--font-body)', color: 'var(--faint-fg)', marginBottom: 16 }}>
-            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" style={{ flexShrink: 0 }}><g fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="12" r="10" /><path strokeLinecap="round" d="M12 17v-6" /><circle cx="12" cy="7.5" r="0.5" fill="currentColor" /></g></svg>
-            {versionReading.state === 'value' ? t('feedback.diagnostics', { version: versionReading.value }) : <Unknown className="w-48" />}
+            <label className="mt-2 flex items-center gap-2">
+              <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
+              <span className="text-[var(--text-primary)]">{t('feedback.attachments.off')}</span>
+            </label>
           </div>
         </div>
 
