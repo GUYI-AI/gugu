@@ -1,24 +1,24 @@
-import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
 import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
-import { feedbackWindow, fitBundle, linesWithin, type FeedbackWindow } from './feedback-trim'
+import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
 import { currentTaskLogFile } from '../session/main/lib/file-logger'
 import { journalTurns } from '../session/main/core/sessions/session-journal'
 import { locateRow, readSessionRow } from '../session/main/core/session-timeline/session-rows'
 
 /** The diagnostics bundle, gzipped; logs give way first. The window screenshot has its own cap. */
-export const FEEDBACK_BUNDLE_MAX_BYTES = 3 * 1024 * 1024
-export const FEEDBACK_SCREENSHOT_MAX_BYTES = 1024 * 1024
+const BUNDLE_MAX_BYTES = 3 * 1024 * 1024
+const WINDOW_SHOT_MAX_BYTES = 1024 * 1024
 const JOURNAL_TURNS = 3
 
 /**
  * @@@feedback-collect - runs before the form draws, so the screenshot shows what the person saw. Nothing leaves the
  * machine here: the renderer uploads the result only when the person submits. Every line in the bundle (journal,
- * agent record, logs) goes through redactAll, the redaction the task log is written with; the bundle also says which
- * window it was cut from and how the reported turn was matched in the journal.
+ * agent record, logs) and the turn's error line go through redactAll, the redaction the task log is written with; the
+ * bundle also says which window it was cut from and how the reported turn was matched in the journal. Nothing here
+ * fails the report: a screenshot over its cap is left out, a file not there yet reads as empty, the trim always ends.
  */
 export async function collectFeedbackAttachments(window: WebContents, context: FeedbackContext): Promise<FeedbackAttachments> {
   const now = Date.now()
@@ -28,12 +28,13 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   const record = context.sessionId ? await readRecordLines(context.sessionId, span) : null
   const logs: Record<string, string[]> = {}
   for (const file of [currentLogFile(), currentTaskLogFile()]) {
-    if (file) logs[basename(file)] = linesWithin(await readIfThere(file), logTime, span.logs).map(redactAll)
+    if (file) logs[basename(file)] = linesWithin(await readTail(file, logTime, span.logs.from), logTime, span.logs).map(redactAll)
   }
-  const content = { context, collectedAt: now, window: span, journal, record, logs }
+  const summary = context.summary === undefined ? {} : { summary: redactAll(context.summary) }
+  const content = { context: { ...context, ...summary }, collectedAt: now, window: span, journal, record, logs }
   const hasBundle = Boolean(journal?.turns.length || record?.lines.length || Object.values(logs).some((lines) => lines.length > 0))
   // Trims the lists in place, so the sizes below are what is sent.
-  const bundle = hasBundle ? await fitBundle(content, [Object.values(logs), [record?.lines ?? []], [journal?.turns ?? []]], FEEDBACK_BUNDLE_MAX_BYTES) : null
+  const bundle = hasBundle ? await fitBundle(content, [...Object.values(logs), record?.lines ?? [], journal?.turns ?? []], BUNDLE_MAX_BYTES) : null
   const items: FeedbackItem[] = [
     ...(screenshot ? [{ kind: 'screenshot' as const, bytes: screenshot.byteLength }] : []),
     ...(journal && journal.turns.length > 0 ? [{ kind: 'journal' as const, bytes: bytes(journal.turns) }] : []),
@@ -43,16 +44,16 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   return { screenshot, bundle, items }
 }
 
-/** JPEG of the window; at half size when the full one is over the cap. */
+/** JPEG of the window; at half size when the full one is over the cap, left out when that is over too. */
 async function captureWindow(window: WebContents): Promise<Uint8Array<ArrayBuffer> | null> {
   if (window.isDestroyed()) return null
   const image = await window.capturePage()
   if (image.isEmpty()) return null
   for (const scaled of [image, image.resize({ width: Math.round(image.getSize().width / 2) })]) {
     const jpeg = scaled.toJPEG(80)
-    if (jpeg.byteLength <= FEEDBACK_SCREENSHOT_MAX_BYTES) return new Uint8Array(jpeg)
+    if (jpeg.byteLength <= WINDOW_SHOT_MAX_BYTES) return new Uint8Array(jpeg)
   }
-  throw new Error(`Window screenshot over ${FEEDBACK_SCREENSHOT_MAX_BYTES} bytes even at half size`)
+  return null
 }
 
 /**
@@ -82,25 +83,19 @@ async function readRecordLines(sessionId: string, span: FeedbackWindow) {
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record')
   const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null)
   if (!path?.endsWith('.jsonl')) return null
-  const lines = linesWithin(await readFile(path, 'utf8'), (line) => {
-    const at = /"timestamp":"([^"]+)"/.exec(line)?.[1]
-    return at ? Date.parse(at) : undefined
-  }, span.record).map(redactAll)
+  const lines = linesWithin(await readTail(path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
   return { harness: location.locator.harness, file: basename(path), lines }
+}
+
+function recordTime(line: string): number | undefined {
+  const at = /"timestamp":"([^"]+)"/.exec(line)?.[1]
+  return at ? Date.parse(at) : undefined
 }
 
 /** gugu-main writes pino's epoch ms, gugu-task an ISO string. */
 function logTime(line: string): number | undefined {
   const [, ms, iso] = /"time":(?:(\d{13})|"([^"]+)")/.exec(line) ?? []
   return ms ? Number(ms) : iso ? Date.parse(iso) : undefined
-}
-
-/** A log not written yet this run is empty, not a failure. */
-async function readIfThere(file: string): Promise<string> {
-  try { return await readFile(file, 'utf8') } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
-    throw error
-  }
 }
 
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8')

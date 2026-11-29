@@ -2,8 +2,6 @@ import { dataClient, identityDb } from './supabase'
 import { recentErrors } from './errorRingBuffer'
 import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
 import { mobileListDiagnostics } from '../mobile/mobileListDiagnostics'
-import { chatOnScreen } from './onScreenChat'
-import { listRealtimeChannelRegistry } from './realtimeChannel'
 import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
 // @@@2037 问题反馈:校验 + 附件上传 + 落库 identity.feedback,由中台读。提交失败必须冒泡,禁静默。
@@ -65,9 +63,8 @@ export async function cleanupFeedbackScreenshot(path: string): Promise<void> {
 // 提交那一刻的一次性诊断快照(#2314 A 档字段清单)。纯读环境,无副作用。
 export function collectFeedbackDiagnostics(context: FeedbackContext): Record<string, unknown> {
   return {
-    context,
-    chat_on_screen: chatOnScreen(),
-    realtime: listRealtimeChannelRegistry().map(({ label, status, lastError }) => ({ label, status, lastError })),
+    // 只带 id 和时间;那一行错误文字(summary)只进诊断包,在那里先脱敏。
+    context: { sessionId: context.sessionId, turn: context.turn },
     ua: navigator.userAgent,
     os_platform: navigator.platform,
     locale: navigator.language,

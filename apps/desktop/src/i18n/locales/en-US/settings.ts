@@ -991,12 +991,10 @@ export default {
     "attachments": {
       "title": "Sent with your report (uploaded only when you submit)",
       "screenshot": "Window screenshot",
-      "journal": "This session's record (this turn and the 2 before)",
+      "journal": "This session's record (the reported turn, or the latest 3)",
       "record": "The agent's own record (same time span)",
       "logs": "Local logs (from 10 minutes before, secrets removed)",
-      "environment": "Version {{version}} · {{platform}} · {{connection}}",
-      "connected": "connected",
-      "disconnected": "connection problem",
+      "environment": "Version {{version}}",
       "off": "Don't attach diagnostics",
       "failed": "Could not gather diagnostics; this report will carry only your text and images"
     },

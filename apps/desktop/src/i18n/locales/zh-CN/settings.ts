@@ -991,12 +991,10 @@ export default {
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
       "screenshot": "窗口截图",
-      "journal": "这个会话的记录（这一轮和前 2 轮）",
+      "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "Agent 自己的记录（同一时间段）",
       "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
-      "environment": "版本 {{version}} · {{platform}} · {{connection}}",
-      "connected": "连接正常",
-      "disconnected": "连接异常",
+      "environment": "版本 {{version}}",
       "off": "不附带诊断信息",
       "failed": "诊断信息没收集到，这次只发送文字和截图"
     },

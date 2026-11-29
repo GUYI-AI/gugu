@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { gzip } from 'node:zlib'
 import type { FeedbackContext } from '../../shared/feedback-attachments'
@@ -33,33 +34,42 @@ export function linesWithin(text: string, timeOf: (line: string) => number | und
   })
 }
 
+const TAIL_CHUNK = 1024 * 1024
+
 /**
- * Gzips `content` within `max` compressed bytes. Over it, drops the oldest lines of `trimOrder`, group by group (logs
- * first, being the longest and the least specific); within a group, from each list in proportion to its size. Line
- * sizes are counted once; each round costs one async gzip, sized from the last round's compression ratio.
+ * The end of a line-per-entry file, back to the first chunk holding a line earlier than `from`: a long session's
+ * record or log is not read whole into the main process. A file that is not there yet reads as empty.
  */
-export async function fitBundle(content: unknown, trimOrder: string[][][], max: number): Promise<Uint8Array<ArrayBuffer>> {
-  const sizes = trimOrder.map((group) => group.map((lines) => lines.map((line) => Buffer.byteLength(line) + 3)))
-  let raw = Buffer.byteLength(JSON.stringify(content))
-  for (let round = 0; ; round++) {
-    const packed = await gzipAsync(JSON.stringify(content))
-    if (packed.byteLength <= max) return new Uint8Array(packed)
-    if (round === 4) throw new Error(`Feedback bundle still ${packed.byteLength} bytes gzipped after trimming (cap ${max})`)
-    let excess = raw - Math.floor((max / packed.byteLength) * raw * 0.9)
-    trimOrder.forEach((group, g) => {
-      const groupBytes = sizes[g].reduce((sum, list) => sum + list.reduce((a, b) => a + b, 0), 0)
-      if (excess <= 0 || groupBytes === 0) return
-      const share = Math.min(1, excess / groupBytes)
-      group.forEach((lines, l) => {
-        let drop = 0
-        let dropped = 0
-        const target = share * sizes[g][l].reduce((a, b) => a + b, 0)
-        while (drop < lines.length && dropped < target) dropped += sizes[g][l][drop++]
-        lines.splice(0, drop)
-        sizes[g][l].splice(0, drop)
-        excess -= dropped
-        raw -= dropped
-      })
-    })
+export async function readTail(path: string, timeOf: (line: string) => number | undefined, from: number): Promise<string> {
+  const file = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (!file) return ''
+  try {
+    const chunks: Buffer[] = []
+    for (let end = (await file.stat()).size; end > 0;) {
+      const start = Math.max(0, end - TAIL_CHUNK)
+      const { buffer } = await file.read(Buffer.alloc(end - start), 0, end - start, start)
+      chunks.unshift(buffer)
+      end = start
+      if (buffer.toString('utf8').split('\n').some((line) => (timeOf(line) ?? Infinity) < from)) break
+    }
+    return Buffer.concat(chunks).toString('utf8')
+  } finally {
+    await file.close()
+  }
+}
+
+/**
+ * Gzips `content` within `max` bytes: while over, cuts the oldest half of the first non-empty list in `trimOrder`
+ * (logs, then the record, then the journal). Always ends; with every list empty what is left is the context alone.
+ */
+export async function fitBundle(content: unknown, trimOrder: string[][], max: number): Promise<Uint8Array<ArrayBuffer>> {
+  for (;;) {
+    const packed = new Uint8Array(await gzipAsync(JSON.stringify(content)))
+    const lines = trimOrder.find((list) => list.length > 0)
+    if (packed.byteLength <= max || !lines) return packed
+    lines.splice(0, Math.ceil(lines.length / 2))
   }
 }

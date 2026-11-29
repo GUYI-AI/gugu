@@ -11,8 +11,6 @@ import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
 import { Unknown } from './ui/Unknown'
 import { formatBytes } from '../session/renderer/utils/formatBytes'
-import { listRealtimeChannelRegistry } from '../lib/realtimeChannel'
-import { detectHostOs } from '@shared/host-os'
 import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 import {
   FEEDBACK_CONTENT_MAX,
@@ -33,8 +31,6 @@ import {
   dataUrlToFile,
   type FeedbackDraftImage,
 } from '../lib/feedbackDraft'
-
-const OS_NAMES: Record<string, string> = { mac: 'macOS', win: 'Windows', linux: 'Linux' }
 
 // @@@2062 问题反馈弹窗:截图改「提交才上传」——草稿期图只以 dataURL 留本地(粘贴 Ctrl/Cmd+V 或选文件),
 // 关窗(X / 取消 / Esc / 背景点击)保留草稿到 IndexedDB、重开续填,提交时才上传进私有桶(未提交绝不上传,
@@ -68,7 +64,6 @@ export function FeedbackModal({ context, attachments, onClose }: {
 
   // 版本:与「设置 → 关于」同一份(lib/appVersion.ts)。未知时诊断行画占位;提交时取值。
   const versionReading = useReplica(appVersion, [])
-  const [realtimeHealthy] = useState(() => listRealtimeChannelRegistry().every((channel) => channel.status === 'subscribed'))
 
   // 把当前表单快照进 ref,供关窗写草稿 + 载入时判「是否仍为空态」(避免闭包读到旧值)。
   const submittedRef = useRef(false)
@@ -288,7 +283,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
             ))}
             <div className="flex justify-between gap-2">
               {versionReading.state === 'value'
-                ? <span>{t('feedback.attachments.environment', { version: versionReading.value, platform: OS_NAMES[detectHostOs()] ?? platform.kind, connection: t(realtimeHealthy ? 'feedback.attachments.connected' : 'feedback.attachments.disconnected') })}</span>
+                ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
                 : <Unknown className="w-48" />}
             </div>
             <label className="mt-2 flex items-center gap-2">
