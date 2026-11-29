@@ -14,7 +14,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, Settings, UserRound } from '@/lib/icons'
+import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
 import { ASSISTANT_APP_ID, assistantEntryUnread, openAssistantEntry, useAssistantEntryTarget } from '../../lib/assistantEntry'
 import { ASSISTANT_PROMOTED } from '@shared/extensions/assistant-entry'
 import { useChatStore } from '../../store/chatContext'
@@ -302,6 +302,8 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
               testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
             <MeApps showSessions={showSessions} close={close} />
             <div className="gg-me-sep" />
+            <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />
             <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
               testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
           </div>

@@ -7,4 +7,4 @@
 
 - 能跑的样例:`examples/extensions/`(写法示例,不随包发)。
 - 不起咕咕就校验清单、安装范围和授权要求：见产品内 authoring guide 与 [App 的接口](tab-extension-api.md)，不要求读取内部开发插件。
-- 产品契约 product spec;接口原文在哪见 [App 的接口](tab-extension-api.md);上架见 [发布到市场](publishing-an-extension.md)。
+- 产品契约 product spec;接口原文在哪见 [App 的接口](tab-extension-api.md);上架见 [发布到市场](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)。

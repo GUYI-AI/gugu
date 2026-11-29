@@ -68,6 +68,13 @@ beforeEach(() => {
 })
 afterEach(() => { harness.cleanup(); showAssistantTaskChat(null); retainDeviceSessions([]); publishDirectoryDevices([]); clearAssistantAppState() })
 
+// The assistant is retired (assistant-entry.ts ASSISTANT_PROMOTED off); these cases pin what its entries do while it is a feature.
+const promotion = vi.hoisted(() => ({ on: true }))
+vi.mock('../../../../apps/desktop/src/session/shared/extensions/assistant-entry', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  get ASSISTANT_PROMOTED() { return promotion.on },
+}))
+
 describe('on the assistant App (entry switch), a task opens over the App\'s panel', () => {
   const task = { workId: 'w1', title: 'T', assistantId: 'assistant', taskAgentId: 'task-agent', task: { sessionId: 'task-session', deviceId: 'worker' }, assistants: [] }
   it('hands the task the shell found to the App\'s host layer, not the built-in pane', async () => {

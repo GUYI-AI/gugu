@@ -7,6 +7,7 @@ import { AgentSettingsModal } from '@/components/agentsettings/AgentSettingsModa
 import type { AgentSettingsTab } from '@/components/agentsettings/types';
 import { i18n } from '@/i18n';
 import '@/i18n/registerAgentsCatalog';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 
 const fixture = vi.hoisted(() => ({
@@ -42,7 +43,7 @@ async function open(agent: typeof fixture.assistant, initialTab?: AgentSettingsT
 const navLabels = (modal: HTMLElement) => [...modal.querySelectorAll('.gg-as-rail button')].map((button) => button.textContent?.trim());
 
 // owner 11-12: the personal assistant's dialog is its figure alone, whichever page an entry asked for.
-it.each([undefined, 'profile', 'look', 'share-act', 'tasks', 'aimodel'] as const)('the assistant opened at %s shows only the figure workshop, no rail', async (initialTab) => {
+it.each([undefined, 'profile', 'look', 'share-act', 'tasks', 'aimodel', 'webhooks'] as const)('the assistant opened at %s shows only the figure workshop, no rail', async (initialTab) => {
   const modal = await open(fixture.assistant, initialTab);
   await until('the figure workshop is drawn', () => !!modal.querySelector('[data-testid="agent-settings-figure-only"]'));
   expect(modal.querySelector('.gg-as-rail')).toBeNull();
@@ -65,11 +66,22 @@ it('on a phone the assistant opens straight on the figure; the top-left arrow cl
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('another agent keeps its rail and panes (资料 / 分享 / 定时任务 / AI 模型), no figure workshop', async () => {
+it('an owned agent has its settings rail including webhooks', async () => {
   const modal = await open(fixture.other, 'aimodel');
-  expect(navLabels(modal)).toEqual(['资料', '分享', '定时任务', 'AI 模型']);
+  expect(navLabels(modal)).toEqual(['资料', '分享', '定时任务', 'AI 模型', 'Webhook']);
   expect(modal.querySelector('.gg-as-body')?.getAttribute('data-active-tab')).toBe('aimodel');
   expect(modal.querySelector('[data-testid="agent-settings-figure-only"]')).toBeNull();
+});
+
+it('hides webhook management when the signed-in account does not own the agent', async () => {
+  const agent = contact({ ...fixture.other, owner_user_id: 'another-owner' });
+  await renderWithAppProviders(harness, <AgentSettingsModal agent={agent} initialTab="webhooks" />, {
+    auth: { id: 'owner-figure' }, contacts: { contacts: [agent] },
+  });
+  const modal = page.getByTestId('agent-settings-modal');
+  await expect.element(modal).toBeVisible();
+  expect(document.querySelector('[data-testid="agent-settings-webhooks"]')).toBeNull();
+  expect(document.querySelector('.gg-as-body')?.getAttribute('data-active-tab')).toBe('profile');
 });
 
 // The mark beside 「状态 · 本机 · 引擎」 is the avatar corner's (AgentContactStatusMark, owner 11-24): the running glyph turning or

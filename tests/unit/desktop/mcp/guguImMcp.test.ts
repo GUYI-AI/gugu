@@ -2116,6 +2116,25 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.commitBodies).toEqual([])
   })
 
+  // A project chat keeps the file on this computer (publishFile): the folder goes as its id, made when it is not there.
+  test('file_put in a project chat publishes into the folder it names', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const shot = join(dir, 'shot.png')
+    writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'))
+    const restRpc = h.deps.restRpc
+    const mkdir = vi.fn((body: Record<string, unknown>) => [{ id: 'folder-1', kind: 'folder', path: body.p_path }])
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_mkdir_as'
+      ? mkdir(body) : restRpc(name, body)) as typeof h.deps.restRpc
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, version: 1, filename: 'shot.png', kind: 'file', path: '宣传/linuxdo-apps/shot.png' }))
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot, folder: '宣传/linuxdo-apps' }, h.deps))
+    expect(mkdir).toHaveBeenCalledWith({ p_chat_id: chat_id, p_path: '宣传/linuxdo-apps', p_as_user_id: 'agent-1' })
+    expect(publishFile.mock.calls[0]?.[5]).toBe('folder-1')
+    expect(put.path).toBe('宣传/linuxdo-apps/shot.png')
+    expect(h.placeBodies).toEqual([])
+  })
+
   test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
