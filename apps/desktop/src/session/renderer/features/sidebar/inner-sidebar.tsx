@@ -3,6 +3,8 @@ import { ChevronLeft, Search } from '@/lib/icons';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
 import { Avatar } from '@/components/Avatar';
 import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -54,7 +56,7 @@ import {
 } from './inner-sidebar-parts';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
 import { SidebarUnreadCount } from './sidebar-unread-count';
-import { DEFAULT_TOPIC_ROWS, TopicViewport } from './topic-viewport';
+import { TopicViewport } from './topic-viewport';
 import { SidebarMoreRow } from './sidebar-more-row';
 import {
   SidebarContainer,
@@ -86,7 +88,7 @@ function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarV
   if (currentViewId === 'chat') {
     const chatId = (viewParamsStore.chat as { chatId?: string } | undefined)?.chatId;
     if (!chatId) return { kind: 'other' };
-    return chatViewOf(chatId, summaries);
+    return chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   }
   if (currentViewId === 'project') {
     const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
@@ -126,6 +128,8 @@ export const InnerSidebar = observer(function InnerSidebar() {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   const view = currentView(summaries);
+  // An unjoined topic finds its group through this read (chatViewOf): draw again when it lands.
+  useReplica(readableTopic, view.kind === 'chat' && !summaries.has(view.chatId) ? [view.chatId] : null);
   // 这一屏挂在哪,只认这一屏自己记着的入口(screen-layout `entry`):从群 / 项目里点开的智能体、切走再回来摆回的那一屏,都挂回那个群。
   const next = followInnerSidebar(
     roomOfEntry(screenLayout.currentEntry, summaries),
@@ -314,7 +318,6 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
     (element: HTMLDivElement | null) => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey(chatId), element),
     [chatId]
   );
-  const canDrill = levelTwo || (view?.total ?? 0) > DEFAULT_TOPIC_ROWS;
   return (
     <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
@@ -333,7 +336,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
         </span>
         {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。
             画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
-        {!collapsed && canDrill ? (
+        {!collapsed ? (
           levelTwo ? (
             <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
               <ChevronLeft data-icon="inline-start" />
@@ -352,7 +355,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
           <div ref={slot} data-region="inner-sidebar-topics" className="min-h-0" />
         </TopicViewport>
       )}
-      {!collapsed && view?.total === 0 ? (
+      {!collapsed && !levelTwo && view?.total === 0 ? (
         <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>
       ) : null}
     </SidebarGroup>
