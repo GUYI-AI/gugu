@@ -34,7 +34,7 @@ import { messageForUser } from '../../lib/userFacingError'
  * 行尾静止时显示未读，悬停时显示与智能体行共用的快捷按钮。右键和打开沿用聊天列表话题子行的行为。
  * 露哪几条、什么次序见 innerSidebarTopicsModel;分区头的搜索图标在会话页那一侧。
  * 点搜索图标 = 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
- * 全部 = 我加入的那些，再接上群里我还没加入的(与手机话题面板同一份 useTopicsOfChat):同群成员点进去只读，不算加入(#1792)。
+ * 全部 = 我加入的那些，再接上这个群其余所有进行中的话题(与手机话题面板同一份 useTopicsOfChat,不另筛):同群成员点进去只读，不算加入(#1792)。
  */
 export function InnerSidebarTopics({ chatId }: { chatId: string }) {
   const all = useInnerSidebarTopicsAll() === chatId
@@ -46,7 +46,7 @@ function AllTopics({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
-  const others = useTopicsOfChat(chatId, subscribeAccountRevision).topics?.filter(topic => !topic.is_participant) ?? []
+  const others = useTopicsOfChat(chatId, subscribeAccountRevision).topics ?? []
   return (
     <>
       <div className="px-1 pb-1">
