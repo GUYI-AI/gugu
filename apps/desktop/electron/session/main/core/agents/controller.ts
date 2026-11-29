@@ -160,7 +160,7 @@ export const agentsController = createRPCController({
   listManagement: async () => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
-    await agentUpdateService.readManagementUpdates(mgr);
+    agentUpdateService.checkManagementUpdates(mgr);
     return buildManagementAgentPayloads(mgr.platform, mgr, enrichHostDep);
   },
 
@@ -180,7 +180,7 @@ export const agentsController = createRPCController({
   getManagement: async (id: string) => {
     const mgr = await getDependencyManager();
     await ensureAgentDependenciesProbed(mgr);
-    await agentUpdateService.readManagementUpdates(mgr, id);
+    agentUpdateService.checkManagementUpdates(mgr, id);
     const payloads = await buildManagementAgentPayloads(mgr.platform, mgr, enrichHostDep);
     return payloads.find((payload) => payload.id === id) ?? null;
   },

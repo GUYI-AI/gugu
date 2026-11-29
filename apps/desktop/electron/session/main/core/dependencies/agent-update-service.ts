@@ -247,15 +247,15 @@ export class AgentUpdateService {
     void this.fetchLatestAndReemit(event.id as DependencyId, descriptor, registry);
   }
 
-  async readManagementUpdates(manager: HostDependencyManager, pluginId?: string): Promise<void> {
-    await Promise.all(Array.from(manager.getAll().keys(), async (id) => {
+  checkManagementUpdates(manager: HostDependencyManager, pluginId?: string): void {
+    for (const id of manager.getAll().keys()) {
       const descriptor = getDependencyDescriptor(id);
-      if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') return;
-      if (pluginId && (descriptor.ownerId ?? id) !== pluginId) return;
+      if (descriptor?.updates?.kind !== 'supported' || descriptor.updates.releaseSource.kind !== 'npm') continue;
+      if (pluginId && (descriptor.ownerId ?? id) !== pluginId) continue;
       const host = manager.getHostDependency(id);
-      if (!host?.installations.some((installation) => installation.version !== null)) return;
-      await this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
-    }));
+      if (!host?.installations.some((installation) => installation.version !== null)) continue;
+      void this.fetchLatestAndReemit(id, descriptor, this.registryFor(descriptor, host));
+    }
   }
 
   private async fetchLatestAndReemit(
