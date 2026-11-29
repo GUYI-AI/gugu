@@ -40,6 +40,11 @@ export interface ImMessageBatch {
   throughRevision?: string
   ranges?: ImMessageRange[]
   /**
+   * Spans a read confirmed as of its event number (open_chat or changed_in answered what changed in them since their
+   * own): each stored range inside one is as of that number now, if it was older.
+   */
+  verified?: ImMessageRange[]
+  /**
    * The batch is the conversation's own events from just after `from` through `to`, without a gap (its channel, or
    * events_since): ranges read at `from` are now as of `to`, and each message continues its stream's covered tail.
    */
@@ -70,6 +75,8 @@ export interface MessageStore {
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>
   throughRevision(accountId: string): Promise<string | null>
+  /** Every stored range of a chat, each stream's, with the event number it is as of. */
+  ranges(accountId: string, chatId: string): Promise<ImMessageRange[]>
   clearAccount(accountId: string): Promise<void>
   /** Only where the platform indexes message text (the desktop's SQLite FTS). */
   search?(accountId: string, chatId: string, query: string, limit: number, fromUserId?: string): Promise<MessageItem[]>

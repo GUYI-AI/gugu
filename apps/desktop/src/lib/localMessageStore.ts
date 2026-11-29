@@ -313,6 +313,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       return run(accountId, () => chats, current => operations(current).page(page))
     },
     throughRevision: (accountId: string) => run(accountId, () => [], rows => rows.through),
+    ranges: (accountId: string, chatId: string) => run(accountId, () => [chatId], rows => operations(rows).ranges(chatId)),
     async clearAccount(accountId: string) {
       await run(accountId, () => [], rows => operations(rows).clear(), true, true)
       accounts.delete(accountId)

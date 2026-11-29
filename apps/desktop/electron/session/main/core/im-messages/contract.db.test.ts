@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFixture, type FixtureDb } from '@tooling/utils/db'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessagePage, ImMessageRange, ImMessageWrite } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
 import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
 
@@ -18,6 +18,7 @@ type Store = {
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
   throughRevision(accountId: string): Promise<string | null>
+  ranges(accountId: string, chatId: string): Promise<ImMessageRange[]>
   clearAccount(accountId: string): Promise<void>
 }
 type Rig = { store: Store; reopen(): Store; close(): void }
@@ -30,6 +31,7 @@ const subjects: [string, () => Promise<Rig>][] = [
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
       throughRevision: async (...args) => store.throughRevision(...args),
+      ranges: async (...args) => store.ranges(...args),
       clearAccount: async (...args) => store.clearAccount(...args),
     })
     return { store: wrap(createImMessageStore(fixture.sqlite)), reopen: () => wrap(createImMessageStore(fixture.sqlite)), close: () => fixture.close() }
@@ -323,6 +325,21 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(await store.page(account, { chatId: 'chat-a', threadRootId: 'm1', beforeSeq: 5, limit: 1 })).toMatchObject({ covered: true, ev: 3 })
     await expect(store.ingest(account, { ...batch({ ...message('x', 'x', 9), chat_id: 'chat-b' }), channel: { chatId: 'chat-a', from: 7, to: 8 } }))
       .rejects.toThrow('only that conversation')
+  })
+
+  it('lists a chat\'s ranges by stream, and a read that confirmed a span moves the older ranges inside it to its number', async () => {
+    await setup()
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('r3', 'reply', 3, { thread_root_id: 'm1' })),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }, { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 }] })
+    expect(await store.ranges(account, 'chat-a')).toEqual([
+      { chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 4 },
+      { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 },
+    ])
+    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 9 }] })
+    expect((await store.ranges(account, 'chat-a')).map(range => range.ev)).toEqual([9, 2])
+    // A span older than what is stored changes nothing.
+    await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 3 }] })
+    expect((await store.ranges(account, 'chat-a')).map(range => range.ev)).toEqual([9, 2])
   })
 
   // @@@mine-overlay

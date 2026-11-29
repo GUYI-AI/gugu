@@ -149,6 +149,16 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq, ev })
   }
 
+  /** What changed in this span since each range's own number was read and applied: the range is as of `span.ev`. */
+  function verify(span: ImMessageRange): void {
+    requireId(span.chatId)
+    if (!Number.isSafeInteger(span.ev) || span.ev < 0) throw new Error('Invalid message coverage event number')
+    const root = span.threadRootId ?? ''
+    const ranges = store.ranges(span.chatId, root)
+    const inside = (range: SeqRange) => range.fromSeq >= span.fromSeq && range.toSeq <= span.toSeq && range.ev < span.ev
+    if (ranges.some(inside)) store.setRanges(span.chatId, root, ranges.map(range => inside(range) ? { ...range, ev: span.ev } : range))
+  }
+
   /** The conversation's events (from, to] all applied: what was as of `from` is now as of `to`. */
   function advance(channel: { chatId: string; from: number; to: number }): void {
     requireId(channel.chatId)
@@ -311,6 +321,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
         if (previous !== null && BigInt(page.revision) <= BigInt(previous)) continue
         for (const operation of page.writes) applied.push(...write(operation, page.revision))
       }
+      for (const span of batch.verified ?? []) verify(span)
       for (const range of batch.ranges ?? []) cover(range)
       if (retain !== null) {
         for (const chatId of new Set(applied.flatMap(write => write.type === 'put' && !write.message.thread_root_id ? [write.message.chat_id] : []))) trim(chatId)
@@ -360,6 +371,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       return folded(store.latest(chatIds, limit))
     },
     throughRevision: () => store.throughRevision(),
+    ranges(chatId: string): ImMessageRange[] {
+      requireId(chatId)
+      return store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
+        .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev })))
+    },
     clear: () => store.transaction(() => store.clear()),
   }
 }
@@ -385,7 +401,7 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
   }
   for (const write of batch.writes) visit(write)
   for (const page of batch.revisions) for (const write of page.writes) visit(write)
-  for (const range of batch.ranges ?? []) chats.add(range.chatId)
+  for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
   const queue = [...chats]
   while (queue.length) {

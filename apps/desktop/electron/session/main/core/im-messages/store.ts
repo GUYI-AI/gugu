@@ -149,6 +149,7 @@ export function createImMessageStore(database: MessageSqlDatabase) {
     windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
     throughRevision: (accountId: string) => account(accountId).throughRevision(),
+    ranges: (accountId: string, chatId: string) => account(accountId).ranges(chatId),
     clearAccount: (accountId: string) => account(accountId).clear(),
     search: (accountId: string, chatId: string, query: string, limit: number, fromUserId?: string) =>
       searchMessages(connection, accountId, chatId, query, limit, fromUserId),
