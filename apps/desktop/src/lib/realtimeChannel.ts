@@ -43,6 +43,8 @@ export type PrivateUserEventBusHandle = PrivateTopicHandle
 
 export type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
+  /** The join was refused or failed (it is retried with backoff); a private channel refuses one I may not read. */
+  onError?: () => void
 }
 
 type InternalRealtimeChannelRegistryEntry = RealtimeChannelRegistryEntry & {
@@ -69,6 +71,7 @@ type PrivateTopicBus = {
   status: RealtimeChannelStatus
   listeners: Map<string, Map<number, (payload: unknown) => void>>
   onSubscribed: Map<number, () => void>
+  onError: Map<number, () => void>
 }
 
 const registry = new Map<string, InternalRealtimeChannelRegistryEntry>()
@@ -161,6 +164,7 @@ export function subscribePrivateTopic(
   listeners.set(listenerId, onEvent)
   bus.listeners.set(eventName, listeners)
   if (options.onSubscribed) bus.onSubscribed.set(listenerId, options.onSubscribed)
+  if (options.onError) bus.onError.set(listenerId, options.onError)
   if (bus.status === 'subscribed') {
     queueMicrotask(() => {
       if (bus.onSubscribed.get(listenerId) === options.onSubscribed) options.onSubscribed?.()
@@ -176,6 +180,7 @@ export function unsubscribePrivateTopic(handle: PrivateTopicHandle): void {
   listeners?.delete(handle.listenerId)
   if (listeners?.size === 0) bus.listeners.delete(handle.eventName)
   bus.onSubscribed.delete(handle.listenerId)
+  bus.onError.delete(handle.listenerId)
   if (privateTopicListenerCount(bus) > 0) return
   if (bus.channel) unsubscribeAuthenticatedRealtimeChannel(bus.channel)
   privateTopicBuses.delete(handle.topic)
@@ -190,6 +195,7 @@ function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
     status: 'authenticating',
     listeners: new Map<string, Map<number, (payload: unknown) => void>>(),
     onSubscribed: new Map<number, () => void>(),
+    onError: new Map<number, () => void>(),
   }
   privateTopicBuses.set(topic, bus)
   subscribeAuthenticatedRealtimeChannel(
@@ -202,7 +208,10 @@ function getOrCreatePrivateTopicBus(topic: string): PrivateTopicBus {
         const current = privateTopicBuses.get(topic)
         if (current !== bus) return
         if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) return
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') current.status = 'error'
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          current.status = 'error'
+          current.onError.forEach((callback) => callback())
+        }
         if (status === 'CLOSED') current.status = 'closed'
       },
       onSubscribed: () => {

@@ -1,6 +1,6 @@
 /**
  * @@@list-channels — the channels that keep my list rows current (delivery contract v0.9 §3): my own `user:<me>` and
- * the head channel `chat:<group>:head` of every group in my list. This module reads their payloads into list-line
+ * the head channel `chat:<group>:v<n>:head` of every group in my list. This module reads their payloads into list-line
  * events and keeps the subscriptions; the projection applies the events (chatProjection `applyChannel`).
  *
  * What each event means for a line:
@@ -11,7 +11,10 @@
  *   for me; a whisper I sent changes no list row. `self` read: my read position from any device. `list`, `row`:
  *   re-read that line.
  * After a channel is subscribed (first time and after every reconnect) the lines it covers are re-read (contract §5.2).
+ * A shared channel's name carries its version (chatChannelNames): `moved` or a read with a larger `channel_v` moves
+ * the subscription to the new name; the old one is left.
  */
+import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
 
 const log = rendererLogger('chat/list-channels')
@@ -30,17 +33,20 @@ export type LineEvent =
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   | { kind: 'reread'; chat_ids: readonly string[] }
-  /** Re-read a group's line and its topics' (its head channel was subscribed again). */
+  /** Re-read a group's line and its topics' (its head channel was subscribed again, or refused me). */
   | { kind: 'reread_group'; group_id: string }
+  /** The conversation's shared channels moved to version `v` (someone lost the right to read it). */
+  | { kind: 'moved'; chat_id: string; v: number }
 
 export type TopicPort<Handle> = {
-  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => Handle
+  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void,
+    options: { onSubscribed: () => void; onError: () => void }) => Handle
   unsubscribe: (handle: Handle) => void
 }
 
-const HEAD_EVENTS = ['head', 'row'] as const
+const HEAD_EVENTS = ['head', 'row', 'moved'] as const
 const CALL_REASONS = new Set(['named', 'reply', 'everyone', 'peer'])
-const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row'] as const
+const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row', 'moved'] as const
 
 function record(payload: unknown, what: string): Record<string, unknown> {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${what} payload is malformed`)
@@ -57,11 +63,13 @@ function count(raw: Record<string, unknown>, field: string, what: string): numbe
   return value
 }
 
-/** One event of `chat:<group>:head`. */
+/** One event of a group's head channel (`chat:<group>:v<n>:head`). */
 export function readHeadChannelEvent(groupId: string, event: string, payload: unknown, viewerId: string): LineEvent[] {
   const what = `head channel ${event}`
   const raw = record(payload, what)
   if (raw.chat_id !== groupId) throw new Error(`${what} names another group`)
+  // The last event of an old version: it carries no head_seq.
+  if (event === 'moved') return [{ kind: 'moved', chat_id: groupId, v: count(raw, 'v', what) }]
   const headSeq = count(raw, 'head_seq', what)
   const chatId = typeof raw.topic_id === 'string' && raw.topic_id ? raw.topic_id : groupId
   const gap: LineEvent = { kind: 'head_gap', group_id: groupId, head_seq: headSeq }
@@ -106,14 +114,16 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
     case 'list':
     case 'row':
       return [{ kind: 'reread', chat_ids: [chatId] }]
+    case 'moved':
+      return [{ kind: 'moved', chat_id: chatId, v: count(raw, 'v', what) }]
     default:
       throw new Error(`unknown user channel event: ${event}`)
   }
 }
 
 export type ListChannels = {
-  /** Subscribe the head channels of exactly these groups. */
-  groups: (groupIds: readonly string[]) => void
+  /** Subscribe the head channels of exactly these groups, each at its channel version. */
+  groups: (groups: ReadonlyArray<{ id: string; v: number }>) => void
   stop: () => void
 }
 
@@ -141,21 +151,24 @@ export function attachListChannels<Handle>(
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
       // One bus per topic: every listener hears the subscription; the first one re-reads.
       onSubscribed: index === 0 ? () => apply([covered()]) : () => undefined,
+      // Refused (no longer a member, or a version that moved on) or failed: the read says which, and the next
+      // publication subscribes the version it gives or drops the group.
+      onError: index === 0 ? () => apply([covered()]) : () => undefined,
     })))
   }
   const close = (topic: string) => {
     for (const handle of handles.get(topic) ?? []) topics.unsubscribe(handle)
     handles.delete(topic)
   }
-  const userTopic = `user:${viewerId}`
+  const userTopic = userChannel(viewerId)
   open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId), userTopic, event),
     () => ({ kind: 'reread', chat_ids: allChats() }))
   return {
-    groups(groupIds) {
-      const wanted = new Set(groupIds.map(id => `chat:${id}:head`))
+    groups(groups) {
+      const wanted = new Set(groups.map(({ id, v }) => headChannel(id, v)))
       for (const topic of [...handles.keys()]) if (topic !== userTopic && !wanted.has(topic)) close(topic)
-      for (const groupId of groupIds) {
-        const topic = `chat:${groupId}:head`
+      for (const { id: groupId, v } of groups) {
+        const topic = headChannel(groupId, v)
         if (handles.has(topic)) continue
         open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId), topic, event),
           () => ({ kind: 'reread_group', group_id: groupId }))

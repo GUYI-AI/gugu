@@ -38,7 +38,7 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
 }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
 const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
-const { readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
+const { attachListChannels, readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
 
 const ME = 'u-me'
 const PEER = 'u-peer'
@@ -57,7 +57,7 @@ const kindOf = (id: string) => id.startsWith('d-') ? 'dm' : id.startsWith('t-') 
 // What list_rows returns for a row: the conversation, my seat in it, and its line.
 const listRow = (id: string, latest: number, head: number | null, fields: Record<string, unknown> = {}) => ({
   chat: chatRow(id, kindOf(id), id.startsWith('t-') ? 'g-1' : null), membership: seat(id, ME),
-  latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, preview: preview(id, latest, 'old'), ...fields,
+  latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, channel_v: 1, preview: preview(id, latest, 'old'), ...fields,
 })
 beforeEach(() => {
   calls.length = 0
@@ -99,12 +99,39 @@ describe('channel payloads → list-line events', () => {
     expect(readUserChannelEvent('call', { chat_id: 'd-1', ev: 3, reason: 'peer', row: { id: 'm', seq: 3 }, preview: {} }, ME))
       .toEqual([{ kind: 'call', chat_id: 'd-1', seq: 3, message_id: 'm', explicit: false, preview: {} }])
   })
+  it('moved: the old head channel\'s last word and my channel say the same version', () => {
+    expect(readHeadChannelEvent('g-1', 'moved', { chat_id: 'g-1', v: 3 }, ME)).toEqual([{ kind: 'moved', chat_id: 'g-1', v: 3 }])
+    expect(readUserChannelEvent('moved', { chat_id: 'g-1', v: 3 }, ME)).toEqual([{ kind: 'moved', chat_id: 'g-1', v: 3 }])
+    expect(() => readUserChannelEvent('moved', { chat_id: 'g-1' }, ME)).toThrow('numeric v')
+  })
+
   it('a payload outside the contract fails loudly', () => {
     expect(() => readHeadChannelEvent('g-1', 'head', { chat_id: 'g-2', head_seq: 1 }, ME)).toThrow('another group')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, reason: 'peer', row: { id: 'm', seq: 1 } }, ME)).toThrow('preview')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, row: { id: 'm', seq: 1 }, preview: {} }, ME)).toThrow('reason')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, reason: 'vibes', row: { id: 'm', seq: 1 }, preview: {} }, ME)).toThrow('unknown reason')
     expect(() => readUserChannelEvent('mystery', { chat_id: 'd-1' }, ME)).toThrow('unknown')
+  })
+})
+
+describe('which channels the list is on', () => {
+  it('a group\'s head channel follows its version: the old name is left, the new one joined and re-read; a refusal re-reads', () => {
+    const open = new Map<string, { onSubscribed: () => void; onError: () => void }>()
+    const applied: LineEvent[][] = []
+    const channels = attachListChannels(ME, {
+      subscribe: (topic, event, _onEvent, options) => { if (event === 'head' && topic.startsWith('chat:')) open.set(topic, options); return `${topic}#${event}` },
+      unsubscribe: (handle: string) => { if (handle.endsWith('#head')) open.delete(handle.slice(0, -'#head'.length)) },
+    }, events => applied.push(events), () => ['g-1'])
+    channels.groups([{ id: 'g-1', v: 1 }])
+    expect([...open.keys()]).toEqual(['chat:g-1:v1:head'])
+    channels.groups([{ id: 'g-1', v: 2 }])
+    expect([...open.keys()]).toEqual(['chat:g-1:v2:head'])
+    open.get('chat:g-1:v2:head')!.onSubscribed()
+    open.get('chat:g-1:v2:head')!.onError()
+    expect(applied).toEqual([[{ kind: 'reread_group', group_id: 'g-1' }], [{ kind: 'reread_group', group_id: 'g-1' }]])
+    channels.groups([])
+    expect([...open.keys()]).toEqual([])
+    channels.stop()
   })
 })
 
@@ -211,6 +238,17 @@ describe('list lines from channel events', () => {
     const entry = projection.ledger().at(-1)!
     expect(entry).toMatchObject({ ok: true, trigger: ['channel'] })
     expect(entry.waves).toBeLessThanOrEqual(2)
+  })
+
+  it('moved: the version moves with no request, once; an older or equal one is ignored', async () => {
+    const projection = await started()
+    await projection.applyChannel([{ kind: 'moved', chat_id: 'g-1', v: 2 }, { kind: 'moved', chat_id: 'g-1', v: 2 }, { kind: 'moved', chat_id: 'g-1', v: 1 }], '5', signal())
+    expect(calls).toEqual([])
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { channel_v: 2 })])
+    await projection.applyChannel([{ kind: 'reread_group', group_id: 'g-1' }], '5', signal())
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { channel_v: 3 })])
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(lineReads()).toEqual([['g-1', 't-1'], ['g-1']])
   })
 
   it('a line never read yet is read, not guessed', async () => {
