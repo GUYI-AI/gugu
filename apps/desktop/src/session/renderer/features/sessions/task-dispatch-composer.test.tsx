@@ -27,8 +27,9 @@ vi.mock('./new-session-page', () => ({
   ),
 }));
 vi.mock('./composer-tray', () => ({
-  ComposerTray: ({ folderPicker, children }: { folderPicker?: React.ReactNode; children: React.ReactNode }) => (
+  ComposerTray: ({ projectPicker, folderPicker, children }: { projectPicker?: React.ReactNode; folderPicker?: React.ReactNode; children: React.ReactNode }) => (
     <div>
+      {projectPicker}
       <div data-tray-folder="">{folderPicker}</div>
       {children}
     </div>
@@ -42,9 +43,10 @@ vi.mock('./use-machine-create-target', () => ({
   machineComposerProps: (_context: unknown, props: { projectId?: string }) => ({ projectId: props.projectId }),
   useMachineCreateContext: () => null,
 }));
-// The folder picker (its menu is its own component); none of my agents are in these chats.
-vi.mock('./task-place-picker', () => ({ TaskPlacePicker: () => null }));
-vi.mock('@/lib/agentDirectories', () => ({ useChatAgentDirectories: () => [] }));
+// The folder picker (its menu is its own component) shows the place it was handed; my agents' folders in the chat.
+const state = vi.hoisted(() => ({ folders: [] as Array<{ deviceId: string; path: string; agentIds: string[] }> }));
+vi.mock('./task-place-picker', () => ({ TaskPlacePicker: ({ chosen }: { chosen?: { path: string } }) => <div data-chosen-place={chosen?.path ?? ''} /> }));
+vi.mock('@/lib/agentDirectories', () => ({ useChatAgentDirectories: () => state.folders }));
 vi.mock('@renderer/features/sidebar/inner-sidebar-scope', () => ({ mySidebarAgents: () => [] }));
 vi.mock('@renderer/features/library/library-host', () => ({ machineLibraryHost: () => ({}) }));
 vi.mock('./implicit-session-home-project', async () => {
@@ -73,6 +75,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(async () => {
+  state.folders = [];
   await act(async () => root.unmount());
   host.remove();
 });
@@ -94,5 +97,12 @@ describe('TaskDispatchComposer copy', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(placeholder()).toBe('新智能体要做什么？');
     expect(chip()).toBeNull();
+  });
+
+  it('a folder none of my sessions runs in is not shown as where the task starts', async () => {
+    state.folders = [{ deviceId: 'mac', path: '/repo', agentIds: ['agent-gone'] }];
+    await act(async () => root.render(<TaskDispatchComposer chatId="group-2" chatName="群" joinChat />));
+    expect(host.querySelector<HTMLElement>('[data-chosen-place]')!.dataset.chosenPlace).toBe('');
+    expect(host.querySelector<HTMLElement>('[data-composer-placeholder]')!.dataset.sendProject).toBe('');
   });
 });

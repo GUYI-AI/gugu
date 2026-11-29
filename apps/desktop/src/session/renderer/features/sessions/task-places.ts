@@ -55,7 +55,8 @@ export function machineOfDevice(deviceId: string, localDeviceId: string | null):
 
 /**
  * The places my agents work in, in a chat (lib/agentDirectories), each with the local project its latest session runs in.
- * `latest` = the place of the agent active most recently (the picker's default there).
+ * `latest` = the place of the agent active most recently (the picker's default there); none = the task runs in a task
+ * workspace.
  */
 export function chatPlaces(folders: readonly AgentDirectory[], localDeviceId: string | null): { places: TaskPlace[]; latest: TaskPlace | undefined } {
   const sessions = mySidebarAgents();
@@ -68,7 +69,8 @@ export function chatPlaces(folders: readonly AgentDirectory[], localDeviceId: st
     if (own && (!latest || own.time > latest.time)) latest = { place, time: own.time };
     return place;
   });
-  return { places, latest: latest?.place ?? places[0] };
+  // A folder none of my sessions here runs in yet cannot be started in: it is not the default either.
+  return { places, latest: latest?.place ?? places.find((place) => place.projectId) };
 }
 
 /**
