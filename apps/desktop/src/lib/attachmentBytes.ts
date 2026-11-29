@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileReadRevokedError, isFileAccessRefusal, isFileGone, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
 import { onAccountChange, replica } from './replica'
@@ -25,10 +25,8 @@ export async function resolveAttachment(source: AttachmentSource, options: { sho
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
   if (file.status === 'ready') void rememberVersion(source, file.revision)
-  // Refused this reader, a card with no version known as well: the file gone is forgotten whole, expired that version.
-  else if (ref && (file.status === 'gone' || file.status === 'expired')) {
-    await forgetVersion(source, undefined, file.status === 'gone').catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
-  }
+  // Refused this reader (gone, expired), a card with no version known as well: that version is forgotten.
+  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetVersion(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
   return file
 }
 
@@ -60,12 +58,12 @@ async function rememberVersion(source: AttachmentSource, revision: FileRevision,
   }
 }
 /**
- * Refused this reader: the version (`whole`: every version of the file) no longer opens from this machine's bytes. On the
- * desktop main records only chat-folder versions (`knownVersion`), so a source naming no item has nothing there to forget.
+ * Refused this reader: the version no longer opens from this machine's bytes. On the desktop main records only chat-folder
+ * versions (`knownVersion`), so a source naming no item has nothing there to forget.
  */
-async function forgetVersion(source: AttachmentSource, revision?: FileRevision, whole = false) {
+async function forgetVersion(source: AttachmentSource, revision?: FileRevision) {
   const item = revision?.item_id && revision.version !== undefined ? { itemId: revision.item_id, version: revision.version } : source.kind === 'item' ? source : null
-  if (mainKeepsFiles) { if (item) await forgetFileVersion(item.itemId, whole ? undefined : item.version); return }
+  if (mainKeepsFiles) { if (item) await forgetFileVersion(item.itemId, item.version); return }
   const key = versionKey(fileReader().accountId, sourceKeyOf(source))
   versions.delete(key)
   await (await attachmentCache()).delete(key)
@@ -179,7 +177,7 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
     // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
     acknowledged: acknowledged.then(() => keep(blob).catch((error) => log.warn({ error }, 'acknowledged copy not kept')), async (error) => {
       if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
-        await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision, isFileGone(error))])
+        await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision)])
           .catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
       }
       throw error

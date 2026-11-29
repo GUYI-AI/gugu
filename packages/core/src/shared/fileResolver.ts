@@ -77,10 +77,6 @@ export function isFileReadRefusal(error: unknown): boolean {
 export function isFileAccessRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError && error.reason !== 'revision'
 }
-/** Of those, the file gone: every version of it is forgotten, not just the one asked for. */
-export function isFileGone(error: unknown): boolean {
-  return error instanceof FileReadRevokedError && error.reason === 'gone'
-}
 /**
  * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
  * match the pinned sha are refused whole: nothing is delivered, saved or shown.
@@ -299,10 +295,11 @@ export function createFileResolver(providers: FileProviders) {
     }
     /**
      * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
-     * Asked once, at the handle's start, and answered even after the handle is let go: a refusal is still heard.
+     * Asked once, at the handle's start, under no reader's signal: a page closed or a handle let go before the answer
+     * still hears a refusal.
      */
     const stillStands = async () => {
-      const now = await providers.metadata({ ...context, signal: options.signal }).catch((error: unknown) => {
+      const now = await providers.metadata({ ...context, signal: undefined }).catch((error: unknown) => {
         throw [403, 404].includes((error as { status?: number } | null)?.status ?? 0) ? new FileReadRevokedError('access') : error
       })
       if (now.status === 'missing') throw new MissingFileObjectError()

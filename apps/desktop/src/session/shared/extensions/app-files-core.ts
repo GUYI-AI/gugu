@@ -4,7 +4,7 @@ import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAtta
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { coreLogger } from '@gugu/core/log';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileAccessRefusal, isFileGone, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
+import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileAccessRefusal, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { compareByName } from '@gugu/core/shared/ui/chatModels';
 import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -1031,15 +1031,15 @@ export function createAppFiles(platform: FilesPlatform) {
     const named = opening && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
     // The version its message names, the server not reachable when it was clicked: this machine's bytes of it, read-only,
     // opened at once. No authorization rides on it, so nothing about it expires: the page takes its opening once
-    // (`takeOpening`). The server is asked once more, behind the bytes: refused this reader (withdrawn, expired), this
-    // machine forgets that version, the file gone every version of it, and it does not open again; no answer (still
-    // offline) leaves it. The question outlives the page's handle, so closing the page first still hears the refusal.
+    // (`takeOpening`). The server is asked once more, behind the bytes: refused this reader (withdrawn, gone, expired),
+    // this machine forgets that version and it does not open again; no answer (still offline) leaves it. The question
+    // carries no page signal (the resolver's `lastKnown`), so closing the page first still hears the refusal.
     if (named && 'known' in opening) {
       const { known } = opening;
       const file = (await fileFor(surface, args.ref, known.version ?? undefined, false, known))!;
       void file.acknowledgement?.().catch(async (error: unknown) => {
         if (!isFileAccessRefusal(error)) return;
-        await platform.forgetFile?.(known.item_id!, isFileGone(error) ? undefined : known.version!).catch((failure: unknown) => platform.warn('File not forgotten', { item: known.item_id, error: String(failure) }));
+        await platform.forgetFile?.(known.item_id!, known.version!).catch((failure: unknown) => platform.warn('File not forgotten', { item: known.item_id, error: String(failure) }));
       });
       return storedOpen(surface, claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
     }

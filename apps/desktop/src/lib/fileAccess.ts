@@ -52,7 +52,7 @@ const chunks: FileChunkCache = {
 }
 const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
 const native = (op: string, context: FileContext, args = {}): Promise<unknown> => window.electronAPI
-  ? window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...args }) : Promise.resolve(null)
+  ? window.electronAPI.invoke('files:read', { op, actor: context.actor, ref: context.ref, ...(context.reader && { reader: context.reader }), ...args }) : Promise.resolve(null)
 /** A read whose bytes the main process carries (this computer's copy, or one over the SSH link): how far it has come, while it runs. */
 async function nativeWithProgress(op: 'open' | 'ssh' | 'cloud', context: FileContext, args: Record<string, unknown>): Promise<unknown> {
   const electron = window.electronAPI
@@ -169,11 +169,10 @@ const storedBytes = (context: FileContext, sha256: string, contentType = '') =>
   native('stored', context, { sha256, contentType }) as Promise<ServedFile | null>
 
 /** Main's record of the chat-folder versions this account read or sent here: the one of `itemId` at `version` whose bytes are here. */
-const versionContext = (itemId: string, version?: number): FileContext => ({ ref: { item_id: itemId, ...(version !== undefined && { version }) }, actor: fileReader() })
+const versionContext = (itemId: string, version: number): FileContext => ({ ref: { item_id: itemId, version }, actor: fileReader() })
 export const knownFileVersion = async (itemId: string, version: number) => await native('known', versionContext(itemId, version)) as FileRevision | null
 /** Refused this reader: that version no longer opens offline. */
-/** Refused this reader: that version no longer opens from this machine's bytes; without a version, none of the file's. */
-export const forgetFileVersion = async (itemId: string, version?: number) => { await native('refused', versionContext(itemId, version)) }
+export const forgetFileVersion = async (itemId: string, version: number) => { await native('refused', versionContext(itemId, version)) }
 /** A version this account just sent, recorded so it opens offline from the bytes it was sent from. */
 export async function recordSentFile(revision: FileRevision): Promise<void> {
   await native('sent', versionContext(revision.item_id!, revision.version!), { revision })

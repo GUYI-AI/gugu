@@ -336,7 +336,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (topicResults.has(record.clientMessageId)) topicResults.set(record.clientMessageId, delivered as CreatedTopic)
         return delivered
       }
-      return confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      const confirmed = await confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      if (record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
+      return confirmed
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
@@ -360,7 +362,6 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           if (again) { uploadedAgain.add(record.clientMessageId); uploadAgain.add(record.clientMessageId) }
           throw new UploadAgainError(held)
         })
-        recordSent(record, raw, operation.commit)
       }
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
@@ -402,14 +403,15 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   })
 
   /**
-   * A file this account just sent opens offline from the bytes it was sent from (main's record). The version lives in
-   * its chat's folder, which for a topic is the folder of the chat it came from.
+   * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
+   * record). The version lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
+   * in the list says neither, so nothing is recorded.
    */
-  function recordSent(record: OutboxRecord, raw: Record<string, unknown>, commit: CommitArgs): void {
-    const { file_item_id: itemId, file_version: version } = raw
-    if (typeof itemId !== 'string' || typeof version !== 'number' || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+  function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
+    const { file_item_id: itemId, file_version: version } = sent
     const chat = io.chats().find(item => item.id === record.chatId)
-    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat?.source_chat_id ?? record.chatId,
+    if (!itemId || !version || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat.source_chat_id ?? chat.id,
       file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
       .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file version not recorded'))
   }

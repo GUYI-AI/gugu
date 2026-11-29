@@ -822,12 +822,12 @@ describe('local read fence and verified snapshot', () => {
       let release!: () => void
       const asked = new Promise<void>(done => { release = done })
       const metadata = vi.fn(async () => { await asked; if (answer instanceof Error) throw answer; return answer })
-      const here = vi.fn(async () => kept())
-      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })
+      const here = vi.fn(async () => kept()), page = new AbortController()
+      const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known, signal: page.signal })
       if (file.status !== 'ready') throw Error('ready expected')
       expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
       expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
-      if (closeFirst) await file.dispose()
+      if (closeFirst) { page.abort(); await file.dispose() }
       release()
       return { file, metadata }
     }
@@ -838,7 +838,7 @@ describe('local read fence and verified snapshot', () => {
     await expect(moved.file.acknowledgement!()).rejects.toMatchObject({ reason: 'revision' })
     const gone = await ask({ status: 'gone', sha256: known.sha256 })
     await expect(gone.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
-    // Let go before the answer came: the question still stands, and its refusal is still heard.
+    // The page closed and the handle let go before the answer came: the question still stands, and its refusal is heard.
     const closed = await ask({ status: 'gone', sha256: known.sha256 }, true)
     await expect(closed.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
     // Offline: the acknowledgement fails, but not as a refusal: a reader showing the bytes keeps them.
