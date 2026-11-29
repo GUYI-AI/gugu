@@ -416,7 +416,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
    * record). The version lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
    * in the list says neither, so nothing is recorded.
    */
-  function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
+  function recordSent(record: OutboxRecord, sent: MessageItem, commit: Omit<CommitArgs, 'staging_key'>): void {
     const { file_item_id: itemId, file_version: version } = sent
     const chat = io.chats().find(item => item.id === record.chatId)
     if (!itemId || !version || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
