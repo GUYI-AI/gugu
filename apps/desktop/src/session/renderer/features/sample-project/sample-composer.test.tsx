@@ -203,6 +203,8 @@ describe('the sample project\'s composer (#2569)', () => {
     expect(io.requestPlace).toHaveBeenCalledWith({ machine: null, path: '/folder/of/project-1', projectId: 'project-1' });
     expect(io.navigate).toHaveBeenCalledWith('new-session');
     expect(io.forget).toHaveBeenCalledOnce();
+    // Taking the sample off the screen navigates to what is left there; the new-task page must be opened after it.
+    expect(io.forget.mock.invocationCallOrder[0]).toBeLessThan(io.navigate.mock.invocationCallOrder[0]);
     expect(sampleConversion).toMatchObject({ owner: 'u', status: 'handed-off' });
     // #2589 review 5: dismissed on the account at the hand-off, ❌ left to the task's in-memory completion.
     expect(io.dismiss).toHaveBeenCalledOnce();

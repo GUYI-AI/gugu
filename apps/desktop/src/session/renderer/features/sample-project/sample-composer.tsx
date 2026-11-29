@@ -182,8 +182,10 @@ function sampleConversionHost(userId: string, turn: ComposerHandoff, translate: 
         throw new Error('the new-task box already has an unsent message');
       }
       requestNewTaskPlace({ machine: null, path, projectId });
-      appState.navigation.navigate('new-session');
+      // Off the screen first: taking the sample off follows focus to the block left on screen, which would leave the
+      // new-task page before it sends.
       forgetSampleProjectOnScreen();
+      appState.navigation.navigate('new-session');
     },
     logError: (message, error) => log.error(`[sample-project] ${message}`, { error: error instanceof Error ? error.message : String(error) }),
   };
