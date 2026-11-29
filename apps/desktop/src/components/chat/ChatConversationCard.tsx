@@ -38,9 +38,8 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   const findHotkey = getEffectiveHotkey('app.find', getAppSettingValueSnapshot('keyboard'))
   const { identitiesById } = useChatStore('identitiesById')
   const members = chat.member_user_ids
-  const canAdd = chat.status === 'active' && (chat.kind === 'topic'
-    ? Boolean(chat.source_chat_id && settings?.my_role)
-    : chat.kind === 'group' && groupInviteAccess(chat.id, 'group', settings).showInvite)
+  const addKind = chat.kind === 'topic' && chat.source_chat_id ? 'topic' : chat.kind === 'group' ? 'group' : null
+  const canAdd = chat.status === 'active' && addKind !== null && groupInviteAccess(chat.id, addKind, settings).showInvite
   // 设计稿名片第二行(群 / 话题):三个叠着的头像 + 「N 名成员」。私聊没有这一行。
   const subtitle = room && (members || canAdd) ? <>
     <span className="flex ps-1.5">{members?.slice(0, 3).map((id) => <span key={id} className="-ms-1.5 flex rounded-full ring-[1.5px] ring-[var(--popover)]">

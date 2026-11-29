@@ -40,12 +40,15 @@ export function isProjectGroupChat(chatId: string): boolean {
   return projectGroupsStore.projectOfChat(chatId) !== undefined
 }
 
-/** Every member can invite an owned Agent; project groups never invite humans. */
+/**
+ * Every member can invite an owned Agent; project groups never invite humans. A topic's 「+」 names source-line members in
+ * the topic (TopicInviteSheet): anyone seated there may.
+ */
 export function groupInviteAccess(chatId: string, kind: 'group' | 'topic', settings: Parameters<typeof canInviteHumansToGroup>[0]) {
   const projectGroup = isProjectGroupChat(chatId)
   return {
     projectGroup,
-    showInvite: kind === 'group' && Boolean(settings?.my_role),
+    showInvite: Boolean(settings?.my_role),
     canInviteHumans: kind === 'group' && !projectGroup && canInviteHumansToGroup(settings),
   }
 }
