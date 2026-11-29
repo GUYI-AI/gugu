@@ -27,9 +27,9 @@ it('sends the declared commit with no upload key under the message id, and answe
   expect(s.bodies[0]).not.toHaveProperty('staging_key')
 })
 
-it('a repeated commit whose permit closed answers no plan', async () => {
+it('an answer without its plan is a failed commit', async () => {
   const s = service([200, { message: { id: MESSAGE }, staging_key: PLAN.staging_key, plan: null }])
-  expect(await commitDeclaredAttachment(s.endpoint, args, { parts: false })).toEqual({ message: { id: MESSAGE }, staging_key: PLAN.staging_key, plan: null })
+  await expect(commitDeclaredAttachment(s.endpoint, args, { parts: false })).rejects.toMatchObject({ route: 'commit', status: 500, code: 'failed' })
   expect(s.bodies[0]).not.toHaveProperty('parts')
 })
 

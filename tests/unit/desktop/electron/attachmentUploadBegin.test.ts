@@ -37,6 +37,14 @@ it('a message this run holds no bytes for resumes from the pending list', async 
   expect(s.routes.map(r => r.route)).toEqual(['pending'])
 })
 
+it('a message read back (no key) lets go of its held bytes and resumes from the pending list', async () => {
+  const s = service()
+  const host = testAttachmentUploads(s.endpoint)
+  await host.prepare(request)
+  await host.begin({ messageId: MESSAGE, stagingKey: null, plan: null })
+  expect(s.routes.map(r => r.route)).toEqual(['pending'])
+})
+
 it('a dropped send lets go of its held bytes', async () => {
   const s = service()
   const host = testAttachmentUploads(s.endpoint)

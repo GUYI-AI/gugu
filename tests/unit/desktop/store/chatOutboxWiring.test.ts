@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
+import * as attachmentUploads from '../../../../apps/desktop/src/lib/attachmentUploads'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -472,6 +473,25 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   expect(read).toHaveBeenCalledWith(persisted.id, 'owner-1')
   expect(publish).not.toHaveBeenCalled()
   expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
+  f.wiring.dispose()
+})
+
+it('a retried cloud file whose commit landed is read back, never committed again, and its bytes resume from the server', async () => {
+  const f = wiringHarness('cloud-landed')
+  const persisted = { ...persistedMessage('cloud-landed'), content_type: 'attachment' as const }
+  const read = vi.spyOn(chatService, 'getMessageById').mockResolvedValue(persisted)
+  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment')
+  const begin = vi.spyOn(attachmentUploads, 'beginAttachmentUpload').mockResolvedValue()
+  const now = new Date().toISOString()
+  // An attempt whose commit landed and lost its answer: the row is retried.
+  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
+    payload: { content: 'photo.png', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+    operation: { kind: 'attachment', commit: { ...nativeCommit(persisted.id, 'photo.png'), sha256: 'ab'.repeat(32), size_bytes: 5 } },
+    state: 'pending', attempts: 1, lastError: null, enqueuedAt: now, updatedAt: now })
+  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
+  expect(read).toHaveBeenCalledWith(persisted.id, 'owner-1')
+  expect(commit).not.toHaveBeenCalled()
+  expect(begin).toHaveBeenCalledWith(persisted.id, null, null)
   f.wiring.dispose()
 })
 

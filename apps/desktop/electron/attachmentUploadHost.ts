@@ -6,8 +6,8 @@ import { localCopy, recordFileOrigin, storeBytes } from '@gugu/core/local/files/
 import type { SelectedProjectFile } from './projectFilePublication'
 
 export type AttachmentDeclareRequest = { file: SelectedProjectFile; chatId: string; as: string; messageId: string }
-/** The message's commit answered its upload key and plan (null: resume its bytes as after a restart). */
-export type AttachmentBeginRequest = { messageId: string; stagingKey: string; plan: AttachmentUploadPlan | null }
+/** The message's commit answered its upload key and plan (no key: a message read back, its bytes resume as after a restart). */
+export type AttachmentBeginRequest = { messageId: string; stagingKey: string | null; plan: AttachmentUploadPlan | null }
 export interface AttachmentUploadIpc {
   invoke(channel: 'attachments:prepare', request: AttachmentDeclareRequest): Promise<{ sha256: string; size_bytes: number }>
   invoke(channel: 'attachments:begin', request: AttachmentBeginRequest): Promise<void>
@@ -89,7 +89,7 @@ export function createAttachmentUploadHost(deps: {
       if (!host) throw new Error('Attachment uploader is not signed in')
       const prepared = held.get(messageId)
       held.delete(messageId)
-      if (prepared?.host !== host) return host.queue.retry(messageId)
+      if (!stagingKey || prepared?.host !== host) return host.queue.retry(messageId)
       // The queue owns its retries; failures reach the row through progress.
       void host.queue.begin({ ...prepared.task, pendingKey: stagingKey }, prepared.bytes, plan)
     },

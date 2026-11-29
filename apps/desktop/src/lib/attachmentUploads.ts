@@ -54,14 +54,14 @@ export function holdAttachmentUpload(task: Omit<AttachmentUploadTask, 'pendingKe
   held.set(task.messageId, { task, file })
 }
 /**
- * The message committed with its upload key and plan (null: a repeated commit whose permit closed): its bytes go up
- * behind it. Bytes this run no longer holds (a restart) resume from this device's copy, as any pending upload does.
+ * The message committed with its upload key and plan: its bytes go up behind it. Bytes this run no longer holds (a
+ * restart), or a message read back with no key (a send whose answer was lost), resume as any pending upload does.
  */
-export async function beginAttachmentUpload(messageId: string, stagingKey: string, plan: AttachmentUploadPlan | null): Promise<void> {
+export async function beginAttachmentUpload(messageId: string, stagingKey: string | null, plan: AttachmentUploadPlan | null): Promise<void> {
   if (native) return void await native.invoke('attachments:begin', { messageId, stagingKey, plan })
   const prepared = held.get(messageId)
   held.delete(messageId)
-  if (!prepared) return local!.retry(messageId)
+  if (!prepared || !stagingKey) return local!.retry(messageId)
   void local!.begin({ ...prepared.task, pendingKey: stagingKey }, prepared.file, plan)
 }
 export function dropAttachmentUpload(messageId: string): void {

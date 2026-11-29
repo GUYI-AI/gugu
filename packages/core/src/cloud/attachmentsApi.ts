@@ -728,12 +728,12 @@ export type DeclaredCommit = {
   message: Record<string, unknown>
   /** The declaration's upload key, which its bytes finish under. */
   staging_key: string
-  /** As `upload` answers it; null when this repeats a commit whose permit closed: the bytes then resume as after a restart. */
-  plan: AttachmentUploadPlan | null
+  /** As `upload` answers it. */
+  plan: AttachmentUploadPlan
 }
 /**
  * Sends the message of a file not yet uploaded, and gets its upload plan with it: one request. The first request id is
- * the message id. An expired permit (a commit repeated long after the first) moves to the next request id; another
+ * the message id. An expired permit (a send retried long after its first try) moves to the next request id; another
  * permit writing the same bytes is waited for (waitForOtherUpload). `parts`: the host that uploads sends signed part PUTs.
  */
 export async function commitDeclaredAttachment(endpoint: AttachmentsEndpoint, args: DeclaredCommitArgs, options: { parts: boolean; signal?: AbortSignal }): Promise<DeclaredCommit> {
@@ -742,8 +742,8 @@ export async function commitDeclaredAttachment(endpoint: AttachmentsEndpoint, ar
   for (;;) {
     try {
       const answer = await call(endpoint, 'commit', { ...args, request_id: upload.requestId, ...(options.parts ? { parts: true } : {}) }, options.signal) as Partial<DeclaredCommit>
-      if (!answer.message || !answer.staging_key) throw new AttachmentsError('commit', 500, 'failed', `no message or upload key came back for ${args.message_id}`)
-      return { message: answer.message, staging_key: answer.staging_key, plan: answer.plan ?? null }
+      if (!answer.message || !answer.staging_key || !answer.plan) throw new AttachmentsError('commit', 500, 'failed', `no message or upload plan came back for ${args.message_id}`)
+      return { message: answer.message, staging_key: answer.staging_key, plan: answer.plan }
     } catch (error) {
       if (await waitForOtherUpload(error, otherUpload, options.signal)) continue
       if (isPermitlessCommitRefused(error)) return commitAfterPlan(endpoint, args, upload, options)

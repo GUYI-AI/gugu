@@ -20,7 +20,7 @@ import type { ToastType } from '../components/toastContext'
 import type { ChatItem, MessageContentType, MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { attachmentAttemptEndpoint, attachmentSendTiming, type AttachmentSendTiming } from '../lib/attachmentSendTiming'
-import { dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
+import { beginAttachmentUpload, dropAttachmentUpload, resumeAttachmentUploads } from '../lib/attachmentUploads'
 import { chatService } from '../lib/chat'
 import {
   confirmSentMessage,
@@ -340,6 +340,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       let raw: Record<string, unknown> | undefined
       if (operation?.kind === 'attachment') {
         const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
+        // A retry may follow a commit that landed and lost its answer: its message is read back, never committed again
+        // (a commit under a later permit would not name its upload), and its bytes resume from the upload the server holds.
+        const sent = record.attempts > 0 ? await readBack(record, timing) : null
+        if (sent) {
+          void beginAttachmentUpload(record.clientMessageId, null, null)
+            .catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Attachment upload did not resume'))
+          return sent
+        }
         const commit = operation.commit
         raw = await timing.stage('commit', record.attempts + 1, async () => {
           const endpoint = attachmentAttemptEndpoint(await attachmentsEndpoint(), signal)
@@ -392,6 +400,14 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     onDiscarded: removeRow,
   })
 
+  /** The row's message as the server has it, when an earlier attempt made it. */
+  async function readBack(record: OutboxRecord, timing: AttachmentSendTiming): Promise<MessageItem | null> {
+    const row = await chatService.getMessageById(record.clientMessageId, record.senderUserId)
+    if (!row || row.seq <= 0 || row.chat_id !== record.chatId || row.sender_user_id !== record.senderUserId) return null
+    timing.finish('success', 'readback')
+    return { ...row, local_send_state: null, local_send_error: null }
+  }
+
   /**
    * A project chat's file, published from this device with its message. Publishing again is refused once the message
    * exists (its id is taken), so a replay whose first answer was lost reads the message back instead; after a restart the
@@ -400,14 +416,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   async function publishNativeAttachment(record: OutboxRecord, commit: Omit<CommitArgs, 'staging_key'>): Promise<MessageItem> {
     const file = nativeFiles.get(record.clientMessageId)
     const timing = attachmentTimings.get(record.clientMessageId) ?? attachmentSendTiming(record.clientMessageId, record.chatId)
-    const readBack = async (): Promise<MessageItem | null> => {
-      const row = await chatService.getMessageById(record.clientMessageId, record.senderUserId)
-      if (!row || row.seq <= 0 || row.chat_id !== record.chatId || row.sender_user_id !== record.senderUserId) return null
-      timing.finish('success', 'readback')
-      return { ...row, local_send_state: null, local_send_error: null }
-    }
     if (record.attempts > 0 || !file) {
-      const sent = await readBack()
+      const sent = await readBack(record, timing)
       if (sent) return sent
       if (!file) throw new UploadAgainError()
     }
@@ -417,7 +427,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       timing.finish('success', 'commit')
       return row
     } catch (error) {
-      const sent = await readBack().catch(() => null)
+      const sent = await readBack(record, timing).catch(() => null)
       if (sent) return sent
       throw error
     }
