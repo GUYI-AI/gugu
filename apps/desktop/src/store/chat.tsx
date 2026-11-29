@@ -410,8 +410,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       // 在线状态的属主是 agentPresenceStore,不是会话列表:**不同状态的两个属主**,不是一份状态两条路。
       subscribeAgentPresenceRevisions(subscribeAccountRevision),
       // Closed surfaces fetch on open; this owner prevents inbox blocking and shares dispatch with open listeners.
-      subscribeAccountRevision('group_collab_changed', () => undefined),
-      subscribeAccountRevision('workspace_changed', () => undefined),
       subscribeAccountRevision('gugu_decision_event', () => loadChats({ acceptEmpty: true, throwOnError: true })),
     ]
     return () => {

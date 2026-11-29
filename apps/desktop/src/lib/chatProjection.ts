@@ -73,6 +73,7 @@ import { applyAttention } from './listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from './listChannels'
 import { announceMessageArrivals } from './messageArrivals'
 import { announceTopicLineChange } from './topicLineChanges'
+import { announceMessageGone } from './messageGone'
 import { attachMyCopies } from './conversationChannel'
 
 const log = rendererLogger('chat/projection')
@@ -163,9 +164,9 @@ export type ChatProjectionAttachment = {
 
 /** 会话域的 event —— 它们的 payload 带 chat_id;其余只带实体 id。 */
 // A list row's preview, order and unread come from the chat channels (listChannels, delivery contract §3), not from
-// the account stream: new, deleted and delivered messages and read positions are not claimed here.
+// the account stream: messages, reactions and read positions are not claimed here.
 const CHAT_SCOPED_EVENTS = [
-  'chat_changed', 'chat_meta_changed', 'chat_members_changed', 'reaction_changed',
+  'chat_meta_changed', 'chat_members_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
 /**
@@ -911,12 +912,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         await publish(next)
         channels.groups(groups(next))
       }
-      // @@@topic-lines — after the rows are published, what the same events mean for the groups' topic lists.
+      // @@@topic-lines — after the rows are published, what the same events mean for the groups' topic lists (and, a
+      // message gone, for whatever shows it elsewhere: @@@message-gone).
       const announceTopicLines = (events: readonly LineEvent[]) => {
         for (const event of events) {
           if (event.kind === 'news' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'message', topicId: event.chat_id,
             messageId: event.message_id, createdAt: String(event.preview.created_at ?? '') })
           else if (event.kind === 'reread' && event.topic_of) for (const id of event.chat_ids) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: id })
+          if (event.kind === 'reread' && event.seq !== undefined) for (const id of event.chat_ids) announceMessageGone(id, event.seq)
         }
         for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
         topicListsBehind.clear()

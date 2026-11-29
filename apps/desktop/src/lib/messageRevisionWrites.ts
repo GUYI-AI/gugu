@@ -1,38 +1,20 @@
-import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch, ImMessageWrite } from '../session/shared/core/im-messages'
 import type { AccountRevisionOperation } from './accountRevisionRuntime'
-import { readMemberRosterRevision, readMessageRefreshRevision, readRevisionResourceKey } from './accountRevisionCoordinator'
+import { readMemberRosterRevision, readRevisionResourceKey } from './accountRevisionCoordinator'
 import { entityKey, membershipId, splitMembershipId, type ProjectionCache } from './chatProjectionAlgebra'
 
 /** Parse server facts directly, before any IndexedDB delivery-queue or cursor commit. */
 export function messageRevisionWrites(accountId: string, operations: readonly AccountRevisionOperation[], throughRevision: string): ImMessageBatch {
   return { writes: [], throughRevision, revisions: operations.map(operation => {
     const writes: ImMessageWrite[] = []
-    if (operation.event === 'message_deleted') {
-      const { chatId, entityId } = readRevisionResourceKey(operation.payload, 'message_deleted')
-      if (!entityId) throw new Error('message_deleted revision requires entity_id')
-      writes.push({ type: 'delete', chatId, id: entityId })
-    } else if (operation.event === 'chat_members_changed') {
+    // Messages reach the store from the conversation channels (chat:<id>); the account says only what changes access.
+    if (operation.event === 'chat_members_changed') {
       const member = readMemberRosterRevision(operation.payload)
       if (member.memberId === accountId) writes.push({ type: 'chatAccess', access: {
         chatId: member.chatId, ownMember: !member.left, membershipRevoked: member.left,
       } })
-    } else if (operation.event === 'chat_changed') {
-      const { chatId } = readRevisionResourceKey(operation.payload, 'chat_changed')
-      if ((operation.payload as { tombstone?: unknown }).tombstone === true) writes.push({ type: 'deleteChat', chatId })
-      else {
-        const refreshed = readMessageRefreshRevision(operation.payload)
-        if (refreshed && !refreshed.message) writes.push({ type: 'delete', chatId, id: refreshed.messageId })
-        else if (refreshed?.message) {
-          const row = refreshed.message as typeof refreshed.message & { deleted_at?: unknown; deleted_for_user_ids?: unknown }
-          if (row.deleted_at || (Array.isArray(row.deleted_for_user_ids) && row.deleted_for_user_ids.includes(accountId))) writes.push({ type: 'delete', chatId, id: refreshed.messageId })
-          else {
-            const item = messageItemFromRow(row, accountId)
-            if (!item) throw new Error('Refreshed message body is malformed')
-            writes.push({ type: 'put', message: item })
-          }
-        }
-      }
+    } else if (operation.event === 'chat_changed' && (operation.payload as { tombstone?: unknown } | null)?.tombstone === true) {
+      writes.push({ type: 'deleteChat', chatId: readRevisionResourceKey(operation.payload, 'chat_changed').chatId })
     }
     return { revision: operation.revision, writes }
   }) }

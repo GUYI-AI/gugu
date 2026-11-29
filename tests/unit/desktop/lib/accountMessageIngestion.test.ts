@@ -8,7 +8,6 @@ import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { bindRepositoryMessageCache } from '../../../../apps/desktop/src/store/chatDiskWindow'
-import { serializeComposerCard, type QuestionCard } from '../../../../packages/core/src/shared/ui/taskCardModels'
 import { messageRevisionWrites } from '../../../../apps/desktop/src/lib/messageRevisionWrites'
 
 // Account revisions reach the one message store (here its IndexedDB adapter, as on the phone; the desktop runs the same
@@ -63,33 +62,19 @@ it('writes a confirmed send into the message store', async () => {
   expect(stored()).toEqual(['sent'])
 })
 
-it('updates the original phone card, preserves it through stale window reads', async () => {
-  const card: QuestionCard = { v: 1, type: 'question', text: 'Choose', options: ['Yes'], ownerUserId: 'peer',
-    questionId: 'agent-question:card', sessionId: 'session', projectId: 'project', deviceId: 'device', machineLabel: 'Mac' }
-  const before = { ...row('card'), content_type: 'card' as const, content: serializeComposerCard(card) }
-  const after = { ...before, content: serializeComposerCard({ ...card, settled: { state: 'answered', at: 'now', answers: [{ selected: ['Yes'] }] } }) }
-  const r = await rig()
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: before }], revisions: [] })
-  r.coordinator.subscribe('chat_changed', vi.fn())
-  const refresh: AccountRevisionOperation = { revision: '1', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: after } }
-  await r.send(refresh)
-  expect(messageWindow('viewer', 'room')).toMatchObject([{ id: 'card', seq: 1, content: after.content }])
-  expect(r.cache.rows('room')).toMatchObject([{ id: 'card', content: after.content }])
-  // A page requested before the settlement committed lands later: the store's merge keeps the settled card.
-  await ingestMessages('viewer', { writes: [{ type: 'put', message: before }], revisions: [] })
-  expect(messageWindow('viewer', 'room')![0]!.content).toBe(after.content)
-  expect(messageRevisionWrites('viewer', [refresh], '1').revisions).toMatchObject([{ revision: '1', writes: [{ type: 'put', message: { id: 'card', content: after.content } }] }])
-})
-
-it('removes an inaccessible refreshed body and rejects a refresh crossing the chat boundary', async () => {
+// Messages reach the store from the conversation channels (chat:<id>, delivery contract 6.1): what the account stream
+// still says about a message (a refreshed body, a deletion) is not a store write. Only a chat's tombstone is.
+it('the account stream writes no message bodies: a refresh or a deletion leaves the stored row, a tombstone removes the chat', async () => {
   const r = await rig()
   await ingestMessages('viewer', { writes: [{ type: 'put', message: row('card') }], revisions: [] })
-  r.coordinator.subscribe('chat_changed', vi.fn())
-  const missing: AccountRevisionOperation = { revision: '1', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: null } }
-  await r.send(missing)
-  expect(stored() ?? []).toEqual([])
-  expect(messageRevisionWrites('viewer', [missing], '1').revisions).toMatchObject([{ writes: [{ type: 'delete', chatId: 'room', id: 'card' }] }])
-  expect(() => messageRevisionWrites('viewer', [{ ...missing, payload: { chat_id: 'wrong-room', message_id: 'card', message: row('card') } }], '1')).toThrow('malformed message')
+  await r.send(
+    { revision: '1', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: null } },
+    { revision: '2', event: 'chat_changed', payload: { chat_id: 'room', message_id: 'card', message: { ...row('card'), content: 'edited' } } },
+    { revision: '3', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'card' } },
+  )
+  expect(messageWindow('viewer', 'room')).toMatchObject([{ id: 'card', content: row('card').content }])
+  expect(messageRevisionWrites('viewer', [{ revision: '4', event: 'chat_changed', payload: { chat_id: 'room', tombstone: true } }], '4').revisions)
+    .toMatchObject([{ revision: '4', writes: [{ type: 'deleteChat', chatId: 'room' }] }])
 })
 
 it('a store re-read of unchanged rows keeps the published rows and does not publish again', () => {
@@ -120,8 +105,9 @@ it('calls a repository subscriber again only when what it selected changed', asy
 })
 
 // Seen on the product 11-29: with no conversation open a read revision had no consumer, and as the head of the inbox it
-// held back every later one (a deletion from another device never reached the list).
-it('a message-class revision no open conversation claims does not hold back the ones after it', async () => {
+// held back every later one (a deletion from another device never reached the list). A revision no consumer claims now,
+// of an event this client no longer knows or of one whose surface is not mounted, is acknowledged with its batch.
+it('a revision no consumer claims does not hold back the ones after it', async () => {
   const r = await rig()
   const seat = vi.fn()
   r.coordinator.subscribe('chat_members_changed', seat)
@@ -130,10 +116,11 @@ it('a message-class revision no open conversation claims does not hold back the 
     { revision: '2', event: 'delivery_changed', payload: { chat_id: 'room', entity_id: 'm1', device_id: 'd1', status: 'read' } },
     { revision: '3', event: 'member_stream_read_changed', payload: { chat_id: 'room', entity_id: 'viewer' } },
     { revision: '4', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'm1' } },
-    { revision: '5', event: 'chat_members_changed', payload: { chat_id: 'room', user_id: 'viewer', kind: 'own', tombstone: false } },
-    arrival('6', 'not-stored'),
+    { revision: '5', event: 'group_collab_changed', payload: { chat_id: 'room', entity_id: 'room' } },
+    { revision: '6', event: 'chat_members_changed', payload: { chat_id: 'room', user_id: 'viewer', kind: 'own', tombstone: false } },
+    arrival('7', 'not-stored'),
   )
-  expect(seat.mock.calls.flatMap(([operations]) => operations.map((operation: AccountRevisionOperation) => operation.revision))).toEqual(['5'])
+  expect(seat.mock.calls.flatMap(([operations]) => operations.map((operation: AccountRevisionOperation) => operation.revision))).toEqual(['6'])
   expect(stored() ?? []).toEqual([])
   // All acknowledged: none stays in the inbox.
   expect(r.repository.snapshot().view.filter(view => view.key.startsWith('account-revision-operation:'))).toEqual([])

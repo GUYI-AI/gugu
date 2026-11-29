@@ -20,7 +20,7 @@ export type RevisionRegistration = {
 }
 
 /**
- * @@@account-start-beat - one owner for the account's reconcile beat (interval / visible / online / foreground).
+ * @@@account-start-beat - one owner for the account's reconcile beat (visible / online / foreground).
  * Until the repository and coordinator have started, each beat advances that start again (a transient snapshot
  * failure is one failed step, not a dead account); afterwards it is a head-unknown wake of the revision drain.
  */

@@ -9,7 +9,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../store/chatContext'
 import { useDevicesStore } from '../store/devicesContext'
 import { messageById } from '../lib/messageById'
-import { readRevisionResourceKey } from '../lib/accountRevisionCoordinator'
+import { subscribeMessageGone } from '../lib/messageGone'
 import { useReplicas } from '../lib/replica'
 import { Avatar } from './Avatar'
 import { Button } from './ui/Button'
@@ -45,25 +45,23 @@ type PromptMessage = Pick<MessageItem, 'id' | 'sender_user_id' | 'content' | 're
 /**
  * prompt 正文按 id 以我自己的身份取(messageById,走 RLS):已经在手里的那几条(当前线 / 话题里的消息)直接用。
  * undefined = 还在取;null = 我读不到(别的 chat、不是给我的悄悄话);Error = 没读到(❌ 当成读不到,永远画占位)。
- * 撤回是一条 message_deleted 修订:卡片上的那几条重读。
+ * 删除和撤回由列表频道说(@@@message-gone):卡片上读到的那几条,对上会话和 seq 的那条重读。
  */
 function usePromptMessages(
   ids: readonly string[],
   loaded: readonly MessageItem[],
 ): (id: string) => PromptLookup | undefined {
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const byId = new Map<string, PromptMessage>(loaded.map((message) => [message.id, message]))
   const missing = ids.filter((id) => !byId.has(id))
   const readings = useReplicas(messageById, missing.map((id) => [id] as [string]))
-  const missingKey = missing.join(',')
-  useEffect(() => missingKey ? subscribeAccountRevision('message_deleted', (operations) => {
-    const shown = new Set(missingKey.split(','))
-    for (const operation of operations) {
-      if (operation.event !== 'message_deleted') continue
-      const { entityId } = readRevisionResourceKey(operation.payload, 'message_deleted')
-      if (entityId && shown.has(entityId)) void messageById.refresh(entityId)
+  const shownKey = readings.flatMap((reading) => reading.state === 'value' && reading.value
+    ? [`${reading.value.chat_id}:${reading.value.seq}:${reading.value.id}`] : []).join(',')
+  useEffect(() => shownKey ? subscribeMessageGone((chatId, seq) => {
+    for (const shown of shownKey.split(',')) {
+      const [shownChat, shownSeq, id] = shown.split(':')
+      if (shownChat === chatId && shownSeq === String(seq)) void messageById.refresh(id!)
     }
-  }) : undefined, [missingKey, subscribeAccountRevision])
+  }) : undefined, [shownKey])
   const read = new Map(missing.map((id, index) => [id, readings[index]!]))
   return (id) => {
     const shown = byId.get(id)

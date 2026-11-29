@@ -1,4 +1,3 @@
-import type { RawMessageRow } from '@gugu/core/cloud/messageItem'
 import {
   createAccountRevisionRuntime,
   type AccountRevisionOperation,
@@ -21,20 +20,14 @@ export const ACCOUNT_REVISION_EVENTS = [
   'chat_changed',
   'chat_members_changed',
   'chat_meta_changed',
-  'delivery_changed',
   'device_changed',
   'friend_requests_changed',
   'friendship_changed',
   'group_collab_changed',
   'group_invitations_changed',
   'gugu_decision_event',
-  'member_read_changed',
-  'member_stream_read_changed',
-  'message_created',
-  'message_deleted',
   'message_file_changed',
   'presence_changed',
-  'reaction_changed',
   'workspace_changed',
 ] as const
 
@@ -122,18 +115,6 @@ export function readDeviceRevision(
   return { deviceId: raw.device_id, row: raw.kind !== 'projects', projects: raw.kind !== 'row', removed: raw.tombstone }
 }
 
-/** An additive chat_changed fact refreshes an existing body without announcing another arrival. */
-export function readMessageRefreshRevision(payload: unknown): { chatId: string; messageId: string; message: RawMessageRow | null } | null {
-  const key = readRevisionResourceKey(payload, 'chat_changed')
-  const raw = payload as { message_id?: unknown; message?: unknown }
-  if (raw.message_id === undefined) return null
-  if (typeof raw.message_id !== 'string' || !raw.message_id) throw new Error('chat_changed revision has malformed message_id')
-  if (raw.message === undefined || raw.message === null) return { chatId: key.chatId, messageId: raw.message_id, message: null }
-  if (typeof raw.message !== 'object' || Array.isArray(raw.message) || (raw.message as RawMessageRow).id !== raw.message_id
-    || (raw.message as RawMessageRow).chat_id !== key.chatId) throw new Error('chat_changed revision has malformed message')
-  return { chatId: key.chatId, messageId: raw.message_id, message: raw.message as RawMessageRow }
-}
-
 export type AccountRevisionCoordinator = {
   start(): void
   stop(): void
@@ -160,12 +141,11 @@ export function createAccountRevisionCoordinator(
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
   const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, source, undefined, scheduling)
-  // 一个 registration = 一个 consumer 认领的 event 集合。barrier 只问「这个 event 有人认领吗」,
+  // 一个 registration = 一个 consumer 认领的 event 集合。
   // 派发按 registration 而不是按 event 分组 —— 认领了 k 类 event 的 consumer 得到**一次**调用。
   // R3 — 每个 registration 各自记账:它已经成功消费了哪些 revision、连续失败几次、退避到什么时候。
   // 一个 operation 在**所有**认领它的 registration 都消费过之后才确认删除;失败只让失败的那个退避重试,
-  // 不再「一个 listener reject ⇒ 整批不确认、全体按 1/2/5/10/30s 重来」—— 从前 device/presence/
-  // loadChats 一失败,同批的 message_created 也跟着卡住,新消息「不来」。
+  // 不再「一个 listener reject ⇒ 整批不确认、全体按 1/2/5/10/30s 重来」。
   type Registration = {
     events: ReadonlySet<AccountRevisionEvent>
     listener: AccountRevisionListener
@@ -174,7 +154,6 @@ export function createAccountRevisionCoordinator(
     retryAt: number | null
   }
   const registrations = new Set<Registration>()
-  const claimCounts = new Map<AccountRevisionEvent, number>()
   let active = false
   let dispatching = false
   let dispatchRequested = false
@@ -184,23 +163,13 @@ export function createAccountRevisionCoordinator(
   let presenceTrailingTimer: ReturnType<typeof setTimeout> | null = null
 
   for (const event of ACCOUNT_REVISION_EVENTS) {
-    claimCounts.set(event, 0)
     runtime.register(event, (operation, transaction) => {
       transaction.putView(operationKey(operation.revision), operation)
       return undefined
     })
   }
 
-  // The list reads these from the chat channels now (listChannels); an open conversation may still claim them for its
-  // own window. With none open nobody would, and an unclaimed one holds back every later revision: the account takes
-  // them as read. TRANSITIONAL — removed in delivery PR 6, together with the projection's empty claims on chat_changed
-  // and reaction_changed, by acknowledging any revision no consumer claims.
-  const listedOnChannels: AccountRevisionEvent[] = ['message_created', 'message_deleted', 'delivery_changed', 'member_read_changed', 'member_stream_read_changed']
-  registrations.add({ events: new Set(listedOnChannels), consumed: new Set(), failures: 0, retryAt: null, listener: () => undefined })
-  for (const event of listedOnChannels) claimCounts.set(event, (claimCounts.get(event) ?? 0) + 1)
-
-  // A declared attachment's bytes arrived or were refused: the account owns this event (an unclaimed one would hold back
-  // every later revision); the message's bubbles read their file again.
+  // A declared attachment's bytes arrived or were refused: the message's bubbles read their file again.
   registrations.add({ events: new Set(['message_file_changed']), consumed: new Set(), failures: 0, retryAt: null,
     listener: operations => {
       for (const operation of operations) {
@@ -208,9 +177,6 @@ export function createAccountRevisionCoordinator(
         if (changed) noteAttachmentChanged(changed)
       }
     } })
-  claimCounts.set('message_file_changed', 1)
-
-  const isClaimed = (event: AccountRevisionEvent): boolean => (claimCounts.get(event) ?? 0) > 0
 
   const pendingOperations = (): PendingOperation[] => repository.snapshot().view
     .filter((row) => row.key.startsWith(OPERATION_VIEW_PREFIX))
@@ -263,15 +229,12 @@ export function createAccountRevisionCoordinator(
     if (dispatching) return
     dispatching = true
     const running = (async () => {
-      let firstFailure: { reason: unknown } | null = null
+      let firstFailure = null as { reason: unknown } | null
       do {
         dispatchRequested = false
-        const ready: PendingOperation[] = []
-        for (const pending of pendingOperations()) {
-          // 队首无人认领 = barrier:它和它之后的 operation 不得开始派发,也不得被确认。
-          if (!isClaimed(pending.operation.event as AccountRevisionEvent)) break
-          ready.push(pending)
-        }
+        // A revision no consumer claims now is acknowledged with the batch: a surface that is not mounted reads what it
+        // shows when it mounts.
+        const ready = pendingOperations()
         if (!active || ready.length === 0) return
 
         // @@@batch-per-consumer — 一个 consumer 一次调用:它认领的 event 在本 prefix 里的全部
@@ -372,15 +335,13 @@ export function createAccountRevisionCoordinator(
       const claimed = typeof events === 'string' ? [events] : [...events]
       if (claimed.length === 0) throw new Error('account revision subscribe requires at least one event')
       for (const event of claimed) {
-        if (!claimCounts.has(event)) throw new Error(`unknown account revision event: ${event}`)
+        if (!(ACCOUNT_REVISION_EVENTS as readonly string[]).includes(event)) throw new Error(`unknown account revision event: ${event}`)
       }
       const registration: Registration = { events: new Set(claimed), listener, consumed: new Set(), failures: 0, retryAt: null }
       registrations.add(registration)
-      for (const event of registration.events) claimCounts.set(event, (claimCounts.get(event) ?? 0) + 1)
       scheduleDispatch()
       return () => {
-        if (!registrations.delete(registration)) return
-        for (const event of registration.events) claimCounts.set(event, (claimCounts.get(event) ?? 0) - 1)
+        registrations.delete(registration)
       }
     },
     retryPending: scheduleDispatch,
