@@ -1,8 +1,11 @@
 import { cn } from '@renderer/utils/utils';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Ellipsis, Trash2, XIcon } from '@/lib/icons';
+import { Ellipsis, Trash2 } from '@/lib/icons';
+import { Sheet } from '@/components/ui/Sheet';
+import { ModalClose } from '@/components/ui/ModalClose';
+import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { Button } from '@renderer/lib/ui/button';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -84,26 +87,31 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
   );
 }
 
-export function MarketDetailDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+export function MarketDetailDialog({ onClose, titleId, finalFocus, children }: {
+  onClose: () => void;
+  titleId?: string;
+  finalFocus?: () => HTMLElement | false;
+  children: ReactNode;
+}) {
   const opener = useRef(typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent
-        className="max-h-[min(820px,calc(100dvh-2rem))] rounded-3xl bg-background sm:max-w-[640px]"
-        finalFocus={() => opener.current?.isConnected ? opener.current : false}
-        data-testid="market-detail-dialog"
-      >
-        <MarketDetailConfirmations>{children}</MarketDetailConfirmations>
-      </DialogContent>
-    </Dialog>
+    <Sheet onClose={onClose} titleId={titleId} testId="market-detail-dialog" dimNested
+      desktopWidth="min(704px, 100%)" desktopMaxHeight="calc(100dvh - 32px)"
+      finalFocus={finalFocus ?? (() => opener.current?.isConnected ? opener.current : false)}>
+      <div className="relative flex min-h-0 flex-col">
+        <ModalClose floating onClose={onClose} />
+        <ModalSurfaceProvider>
+          <MarketDetailConfirmations>{children}</MarketDetailConfirmations>
+        </ModalSurfaceProvider>
+      </div>
+    </Sheet>
   );
 }
 
 export function MarketDetailCard({
-  titleId, showCloseButton = true, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, alternate, children,
+  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, alternate, children,
 }: {
   titleId?: string;
-  showCloseButton?: boolean;
   name: string;
   publisher?: string;
   icon: ReactNode;
@@ -136,12 +144,6 @@ export function MarketDetailCard({
   return (
     <>
       <div data-slot="dialog-header" className="relative shrink-0 pt-6 pr-16 pl-6">
-        {showCloseButton && <DialogClose
-          render={<Button variant="ghost" size="icon" className="absolute top-4 right-4 text-foreground-muted" />}
-          aria-label={translate('common.close')}
-        >
-          <XIcon aria-hidden />
-        </DialogClose>}
         <div className="flex min-w-0 gap-4">
           <div className="size-[68px] shrink-0 overflow-hidden rounded-2xl [&>*]:!size-full">{icon}</div>
           <div className="min-w-0">
