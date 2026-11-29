@@ -12,9 +12,9 @@ import { DropdownMenu, MenuItem, MenuSeparator, MenuSubmenu } from '../ui/Menu'
 import { ChatHeaderMenu } from './ChatHeaderMenu'
 import { AppsButton, ChatAppsPicker } from './ChatAppsPicker'
 import { openApp } from '../appSlot/useOpenApp'
-import { GroupTopicsRows, TopicCallChip, TopicUnreadChip } from './GroupTopicsRows'
+import { GroupTopicsRows, TopicAttention } from './GroupTopicsRows'
 import { useGroupTopics } from './useGroupTopics'
-import { topicCallTotal, topicUnreadTotal } from './groupTopicsModel'
+import { topicCallTotal, topicsHaveNews } from './groupTopicsModel'
 import { useChatWorkspaceHeaderDensity } from '@renderer/features/tabs/use-chat-workspace-header-density'
 import { useStripNarrow } from '../../session/renderer/features/tabs/tab-strip-narrow'
 import { useInnerSidebarPresent } from '../../lib/innerSidebarBridge'
@@ -90,7 +90,7 @@ export const ChatHeaderActions = observer(function ChatHeaderActions({
     {groupId && <>
       {showTopics && !folded && <DropdownMenu.Root key={groupId} modal={false} onOpenChange={(open) => { if (open) { onCloseHeaderMenu(); closePopup() } }}>
         <DropdownMenu.Trigger data-testid={AUTOMATION_TEST_IDS.groupMenuTopics} aria-label={t('history.tabs.topics')}
-          render={<Button variant="ghost" size={actionSize} title={t('history.tabs.topics')}><MessageSquare />{labeled && t('history.tabs.topics')}{topicCallTotal(topics) > 0 ? <TopicCallChip count={topicCallTotal(topics)} at /> : <TopicUnreadChip count={topicUnreadTotal(topics)} />}</Button>} />
+          render={<Button variant="ghost" size={actionSize} title={t('history.tabs.topics')}><MessageSquare />{labeled && t('history.tabs.topics')}<TopicAttention calls={topicCallTotal(topics)} unread={topicsHaveNews(topics)} /></Button>} />
         <DropdownMenu.Content data-testid={AUTOMATION_TEST_IDS.groupTopicsPopup} style={{ width: 320, maxWidth: 'min(320px, var(--available-width))' }} align="end">
           <GroupTopicsRows chatId={groupId} />
         </DropdownMenu.Content>

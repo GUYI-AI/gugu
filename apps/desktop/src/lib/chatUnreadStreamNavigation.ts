@@ -239,3 +239,13 @@ export function usePresentedUnreadEntry(entry: CapturedUnreadEntry | null | unde
     }
   }, [shown])
 }
+
+/**
+ * 「↑ N 条新消息」的 N:从这次打开时的第一条未读起，当前窗口里别人发的条数(一次发的几个文件算一条,#2581)。
+ * 窗口没够到第一条未读就写成「N+」。服务端不数未读总数，这个数只从本地来。
+ */
+export function unreadAboveCount(firstUnreadSeq: number, messages: readonly MessageItem[]): number | string {
+  const counted = messages.filter((message) => message.seq >= firstUnreadSeq && !message.is_mine)
+  const above = counted.filter((message) => !message.send_group_id).length + new Set(counted.flatMap((message) => message.send_group_id ? [message.send_group_id] : [])).size
+  return messages.some((message) => message.seq > 0 && message.seq <= firstUnreadSeq) ? above : `${above}+`
+}

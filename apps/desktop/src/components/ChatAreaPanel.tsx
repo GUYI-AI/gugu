@@ -13,7 +13,7 @@ import { ChevronLeft, MessageCircle } from '@/lib/icons'
 import { useImPageTab } from '../lib/shellTab'
 import { useActiveChatIdentity, useChatStore, useChatsWhile } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
-import { usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
+import { unreadAboveCount, usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
 import { useAuth } from '../store/auth'
 import type { AgentConversationActivity, MessageItem } from '@gugu/core/shared/types/chat'
 import { useUnreadLocatorNavigation } from '../hooks/useUnreadLocatorNavigation'
@@ -588,7 +588,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           rows={chatListRows}
           rowProps={rowProps} footer={chrome?.typing}
           initialTopMostItemIndex={openLocation()}
-          followTail={!unreadNavigationPending && !messageWindow?.hasNewer && messageWindow?.change !== 'newer'} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, label: t('chatArea.unreadAbove', { count: unreadEntry.locator.unread_count }), onSeen: unreadEntry.consume, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
+          followTail={!unreadNavigationPending && !messageWindow?.hasNewer && messageWindow?.change !== 'newer'} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, label: t('chatArea.unreadAbove', { count: unreadAboveCount(unreadEntry.locator.message_seq, messages) }), onSeen: unreadEntry.consume, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
         />
       )}

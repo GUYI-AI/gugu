@@ -18,10 +18,9 @@ import { publishInnerSidebarTopicsView, useInnerSidebarTopicsAll } from '../../l
 import { readSessionpageViewRequestBridge } from '../../lib/sessionpageViewRequestBridge'
 import { useSidebarChatView } from '../../lib/sidebarChatsBridge'
 import { blockKey } from '../../lib/sidebarJoinedGroups'
-import { Chip } from '../ui/Chip'
 import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
-import { TopicCallChip } from './GroupTopicsRows'
+import { TopicAttention } from './GroupTopicsRows'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -143,8 +142,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
   const { t } = useTranslation('messaging')
   const menu = useRowContextMenu()
   const calls = chatAttention(topic).callsYou
-  const unread = calls > 0 ? <TopicCallChip count={calls} at />
-    : topic.unread_count > 0 ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
+  const unread = <TopicAttention calls={calls} unread={topic.unread_count > 0} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>

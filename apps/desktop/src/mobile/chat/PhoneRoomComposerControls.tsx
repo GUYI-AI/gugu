@@ -6,8 +6,7 @@ import { Avatar } from '@/components/Avatar'
 import type { MemberProfileCardModel, MemberProfileChatTarget } from '@/components/MemberProfileCard'
 import type { MemberProfileOpener } from '@/components/memberProfileModels'
 import { Button } from '@/components/ui/Button'
-import { Chip } from '@/components/ui/Chip'
-import { TopicCallChip } from '@/components/chat/GroupTopicsRows'
+import { TopicAttention } from '@/components/chat/GroupTopicsRows'
 import { Popover } from '@/components/ui/Popover'
 import { Check, ChevronRight, Hash, MessageCircle, Users } from '@/lib/icons'
 import { agentDisplayStatusText } from '@/lib/agentStatusText'
@@ -89,14 +88,12 @@ function RoomComposerControls({ chatId, topics, topicsReady, current, onPick, me
 function TopicChoice({ name, calls, news, selected, onClick, main = false, id }: {
   name: string; calls: number; news: boolean; selected: boolean; onClick: () => void; main?: boolean; id?: string
 }) {
-  const { t: tm } = useTranslation('messaging')
   return <Button variant="ghost" className="gg-phone-room-choice" role="radio" aria-checked={selected}
     data-testid={main ? 'phone-room-main' : 'phone-room-topic'} data-topic-id={id}
     onPointerDown={preserveComposerFocus} onMouseDown={preserveComposerFocus} onClick={onClick}>
     {main ? <MessageCircle aria-hidden /> : <Hash aria-hidden />}
     <span className="gg-phone-room-choice-name gg-phone-room-topic-name">{name}</span>
-    {calls > 0 ? <TopicCallChip count={calls} at />
-      : news ? <Chip shape="dot" role="img" aria-label={tm('chatList.newsNotCallingYou')} title={tm('chatList.newsNotCallingYou')} /> : null}
+    <TopicAttention calls={calls} unread={news} />
     {selected && <Check className="gg-phone-room-check" aria-hidden />}
   </Button>
 }

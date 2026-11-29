@@ -15,13 +15,17 @@ import './group-topics.css'
 /** 行几何是 ListRow 的(会话列表同一把尺),这里只把菜单行的上下内距换成列表行的。 */
 const topicRowStyle = { padding: 'var(--row-pad) 10px' }
 
-export function TopicUnreadChip({ count, muted = false }: { count: number; muted?: boolean }) {
-  return count > 0 ? <Chip tone={muted ? 'default' : 'accent'} shape="count">{count > 99 ? '99+' : count}</Chip> : null
-}
 
 /** 叫到你的条数:红底,和项目行上的数同一个来源。 */
 export function TopicCallChip({ count, at = false }: { count: number; at?: boolean }) {
   return <Chip tone="danger" shape="count">{at ? '@' : ''}{count > 99 ? '99+' : count}</Chip>
+}
+
+/** A topic's mark wherever it is drawn: the calls on you as a red @count, else a grey dot for news that does not call you. */
+export function TopicAttention({ calls, unread }: { calls: number; unread: boolean }) {
+  const { t } = useTranslation('messaging')
+  if (calls > 0) return <TopicCallChip count={calls} at />
+  return unread ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
 }
 
 export function GroupTopicsRows({ chatId }: { chatId: string }) {
@@ -43,7 +47,7 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
       run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
     <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={topic.unread_count > 0 || undefined} />} onClick={() => openTopicChat(topic.id)}>
       <ListRowContent title={topic.name}
-        meta={topic.unread_count > 0 ? (calls > 0 ? <TopicCallChip count={calls} at /> : <TopicUnreadChip count={topic.unread_count} muted={topic.is_muted} />) : undefined} />
+        meta={<TopicAttention calls={calls} unread={topic.unread_count > 0} />} />
     </MenuItem>
   </div>
 }
