@@ -116,7 +116,7 @@ export function createDesktopFileAccess(deps: {
       await record(revision, context.actor)
     }
     const kept = (file.acknowledged ?? Promise.resolve()).then(() => keep().catch((error: unknown) => log.warn({ error }, 'read copy not kept')), () => undefined)
-    return { ...file, here: true, dispose: () => kept.then(() => file.dispose()) }
+    return { ...file, dispose: () => kept.then(() => file.dispose()) }
   }
   const providers: FileProviders = { ...cloud, local,
     managed: async (revision, context) => keepAcknowledged(revision, context, await cloud.managed(revision, context)),
@@ -130,14 +130,14 @@ export function createDesktopFileAccess(deps: {
       const { sha256, file_name: name, content_type: type } = revision
       try {
         const copy = await intoCache(revision, () => storeFileBytes(cache.directory, sha256!, name, type, source))
-        await record(revision, context.actor).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
+        await record(revision, context.reader ?? context.actor).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
         return copy
       } finally { await source.dispose() }
     },
   }
   const resolve = createFileResolver({ ...providers, saveTo })
   const blobBytes = (blob: Blob): FileBytes => ({
-    size: blob.size, here: true, dispose: async () => {},
+    size: blob.size, dispose: async () => {},
     read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
   })
   /**

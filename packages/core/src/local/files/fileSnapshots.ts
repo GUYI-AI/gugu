@@ -552,7 +552,7 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
         const blob = await openAsBlob(path)
         let disposed = false
         return {
-          path, size: blob.size, here: true,
+          path, size: blob.size,
           read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
           async dispose() {
             if (disposed) return

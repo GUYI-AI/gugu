@@ -77,6 +77,10 @@ export function isFileReadRefusal(error: unknown): boolean {
 export function isFileAccessRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError && error.reason !== 'revision'
 }
+/** Of those, the file gone: every version of it is forgotten, not just the one asked for. */
+export function isFileGone(error: unknown): boolean {
+  return error instanceof FileReadRevokedError && error.reason === 'gone'
+}
 /**
  * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
  * match the pinned sha are refused whole: nothing is delivered, saved or shown.
@@ -129,8 +133,6 @@ export interface FileBytes {
   dispose(): Promise<void>
   /** Bytes returned before the server acknowledged the read: this settles that acknowledgement. */
   readonly acknowledged?: Promise<void>
-  /** On this machine's disk already (its own file, or the copy the desktop keeps in its file cache): nothing keeps another copy of them. */
-  readonly here?: true
   /** The private file these bytes were read into, on this machine's disk (never handed out). */
   readonly path?: string
 }
@@ -143,8 +145,6 @@ export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   stream(): AsyncIterable<Uint8Array>
   /** Opened with `showFirst`: rejects (FileReadRevokedError) when what was read must be taken down. Otherwise already settled by the first read. */
   acknowledgement?(): Promise<void>
-  /** Once read: whether its bytes are on this machine's disk (`FileBytes.here`). */
-  fromDisk?(): Promise<boolean>
   dispose(): Promise<void>
   /** `store`: into the shared file store (`fileStoreDirectory`): read-only, one sha once. */
   saveTo?(directory: string, name: string, store?: boolean): Promise<SavedFile>
@@ -163,7 +163,8 @@ export type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired
  * for a while — the line is stuck, and the read picks up where it stopped once they flow again; the next report clears it.
  */
 export type FileProgress = (done: number, total: number, stalled?: true) => void
-export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
+/** `reader`: whom a read goes for when it goes as this device's owner (`actor`), an agent's read of a file held here. */
+export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
@@ -242,7 +243,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
     // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
     // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id, version: revision.version! }) : context.ref
-    const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }) }
+    const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
     const here = await providers.local(own, revision)
     if (here && sameRevision(here.revision, revision)) return consume(await here.open())
     context.signal?.throwIfAborted()
@@ -296,21 +297,21 @@ export function createFileResolver(providers: FileProviders) {
       context.signal?.throwIfAborted()
       if (disposed) throw new Error('File handle is disposed')
     }
-    /** Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands. */
+    /**
+     * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
+     * Asked once, at the handle's start, and answered even after the handle is let go: a refusal is still heard.
+     */
     const stillStands = async () => {
-      const now = await providers.metadata(context).catch((error: unknown) => {
+      const now = await providers.metadata({ ...context, signal: options.signal }).catch((error: unknown) => {
         throw [403, 404].includes((error as { status?: number } | null)?.status ?? 0) ? new FileReadRevokedError('access') : error
       })
       if (now.status === 'missing') throw new MissingFileObjectError()
       if (now.status === 'gone' || now.status === 'expired') throw new FileReadRevokedError(now.status)
       if (now.status === 'ready' && (now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes)) throw new FileReadRevokedError('revision')
     }
-    const open = async (): Promise<FileBytes> => {
-      if (!kept) return openFileBytes(providers, revision, context, local)
-      const acknowledged = stillStands()
-      acknowledged.catch(() => undefined)
-      return { ...kept, acknowledged }
-    }
+    const standing = kept ? stillStands() : undefined
+    standing?.catch(() => undefined)
+    const open = async (): Promise<FileBytes> => kept ? { ...kept, acknowledged: standing } : openFileBytes(providers, revision, context, local)
     const get = () => opened ??= open().then(async file => {
       try {
         check()
@@ -346,11 +347,10 @@ export function createFileResolver(providers: FileProviders) {
         return revision.source === 'managed-object' && revision.content_type.startsWith('video/') ? load() : image ??= load()
       } }
     }
-    return { status: 'ready', purpose: 'file', reader: context.actor, revision, read, dispose, acknowledgement: async () => { await (await get()).acknowledged },
-      fromDisk: async () => (await opened?.catch(() => undefined))?.here === true,
+    return { status: 'ready', purpose: 'file', reader: context.actor, revision, read, dispose, acknowledgement: async () => { await (standing ?? (await get()).acknowledged) },
       ...(providers.saveTo ? { saveTo: async (directory: string, name: string, store?: boolean) => {
         check()
-        if (kept) await (await get()).acknowledged // a saved copy cannot be taken back
+        if (standing) await standing // a saved copy cannot be taken back
         try { return await providers.saveTo!(revision, context, directory, name, store) }
         finally { await dispose() }
       } } : {}),

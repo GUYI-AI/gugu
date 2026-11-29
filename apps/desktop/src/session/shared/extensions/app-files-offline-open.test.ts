@@ -83,6 +83,15 @@ describe('a chat file opened from its message, offline', () => {
     await expect(files.groupFile(CHAT, ITEM, 1)).rejects.toBeInstanceOf(AppFileError);
   });
 
+  it('the file gone forgets every version of it, not just the one opened', async () => {
+    answer = OFFLINE;
+    read = [known, { ...known, version: 2 }];
+    acknowledgement = async () => { throw new FileReadRevokedError('gone'); };
+    await files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 }, (await files.groupFile(CHAT, ITEM, 1)).opening!);
+    await vi.waitFor(() => expect(forgotten).toEqual([ITEM]));
+    expect(read).toEqual([]);
+  });
+
   it('a version moved on is not this reader refused: it still opens offline', async () => {
     answer = OFFLINE;
     acknowledgement = async () => { throw new FileReadRevokedError('revision'); };

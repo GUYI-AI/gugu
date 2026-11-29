@@ -556,7 +556,6 @@ describe('what the window reads over the network is kept in this machine\'s file
     const content = Buffer.alloc(600_001, 7)
     const { access, revisions, reads, state, network, read } = cloud({ remote: content }), sha = revisions.remote!.sha256!
     const first = await read('remote')
-    expect(first.here).toBe(true)
     expect(digest(Buffer.concat([await first.read(0, 524_288), await first.read(524_288, first.size - 524_288)]))).toBe(sha)
     await first.dispose()
     // In the cache, not in the store agents are handed paths into.
@@ -806,12 +805,20 @@ describe('local read fence and verified snapshot', () => {
     await file.dispose()
     expect(never).not.toHaveBeenCalled()
   })
+  it('a version held on this account\'s other device is read over SSH as the account, for the agent that asked', async () => {
+    const never = vi.fn(async () => { throw Error('Network must remain unused') })
+    const ssh = vi.fn(async () => ({ size: bytes.length, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: async () => {} }))
+    const file = await createFileResolver({ local: async () => null, metadata: vi.fn(async () => ({ status: 'ready' as const, revision })), managed: never, ssh, temporary: never })({ message_id: 'message' }, { accountId, actorId: 'agent' })
+    if (file.status !== 'ready') throw Error('ready expected')
+    await file.read(0, 2); await file.dispose()
+    expect(ssh).toHaveBeenCalledWith(revision, expect.objectContaining({ actor: { accountId, actorId: accountId }, reader: { accountId, actorId: 'agent' } }))
+  })
   // A version the reader already knew (a message's file): this machine's bytes of it are read at once, the server asked once behind them.
   it('reads a known version\'s bytes here before asking, then asks once: a version moved on or withdrawn takes them down', async () => {
     const known = { ...revision, source: 'managed-object' as const, item_id: 'remote' }
-    const kept = () => ({ size: bytes.length, here: true as const, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) })
+    const kept = () => ({ size: bytes.length, read: async (offset: number, length: number) => new Uint8Array(bytes.subarray(offset, offset + length)), dispose: vi.fn(async () => {}) })
     const never = vi.fn(async () => { throw Error('Nothing is signed or fetched') })
-    const ask = async (answer: FileMetadata | Error) => {
+    const ask = async (answer: FileMetadata | Error, closeFirst = false) => {
       let release!: () => void
       const asked = new Promise<void>(done => { release = done })
       const metadata = vi.fn(async () => { await asked; if (answer instanceof Error) throw answer; return answer })
@@ -820,6 +827,7 @@ describe('local read fence and verified snapshot', () => {
       if (file.status !== 'ready') throw Error('ready expected')
       expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
       expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
+      if (closeFirst) await file.dispose()
       release()
       return { file, metadata }
     }
@@ -830,6 +838,9 @@ describe('local read fence and verified snapshot', () => {
     await expect(moved.file.acknowledgement!()).rejects.toMatchObject({ reason: 'revision' })
     const gone = await ask({ status: 'gone', sha256: known.sha256 })
     await expect(gone.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
+    // Let go before the answer came: the question still stands, and its refusal is still heard.
+    const closed = await ask({ status: 'gone', sha256: known.sha256 }, true)
+    await expect(closed.file.acknowledgement!()).rejects.toMatchObject({ reason: 'gone' })
     // Offline: the acknowledgement fails, but not as a refusal: a reader showing the bytes keeps them.
     const offline = await ask(new TypeError('fetch failed'))
     const unanswered = await offline.file.acknowledgement!().then(() => null, (error: unknown) => error)

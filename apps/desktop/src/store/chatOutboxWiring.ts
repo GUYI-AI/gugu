@@ -41,6 +41,7 @@ import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
 import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
+import { recordSentFile } from '../lib/fileAccess'
 
 export interface OutboxWiringIo {
   getImRepository(): Promise<AccountImRepository>
@@ -359,6 +360,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           if (again) { uploadedAgain.add(record.clientMessageId); uploadAgain.add(record.clientMessageId) }
           throw new UploadAgainError(held)
         })
+        recordSent(record, raw, operation.commit)
       }
       if (operation?.kind === 'nativeAttachment') return publishNativeAttachment(record, operation.commit)
       if (operation?.kind === 'forward' && operation.source.kind === 'file') {
@@ -398,6 +400,19 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onDiscarded: removeRow,
   })
+
+  /**
+   * A file this account just sent opens offline from the bytes it was sent from (main's record). The version lives in
+   * its chat's folder, which for a topic is the folder of the chat it came from.
+   */
+  function recordSent(record: OutboxRecord, raw: Record<string, unknown>, commit: CommitArgs): void {
+    const { file_item_id: itemId, file_version: version } = raw
+    if (typeof itemId !== 'string' || typeof version !== 'number' || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    const chat = io.chats().find(item => item.id === record.chatId)
+    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat?.source_chat_id ?? record.chatId,
+      file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
+      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file version not recorded'))
+  }
 
   /**
    * A project chat's file, published from this device with its message. Publishing again is refused once the message

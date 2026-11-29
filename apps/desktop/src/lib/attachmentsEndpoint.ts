@@ -64,19 +64,7 @@ export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file:
   return cloudChatAttachment(endpoint, file, scope, signal)
 }
 export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint, prepared: PreparedChatAttachment, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown>> {
-  if ('staging_key' in prepared) {
-    const message = await commitAttachment(endpoint, { ...args, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
-    // The person's own file in a chat's folder: it opens offline from the bytes this machine sent it from (main's record).
-    const { file_item_id: itemId, file_version: version } = message
-    if (typeof itemId === 'string' && typeof version === 'number') {
-      void import('./fileAccess').then(async ({ fileReader, recordSentFile }) => {
-        if (message.sender_user_id !== fileReader().accountId) return
-        await recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: args.chat_id, file_name: args.file_name,
-          content_type: args.content_type || 'application/octet-stream', size_bytes: prepared.size_bytes, sha256: prepared.sha256 })
-      }).catch(error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Sent file version not recorded'))
-    }
-    return message
-  }
+  if ('staging_key' in prepared) return commitAttachment(endpoint, { ...args, staging_key: prepared.staging_key, sha256: prepared.sha256, size_bytes: prepared.size_bytes })
   if (args.is_whisper || !window.electronAPI) throw new Error('Project file audience changed')
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.

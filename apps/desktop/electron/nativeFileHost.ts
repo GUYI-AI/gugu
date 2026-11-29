@@ -25,7 +25,7 @@ export function createNativeFileHost(deps: {
   versions?: {
     known(itemId: string, version?: number): Promise<FileRevision | null>
     sent(revision: FileRevision, actor: FileContext['actor']): Promise<void>
-    refused(itemId: string, version: number): Promise<void>
+    refused(itemId: string, version?: number): Promise<void>
   }
   /**
    * This machine's bytes reach the renderer at an address (`createBytesPreview`, `gugu-preview://<id>/<sha>`), never over
@@ -121,7 +121,7 @@ export function createNativeFileHost(deps: {
           if (request.op === 'cloud-preview') { const shown = await cloud.preview(revision, reading); await check(scope, owner, epoch); return shown instanceof Uint8Array ? { bytes: shown } : shown }
           const file = await cloud.read(revision, reading)
           // The verified copy, at its address; a historical object without a sha is read over this channel instead.
-          const flags = { ...(file.acknowledged ? { ack: true } : {}), ...(file.here ? { here: true } : {}) }
+          const flags = file.acknowledged ? { ack: true } : {}
           if (revision.sha256) return { ...await served(revision.sha256, revision.content_type, file), ...flags }
           try { await check(scope, owner, epoch) } catch (error) { await file.dispose(); throw error }
           const id = randomUUID(); entries.set(id, { scope, epoch, owner, context: key, file }); return { id, size: file.size, ...flags }
@@ -132,11 +132,12 @@ export function createNativeFileHost(deps: {
         if (read?.scope === scope) read.stop.abort(new Error('File read cancelled'))
         return
       }
-      // The version a ref names (`item_id`, `version`): the one this machine knows, one this account sent, one refused.
+      // The version a ref names (`item_id`, `version`): the one this machine knows, one this account sent, one refused (no
+      // version: the file, gone).
       if (request.op === 'known' || request.op === 'refused') {
         if (!('item_id' in context.ref) || !deps.versions) return null
         if (request.op === 'known') return await deps.versions.known(context.ref.item_id, context.ref.version)
-        if (context.ref.version !== undefined) await deps.versions.refused(context.ref.item_id, context.ref.version)
+        await deps.versions.refused(context.ref.item_id, context.ref.version)
         return null
       }
       if (request.op === 'sent') { if (request.revision) await deps.versions?.sent(request.revision, context.actor); return null }
