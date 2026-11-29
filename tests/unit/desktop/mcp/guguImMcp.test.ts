@@ -46,7 +46,6 @@ const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
   agentId: 'agent-1',
-  threadRootId: null,
   guguHome: '/tmp/gugu-im-test',
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
@@ -88,12 +87,16 @@ function sparseFixture(name: string, size: number): string {
   return full
 }
 
+/** The messages a reply can answer, as messages_by_id_as returns them: by id, or by `#<seq>` within the chat. */
 function replyHistory(h: ReturnType<typeof harness>, rows: Array<Record<string, unknown>>) {
   const restRpc = h.deps.restRpc
   h.deps.restRpc = async (name, body, profile) => {
-    if (name !== 'message_history_as') return restRpc(name, body, profile)
+    if (name !== 'messages_by_id_as') return restRpc(name, body, profile)
     h.calls.rpcs.push([name, body])
-    return rows
+    const id = String(body.p_id)
+    return rows.filter((row) => (id.startsWith('#') ? `#${row.seq}` === id : row.id === id)
+      && (!body.p_chat_id || !row.chat_id || row.chat_id === body.p_chat_id))
+      .map((row) => ({ thread_root_id: null, ...row }))
   }
 }
 
@@ -1700,6 +1703,29 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       await client.close()
     })
   })
+  test('#<seq> names a message of chat_id on any timeline: one messages_by_id_as read', async () => {
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const root = '61000000-0000-4000-8000-000000000001'
+    const h = harness()
+    const reads: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'messages_by_id_as') { reads.push([name, body]); return body.p_id === '#19' ? [{ id: root, seq: 19 }] : [] }
+      if (name === 'message_history_as') { reads.push([name, body]); return [] }
+      return restRpc(name, body, profile)
+    }
+    await callTool('message_history', { chat_id: chat, thread_root_id: '#19' }, h.deps)
+    expect(reads).toEqual([
+      ['messages_by_id_as', { p_as: 'agent-1', p_id: '#19', p_chat_id: chat }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: root, p_before_seq: null, p_limit: 20 }],
+    ])
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '#20' }, h.deps))
+      .rejects.toThrow(`No message #20 you can read in chat ${chat}`)
+    // Bare digits are not a seq reference, and a seq needs the chat it counts in.
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '19' }, h.deps)).rejects.toThrow(/msg: id/)
+    await expect(callTool('message_download_file', { source_message_id: '#19' }, h.deps)).rejects.toThrow(/chat_id/)
+  })
+
   test('message_history/message_search 按 agent 身份走 DEFINER RPC:thread 范围、严格 seq 翻页', async () => {
     // 隐藏聊天记录对 agent 生效:不再用主人的 JWT 直读 messages_view(判的是主人的入群时间界),
     // 改走 message_history_as / message_search_as,p_as_user_id = 本 agent。
@@ -1823,7 +1849,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       name: 'source outside the chat',
       members: ['agent-1', 'peer-1'],
       source: [],
-      error: 'reply source is unavailable in this chat',
+      error: 'is not a message of this chat you can read',
     },
     {
       name: 'non-unique peer membership',
@@ -2114,6 +2140,25 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies.at(-1)).not.toHaveProperty('chat_id')
     expect(next).toMatchObject({ file: `gugu-file://${W_DOC}?v=2`, version: 2 })
     expect(h.commitBodies).toEqual([])
+  })
+
+  // A project chat keeps the file on this computer (publishFile): the folder goes as its id, made when it is not there.
+  test('file_put in a project chat publishes into the folder it names', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const shot = join(dir, 'shot.png')
+    writeFileSync(shot, Buffer.from('89504e470d0a1a0a', 'hex'))
+    const restRpc = h.deps.restRpc
+    const mkdir = vi.fn((body: Record<string, unknown>) => [{ id: 'folder-1', kind: 'folder', path: body.p_path }])
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_mkdir_as'
+      ? mkdir(body) : restRpc(name, body)) as typeof h.deps.restRpc
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, version: 1, filename: 'shot.png', kind: 'file', path: '宣传/linuxdo-apps/shot.png' }))
+    const chat_id = '00000000-0000-4000-8000-000000000001'
+    const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id, file_path: shot, folder: '宣传/linuxdo-apps' }, h.deps))
+    expect(mkdir).toHaveBeenCalledWith({ p_chat_id: chat_id, p_path: '宣传/linuxdo-apps', p_as_user_id: 'agent-1' })
+    expect(publishFile.mock.calls[0]?.[5]).toBe('folder-1')
+    expect(put.path).toBe('宣传/linuxdo-apps/shot.png')
+    expect(h.placeBodies).toEqual([])
   })
 
   test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
@@ -3017,7 +3062,7 @@ describe('message_send whisper (#6835)', () => {
     const r = await send(h, { reply_to_message_id: 'msg:m1' })
     expect(r.isError).not.toBe(true)
     expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, to_user_ids: ['alice'], reply_to_message_id: 'm1' })
-    expect(h.calls.rpcs).toContainEqual(['message_history_as', expect.objectContaining({ p_as_user_id: 'agent-1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
+    expect(h.calls.rpcs).toContainEqual(['messages_by_id_as', expect.objectContaining({ p_as: 'agent-1', p_id: 'm1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
     expect(restGet.mock.calls.some(([path]) => path.startsWith('messages?id=eq.m1'))).toBe(false)
   })
   test('only whisper:false makes a reply to a whisper public', async () => {
@@ -3036,27 +3081,28 @@ describe('message_send whisper (#6835)', () => {
     expect(text(r)).toContain('cannot resolve the participants')
     expect(h.calls.inserts).toEqual([])
   })
-  test('refuses old history responses without privacy metadata instead of publishing', async () => {
-    const h = harness(['agent-1', 'alice'])
-    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'] }])
-    const r = await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
-    expect(text(r)).toContain('update the backend')
-    expect(h.calls.inserts).toEqual([])
-  })
-  test('reads older reply sources through the same paginated agent history', async () => {
+  test('refuses a reply source read from a backend that does not say its thread and privacy', async () => {
     const h = harness(['agent-1', 'alice'])
     const base = h.deps.restRpc
-    const historyCalls: Record<string, unknown>[] = []
-    h.deps.restRpc = async (name, body, profile) => {
-      if (name !== 'message_history_as') return base(name, body, profile)
-      historyCalls.push(body)
-      return body.p_before_seq === null
-        ? Array.from({ length: 100 }, (_, i) => ({ id: `newer-${i}`, seq: 200 - i, is_whisper: false }))
-        : [{ id: 'm1', seq: 100, sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }]
-    }
-    expect((await send(h, { reply_to_message_id: 'msg:m1' })).isError).not.toBe(true)
-    expect(historyCalls.map((body) => body.p_before_seq)).toEqual([null, 101])
-    expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, to_user_ids: ['alice'] })
+    h.deps.restRpc = async (name, body, profile) => name === 'messages_by_id_as'
+      ? [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'] }] : base(name, body, profile)
+    const r = await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
+    expect(text(r)).toContain('older than this client')
+    expect(h.calls.inserts).toEqual([])
+  })
+  // A session receives every line it is on, threads included: the source is read once by id on any timeline, and the
+  // reply goes into the source's thread (owner-reported: a reply to a thread message failed as "unavailable").
+  test('a reply to a thread message is read by id and lands in that thread', async () => {
+    const h = harness(['agent-1', 'alice'])
+    replyHistory(h, [{ id: 'm1', seq: 4, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'root-1' }])
+    expect((await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
+    expect((await send(h, { reply_to_message_id: '#4', text: 'by seq', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
+    expect(h.calls.inserts.map(([, row]) => row)).toEqual([
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
+    ])
+    expect(h.calls.rpcs.filter(([name]) => name === 'messages_by_id_as' || name === 'message_history_as').map(([name, body]) => [name, (body as Record<string, unknown>).p_id]))
+      .toEqual([['messages_by_id_as', 'm1'], ['messages_by_id_as', '#4'], ['messages_by_id_as', 'm1']])
   })
 
   // 私聊里不另拦:两个人的私聊漏不出去,判据只在库里一处(gugu-supabase #84 不按 chat 种类拦)。
@@ -3098,10 +3144,11 @@ describe('message_send whisper (#6835)', () => {
     expect(attempts).toEqual([expect.objectContaining({ is_whisper: true })])
   })
 
-  // 会话绑在 thread 上时,悄悄话 ❌ 一声不响落到主线 —— 说清楚只能发在主线,什么也不写。
-  test('refuses a whisper from a session bound to a thread instead of moving it to the main line', async () => {
+  // 回 thread 里的消息就进那个 thread;悄悄话不进 thread —— ❌ 一声不响挪到主线,说清楚,什么也不写。
+  test('refuses a whisper reply to a thread message instead of moving it to the main line', async () => {
     const h = harness(['agent-1', 'alice'])
-    const r = await send(h, { whisper: true, to_user_ids: ['user:alice'] }, { ...TEST_CONTEXT, threadRootId: 'thread-1' })
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'thread-1' }])
+    const r = await send(h, { whisper: true, reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
     expect(r.isError).toBe(true)
     expect(text(r)).toMatch(/whisper can only go to the main timeline.*thread=msg:thread-1/)
     expect(h.calls.inserts).toHaveLength(0)

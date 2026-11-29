@@ -186,7 +186,8 @@ export class SessionpageLocalDeliveryRouter {
     private readonly options: {
       waitUntilReady?: () => Promise<void>;
       archivalState?: (sessionId: string) => SessionArchivalState | null;
-      messageRefused?: (sessionId: string, messageId: string, createdAt: string) => boolean;
+      confirmedRevision?: (agentId: string, state: SessionArchivalState) => number;
+      messageRefused?: (sessionId: string, messageId: string, createdAt: string, cloudRevision?: number) => boolean;
       /** 宿主按原 conversation 重开(`ensureEmdashSession`)。 */
       wakeSession?: (sessionId: string) => Promise<unknown>;
       /** 这条会话由本机起的引擎进程此刻在不在(`session-process.ts` 的唯一事实);在 = 唤醒什么也起不了。 */
@@ -204,12 +205,13 @@ export class SessionpageLocalDeliveryRouter {
 
   sessionArchivalForAgent(agentUserId: string): SessionArchivalState | null {
     const sessionId = this.sessionIdForAgent(agentUserId)
-    return sessionId ? this.options.archivalState?.(sessionId) ?? null : null
+    const state = sessionId ? this.options.archivalState?.(sessionId) : null
+    return state && this.options.confirmedRevision ? { ...state, cloudRevision: this.options.confirmedRevision(agentUserId, state) } : state ?? null
   }
 
-  sessionMessageRefusedForAgent(agentUserId: string, messageId: string, createdAt: string): boolean {
+  sessionMessageRefusedForAgent(agentUserId: string, messageId: string, createdAt: string, cloudRevision?: number): boolean {
     const sessionId = this.sessionIdForAgent(agentUserId)
-    return sessionId ? this.options.messageRefused?.(sessionId, messageId, createdAt) ?? false : false
+    return sessionId ? this.options.messageRefused?.(sessionId, messageId, createdAt, cloudRevision) ?? false : false
   }
 
   private assertNotArchived(sessionId: string): void {
@@ -550,6 +552,8 @@ export function createSessionpageDeliveryBridge(
     providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
     /** The session queue's frozen inbox sources (session-life's session_pending_source). */
     claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
+    /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
+    runtimeRetired?: (agentUserId: string) => Promise<boolean>
   } = {},
 ): AgentRuntimeBridge {
   const statusFeed = options.agentStatus ?? agentStatusFeed
@@ -568,7 +572,7 @@ export function createSessionpageDeliveryBridge(
       ?? null,
     deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
-    sessionMessageRefused: (agentUserId, messageId, createdAt) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt),
+    sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
     // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
     // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
     ...(options.providerSessionIdForSession
@@ -592,6 +596,7 @@ export function createSessionpageDeliveryBridge(
     queuesAgentInbox: (agentUserId: string) => localDelivery.queuesInbox(agentUserId),
     injectAgentInbox: async (input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult> => {
       await localDelivery.waitUntilReady()
+      if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
       const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
       if (sessionId && options.ensureSessionReady) {
         const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')

@@ -50,6 +50,14 @@ const installApp = (actions?: string[], disabled: string[] = []) =>
   installedExtensions.set(['local'], { extensions: [appManifest(actions)], invalid: [], icons: {}, disabled, disclosure: {}, dock: [] } as never)
 const noApps = () => installedExtensions.set(['local'], { extensions: [], invalid: [], icons: {}, disabled: [], disclosure: {}, dock: [] } as never)
 
+// The assistant is retired (assistant-entry.ts ASSISTANT_PROMOTED off); these cases pin what its entries do while it is a feature.
+const promotion = vi.hoisted(() => ({ on: true }))
+vi.mock('../../../../apps/desktop/src/session/shared/extensions/assistant-entry', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  get ASSISTANT_PROMOTED() { return promotion.on },
+}))
+afterEach(() => { promotion.on = true })
+
 describe('decideAssistantEntry', () => {
   it('goes to the App when it is the trusted one for this account and on, its conversation the one beside it', () => {
     expect(decide()).toEqual(APP)
@@ -167,6 +175,7 @@ describe('openAssistantEntry', () => {
     ['switched off', () => installApp(undefined, [ASSISTANT_APP_ID])],
     ['a copy main does not trust', () => publishAssistantAppWord({ ...word, trusted: false })],
   ])('no assistant, the App %s: an entry sends nobody to set it up', (_why, arrange) => {
+    promotion.on = false
     arrange()
     publishAssistantShell(shell({ assistant: null, assistantState: 'none', chatId: null }))
     expect(readAssistantEntryTarget()).toEqual({ kind: 'setup' })
@@ -311,6 +320,7 @@ describe('openAssistantPageInApp', () => {
   })
 
   it('no assistant and the App not usable: 资料 sends nobody to set it up (not promoted); 连接应用 the user\'s installed connectors; the web build neither', () => {
+    promotion.on = false
     installApp(undefined, [ASSISTANT_APP_ID])
     publishAssistantShell(shell({ assistant: null, assistantState: 'none', chatId: null }))
     expect(openAssistantPageInApp('settings')).toBe(false)

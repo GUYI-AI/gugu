@@ -1,4 +1,5 @@
 export default {
+  "retired": {"setup": "个人助理已下线，不再开放认领。", "chatNote": "个人助理已下线，这段对话和文件都会保留。它的本地记忆在咕咕数据目录的 assistant/.claude/memory/ 下。"},
   "resourceKinds": {"memory": "记忆", "personality": "性格约定", "files": "资料", "skills": "技能", "schedules": "定时任务", "integrations": "应用", "voice-notes": "语音笔记", "tasks": "任务"},
   "library": {
     "emptyContent": "暂无补充说明。",
@@ -12,8 +13,8 @@ export default {
     "missingIndex": "暂无条目说明", "longTerm": "长期了解与约定",
     "guguProjects": "与咕咕项目页使用同一份项目。", "noGuguProjects": "暂无咕咕项目。", "stale": "已过时",
     "projectOrganizePrompt": "请先读取咕咕已有项目，帮我整理项目资料与索引。不要创建第二套项目；需要接入已有文件夹时，沿用咕咕的项目和挂载文件夹操作，先核对归属。",
-    "projectFolderSessions_one": "{{count}} 个会话",
-    "projectFolderSessions_other": "{{count}} 个会话"
+    "projectFolderSessions_one": "{{count}} 个 Agent",
+    "projectFolderSessions_other": "{{count}} 个 Agent"
   },
   "links": {
     "task": "查看工作：{{title}}", "unavailable": "这条关联消息已删除或当前无法访问",
@@ -28,7 +29,7 @@ export default {
     "skip": "跳过", "skipped": "已跳过",
     "count": "{{count}} 个问题", "flowHint": "选完后统一提交", "progress": "回答进度",
     "singleSelect": "单选", "multiSelect": "可多选", "review": "核对回答", "reviewTitle": "提交前核对",
-    "reviewHint": "确认后一次提交给智能体", "edit": "修改", "back": "返回", "noSelection": "未选择", "answerSeparator": "、",
+    "reviewHint": "确认后一次提交给 Agent", "edit": "修改", "back": "返回", "noSelection": "未选择", "answerSeparator": "、",
     "answerUnreadable": "无法读取回答详情",
     "title": "需要你确认", "other": "自行填写", "later": "稍后回答", "resume": "继续回答",
     "previous": "上一题", "next": "下一题", "submit": "提交回答", "submitting": "发送中…",
@@ -441,7 +442,7 @@ export default {
     "chatUnavailable": "暂时无法读取这个任务。",
     "starting": "正在开始",
     "workState": { "active": "进行中", "completed": "已完成", "cancelled": "已取消", "failed": "未完成" },
-    "collaborationLoading": "正在读取助理与任务 Agent 的协作记录…",
+    "collaborationLoading": "正在读取助理与 Agent 的协作记录…",
     "collaborationUnavailable": "暂时无法读取完整的协作记录。",
     "collaborationReady": "含个人助理的协作记录",
     "collaborationOlder": "加载更早的协作记录",
@@ -797,10 +798,10 @@ export default {
       "usage": "积分余额与用量",
       "subscriptions": "各家订阅的套餐与剩余",
       "general": "主题、语言、通知",
-      "interface": "侧栏与会话页的外观",
+      "interface": "侧栏与 Agent 页的外观",
       "model": "咕咕提供的模型与开关",
-      "sessions": "会话的默认行为",
-      "browser": "会话里的浏览器",
+      "sessions": "Agent 的默认行为",
+      "browser": "Agent 里的浏览器",
       "about": "版本与更新"
     },
     "subPhone": "{{name}}的专属设置。账号、会员和通用设置位于咕咕的「我的」中。",
@@ -811,19 +812,19 @@ export default {
     "usage": "查看用量",
     "danger": "关闭",
     "close": "关闭咕咕",
-    "closeNote": "清除它的记忆、性格、文件和定时任务。可选择是否删除它发起的会话。",
-    "closeNoteComputer": "清除它的记忆、性格和定时任务，与它的聊天将不再显示；可选择保留它发起的会话。",
+    "closeNote": "清除它的记忆、性格、文件和定时任务。可选择是否删除它创建的 Agent。",
+    "closeNoteComputer": "清除它的记忆、性格和定时任务，与它的聊天将不再显示；可选择保留它创建的 Agent。",
     "closeAction": "关闭"
   },
   "launched": "助理发起",
   "closeDialog": {
     "title": "关闭{{name}}？",
     "body": "它的记忆、性格、你提供的文件和定时任务将被清除，与它的聊天将不再显示。此操作无法撤销。",
-    "checking": "正在检查它发起的会话…",
-    "deleteStarted_one": "同时删除它发起的会话（{{count}} 个）",
-    "deleteStarted_other": "同时删除它发起的会话（{{count}} 个）",
-    "keepStartedNote": "不勾选则归档这些任务，可从任务历史中恢复。",
-    "unreadable": "无法读取它发起的会话，暂时无法关闭。请稍后重试。",
+    "checking": "正在检查它创建的 Agent…",
+    "deleteStarted_one": "同时删除它创建的 Agent（{{count}} 个）",
+    "deleteStarted_other": "同时删除它创建的 Agent（{{count}} 个）",
+    "keepStartedNote": "不勾选则归档这些 Agent，可从「Agent 历史」中恢复。",
+    "unreadable": "无法读取它创建的 Agent，暂时无法关闭。请稍后重试。",
     "confirm": "关闭并清除",
     "closing": "正在关闭…",
     "closed": "已关闭咕咕",
@@ -832,9 +833,9 @@ export default {
     "failedAt": {
       "check": "无法确认当前能否关闭，未删除任何数据。请稍后重试。",
       "schedules": "撤销定时任务失败，未删除任何数据。请重试。",
-      "started": "删除它发起的会话失败，助理本身未删除。请重试。",
+      "started": "删除它创建的 Agent 失败，助理本身未删除。请重试。",
       "identity": "删除助理失败，助理仍保留。请重试。",
-      "session": "助理已删除，但其余任务归档失败。",
+      "session": "助理已删除，但其余 Agent 归档失败。",
       "home": "助理已删除，但其运行环境未完全清理；开通新助理时将再次清理。"
     },
     "elsewhereTitle": "请在运行设备上关闭",

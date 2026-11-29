@@ -1,6 +1,6 @@
 import type { AgentSettingsTab } from './types'
 
-const availableTabs = new Set<unknown>(['profile', 'look', 'share-act', 'tasks', 'aimodel'])
+const availableTabs = new Set<unknown>(['profile', 'look', 'share-act', 'tasks', 'aimodel', 'webhooks'])
 
 /** Old links to removed panes resolve to the working profile instead of an empty pane. */
 export function resolveAgentSettingsTab(tab: unknown, assistant: boolean): AgentSettingsTab {

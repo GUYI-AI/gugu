@@ -12,13 +12,13 @@ import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
 import { attachmentBytes, attachmentPreview, downloadAttachment, localAttachmentUrl, openAttachmentInSystemApp, sourceKeyOf } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
-import { FileReadRevokedError, isFileIntegrityError, type FileProgress } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileIntegrityError, isFileReadRefusal, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
 import { holderOfflineText, offlineHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
-import { classifyDocumentPreview, type DocumentPreviewKind } from './documentPreview'
+import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES, unknownFileText, type DocumentPreviewKind } from './documentPreview'
 import { savedFileName } from '../../session/shared/extensions/app-runtime-protocol'
 import { chatFolderPreview } from '../preview/chat-folder-preview-registration'
 import type { FileTextSelection } from '../preview/FileTextContent'
@@ -35,7 +35,7 @@ const fileOpenLog = rendererLogger('chat/file-open')
 const READING_SAID_AFTER_MS = 500
 
 /** 预览、下载、交给系统应用打开的那个文件:名字、类型、大小,和字节从哪来(消息附件或历史「文件」页)。 */
-export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source'> & { document?: boolean }
+export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & { document?: boolean }
 
 /**
  * A file supplied directly by the opener, such as a workspace file or a draft attachment.
@@ -81,7 +81,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
     if (!document) throw new Error('gone')
     return { blob: new Blob([document.text], { type: file.mimeType }) }
   }
-  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, undefined, options.progress)
+  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, file.document ? undefined : file.fileMetadata, options.progress)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   return bytes
 }
@@ -91,7 +91,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  * ranges); anything else, its bytes — as text for what is read as text. A file gone throws `gone`. The chat's preview and
  * a peek beside an App (AppPeek) read it this one way.
  */
-type PreviewRead = { content: string | ArrayBuffer | null; binary?: boolean; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
+type PreviewRead = { content: string | ArrayBuffer | null; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
   constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof offlineHolder>>>, cause: unknown) { super(holderOfflineText(holder), { cause }) }
 }
@@ -135,6 +135,10 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
   // A `.ts` / `.mts` is TypeScript or a recording whatever type it was stored with; only its bytes tell. A recording is shown
   // like any video this preview cannot play.
   if (kind === 'text' && await isMpegTsVideo(file.fileName, blob)) return { content: null, binary: true, acknowledged }
+  if (kind === 'unsupported') {
+    const text = unknownFileText(await blob.arrayBuffer())
+    return text === null ? { content: null, binary: true, acknowledged } : { content: text, text: true, acknowledged }
+  }
   return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged }
 }
 
@@ -143,6 +147,8 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const kind = classifyDocumentPreview(file)
+  // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).
+  const readsUnknown = kind === 'unsupported' && file.sizeBytes > 0 && file.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES
   const key = file.source.kind === 'hosted' ? file.source.key : sourceKeyOf(file.source)
   const activeKey = useRef(key)
   const viewerRef = useRef<HTMLElement>(null)
@@ -157,7 +163,6 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
         const { UI_EVENTS } = await import('@/lib/uiEvents')
         window.dispatchEvent(new CustomEvent(UI_EVENTS.quoteMessage, { detail: { messageId: message!.id, source: message, senderName: file.fileName, content: selection ? selectedTextQuote(selection) : file.fileName } }))
       },
-      canSelectAll: !(mobile && kind === 'html') && kind !== 'image' && kind !== 'video' && kind !== 'unsupported',
     }), (error) => toast(error instanceof Error ? error.message : String(error), 'error'))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- source identity retains the menu snapshot across unrelated renders
   }, [key, file.fileName, message?.id, kind, mobile, toast, readOnly])
@@ -198,7 +203,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     const saying = setTimeout(() => { if (live) setSlow(true) }, READING_SAID_AFTER_MS)
     const source = file.source
     // A read that lands after the preview closed is released below; a failure then is not read again.
-    if (kind !== 'unsupported') void readOnce(async () => {
+    if (kind !== 'unsupported' || readsUnknown) void readOnce(async () => {
       try { return await readPreview(file, kind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
       catch (error) {
         if (!live) throw error
@@ -209,13 +214,20 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     }, { retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
       (done) => {
         release = done.release
-        // Shown before the server acknowledged the read: a refusal takes it down and says why.
-        done.acknowledged?.catch((error) => { if (!live) return; void release?.(); release = undefined; setRead(previewFailure(error, t)) })
+        // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
+        // nothing about the bytes: they stay.
+        done.acknowledged?.catch((error) => {
+          if (!live) return
+          if (!isFileReadRefusal(error)) { fileOpenLog.warn({ error }, 'read acknowledgement did not arrive; the shown bytes stay'); return }
+          void release?.(); release = undefined; setRead(previewFailure(error, t))
+        })
         if (!live) { void release?.(); return }
         setRead(done)
       },
       (error) => {
         if (!live) return
+        // An unknown type that could not be read stays what it was before reading: no preview.
+        if (kind === 'unsupported') { setRead({ content: null, binary: true }); return }
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
@@ -270,6 +282,6 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   if (file.source.kind === 'hosted' && !missing) for (const app of file.source.openIn ?? []) actions.push({ key: `open-in-${app.key}`, icon: SquareArrowRight, label: app.label, onSelect: app.open })
   const connection = besideOffline ? <ConnectionStatus state="device_offline" subject={besideOffline.machine || t('attachmentView.holderMachine')} testId="message-file-preview-connection" /> : undefined
   // `key`: a read again (the machine back) gives the HTML preview a new registration, so its files are asked for again.
-  const shown = read?.binary ? 'unsupported' : kind
-  return <MessageFilePreviewPanel key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, selectable: file.source.selectable, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? () => setAttempt(n => n + 1) : undefined} registerHtml={registerHtml} at={at} viewerRef={viewerRef} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={kind !== 'unsupported' && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported') ? undefined : openExternal} />
+  const shown = read?.binary ? 'unsupported' : read?.text ? 'text' : kind
+  return <MessageFilePreviewPanel key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, selectable: file.source.selectable, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? () => setAttempt(n => n + 1) : undefined} registerHtml={registerHtml} at={at} viewerRef={viewerRef} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && fraction === undefined && !stalled} {...(fraction === undefined ? {} : { loadingFraction: fraction })} {...(stalled ? { loadingLabel: t('chatArea.filePreview.stalled') } : {})} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported') ? undefined : openExternal} />
 }

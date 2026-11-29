@@ -10,7 +10,12 @@ import { ConversationRowContextMenu } from './ConversationRowContextMenu'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { useMarkChatsRead } from '../../hooks/useMarkChatsRead'
 import { hasUnreadInRows } from '../../session/shared/conversation-row-menu'
+import { RowHoverCardController } from '../ui/rowHoverCardController'
+import { useChatPreviewHover } from '../chatPreviewHover'
 import './group-topics.css'
+
+/** The topic menu's hover card: the topic's last messages beside its row. */
+const topicMenuPreviewCard = new RowHoverCardController('topic-menu')
 
 /** 行几何是 ListRow 的(会话列表同一把尺),这里只把菜单行的上下内距换成列表行的。 */
 const topicRowStyle = { padding: 'var(--row-pad) 10px' }
@@ -41,7 +46,8 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
   const menu = useRowContextMenu()
   const markRead = useMarkChatsRead()
   const calls = chatAttention(topic).askingYou
-  return <div className="gg-topic-menu-row" data-topic-id={topic.id} onContextMenu={menu.onContextMenu}>
+  const preview = useChatPreviewHover(topicMenuPreviewCard, topic)
+  return <><div className="gg-topic-menu-row" data-topic-id={topic.id} {...preview.hover} onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}>
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
       state={{ kind: 'topic', hasUnread: hasUnreadInRows([topic]), hasTopicsUnread: hasUnreadInRows(topics) }}
       run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
@@ -49,5 +55,5 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
       <ListRowContent title={topic.name}
         meta={<TopicAttention calls={calls} unread={chatHasUnread(topic)} />} />
     </MenuItem>
-  </div>
+  </div>{preview.card}</>
 }

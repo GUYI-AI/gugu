@@ -8,8 +8,6 @@
 import { useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
-import { isDuplicateAssistantChat } from './assistantChatList'
-import type { AssistantShellSnapshot } from './assistantShellBridge'
 import type { JoinedGroup } from './sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -61,11 +59,11 @@ const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:product-tour-on-screen'
 
 /** 壳:从聊天列表那一份算出项目行要的:哪个项目群的哪个话题叫到了你(owner 10-28:话题只算叫到你的)、列表里有哪些群。 */
-export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, assistant: AssistantShellSnapshot | null = null, loaded = true): SidebarChatSignals {
+export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, loaded = true): SidebarChatSignals {
   const listedGroups = loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null
   const groupCallingTopic = new Map<string, SidebarCallingTopic>()
   for (const chat of chats) {
-    if (chat.kind !== 'topic' || chat.is_muted || isDuplicateAssistantChat(chat, assistant)) continue
+    if (chat.kind !== 'topic' || chat.is_muted) continue
     const line = chat.source_chat_id ?? chat.id
     if (projectGroupChats.has(line) && chatAttention(chat).callsYou > 0 && !groupCallingTopic.has(line)) groupCallingTopic.set(line, { chatId: chat.id, name: chat.name ?? '' })
   }

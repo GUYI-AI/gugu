@@ -81,6 +81,7 @@ import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
+import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
 import {
   agentGroupLabel,
   sortAgentsByAvailability,
@@ -1850,6 +1851,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
       },
       onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
+      // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
+      onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
       canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),

@@ -16,22 +16,26 @@ const TEXT = 'A bubble long enough to wrap onto more lines when its column gets 
 // track is outside it (@@@avatar-track). groupSize rows per group; the last row of each group is its tail, with the track.
 // codeBlockRow: that row's bubble also holds what streamdown renders for a fenced code block (content-visibility:auto inline),
 // below a tall paragraph, so the bubble is in view while the code block is not.
-function Scene({ rows, groupSize = 2, codeBlockRow }: { rows: number; groupSize?: number; codeBlockRow?: number }) {
+// mine: the avatar slot after the column, as an own message draws it. scale: the list inside an ancestor's transform (a
+// popup scaling in as it opens).
+function Scene({ rows, groupSize = 2, codeBlockRow, mine, scale }: { rows: number; groupSize?: number; codeBlockRow?: number; mine?: boolean; scale?: number }) {
   const [width, setState] = useState(500)
   setWidth = setState
   // The scroller is positioned, as MessageList's is: the avatar tracks are absolute and scroll with their rows.
-  return <div data-scroller="" style={{ height: 300, width, overflowY: 'auto', position: 'relative' }}>
+  const avatar = (index: number) => <GroupAvatarSlot wide={false} groupedWithPrev={index % groupSize !== 0} groupedWithNext={index % groupSize !== groupSize - 1}><button>Avatar</button></GroupAvatarSlot>
+  return <div style={scale ? { transform: `scale(${scale})`, transformOrigin: '0 0' } : undefined}><div data-scroller="" style={{ height: 300, width, overflowY: 'auto', position: 'relative' }}>
     <div>{Array.from({ length: rows }, (_, index) =>
       <MessageRow key={index} messageId={String(index)}>
         <div style={{ display: 'flex' }}>
-          <GroupAvatarSlot wide={false} groupedWithPrev={index % groupSize !== 0} groupedWithNext={index % groupSize !== groupSize - 1}><button>Avatar</button></GroupAvatarSlot>
+          {!mine && avatar(index)}
           <div data-message-bubble-column="" style={{ flex: 1, minWidth: 0 }}><div data-message-bubble-row="">{TEXT}{index === codeBlockRow && <>
             <div style={{ height: 4000 }} />
             <div data-streamdown="code-block" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 200px' }}><pre data-code="">{'const x = 1\n'.repeat(8)}</pre></div>
           </>}</div></div>
+          {mine && avatar(index)}
         </div>
       </MessageRow>)}</div>
-  </div>
+  </div></div>
 }
 
 const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
@@ -117,4 +121,16 @@ it('keeps measuring a shown row when content inside its bubble is skipped', asyn
   await frames(3)
   // The paragraph wraps onto more lines, so the bubble grew; the layer follows it.
   expect(Number.parseFloat(layer(0).style.height)).toBeCloseTo(bubble(0).height, 0)
+})
+
+it('places an own message\'s avatar on its gutter while an ancestor is scaled', async () => {
+  // Rects are read through the transform, the margins written are layout px: the track lands on the gutter, not short of it.
+  await act(async () => root.render(<Scene rows={2} groupSize={2} mine scale={0.5} />))
+  await until('track placed', () => layer(1).style.marginLeft !== '')
+  await frames(3)
+  const gutter = row(1).querySelector<HTMLElement>('[data-message-bubble-column]')!.nextElementSibling as HTMLElement
+  expect(Number.parseFloat(layer(1).style.marginLeft)).toBeCloseTo(gutter.offsetLeft, 0)
+  expect(Number.parseFloat(layer(1).style.width)).toBeCloseTo(gutter.offsetWidth, 0)
+  // And it spans the group's bubbles in layout px: their on-screen span, unscaled.
+  expect(Number.parseFloat(layer(1).style.height) * 0.5).toBeCloseTo(expected(1), 0)
 })

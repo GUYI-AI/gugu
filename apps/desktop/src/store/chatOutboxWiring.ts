@@ -1,5 +1,5 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { isDmFriendshipRequired, messageForUser } from '../lib/userFacingError'
+import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
@@ -41,6 +41,7 @@ import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { messageFailureNotice } from '../lib/messageFailureNotice'
 import { messagePreviewLines } from '../lib/messagePreviews'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
+import { recordSentFile } from '../lib/fileAccess'
 
 export interface OutboxWiringIo {
   getImRepository(): Promise<AccountImRepository>
@@ -253,7 +254,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
         const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
         failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(isDmFriendshipRequired(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
+          ...(serverDenial(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
       }
     }
   }
@@ -335,7 +336,9 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         if (topicResults.has(record.clientMessageId)) topicResults.set(record.clientMessageId, delivered as CreatedTopic)
         return delivered
       }
-      return confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      const confirmed = await confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
+      if (record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
+      return confirmed
     },
     prepare: async (record) => {
       await beforeDeliverHooks.get(record.clientMessageId)?.()
@@ -398,6 +401,20 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onDiscarded: removeRow,
   })
+
+  /**
+   * A file this account just sent, once its message is confirmed, opens offline from the bytes it was sent from (main's
+   * record). The version lives in its chat's folder, which for a topic is the folder of the chat it came from; a chat not
+   * in the list says neither, so nothing is recorded.
+   */
+  function recordSent(record: OutboxRecord, sent: MessageItem, commit: CommitArgs): void {
+    const { file_item_id: itemId, file_version: version } = sent
+    const chat = io.chats().find(item => item.id === record.chatId)
+    if (!itemId || !version || !chat || !commit.sha256 || commit.size_bytes === undefined || record.senderUserId !== io.user()?.id) return
+    void recordSentFile({ source: 'managed-object', item_id: itemId, version, chat_id: chat.source_chat_id ?? chat.id,
+      file_name: commit.file_name, content_type: commit.content_type || 'application/octet-stream', size_bytes: commit.size_bytes, sha256: commit.sha256 })
+      .catch((error: unknown) => rendererLogger('chat/outbox').warn({ error: String(error) }, 'sent file version not recorded'))
+  }
 
   /**
    * A project chat's file, published from this device with its message. Publishing again is refused once the message

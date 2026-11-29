@@ -358,7 +358,7 @@ describe('inner sidebar', () => {
     expect(state.navigateToGroupRoot).toHaveBeenCalledWith('group', true);
   });
 
-  it('All › (the search view: no 「All N topics」 row under them) expands the topics in place and hides what sits below; the main area stays; ‹ Back brings it back', async () => {
+  it('the search icon (no 「All N topics」 row under them) expands the topics in place and hides what sits below; the main area stays; ‹ Back brings it back', async () => {
     topicsView('group', { total: 9 });
     openChat('group');
     await render();
@@ -381,11 +381,11 @@ describe('inner sidebar', () => {
     expect(readInnerSidebarTopicsAll()).toBeNull();
   });
 
-  it('no All › when level one already shows every topic', async () => {
-    topicsView('group', { total: 2 });
+  it('the search icon shows even with no joined topic: level two also lists the group\'s topics I have not joined', async () => {
+    topicsView('group', { total: 0 });
     openChat('group');
     await render();
-    expect(host.querySelector('[data-inner-topics-drill]')).toBeNull();
+    expect(host.querySelector<HTMLElement>('[data-inner-topics-drill]')!.dataset.innerTopicsDrill).toBe('all');
   });
 
   it('one flat list, no 「needs you」 / 「running」 headers, most recent first; needs you past 10 still shows; one 「Show more」 opens to Collapse', async () => {

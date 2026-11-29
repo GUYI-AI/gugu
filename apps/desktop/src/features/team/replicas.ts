@@ -64,6 +64,14 @@ export const teamUsagePage = replica({
     teamApi.myUsage({ cursor: cursor ?? undefined, limit: 50 }),
 })
 
+/** One page of the team's top-up history (administrators), newest first; page by cursor (null = the first). */
+export const teamTopupOrdersPage = replica({
+  name: 'teamTopupOrdersPage',
+  scope: 'account',
+  tags: [TEAM],
+  read: (_owner, _teamId: string, limit: number, cursor: string | null) => teamApi.topupOrders({ cursor: cursor ?? undefined, limit }),
+})
+
 /** The price of a top-up of this many credits (with a coupon). */
 export const teamTopupQuote = replica({
   name: 'teamTopupQuote',

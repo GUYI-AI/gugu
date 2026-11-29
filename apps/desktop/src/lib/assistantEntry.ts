@@ -101,7 +101,7 @@ export function decideAssistantEntry(input: {
   const ownerId = shell?.ownerId ?? null
   if (!ownerId) return WAIT
   const chatId = shell?.assistantState === 'found' ? shell.chatId : null
-  const trusted = !!word && word.ownerId === ownerId && word.trusted
+  const trusted = ASSISTANT_PROMOTED && !!word && word.ownerId === ownerId && word.trusted
   if (trusted && input.appEnabled === null) return WAIT
   if (trusted && input.appEnabled) {
     return { kind: 'app', extensionId: ASSISTANT_APP_ID, chatId: chatId && surfaces[ASSISTANT_APP_ID] === chatId ? chatId : null }

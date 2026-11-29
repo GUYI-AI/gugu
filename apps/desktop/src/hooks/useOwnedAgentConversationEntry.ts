@@ -1,5 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge'
+import { useMyAssistant } from '@/lib/myAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
 import { composeTaskDraft } from '@/lib/composeDraft'
@@ -40,8 +40,11 @@ export function useOwnedAgentConversationEntry(input: {
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
   // entry must not depend on the network-only contact relationship refresh.
-  const current = useRef({ ...input, readChats })
-  current.current = { ...input, readChats }
+  // The account's assistant (its binding, the same read on desktop and phone): its chat is a chat, not an owned agent's task.
+  const mine = useMyAssistant()
+  const assistantId = mine.state === 'value' ? mine.value.agentId : null
+  const current = useRef({ ...input, readChats, assistantId })
+  current.current = { ...input, readChats, assistantId }
   const generation = useRef(0)
   const cancelGroupRequest = useRef<GroupParticipantRequest | undefined>(undefined)
   useEffect(() => () => { ++generation.current; cancelGroupRequest.current?.() }, [input.ownerId])
@@ -52,7 +55,7 @@ export function useOwnedAgentConversationEntry(input: {
     const store = state.readChats()
     const peer = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId
     const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
-    if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === readAssistantShellBridge()?.getSnapshot()?.assistant?.id) return false
+    if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft
     const text = incoming ? incoming.append ? appendToDraft(chatId ? store.drafts?.[chatId] ?? '' : '', incoming.text) : incoming.text : chatId ? store.drafts?.[chatId] ?? '' : ''
@@ -117,6 +120,6 @@ export function useOwnedAgentConversationEntry(input: {
     })
     return true
   }, [])
-  useEffect(() => installOwnedAgentEntry({ open, owns: id => id !== readAssistantShellBridge()?.getSnapshot()?.assistant?.id && isOwnedAgent(current.current.contacts().find(contact => contact.id === id) ?? current.current.readChats().identitiesById[id], current.current.ownerId) }), [open, input.ownerId])
+  useEffect(() => installOwnedAgentEntry({ open, owns: id => id !== current.current.assistantId && isOwnedAgent(current.current.contacts().find(contact => contact.id === id) ?? current.current.readChats().identitiesById[id], current.current.ownerId) }), [open, input.ownerId])
   return open
 }

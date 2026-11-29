@@ -197,6 +197,9 @@ export type ChatCommands = {
    */
   onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
+  /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
+  onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
+
   /** Explicit native-phone retry starts one new attempt and preserves the old
    * ledger. This is not provider rewind or retry of an unaccepted message. */
   onRetryPhoneTask?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;

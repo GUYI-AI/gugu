@@ -2359,8 +2359,6 @@ export class SessionManager implements InboundRouter {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
     const assistant = input.sessionMeta?.guguAssistant;
-    const assistantOwnerId = isRecord(assistant)
-      && typeof assistant.ownerId === 'string' && assistant.ownerId.trim() ? assistant.ownerId : null;
     const callbacks: SessionCellCallbacks = {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
       onSessionStateChanged: () => this.syncRecord(record),
@@ -2419,10 +2417,6 @@ export class SessionManager implements InboundRouter {
         : {}),
       resolveAttachment: this.deps.resolveAttachment,
       acceptsImagePrompts: false,
-      ...(assistantOwnerId && this.deps.promptQueueStore ? {
-        assistantOwnerId,
-        queuedPromptsPersisted: () => record.queuePersistenceError === null,
-      } : {}),
       ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
       ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
       logger: this.deps.logger,

@@ -70,6 +70,17 @@ function withTopic(topics: TopicSummary[], topicChatId: string, row: TopicSummar
   return [row, ...rest].sort((a, b) => lastActivity(b) - lastActivity(a))
 }
 
+/** A line's topics by the message each grew from: what the anchor cards under the messages draw. */
+export function topicsBySourceMessage(topics: readonly TopicSummary[]): Map<string, TopicSummary[]> {
+  const index = new Map<string, TopicSummary[]>()
+  for (const topic of topics) {
+    const bucket = index.get(topic.source_message_id)
+    if (bucket) bucket.push(topic)
+    else index.set(topic.source_message_id, [topic])
+  }
+  return index
+}
+
 /**
  * The topics of a line (account replica). Each read records their access facts locally, as of the local revision
  * before the read. fail loud:话题列不出来就说列不出来,❌ 不许静默当成「这条线上没有话题」—— 那会让来源消息底下的锚点卡
@@ -148,16 +159,7 @@ export function useTopicsOfChat(sourceChatId: string | null): UseTopicsOfChatRes
     }
   }, [sourceChatId, reload, userId])
 
-  const bySourceMessageId = useMemo(() => {
-    if (!topics) return null
-    const index = new Map<string, TopicSummary[]>()
-    for (const topic of topics) {
-      const bucket = index.get(topic.source_message_id)
-      if (bucket) bucket.push(topic)
-      else index.set(topic.source_message_id, [topic])
-    }
-    return index
-  }, [topics])
+  const bySourceMessageId = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
 
   return { topics, bySourceMessageId, loading, error: failure ? failure.message ?? String(failure) : null, reload }
 }

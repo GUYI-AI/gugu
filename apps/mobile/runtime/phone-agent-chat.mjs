@@ -1,7 +1,7 @@
 import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
 import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
 import { uuid } from './phone-agent-store.mjs'
-import { matchIdPrefix, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
+import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
 
 const row = (value) => Array.isArray(value) ? value[0] : value
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
@@ -58,8 +58,14 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
     return data
   }
   // A msg id written as its first 8+ characters (idPrefix.ts, the desktop's matcher): matched in this chat, among what this
-  // agent may read; only the full id goes on.
+  // agent may read; only the full id goes on. `#N` is the message at seq N of this chat, on any of its timelines: the same read.
   const messageId = async (value, id, label) => {
+    const seq = messageSeqOf(value)
+    if (seq !== null) {
+      const [found] = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: `#${seq}`, p_chat_id: id }) ?? []
+      if (typeof found?.id !== 'string') throw new Error(`No message #${seq} you can read in this chat; message_history lists messages with their seq`)
+      return found.id
+    }
     const written = bare(value, 'msg')
     if (typeof written !== 'string' || !uuidPrefixRange(written)) return uuid(written, label)
     const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: written, p_chat_id: id }) ?? []
@@ -136,7 +142,7 @@ export function phoneChatReadTools({ agent, cloud, store, env }) {
       if (unavailable.length) directory.status_unavailable = unavailable.join('; ')
       return result(encodePhoneChatRows(directory))
     } },
-    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string' } } }, execute: (_callId, args) => history(args) },
+    { name: 'message_history', label: 'Read message history', description: "Reads a chat's main timeline or a given thread as your own Agent identity. Page with the returned seq and before_seq; hidden history and whispers are checked by the server against your identity.", parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' }, thread_root_id: { type: 'string', description: 'The thread\'s root: its msg: id, its first 8+ characters, or #<seq>.' } } }, execute: (_callId, args) => history(args) },
     { name: 'message_search', label: 'Search messages', description: 'Searches the messages in this chat you can actually read, returning their sources and seq; page with before_seq.', parameters: { type: 'object', required: ['chat_id', 'query'], properties: { chat_id: { type: 'string' }, query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100 }, before_seq: { type: 'integer' } } }, execute: (_callId, args) => history(args, true) },
   ]
 }

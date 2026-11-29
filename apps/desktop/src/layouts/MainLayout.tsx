@@ -256,7 +256,7 @@ function InnerLayout({
   const showSessionCreate = sessionHostAvailable && sessionCreateOpen && activeTab === 'chats'
   const showCreateSurface = showSessionCreate
   // #7199 手机上打开的是和个人助理那条私聊:整块换成助理 App(聊天 + 动态 / 任务 / 记忆 / 它的名字),「在看」由 App 按它摆着的那一格报。
-  const phoneAssistant = usePhoneAssistant(mobile)
+  const phoneAssistant = usePhoneAssistant(mobile && ASSISTANT_PROMOTED)
   const [assistantChatRequest, setAssistantChatRequest] = useState(0)
   // Answers where its conversation is drawn now (null: drawn as any chat). Desktop: the assistant App beside its conversation
   // when the entry goes there and that chat is the one beside it (lib/assistantEntry.ts); otherwise as any chat.
@@ -1071,7 +1071,7 @@ function InnerLayout({
                     <ChatListPanel
                       mobile={mobile}
                       hidden={chatListHidden}
-                      lead={mobile && ASSISTANT_PROMOTED && phoneAssistant.available ? <PhoneAssistantRow state={phoneAssistant} onOpen={openPhoneAssistant} /> : undefined}
+                      lead={phoneAssistant.available ? <PhoneAssistantRow state={phoneAssistant} onOpen={openPhoneAssistant} /> : undefined}
                       leadChatId={phoneAssistant.chatId}
                       headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
                       onChatSelected={(focusTarget = 'composer') => navigateMobile(() => {

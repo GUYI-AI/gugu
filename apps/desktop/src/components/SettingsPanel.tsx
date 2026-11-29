@@ -14,7 +14,7 @@ import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
-import { TeamSettingsUsage } from '@/features/team/TeamSettingsUsage'
+import { useTeamSession } from '@/features/team/context'
 import { TeamPage } from '@/features/team/TeamPage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
@@ -94,7 +94,7 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = hasTeamAccountMarker(user)
+  const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
   const sections = settingsSectionsForAccount(platformSections, user)
@@ -141,7 +141,7 @@ export function SettingsPanel({
       // This is a primary page now; keep its content while opting out of nested-page navigation.
       case 'files':    return <SettingsDetailNavigation.Provider value={null}><FileStorageSection onBack={back} /></SettingsDetailNavigation.Provider>
       case 'model':    return <ModelSection addRequested={addCustomModel} onAddClose={onCustomModelDialogClose} />
-      case 'usage':    return teamAccount ? <TeamSettingsUsage /> : <UsageSection />
+      case 'usage':    return <UsageSection />
       case 'about':    return <AboutSection />
       case 'help':     return <HelpSection />
       case 'permissions': return <PermissionsSection />
@@ -165,8 +165,9 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…)。
-  const sectionTitle = t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);团队页写团队自己的名字。
+  const sectionTitle = activeSection === 'team' && teamName ? teamName
+    : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
       <div

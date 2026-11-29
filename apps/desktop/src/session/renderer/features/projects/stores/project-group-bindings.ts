@@ -8,8 +8,8 @@ import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 const direct = (machine: string | null) => platform.capabilities.agentRuntime || machine === null;
 
 /**
- * 一台机器上每个本地项目绑的项目群(那台机器自己的回答;`machine` null = 这台电脑)。项目群那一层(projectGroupsStore)
- * 与聊天列表认助理工作间(useAssistantWorkrooms)都读这一份,❌ 各自再问那台机器。
+ * 一台机器上每个本地项目绑的项目群(那台机器自己的回答;`machine` null = 这台电脑)。项目群那一层(projectGroupsStore)读这一份,
+ * ❌ 各自再问那台机器。
  */
 export const projectGroupBindings = replica({
   name: 'projectGroupBindings',

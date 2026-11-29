@@ -52,7 +52,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的任务 Agent')
+  expect(h.container.textContent).toContain('这台手机上的 Agent')
   expect(h.container.textContent).not.toContain('可用')
 })
 

@@ -115,8 +115,8 @@ afterEach(async () => {
 
 // The typed text settles after the panel's debounce; the two queries answer on the next turns.
 const settle = async () => { for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(120) }) }
-async function render(text: string, tasks = true, names = false) {
-  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} names={names} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
+async function render(text: string, tasks = true) {
+  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
   await act(async () => updateSearchSession({ text }))
   await settle()
 }
@@ -672,17 +672,31 @@ describe('global search panel', () => {
   })
 })
 
-describe('names on the phone (no quick switcher beside the panel)', () => {
+describe('names in global search', () => {
   afterEach(() => publishContactSummaries([]))
   const nameRows = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-name]')]
 
   it('lists the groups and people the words name above the messages; a group opens its conversation', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
-    await render('设计', false, true)
+    await render('设计', false)
     expect(nameRows().map((row) => row.textContent)).toEqual(['设计组', '设计师小林'])
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
+  })
+
+  it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
+    publishChatSummaries([
+      { id: GROUP, kind: 'group', first_unread: null, calls: 0, name: '当前群' },
+      { id: OTHER, kind: 'topic', first_unread: null, calls: 0, name: '设计定稿' },
+    ])
+    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
+    await render('设计')
+    expect(nameRows().map(row => row.textContent)).toEqual(['设计定稿'])
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    expect(remote.opened).toEqual([conversationLink(OTHER)])
   })
 
   it('a person opens their contact details without creating a conversation', async () => {
@@ -690,24 +704,24 @@ describe('names on the phone (no quick switcher beside the panel)', () => {
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
     try {
-      await render('小林', false, true)
+      await render('小林', false)
       await act(async () => nameRows()[0]!.click())
       expect((openContact.mock.calls[0]![0] as CustomEvent).detail).toBe('person-1')
       expect(remote.opened).toEqual([])
     } finally { window.removeEventListener(UI_EVENTS.openContact, openContact) }
   })
 
-  it('a name alone is not "nothing found"; scoped searches and the desktop panel list no names', async () => {
+  it('a name alone is not "nothing found"; explicitly scoped searches omit names and the desktop includes them', async () => {
     remote.messages.mockResolvedValue({ data: [], error: null })
-    await render('设计组', false, true)
+    await render('设计组', false)
     expect(nameRows()).toHaveLength(1)
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await settle()
     expect(nameRows()).toHaveLength(0)
     resetSearchSession()
-    await render('设计组', false, false)
-    expect(nameRows()).toHaveLength(0)
+    await render('设计组')
+    expect(nameRows()).toHaveLength(1)
   })
 })
 
