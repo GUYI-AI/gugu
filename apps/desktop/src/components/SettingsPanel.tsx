@@ -15,7 +15,6 @@ import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { useTeamSession } from '@/features/team/context'
-import { TeamSettingsUsage } from '@/features/team/TeamSettingsUsage'
 import { TeamPage } from '@/features/team/TeamPage'
 import { PermissionsSection } from './settings/PermissionsSection'
 import { SettingsDetailNavigation, type SettingsDetailState } from './settings/SettingsDetailNavigation'
@@ -142,7 +141,7 @@ export function SettingsPanel({
       // This is a primary page now; keep its content while opting out of nested-page navigation.
       case 'files':    return <SettingsDetailNavigation.Provider value={null}><FileStorageSection onBack={back} /></SettingsDetailNavigation.Provider>
       case 'model':    return <ModelSection addRequested={addCustomModel} onAddClose={onCustomModelDialogClose} />
-      case 'usage':    return teamAccount ? <TeamSettingsUsage /> : <UsageSection />
+      case 'usage':    return <UsageSection />
       case 'about':    return <AboutSection />
       case 'help':     return <HelpSection />
       case 'permissions': return <PermissionsSection />

@@ -5,6 +5,7 @@ import { i18n } from '@/i18n'
 import { AuthContext } from '@/store/auth'
 import { TeamApiProvider, TeamProvider, TeamAccessGate } from '@/features/team/context'
 import { TeamPage } from '@/features/team/TeamPage'
+import { TeamUsageCredits } from '@/features/team/TeamUsageCredits'
 import { SettingsPanel } from '@/components/SettingsPanel'
 import { TeamAuthPane } from '@/features/team/TeamAuthPane'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
@@ -174,6 +175,17 @@ it('shows the team pool with its latest three top-ups and the rest one click awa
   await capture('admin-page')
   await click('充值记录')
   await until('the history dialog reads every top-up', () => document.querySelectorAll('[role=dialog] .gg-team-line').length === 4)
+})
+
+it('shows a member their month against their cap and what used it, in the usage page parts', async () => {
+  await mountTeam('member', mockTeamApi('member'), <TeamUsageCredits />)
+  await until('the month reads', () => Boolean(harness.container.querySelector('[data-testid=team-usage-month]')))
+  const strip = (key: string) => harness.container.querySelector(`[data-testid=team-usage-month-${key}]`)?.textContent
+  expect(strip('used')).toContain('126')
+  expect(strip('cap')).toContain('200')
+  expect(strip('left')).toContain('74')
+  expect(harness.container.querySelector('[data-testid=team-usage-records]')?.textContent).toContain('模型调用')
+  await capture('usage')
 })
 
 it('sets an optional cap for a selected batch with one command', async () => {

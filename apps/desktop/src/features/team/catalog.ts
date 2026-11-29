@@ -65,7 +65,7 @@ const zh = {
   poolRule: '预付积分，用完后全员暂停 AI', topupHistory: '充值记录', orderRefunded: '已退款', orderPartiallyRefunded: '部分退款',
   memberActions: '成员操作', selectedCount: '已选 {{count}} 人', monthUsage: '本月 {{used}}',
   topupCustom: '自定义', topupFrom: '100 起', creditsUnit: '积分', couponLink: '有优惠码？',
-  thisMonth: '本月', usedUncapped: '无个人上限', usageLeft: '剩 {{left}} / {{cap}}', usageFootnote: '每月 1 日重置；团队积分用完时全员暂停。',
+  thisMonth: '本月', usedUncapped: '无个人上限', myCap: '我的上限', monthLeft: '本月剩余', usageRecords: '消耗明细', usageFootnote: '每月 1 日重置；团队积分用完时全员暂停。',
   myMonth: '我本月 {{used}} / {{cap}}',
 }
 const en: Record<keyof typeof zh, string> = {
@@ -133,7 +133,7 @@ const en: Record<keyof typeof zh, string> = {
   poolRule: 'Prepaid credits. AI pauses for everyone when they run out.', topupHistory: 'Top-up history', orderRefunded: 'Refunded', orderPartiallyRefunded: 'Partly refunded',
   memberActions: 'Member actions', selectedCount: '{{count}} selected', monthUsage: 'This month {{used}}',
   topupCustom: 'Custom', topupFrom: 'From 100', creditsUnit: 'credits', couponLink: 'Have a code?',
-  thisMonth: 'This month', usedUncapped: 'No personal cap', usageLeft: '{{left}} left of {{cap}}', usageFootnote: 'Resets on the 1st of each month. AI pauses for everyone when team credits run out.',
+  thisMonth: 'This month', usedUncapped: 'No personal cap', myCap: 'My cap', monthLeft: 'Left this month', usageRecords: 'Usage details', usageFootnote: 'Resets on the 1st of each month. AI pauses for everyone when team credits run out.',
   myMonth: 'Me this month {{used}} / {{cap}}',
 }
 
