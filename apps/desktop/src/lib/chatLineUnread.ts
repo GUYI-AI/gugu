@@ -1,5 +1,5 @@
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 
 /**
  * 一段对话一行:话题的数并进它的来源行(手机消息列表、桌面一个列表同一个并法,❌ 各写一份)。
@@ -26,11 +26,11 @@ export function chatLineCalls(chats: readonly ChatItem[]): ReadonlyMap<string, n
  * 红数字之外的新消息只挂一个小灰点:这一行自己(主聊天,含回复串)有未读、却没有叫到你。
  * 话题里没叫到你的不点亮来源行(owner 10-28,同手机行与项目行);它们在内层栏话题那一行上挂灰点。
  */
-export function chatLineNews(chat: Pick<ChatItem, 'unread_count'>, calls: number): boolean {
-  return calls === 0 && chat.unread_count > 0
+export function chatLineNews(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
+  return calls === 0 && chatHasUnread(chat)
 }
 
 /** Keyboard navigation also honors a row explicitly marked unread. Muting only silences notifications. */
-export function chatLineIsUnread(chat: Pick<ChatItem, 'is_marked_unread' | 'unread_count'>, calls: number): boolean {
+export function chatLineIsUnread(chat: Pick<ChatItem, 'is_marked_unread' | 'first_unread' | 'calls'>, calls: number): boolean {
   return chat.is_marked_unread || calls > 0 || chatLineNews(chat, calls)
 }

@@ -26,10 +26,8 @@ export function readsWholeChat(kind: ChatKind): boolean {
 
 /** 一行会话的未读读数。三个字段语义不同,❌ 强求相等,❌ 在别处另算(owner 10-28、10-30)。 */
 export type ChatAttention = {
-  /** 这一行自己的全部未读:话题页签、行内原始数。 */
-  unread: number
-  /** 列表里算到你头上的:话题只算叫到你的(点名你、@all、回复你说的),其余会话算全部未读。 */
-  forYou: number
+  /** 这一行自己有没有未读(first_unread 不空)。 */
+  news: boolean
   /** 叫到你的:群与话题只算叫到你的,私聊每一条都算;免打扰照算(桌面一个列表的红数字,#2548)。 */
   callsYou: number
   /** 出窗口的徽标与横幅:免打扰为 0,其余同 callsYou。 */
@@ -89,18 +87,20 @@ export function visibleConversationRows<T extends ConversationVisibility & Pick<
   return chats.filter((chat) => !isHidden(chat))
 }
 
+/** This row has unread: a first unread message, or calls with none (marked unread, a native agent's notifications). */
+export function chatHasUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>): boolean {
+  return chat.first_unread !== null || chat.calls > 0
+}
+
 /**
  * 未读读数的**唯一公式**:列表、项目行、手机行、Dock / 托盘徽标、系统通知都读它。
- * 「叫到你」= 服务端 list_unread_locators.addressed_count(手动标未读算 1),与 agent 被叫醒同一判据。
- * 没有 locator = 没有未读(0),或本机刚手动标未读、还没刷新(1,与服务端「手动标记算 1」一致):照 unread_count。
+ * 「叫到你」= 服务端给的 calls(群类:点名你、@all、回复你说的;私聊:对方每一条;手动标未读算 1),与 agent 被叫醒同一判据。
  */
-export function chatAttention(chat: Pick<ChatItem, 'kind' | 'unread_count' | 'unread_locator' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
-  const addressed = chat.unread_locator ? chat.unread_locator.addressed_count : chat.unread_count
+export function chatAttention(chat: Pick<ChatItem, 'kind' | 'first_unread' | 'calls' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
   const hidden = isConversationHidden(chat)
-  const callsYou = hidden ? 0 : isRoomChat(chat.kind) ? addressed : chat.unread_count
+  const callsYou = hidden ? 0 : chat.calls
   return {
-    unread: chat.unread_count,
-    forYou: hidden ? 0 : chat.kind === 'topic' ? addressed : chat.unread_count,
+    news: chatHasUnread(chat),
     callsYou,
     askingYou: chat.is_muted ? 0 : callsYou,
   }
@@ -157,7 +157,9 @@ function createOptimisticChat(
     created_at: new Date().toISOString(),
     last_message_at: null,
     last_message_preview: null,
-    unread_count: 0,
+    first_unread: null,
+    calls: 0,
+    first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
     is_marked_unread: false,
@@ -205,14 +207,14 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
  * 一样在入列那一刻就发布收件箱。
  */
 export function isChatListed(
-  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'unread_count' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'first_unread' | 'calls' | 'is_marked_unread' | 'is_pinned'>,
   context: { activeChatId?: string | null; hasDraft?: boolean } = {},
 ): boolean {
   if (chat.kind === 'group' || chat.kind === 'topic') return true
   if (chat.last_message_at) return true
   // 以下都是「用户自己在这条空会话上留了痕」——抹掉它等于把用户的动作吞掉。
   if (chat.is_pinned) return true
-  if (chat.is_marked_unread || chat.unread_count > 0) return true
+  if (chat.is_marked_unread || chatHasUnread(chat)) return true
   if (context.hasDraft) return true
   // 正开着的会话不许从脚下消失(从通讯录点进来的空私聊就是这一条)。
   return chat.id === context.activeChatId
@@ -232,12 +234,12 @@ export function isChatListed(
 export const TOPIC_SINK_AFTER_DAYS = 7
 
 export function isSunkTopic(
-  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'unread_count' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'first_unread' | 'calls' | 'is_marked_unread' | 'is_pinned'>,
   now: number = Date.now(),
 ): boolean {
   if (chat.kind !== 'topic') return false
   // 用户自己留过痕的不沉:置顶、标未读、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
-  if (chat.is_pinned || chat.is_marked_unread || chat.unread_count > 0) return false
+  if (chat.is_pinned || chat.is_marked_unread || chatHasUnread(chat)) return false
   const last = new Date(chatActivityAt(chat)).getTime()
   if (!Number.isFinite(last)) return false
   return now - last >= TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
@@ -310,10 +312,10 @@ export function mergeFetchedChatsPreservingActiveLocal(
 
     // Read state is one versioned member-row tuple. A request started before mark_read/mark_unread commits
     // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
-    // unread_count independently from the cursor/manual bit that produced it.
+    // the unread fields independently from the cursor/manual bit that produced it.
     // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
     // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor and manual bit is
-    // not older, whatever the counts say, and its unread counts and locator are the server's for that cursor.
+    // not older, whatever the counts say, and its unread fields are the server's for that cursor.
     const fetchedReadStateVersion = fetched.read_state_version ?? 0
     const localReadStateVersion = local?.read_state_version ?? 0
     const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
@@ -324,8 +326,9 @@ export function mergeFetchedChatsPreservingActiveLocal(
         last_read_seq: local.last_read_seq,
         is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
+        first_unread: local.first_unread,
+        calls: local.calls,
+        first_call: local.first_call,
       }
     } else if (fetchedReadStateVersion === 0 && localReadStateVersion === 0
       && fetched.id === activeChatId && local && fetched.last_read_seq < local.last_read_seq) {
@@ -335,8 +338,9 @@ export function mergeFetchedChatsPreservingActiveLocal(
         last_read_seq: local.last_read_seq,
         is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
-        unread_count: local.unread_count,
-        unread_locator: local.unread_locator,
+        first_unread: local.first_unread,
+        calls: local.calls,
+        first_call: local.first_call,
       }
     }
     return next

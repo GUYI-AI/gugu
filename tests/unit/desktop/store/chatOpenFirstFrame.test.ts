@@ -318,8 +318,7 @@ describe('打开会话的第一帧', () => {
   })
 
   it('finishes an invalidated first read so unread navigation reaches presentation confirmation', async () => {
-    projectionStub.rows = [{ ...chatA, unread_count: 1, unread_locator: { stream_id: 'main:chatA', stream_kind: 'main',
-      thread_root_id: null, message_id: 'msgA1', message_seq: 1, unread_count: 1, cursor_seq: 0, version: 0, is_marked_unread: false } }, chatB]
+    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
     const confirm = vi.fn((event: Event) => {
@@ -342,8 +341,7 @@ describe('打开会话的第一帧', () => {
 
   it('selects a badged chat even if a hidden explicit scope already owns its reader', async () => {
     network.resolve()
-    projectionStub.rows = [{ ...chatA, unread_count: 1, unread_locator: { stream_id: 'main:chatA', stream_kind: 'main',
-      thread_root_id: null, message_id: 'msgA1', message_seq: 1, unread_count: 1, cursor_seq: 0, version: 0, is_marked_unread: false } }, chatB]
+    projectionStub.rows = [{ ...chatA, first_unread: { message_id: 'msgA1', seq: 1 }, calls: 1, first_call: null }, chatB]
     const harness = await mount(createElement(ScopedProbe, { chatId: 'chatA' }))
     try {
       await vi.waitFor(() => expect(sharedAccess.read('chatA').loading).toBe(false), WAIT)

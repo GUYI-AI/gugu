@@ -4,7 +4,7 @@
  * 悬停 = --hover,键盘焦点有环;「添加联系人」弹层标题 16/24。
  * 渲染的是真 ChatListPanel(共享 testHarness 的会话 store);只换掉设备、agent 在线态与加人搜索体这三处外部依赖。
  */
-import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { chat, createNode, createReactHarness, displayIdentity, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { i18n } from '@/i18n';
@@ -44,10 +44,10 @@ const now = Date.now();
 const recent = new Date(now - 5 * 60_000).toISOString();
 const longAgo = new Date(now - 60 * 24 * 60 * 60_000).toISOString();
 const chats = [
-  chat({ id: 'dm-1', kind: 'dm', peer_user_id: 'peer-lin', name: '', avatar: null, last_message_at: recent, last_message_preview: '周六去爬山吗?', unread_count: 3 }),
+  chat({ id: 'dm-1', kind: 'dm', peer_user_id: 'peer-lin', name: '', avatar: null, last_message_at: recent, last_message_preview: '周六去爬山吗?', ...unread(3) }),
   chat({ id: 'grp-1', kind: 'group', name: '周末小组', avatar: null, last_message_at: recent, last_message_preview: '好的', member_user_ids: ['peer-lin'] }),
-  chat({ id: 't-live', kind: 'topic', name: '去哪儿', source_chat_id: 'grp-1', last_message_at: recent, unread_count: 1 }),
-  chat({ id: 't-sunk', kind: 'topic', name: '上个月的事', source_chat_id: 'grp-1', last_message_at: longAgo, unread_count: 0 }),
+  chat({ id: 't-live', kind: 'topic', name: '去哪儿', source_chat_id: 'grp-1', last_message_at: recent, ...unread(1) }),
+  chat({ id: 't-sunk', kind: 'topic', name: '上个月的事', source_chat_id: 'grp-1', last_message_at: longAgo, ...unread(0) }),
 ];
 
 let harness: ReturnType<typeof createReactHarness>;

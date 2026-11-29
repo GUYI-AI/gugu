@@ -1,14 +1,33 @@
 import { cloudReadTarget, nativeItemId, writeRead } from './readWriter'
 import type { NativeUnreadTarget } from './nativeUnreadTargets'
 import { captureBulkReadIntent, manualUnreadAfterBulkReads } from './bulkReadIntent'
-import { chatDb } from './supabase'
 import { UI_EVENTS } from './uiEvents'
-import type { ChatItem, ChatUnreadLocator, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { persistManualUnread } from '../store/chatRealtimeMutations'
 import { rendererLogger } from './log'
 import type { UnreadLocatorCommit } from './chatUnreadLocatorWindow'
 
 const unreadLocatorLog = rendererLogger('chat/unread-locator')
+
+/** Where an unread opening lands: the first unread of the main line, and the first message there that calls on you. */
+export type UnreadLocator = {
+  stream_id: string
+  stream_kind: 'main' | 'thread'
+  thread_root_id: string | null
+  message_id: string
+  message_seq: number
+  first_addressed_message_id: string | null
+}
+
+export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
+  if (!chat?.first_unread) return null
+  return {
+    stream_id: `main:${chat.id}`, stream_kind: 'main', thread_root_id: null,
+    message_id: chat.first_unread.message_id, message_seq: chat.first_unread.seq,
+    first_addressed_message_id: chat.first_call?.message_id ?? null,
+  }
+}
 
 export function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
   void writeRead(cloudReadTarget(chatId, rootId, seq))
@@ -33,44 +52,33 @@ export function markManualUnreadAndRefresh(
     .then(() => deps.refresh({ acceptEmpty: true }))
 }
 
-// @@@mark-all-read — 给定范围内每条未读流(主线 + 每个话题)各发一次现成的已读 RPC。seq 取点击时 store 里的
-// next_message_seq-1:seq 是整个会话共用的计数(话题回复也占号),点击之后到的消息都比它大,留作未读;
-// 第一条未读已经比它大的流(store 还没跟上)跳过。部分失败不回滚,返回失败的会话数。
+// @@@mark-all-read — 范围内每个有未读(或标了未读)的会话,把主线读到点击那一刻 store 里知道的最新一条
+// (next_message_seq-1)。不先问服务端:store 若落后于服务端,就少标几条、剩下的照旧是未读,❌ 不会标到比本地知道的更靠后。
+// 点击之后到的消息都比它大,留作未读。部分失败不回滚,返回失败的会话数。
 export async function markChatsReadAndRefresh(deps: {
   chats: readonly ChatItem[]
   nativeReads?: readonly NativeUnreadTarget[]
   refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
 }): Promise<{ failedChats: number; error?: unknown }> {
-  const seenSeq = new Map(deps.chats.map((chat) => [chat.id, chat.next_message_seq - 1]))
-  const markedAtClick = new Set(deps.chats.filter(chat => chat.is_marked_unread).map(chat => chat.id))
+  const targets = deps.chats.filter((chat) => chatHasUnread(chat) || chat.is_marked_unread)
+    .map((chat) => ({ chatId: chat.id, seq: chat.next_message_seq - 1 }))
   const nativeReads = (deps.nativeReads ?? []).map(target => ({ ...target, itemIds: [...target.itemIds] }))
   const keyOf = (target: NativeUnreadTarget) => target.chatId ?? `native:${JSON.stringify([target.deviceId, target.conversationId])}`
-  const intent = captureBulkReadIntent([...seenSeq.keys(), ...nativeReads.map(keyOf)])
+  const intent = captureBulkReadIntent([...deps.chats.map((chat) => chat.id), ...nativeReads.map(keyOf)])
   try {
-    const { data, error } = await chatDb.rpc('list_unread_locators', { p_chat_id: null })
-    if (error) throw new Error(error.message)
-    const rows = (data ?? []) as Array<Record<string, unknown>>
-    const manuallyUnread = new Set([
-      ...rows.filter(row => row.is_marked_unread === true && !markedAtClick.has(String(row.chat_id))).map(row => String(row.chat_id)),
-    ])
     const failedChatIds = new Set<string>()
     let failure: unknown
-    await Promise.all([...rows.map(async (row) => {
-      const chatId = String(row.chat_id)
-      const seq = seenSeq.get(chatId)
-      if (seq === undefined || manuallyUnread.has(chatId) || Number(row.message_seq) > seq) return
-      const rootId = typeof row.thread_root_id === 'string' ? row.thread_root_id : null
+    await Promise.all([...targets.map(async ({ chatId, seq }) => {
       try {
         // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
-        await intent.run(chatId, () => writeRead(cloudReadTarget(chatId, rootId, seq), { answered: true }))
+        await intent.run(chatId, () => writeRead(cloudReadTarget(chatId, null, seq), { answered: true }))
       } catch (err) {
         failedChatIds.add(chatId)
         failure ??= err
-        unreadLocatorLog.error({ error: String(err), chatId, streamId: row.stream_id }, 'mark all read failed')
+        unreadLocatorLog.error({ error: String(err), chatId }, 'mark all read failed')
       }
     }), ...nativeReads.map(async target => {
       const id = keyOf(target)
-      if (target.chatId && manuallyUnread.has(target.chatId)) return
       try {
         for (let offset = 0; offset < target.itemIds.length; offset += 500) {
           await intent.run(id, async () => {
@@ -91,7 +99,7 @@ export async function markChatsReadAndRefresh(deps: {
 
 export type OpenableUnreadTarget = {
   chatId: string
-  locator: ChatUnreadLocator & { message_id: string; message_seq: number }
+  locator: UnreadLocator
 }
 
 /** consume: ends this opening's entry (seen, jumped to, or no longer presented); a newer entry for the chat survives it. */

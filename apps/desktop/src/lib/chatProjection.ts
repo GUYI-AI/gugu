@@ -12,7 +12,7 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
-import type { ChatItem, ChatUnreadLocator, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
@@ -48,6 +48,7 @@ import {
   type PlannerState,
   type ProjectionBatch,
   type ProjectionOperation,
+  type UnreadValue,
 } from './chatProjectionAlgebra'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from './accountRevisionRuntime'
 import {
@@ -350,7 +351,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
       const { data, error } = await chatDb.rpc('list_unread_locators_for_chats', { p_chat_ids: [...ids] }).abortSignal(signal)
       if (error) throw new Error(error.message)
-      const byChat = mergeUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
+      const byChat = foldUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
       return indexExact(ids, byChat as Map<string, unknown>)
     },
     presence: async (ids, signal) => {
@@ -816,36 +817,28 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-/** 同一 chat 的多条 stream locator 合成一条(取最早那条的位置、累加计数)。 */
-export function mergeUnreadRows(
+// TRANSITIONAL (PR 4 step b: list_rows) — the old per-stream unread rows folded into the delivery contract's three fields.
+// The only place the old function's shape is read; step b replaces this fold with list_rows and deletes it.
+// Legacy thread streams still count toward the totals as before; where to land is the main line's only (as before, an opening
+// lands in the main line).
+export function foldUnreadRows(
   rows: Array<Record<string, unknown> & { chat_id: string }>,
-): Map<string, ChatUnreadLocator & { chat_id: string }> {
-  const byChat = new Map<string, ChatUnreadLocator & { chat_id: string }>()
+): Map<string, UnreadValue> {
+  const byChat = new Map<string, UnreadValue>()
   for (const row of rows) {
-    const locator = {
-      chat_id: row.chat_id,
-      stream_id: String(row.stream_id),
-      stream_kind: row.stream_kind === 'thread' ? 'thread' as const : 'main' as const,
-      thread_root_id: typeof row.thread_root_id === 'string' ? row.thread_root_id : null,
-      message_id: typeof row.message_id === 'string' ? row.message_id : null,
-      message_seq: Number.isFinite(Number(row.message_seq)) ? Number(row.message_seq) : null,
-      unread_count: Number(row.unread_count),
-      addressed_count: addressedCount(row),
-      first_addressed_message_id: typeof row.first_addressed_message_id === 'string' ? row.first_addressed_message_id : null,
-      first_addressed_seq: row.first_addressed_seq == null ? null : Number(row.first_addressed_seq),
-      cursor_seq: Number(row.cursor_seq),
-      version: Number(row.version),
-      is_marked_unread: row.is_marked_unread === true,
-    }
+    const main = row.stream_kind !== 'thread'
+    const seq = Number(row.message_seq)
+    const position = typeof row.message_id === 'string' && Number.isFinite(seq) ? { message_id: row.message_id, seq } : null
+    const firstCall = main && typeof row.first_addressed_message_id === 'string' && row.first_addressed_seq != null
+      ? { message_id: row.first_addressed_message_id, seq: Number(row.first_addressed_seq) } : null
     const previous = byChat.get(row.chat_id)
-    if (!previous) { byChat.set(row.chat_id, locator.stream_kind === 'main' ? locator : { ...locator, first_addressed_message_id: null, first_addressed_seq: null }); continue }
-    const first = (locator.message_seq ?? Number.MAX_SAFE_INTEGER) < (previous.message_seq ?? Number.MAX_SAFE_INTEGER)
-      ? locator : previous
-    // A topic lands on its first addressed message, and only the main stream has a view to land in: a mention
-    // inside a reply thread still counts, but it is never where an opening lands.
-    const addressed = locator.stream_kind === 'main' && (locator.first_addressed_seq ?? Number.MAX_SAFE_INTEGER) < (previous.first_addressed_seq ?? Number.MAX_SAFE_INTEGER) ? locator : previous
-    byChat.set(row.chat_id, { ...first, unread_count: previous.unread_count + locator.unread_count, addressed_count: previous.addressed_count + locator.addressed_count,
-      first_addressed_message_id: addressed.first_addressed_message_id, first_addressed_seq: addressed.first_addressed_seq })
+    byChat.set(row.chat_id, {
+      chat_id: row.chat_id,
+      first_unread: (main ? position : null) ?? previous?.first_unread ?? null,
+      first_call: firstCall ?? previous?.first_call ?? null,
+      addressed: (previous?.addressed ?? 0) + addressedCount(row),
+      total: (previous?.total ?? 0) + Number(row.unread_count),
+    })
   }
   return byChat
 }

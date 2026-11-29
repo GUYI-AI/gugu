@@ -12,7 +12,7 @@ import { replaceEqualDeep } from '@tanstack/react-query'
 import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
 import { IN_FILTER_CHUNK } from '@gugu/core/shared/inChunks'
 import type { SystemNotice } from '@gugu/core/shared/ui/systemNotice'
-import type { ChatItem, ChatKind, ChatStatus, ChatUnreadLocator, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { compareChatsByActivityDesc, fallbackChatName, isRoomChat, mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
@@ -128,7 +128,8 @@ export type MembershipValue = {
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 export type IdentityValue = { id: string } & Record<string, unknown>
-export type UnreadValue = ChatUnreadLocator & { chat_id: string }
+// TRANSITIONAL (PR 4 step b: list_rows): addressed / total exist only because the old rows do not say calls per kind.
+export type UnreadValue = { chat_id: string; first_unread: ChatMessagePosition | null; first_call: ChatMessagePosition | null; addressed: number; total: number }
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null }
@@ -534,8 +535,10 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
     last_message_at: nativeNewer ? nativeAt : messageVisible ? messageAt : null,
     last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
     last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
-    unread_count: locator?.unread_count ?? 0,
-    unread_locator: locator,
+    first_unread: locator?.first_unread ?? null,
+    // TRANSITIONAL (PR 4 step b: list_rows gives calls itself): rooms count what calls on you, dm / ai every message.
+    calls: locator ? (isRoomChat(chat.kind) ? locator.addressed : locator.total) : 0,
+    first_call: locator?.first_call ?? null,
     pinned_message_id: chat.pinned_message_id,
     last_read_seq: own.last_read_seq,
     is_marked_unread: own.is_marked_unread,

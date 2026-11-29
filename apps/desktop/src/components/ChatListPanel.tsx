@@ -245,8 +245,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         data-unavailable-project={unavailable?.id}
         data-join={joinPos}
         data-join-on={joinOnScreen || undefined}
-        data-unread-stream-id={chat.unread_locator?.stream_id ?? undefined}
-        data-unread-message-id={chat.unread_locator?.message_id ?? undefined}
+        data-unread-message-id={chat.first_unread?.message_id ?? undefined}
         selected={isActive}
         pinned={chat.is_pinned}
         emphasis={unreadCount > 0 || newsDot}
@@ -672,14 +671,14 @@ export function ChatListPanel({
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
       sessionPage.openChat(chat.id, false)
-      if (chat.unread_locator) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
+      if (chat.first_unread) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })
       return
     }
     // A phone's list covers the chat it reopens, so a tap there is an opening (#6530), not a jump inside a chat on screen;
     // a group's row reopens the topic standing under it, as on the desktop screen (showChatOnPhone).
-    if (chat.unread_locator || mobile) {
+    if (chat.first_unread || mobile) {
       void (mobile ? openUnreadChat(showChatOnPhone(chat.id, true), false) : openUnreadChat(chat.id)).catch((error) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })

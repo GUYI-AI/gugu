@@ -21,6 +21,7 @@ import { appHostLayerSlotKey, installAppHostLayerBridge, readAppHostLayerBridge,
 import { installedExtensions } from '../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions'
 import { appConversationPanelCollapsed, setAppConversationPanelCollapsed } from '../../../../apps/desktop/src/session/renderer/features/apps/app-conversation-panel'
 import { EXTENSION_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
+import { unread } from '../../../support/testHarness'
 
 // Where Apps are (a task host): the no-App 开通 opens the Apps page there; the web build has none.
 const host = vi.hoisted(() => ({ sessionHost: true }))
@@ -331,11 +332,9 @@ describe('openAssistantPageInApp', () => {
 })
 
 describe('assistantEntryUnread', () => {
-  it('is the chat\'s own unread; unknown is not a zero', () => {
-    expect(assistantEntryUnread([{ id: DM, unread_count: 2 }], DM)).toBe(true)
-    expect(assistantEntryUnread([{ id: DM, unread_count: 0 }], DM)).toBe(false)
-    expect(assistantEntryUnread([{ id: OTHER, unread_count: 3 }], DM)).toBeNull()
-    expect(assistantEntryUnread([{ id: DM, unread_count: Number.NaN }], DM)).toBeNull()
-    expect(assistantEntryUnread([{ id: DM, unread_count: -1 }], DM)).toBeNull()
+  it('is the chat\'s own unread; a chat not in the list is unknown, not a zero', () => {
+    expect(assistantEntryUnread([{ id: DM, ...unread(2) }], DM)).toBe(true)
+    expect(assistantEntryUnread([{ id: DM, ...unread(0) }], DM)).toBe(false)
+    expect(assistantEntryUnread([{ id: OTHER, ...unread(3) }], DM)).toBeNull()
   })
 })

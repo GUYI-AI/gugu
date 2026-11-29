@@ -33,8 +33,8 @@ export interface ColdStartInput {
   maxSeq: number
   // latest seq that should exist anywhere in the chat = chat.next_message_seq - 1 (counts thread replies).
   expectedTailSeq: number
-  // @@@2160 — an INDEPENDENT "something is unread" signal: chat-row unread_count > 0. It is derived from the
-  // read watermark (last_read_seq vs server messages via count_unread_per_chat), NOT from next_message_seq,
+  // @@@2160 — an INDEPENDENT "something is unread" signal: the chat row has unread (chatHasUnread). It is derived from
+  // the read watermark (the server's first unread after last_read_seq), NOT from next_message_seq,
   // so it stays true even when next_message_seq is momentarily stale. It's the second channel that catches a
   // just-inserted message the seq math missed (see decideColdStartFetch).
   hasPositiveUnread: boolean
@@ -48,7 +48,7 @@ export function decideColdStartFetch({ hasCache, maxSeq, expectedTailSeq, hasPos
   if (expectedTailSeq - maxSeq <= 0) {
     // @@@2160 — but expectedTailSeq is chat.next_message_seq - 1, and that chat-row counter can LAG a
     // just-inserted message (the message row and the chat-row bump arrive on different channels). When it
-    // lags, expectedTailSeq looks gap-free while a real newer message exists. unread_count is the independent
+    // lags, expectedTailSeq looks gap-free while a real newer message exists. The row's unread is the independent
     // read-watermark signal that contradicts "nothing new" → we must NOT trust the gap-free read: issue a
     // bounded loadNewer(seq > cursor) to authoritatively re-check the mainline tail. Bounded + result-side
     // degrade keeps cached paint immediate and never full-reloads; a thread-only / already-caught-up false

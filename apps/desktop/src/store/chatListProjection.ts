@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react'
-import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
+import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { createChatNotificationPayload, shouldNotify } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
@@ -158,7 +158,7 @@ export function acknowledgeOnScreenChatRows(
     // with a new optimistic version would defeat the merge's stale-response protection.
     const [basis] = mergeFetchedChatsPreservingActiveLocal([chat], current ? [current] : [], chat.id,
       { preserveMissingActive: false })
-    if (basis.unread_count <= 0 || (basis.unread_locator && basis.unread_locator.stream_kind !== 'main')) return basis
+    if (!chatHasUnread(basis)) return basis
     const visible = context.visibleSeqOf ? context.visibleSeqOf(chat.id) : Number.POSITIVE_INFINITY
     const seq = Math.min(Math.max(basis.last_read_seq, basis.next_message_seq - 1), visible)
     if (seq <= basis.last_read_seq) return basis

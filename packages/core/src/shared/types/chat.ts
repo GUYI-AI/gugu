@@ -19,25 +19,8 @@ export type MessageDeliveryStatus = 'delivered' | 'read'
 export type GroupMemberType = 'human' | 'agent'
 export type NotificationLevel = 'all' | 'important' | 'none'
 
-export type ChatUnreadLocator = {
-  stream_id: string
-  stream_kind: 'main' | 'thread'
-  thread_root_id: string | null
-  message_id: string | null
-  message_seq: number | null
-  unread_count: number
-  /**
-   * 未读里叫到你的条数:点名你、@all,或回复你说的那条(服务端 list_unread_locators.addressed_count)。手动标未读算 1。
-   * 必有:缺这一列是协议错误(chatProjection 读到就抛);本机缓存里缺它的行按无效缓存重建(localSyncDb)。
-   */
-  addressed_count: number
-  /** 第一条未读里叫到你的消息:打开话题落在这里。手动标未读、老后端没有这一条(null/缺席),照常落在最新处。 */
-  first_addressed_message_id?: string | null
-  first_addressed_seq?: number | null
-  cursor_seq: number
-  version: number
-  is_marked_unread: boolean
-}
+/** A message position in a conversation's main line. */
+export type ChatMessagePosition = { message_id: string; seq: number }
 
 export interface ChatItem {
   id: string
@@ -67,9 +50,15 @@ export interface ChatItem {
   last_message_preview: string | null
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
-  unread_count: number
-  /** The server-owned stream/message locator for the first unread projection. */
-  unread_locator?: ChatUnreadLocator | null
+  /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
+  first_unread: ChatMessagePosition | null
+  /**
+   * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm or AI chat every
+   * message from the other side. Marked unread counts at least 1.
+   */
+  calls: number
+  /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
+  first_call: ChatMessagePosition | null
   pinned_message_id: string | null
   last_read_seq: number
   /** Durable manual-unread bit from this member's read-state row. */

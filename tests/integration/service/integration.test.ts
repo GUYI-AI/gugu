@@ -133,7 +133,7 @@ describe('Chat Service', () => {
       expect(chat.id, 'chat.id is missing').toBeTruthy()
       expect(chat.kind, 'chat.kind is missing').toBeTruthy()
       expect(CHAT_KINDS, `unexpected chat.kind: ${chat.kind}`).toContain(chat.kind)
-      expect(typeof chat.unread_count, 'chat.unread_count should be a number').toBe('number')
+      expect(typeof chat.calls, 'chat.calls should be a number').toBe('number')
     }
   })
 

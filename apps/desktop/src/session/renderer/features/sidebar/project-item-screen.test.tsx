@@ -24,7 +24,7 @@ vi.mock('@renderer/features/projects/project-presence', () => ({ projectPresence
 vi.mock('@/components/chat/ProjectRowContextMenu', () => ({ ProjectRowContextMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 // The chat list's signals and the chat opener: a topic calling you is reached through its project row (below).
-const chats = vi.hoisted(() => ({ openChat: vi.fn(), rows: null as unknown[] | null, signals: null as null | { groupUnread: Map<string, number>; groupCallingTopic: Map<string, { chatId: string; name: string }> } }));
+const chats = vi.hoisted(() => ({ openChat: vi.fn(), rows: null as unknown[] | null, signals: null as null | { groupCallingTopic: Map<string, { chatId: string; name: string }> } }));
 // The account's project rows, when a case names them; else the real store's.
 vi.mock('@renderer/lib/stores/app-state', async (original) => {
   const real = await original<typeof import('@renderer/lib/stores/app-state')>();
@@ -75,11 +75,11 @@ it('a project row whose count comes from a topic calling you opens that topic as
   const root = createRoot(host);
   try {
     // Control: the count is the group's own main line — the project opens, no chat.
-    chats.signals = { groupUnread: new Map([['trial-group', 2]]), groupCallingTopic: new Map() };
+    chats.signals = { groupCallingTopic: new Map() };
     await act(async () => root.render(<SidebarProjectItem projectId="trial" />));
     await act(async () => (host.querySelector('[data-project-row="trial"]') as HTMLElement).click());
     expect(chats.openChat).not.toHaveBeenCalled();
-    chats.signals = { groupUnread: new Map([['trial-group', 1]]), groupCallingTopic: new Map([['trial-group', { chatId: 'topic-1', name: 'Release' }]]) };
+    chats.signals = { groupCallingTopic: new Map([['trial-group', { chatId: 'topic-1', name: 'Release' }]]) };
     // The row is an observer (memoized): remount so it reads the new signals.
     await act(async () => root.render(<SidebarProjectItem key="calling" projectId="trial" />));
     await act(async () => (host.querySelector('[data-project-row="trial"]') as HTMLElement).click());

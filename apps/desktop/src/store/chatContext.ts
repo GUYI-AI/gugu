@@ -320,7 +320,7 @@ export function useChatsWhile(needed: boolean): ChatItem[] {
 
 /** 活动字段(最后一条、未读、水位)由列表和消息流自己读;对话本身的字段才算这条对话变了。 */
 const CHAT_ACTIVITY_BLANK = {
-  last_message_at: null, last_message_preview: null, last_message_notice: null, last_message_failure: null, unread_count: 0, unread_locator: null,
+  last_message_at: null, last_message_preview: null, last_message_notice: null, last_message_failure: null, first_unread: null, calls: 0, first_call: null,
   last_read_seq: 0, is_marked_unread: false, read_state_version: 0, member_updated_at: null, next_message_seq: 0,
 }
 

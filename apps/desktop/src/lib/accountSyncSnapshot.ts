@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from './chatProjectionAlgebra'
-import { membershipValue, mergeUnreadRows } from './chatProjection'
+import { membershipValue, foldUnreadRows } from './chatProjection'
 import { displayIdentityFromRow } from './displayIdentity'
 import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionRuntime'
 import { imSelectors, writeChatRows, type AccountImRepository } from './imRepository'
@@ -47,7 +47,7 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     preview: sendGroupPreview(preview.send_group_size) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
   })
-  const unread = mergeUnreadRows(snapshot.unread as Array<Record<string, unknown> & { chat_id: string }>)
+  const unread = foldUnreadRows(snapshot.unread as Array<Record<string, unknown> & { chat_id: string }>)
   for (const chat of snapshot.chats) put('unread', chat.id, unread.get(String(chat.id)) ?? null)
   const overrides = new Map(snapshot.overrides.map((value) => [value.target_kind === 'group' ? `group/${value.target_id}` : value.contact_user_id, value]))
   for (const identity of snapshot.identities) put('override', identity.id, overrides.get(identity.id) ?? null)

@@ -2,7 +2,7 @@ import type { PersonalConversationHiding } from '../../lib/hideListedConversatio
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {
@@ -73,7 +73,7 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
   const { focusedChatId, split = [] } = useSidebarChatView()
   const needle = query.trim().toLocaleLowerCase()
   const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
-  const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).forYou, 0)
+  const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).callsYou, 0)
   const list = useRef<HTMLDivElement>(null)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
   // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
@@ -142,7 +142,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
   const { t } = useTranslation('messaging')
   const menu = useRowContextMenu()
   const calls = chatAttention(topic).callsYou
-  const unread = <TopicAttention calls={calls} unread={topic.unread_count > 0} />
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>

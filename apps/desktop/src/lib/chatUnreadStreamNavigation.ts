@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type SetStateAction } from 'react'
-import type { ChatItem, ChatUnreadLocator, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { cloudReadTarget, writeRead } from './readWriter'
 import {
   openStreamAtLocator as runOpenStreamAtLocator,
   requestUnreadMessageReveal,
+  unreadLocatorOf,
   type OpenableUnreadTarget,
+  type UnreadLocator,
   type CapturedUnreadEntry,
 } from './chatUnreadLocator'
 import { getUnreadLocatorWindow } from './chatUnreadLocatorMessages'
@@ -44,7 +46,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   const [unreadEntries, setUnreadEntries] = useState<Record<string, CapturedUnreadEntry & { epoch: number }>>({})
   useEffect(() => () => { locatorNavigationRef.current.clear() }, [deps.user?.id])
 
-  const consumeUnreadEntry = useCallback((chatId: string, locator: ChatUnreadLocator) => {
+  const consumeUnreadEntry = useCallback((chatId: string, locator: UnreadLocator) => {
     setUnreadEntries((previous) => {
       if (previous[chatId]?.locator !== locator) return previous
       const { [chatId]: _consumed, ...remaining } = previous
@@ -82,9 +84,9 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
     [...locatorNavigationRef.current.values()].some((target) => target.chatId === chatId && target.epoch === getMessageSnapshotEpoch(chatId)
       && target.locator.stream_kind === 'thread' && target.locator.thread_root_id === rootId), [getMessageSnapshotEpoch])
 
-  const openStreamAtLocator = useCallback(async (chatId: string, saved?: ChatUnreadLocator, viewport?: HTMLElement | null): Promise<void> => {
+  const openStreamAtLocator = useCallback(async (chatId: string, saved?: UnreadLocator, viewport?: HTMLElement | null): Promise<void> => {
     const deps = latestDeps.current
-    const locator = saved ?? deps.chatsRef.current.find((chat) => chat.id === chatId)?.unread_locator
+    const locator = saved ?? unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))
     if (!locator) {
       deps.setActiveChatId(chatId)
       return
@@ -168,7 +170,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   // @@@6530 微信式打开:有未读的会话也停在最新处,与已读会话同一条路(尾部对账落定时水位提交到尾、角标清零)。
   // 第一条未读只记下来给「↑ N 条新消息」,点了才走上面的定位;话题流未读、当前会话再点仍直接定位。
   const captureUnreadEntry = useCallback((chatId: string) => {
-    const locator = deps.chatsRef.current.find((chat) => chat.id === chatId)?.unread_locator
+    const locator = unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))
     if (locator?.message_id && locator.message_seq != null) {
       const saved = { ...locator, message_id: locator.message_id, message_seq: locator.message_seq }
       const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, consume: () => consumeUnreadEntry(chatId, saved) }
@@ -177,7 +179,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
   const openUnreadChat = useCallback(async (chatId: string, alreadyOpen = latestDeps.current.activeChatIdRef.current === chatId): Promise<void> => {
     const deps = latestDeps.current
-    const locator = deps.chatsRef.current.find((chat) => chat.id === chatId)?.unread_locator
+    const locator = unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))
     if (locator && (locator.stream_kind === 'thread' || alreadyOpen)) return openStreamAtLocator(chatId)
     captureUnreadEntry(chatId)
     deps.setActiveChatId(chatId)

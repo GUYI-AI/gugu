@@ -12,7 +12,7 @@ import * as attachmentReader from '../../../apps/desktop/src/lib/attachmentBytes
 import { followRendererSession, queryClient as attachmentQueryClient } from '../../../apps/desktop/src/lib/replica'
 
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
-import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders } from '../../support/testHarness'
+import { createNode, createReactHarness, clickElement, deferred, message, renderWithAppProviders, unread } from '../../support/testHarness'
 import { chatWindowStub } from '../../support/chatWindowStub'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 
@@ -388,10 +388,10 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
   type Row = {
     id: string; kind: string; name: string
     source_chat_id?: string | null; last_message_at?: string
-    is_pinned?: boolean; is_marked_unread?: boolean; unread_count?: number
+    is_pinned?: boolean; is_marked_unread?: boolean; first_unread?: { message_id: string; seq: number } | null; calls?: number; first_call?: { message_id: string; seq: number } | null
   }
   const chat = (id: string, over: Partial<Row> = {}): Row =>
-    ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', unread_count: 0, ...over })
+    ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', ...unread(0), ...over })
   const topicRow = (id: string, source: string, over: Partial<Row> = {}): Row =>
     chat(id, { kind: 'topic', source_chat_id: source, ...over })
   const byTime = (a: Row, b: Row) => (b.last_message_at ?? '').localeCompare(a.last_message_at ?? '')
@@ -510,14 +510,14 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
   it('有未读的话题不受 3 条上限，读完就回到上限之内', async () => {
     const { groupTopicsBySource, splitSunkTopics } = await nest()
     const rows = Array.from({ length: 5 }, (_, index) => topicRow(
-      `v${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z`, unread_count: index === 0 ? 3 : 0 },
+      `v${index + 1}`, 'g1', { last_message_at: `2026-09-${String(10 + index).padStart(2, '0')}T00:00:00Z`, ...unread(index === 0 ? 3 : 0) },
     ))
     const nesting = groupTopicsBySource([chat('g1'), ...rows] as never, all, byTime as never, allListed)
     const split = splitSunkTopics(nesting.bySource.get('g1') ?? [], () => false)
     expect(split.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3', 'v1'])
     expect(split.sunk.map((r) => r.id)).toEqual(['v2'])
-    // 阴控:同一条读完(unread_count 0)就照常按条数收进「更多」。
-    const read = rows.map((r) => ({ ...r, unread_count: 0 }))
+    // 阴控:同一条读完(没有未读)就照常按条数收进「更多」。
+    const read = rows.map((r) => ({ ...r, ...unread(0) }))
     const after = splitSunkTopics(groupTopicsBySource([chat('g1'), ...read] as never, all, byTime as never, allListed).bySource.get('g1') ?? [], () => false)
     expect(after.live.map((r) => r.id)).toEqual(['v5', 'v4', 'v3'])
     expect(after.sunk.map((r) => r.id)).toEqual(['v2', 'v1'])

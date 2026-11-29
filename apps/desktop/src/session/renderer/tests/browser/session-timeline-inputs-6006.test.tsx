@@ -10,6 +10,7 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import type { DisplayIdentity } from '@/lib/displayIdentity';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 const harness = vi.hoisted(() => ({
   store: undefined as { chatState: ChatState; messageCount: number; scrollToItem: (id: string) => void } | undefined,
@@ -174,7 +175,7 @@ describe('#6006 live minimap inputs', () => {
     await until('owner tick before group identity arrives', () => !!tickFor('Owner question'));
     await page.elementLocator(tickFor('Owner question')).hover();
     await until('unknown destination preserves the current preview', () => document.querySelector('[data-slot="preview-card-content"]')?.textContent?.includes('private narration body') === true);
-    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Test group', unread_count: 0 }]);
+    publishChatSummaries([{ id: 'group', kind: 'group', name: 'Test group', ...unread(0) }]);
     await until('group identity removes folded narration without another transcript update', () => {
       const preview = document.querySelector('[data-slot="preview-card-content"]');
       return preview?.textContent?.includes('Owner question') === true && !preview.textContent.includes('private narration body');

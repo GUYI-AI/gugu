@@ -614,6 +614,10 @@ function requiredFiniteNumber(value: unknown, label: string): number {
   return value
 }
 
+function isMessagePosition(value: unknown): boolean {
+  return value === null || (isRecord(value) && typeof value.message_id === 'string' && Number.isInteger(value.seq))
+}
+
 function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string): LocalImRow {
   if (!isRecord(raw) || raw.accountId !== accountId) throw new Error(`invalid current ${store} row`)
   try {
@@ -628,8 +632,10 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id
         || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-      // 10-28 之前的客户端落的行没有 addressed_count:按无效缓存走快照重建,❌ 拿全部未读顶上。
-      if (value.unread_locator != null && (!isRecord(value.unread_locator) || !Number.isInteger(value.unread_locator.addressed_count))) throw new Error('chat unread_locator')
+      // The unread fields of the delivery contract (first_unread, calls, first_call). A row an older build wrote carries
+      // unread_count / unread_locator instead: it is an invalid cache row and the account snapshot rebuilds it.
+      if (!isMessagePosition(value.first_unread) || !isMessagePosition(value.first_call)
+        || !Number.isInteger(value.calls) || (value.calls as number) < 0) throw new Error('chat unread fields')
     } else if (store === 'membership') {
       if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
     } else if (store === 'outbox') {

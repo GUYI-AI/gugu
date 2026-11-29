@@ -6,7 +6,7 @@ import { act } from 'react'
 import { composerSlotClass, composerSlotInnerClass } from '@gugu/session-chat-ui/composer-layout'
 import { ChatAreaPanel } from '../../../../apps/desktop/src/components/ChatAreaPanel'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
-import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, displayIdentity, renderWithAppProviders, waitForCondition, unread } from '../../../support/testHarness'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -167,7 +167,7 @@ describe('ChatAreaPanel hosted in a block (gugu-dev#181)', () => {
   }
 
   it('an empty project keeps its home in the chat column while its info opens beside it', async () => {
-    publishChatSummaries([{ id: 'group-1', kind: 'group', unread_count: 0, name: 'Settings project', last_message_at: null }])
+    publishChatSummaries([{ id: 'group-1', kind: 'group', ...unread(0), name: 'Settings project', last_message_at: null }])
     try {
       await renderPanel({ actions, title, tabs: null }, 'group', false, true)
       const home = harness.container.querySelector('[data-chat-part="empty"]')

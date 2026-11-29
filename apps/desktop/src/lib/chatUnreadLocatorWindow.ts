@@ -1,8 +1,9 @@
-import type { ChatUnreadLocator, MessageItem } from '@gugu/core/shared/types/chat'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { UnreadLocator } from './chatUnreadLocator'
 
 // @@@unread-locator-window (#4258) — 一次 locator 打开里，行集与 read cursor 各自的推进规则收在这里。
 //
-// `unread_locator.message_seq` 是**导航锚点(第一条未读)**，既不是读取水位、也不是窗口上界。#4258 之前把锚点
+// 定位的 `message_seq`(ChatItem.first_unread.seq)是**导航锚点(第一条未读)**，既不是读取水位、也不是窗口上界。#4258 之前把锚点
 // 同时当成窗口上界与 cursor：行集停在第一条未读、badge 却前进了一格，第二条未读既不在行集里也够不着。
 // ⇒ 锚点是窗口的**下界**，窗口必须跨过它向前延伸；够没够到尾部不做预测、由结果判定（同 #1926/#1888 的
 // result-side degrade）：forward 页取满 ⇒ 够不到，`hasNewer` 据此给出「返回最新 / N 条新消息」。
@@ -64,7 +65,7 @@ export function commitUnreadLocatorWindow(input: {
  * `setThreadMessages([])` 的清空），所以跨 root 的保留会把上一个话题的回复混进新话题里。
  */
 export function belongsToUnreadStream(
-  locator: Pick<ChatUnreadLocator, 'stream_kind' | 'thread_root_id'>,
+  locator: Pick<UnreadLocator, 'stream_kind' | 'thread_root_id'>,
   message: MessageItem,
 ): boolean {
   return locator.stream_kind === 'main'
@@ -83,7 +84,7 @@ export function belongsToUnreadStream(
 export function selectRetainedStreamRows(
   previous: readonly MessageItem[],
   commit: UnreadLocatorCommit,
-  locator: Pick<ChatUnreadLocator, 'stream_kind' | 'thread_root_id'>,
+  locator: Pick<UnreadLocator, 'stream_kind' | 'thread_root_id'>,
 ): MessageItem[] {
   return previous.filter((message) => (
     belongsToUnreadStream(locator, message) && (commit.reachedTail || message.seq < 0)

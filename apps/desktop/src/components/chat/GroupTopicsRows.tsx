@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { Chip } from '../ui/Chip'
 import { MenuItem } from '../ui/Menu'
@@ -45,9 +45,9 @@ function TopicMenuRow({ topic, topics }: { topic: ChatItem; topics: ChatItem[] }
     {menu.menuPos && <ConversationRowContextMenu {...menu.menuPos} onClose={menu.closeMenu} entry="topic-popup"
       state={{ kind: 'topic', hasUnread: hasUnreadInRows([topic]), hasTopicsUnread: hasUnreadInRows(topics) }}
       run={{ 'mark-read': () => markRead(topic.id), 'mark-topics-read': () => markRead(topics.map((row) => row.id)) }} />}
-    <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={topic.unread_count > 0 || undefined} />} onClick={() => openTopicChat(topic.id)}>
+    <MenuItem data-testid="group-menu-topic" data-pane-opener="" className="gg-topic-menu-open" style={topicRowStyle} render={<div data-emphasis={chatHasUnread(topic) || undefined} />} onClick={() => openTopicChat(topic.id)}>
       <ListRowContent title={topic.name}
-        meta={<TopicAttention calls={calls} unread={topic.unread_count > 0} />} />
+        meta={<TopicAttention calls={calls} unread={chatHasUnread(topic)} />} />
     </MenuItem>
   </div>
 }

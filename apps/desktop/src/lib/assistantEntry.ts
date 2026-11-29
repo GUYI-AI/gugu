@@ -9,6 +9,8 @@
 // 它自己的几页(开通、资料、连接应用)也只在 App 里:画在 App 面板上的宿主层(openAssistantPageInApp)。
 //
 // 主进程那一句话(受不受信)由壳的 AssistantAppEntryHost 问来,挂在 window 上(形制同 assistantShellBridge:两棵树一份)。
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { useSyncExternalStore } from 'react'
 import { appState } from '../session/renderer/lib/stores/app-state'
 import { readAssistantShellBridge, type AssistantShellSnapshot } from './assistantShellBridge'
@@ -159,10 +161,10 @@ export function useAssistantEntryTarget(): AssistantEntryTarget {
  * 去 App 时栏顶那一格的未读点:就读那条私聊自己的未读(同 dock 上 App 的点,#1930 一个来源,❌ 另记一份);读不到 / 数不对 = null,
  * ❌ 当成「没有未读」。
  */
-export function assistantEntryUnread(chats: readonly { id: string; unread_count: number }[], chatId: string): boolean | null {
+export function assistantEntryUnread(chats: readonly (Pick<ChatItem, 'first_unread' | 'calls'> & { id: string })[], chatId: string): boolean | null {
   const chat = chats.find((candidate) => candidate.id === chatId)
-  if (!chat || !Number.isFinite(chat.unread_count) || chat.unread_count < 0) return null
-  return chat.unread_count > 0
+  if (!chat) return null
+  return chatHasUnread(chat)
 }
 
 /**

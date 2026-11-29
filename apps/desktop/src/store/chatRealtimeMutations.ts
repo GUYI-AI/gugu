@@ -93,12 +93,13 @@ export async function persistManualUnread(
 ): Promise<void> {
   try {
     const state = await chatService.markUnread(chatId)
-    const unreadCount = chats.find((chat) => chat.id === chatId)?.unread_count ?? 0
+    const calls = chats.find((chat) => chat.id === chatId)?.calls ?? 0
     patchChat(chatId, {
       last_read_seq: state.lastReadSeq,
       is_marked_unread: state.isMarkedUnread,
       read_state_version: state.version,
-      unread_count: Math.max(unreadCount, 1),
+      // A conversation marked unread calls on you at least once (the server counts it the same way).
+      calls: Math.max(calls, 1),
     })
   } catch (error) {
     console.error('[ChatStore] markUnread failed', error)
@@ -123,7 +124,7 @@ export function advanceSeenReadWatermark(chats: ChatItem[], chatId: string, seen
   const chat = chats.find((c) => c.id === chatId)
   const seq = wholeReadSeq(chats, chatId, seenSeq)
   if (chat && seq > chat.last_read_seq)
-    advanceReadWatermark(chats, chatId, seq, patchChat, readsWholeChat(chat.kind) ? undefined : { unread_count: chat.unread_count, unread_locator: chat.unread_locator })
+    advanceReadWatermark(chats, chatId, seq, patchChat, readsWholeChat(chat.kind) ? undefined : { first_unread: chat.first_unread, calls: chat.calls, first_call: chat.first_call })
 }
 
 export function advanceReadWatermark(
@@ -190,14 +191,11 @@ function projectedReadWatermark(
 
 /** Only a confirmed tail proves there are no main-stream messages left unread. */
 function unreadAfterConfirm(current: ChatItem | undefined, seq: number): Partial<ChatItem> {
-  // Another stream's unread state must survive a main-stream acknowledgement.
-  const locator = current?.unread_locator
-  if (locator && locator.stream_kind !== 'main') return {}
   const tail = (current?.next_message_seq ?? seq + 1) - 1
-  if (seq >= tail) return { unread_locator: null, unread_count: 0 }
+  if (seq >= tail) return { first_unread: null, calls: 0, first_call: null }
   // Seq is an ordering key, not an unread count: own/deleted/hidden messages leave gaps.
   // A partial window cannot identify the remaining unread set or its first message. Keep the
-  // authoritative list_unread_locators tuple until the read revision refreshes that projection.
+  // server's unread fields until the read revision refreshes that projection.
   return {}
 }
 

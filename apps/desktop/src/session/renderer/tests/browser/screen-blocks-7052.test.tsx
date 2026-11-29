@@ -14,6 +14,7 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { unread } from '../../../../../../../tests/support/testHarness';
 
 // #7052 一屏几块:真组件(ScreenFrame 的 TrackCut)、真几何。判据钉的是 2026-10-09 实机撞过的几件:
 //  · 块与块之间一根 1px 线,和会话列表右边那根同色(owner「怎么会没有任何分割线」→「这么粗的线…不能统一吗」);
@@ -222,8 +223,8 @@ describe('一屏几块的骨架 (#7052)', () => {
 
   it.each(['topic', 'group'])('removes just the chosen %s from a topic and parent group split', async closed => {
     publishChatSummaries([
-      { id: 'group', kind: 'group', name: 'Group', unread_count: 0 },
-      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', unread_count: 0 },
+      { id: 'group', kind: 'group', name: 'Group', ...unread(0) },
+      { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Topic', ...unread(0) },
     ]);
     onTestFinished(() => publishChatSummaries([]));
     screenLayout.show({ kind: 'chat', chatId: 'topic' });

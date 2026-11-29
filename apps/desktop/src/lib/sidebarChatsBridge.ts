@@ -16,11 +16,7 @@ import type { JoinedGroup } from './sidebarJoinedGroups'
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
 
 export type SidebarChatSignals = {
-  /** 「对话」那边(人、用户群和它们的话题)的未读总数,免打扰的不算。 */
-  readonly chatsUnread: number
-  /** 每个项目群叫到你的未读:群主线(含回复串)全算,从它开出来的话题只算叫到你的;免打扰的不算;没有的群不在里面。 */
-  readonly groupUnread: ReadonlyMap<string, number>
-  /** 项目群从哪个话题叫到了你:点项目行直接开它,读了 groupUnread 就减。没有叫到你的话题的群不在里面。 */
+  /** 项目群从哪个话题叫到了你:点项目行直接开它。没有叫到你的话题的群不在里面;免打扰的不算。 */
   readonly groupCallingTopic: ReadonlyMap<string, SidebarCallingTopic>
   /** #2569 the group chats the chat list has (project groups included); null = the list has not loaded yet. */
   readonly listedGroups: ReadonlySet<string> | null
@@ -64,26 +60,16 @@ const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
 const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:product-tour-on-screen'
 
-/**
- * 壳:从聊天列表那一份算出两枚页签和项目行上的数。项目群(及从它开出来的话题)的未读记在那个群名下,其余记进「对话」;免打扰的不算(gugu-dev#181:
- * 「对话」页签挂对话那边的未读总数,项目行与「项目」页签挂项目群的未读;owner 10-28:话题只算叫到你的)。只读未读数,真读了它自己会减。
- */
+/** 壳:从聊天列表那一份算出项目行要的:哪个项目群的哪个话题叫到了你(owner 10-28:话题只算叫到你的)、列表里有哪些群。 */
 export function sidebarChatSignals(chats: readonly ChatItem[], projectGroupChats: ReadonlySet<string>, assistant: AssistantShellSnapshot | null = null, loaded = true): SidebarChatSignals {
   const listedGroups = loaded ? new Set(chats.flatMap((chat) => (chat.kind === 'group' ? [chat.id] : []))) : null
-  let chatsUnread = 0
-  const groupUnread = new Map<string, number>()
   const groupCallingTopic = new Map<string, SidebarCallingTopic>()
   for (const chat of chats) {
-    if (chat.unread_count <= 0 || chat.is_muted || isDuplicateAssistantChat(chat, assistant)) continue
-    const line = chat.kind === 'topic' ? (chat.source_chat_id ?? chat.id) : chat.id
-    // 项目群主线(含回复串)全算,话题只算叫到你的那几条(owner 10-28),项目行与「对话」页签同一个数。
-    const count = chatAttention(chat).forYou
-    if (projectGroupChats.has(line)) {
-      if (count > 0) groupUnread.set(line, (groupUnread.get(line) ?? 0) + count)
-      if (count > 0 && chat.kind === 'topic' && !groupCallingTopic.has(line)) groupCallingTopic.set(line, { chatId: chat.id, name: chat.name ?? '' })
-    } else chatsUnread += count
+    if (chat.kind !== 'topic' || chat.is_muted || isDuplicateAssistantChat(chat, assistant)) continue
+    const line = chat.source_chat_id ?? chat.id
+    if (projectGroupChats.has(line) && chatAttention(chat).callsYou > 0 && !groupCallingTopic.has(line)) groupCallingTopic.set(line, { chatId: chat.id, name: chat.name ?? '' })
   }
-  return { chatsUnread, groupUnread, groupCallingTopic, listedGroups }
+  return { groupCallingTopic, listedGroups }
 }
 
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
@@ -146,9 +132,6 @@ export function publishSidebarChatSignals(next: SidebarChatSignals): void {
   const current = read<SidebarChatSignals>(SIGNALS_KEY)
   if (
     current &&
-    current.chatsUnread === next.chatsUnread &&
-    current.groupUnread.size === next.groupUnread.size &&
-    [...next.groupUnread].every(([chatId, count]) => current.groupUnread.get(chatId) === count) &&
     current.groupCallingTopic.size === next.groupCallingTopic.size &&
     [...next.groupCallingTopic].every(([chatId, topic]) => current.groupCallingTopic.get(chatId)?.chatId === topic.chatId && current.groupCallingTopic.get(chatId)?.name === topic.name) &&
     sameIds(current.listedGroups, next.listedGroups)

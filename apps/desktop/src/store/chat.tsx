@@ -11,7 +11,7 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, chatHasUnread, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { mergeMessagesById, optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -517,7 +517,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       await openCachedChatWindow({
         chatId, userId: userId, cache, getRepository: getImRepository,
         history: cache.history(chatId),
-        expectedTailSeq: chat ? expectedTailSeq(chatId) : null, hasPositiveUnread: (chat?.unread_count ?? 0) > 0,
+        expectedTailSeq: chat ? expectedTailSeq(chatId) : null, hasPositiveUnread: chat ? chatHasUnread(chat) : false,
         observer: { ...observer, current },
         commit: (rows, replaceTail, hasOlder) => {
           if (replaceTail) cache.establishTail(chatId, rows)

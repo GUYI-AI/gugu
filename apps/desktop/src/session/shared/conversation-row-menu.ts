@@ -1,3 +1,5 @@
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } from './menu-table'
 
 /**
@@ -114,8 +116,8 @@ export function chatsInReadScope<T extends ChatScopeRow>(chats: readonly T[], ro
   return chats.filter((chat) => ids.has(chat.id))
 }
 
-export function hasUnreadInRows(rows: readonly { unread_count: number; is_marked_unread?: boolean }[]): boolean {
-  return rows.some((row) => row.unread_count > 0 || row.is_marked_unread === true)
+export function hasUnreadInRows(rows: readonly (Pick<ChatItem, 'first_unread' | 'calls'> & { is_marked_unread?: boolean })[]): boolean {
+  return rows.some((row) => chatHasUnread(row) || row.is_marked_unread === true)
 }
 
 /** Personal list actions do not archive the task, leave its group or remove its contact. */

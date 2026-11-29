@@ -11,14 +11,13 @@ import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
 import { PhoneRoomComposerControls } from '@/mobile/chat/PhoneRoomComposerControls'
 import type { TopicSummary } from '@gugu/core/shared/types/chat'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { chat, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 
-const locator=(unread:number,addressed:number)=>({stream_id:'s',stream_kind:'main' as const,thread_root_id:null,message_id:null,message_seq:null,unread_count:unread,addressed_count:addressed,cursor_seq:0,version:1,is_marked_unread:false})
 const topics: TopicSummary[]=['设计讨论','一个用于检验窄屏与长名称的完整话题名称'].map((name,i)=>({chat_id:'topic-'+i,name,source_message_id:'anchor-'+i,creator_user_id:'owner',last_message_at:null,message_count:3,participant_count:2,is_participant:true}))
 const member: MemberProfileCardModel={id:'peer-agent',displayName:'协作智能体',avatar:null,email:null,type:'agent',ownerUserId:'another-owner',role:'member',membership:'current',profileScope:'group',agentStatus:'offline'}
 let harness: ReturnType<typeof createReactHarness> | null=null
@@ -37,7 +36,7 @@ function Content({state='ready',selected=null}:{state?:'ready'|'loading'|'failed
 async function mount(theme:'light'|'dark'='dark',state:'ready'|'loading'|'failed'='ready',selected:TopicSummary|null=null,locale:'zh-CN'|'en-US'='zh-CN'){
  await page.viewport(360,780);document.documentElement.dataset.theme=theme;document.documentElement.setAttribute('data-phone-shell','');setLocalePreference(locale)
  harness=createReactHarness();Object.assign(harness.container.style,{position:'fixed',inset:'0',display:'flex',flexDirection:'column',justifyContent:'flex-end',padding:'8px'})
- await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Content state={state} selected={selected}/></MessageProvider></SessionUiTheme></LocalizationProvider>,{auth:{id:'owner'},chat:{chats:[chat({id:'room',kind:'group'}),chat({id:'topic-0',kind:'topic',unread_count:3,unread_locator:locator(3,1)}),chat({id:'topic-1',kind:'topic',unread_count:1,unread_locator:locator(1,0)})]},contacts:{contacts:[]}})
+ await renderWithAppProviders(harness,<LocalizationProvider><SessionUiTheme theme={theme}><MessageProvider locale={locale} translate={translateSessionMessage}><Content state={state} selected={selected}/></MessageProvider></SessionUiTheme></LocalizationProvider>,{auth:{id:'owner'},chat:{chats:[chat({id:'room',kind:'group'}),chat({id:'topic-0',kind:'topic',...unread(3,1)}),chat({id:'topic-1',kind:'topic',...unread(1,0)})]},contacts:{contacts:[]}})
  await until('real composer',()=>!!harness?.container.querySelector('[contenteditable]'))
  return harness.container.querySelector<HTMLElement>('[contenteditable]')!
 }

@@ -12,7 +12,7 @@ import { SidebarStore } from '@renderer/features/sidebar/sidebar-store'
 import { needsYouCount } from '@renderer/features/sidebar/session-groups'
 import { AccountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { runInAction } from 'mobx'
-import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
+import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, unread } from '../../support/testHarness'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
@@ -48,9 +48,9 @@ beforeEach(() => {
   } satisfies GroupChatSettings))
 })
 afterEach(() => { vi.useRealTimers(); h.cleanup() })
-const source = chat({ id: 'group', kind: 'group', name: 'Planning', unread_count: 2, member_user_ids: ['task-agent'] })
-const topic = chat({ id: 'task-topic', kind: 'topic', name: 'Fix login', source_chat_id: source.id, unread_count: 8 })
-const orphan = chat({ id: 'orphan-topic', kind: 'topic', name: 'Older task', source_chat_id: 'archived', unread_count: 4 })
+const source = chat({ id: 'group', kind: 'group', name: 'Planning', ...unread(2), member_user_ids: ['task-agent'] })
+const topic = chat({ id: 'task-topic', kind: 'topic', name: 'Fix login', source_chat_id: source.id, ...unread(8) })
+const orphan = chat({ id: 'orphan-topic', kind: 'topic', name: 'Older task', source_chat_id: 'archived', ...unread(4) })
 const render = (mobile: boolean, chats = [source, topic, orphan]) => renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats', placement: mobile ? 'page' : 'sidebar' }), { chat: { chats, setActiveChatId: state.select, openUnreadChat: state.open }, contacts: {} })
 const row = () => h.container.querySelector<HTMLElement>('[data-chat-row="group"]')!
 
@@ -63,11 +63,11 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
   expect(row().querySelector('.gg-list-row-trailing')).toBeNull()
   expect(h.container.querySelector('[data-topic-subrow]')).toBeNull()
-  await render(true, [source, { ...topic, unread_count: 0 }, orphan])
+  await render(true, [source, { ...topic, ...unread(0) }, orphan])
   expect(row().textContent).not.toContain('10')
   expect(row().querySelectorAll('.gg-list-row-line')).toHaveLength(1)
   expect(row().textContent).toContain('2')
-  expect(source.unread_count).toBe(2)
+  expect(source.calls).toBe(2)
 })
 
 const task = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
@@ -179,7 +179,7 @@ it('short tap and a cancelled scroll retain ordinary row behavior', async () => 
 })
 
 it('desktop opens by right click and disables personal mark-read when only other rows are unread', async () => {
-  await render(false, [{ ...source, unread_count: 0 }, { ...topic, unread_count: 0 }, orphan])
+  await render(false, [{ ...source, ...unread(0) }, { ...topic, ...unread(0) }, orphan])
   vi.useFakeTimers()
   await act(async () => { pointer(row(), 'pointerdown'); vi.advanceTimersByTime(650) })
   expect(document.querySelector('[role=menu]')).toBeNull()
@@ -194,9 +194,9 @@ it.each([false, true])('hides an empty owned agent and uses message time on desk
   const { installOwnedAgentEntry } = await import('../../../apps/desktop/src/lib/ownedAgentConversation')
   const remove = installOwnedAgentEntry({ owns: id => id === 'unused-agent', open: () => true })
   try {
-    const empty = chat({ id: 'empty-owned', kind: 'dm', peer_user_id: 'unused-agent', created_at: '2026-10-30T03:48:07Z', last_message_at: null, last_message_preview: null, unread_count: 0, is_pinned: false, is_marked_unread: false })
-    const older = chat({ id: 'older-dm', kind: 'dm', peer_user_id: 'old-peer', last_message_at: '2026-10-29T00:00:00Z', unread_count: 99 })
-    const newer = chat({ id: 'newer-dm', kind: 'dm', peer_user_id: 'new-peer', last_message_at: '2026-10-30T01:00:00Z', unread_count: 0 })
+    const empty = chat({ id: 'empty-owned', kind: 'dm', peer_user_id: 'unused-agent', created_at: '2026-10-30T03:48:07Z', last_message_at: null, last_message_preview: null, ...unread(0), is_pinned: false, is_marked_unread: false })
+    const older = chat({ id: 'older-dm', kind: 'dm', peer_user_id: 'old-peer', last_message_at: '2026-10-29T00:00:00Z', ...unread(99) })
+    const newer = chat({ id: 'newer-dm', kind: 'dm', peer_user_id: 'new-peer', last_message_at: '2026-10-30T01:00:00Z', ...unread(0) })
     await renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats' }), { chat: { chats: [empty, older, newer], activeChatId: null } })
     expect([...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer-dm', 'older-dm'])
   } finally { remove() }
