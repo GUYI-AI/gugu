@@ -3062,7 +3062,7 @@ describe('message_send whisper (#6835)', () => {
     const r = await send(h, { reply_to_message_id: 'msg:m1' })
     expect(r.isError).not.toBe(true)
     expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, to_user_ids: ['alice'], reply_to_message_id: 'm1' })
-    expect(h.calls.rpcs).toContainEqual(['message_history_as', expect.objectContaining({ p_as_user_id: 'agent-1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
+    expect(h.calls.rpcs).toContainEqual(['messages_by_id_as', expect.objectContaining({ p_as: 'agent-1', p_id: 'm1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
     expect(restGet.mock.calls.some(([path]) => path.startsWith('messages?id=eq.m1'))).toBe(false)
   })
   test('only whisper:false makes a reply to a whisper public', async () => {
@@ -3101,7 +3101,7 @@ describe('message_send whisper (#6835)', () => {
       expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
       expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
     ])
-    expect(h.calls.rpcs.filter(([name]) => name === 'messages_by_id_as' || name === 'message_history_as').map(([name, body]) => [name, body.p_id]))
+    expect(h.calls.rpcs.filter(([name]) => name === 'messages_by_id_as' || name === 'message_history_as').map(([name, body]) => [name, (body as Record<string, unknown>).p_id]))
       .toEqual([['messages_by_id_as', 'm1'], ['messages_by_id_as', '#4'], ['messages_by_id_as', 'm1']])
   })
 
