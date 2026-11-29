@@ -22,4 +22,4 @@
 - 密钥、账号登录态和私人运维资料不得进入 Git、讨论区或聊天。
 - 产品规格由维护者私下维护；改变用户可见行为的改动，请在 PR 里写清预期行为。
 
-公共 App 开发与接入说明见 docs/guides/writing-a-tab-extension.md。
+开发见[编写 App](docs/guides/writing-a-tab-extension.md)，上架见[市场投稿指南](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)。

@@ -23,4 +23,4 @@ Database setup and authorization follow the backend repository's documentation.
 - Product specifications are maintained privately by the maintainers; when a change alters user-facing behavior, describe the intended behavior in the PR.
 - Most code comments are in Chinese. Comments and discussions in English are welcome.
 
-Building and integrating public Apps: see `docs/guides/writing-a-tab-extension.md`.
+See [Write an App](docs/guides/writing-a-tab-extension.md) for development and [Publish a local App](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app) for market submissions.
