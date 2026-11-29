@@ -109,7 +109,7 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, readOnly, a
 
   return (
     <>
-      <MarketDetailCard titleId={titleId} showCloseButton={false}
+      <MarketDetailCard titleId={titleId}
         name={agent.name}
         publisher={agent.publisher ? translate('marketDetail.agentPublisher', { publisher: vendorName(agent.publisher) }) : undefined}
         icon={<AppIcon id={agent.id} size={68} dimmed={!installed} />}
