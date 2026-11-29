@@ -42,7 +42,7 @@ export function placeLabel(place: SelectionPlace): string {
  */
 export interface SelectionCite { quote: string; refs: AppComposeRef[]; draft: string }
 
-/** A cite of a file named where it lives (`FileReference`); without places, of the file whole. */
+/** A cite of a file named where it lives (`FileReference`); without places, of the file whole (its picked words quoted). */
 export function selectionCite(conversation: AnnotationConversation, file: FileReference, pick: FileSelectionPick | null): SelectionCite {
   const places = pick?.places.length ? pick.places : null;
   const refs = places ? places.map((place) => {
@@ -56,7 +56,9 @@ export function selectionCite(conversation: AnnotationConversation, file: FileRe
     const named = [quote, ...refs.map(({ label, link }) => `${label}: ${link}`)].filter(Boolean).join('\n\n');
     return { quote: named, refs: [], draft: named };
   }
-  return { quote: '', refs, draft: pillCite('', refs.map(({ label, link }) => ({ label, target: link }))).draft };
+  // Words without places (a view whose lines are not the file's): quoted, beside the pill to the file.
+  const words = !places && pick?.text ? selectedTextQuote({ text: pick.text, ...(pick.code ? { code: true } : {}) }) : ''
+  return { quote: words, refs, draft: pillCite(words, refs.map(({ label, link }) => ({ label, target: link }))).draft };
 }
 
 /** Use the App file-reference producer and its existing draft delivery, including membership and version checks. */

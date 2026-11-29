@@ -81,14 +81,12 @@ export function useOpenedOutputOpener({ deviceId, sessionId, onQuote, readFileCh
   useEffect(() => () => { requestRef.current?.abort(); releaseBlobUrl() }, [releaseBlobUrl])
 
   const path = preview?.path
-  const previewKind = preview?.kind
   const viewerRef = useCallback((element: HTMLElement | null) => {
     if (!element || !path) return
     return bindFileViewerMenu(element, () => ({
       quote: selection => { onQuote(workspaceFileQuote(path, selection)); close() },
-      canSelectAll: previewKind !== 'html' && previewKind !== 'video' && previewKind !== 'unsupported',
     }), error => toast(String(error), 'error'))
-  }, [path, previewKind, onQuote, close, toast])
+  }, [path, onQuote, close, toast])
 
   const describeFailure = useCallback(
     (error: unknown, source?: FileOpenSource): string => {

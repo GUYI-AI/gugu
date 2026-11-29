@@ -12,6 +12,7 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { EXTENSION_BRIDGE_CHANNEL, type ExtensionBridgeResponse } from '@shared/extensions/bridge-protocol';
 import { EXTENSION_FILE_SELECTION_METHOD, type FileSelectionAsk } from '@shared/extensions/file-selection';
+import { APP_FILE_MENU_METHOD, type AppFileMenuAsk } from '@shared/extensions/app-context-menu';
 import type { AppModalHostAction } from '@shared/extensions/app-modal';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 
@@ -480,6 +481,11 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
     if (!guest) return;
     const { runFileSelection } = await import('../sessions/annotations/file-selection-overlay');
     runFileSelection(guest, auxWindows.layerOf(guest.ownerDocument), ask);
+  },
+  /** API 68 an App's file menu: the rows the window runs. */
+  [APP_FILE_MENU_METHOD]: async (params: unknown) => {
+    const { runAppFileMenu } = await import('../sessions/annotations/file-selection-overlay');
+    await runAppFileMenu(params as AppFileMenuAsk);
   },
   /** #50 An App's managing calls: the assistant page's own question, 开始转写 and 导出 Markdown, in this window. */
   [EXTENSION_CONFIRM_RESOURCE_REMOVAL_METHOD]: async (params: unknown) => {

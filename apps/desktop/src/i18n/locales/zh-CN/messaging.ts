@@ -1075,8 +1075,6 @@ export default {
     "openFailed": "无法打开话题。该消息可能已被删除，请从其他消息开启话题。"
   },
   "resources": {
-    "copyUrl": "复制咕咕 URL",
-    "sendTo": "复制 URL 并发给…",
     "appUnderstand": "了解应用", "appUnderstandText": "说明这个应用能做什么。",
     "appFork": "定制", "appForkText": "先问我想改什么，经我确认后 fork 这个应用。",
     "appImprove": "提建议", "appImproveText": "帮我向这个应用提出改进建议。",
