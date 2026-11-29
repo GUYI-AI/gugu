@@ -12,7 +12,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
+import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
 import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
@@ -1458,8 +1458,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const machine = store ? machineRegistry.machineOf(store.projectId) : null;
   const openAgentAccount = useCallback((anchor?: HTMLElement) => {
     if (!providerId || !cliAuthMethod) return;
-    if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
-  }, [cliAuthMethod, providerId, agent, machine, connections.show]);
+    if (agentSignsInOnly(agent)) connections.signIn(agent!, machine);
+    else if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
+  }, [cliAuthMethod, providerId, agent, machine, connections.show, connections.signIn]);
 
   /**
    * #6264「登录已失效」:最近一轮因这家的登录不能用了而失败,且这台电脑上它此刻仍标着失效。

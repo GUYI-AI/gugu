@@ -10,7 +10,7 @@ import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts,
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
-import { agentAccessMethods, agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
+import { agentAccessMethods, agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
 import { DEFAULT_FREE_PLATFORM_MODEL, DEFAULT_PLATFORM_MODEL_BY_PROVIDER } from '@shared/core/sessions/new-session-defaults';
 import {
@@ -955,8 +955,9 @@ export function useInitialSessionState(
   const openAgentAccount = useCallback((anchor?: HTMLElement) => {
     if (!providerId || !cliLoginMethod) return;
     const selectedAgent = agents?.find(item => item.id === providerId);
-    if (selectedAgent && agentOffersConnections(selectedAgent)) connections.show(selectedAgent, machine, anchor);
-  }, [providerId, cliLoginMethod, connections.show, agents, machine]);
+    if (agentSignsInOnly(selectedAgent)) connections.signIn(selectedAgent!, machine);
+    else if (selectedAgent && agentOffersConnections(selectedAgent)) connections.show(selectedAgent, machine, anchor);
+  }, [providerId, cliLoginMethod, connections.show, connections.signIn, agents, machine]);
   // 上一家 —— 取消时回到它。用 ref 而不是 state:它只在切换发生时被读,不该驱动重渲染。
   const previousProviderRef = useRef<AgentProviderId | null>(null);
   // 同一家只提示一次,别在 catalog 每次刷新时重弹。
