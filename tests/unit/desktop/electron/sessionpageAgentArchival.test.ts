@@ -70,18 +70,17 @@ describe('durable background session archival synchronization', () => {
   })
   it('persists the exact operation before sending and retries it after restart', async () => {
     const uncertain: AgentSessionArchivalOperation[] = []
-    deps.failures = { record: vi.fn(), clear: vi.fn() }
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => {
       expect((await stored()).agents.agent.pending).toEqual(operation)
       uncertain.push(structuredClone(operation)); throw new Error('network unavailable')
     })
-    await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
-    expect(deps.failures.record).toHaveBeenCalledWith('session-archival', 's', expect.objectContaining({ message: 'network unavailable' }))
+    await expect(new SessionpageAgentArchivalSync(deps).flush(local)).rejects.toThrow('pending')
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual({ id: 'interval', edge: 'archived_at' })
     const pending = (await stored()).agents.agent.pending
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => { sent.push(operation); remoteRevision = operation.revision })
     await new SessionpageAgentArchivalSync(deps).flush()
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toBeUndefined()
     expect(sent).toEqual([pending]); expect(uncertain).toEqual([pending])
-    expect(deps.failures.clear).toHaveBeenCalledWith('session-archival', 's')
     expect((await stored()).agents.agent.pending).toBeUndefined()
     expect(deps.readRevision).toHaveBeenCalledTimes(1)
   })

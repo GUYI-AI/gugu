@@ -103,7 +103,7 @@ import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import { resolveSessionPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
-import { homedir, hostname, networkInterfaces, platform } from 'os'
+import { homedir, hostname, platform } from 'os'
 import { dirname, join, resolve, sep } from 'path'
 import { autoUpdater } from 'electron-updater'
 import { mainWindowSize } from './main-window-size'
@@ -2339,7 +2339,7 @@ interface LocalDeviceSelfSnapshot {
   platform: string
   status: 'online'
   last_seen_at: string
-  capabilities: DeviceCapabilities & Pick<import('@gugu/core/shared/types/deviceHost').DeviceHostInfo, 'server_boot_failures'>
+  capabilities: DeviceCapabilities
 }
 
 // 本机在当前账号下的设备 id:按 owner 记一次,第一次先登记心跳(createLocalDeviceIdResolver)。设备自查、会话页身份供给、
@@ -2373,8 +2373,7 @@ async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | n
     last_seen_at: new Date().toISOString(),
     // @@@fleet-version (#663) - self 快照会在 listDevices 里整行盖掉云端行（label 除外），不带
     // app_version 的话本机行永远显示「版本未知」——本机版本恰恰是最确定的，直接取运行时真值。
-    capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion(),
-      server_boot_failures: loadEmdashBridge()?.sessionpageBootFailures() },
+    capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion() },
   }
 }
 
@@ -5479,10 +5478,7 @@ app.whenReady().then(async () => {
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
     sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      // A disconnected host journals device time. On a connected host only the first RPC may use the hint.
-      liveState: id => Object.values(networkInterfaces()).some(addresses => addresses?.some(address => !address.internal))
-        ? emdash.emdashSessionArchivalState(id) : null,
-      failures: emdash.sessionBootTasks, onRestored: id => kickInboxForAgent(id, 'archival-restored'),
+      liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
     app.once('will-quit', sessionpageArchival.stop)
     // @@@task-shell-port (#5012) 「给会话开账号」的口与网页版无头宿主共用(sessionpage-identity-host.ts);

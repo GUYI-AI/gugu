@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord } from '@gugu/core'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
-import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
 import { cacheString, OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { createLogger } from '../lib/logger'
@@ -31,8 +30,6 @@ export interface SessionpageArchivalSyncDeps {
   inventory: () => Promise<{ archival: SessionArchivalState[] }>
   subscribe: (listener: (reason?: string, sessionId?: string) => void) => () => void
   liveState?: (sessionId: string) => SessionArchivalState | null
-  onRestored?: (agentId: string) => void
-  failures?: Pick<SessionBootTasks, 'record' | 'clear'>
   env?: NodeJS.ProcessEnv
   bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
   readRevision?: typeof agentSessionArchivalRevision
@@ -150,7 +147,7 @@ export class SessionpageAgentArchivalSync {
           if (!state.pending) {
             const intervals = changedIntervals(target, state)
             if (intervals.length === 0 && state.archivedAt === target.archivedAt) {
-              if (!click) { this.deps.failures?.clear('session-archival', local.sessionId); break }
+              if (!click) break
               this.clicks.delete(click)
               continue
             }
@@ -181,13 +178,11 @@ export class SessionpageAgentArchivalSync {
           state.archivedAt = operation.archivedAt
           delete state.pending
           await this.persist()
-          if (operation.archivedAt === null && this.confirmedRevision(binding.agentUserId, local) === local.revision) this.deps.onRestored?.(binding.agentUserId)
           // Re-read on a coalesced pass: archive/restore may have changed while
           // this operation was in flight. Never overwrite that newer journal.
         }
       } catch (error) {
         for (const click of this.clicks) if (click.sessionId === local.sessionId && click.revision <= local.revision) this.clicks.delete(click)
-        this.deps.failures?.record('session-archival', local.sessionId, error)
         failures.push(error)
       }
     }
@@ -198,12 +193,10 @@ export class SessionpageAgentArchivalSync {
 export function startSessionpageAgentArchivalSync(deps: SessionpageArchivalSyncDeps) {
   const sync = new SessionpageAgentArchivalSync(deps)
   const log = createLogger('sessionpage/archival')
-  const kick = () => { void sync.flush().catch((error: unknown) => log.warn({ err: error }, 'archive state synchronization will retry; local archive has already completed')) }
+  const kick = (click?: SessionArchivalState) => { void sync.flush(click).catch((error: unknown) => log.warn({ err: error }, 'archive state synchronization will retry; local archive has already completed')) }
   const off = deps.subscribe((_reason, id) => {
     const click = id && deps.liveState?.(id)
-    if (click && click.revision && !click.removedIdentity) {
-      void sync.flush(click).catch(error => log.warn({ err: error }, 'archive synchronization will retry'))
-    } else kick()
+    kick(click && !click.removedIdentity ? click : undefined)
   })
   const timer = setInterval(kick, 15_000)
   timer.unref()
