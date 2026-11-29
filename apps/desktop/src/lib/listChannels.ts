@@ -89,7 +89,8 @@ export function readMessageArrival(channel: 'head' | 'user', event: string, payl
     sender_user_id: typeof preview.sender_user_id === 'string' ? preview.sender_user_id : null, created_at: text(preview, 'created_at', what),
     content_type: text(preview, 'content_type', what) as MessageArrival['content_type'], client_message_id: typeof preview.client_message_id === 'string' ? preview.client_message_id : null,
     preview: typeof preview.preview === 'string' ? preview.preview : '',
-    send_group_id: typeof row?.send_group_id === 'string' ? row.send_group_id : null,
+    // Files sent at once share it (one banner for them all): a call's row carries it, a head's preview too.
+    send_group_id: typeof row?.send_group_id === 'string' ? row.send_group_id : typeof preview.send_group_id === 'string' ? preview.send_group_id : null,
     send_group_size: typeof size === 'number' && Number.isSafeInteger(size) ? size : null,
     thread: typeof row?.thread_root_id === 'string' && !!row.thread_root_id,
     calls: event === 'call' || (channel === 'head' && callsMe(raw.calls, viewerId, what)) }

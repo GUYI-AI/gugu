@@ -341,6 +341,7 @@ describe('what a channel event announces', () => {
       created_at: '2026-11-29T10:00:00Z', content_type: 'attachment', client_message_id: null, preview: 'vote.guguext', send_group_id: null,
       send_group_size: 2, thread: false, calls: true })
     expect(readMessageArrival('head', 'head', { ...head, calls: ['other'] }, ME)).toMatchObject({ calls: false })
+    expect(readMessageArrival('head', 'head', { ...head, calls: [ME], preview: { ...preview, send_group_id: 'sg' } }, ME)).toMatchObject({ send_group_id: 'sg' })
     expect(readMessageArrival('head', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toBeNull()
     const call = { chat_id: 'g-1', ev: 4, reason: 'named', row: { id: 'm-3', seq: 3, thread_root_id: 'root', send_group_id: 'sg' }, preview }
     expect(readMessageArrival('user', 'call', call, ME)).toMatchObject({ calls: true, thread: true, send_group_id: 'sg' })
