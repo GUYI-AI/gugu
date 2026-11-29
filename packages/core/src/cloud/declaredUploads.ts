@@ -34,13 +34,14 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
     retryDelay = Math.min(retryDelay ? retryDelay * 2 : RETRY_FIRST_MS, RETRY_MAX_MS)
     askAgain = setTimeout(() => { askAgain = null; void resume().catch(() => undefined) }, retryDelay)
   }
-  function begin(task: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
+  /** `beforeCommit`: the bytes go up while the message's commit may still be on its way (an agent's file is declared first). */
+  function begin(task: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null, beforeCommit = false): Promise<void> {
     if (closed) return Promise.reject(new Error('Attachment upload host stopped'))
     if (dropped.has(task.messageId)) { dropped.set(task.messageId, true); return Promise.resolve() }
     const current = running.get(task.messageId)
     if (current) return current
     authWaiting.delete(task.messageId)
-    const run = upload(task, file, plan).finally(() => {
+    const run = upload(task, file, plan, beforeCommit).finally(() => {
       running.delete(task.messageId)
       if (dropped.has(task.messageId)) dropped.set(task.messageId, true)
       const woken = wakeAfterRun.delete(task.messageId)
@@ -110,7 +111,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       throw error
     }
   }
-  async function upload(task: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null) {
+  async function upload(task: AttachmentUploadTask, file: Blob, first: AttachmentUploadPlan | null, beforeCommit: boolean) {
     let progress: DeclaredUploadProgress = { sha256: task.sha256, chatId: task.chatId, loaded: 0, total: task.size, attempt: 1 }
     host.progress(task.messageId, progress)
     const controller = new AbortController()
@@ -128,7 +129,8 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
             progress = { sha256: task.sha256, chatId: task.chatId, loaded: transfer.loaded, total: transfer.total ?? task.size, attempt }
             host.progress(task.messageId, progress)
           },
-          declarationWaitMs: FINISH_WAIT_MS,
+          // Only a commit still on its way makes the declaration worth waiting for.
+          declarationWaitMs: beforeCommit ? FINISH_WAIT_MS : 0,
           stopped: () => closed || dropped.has(task.messageId),
         })
       if (!finished || closed) return
@@ -137,8 +139,9 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       host.progress(task.messageId)
     } catch (error) {
       if (closed || dropped.has(task.messageId)) return
-      // A missing pending row is not a terminal receipt: its commit may still be in flight.
-      const missing = error instanceof AttachmentsError && error.code === 'upload_not_found'
+      // A missing pending row is not a terminal receipt while its commit may still be in flight. Once the message is
+      // committed it is: the server no longer owes these bytes (its receipt passed its hold), and asking again changes nothing.
+      const missing = beforeCommit && error instanceof AttachmentsError && error.code === 'upload_not_found'
       const changed = originChanged(error)
       const signIn = error instanceof AttachmentsError && error.status === 401
       // Only a refusal from the attachment service, or an original that no longer holds these bytes, ends the upload

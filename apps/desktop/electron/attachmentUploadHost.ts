@@ -99,7 +99,7 @@ export function createAttachmentUploadHost(deps: {
       const declared = await declareAttachment(await account.endpoint(), { bytes, contentType: task.contentType, sha256 },
         { chat_id: request.chatId, as: request.as, request_id: request.messageId })
       if (current !== host) throw new Error('Attachment upload account changed')
-      const uploaded = host.queue.begin({ ...task, pendingKey: declared.staging_key }, bytes, declared.plan ?? null)
+      const uploaded = host.queue.begin({ ...task, pendingKey: declared.staging_key }, bytes, declared.plan ?? null, true)
       // A caller may fail its commit before awaiting this attempt; the queue still owns its retries.
       void uploaded.catch(() => {})
       return { declared: { staging_key: declared.staging_key, sha256, size_bytes: declared.size_bytes }, uploaded }
