@@ -22,7 +22,7 @@ import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-ac
 
 // Base UI supplies the anchor/visual-viewport budget for both phone presses and desktop hover. The surface (face, radius,
 // lift) is the row hover card's (components/ui/RowHoverCard.tsx); this only lays out what is on it.
-const STYLE = `
+export const MESSAGE_PREVIEW_STYLE = `
 .mp-card{max-height:min(60dvh,calc(var(--available-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));width:340px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;overflow:hidden;white-space:normal;color:var(--text-primary)}
 .mp-mono{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:var(--font-caption);letter-spacing:-0.01em;color:var(--text-secondary)}
 .mp-hd{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:14px 16px 12px}
@@ -231,7 +231,7 @@ export function MessagePreviewCard({
       data-preview-error={state.status === 'unavailable' ? state.error : undefined}
       data-preview-rev={preview ? String(preview.rev) : undefined}
     >
-      <style>{STYLE}</style>
+      <style>{MESSAGE_PREVIEW_STYLE}</style>
       {onOpenSession
         ? <Button variant="ghost" className="mp-hd" data-preview-open="" title={t('runtime.openSession')} onClick={onOpenSession}>{head}</Button>
         : <div className="mp-hd">{head}</div>}
