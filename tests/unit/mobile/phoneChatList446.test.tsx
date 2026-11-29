@@ -6,7 +6,7 @@ import { chatService } from '../../../apps/desktop/src/lib/chat'
 // The task workspace's stores import each other in a cycle that only resolves when app-state loads first, as the app's
 // own entry does; importing ChatListPanel alone would enter it through sidebar-store.
 import '@renderer/lib/stores/app-state'
-import { ChatListPanel, TopicSubRow } from '../../../apps/desktop/src/components/ChatListPanel'
+import { ChatListPanel } from '../../../apps/desktop/src/components/ChatListPanel'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { SidebarStore } from '@renderer/features/sidebar/sidebar-store'
 import { needsYouCount } from '@renderer/features/sidebar/session-groups'
@@ -68,13 +68,6 @@ it('phone shows one source row, aggregates topic unread, and updates after readi
   expect(row().querySelectorAll('.gg-list-row-line')).toHaveLength(1)
   expect(row().textContent).toContain('2')
   expect(source.unread_count).toBe(2)
-})
-
-it('desktop keeps the indented topic with its own count; the source row counts as the phone does (owner 11-24)', async () => {
-  await render(false)
-  expect(row().querySelectorAll('.gg-list-row-line')).toHaveLength(2)
-  expect(h.container.querySelector('[data-topic-subrow="task-topic"]')?.textContent).toContain('8')
-  expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
 })
 
 const task = (id: string, status: 'needs_user' | 'error' | 'working' | 'idle', unseen: boolean, projectId = 'local'): SessionpageSessionSummary => ({
@@ -165,15 +158,6 @@ it('phone group long-press keeps personal removal when the member cannot dissolv
   expect(readAction()).not.toBeNull()
   expect(document.querySelector('[data-testid=conversation-row-pin]')).not.toBeNull()
   expect(state.select).not.toHaveBeenCalled()
-})
-
-it('phone topic long-press marks its own scope and leaves the parent unread', async () => {
-  const clicked = vi.fn()
-  await renderWithAppProviders(h, createNode(TopicSubRow, { topic, mobile: true, isActive: false, tabIndex: 0, actions: { activate: vi.fn(), openTopic: clicked, toggleTopics: vi.fn(), pin: vi.fn(), setNotificationLevel: vi.fn(), remove: vi.fn(), focus: vi.fn(), keyDown: vi.fn() } }), { chat: { chats: [source, topic, orphan] } })
-  await hold(h.container.querySelector('[data-topic-subrow]')!)
-  await clickElement(readAction())
-  expect(state.read.mock.calls[0][0].chats.map(chat => chat.id)).toEqual(['task-topic'])
-  expect(clicked).not.toHaveBeenCalled()
 })
 
 it('short tap and a cancelled scroll retain ordinary row behavior', async () => {

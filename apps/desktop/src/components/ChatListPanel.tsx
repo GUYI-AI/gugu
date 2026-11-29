@@ -8,7 +8,7 @@ import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallbac
 import { flushSync } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
-import { BellOff, ChevronDown, ChevronRight, FolderClosed, MessageCircle, MessageSquare, PanelLeft, Plus, SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
+import { BellOff, FolderClosed, MessageCircle, PanelLeft, Plus, SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
 import { useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
 import { DropdownMenu, MenuItem } from './ui/Menu'
@@ -17,7 +17,6 @@ import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
 import { ListRow } from './ui/ListRow'
-import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import { useAssistantShell } from '../session/renderer/features/assistant/assistant-shell'
 import { isDuplicateAssistantChat } from '../lib/assistantChatList'
@@ -25,7 +24,6 @@ import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { useAssistantWorkrooms } from './assistant/useAssistantWorkrooms'
 import { useChatStore } from '../store/chatContext'
 import { ChatRowContextMenu } from './chat/ChatRowContextMenu'
-import { TopicAttention } from './chat/GroupTopicsRows'
 import { warmRowAuthority } from './chat/useGroupChatSettings'
 import { chatPreviewText } from '../lib/systemNoticeText'
 import { formatCalendarDay } from '@/i18n/format'
@@ -48,14 +46,13 @@ import { installOneListNeighbour, oneListProjectSlotKey, subscribeShellChatActio
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
-import { groupTopicsBySource, isTopLevelChatRow, splitSunkTopics } from './chatListTopicNesting'
 import { useLongPress } from '../hooks/useLongPress'
 import { useRowContextMenu } from '../hooks/useRowContextMenu'
 import { useAgentDisplayStatuses } from '../hooks/useAgentDisplayStatus'
 import { useShellTabIs } from '../lib/shellTab'
 import { useShownAgentStatus, type ShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 import { AgentHostStaleBadge } from './AgentHostStaleBadge'
-import { chatActivityAt, chatAttention, chatDisplayName, isChatListed, isRoomChat, isSunkTopic, TOPIC_SINK_AFTER_DAYS } from '@gugu/core/shared/ui/chatModels'
+import { chatActivityAt, chatDisplayName, isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
 import { platform } from '../platform'
 import { visibleConversationRows } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
@@ -183,27 +180,12 @@ const ADD_FRIEND_BODY_STYLE: React.CSSProperties = { position: 'relative', displ
 const ADD_FRIEND_HEADER_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'center', padding: '14px 16px 10px', borderBottom: '1px solid var(--border-color)' }
 const ADD_FRIEND_TITLE_STYLE: React.CSSProperties = { flex: 1, fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--text-primary)' } // #7333 弹层标题 16/24
 
-// @@@5856 「更早」分段头:一行低调的可点条,不做成折叠箭头家具。
-const SUNK_SECTION_STYLE: React.CSSProperties = {
-  width: '100%',
-  justifyContent: 'flex-start',
-  padding: '8px 16px 8px calc(40px + 13px + var(--row-gap))',
-  border: 0,
-  minHeight: 0,
-  color: 'var(--muted-fg)',
-  // #7333 标注档 12/18:Button 自带 leading-none,不写行高这一行就是 12/12。
-  fontSize: 'var(--font-caption)',
-  lineHeight: 'var(--lh-caption)',
-}
 
 // ── Chat row ───────────────────────────────────────────────────────────────────
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
   activate: (chat: ChatItem) => void
-  /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
-  openTopic: (topic: ChatItem) => void
-  toggleTopics: (chatId: string) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
   unpinFromSidebar: (sessionId: string) => void
@@ -221,7 +203,6 @@ interface ChatRowProps {
   oneList?: boolean
   agentStatus?: AgentDisplayStatus
   isActive: boolean
-  topicsExpanded?: boolean
   draft?: string
   // @@@1787 移动触控放大(对齐 ContactsPanel.ContactRow 的 mobile 规格)
   mobile?: boolean
@@ -236,90 +217,9 @@ interface ChatRowProps {
   pinnedSessionId?: string
 }
 
-// @@@5856 会话列表里的话题子行。
-//
-// 它要读起来是「来源那条线底下的一条支线」,❌ 不是一条平级会话 —— 所以与 ChatRow 的差别是刻意的:
-//   · 没有头像。头像是**身份**的东西(人、agent、群的成员组合),话题不是一个身份;
-//     给它一个头像,它在列表里立刻长得和群一模一样,这正是 owner 指出的那个问题。
-//   · 只有一行:名字 + 有未读时贴右的那个数字。时间和预览都留给来源那条线的行去说 ——
-//     一条支线不该和它的来源在同一屏上比谁的信息多。
-//   · 左边一条竖轨(.gg-topic-subrows)把同一条线下的话题圈成一组。
-const TOPIC_SUBROW_STYLE: React.CSSProperties = { paddingLeft: 40, paddingTop: 4, paddingBottom: 4 }
-const TOPIC_SUBROW_ICON_STYLE: React.CSSProperties = { color: 'var(--text-tertiary)' }
-const TOPIC_SUBROW_NAME_STYLE: React.CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)' }
-
-// 与 ChatRow 同一做法(@@@chat-row-memo):一条消息只重画它那一行,子行也一样。
-export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, tabIndex, actions }: {
-  topic: ChatItem
-  mobile: boolean
-  isActive: boolean
-  tabIndex: number
-  actions: ChatRowActions
-}) {
-  // @@@5856 子行与普通会话行共用同一份右键菜单(置顶 / 免打扰 / 删除)。
-  // 缺了它话题就成了「删不掉、置顶不了、免打扰不了」的一等会话 —— 而 isSunkTopic 读的
-  // is_pinned / is_marked_unread 也会变成没人写得进的死字段(找茬第十轮实测)。
-  const menu = useRowContextMenu()
-  const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
-  return (
-    <>
-    <ListRow
-      data-chat-id={topic.id}
-      data-chat-row={topic.id}
-      data-topic-subrow={topic.id}
-      selected={isActive}
-      emphasis={topic.unread_count > 0}
-      role="option"
-      aria-selected={isActive}
-      tabIndex={tabIndex}
-      onClick={() => actions.openTopic(topic)}
-      onFocus={() => actions.focus(topic.id)}
-      onKeyDown={(event) => actions.keyDown(event, topic)}
-      onContextMenu={menu.onContextMenu} onPointerEnter={() => warmRowAuthority(topic.id)}
-      {...(mobile ? longPress : {})}
-      style={TOPIC_SUBROW_STYLE}
-      leading={<MessageSquare size={13} style={TOPIC_SUBROW_ICON_STYLE} />}
-      title={<span style={TOPIC_SUBROW_NAME_STYLE}>{topic.name}</span>}
-      meta={<TopicAttention calls={chatAttention(topic).callsYou} unread={topic.unread_count > 0} />}
-    />
-    {menu.menuPos && (
-      <ChatRowContextMenu
-        x={menu.menuPos.x}
-        y={menu.menuPos.y}
-        chat={topic}
-        onClose={menu.closeMenu}
-        onPin={() => actions.pin(topic)}
-        onSetNotificationLevel={(level) => actions.setNotificationLevel(topic.id, level)}
-        onHide={() => actions.remove(topic.id)}
-      />
-    )}
-    </>
-  )
-})
-
-/** The same topic branch and More disclosure under every source conversation. */
-export function TopicSubRows({ topics, isSunk, expanded, onExpand, children }: {
-  topics: readonly ChatItem[]
-  isSunk: (topic: ChatItem) => boolean
-  expanded: boolean
-  onExpand: () => void
-  children: (topic: ChatItem) => React.ReactNode
-}) {
-  const { t } = useTranslation('messaging')
-  const { live, sunk } = splitSunkTopics(topics, isSunk, undefined, expanded)
-  return (
-    <div className="gg-topic-subrows">
-      {live.map(children)}
-      {sunk.length > 0 && <Button variant="ghost" size="sm" data-testid="topic-sunk-section" data-source-chat-id={topics[0]?.source_chat_id} aria-expanded={false} onClick={onExpand} style={SUNK_SECTION_STYLE}>
-        {t('chatList.moreTopics', { count: sunk.length })}
-      </Button>}
-    </div>
-  )
-}
-
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, topicsExpanded, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
+const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const menu = useRowContextMenu()
@@ -353,7 +253,6 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         mobile={mobile}
         role="option"
         aria-selected={isActive}
-        aria-expanded={topicsExpanded}
         tabIndex={tabIndex}
         onClick={() => actions.activate(chat)}
         onFocus={() => actions.focus(chat.id)}
@@ -377,21 +276,6 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
           <>
             {isAgentChat && chat.peer_user_id && <AgentHostStaleBadge agentUserId={chat.peer_user_id} size={13} />}
             {shownName}
-          </>
-        }
-        accessory={
-          <>
-            {topicsExpanded !== undefined && (
-              <span className="relative size-3.5 shrink-0">
-                <IconButton size="sm" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-                  aria-label={t(topicsExpanded ? 'common.collapse' : 'common.expand')} aria-expanded={topicsExpanded}
-                  onClick={(event) => { event.stopPropagation(); actions.toggleTopics(chat.id) }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}
-                >
-                  {topicsExpanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
-                </IconButton>
-              </span>
-            )}
           </>
         }
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
@@ -611,8 +495,6 @@ export function ChatListPanel({
   const [showPlusMenu, setShowPlusMenu] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [focusedChatId, setFocusedChatId] = useState<string | null>(activeChatId)
-  const [collapsedTopicSources, setCollapsedTopicSources] = useState<ReadonlySet<string>>(() => new Set())
-  const [expandedTopicSources, setExpandedTopicSources] = useState<ReadonlySet<string>>(() => new Set())
   // @@@ui-ruler — ListRow(见 ui/ListRow.tsx)是纯函数组件,没有声明 `ref` prop,React 19 的
   // ref-as-prop 也够不到它(类型层会拒绝、运行时也不会转发到根 div)。键盘导航要拿真实 DOM 节点调
   // `.focus()`,原来靠一张 chatId→node 的 Map;既然要不到逐行 ref,改为在滚动容器内按
@@ -625,12 +507,8 @@ export function ChatListPanel({
   // 无消息的新会话按创建时刻置顶后正常老化——替换掉 #1953 的 null→Infinity 哨兵(#2208 移除建号
   // 问候语后它把空会话永久钉顶,发送后的会话永远排不到它前面,即 #2264)。
   // 现在能走到这个排序键的「无消息会话」只剩群、以及被置顶/标未读/有草稿的单聊(见下面 isListed)。
-  const timesOf = useMemo(() => memoizeByReference((chat: ChatItem) => {
-    const activity = new Date(chatActivityAt(chat)).getTime()
-    const threshold = activity + TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
-    return { activity, sinkAt: isSunkTopic(chat, threshold) ? threshold : Number.POSITIVE_INFINITY }
-  }), [])
-  const activityOf = (chat: ChatItem) => timesOf(chat, undefined).activity
+  const activityAt = useMemo(() => memoizeByReference((chat: ChatItem) => new Date(chatActivityAt(chat)).getTime()), [])
+  const activityOf = (chat: ChatItem) => activityAt(chat, undefined)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
   const listQuery = searchQuery
@@ -649,7 +527,6 @@ export function ChatListPanel({
   // @@@empty-dm-not-listed — 没有过消息的单聊不占列表行(判据在 core,见 isChatListed)。搜索是一次明确的
   // 指名道姓,不受此约束:搜得到就打得开,不然会话页开出来的空私聊只剩通讯录一条路。
   // 桌面项目群归项目块；手机消息列表一段对话一行，话题只从对话页签进入(#446)。
-  const isProjectGroupLine = (chat: ChatItem) => projectGroupChats.has(chat.kind === 'topic' ? (chat.source_chat_id ?? '') : chat.id)
   const shownAsLead = lead ? leadChatId : null
   const listedByActivity = (chat: ChatItem) => hasSearchQuery || isChatListed(chat, { activeChatId: selectedChatId, hasDraft: Boolean(drafts[chat.id]?.trim()) })
   const visibleIds = new Set(visibleConversationRows(chats).map(chat => chat.id))
@@ -658,31 +535,10 @@ export function ChatListPanel({
     !isDuplicateAssistantChat(chat, assistantShell, workrooms)
       && chat.id !== shownAsLead
       && (agentHomes ? oneListShows(chat, listedByActivity(chat), agentHomes, isOwnedAgentPeer)
-        : (!mobile || chat.kind !== 'topic') && (mobile || !isProjectGroupLine(chat)) && listedByActivity(chat))
-  // @@@5856 沉降:长期无活动的话题落到底部的「更早」。它**只是列表位置**,不是话题的一种状态 ——
-  // 话题没有开关(product spec)。任何人发一句,last_message_at 前移,这一条自己就浮回来了。
-  // 搜索时不分段:搜索是一次指名道姓,沉下去的照样要搜得到。
-  // 沉降判据要一个「当下」。它随每次渲染重取即可 —— ❌ 不 memo 到 chats 上(那是假依赖:
-  // chats 没变而时间过去了,沉降照样该发生)。逐渲染取一次 Date.now 的成本可忽略。
-  const nowMs = Date.now()
-  const isSunk = (chat: ChatItem) => !hasSearchQuery && nowMs >= timesOf(chat, undefined).sinkAt && chat.id !== activeChatId
-  // @@@5856 话题**不占一行平级的会话**(owner 2026-09-19:「怎么还有把一个 topic 当做群的形式表达」)。
-  // 它挂在来源那条线底下,缩进 + 一条竖轨(见 tokens.css 的 .gg-topic-subrows)。
-  // 搜索时例外:搜索是一次指名道姓,搜得到就得点得开 —— 那时它照常出现在结果里(按来源线归组)。
-  const topicNesting = useMemo(() => {
-    // 来源线此刻在不在列表里。不在(归档 / 已退出)⇒ 挂不上去,那条话题退回顶层,❌ 不许消失。
-    const listedIds = new Set(chats.filter((chat) => isListed(chat)).map((chat) => chat.id))
-    return groupTopicsBySource(
-      chats,
-      (chat) => isListed(chat) && matchesSearch(chat),
-      byTime,
-      (sourceChatId) => listedIds.has(sourceChatId),
-    )
-    // isListed / matchesSearch 都是每次渲染新建的闭包,进依赖数组等于不缓存;
-    // 它们的输入(chats / 搜索词 / 草稿 / 当前会话)已经在下面列全了。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chats, listQuery, selectedChatId, drafts, assistantShell, workrooms, projectGroupChats, shownAsLead, mobile, agentHomes, inSidebar])
-  const isTopLevel = (c: ChatItem) => isTopLevelChatRow(c, topicNesting, isListed, matchesSearch)
+        : chat.kind !== 'topic' && (mobile || !projectGroupChats.has(chat.id)) && listedByActivity(chat))
+  // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
+  // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
+  const isTopLevel = (c: ChatItem) => isListed(c) && matchesSearch(c)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
   const sidebarPinned = agentHomes ? sidebarPinnedRows(chats, sidebarPins, isTopLevel) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
@@ -701,24 +557,11 @@ export function ChatListPanel({
     (row) => blockKey.chat(lineChatId(row)),
     joinedGroups,
   )
-  // @@@5856 顶层不再有「沉降」这一段:isSunkTopic 只对话题为真,而话题现在永不占顶层 ⇒ 那一段恒空。
-  // 沉降下沉到**子行**这一层(每条来源线自己一行「更多」),见 renderChatRow。
-  // 键盘上下走的是「看得见的那些行」,所以子行也要在里面 —— ❌ 不能让话题只能用鼠标点。
-  // 没摊开的那些❌ 不在里面:它们不在这条侧边栏上,键盘也不该能走到看不见的行。
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
   usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, pinOf, isOwnedAgentPeer, identitiesById) : null)
-  const visibleChats = useMemo(
-    () => shownChats.flatMap((chat) => {
-      if (mobile || collapsedTopicSources.has(chat.id)) return [chat]
-      const { live } = splitSunkTopics(topicNesting.bySource.get(chat.id) ?? [], isSunk, undefined, expandedTopicSources.has(chat.id))
-      return [chat, ...live]
-    }),
-    // isSunk 每次渲染新建(它读 Date.now),输入已在下面列全。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shownChats, topicNesting, activeChatId, collapsedTopicSources, expandedTopicSources, mobile],
-  )
+  const visibleChats = shownChats
   const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
 
   useEffect(() => {
@@ -738,15 +581,10 @@ export function ChatListPanel({
     setFocusedChatId(activeChatId && visibleChatIds.includes(activeChatId) ? activeChatId : (visibleChatIds[0] ?? null))
   }, [activeChatId, focusedChatId, visibleChatIds])
 
-  // @@@5856 一条线 + 挂在它底下的话题子行。置顶段与常规段共用这一份 ——
-  // ❌ 不在两处各抄一遍「记得也画子行」,那种东西漏一处就只在某一段里话题消失。
-  // 并在一组里的那一行:框画在它最外面那一层上 —— 有话题子行时是连同子行的那一层,框把子行一起圈住。
   // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem) => activateChatRow(chat))
-  const openTopic = useStableHandler((topic: ChatItem) => selectChat(topic, 'composer'))
-  const toggle = useStableHandler((chatId: string) => toggleTopics(chatId))
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
   // The session is the task page's to write (session-view-requests); a pinned row exists only because that page published it.
   const unpinFromSidebar = useStableHandler((sessionId: string) => {
@@ -757,23 +595,19 @@ export function ChatListPanel({
   const setLevel = useStableHandler((chatId: string, level: NotificationLevel) => setChatNotificationLevel(chatId, level))
   const remove = useStableHandler((chatId: string) => hideConversation(chatId))
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openTopic, toggleTopics: toggle, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, openTopic, toggle, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
+    [activate, pin, unpinFromSidebar, setLevel, remove, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
-    const topics = topicNesting.bySource.get(chat.id) ?? []
-    const hasTopics = !mobile && topics.length > 0
-    const topicsExpanded = !collapsedTopicSources.has(chat.id)
-    const row = (
+    return (
       <ChatRow
         key={chat.id}
         chat={chat}
         unreadCount={lineCalls.get(chat.id) ?? 0}
         oneList={oneList}
-        joinPos={hasTopics ? undefined : join?.pos}
-        joinOnScreen={hasTopics ? undefined : join?.onScreen}
+        joinPos={join?.pos}
+        joinOnScreen={join?.onScreen}
         agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent)}
-        isActive={chat.id === selectedChatId || (chat.id === selectedTopicSource && !(hasTopics && topicsExpanded))}
-        topicsExpanded={hasTopics ? topicsExpanded : undefined}
+        isActive={chat.id === selectedChatId || chat.id === selectedTopicSource}
         mobile={mobile}
         draft={drafts[chat.id]}
         tabIndex={focusedChatId === chat.id ? 0 : -1}
@@ -781,25 +615,6 @@ export function ChatListPanel({
         pinnedHome={pinOf.get(chat.id)?.home.name}
         pinnedSessionId={pinOf.get(chat.id)?.sessionId}
       />
-    )
-    if (!hasTopics) return row
-    const subRow = (topic: ChatItem) => (
-      <TopicSubRow
-        key={topic.id}
-        topic={topic}
-        mobile={mobile}
-        isActive={topic.id === selectedChatId}
-        tabIndex={focusedChatId === topic.id ? 0 : -1}
-        actions={rowActions}
-      />
-    )
-    return (
-      <div key={chat.id} data-join={join?.pos} data-join-on={join?.onScreen || undefined}>
-        {row}
-        {topicsExpanded && <TopicSubRows topics={topics} isSunk={isSunk} expanded={expandedTopicSources.has(chat.id)} onExpand={() => setExpandedTopicSources((previous) => new Set(previous).add(chat.id))}>
-          {subRow}
-        </TopicSubRows>}
-      </div>
     )
   }
 
@@ -874,21 +689,6 @@ export function ChatListPanel({
     onChatSelected?.(focusTarget)
   }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId])
 
-  const toggleTopics = (chatId: string) => {
-    setExpandedTopicSources((previous) => {
-      const next = new Set(previous)
-      next.delete(chatId)
-      return next
-    })
-    setCollapsedTopicSources((previous) => {
-      const next = new Set(previous)
-      if (next.has(chatId)) next.delete(chatId)
-      else next.add(chatId)
-      return next
-    })
-  }
-
-  // 手机整行只导航;桌面重复激活当前来源行才收起/展开。
   const activateChatRow = (chat: ChatItem) => {
     // #2548 a pinned agent's row opens the group / project it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
@@ -898,11 +698,7 @@ export function ChatListPanel({
       sessionPage.openSidebarPin(pin.sessionId, pin.home.chatId)
       return
     }
-    if (chat.unread_locator || mobile || chat.id !== selectedChatId || !topicNesting.bySource.get(chat.id)?.length) {
-      selectChat(chat, 'composer')
-      return
-    }
-    toggleTopics(chat.id)
+    selectChat(chat, 'composer')
   }
 
   // ⌘↑/⌘↓ walk the list that is on screen: the IM page's on 消息; with the desktop sidebar as one list (#2548) the task

@@ -17,7 +17,7 @@ const topicRowStyle = { padding: 'var(--row-pad) 10px' }
 
 
 /** 叫到你的条数:红底,和项目行上的数同一个来源。 */
-export function TopicCallChip({ count, at = false }: { count: number; at?: boolean }) {
+function TopicCallChip({ count, at = false }: { count: number; at?: boolean }) {
   return <Chip tone="danger" shape="count">{at ? '@' : ''}{count > 99 ? '99+' : count}</Chip>
 }
 
