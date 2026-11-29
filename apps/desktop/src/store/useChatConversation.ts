@@ -27,9 +27,9 @@ const EMPTY: ConversationSnapshot = {
 }
 
 /** Every surface observes the account's same conversation, with account read state and a presenter-owned history window. */
-export function useChatConversation(chatId: string | null, access: ChatConversationAccess) {
+export function useChatConversation(chatId: string | null, access: ChatConversationAccess, passive = false) {
   const { subscribe: observe, read: snapshot, actions: actionsOf, setFollowingTail: reportFollowing } = access
-  const viewport = useMemo<ConversationViewport>(() => ({ chatId }), [chatId])
+  const viewport = useMemo<ConversationViewport>(() => ({ chatId, passive }), [chatId, passive])
   const setFollowingTail = useCallback((following: boolean | undefined) => {
     if (chatId) reportFollowing(chatId, viewport, following)
   }, [reportFollowing, chatId, viewport])
@@ -48,8 +48,8 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
 export type ChatConversation = ReturnType<typeof useChatConversation>
 
 /** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */
-export function useChatLine(chatId: string | null, access: ChatConversationAccess, chats: readonly ChatItem[], subscribe: ChatContextValue['subscribeAccountRevision']) {
-  const line = useChatConversation(chatId, access)
+export function useChatLine(chatId: string | null, access: ChatConversationAccess, chats: readonly ChatItem[], subscribe: ChatContextValue['subscribeAccountRevision'], passive = false) {
+  const line = useChatConversation(chatId, access, passive)
   const listed = chats.find(chat => chat.id === chatId)
   const reading = useReplica(readableTopic, chatId && !listed ? [chatId] : null)
   const topic = valueOf(reading)
