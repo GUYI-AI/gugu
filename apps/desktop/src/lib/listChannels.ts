@@ -21,7 +21,7 @@ type Preview = Record<string, unknown>
 
 export type LineEvent =
   /** A public message in this conversation: `order` is the channel number it is as of (head_seq, or the seq). */
-  | { kind: 'news'; chat_id: string; order: number; seq: number; message_id: string; mine: boolean; to_all: boolean; preview: Preview }
+  | { kind: 'news'; chat_id: string; order: number; seq: number; message_id: string; mine: boolean; calls_me: boolean; preview: Preview }
   /** A message that calls me; `explicit` unless its reason is peer (any message of a direct conversation's other side). */
   | { kind: 'call'; chat_id: string; seq: number; message_id: string; explicit: boolean; preview: Preview }
   /** My agent's message for me (not a whisper). A group's head channel carries it too; a direct conversation only this. */
@@ -60,6 +60,12 @@ function count(raw: Record<string, unknown>, field: string, what: string): numbe
   return value
 }
 
+/** A head's `calls`: whom the message calls — `*` for everyone, or user ids; always present. */
+function callsMe(calls: unknown, viewerId: string, what: string): boolean {
+  if (!Array.isArray(calls) || calls.some(id => typeof id !== 'string')) throw new Error(`${what} requires calls`)
+  return calls.includes('*') || calls.includes(viewerId)
+}
+
 /** One event of `chat:<group>:head`. */
 export function readHeadChannelEvent(groupId: string, event: string, payload: unknown, viewerId: string): LineEvent[] {
   const what = `head channel ${event}`
@@ -72,7 +78,7 @@ export function readHeadChannelEvent(groupId: string, event: string, payload: un
   if (event !== 'head') throw new Error(`unknown head channel event: ${event}`)
   return [gap, {
     kind: 'news', chat_id: chatId, order: headSeq, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
-    mine: raw.sender_user_id === viewerId, to_all: raw.to_all === true, preview: record(raw.preview, `${what} preview`),
+    mine: raw.sender_user_id === viewerId, calls_me: callsMe(raw.calls, viewerId, what), preview: record(raw.preview, `${what} preview`),
   }]
 }
 
@@ -92,7 +98,7 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
     case 'head': {
       const seq = count(raw, 'seq', what)
       return [{ kind: 'news', chat_id: chatId, order: seq, seq, message_id: text(raw, 'message_id', what),
-        mine: raw.sender_user_id === viewerId, to_all: false, preview: record(raw.preview, `${what} preview`) }]
+        mine: raw.sender_user_id === viewerId, calls_me: false, preview: record(raw.preview, `${what} preview`) }]
     }
     case 'sent': {
       const row = record(raw.row, `${what} row`)

@@ -79,10 +79,10 @@ const row = (rows: Awaited<ReturnType<ReturnType<typeof createChatProjection>['a
 
 describe('channel payloads → list-line events', () => {
   it('a topic\'s head goes to the topic\'s line, as of the group\'s head_seq; @all and mine are read off the event', () => {
-    const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm', sender_user_id: ME, created_at: 'x', preview: {}, to_all: true }
+    const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm', sender_user_id: ME, created_at: 'x', preview: {}, calls: ['*'] }
     expect(readHeadChannelEvent('g-1', 'head', head, ME)).toEqual([
       { kind: 'head_gap', group_id: 'g-1', head_seq: 9 },
-      { kind: 'news', chat_id: 't-1', order: 9, seq: 3, message_id: 'm', mine: true, to_all: true, preview: {} },
+      { kind: 'news', chat_id: 't-1', order: 9, seq: 3, message_id: 'm', mine: true, calls_me: true, preview: {} },
     ])
     expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toEqual([
       { kind: 'head_gap', group_id: 'g-1', head_seq: 10 }, { kind: 'reread', chat_ids: ['g-1'] },
@@ -102,6 +102,7 @@ describe('channel payloads → list-line events', () => {
   })
   it('a payload outside the contract fails loudly', () => {
     expect(() => readHeadChannelEvent('g-1', 'head', { chat_id: 'g-2', head_seq: 1 }, ME)).toThrow('another group')
+    expect(() => readHeadChannelEvent('g-1', 'head', { chat_id: 'g-1', head_seq: 1, seq: 1, message_id: 'm', preview: {} }, ME)).toThrow('requires calls')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, reason: 'peer', row: { id: 'm', seq: 1 } }, ME)).toThrow('preview')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, row: { id: 'm', seq: 1 }, preview: {} }, ME)).toThrow('reason')
     expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, reason: 'vibes', row: { id: 'm', seq: 1 }, preview: {} }, ME)).toThrow('unknown reason')
@@ -129,7 +130,7 @@ describe('which channels the list is on', () => {
 
 describe('list lines from channel events', () => {
   const news = (chat_id: string, order: number, seq: number, text: string, extra: Partial<Extract<LineEvent, { kind: 'news' }>> = {}): LineEvent =>
-    ({ kind: 'news', chat_id, order, seq, message_id: `${chat_id}-m${seq}`, mine: false, to_all: false, preview: preview(chat_id, seq, text), ...extra })
+    ({ kind: 'news', chat_id, order, seq, message_id: `${chat_id}-m${seq}`, mine: false, calls_me: false, preview: preview(chat_id, seq, text), ...extra })
 
   it('a group\'s head: the row\'s preview, order and unread move, with no request', async () => {
     const projection = await started()
@@ -139,12 +140,21 @@ describe('list lines from channel events', () => {
     expect(calls).toEqual([])
   })
 
-  it('a direct message calling me: unread, one call, its preview; a group\'s call leaves the preview to the head', async () => {
+  it('a direct message calling me: unread, one call, its preview; a whisper to me in a group leaves the preview to the head', async () => {
     const projection = await started()
     let rows = await projection.applyChannel([{ kind: 'call', chat_id: 'd-1', seq: 2, message_id: 'd-1-m2', explicit: false, preview: preview('d-1', 2, 'hi me') }], '5', signal())
     expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'hi me', first_unread: { message_id: 'd-1-m2', seq: 2 }, calls: 1, first_call: null })
     rows = await projection.applyChannel([{ kind: 'call', chat_id: 'g-1', seq: 2, message_id: 'g-1-m2', explicit: true, preview: preview('g-1', 2, 'not here') }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'old', first_unread: { message_id: 'g-1-m2', seq: 2 }, calls: 1, first_call: { message_id: 'g-1-m2', seq: 2 } })
+    expect(calls).toEqual([])
+  })
+
+  it('a group head names whom it calls: me or everyone is a call; my own message calling everyone is not', async () => {
+    const projection = await started()
+    let rows = await projection.applyChannel([news('g-1', 5, 2, 'hey @me', { calls_me: true })], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ first_unread: { message_id: 'g-1-m2', seq: 2 }, calls: 1, first_call: { message_id: 'g-1-m2', seq: 2 } })
+    rows = await projection.applyChannel([news('t-1', 6, 2, '@all from me', { mine: true, calls_me: true })], '5', signal())
+    expect(row(rows, 't-1')).toMatchObject({ first_unread: null, calls: 0 })
     expect(calls).toEqual([])
   })
 

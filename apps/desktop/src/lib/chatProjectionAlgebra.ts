@@ -129,14 +129,13 @@ export type IdentityValue = { id: string } & Record<string, unknown>
  * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
  * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
  * §2: the first unread, how many call on me, the first explicit call). `order` is the channel number the value is as
- * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `news_seq` /
- * `call_seq` are the replayable-attention marks (listRowAttention.ts). `origin`: a read or a channel event — at the
- * same order a read wins.
+ * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `seen_seq` is the
+ * replayable-attention mark (listRowAttention.ts). `origin`: a read or a channel event (joinCell).
  */
 export type LineValue = {
   chat_id: string; preview: PreviewValue | null; latest_seq: number
   first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
-  order: number; news_seq: number; call_seq: number; origin: 'read' | 'event'
+  order: number; seen_seq: number; origin: 'read' | 'event'
 }
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */

@@ -763,7 +763,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (event.last_read_seq < state.latest_seq) { reread.add(event.chat_id); continue }
           if (!state.first_unread && state.calls === 0) continue
           write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
-            news_seq: Math.max(state.news_seq, event.last_read_seq), call_seq: Math.max(state.call_seq, event.last_read_seq) })
+            seen_seq: Math.max(state.seen_seq, event.last_read_seq) })
           continue
         }
         const direct = kindOf(event.chat_id) === 'dm'
@@ -773,10 +773,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         const at = { message_id: event.message_id, seq: event.seq }
         // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
         const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
-        let next = event.kind === 'call'
-          ? applyAttention(state, { kind: 'call', order, ...at, explicit: event.explicit })
-          : event.kind === 'sent' ? applyAttention(state, { kind: 'news', order, ...at, mine: true, to_all: false })
-            : applyAttention(state, { kind: 'news', order, ...at, mine: event.mine, to_all: event.to_all })
+        let next = applyAttention(state, event.kind === 'call' ? { order, ...at, mine: false, call: event.explicit ? 'explicit' : 'peer' }
+          : event.kind === 'sent' ? { order, ...at, mine: true, call: null }
+            : { order, ...at, mine: event.mine, call: event.calls_me ? 'explicit' : null })
         // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
         const preview = event.kind === 'news' || direct ? previews[index] : null
         if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
@@ -931,14 +930,14 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
 export function lineValue(row: Record<string, unknown>, preview: PreviewValue | null): LineValue {
   const chatId = row.chat_id
   if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
-  const position = (nested: unknown, id: unknown, seq: unknown, field: string): ChatMessagePosition | null => {
-    const at = nested && typeof nested === 'object' ? nested as { message_id?: unknown; seq?: unknown } : { message_id: id, seq }
-    if (at.message_id == null && at.seq == null) return null
-    const value = typeof at.seq === 'string' ? Number(at.seq) : at.seq
-    if (typeof at.message_id !== 'string' || typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+  // list_rows and sync_snapshot attention give a position the same way: {message_id, seq} or null.
+  const position = (value: unknown, field: string): ChatMessagePosition | null => {
+    if (value === null) return null
+    const at = value && typeof value === 'object' ? value as { message_id?: unknown; seq?: unknown } : {}
+    if (typeof at.message_id !== 'string' || typeof at.seq !== 'number' || !Number.isInteger(at.seq) || at.seq < 1) {
       throw new Error(`unread row for ${chatId} has a malformed ${field}`)
     }
-    return { message_id: at.message_id, seq: value }
+    return { message_id: at.message_id, seq: at.seq }
   }
   const count = (value: unknown, field: string, nullable = false): number | null => {
     const number = typeof value === 'string' ? Number(value) : value
@@ -951,10 +950,10 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
   const head = count(row.head_seq, 'head_seq', true)
   return {
     chat_id: chatId,
-    first_unread: position(row.first_unread, row.first_unread_id, row.first_unread_seq, 'first_unread'),
+    first_unread: position(row.first_unread, 'first_unread'),
     calls,
-    first_call: position(row.first_call, row.first_call_id, row.first_call_seq, 'first_call'),
-    preview, latest_seq: latest, order: head ?? latest, news_seq: latest, call_seq: latest, origin: 'read',
+    first_call: position(row.first_call, 'first_call'),
+    preview, latest_seq: latest, order: head ?? latest, seen_seq: latest, origin: 'read',
   }
 }
 
