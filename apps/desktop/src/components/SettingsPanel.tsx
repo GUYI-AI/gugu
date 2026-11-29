@@ -14,6 +14,7 @@ import { GeneralSection } from './settings/GeneralSection'
 import { ModelSection } from './settings/ModelSection'
 import { UsageSection } from './usage/UsageSection'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
+import { useTeamSession } from '@/features/team/context'
 import { TeamSettingsUsage } from '@/features/team/TeamSettingsUsage'
 import { TeamPage } from '@/features/team/TeamPage'
 import { PermissionsSection } from './settings/PermissionsSection'
@@ -94,7 +95,7 @@ export function SettingsPanel({
   onPaneChange?: (pane: 'nav' | 'detail') => void
 }) {
   const { user, updateUser, logout } = useAuth()
-  const teamAccount = hasTeamAccountMarker(user)
+  const teamAccount = hasTeamAccountMarker(user), teamName = useTeamSession().context?.team_name
   const { t } = useTranslation('main')
   const platformSections = mobile ? MOBILE_SECTIONS_FOR_PLATFORM : DESKTOP_SECTIONS_FOR_PLATFORM
   const sections = settingsSectionsForAccount(platformSections, user)
@@ -165,8 +166,9 @@ export function SettingsPanel({
     if (mobile) setMobilePane('detail')
   }
 
-  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…)。
-  const sectionTitle = t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
+  // 内容区顶部条的标题:与 SettingsNav 里同一个 key 的导航项同一份翻译("账户"/"通用"/…);团队页写团队自己的名字。
+  const sectionTitle = activeSection === 'team' && teamName ? teamName
+    : t(activeSection === 'help' ? 'productTour:help.label' : `settings.nav.${activeSection}`)
 
   const card = (
       <div
