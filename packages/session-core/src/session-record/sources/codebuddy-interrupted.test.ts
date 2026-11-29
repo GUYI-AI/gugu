@@ -1,7 +1,7 @@
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodebuddyJsonlSource } from './codebuddy-jsonl';
@@ -88,7 +88,6 @@ describe('a CodeBuddy turn after an interrupted one the host saw no end of', () 
     if (v.recordLagsEnd) { await new Promise<void>(resolve => setTimeout(resolve, 50)); await writeRecord(); }
     for (let i = 0; i < 3; i += 1) { await timeline.catchUp(); await new Promise<void>(resolve => setTimeout(resolve, 30)); }
     const shown = texts(timeline.getSnapshot().turns);
-    console.log(`[${v.name}]`, JSON.stringify(shown));
     expect(shown.at(-1)).toEqual(['?', 'the reply']);
   });
 });
