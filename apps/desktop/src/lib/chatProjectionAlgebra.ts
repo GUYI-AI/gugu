@@ -238,8 +238,10 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
     return [entityKey('chat', chatId), entityKey('line', chatId)]
   }
   switch (event) {
+    // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own
+    // name for the group.
     case 'chat_meta_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
+      return [entityKey('override', `group/${chatId ?? ''}`)]
     // A conversation's list row changes reach the list on its channels (listChannels): messages as head / call / sent,
     // a rename, an avatar, a pinned message or a topic as row, an archive or a removal as list. Acknowledged, not read.
     case 'chat_changed':
