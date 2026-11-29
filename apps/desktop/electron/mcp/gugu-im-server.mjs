@@ -2454,11 +2454,11 @@ async function uploadForSend(args, deps, requestId, send) {
  * from) makes it that file's next version, kept here too, an image included. Null when this is not a project chat, the
  * account uploads its files, or for a new image (uploaded when sent): the ordinary upload then decides.
  */
-async function publishHere(local, deps, chatId, message) {
+async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
   if (!publish) return null
   return await publish(chatId, { name: local.fileName, path: local.target, size: local.size, contentType: local.contentType }, deps.context.agentId,
-    message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next) ?? null
+    message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next, parentId) ?? null
 }
 
 /** A next version that started from a version the file is no longer at: nothing was written, and what to do. */
@@ -2510,7 +2510,9 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
-  const published = local.documentBytes ? null : await publishHere(local, deps, chatId, null)
+  // A project chat publishes by the folder's id, made all the way down when it is not there; an upload names its path.
+  const parentId = folder && !local.documentBytes ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
+  const published = local.documentBytes ? null : await publishHere(local, deps, chatId, null, parentId)
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
   const bytes = local.documentBytes ? new Uint8Array(local.documentBytes) : await uploadBlob(label, args, local.contentType)

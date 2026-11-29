@@ -2620,7 +2620,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
       const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
       return readDocumentText({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
-    publishFile: (chat, file, actor, message, next) => desktopFiles.publish(chat, file, null, actor, undefined, { message, next }),
+    publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
     attachments: attachmentUploads,
     grantKey: sessionpageSurfaceKey(sessionId),
     nativeSessionId: sessionId,
