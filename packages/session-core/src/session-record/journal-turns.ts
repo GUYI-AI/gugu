@@ -66,12 +66,11 @@ const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'messa
 
 /**
  * The agent answered through a send that went out, then the model's next step came back empty (CodeBuddy records
- * "Empty stream: …", category `empty_model_response`, and ends the turn): the turn did what it was for, so it ended,
- * not failed. The error stays in the agent's record and the journal. Any other error is shown as the turn's end.
+ * `category: empty_model_response` and ends the turn): the turn did what it was for, so it ended, not failed. The error stays in the agent's record and the journal. Any other error is shown as the turn's end.
  * @@@answered-then-empty — moves into the reducer with the reply rule when one owner decides turns and replies.
  */
 function answeredThenEmpty(turn: TranscriptTurn, items: TranscriptTurn['items']): boolean {
-  if (turn.outcome?.kind !== 'error' || !turn.outcome.detail?.startsWith('Empty stream:')) return false;
+  if (turn.outcome?.kind !== 'error' || turn.outcome.emptyResponse !== true) return false;
   return items.some(item => 'toolCallId' in item && item.status === 'done' && agentSendOf(item, turn) !== null);
 }
 

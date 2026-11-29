@@ -128,6 +128,16 @@ describe('a CodeBuddy record read as what was sent', () => {
     expect(turns[0]!.outcome).toMatchObject({ kind: 'error', detail: '401 Invalid token (request id: r1)' });
   });
 
+  it('marks an empty model response as such, by the category CodeBuddy records', async () => {
+    const empty = JSON.stringify({
+      id: 'e-a', parentId: 'u-a', timestamp: T0 + 1_000, type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text: 'Model returned no valid response.' }],
+      providerData: { skipRun: true, error: { message: 'Empty stream: upstream gateway sent only placeholder chunks', category: 'empty_model_response' }, agent: 'cli' },
+    }) + '\n';
+    const turns = await read(user('u-a', null, T0, 'hello') + empty);
+    expect(turns[0]!.outcome).toMatchObject({ kind: 'error', emptyResponse: true });
+  });
+
   it('reads a prompt sent with the session context back by its receipt, with the person\'s @ as written', async () => {
     const said = 'ask @alice about @notes.md';
     // The receipt of the prompt as sent: its text blocks joined by line (`nativePromptText`).

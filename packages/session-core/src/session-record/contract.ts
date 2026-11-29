@@ -150,7 +150,9 @@ export type RecordBoundary = { messageId?: string } & (
   /** 被打断（用户 ESC、进程被杀）。 */
   | { kind: 'turn_aborted' }
   /** 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said. */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string });
+  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string;
+      /** The harness said the model's step came back with no output (CodeBuddy `category: empty_model_response`). */
+      emptyResponse?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。

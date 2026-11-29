@@ -131,6 +131,9 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 由 session-runtime 的 `classifyTurnFailure` 定。老版本剥掉它,照旧显示「回合未能完成」。
      */
     said: z.string().optional(),
+    /** The harness recorded that the model's step came back with no output (CodeBuddy `category: empty_model_response`).
+     * Older readers strip it and show the ordinary error. */
+    emptyResponse: z.literal(true).optional(),
   }),
 ]);
 export type TranscriptTurnOutcome = z.infer<typeof transcriptTurnOutcomeSchema>;
