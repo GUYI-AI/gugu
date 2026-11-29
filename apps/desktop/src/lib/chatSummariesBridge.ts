@@ -22,7 +22,6 @@ export type ChatSummary = {
   readonly publicId?: number
   /** Calls on you (chatAttention's rule); with firstUnread they say whether there is unread at all (chatHasUnread). */
   readonly calls: number
-  readonly isMarkedUnread: boolean
   /** 置顶 in the chat list (chat.is_pinned). */
   readonly pinned?: boolean
   readonly hasMessages: boolean
@@ -47,7 +46,7 @@ const RESTORED_KEY = '__GUGU_CHAT_LIST_RESTORED__'
 
 type Summaries = ReadonlyMap<string, ChatSummary>
 type SummarySource = {
-  conversation_cleared_at?: string | null; peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_marked_unread?: boolean; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
+  conversation_cleared_at?: string | null; peer_user_id?: string | null; first_unread: ChatMessagePosition | null; calls: number; id: string; kind: string; is_pinned?: boolean; name?: string | null; alias?: string | null; public_id?: number | null; last_message_at?: string | null; last_message_preview?: string | null; source_chat_id?: string | null; member_user_ids?: readonly string[] | null; avatar?: string | null; notification_level?: 'all' | 'important' | 'none' | null
 }
 const summaryOf = memoizeByReference((chat: SummarySource, name: string | null | undefined): ChatSummary =>
   replaceEqualDeep(read()?.get(chat.id), {
@@ -57,7 +56,6 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
     peerUserId: chat.peer_user_id ?? null,
     firstUnread: chat.first_unread,
     calls: chat.calls,
-    isMarkedUnread: chat.is_marked_unread === true,
     pinned: chat.is_pinned === true,
     hasMessages: Boolean(chat.last_message_at),
     name: name || null,
@@ -180,7 +178,7 @@ export function subscribeChatNames(listener: () => void): () => void {
 /** 会话页(不在渲染里):这个对话的摘要;壳还没告诉过 = null,壳的列表里没有它 = 没有过消息、不知道名字。 */
 export function readChatSummary(chatId: string): ChatSummary | null {
   const summaries = read()
-  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, isMarkedUnread: false, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all' }) : null
+  return summaries ? (summaries.get(chatId) ?? { firstUnread: null, calls: 0, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all' }) : null
 }
 
 /** 会话页:这个对话有没有过消息;壳还没告诉过 = null(还不知道,❌ 当成没有)。 */

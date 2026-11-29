@@ -186,7 +186,6 @@ it('desktop opens by right click and disables personal mark-read when only other
   vi.useRealTimers()
   await act(async () => row().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 40 })))
   expect(document.querySelector('[data-testid=conversation-row-mark-read]')?.getAttribute('aria-disabled')).toBe('true')
-  expect(document.querySelector('[data-testid=conversation-row-mark-unread]')).toBeNull()
   expect(document.querySelector('[data-testid=conversation-row-mark-all-read]')).toBeNull()
 })
 
@@ -194,7 +193,7 @@ it.each([false, true])('hides an empty owned agent and uses message time on desk
   const { installOwnedAgentEntry } = await import('../../../apps/desktop/src/lib/ownedAgentConversation')
   const remove = installOwnedAgentEntry({ owns: id => id === 'unused-agent', open: () => true })
   try {
-    const empty = chat({ id: 'empty-owned', kind: 'dm', peer_user_id: 'unused-agent', created_at: '2026-10-30T03:48:07Z', last_message_at: null, last_message_preview: null, ...unread(0), is_pinned: false, is_marked_unread: false })
+    const empty = chat({ id: 'empty-owned', kind: 'dm', peer_user_id: 'unused-agent', created_at: '2026-10-30T03:48:07Z', last_message_at: null, last_message_preview: null, ...unread(0), is_pinned: false })
     const older = chat({ id: 'older-dm', kind: 'dm', peer_user_id: 'old-peer', last_message_at: '2026-10-29T00:00:00Z', ...unread(99) })
     const newer = chat({ id: 'newer-dm', kind: 'dm', peer_user_id: 'new-peer', last_message_at: '2026-10-30T01:00:00Z', ...unread(0) })
     await renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats' }), { chat: { chats: [empty, older, newer], activeChatId: null } })

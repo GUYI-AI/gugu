@@ -20,13 +20,13 @@ describe('mark all read', () => {
     const result = await markChatsReadAndRefresh({
       chats: [
         chat({ id: 'room', kind: 'group', next_message_seq: 12, ...unread(4, 1, 8) }),
-        chat({ id: 'marked', kind: 'dm', next_message_seq: 5, is_marked_unread: true, ...unread(0, 1) }),
+        chat({ id: 'calls-only', kind: 'dm', next_message_seq: 5, ...unread(0, 1) }),
         chat({ id: 'read', kind: 'dm', next_message_seq: 30 }),
       ],
       refresh,
     })
     expect(result).toEqual({ failedChats: 0 })
-    expect(reads).toEqual([{ kind: 'main', chatId: 'room', seq: 11 }, { kind: 'main', chatId: 'marked', seq: 4 }])
+    expect(reads).toEqual([{ kind: 'main', chatId: 'room', seq: 11 }, { kind: 'main', chatId: 'calls-only', seq: 4 }])
     expect(refresh).toHaveBeenCalledOnce()
   })
 })

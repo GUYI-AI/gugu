@@ -31,7 +31,7 @@ import { bindRepositoryMessageCache } from './chatDiskWindow'
 import { applyMessageWindowRevalidation } from '../lib/chatMessageRevalidation'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, forwardingDeviceFiles, type OutboxWiring } from './chatOutboxWiring'
-import { markLatestThreadRead, markManualUnreadAndRefresh } from '../lib/chatUnreadLocator'
+import { markLatestThreadRead } from '../lib/chatUnreadLocator'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
 import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, fetchOpenThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
@@ -789,7 +789,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     await chatService.removeGroupMember(chatId, userId)
     removeLocalChat(chatId)
   }, [userId, removeLocalChat])
-  const markUnread = useCallback((chatId: string) => markManualUnreadAndRefresh(chatId, { chats: chatsRef.current, patchChat, toast, refresh: loadChats }), [chatsRef, loadChats, patchChat, toast])
   const setChatNotificationLevel = useCallback(async (chatId: string, level: NotificationLevel) => {
     if (!userId) throw new Error('Not authenticated')
     const previousChat = chatsRef.current.find((chat) => chat.id === chatId)
@@ -877,7 +876,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         deleteChat,
         hideConversation, clearConversation, undoConversationHide,
         leaveGroup,
-        markUnread,
         setChatNotificationLevel,
         patchChat,
         ...textDraftContext,

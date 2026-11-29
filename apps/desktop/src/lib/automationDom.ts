@@ -114,7 +114,6 @@ export const AUTOMATION_TEST_IDS = {
   settingsModelPane: 'settings-model-pane',
   // #886 contact row context-menu items
   contactCtxPin: 'contact-ctx-pin',
-  contactCtxMarkUnread: 'contact-ctx-mark-unread',
   contactCtxNotif: 'contact-ctx-notif',
   contactCtxRemove: 'contact-ctx-remove',
   // #3253 联系人行 hover 浮出的删除钮

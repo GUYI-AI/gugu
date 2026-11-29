@@ -302,7 +302,6 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     clearConversation: vi.fn(async () => {}),
     deleteChat: vi.fn(async () => {}),
     leaveGroup: vi.fn(async () => {}),
-    markUnread: vi.fn(),
     setChatNotificationLevel: vi.fn(),
     patchChat: vi.fn(),
     setDraft: vi.fn(),

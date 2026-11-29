@@ -87,14 +87,14 @@ export function visibleConversationRows<T extends ConversationVisibility & Pick<
   return chats.filter((chat) => !isHidden(chat))
 }
 
-/** This row has unread: a first unread message, or calls with none (marked unread, a native agent's notifications). */
+/** This row has unread: a first unread message, or calls with none (a native agent's notifications). */
 export function chatHasUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>): boolean {
   return chat.first_unread !== null || chat.calls > 0
 }
 
 /**
  * 未读读数的**唯一公式**:列表、项目行、手机行、Dock / 托盘徽标、系统通知都读它。
- * 「叫到你」= 服务端给的 calls(群类:点名你、@all、回复你说的;私聊:对方每一条;手动标未读算 1),与 agent 被叫醒同一判据。
+ * 「叫到你」= 服务端给的 calls(群类:点名你、@all、回复你说的;私聊:对方每一条),与 agent 被叫醒同一判据。
  */
 export function chatAttention(chat: Pick<ChatItem, 'kind' | 'first_unread' | 'calls' | 'is_muted' | 'conversation_hidden_at' | 'source_conversation_hidden_at'>): ChatAttention {
   const hidden = isConversationHidden(chat)
@@ -162,7 +162,6 @@ function createOptimisticChat(
     first_call: null,
     pinned_message_id: null,
     last_read_seq: 0,
-    is_marked_unread: false,
     read_state_version: 0,
     next_message_seq: 1,
   }
@@ -203,14 +202,14 @@ export function chatActivityAt(chat: Pick<ChatItem, 'last_message_at' | 'created
  * 一样在入列那一刻就发布收件箱。
  */
 export function isChatListed(
-  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'first_unread' | 'calls' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'id' | 'kind' | 'last_message_at' | 'first_unread' | 'calls' | 'is_pinned'>,
   context: { activeChatId?: string | null; hasDraft?: boolean } = {},
 ): boolean {
   if (chat.kind === 'group' || chat.kind === 'topic') return true
   if (chat.last_message_at) return true
   // 以下都是「用户自己在这条空会话上留了痕」——抹掉它等于把用户的动作吞掉。
   if (chat.is_pinned) return true
-  if (chat.is_marked_unread || chatHasUnread(chat)) return true
+  if (chatHasUnread(chat)) return true
   if (context.hasDraft) return true
   // 正开着的会话不许从脚下消失(从通讯录点进来的空私聊就是这一条)。
   return chat.id === context.activeChatId
@@ -230,12 +229,12 @@ export function isChatListed(
 export const TOPIC_SINK_AFTER_DAYS = 7
 
 export function isSunkTopic(
-  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'first_unread' | 'calls' | 'is_marked_unread' | 'is_pinned'>,
+  chat: Pick<ChatItem, 'kind' | 'last_message_at' | 'created_at' | 'first_unread' | 'calls' | 'is_pinned'>,
   now: number = Date.now(),
 ): boolean {
   if (chat.kind !== 'topic') return false
-  // 用户自己留过痕的不沉:置顶、标未读、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
-  if (chat.is_pinned || chat.is_marked_unread || chatHasUnread(chat)) return false
+  // 用户自己留过痕的不沉:置顶、有未读 —— 沉降不许吞掉用户的动作,也不许藏起没读的东西。
+  if (chat.is_pinned || chatHasUnread(chat)) return false
   const last = new Date(chatActivityAt(chat)).getTime()
   if (!Number.isFinite(last)) return false
   return now - last >= TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
@@ -306,21 +305,19 @@ export function mergeFetchedChatsPreservingActiveLocal(
       }
     }
 
-    // Read state is one versioned member-row tuple. A request started before mark_read/mark_unread commits
+    // Read state is one versioned member-row tuple. A request started before mark_read commits
     // may arrive later; preserve the locally newer tuple for active and inactive rows alike. Never merge
-    // the unread fields independently from the cursor/manual bit that produced it.
+    // the unread fields independently from the cursor that produced it.
     // The local version counts local advances, the server's the writes it applied, and the read outbox merges the
-    // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor and manual bit is
+    // advances of one stream into fewer writes: a fetched tuple that already holds the local cursor is
     // not older, whatever the counts say, and its unread fields are the server's for that cursor.
     const fetchedReadStateVersion = fetched.read_state_version ?? 0
     const localReadStateVersion = local?.read_state_version ?? 0
     const fetchedHoldsLocalRead = !!local && fetched.last_read_seq >= local.last_read_seq
-      && (fetched.is_marked_unread ?? false) === (local.is_marked_unread ?? false)
     if (local && localReadStateVersion > fetchedReadStateVersion && !fetchedHoldsLocalRead) {
       next = {
         ...next,
         last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
         first_unread: local.first_unread,
         calls: local.calls,
@@ -332,7 +329,6 @@ export function mergeFetchedChatsPreservingActiveLocal(
       next = {
         ...next,
         last_read_seq: local.last_read_seq,
-        is_marked_unread: local.is_marked_unread ?? false,
         read_state_version: localReadStateVersion,
         first_unread: local.first_unread,
         calls: local.calls,

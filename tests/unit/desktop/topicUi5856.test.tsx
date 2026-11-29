@@ -387,7 +387,7 @@ describe('会话列表:话题是来源线的子行,不是一行平级的会话',
   type Row = {
     id: string; kind: string; name: string
     source_chat_id?: string | null; last_message_at?: string
-    is_pinned?: boolean; is_marked_unread?: boolean; first_unread?: { message_id: string; seq: number } | null; calls?: number; first_call?: { message_id: string; seq: number } | null
+    is_pinned?: boolean; first_unread?: { message_id: string; seq: number } | null; calls?: number; first_call?: { message_id: string; seq: number } | null
   }
   const chat = (id: string, over: Partial<Row> = {}): Row =>
     ({ id, kind: 'group', name: id, last_message_at: '2026-09-19T00:00:00Z', ...unread(0), ...over })

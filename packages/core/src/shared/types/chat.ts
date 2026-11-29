@@ -53,16 +53,14 @@ export interface ChatItem {
   first_unread: ChatMessagePosition | null
   /**
    * The unread messages that call on me: in a room, naming me, @all or a reply to what I said; in a dm every
-   * message from the other side. Marked unread counts at least 1.
+   * message from the other side.
    */
   calls: number
   /** The first unread message that names me, @all or replies to me (in any kind); opening lands here. */
   first_call: ChatMessagePosition | null
   pinned_message_id: string | null
   last_read_seq: number
-  /** Durable manual-unread bit from this member's read-state row. */
-  is_marked_unread?: boolean
-  /** Monotonic version selecting the whole {cursor, manual mark, unread projection} tuple. */
+  /** Monotonic version selecting the whole {cursor, unread projection} tuple. */
   read_state_version?: number
   member_updated_at?: string | null
   next_message_seq: number

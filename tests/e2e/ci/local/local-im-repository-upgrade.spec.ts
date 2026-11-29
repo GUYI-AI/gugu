@@ -701,7 +701,7 @@ function accountSnapshot() {
       next_message_seq: 2, pinned_message_id: null, source_chat_id: null, source_message_id: null,
     }],
     memberships: ['account-a', 'identity-1'].map((user_id) => ({
-      chat_id: 'chat-1', user_id, last_read_seq: 0, is_marked_unread: false, version: 1, notification_level: 'all',
+      chat_id: 'chat-1', user_id, last_read_seq: 0, version: 1, notification_level: 'all',
       is_pinned: false, updated_at: at, joined_at: at, inbox_published_at: at, role: user_id === 'account-a' ? 'owner' : 'member',
     })),
     identities: [identity('account-a'), identity('identity-1')],

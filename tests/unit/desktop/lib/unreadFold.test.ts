@@ -8,7 +8,7 @@ const { foldUnreadRows } = await import('../../../../apps/desktop/src/lib/chatPr
 const row = (over: Record<string, unknown>) => ({
   chat_id: 'c', stream_id: 'main:c', stream_kind: 'main', thread_root_id: null, message_id: 'm3', message_seq: 3,
   unread_count: 5, addressed_count: 2, first_addressed_message_id: 'm4', first_addressed_seq: 4, cursor_seq: 2, version: 1,
-  is_marked_unread: false, ...over,
+  ...over,
 })
 
 describe('the old unread rows folded into first_unread / calls / first_call', () => {

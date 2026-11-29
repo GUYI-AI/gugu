@@ -29,7 +29,6 @@ import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@g
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityReadAdapter'
 import type { DisplayIdentity } from './displayIdentity'
-import { markMemberUnread } from './chatMemberReadState'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
 import {
@@ -503,7 +502,6 @@ export const chatService = {
     return item
   },
 
-  markUnread: markMemberUnread,
 
   /**
    * #1554 解析 DM/ai 单聊对端 user_id。发送时若 activeChat.peer_user_id 未就绪(新开会话

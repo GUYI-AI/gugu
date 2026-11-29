@@ -315,7 +315,6 @@ export default {
     "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_one": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
-    "markUnreadFailed": "标记未读失败，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
     "newsNotCallingYou": "有新消息，未提及你",

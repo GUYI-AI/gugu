@@ -316,7 +316,6 @@ export default {
     "markAllReadPartial": "{{count}} chats could not be marked as read. Try again.",
     "markAllReadPartial_one": "{{count}} chat could not be marked as read. Try again.",
     "markAllReadPartial_other": "{{count}} chats could not be marked as read. Try again.",
-    "markUnreadFailed": "Could not mark this chat unread. Try again.",
     "muted": "Notifications muted",
     "newMessage": "New message",
     "newsNotCallingYou": "New messages, none mentioning you",

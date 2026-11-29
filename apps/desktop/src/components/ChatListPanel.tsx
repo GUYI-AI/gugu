@@ -505,7 +505,7 @@ export function ChatListPanel({
   // @@@2264 排序键 = canonical activity 投影(chatActivityAt:last_message_at ?? created_at)。
   // 无消息的新会话按创建时刻置顶后正常老化——替换掉 #1953 的 null→Infinity 哨兵(#2208 移除建号
   // 问候语后它把空会话永久钉顶,发送后的会话永远排不到它前面,即 #2264)。
-  // 现在能走到这个排序键的「无消息会话」只剩群、以及被置顶/标未读/有草稿的单聊(见下面 isListed)。
+  // 现在能走到这个排序键的「无消息会话」只剩群、以及被置顶/有未读/有草稿的单聊(见下面 isListed)。
   const activityAt = useMemo(() => memoizeByReference((chat: ChatItem) => new Date(chatActivityAt(chat)).getTime()), [])
   const activityOf = (chat: ChatItem) => activityAt(chat, undefined)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)

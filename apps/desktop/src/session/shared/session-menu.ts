@@ -12,7 +12,6 @@ import { entryItems, type MenuExcludes, type MenuLabel, type MenuTableItem } fro
 export type SessionMenuAction =
   | 'open-chat'
   | 'mark-read'
-  | 'mark-unread'
   | 'pin'
   | 'sidebar-pin'
   | 'rename'
@@ -66,13 +65,11 @@ export const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAc
   tab: {
     'open-chat': 'The tab is the open chat.',
     'mark-read': 'The tab is open: what it shows is being read.',
-    'mark-unread': 'The tab is open: what it shows is being read.',
     notifications: 'Notifications belong to the conversation; its settings are one click away in the chat page.',
   },
   'sidebar-row': {
     'open-chat': 'Clicking the row opens it.',
     'mark-read': 'A project task row has no conversation of its own to mark read.',
-    'mark-unread': 'A project task row has no conversation of its own to mark unread.',
     notifications: 'A project task row has no conversation of its own to mute.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',
     'legacy-history': 'The legacy history dialog lives with the open session page.',
@@ -80,7 +77,6 @@ export const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAc
   'one-list-task': {
     'open-chat': 'Clicking the row opens it.',
     'mark-read': 'A task without an identity has no conversation of its own to mark read.',
-    'mark-unread': 'A task without an identity has no conversation of its own to mark unread.',
     pin: 'These rows follow every conversation, newest first (oneListTail): a pin would order nothing.',
     'sidebar-pin': 'Pin to sidebar keeps an agent\'s row; a task without an identity has no agent.',
     notifications: 'A task without an identity has no conversation of its own to mute.',
@@ -91,7 +87,6 @@ export const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAc
   phone: {
     'open-chat': 'The phone session menu is on the open session page or on its row, which opens it.',
     'mark-read': 'The phone session list has no conversation unread state.',
-    'mark-unread': 'The phone session list has no conversation unread state.',
     notifications: 'The phone session list has no conversation notification setting.',
     'sidebar-pin': 'The left list is desktop only.',
     fork: 'The phone has no fork call to the task host.',
@@ -120,10 +115,8 @@ function allItems(state: SessionMenuState): SessionMenuItem[] {
   const items: SessionMenuItem[] = [
     // Message: what a contacts row is opened for (excluded wherever clicking the row already opens it).
     { id: 'open-chat', label: contacts('contextMenu.startChat'), icon: 'chat' },
-    // Read state, one row: mark read while something is unread, mark unread otherwise. Several times a day, triaging.
-    state.hasUnread
-      ? { id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' }
-      : { id: 'mark-unread', label: contacts('contextMenu.markUnread'), icon: 'unread' },
+    // Mark read, while something is unread. Several times a day, triaging.
+    ...(state.hasUnread ? [{ id: 'mark-read', label: messaging('chatList.markRead'), icon: 'read' } as const] : []),
     // Pin: a few times a week, keeping the tasks in hand at the top.
     { id: 'pin', label: session(state.pinned ? 'task.unpin' : 'task.pin'), icon: state.pinned ? 'unpin' : 'pin' },
     // Rename: once for many tasks, soon after they start.

@@ -134,7 +134,7 @@ export async function notifyForIngestedMessage(
   }).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'chat notification picture refresh failed'))
 }
 
-/** 屏上正打开的主时间线不产生未读红点；手工标未读与别的话题流仍保留。 */
+/** 屏上正打开的主时间线不产生未读红点；别的话题流仍保留。 */
 export function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
@@ -150,10 +150,8 @@ export function acknowledgeOnScreenChatRows(
 ): ChatItem[] {
   const currentById = new Map(context.current?.map((chat) => [chat.id, chat]) ?? [])
   return rows.map((chat) => {
-    if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false || chat.is_marked_unread) return chat
+    if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false) return chat
     const current = currentById.get(chat.id)
-    // Leave manual intent to the authoritative merge, without preparing a competing read.
-    if (current?.is_marked_unread) return chat
     // Choose the whole read tuple before raising its version. Combining an old count/locator
     // with a new optimistic version would defeat the merge's stale-response protection.
     const [basis] = mergeFetchedChatsPreservingActiveLocal([chat], current ? [current] : [], chat.id,
@@ -164,9 +162,9 @@ export function acknowledgeOnScreenChatRows(
     if (seq <= basis.last_read_seq) return basis
     const prepared = prepareProjectedReadWatermark(basis, seq)
     const persist = () => {
-      // 决策到这里中间隔着 await(评审):用户若刚标了手工未读,或读状态已往前走,这条确认作废 —— 本地不写,RPC 也不发。
+      // 决策到这里中间隔着 await(评审):读状态若已往前走,这条确认作废 —— 本地不写,RPC 也不发。
       const latest = context.liveRows?.().find((row) => row.id === chat.id)
-      if (latest?.is_marked_unread || (latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
+      if ((latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
       prepared.persist()
     }
     if (context.deferPersist) context.deferPersist(persist)

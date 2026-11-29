@@ -164,7 +164,6 @@ export interface ChatContextValue {
   clearConversation: (chatId: string) => Promise<void>
   // #901 退出群聊（成员自删 chat_members 行 + 本地移除）；区别于 deleteChat(owner 归档解散)。
   leaveGroup: (chatId: string) => Promise<void>
-  markUnread: (chatId: string) => Promise<void>
   setChatNotificationLevel: (chatId: string, level: NotificationLevel) => Promise<void>
   patchChat: (chatId: string, partial: Partial<ChatItem>) => void
   /** Editor persistence sink; programmatic changes go through writeDraft. */
@@ -239,7 +238,6 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   undoConversationHide: async () => undefined,
   clearConversation: async () => {},
   leaveGroup: async () => {},
-  markUnread: async () => {},
   setChatNotificationLevel: async () => {},
   patchChat: () => {},
   setDraft: () => {},
@@ -321,7 +319,7 @@ export function useChatsWhile(needed: boolean): ChatItem[] {
 /** 活动字段(最后一条、未读、水位)由列表和消息流自己读;对话本身的字段才算这条对话变了。 */
 const CHAT_ACTIVITY_BLANK = {
   last_message_at: null, last_message_preview: null, last_message_notice: null, last_message_failure: null, first_unread: null, calls: 0, first_call: null,
-  last_read_seq: 0, is_marked_unread: false, read_state_version: 0, member_updated_at: null, next_message_seq: 0,
+  last_read_seq: 0, read_state_version: 0, member_updated_at: null, next_message_seq: 0,
 }
 
 /** 正看着的这条对话本身。要活动字段的用 useChatStore('activeChat')。 */

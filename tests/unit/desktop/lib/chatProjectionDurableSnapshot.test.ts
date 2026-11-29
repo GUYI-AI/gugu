@@ -50,7 +50,7 @@ const { createChatProjection, toProjectionOperations } = await import('../../../
 const VIEWER = 'u-viewer'
 const PEER = 'u-peer'
 const seat = (chat_id: string, user_id: string) => ({
-  chat_id, user_id, last_read_seq: 0, is_marked_unread: false, version: 1, notification_level: 'all', is_pinned: false,
+  chat_id, user_id, last_read_seq: 0, version: 1, notification_level: 'all', is_pinned: false,
   updated_at: '2026-10-29T00:00:00Z', joined_at: '2026-10-29T00:00:00Z', inbox_published_at: '2026-10-29T00:00:00Z',
 })
 const chatRow = (id: string, kind: 'group' | 'dm', at: string) => ({

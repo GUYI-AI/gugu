@@ -4,7 +4,6 @@ import { chatService } from '../lib/chat'
 import { cloudReadTarget, writeRead } from '../lib/readWriter'
 import { mergeMemberReadSeqs } from '@gugu/core/shared/ui/messageState'
 import { readsWholeChat } from '@gugu/core/shared/ui/chatModels'
-import { i18n } from '@/i18n'
 import { shareRows } from '../lib/chatProjectionAlgebra'
 import { sameReactions } from '@gugu/core/shared/ui/messageListModels'
 
@@ -62,7 +61,7 @@ export async function applyReactionChangedEvent(
 // 守卫语义（对齐服务端 mark_read 的单调性,同时保护本地乐观 patch）：
 //   seq <  known → 整个跳过:陈旧 seq(如开旧话题)绝不回拍本地水位、不发无谓 RPC——否则别处真有
 //                  未读时 badge 假清零、下次 refetch 复活(#1886 的症状形态);
-//   seq == known → 普通状态只补本地 patch；若存在手工未读标记，仍发 RPC 原子清除它；
+//   seq == known → 只补本地 patch；
 //   seq >  known → 服务端 markRead + 本地 patch(原 markChatReadUpTo 语义)。
 // extraPatch 供主线 realtime 到达顺带刷侧栏预览/时间(whisper 勿传:服务端预览就不含 whisper)。
 export type PatchChat = (
@@ -83,28 +82,6 @@ export function patchChatRows(
     if (expectedReadStateVersion !== undefined && (chat.read_state_version ?? 0) !== expectedReadStateVersion) return chat
     return { ...chat, ...partial }
   }))
-}
-
-export async function persistManualUnread(
-  chats: ChatItem[],
-  chatId: string,
-  patchChat: PatchChat,
-  showError: (message: string, type: 'error') => void,
-): Promise<void> {
-  try {
-    const state = await chatService.markUnread(chatId)
-    const calls = chats.find((chat) => chat.id === chatId)?.calls ?? 0
-    patchChat(chatId, {
-      last_read_seq: state.lastReadSeq,
-      is_marked_unread: state.isMarkedUnread,
-      read_state_version: state.version,
-      // A conversation marked unread calls on you at least once (the server counts it the same way).
-      calls: Math.max(calls, 1),
-    })
-  } catch (error) {
-    console.error('[ChatStore] markUnread failed', error)
-    showError(i18n.t('chatList.markUnreadFailed', { ns: 'messaging' }), 'error')
-  }
 }
 
 /** A DM on screen is read whole (readsWholeChat); groups and topics only up to what is visible at the tail. */
@@ -175,14 +152,13 @@ function projectedReadWatermark(
   if (seq < 0) return null
   const known = current?.last_read_seq ?? 0
   if (seq < known) return null
-  const shouldPersist = seq > known || current?.is_marked_unread === true
+  const shouldPersist = seq > known
   const optimisticVersion = (current?.read_state_version ?? 0) + (shouldPersist ? 1 : 0)
   return {
     shouldPersist,
     partial: {
       ...unreadAfterConfirm(current, seq),
       last_read_seq: seq,
-      is_marked_unread: false,
       read_state_version: optimisticVersion,
       ...extraPatch,
     },

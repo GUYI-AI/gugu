@@ -1642,7 +1642,7 @@ describe('MainLayout: message link presentation identity', () => {
   it('opens an activity address by public number and reveals only a live message belonging to that conversation', async () => {
     const chat = '0b1e7c1a-0000-4000-8000-000000000001'
     const target = { kind: 'chat', chatId: '123456' } as const
-    const chats = [{ id: chat, public_id: 123456, kind: 'group', ...unread(0), is_marked_unread: false }]
+    const chats = [{ id: chat, public_id: 123456, kind: 'group', ...unread(0) }]
     chatStoreMock.chats = chats
     await renderMainLayoutWithToast()
     publishChatSummaries(chats)

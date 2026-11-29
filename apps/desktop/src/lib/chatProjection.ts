@@ -799,7 +799,6 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
     chat_id: String(row.chat_id),
     user_id: String(row.user_id),
     last_read_seq: Number(row.last_read_seq ?? 0),
-    is_marked_unread: row.is_marked_unread === true,
     version: Number(row.version ?? 0),
     notification_level: (row.notification_level ?? 'all') as NotificationLevel,
     is_pinned: row.is_pinned === true,

@@ -15,7 +15,7 @@ function ProjectRowMenuPopup({ chatId, onRemove, ...menu }: {
 }) {
   const summaries = useChatSummaries()
   const rows = [...summaries].map(([id, chat]) => ({ id, kind: chat.kind, source_chat_id: chat.sourceChatId,
-    first_unread: chat.firstUnread, calls: chat.calls, is_marked_unread: chat.isMarkedUnread }))
+    first_unread: chat.firstUnread, calls: chat.calls }))
   const hasUnread = chatId !== undefined && summaries.has(chatId) && hasUnreadInRows(chatsInReadScope(rows, chatId))
   return <ConversationRowContextMenu {...menu} entry="project-row" state={{ kind: 'project', hasUnread }} run={{
     ...(chatId ? { 'mark-read': () => requestShellChatAction({ kind: 'mark-read', chatId }) } : {}),

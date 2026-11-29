@@ -27,9 +27,8 @@ describe('unread conversation rows', () => {
     last_message_at: null, last_message_preview: null, ...unread(0), pinned_message_id: null,
     last_read_seq: 0, next_message_seq: 1, notification_level: 'all', is_muted: true,
   }
-  it('includes manual marks and ordinary unread news even in a muted conversation', () => {
+  it('includes ordinary unread news even in a muted conversation', () => {
     expect(chatLineIsUnread(row, 0)).toBe(false)
-    expect(chatLineIsUnread({ ...row, is_marked_unread: true }, 0)).toBe(true)
     expect(chatLineIsUnread({ ...row, ...unread(2) }, 0)).toBe(true)
   })
   it('counts a topic call on its source row, while unaddressed topic news stays in the topic', () => {

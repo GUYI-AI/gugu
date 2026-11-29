@@ -1,10 +1,8 @@
 import { cloudReadTarget, nativeItemId, writeRead } from './readWriter'
 import type { NativeUnreadTarget } from './nativeUnreadTargets'
-import { captureBulkReadIntent, manualUnreadAfterBulkReads } from './bulkReadIntent'
 import { UI_EVENTS } from './uiEvents'
 import type { ChatItem, ChatMessagePosition, MessageItem } from '@gugu/core/shared/types/chat'
 import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
-import { persistManualUnread } from '../store/chatRealtimeMutations'
 import { rendererLogger } from './log'
 import type { UnreadLocatorCommit } from './chatUnreadLocatorWindow'
 
@@ -35,20 +33,7 @@ export function markLatestThreadRead(chatId: string, rootId: string, messages: r
   if (latest) markThreadStreamRead(chatId, rootId, latest.seq)
 }
 
-export function markManualUnreadAndRefresh(
-  chatId: string,
-  deps: {
-    chats: Parameters<typeof persistManualUnread>[0]
-    patchChat: Parameters<typeof persistManualUnread>[2]
-    toast: Parameters<typeof persistManualUnread>[3]
-    refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
-  },
-): Promise<void> {
-  return manualUnreadAfterBulkReads(chatId, () => persistManualUnread(deps.chats, chatId, deps.patchChat, deps.toast))
-    .then(() => deps.refresh({ acceptEmpty: true }))
-}
-
-// @@@mark-all-read — 范围内每个有未读(或标了未读)的会话,把主线读到点击那一刻 store 里知道的最新一条
+// @@@mark-all-read — 范围内每个有未读的会话,把主线读到点击那一刻 store 里知道的最新一条
 // (next_message_seq-1)。不先问服务端:store 若落后于服务端,就少标几条、剩下的照旧是未读,❌ 不会标到比本地知道的更靠后。
 // 点击之后到的消息都比它大,留作未读。部分失败不回滚,返回失败的会话数。
 export async function markChatsReadAndRefresh(deps: {
@@ -56,41 +41,36 @@ export async function markChatsReadAndRefresh(deps: {
   nativeReads?: readonly NativeUnreadTarget[]
   refresh: (options?: { acceptEmpty?: boolean }) => Promise<void>
 }): Promise<{ failedChats: number; error?: unknown }> {
-  const targets = deps.chats.filter((chat) => chatHasUnread(chat) || chat.is_marked_unread)
+  const targets = deps.chats.filter(chatHasUnread)
     .map((chat) => ({ chatId: chat.id, seq: chat.next_message_seq - 1 }))
   const nativeReads = (deps.nativeReads ?? []).map(target => ({ ...target, itemIds: [...target.itemIds] }))
   const keyOf = (target: NativeUnreadTarget) => target.chatId ?? `native:${JSON.stringify([target.deviceId, target.conversationId])}`
-  const intent = captureBulkReadIntent([...deps.chats.map((chat) => chat.id), ...nativeReads.map(keyOf)])
-  try {
-    const failedChatIds = new Set<string>()
-    let failure: unknown
-    await Promise.all([...targets.map(async ({ chatId, seq }) => {
-      try {
-        // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
-        await intent.run(chatId, () => writeRead(cloudReadTarget(chatId, null, seq), { answered: true }))
-      } catch (err) {
-        failedChatIds.add(chatId)
-        failure ??= err
-        unreadLocatorLog.error({ error: String(err), chatId }, 'mark all read failed')
+  const failedChatIds = new Set<string>()
+  let failure: unknown
+  await Promise.all([...targets.map(async ({ chatId, seq }) => {
+    try {
+      // The list is read again from the server below: wait for its answer (the write itself retries if it failed).
+      await writeRead(cloudReadTarget(chatId, null, seq), { answered: true })
+    } catch (err) {
+      failedChatIds.add(chatId)
+      failure ??= err
+      unreadLocatorLog.error({ error: String(err), chatId }, 'mark all read failed')
+    }
+  }), ...nativeReads.map(async target => {
+    const id = keyOf(target)
+    try {
+      for (let offset = 0; offset < target.itemIds.length; offset += 500) {
+        await writeRead({ kind: 'native',
+          deviceId: target.deviceId, conversationId: target.conversationId, itemIds: target.itemIds.slice(offset, offset + 500).map(nativeItemId) })
       }
-    }), ...nativeReads.map(async target => {
-      const id = keyOf(target)
-      try {
-        for (let offset = 0; offset < target.itemIds.length; offset += 500) {
-          await intent.run(id, async () => {
-            await writeRead({ kind: 'native',
-              deviceId: target.deviceId, conversationId: target.conversationId, itemIds: target.itemIds.slice(offset, offset + 500).map(nativeItemId) })
-          })
-        }
-      } catch (err) {
-        failedChatIds.add(id)
-        failure ??= err
-        unreadLocatorLog.error({ error: String(err), deviceId: target.deviceId, conversationId: target.conversationId }, 'mark native conversation read failed')
-      }
-    })])
-    await deps.refresh({ acceptEmpty: true })
-    return { failedChats: failedChatIds.size, ...(failedChatIds.size ? { error: failure } : {}) }
-  } finally { intent.release() }
+    } catch (err) {
+      failedChatIds.add(id)
+      failure ??= err
+      unreadLocatorLog.error({ error: String(err), deviceId: target.deviceId, conversationId: target.conversationId }, 'mark native conversation read failed')
+    }
+  })])
+  await deps.refresh({ acceptEmpty: true })
+  return { failedChats: failedChatIds.size, ...(failedChatIds.size ? { error: failure } : {}) }
 }
 
 export type OpenableUnreadTarget = {

@@ -80,7 +80,6 @@ export default {
     "dissolveGroup": "Dissolve group chat",
     "enableNotifications": "Enable notifications",
     "leaveGroup": "Leave group chat",
-    "markUnread": "Mark unread",
     "pin": "Pin",
     "setAlias": "Set alias",
     "startChat": "Message",

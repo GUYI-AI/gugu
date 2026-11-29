@@ -30,7 +30,7 @@ export function chatLineNews(chat: Pick<ChatItem, 'first_unread' | 'calls'>, cal
   return calls === 0 && chatHasUnread(chat)
 }
 
-/** Keyboard navigation also honors a row explicitly marked unread. Muting only silences notifications. */
-export function chatLineIsUnread(chat: Pick<ChatItem, 'is_marked_unread' | 'first_unread' | 'calls'>, calls: number): boolean {
-  return chat.is_marked_unread || calls > 0 || chatLineNews(chat, calls)
+/** Keyboard navigation's unread rows. Muting only silences notifications. */
+export function chatLineIsUnread(chat: Pick<ChatItem, 'first_unread' | 'calls'>, calls: number): boolean {
+  return calls > 0 || chatLineNews(chat, calls)
 }

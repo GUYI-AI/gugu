@@ -523,7 +523,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   } = useContactsStore()
   const { user } = useAuth()
   const { toast } = useToast()
-  const { pinChat, markUnread, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'markUnread', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
+  const { pinChat, setChatNotificationLevel, leaveGroup, refreshChats } = useChatStore('pinChat', 'setChatNotificationLevel', 'leaveGroup', 'refreshChats')
   const chats = useStoreValueBy((store) => store.chats, (store) => store.chats.map((c) => [c.id, c.kind, c.peer_user_id, c.is_pinned, c.notification_level]))
   const [selectedNav, setSelectedNav] = useState<LeftSel>('contacts')
   const [mobilePane, setMobilePane] = useState<MobileContactsPane>('nav')
@@ -600,14 +600,6 @@ export const ContactsPanel = memo(function ContactsPanel({
       await pinChat(chatId, !currentlyPinned)
     },
     [resolveDmId, findDm, pinChat]
-  )
-
-  const handleContactMarkUnread = useCallback(
-    async (contact: ContactUser) => {
-      const chatId = await resolveDmId(contact)
-      await markUnread(chatId)
-    },
-    [resolveDmId, markUnread]
   )
 
   const handleContactToggleNotif = useCallback(
@@ -872,7 +864,7 @@ export const ContactsPanel = memo(function ContactsPanel({
         setSelectedContactId(null)
         setSelectedNav('group_chats')
       },
-      onStartChat: onSwitchToChat, onPin: handleContactPin, onMarkUnread: handleContactMarkUnread,
+      onStartChat: onSwitchToChat, onPin: handleContactPin,
       onToggleNotif: handleContactToggleNotif, onRemove: handleRemoveContact,
       contactPinned, contactNotifMuted, getContactRemoveLabel,
       onGroupPin: handleGroupPin, onGroupToggleNotif: handleGroupToggleNotif, onGroupLeave: handleGroupLeave,
@@ -1089,7 +1081,6 @@ export const ContactsPanel = memo(function ContactsPanel({
               onRemoveContact={handleRemoveContact}
               onStartChat={onSwitchToChat}
               onPin={handleContactPin}
-              onMarkUnread={handleContactMarkUnread}
               onToggleNotif={handleContactToggleNotif}
               contactPinned={contactPinned}
               contactNotifMuted={contactNotifMuted}
