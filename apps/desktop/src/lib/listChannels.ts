@@ -8,7 +8,7 @@
  *   as of its `head_seq`. `row`: re-read that line. Both first check the group's head_seq for a gap.
  * - `user:` `call`: a message calling me, with the preview (a direct conversation takes it; a group's comes from its
  *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
- *   for me; a whisper I sent changes no list row. `self` read: my read position from any device. `list`, `row`:
+ *   for me; a whisper I sent changes no list row. `self` read, pin, mute: my seat from any device; hidden: re-read. `list`, `row`:
  *   re-read that line.
  * After a channel is subscribed (first time and after every reconnect) the lines it covers are re-read (contract §5.2).
  */
@@ -28,6 +28,8 @@ export type LineEvent =
   | { kind: 'sent'; chat_id: string; seq: number; message_id: string; preview: Preview | null }
   /** My read position in this conversation. */
   | { kind: 'read'; chat_id: string; last_read_seq: number }
+  /** My seat's pin or mute changed (from any of my devices), at the seat's version. */
+  | { kind: 'seat'; chat_id: string; version: number; is_pinned?: boolean; notification_level?: string }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   | { kind: 'reread'; chat_ids: readonly string[] }
@@ -100,10 +102,15 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
     }
     case 'self':
       if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what) }]
-      // A conversation shown again (a new message after a deletion) may have been cleared meanwhile: read it whole.
-      if (raw.kind === 'hidden' && raw.value === false) return [{ kind: 'reread', chat_ids: [chatId] }]
-      // Pin, mute and hiding are my seat's state, which the account stream still carries.
-      return []
+      if (raw.kind === 'pin') {
+        if (typeof raw.value !== 'boolean') throw new Error(`${what} pin requires a boolean value`)
+        return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), is_pinned: raw.value }]
+      }
+      if (raw.kind === 'mute') return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), notification_level: text(raw, 'value', what) }]
+      // Hidden or shown again: the event says which, the seat keeps when (and a conversation shown again may have been
+      // cleared meanwhile). Read the row, which carries my seat.
+      if (raw.kind === 'hidden') return [{ kind: 'reread', chat_ids: [chatId] }]
+      throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
     case 'list':
     case 'row':
       return [{ kind: 'reread', chat_ids: [chatId] }]

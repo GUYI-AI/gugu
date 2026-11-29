@@ -735,6 +735,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const [index, event] of events.entries()) {
         if (event.kind === 'reread') { for (const id of event.chat_ids) reread.add(id); continue }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
+        if (event.kind === 'seat') {
+          // My seat as of the event's version: written in place, no read.
+          const key = entityKey('membership', membershipId(event.chat_id, viewerId))
+          const current = cache.get(key)
+          const seat = current?.value as MembershipValue | null | undefined
+          if (!current || !seat) { reread.add(event.chat_id); continue }
+          if (event.version < seat.version) continue
+          const next: MembershipValue = { ...seat, version: event.version,
+            ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
+            ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }) }
+          cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
+          membersByChat.get(event.chat_id)?.set(viewerId, next)
+          unpublished.add(key)
+          continue
+        }
         if (event.kind === 'head_gap') {
           const known = heads.get(event.group_id)
           if (known === undefined || event.head_seq > known + 1) for (const id of groupLines(event.group_id)) reread.add(id)

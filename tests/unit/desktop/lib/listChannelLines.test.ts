@@ -90,11 +90,12 @@ describe('channel payloads → list-line events', () => {
   })
   it('my channel: a whisper I sent and a pin change no line; read, list and row do', () => {
     expect(readUserChannelEvent('sent', { chat_id: 'd-1', ev: 3, row: { id: 'm', seq: 3, is_whisper: true } }, ME)).toEqual([])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toEqual([])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 3 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 3, notification_level: 'none' }])
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'hidden', value: true, version: null }, ME)).toEqual([])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'hidden', value: true, version: null }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'hidden', value: false, version: null }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     expect(readUserChannelEvent('call', { chat_id: 'd-1', ev: 3, reason: 'peer', row: { id: 'm', seq: 3 }, preview: {} }, ME))
       .toEqual([{ kind: 'call', chat_id: 'd-1', seq: 3, message_id: 'm', explicit: false, preview: {} }])
@@ -229,6 +230,15 @@ describe('list lines from channel events', () => {
     const entry = projection.ledger().at(-1)!
     expect(entry).toMatchObject({ ok: true, trigger: ['channel'] })
     expect(entry.waves).toBeLessThanOrEqual(2)
+  })
+
+  it('pin and mute from another device land in my seat with no request; an older version does not undo them', async () => {
+    const projection = await started()
+    const rows = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', version: 2, is_pinned: true }, { kind: 'seat', chat_id: 'g-1', version: 3, notification_level: 'none' }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ is_pinned: true, notification_level: 'none', is_muted: true })
+    expect(await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', version: 2, is_pinned: false }], '5', signal())).toBeNull()
+    expect(row(projection.current(), 'g-1')).toMatchObject({ is_pinned: true })
+    expect(calls).toEqual([])
   })
 
   it('a line never read yet is read, not guessed', async () => {
