@@ -552,6 +552,8 @@ export function createSessionpageDeliveryBridge(
     providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
     /** The session queue's frozen inbox sources (session-life's session_pending_source). */
     claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
+    /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
+    runtimeRetired?: (agentUserId: string) => Promise<boolean>
   } = {},
 ): AgentRuntimeBridge {
   const statusFeed = options.agentStatus ?? agentStatusFeed
@@ -594,6 +596,7 @@ export function createSessionpageDeliveryBridge(
     queuesAgentInbox: (agentUserId: string) => localDelivery.queuesInbox(agentUserId),
     injectAgentInbox: async (input: AgentInboxInjectionInput): Promise<AgentInboxInjectionResult> => {
       await localDelivery.waitUntilReady()
+      if (await options.runtimeRetired?.(input.agentUserId)) return { verdict: 'not-now' }
       const sessionId = localDelivery.sessionIdForAgent(input.agentUserId)
       if (sessionId && options.ensureSessionReady) {
         const ready = await options.ensureSessionReady(sessionId, 'chat-inbox')
