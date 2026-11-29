@@ -1,5 +1,6 @@
 import { computed } from 'mobx';
 import type { ChatSummary } from '@/lib/chatSummariesBridge';
+import { readableTopic } from '@/lib/readableTopic';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
@@ -77,10 +78,13 @@ export function roomListsSession(room: InnerSidebarRoomAnchor, sessionId: string
   return myAgentsInChat(sidebarFamilies.get().entries, chatScope(room, summaries)).some((entry) => entry.id === sessionId);
 }
 
-/** A chat as the inner column reads it: a topic stands in its source line's column (group or project), as its own row. */
+/**
+ * A chat as the inner column reads it: a topic stands in its source line's column (group or project), as its own row.
+ * A topic the reader has not joined has no summary; its source comes from the same read that opened it (readableTopic).
+ */
 export function chatViewOf(chatId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarView & { kind: 'chat' } {
   const summary = summaries.get(chatId);
-  const room = summary?.kind === 'topic' ? summary.sourceChatId : null;
+  const room = summary ? (summary.kind === 'topic' ? summary.sourceChatId : null) : readableTopic.peekValue(chatId)?.source_chat_id ?? null;
   if (!room) return { kind: 'chat', chatId, chatKind: summary?.kind ?? null, projectGroup: isProjectChat(chatId) };
   return { kind: 'chat', chatId, chatKind: summaries.get(room)?.kind ?? null, projectGroup: isProjectChat(room), roomChatId: room };
 }
