@@ -12,7 +12,7 @@ import type { TFunction } from 'i18next'
 import { downloadBlob } from '../../lib/download'
 import { attachmentBytes, attachmentPreview, downloadAttachment, localAttachmentUrl, openAttachmentInSystemApp, sourceKeyOf } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
-import { FileReadRevokedError, isFileIntegrityError, type FileProgress } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileIntegrityError, isFileReadRefusal, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
 import { holderOfflineText, offlineHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
@@ -35,7 +35,7 @@ const fileOpenLog = rendererLogger('chat/file-open')
 const READING_SAID_AFTER_MS = 500
 
 /** 预览、下载、交给系统应用打开的那个文件:名字、类型、大小,和字节从哪来(消息附件或历史「文件」页)。 */
-export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source'> & { document?: boolean }
+export type PreviewFile = Pick<ParsedAttachment, 'kind' | 'fileName' | 'mimeType' | 'sizeBytes' | 'source' | 'fileMetadata'> & { document?: boolean }
 
 /**
  * A file supplied directly by the opener, such as a workspace file or a draft attachment.
@@ -81,7 +81,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
     if (!document) throw new Error('gone')
     return { blob: new Blob([document.text], { type: file.mimeType }) }
   }
-  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, undefined, options.progress)
+  const bytes = await attachmentBytes(file.source, options.shown ? 'shown' : 'full', undefined, file.document ? undefined : file.fileMetadata, options.progress)
   if (bytes.status !== 'ready') throw new Error(bytes.status)
   return bytes
 }
@@ -209,8 +209,13 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
     }, { retry: (failures, error) => live && failures < 3 && !(error instanceof OfflinePreviewRead) && previewFailure(error, t).retryable === true }).then(
       (done) => {
         release = done.release
-        // Shown before the server acknowledged the read: a refusal takes it down and says why.
-        done.acknowledged?.catch((error) => { if (!live) return; void release?.(); release = undefined; setRead(previewFailure(error, t)) })
+        // Shown before the server acknowledged the read: a refusal takes it down and says why. Offline or a timeout says
+        // nothing about the bytes: they stay.
+        done.acknowledged?.catch((error) => {
+          if (!live) return
+          if (!isFileReadRefusal(error)) { fileOpenLog.warn({ error }, 'read acknowledgement did not arrive; the shown bytes stay'); return }
+          void release?.(); release = undefined; setRead(previewFailure(error, t))
+        })
         if (!live) { void release?.(); return }
         setRead(done)
       },

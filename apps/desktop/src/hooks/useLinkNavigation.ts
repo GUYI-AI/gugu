@@ -90,7 +90,11 @@ export function useLinkNavigation(input: {
           // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
           const { appsHere } = await import('../components/appSlot/appsHere')
           if (!appsHere) throw new Error('The file opener is unavailable')
-          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(request.chatId ? { chatId: request.chatId } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}) })
+          // The version its message names: what opens from this machine's bytes if the server cannot be asked.
+          const version = request.message?.file_item_id === target.itemId ? request.message.file_version ?? undefined : undefined
+          // A topic's files are its source's: asked from a topic, the file is looked up in the chat it is in.
+          const fileChat = request.chatId ? panelChat(request.chatId) ?? request.chatId : undefined
+          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(fileChat ? { chatId: fileChat } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}), ...(version ? { version } : {}) })
           if (asked !== generation || current.current.ownerId !== state.ownerId) throw new OpenSuperseded()
           if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
           const resourceChat = panelChat(found.data.chatId)

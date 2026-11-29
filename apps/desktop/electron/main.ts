@@ -2593,6 +2593,7 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
+  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
     const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
     const { url, previewId } = createBytesPreview(sha256, contentType, file)
@@ -2679,7 +2680,7 @@ setAccountAccessTokenReader(async () => {
   const auth = await provider.getAuth()
   return auth?.accessToken ?? null
 })
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish)
+setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })
 
 // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
 ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
@@ -3017,9 +3018,13 @@ ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
   return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
 })
-ipcMain.handle('human-auth-session:clear', (event, reason: unknown) => {
+ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  return humanAuthSessionIpc.clear(reason)
+  const leaving = humanAuthUserId()
+  const cleared = await humanAuthSessionIpc.clear(reason)
+  // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
+  if (reason === 'signed-out' && leaving) await desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
+  return cleared
 })
 // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
 // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
