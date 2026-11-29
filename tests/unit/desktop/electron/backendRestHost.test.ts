@@ -7,7 +7,7 @@ import type { BackendRestAnswer, BackendRestRequest } from '../../../../apps/des
 vi.mock('electron', () => ({ ipcMain: {} }))
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'http://supabase.test.local' }))
 const egressFetch = vi.hoisted(() => vi.fn())
-vi.mock('@gugu/core/shared/egress', async (original) => ({ ...(await original<object>()), egress: { fetch: egressFetch } }))
+vi.mock('@gugu/core/shared/egress', async (original) => ({ ...(await original<object>()), createEgress: () => ({ fetch: egressFetch }) }))
 
 const { registerBackendRestHost } = await import('../../../../apps/desktop/electron/backendRestHost')
 const { BACKEND_REST_ABORT, BACKEND_REST_FETCH } = await import('../../../../apps/desktop/shared/backend-rest')

@@ -11,6 +11,8 @@ export interface NodeBackendOptions {
   connectTimeoutMs?: number
   log?: EgressBackend['log']
   ca?: string[]
+  /** Offer HTTP/2, so requests to one origin share one connection. Default off (see the pool below). */
+  http2?: boolean
 }
 
 const NODE_ERRNO: Record<string, EgressErrorKind> = {
@@ -69,9 +71,9 @@ class RouteDispatcher extends Dispatcher {
 export function nodeEgressBackend(options: NodeBackendOptions): EgressBackend & { closeConnections(): Promise<void> } {
   // The egress owns the header deadline; undici bounds only the connection (proxy, SOCKS handshake and TLS included).
   const tls = options.ca ? { ca: options.ca } : {}
-  // HTTP/1.1 only: undici 8 offers h2 by default and then puts every request to an origin on one connection, whose 512 KB
-  // flow-control window all its streams share: a file read as three ranged GETs at once got one window per round trip.
-  const pool = { keepAliveTimeout: options.keepAliveTimeoutMs ?? 60_000, keepAliveMaxTimeout: 600_000, headersTimeout: 0, bodyTimeout: 0, connectTimeout: options.connectTimeoutMs ?? 10_000, allowH2: false }
+  // HTTP/1.1 unless asked: undici 8 offers h2 by default and then puts every request to an origin on one connection, whose
+  // 512 KB flow-control window all its streams share: a file read as three ranged GETs at once got one window per round trip.
+  const pool = { keepAliveTimeout: options.keepAliveTimeoutMs ?? 60_000, keepAliveMaxTimeout: 600_000, headersTimeout: 0, bodyTimeout: 0, connectTimeout: options.connectTimeoutMs ?? 10_000, allowH2: options.http2 ?? false }
   const dispatchers = new Map<string, Dispatcher>()
   const via = (route: ProxyRoute): Dispatcher => {
     const key = route ?? 'direct'

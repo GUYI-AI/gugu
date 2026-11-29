@@ -390,4 +390,41 @@ describe('egress contract on a real Node transport', () => {
     expect(versions).toEqual(['1.1', '1.1', '1.1'])
     expect(connections).toEqual(['http/1.1', 'http/1.1', 'http/1.1'])
   })
+  // Many small reads at once (the window's PostgREST requests) share one HTTP/2 connection, through a proxy too.
+  it('puts concurrent requests to one origin on one HTTP/2 connection when asked, directly and through a proxy', async () => {
+    const { createSecureServer } = await import('node:http2')
+    const connections: string[] = [], versions: string[] = []
+    const server = createSecureServer({ key: TEST_KEY, cert: TEST_CERT, allowHTTP1: true }, (request, response) => {
+      versions.push(request.httpVersion); setTimeout(() => response.end('ok'), 50)
+    })
+    server.on('secureConnection', socket => connections.push(socket.alpnProtocol || 'none'))
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    cleanups.push(() => new Promise<void>(resolve => server.close(() => resolve())))
+    const port = (server.address() as { port: number }).port
+    let tunnels = 0
+    const sockets = new Set<Duplex>()
+    const proxy = createServer()
+    proxy.on('connect', (_request, client, head) => {
+      tunnels++
+      const upstream = connect(port, '127.0.0.1', () => {
+        client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+        if (head.length) upstream.write(head)
+        client.pipe(upstream).pipe(client)
+      })
+      sockets.add(upstream); sockets.add(client)
+      upstream.on('error', () => client.destroy())
+    })
+    const proxyPort = await listen(proxy)
+    cleanups.push(() => { for (const socket of sockets) socket.destroy() })
+    for (const route of [null, `http://127.0.0.1:${proxyPort}`]) {
+      const backend = nodeEgressBackend({ name: 'test-h2', routes: async () => route, ca: [TEST_CERT], http2: true })
+      cleanups.push(() => backend.closeConnections())
+      const egress = createEgress(backend)
+      const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => egress.fetch(`https://localhost:${port}/r${i}`).then(r => r.text())))
+      expect(answers).toEqual(Array(6).fill('ok'))
+    }
+    expect(versions).toEqual(Array(12).fill('2.0'))
+    expect(connections).toEqual(['h2', 'h2'])
+    expect(tunnels).toBe(1)
+  })
 })
