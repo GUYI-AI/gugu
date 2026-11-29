@@ -55,9 +55,9 @@ export function agentsInGroups(
 }
 
 /**
- * Top-level = no parent session. A fork (parent set) is never top-level, also when its parent is not on any machine we
- * can see: forks are not rows of the one list, top-level tasks are (#2548 "one row per top-level task, forks stay under
- * their parent").
+ * Top-level = no parent session listed. A fork stands under its parent (#2548 "one row per top-level task, forks stay
+ * under their parent"); a fork whose parent no machine lists (archived, or on a machine not read) has nothing to stand
+ * under, so it counts as top-level and keeps a row.
  */
 export type AgentTaskHomes = Pick<AgentHomes, 'withTopLevelTask' | 'onlyForks'> & {
   /**
@@ -71,11 +71,12 @@ export function agentTaskHomes(machines: readonly Pick<DeviceSessions, 'sessions
   const withTopLevelTask = new Set<string>()
   const forked = new Set<string>()
   const bornIn = new Map<string, Set<string | null>>()
+  const listed = new Set(machines.flatMap(({ sessions }) => sessions.map((session) => session.conversationId)))
   for (const { sessions } of machines) {
     for (const session of sessions) {
       const agentId = session.agent?.userId
       if (!agentId) continue
-      if (session.parentConversationId) {
+      if (session.parentConversationId && listed.has(session.parentConversationId)) {
         forked.add(agentId)
         continue
       }
