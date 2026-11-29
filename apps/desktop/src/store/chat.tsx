@@ -11,7 +11,7 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention, chatHasUnread, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
+import { chatAttention, upsertChatRow } from '@gugu/core/shared/ui/chatModels'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { mergeMessagesById, optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -23,7 +23,6 @@ import {
   type AccountImRepository,
 } from '../lib/imRepository'
 import { closeImRepository, completeWindowIdentities } from '../lib/chatMessageWindowPublication'
-import { messageWindow } from '../lib/messageWindows'
 import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
 import { createChatListProjectionLedger, useChatProjectionBinding, notifyForIngestedMessage } from './chatListProjection'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
@@ -34,19 +33,14 @@ import { bindOutboxActions, createOutboxWiring, forwardingDeviceFiles, type Outb
 import { markLatestThreadRead } from '../lib/chatUnreadLocator'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
 import { ChatStoreProvider, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
-import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, fetchOpenThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
-import { subscribeChatLineRevisions } from '../lib/accountRevisionListeners'
+import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeReadSeq, applyThreadSnapshot, patchChatRows, reconcileMemberReadSeqs, type PatchChat } from './chatRealtimeMutations'
+import { attachChatLine } from '../lib/chatLineChannel'
 import { chatOnScreen, isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatConversation, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
-import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openCachedChatWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
-import {
-  INITIAL_PAGE,
-  NEWER_PAGE,
-  maxMainlineSeq,
-} from './chatMessageWindow'
-import { commitHealedMessages } from './chatHealCommit'
+import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openConversationWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
+import { INITIAL_PAGE, maxMainlineSeq } from './chatMessageWindow'
 import { seedCacheFromDisk } from './chatDiskWindow'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import {
@@ -111,11 +105,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // Sync refs synchronously with state so debug bridge reads consistent values.
   useLayoutEffect(() => { activeChatIdRef.current = activeChatId }, [activeChatId])
 
-  const healCycleCountRef = useRef(0)
   // Install global debug bridge once. Closure captures refs (live values).
   useEffect(() => {
     window.__chatDebug = {
-      getHealCycleCount: () => healCycleCountRef.current,
       getActiveChatId: () => activeChatIdRef.current,
       getMessagesCount: () => messagesRef.current.length,
       getLoadingMessages: () => loadingMessagesRef.current,
@@ -343,15 +335,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [applyFreshMessageSnapshot, cache, memberReadPorts, noteCommittedMessages, userId])
 
   // ── #621 incremental spine ────────────────────────────────────────────────
-  const windowRowsOf = useCallback((chatId: string) => cache.rows(chatId), [cache])
-  // maxSeqOf: the spine cursor ("new messages?" = expectedTail > maxSeq), cache-derived so it can't drift.
-  const maxSeqOf = useCallback((chatId: string): number => maxMainlineSeq(windowRowsOf(chatId)), [windowRowsOf])
-  // expectedTailSeq: the latest seq that should exist = chat.next_message_seq - 1 (seq is 1-BASED per
-  // 004_chat_extensions — DEFAULT 1, RETURNING next-1 — continuous & hole-free; 0 = "no messages yet").
-  const expectedTailSeq = useCallback((chatId: string): number => {
-    const chat = chatsRef.current.find((c) => c.id === chatId)
-    return Math.max(0, (chat?.next_message_seq ?? 0) - 1)
-  }, [chatsRef])
   // @@@msg-cache (#621/P2/#947) — revalidate only cached, settled ids on open/reconnect, bounded by window size.
   // Patch mutable overlays/body fields and remove confirmed missing rows so cold reopen cannot resurrect them.
   // Never query/drop optimistic rows; failed chunks preserve their ids and cannot block opening.
@@ -391,43 +374,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
   }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, revalidateWindowOverlays, userId])
 
-  // @@@1888 — query the authoritative delta on reconnect: empty/short = caught up; full = existing #621 degrade.
-  // Do not predict gaps from stale list seqs; cursor/epoch/merge keep bounded reads idempotent under reconnect backoff.
-  const healMessageGap = useCallback(
-    async (chatId: string, throwOnError = false) => {
-      if (!userId) return
-      const maxSeq = maxSeqOf(chatId)
-      const epoch = getMessageSnapshotEpoch(chatId)
-      revalidateInFlightRef.current.add(chatId)
-      try {
-        // @@@5856 原来这里还并行拉一次 chat.thread_summaries。群 thread 面板退役后没有任何 surface
-        // 读它 —— 每开一次会话白跑一次往返。话题是**另一条 chat**,它的摘要不在这条线的聚合里。
-        const [threadSnap, msgs, readSeqs] = await Promise.all([
-          cache.isObserved(chatId) ? fetchOpenThreadSnapshot({ chatId, userId: userId, activeThreadRootId: () => cache.view(chatId).activeThreadRootId }) : null,
-          chatService.getMessages(chatId, userId, 'loadNewer', NEWER_PAGE, undefined, maxSeq),
-          chatService.getOtherMembersReadSeqs(chatId, userId),
-        ])
-        // R6 被新快照取代的补洞结果不许静默丢:会话仍在屏上就抛错,让修订派发重补。
-        if (msgs.length > 0) commitHealedMessages({ chatId, apply: () => applyMessagesSnapshot(chatId, msgs, readSeqs, epoch), stillActive: () => cache.isObserved(chatId) })
-        else if (cache.isObserved(chatId)) reconcileMemberReadSeqs(chatId, readSeqs, memberReadPorts(chatId))
-        if (msgs.length >= NEWER_PAGE) await refreshMessages(chatId)
-        if (threadSnap) {
-          applyThreadSnapshot({ chatId, ...threadSnap, chats: chatsRef.current, setThreadMessages: (update) => setThreadMessagesFor(chatId, update), patchChat,
-            activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId })
-          if (threadSnap.rootId) markLatestThreadRead(chatId, threadSnap.rootId, threadSnap.msgs)
-        }
-        await revalidateWindowOverlays(chatId, throwOnError)
-        noteFreshMessageRead(chatId) // #7199 补洞成了:窗口到了最新,「没能读到最新的」不再成立
-      } catch (err) {
-        if (!isLifecycleCancellation(err)) console.error('[ChatStore] healMessageGap failed', err) // #2187 取消≠失败
-        if (throwOnError) throw err
-      } finally {
-        revalidateInFlightRef.current.delete(chatId)
-        healCycleCountRef.current += 1
-      }
-    },
-    [applyMessagesSnapshot, cache, chatsRef, getMessageSnapshotEpoch, maxSeqOf, memberReadPorts, noteFreshMessageRead, patchChat, refreshMessages, revalidateWindowOverlays, setThreadMessagesFor, userId],
-  )
   const loadHistoryPage = useCallback(async (direction: 'older' | 'newer' | 'latest', chatId = activeChatIdRef.current, viewport?: ConversationViewport) => {
     if (!userId || !chatId) return
     const targetWindow = cache.history(chatId, viewport)
@@ -507,27 +453,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     return cache.get(chatId)
   }, [cache, userId])
   const openMessageWindow = useCallback(async (chatId: string, observer: WindowObserver) => {
-    if (!userId) return
     const foregroundDone = catchupPriority?.begin()
     const epoch = getMessageSnapshotEpoch(chatId)
-    const chat = chatsRef.current.find((row) => row.id === chatId)
     const current = () => !imRepositoryScope.disposed && epoch === getMessageSnapshotEpoch(chatId) && observer.current()
-    revalidateInFlightRef.current.add(chatId)
     try {
-      await openCachedChatWindow({
-        chatId, userId: userId, cache, getRepository: getImRepository,
-        history: cache.history(chatId),
-        expectedTailSeq: chat ? expectedTailSeq(chatId) : null, hasPositiveUnread: chat ? chatHasUnread(chat) : false,
-        observer: { ...observer, current },
-        commit: (rows, replaceTail, hasOlder) => {
-          if (replaceTail) cache.establishTail(chatId, rows)
-          if (hasOlder !== undefined) cache.history(chatId).setHasOlder(hasOlder)
-          applyMessagesSnapshot(chatId, rows, null, epoch)
-        },
-        revalidate: () => revalidateWindowOverlays(chatId),
-      })
-    } finally { foregroundDone?.(); revalidateInFlightRef.current.delete(chatId) }
-  }, [applyMessagesSnapshot, cache, catchupPriority, chatsRef, expectedTailSeq, getImRepository, getMessageSnapshotEpoch, imRepositoryScope.disposed, revalidateWindowOverlays, userId])
+      return await openConversationWindow({ chatId, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
+        commit: (rows, hasOlder) => { cache.establishTail(chatId, rows); cache.history(chatId).setHasOlder(hasOlder); applyMessagesSnapshot(chatId, rows, null, epoch) } })
+    } finally { foregroundDone?.() }
+  }, [applyMessagesSnapshot, cache, catchupPriority, getImRepository, getMessageSnapshotEpoch, imRepositoryScope.disposed, userId])
   // One read and revision owner per observed chat, shared by every surface.
   startConversationRef.current = (chatId) => {
     if (!userId) return () => undefined
@@ -539,21 +472,15 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       cache.patchView(chatId, { loading: false })
       unreadNavigationRef.current?.finishChatOpen(chatId, error)
     }
-    void trackMessageRead(chatId, openMessageWindow(chatId, {
-      current: () => !cancelled,
-      painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready(),
-      readSeqs: (seqs) => { if (!cancelled) reconcileMemberReadSeqs(chatId, seqs, memberReadPorts(chatId)) },
-    })).then(() => ready()).catch((error: unknown) => {
-      if (!isLifecycleCancellation(error)) console.error('[ChatStore] load messages error', error)
-      ready(error instanceof Error ? error : new Error(String(error)))
-    })
-    const stop = subscribeChatLineRevisions(subscribeAccountRevision, {
-      userId: userId!, chatId: () => cancelled ? null : chatId,
-      readCommittedMessage: id => (messageWindow(userId!, chatId) ?? cache.rows(chatId)).find(message => message.id === id),
-      noteCommittedMessages, threadRootId: () => cache.view(chatId).activeThreadRootId,
-      maxSeqOf, getMessageSnapshotEpoch, applyMessagesSnapshot, healMessageGap, revalidateWindowOverlays,
-      setMessagesAndCache, setThreadMessages: (update) => setThreadMessagesFor(chatId, update),
-      ...memberReadPorts(chatId),
+    const stop = attachChatLine({
+      userId, chatId, noteCommittedMessages, threadRootId: () => cache.view(chatId).activeThreadRootId,
+      setThreadMessages: (update) => setThreadMessagesFor(chatId, update), ...memberReadPorts(chatId),
+      open: () => trackMessageRead(chatId, openMessageWindow(chatId, { current: () => !cancelled,
+        painted: () => cache.patchView(chatId, { loading: false }), ready: () => ready() })),
+      failed: (error) => {
+        if (!isLifecycleCancellation(error)) console.error('[ChatStore] conversation line error', error)
+        ready(error instanceof Error ? error : new Error(String(error)))
+      },
     })
     return () => {
       cancelled = true

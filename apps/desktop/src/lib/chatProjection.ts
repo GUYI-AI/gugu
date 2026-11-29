@@ -71,6 +71,7 @@ import { messagePreviewLines } from './messagePreviews'
 import { sendGroupPreview } from './sendGroupPreview'
 import { applyAttention } from './listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from './listChannels'
+import { attachMyCopies } from './conversationChannel'
 
 const log = rendererLogger('chat/projection')
 /** A stored value adopted at warm start: known, freshness unknown — older than any revision, so an operation naming it reads it. */
@@ -881,10 +882,12 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         })
       }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
       channels.groups(groups(rows))
+      // The same user: channel carries what only I see of a message's content (@@@my-copies): into the store.
+      const copies = attachMyCopies(viewerId, topics, writes => ingestMessages(viewerId, { writes, revisions: [] }))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
       })
-      return () => { stop(); channels.stop() }
+      return () => { stop(); channels.stop(); copies() }
     },
     reset() {
       forgetArchivedGroups()

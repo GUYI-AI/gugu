@@ -70,22 +70,6 @@ export function readRevisionResourceKey(
   return { chatId: key.chat_id, entityId: key.entity_id ?? null }
 }
 
-// @@@5649 member_read_changed 的 resource_key 自迁移 20260915083000 起带 last_read_seq(读者读到哪),
-// 客户端直接推进水位,不再为一条回执多跑一次 REST。迁移前落库的旧行没有这个键 ⇒ lastReadSeq 为 null,调用方按旧路补拉。
-export function readMemberReadRevision(
-  payload: unknown,
-): { chatId: string; userId: string; lastReadSeq: number | null } {
-  const key = readRevisionResourceKey(payload, 'member_read_changed')
-  if (!key.entityId) throw new Error('member_read_changed revision requires entity_id')
-  const raw = (payload as { last_read_seq?: unknown }).last_read_seq
-  if (raw === undefined || raw === null) return { chatId: key.chatId, userId: key.entityId, lastReadSeq: null }
-  const seq = typeof raw === 'string' ? Number(raw) : raw
-  if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) {
-    throw new Error('member_read_changed revision has malformed last_read_seq')
-  }
-  return { chatId: key.chatId, userId: key.entityId, lastReadSeq: seq }
-}
-
 // #7257 workspace_changed 由 workspace_items 的行触发器发(publish_workspace_revision),entity_id 总是那份文件。
 // App 页面听到的是「这几份文件现在什么样」:按群收拢成一批，缺 entity_id 当畸形载荷响亮失败(不退回整表重拉)。
 export function readWorkspaceChanges(payloads: readonly unknown[]): { chatId: string; itemIds: string[] }[] {
@@ -137,25 +121,6 @@ export function readDeviceRevision(
   if (raw.kind !== undefined && raw.kind !== 'row' && raw.kind !== 'projects') throw new Error('device_changed revision has unknown kind')
   if (typeof raw.tombstone !== 'boolean') throw new Error('device_changed revision requires boolean tombstone')
   return { deviceId: raw.device_id, row: raw.kind !== 'projects', projects: raw.kind !== 'row', removed: raw.tombstone }
-}
-
-// @@@5649 delivery_changed 的 resource_key 自迁移 20260915083000 起带 device_id/status(谁把 entity_id 这条标成了
-// delivered/read),客户端直接打到消息行上,不再重拉整个窗口的覆盖层。旧行没这两个键 ⇒ receipt 为 null,调用方按旧路重验证。
-// Agent archival also broadcasts blocked here. The durable key omits its reason; revalidate the authoritative refusal rows.
-export function readDeliveryRevision(
-  payload: unknown,
-): { chatId: string; messageId: string; receipt: { deviceId: string; status: 'delivered' | 'read' } | null } {
-  const key = readRevisionResourceKey(payload, 'delivery_changed')
-  if (!key.entityId) throw new Error('delivery_changed revision requires entity_id')
-  const raw = payload as { device_id?: unknown; status?: unknown }
-  if (raw.device_id === undefined && raw.status === undefined) return { chatId: key.chatId, messageId: key.entityId, receipt: null }
-  if (raw.status === 'blocked') {
-    return { chatId: key.chatId, messageId: key.entityId, receipt: null }
-  }
-  if (typeof raw.device_id !== 'string' || !raw.device_id || (raw.status !== 'delivered' && raw.status !== 'read')) {
-    throw new Error('delivery_changed revision has malformed receipt')
-  }
-  return { chatId: key.chatId, messageId: key.entityId, receipt: { deviceId: raw.device_id, status: raw.status } }
 }
 
 // @@@5649 message_created 的 payload 自迁移 20260915083000 起由 sync_since 带上消息行本身(messages_view 同形,键 message),
