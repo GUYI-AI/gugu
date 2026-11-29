@@ -30,6 +30,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     },
     errors: {
       signInToCreate: '请先登录后创建 Agent',
+      phoneNoFolder: '手机上没有这个文件夹：{{path}}',
       sendOriginalFirst: '上次创建尚未确认，请先发送原来的任务以继续同一次创建',
       taskRecordIncomplete: '手机尚未返回完整的任务记录，请继续同一次创建',
       createRecordIncomplete: '上次创建记录不完整，请保留记录后重试',
@@ -81,6 +82,7 @@ registerLocaleNamespace('mobileTaskFlow', {
     },
     errors: {
       signInToCreate: 'Sign in to create an agent.',
+      phoneNoFolder: 'This phone has no folder at {{path}}.',
       sendOriginalFirst: 'The previous creation is not confirmed. Send the original task to continue the same creation.',
       taskRecordIncomplete: 'The phone has not returned the complete task record. Continue the same creation.',
       createRecordIncomplete: 'The previous creation record is incomplete. Keep the record and try again.',

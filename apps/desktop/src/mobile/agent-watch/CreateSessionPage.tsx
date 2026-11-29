@@ -316,7 +316,7 @@ function CreateOnMachine({
           ...(phone ? { clientRequestId: crypto.randomUUID() } : {}),
           // 给了目录 = 在那个目录里开工(手机任务宿主:它报的项目里在那个路径上的那个);不给 = 手机跑它自己报的那个项目,
           // 电脑跑那台的任务工作区。
-          ...(phone ? phoneProject(options.projects, directory) : directory ? { projectPath: directory } : {}),
+          ...(phone ? phoneProject(options.projects, directory, (path) => tFlow('errors.phoneNoFolder', { path })) : directory ? { projectPath: directory } : {}),
           harness: selection.harness!,
           prompt: text,
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
@@ -560,8 +560,8 @@ function CreateOnMachine({
 }
 
 /** The project a phone's task host runs a new task in: the one at `directory` when a folder was chosen, else its first. */
-function phoneProject(projects: readonly { id: string; path: string }[], directory: string | undefined): { projectId?: string } {
+function phoneProject(projects: readonly { id: string; path: string }[], directory: string | undefined, noFolder: (path: string) => string): { projectId?: string } {
   const project = directory ? projects.find((one) => one.path === directory) : projects[0]
-  if (directory && !project) throw new Error(`The phone has no project at ${directory}`)
+  if (directory && !project) throw new Error(noFolder(directory))
   return project ? { projectId: project.id } : {}
 }

@@ -25,6 +25,9 @@ vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', ()
 // 新建页从设备目录里挑机器(DESIGN 4a):每一格把要测的那台放进目录。
 const store = vi.hoisted(() => ({ devices: [] as import('@gugu/core/shared/types/chat').Device[] }))
 vi.mock('../../../apps/desktop/src/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: store.devices, phones: [] }) }))
+// My agents' folders in the group (none unless a test puts one there).
+const folders = vi.hoisted(() => ({ list: [] as Array<{ deviceId: string; path: string; agentIds: string[] }> }))
+vi.mock('../../../apps/desktop/src/mobile/chat/phoneTaskFolders', () => ({ usePhoneChatDirectories: () => folders.list }))
 vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
   useCloudComputerWake: () => ({ issue: null, dropped: false, retry: vi.fn() }),
 }))
@@ -72,6 +75,7 @@ beforeEach(async () => {
   rpc.create.mockReset().mockResolvedValue({ conversationId: 'made', projectId: 'phone-project', title: 'Task', session: { conversationId: 'made', supported: true } })
 })
 afterEach(() => {
+  folders.list = []
   harness.cleanup()
   Element.prototype.scrollTo = scrollTo
 })
@@ -192,6 +196,20 @@ describe('phone first-send host readiness', () => {
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledOnce()
     expect(rpc.create.mock.calls[0]?.[1]).not.toHaveProperty('model')
+  })
+
+  // #4140 B4: a folder chosen on a phone host that has no project there is refused in the person's language, nothing sent.
+  it('a chosen folder the phone host has no project at is refused, in words, and nothing is created', async () => {
+    rpc.options.mockResolvedValue(options)
+    folders.list = [{ deviceId: device.device_id, path: '/elsewhere', agentIds: ['agent-1'] }]
+    store.devices = [device]
+    await harness.render(createNode(CreateSessionSheet, { group: { chatId: 'group-1', name: 'Group' }, onClose: vi.fn(), onCreated: vi.fn() }))
+    await clickElement(form().querySelector<HTMLElement>('[data-testid="agent-watch-create-folder"]')!)
+    await clickElement(document.querySelector<HTMLElement>('[data-testid="phone-task-folder-card"] [data-testid="phone-task-folder"]')!)
+    await write('Look at it')
+    await act(async () => { send().click() })
+    expect(rpc.create).not.toHaveBeenCalled()
+    expect(document.body.textContent).toMatch(/手机上没有这个文件夹：\/elsewhere|This phone has no folder at \/elsewhere/)
   })
 
   it('keeps drafts editable while options load and enables a real send only after the host is ready', async () => {
