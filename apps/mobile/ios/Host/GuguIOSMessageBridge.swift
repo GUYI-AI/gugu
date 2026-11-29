@@ -124,8 +124,13 @@ final class GuguIOSMessageBridge {
                                         let limit = args["limit"] as? Int ?? 20
                                         guard (1...100).contains(limit), args["limit"] == nil || args["limit"] is Int else { throw Self.failure("invalid_args", "History limit is invalid") }
                                         if let raw = args["before_seq"], !(raw is Int) { throw Self.failure("invalid_args", "History sequence must be an integer") }
-                                        let thread = try (args["thread_root_id"] as? String).map { try Self.uuid($0, prefix: "msg:") }
-                                        self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit, thread: thread), authorize) { done($0.map { Self.typed($0, messages: true) }) }
+                                        // A thread root is on the main timeline.
+                                        self.messageRef(args["thread_root_id"], chat: chat, agentId: context.agentUserId, threads: [nil], authorize) { resolved in self.queue.async {
+                                            do {
+                                                let thread = try resolved.get()
+                                                self.perform(.chatHistory(chatId: chat, agentId: context.agentUserId, before: args["before_seq"] as? Int, limit: limit, thread: thread), authorize) { done($0.map { Self.typed($0, messages: true) }) }
+                                            } catch { done(.failure(error)) }
+                                        } }
                                     } catch { done(.failure(error)) }
                                 } }
                             } catch { done(.failure(error)) }
@@ -139,9 +144,15 @@ final class GuguIOSMessageBridge {
         guard let raw = args["text"] as? String, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Self.failure("invalid_args", "Message text is required") }
         let content = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let raw = args["to_user_ids"], !(raw is [String]) { throw Self.failure("invalid_args", "Recipients must be typed addresses") }
-        resolveRecipients(args["to_user_ids"] as? [String], authorize) { response in self.queue.async {
+        // The reply source may be in the thread this task answers: look there first, then the main timeline.
+        let route = try store.record("inputs", id: context.jobId)?["route"] as? [String: Any]
+        let taskThread = route?["chatId"] as? String == chat ? route?["threadRootId"] as? String : nil
+        messageRef(args["reply_to_message_id"], chat: chat, agentId: context.agentUserId, threads: [taskThread, nil], authorize) { replied in self.queue.async {
+        do {
+        let reply = try replied.get()
+        self.resolveRecipients(args["to_user_ids"] as? [String], authorize) { response in self.queue.async {
             do {
-                let recipients = try response.get(), reply = try (args["reply_to_message_id"] as? String).map { try Self.uuid($0, prefix: "msg:") }
+                let recipients = try response.get()
                 if let value = args["whisper"] { guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { throw Self.failure("invalid_args", "Whisper must be a boolean") } }
                 let whisper = args["whisper"] as? Bool == true
                 guard !whisper || recipients?.count == 1 else { throw Self.failure("invalid_args", "Whisper requires exactly one recipient") }
@@ -188,6 +199,43 @@ final class GuguIOSMessageBridge {
                         } }
                     } catch { done(.failure(error)) }
                 } }
+            } catch { done(.failure(error)) }
+        } }
+        } catch { done(.failure(error)) }
+        } }
+    }
+    /// A message of `chat` as the agent wrote it — `msg:<id>`, its first 8+ characters, or `#<seq>` — as its full id; nil when
+    /// absent. The same contract as the desktop's idPrefix.ts: a prefix is matched among the messages the agent can read in this
+    /// chat; `#N` is one single-row history read per timeline (`threads` in order, nil = the main timeline). Bare digits are not
+    /// a seq: eight of them already read as an id prefix.
+    private func messageRef(_ value: Any?, chat: String, agentId: String, threads: [String?], _ authorize: @escaping Authorize, _ done: @escaping (Result<String?, Error>) -> Void) {
+        guard let value else { done(.success(nil)); return }
+        guard let raw = value as? String else { done(.failure(Self.failure("invalid_args", "A message reference is msg:<id>, its first 8+ characters, or #<seq>"))); return }
+        let written = raw.trimmingCharacters(in: .whitespaces), id = written.hasPrefix("msg:") ? String(written.dropFirst(4)) : written
+        if UUID(uuidString: id) != nil { done(.success(id)); return }
+        if written.hasPrefix("#"), let seq = Int(written.dropFirst()), seq > 0, written.dropFirst().allSatisfy({ $0.isASCII && $0.isNumber }) {
+            var order: [String?] = []
+            for thread in threads where !order.contains(where: { $0 == thread }) { order.append(thread) }
+            func next(_ index: Int) {
+                guard index < order.count else { done(.failure(Self.failure("invalid_args", "No message #\(seq) you can read in this chat; message_history lists messages with their seq"))); return }
+                perform(.chatHistory(chatId: chat, agentId: agentId, before: seq + 1, limit: 1, thread: order[index]), authorize) { response in self.queue.async {
+                    do {
+                        let row = (try response.get() as? [[String: Any]])?.first
+                        if let row, (row["seq"] as? NSNumber)?.intValue == seq, let found = row["id"] as? String { done(.success(found)) } else { next(index + 1) }
+                    } catch { done(.failure(error)) }
+                } }
+            }
+            next(0); return
+        }
+        guard written.hasPrefix("msg:") || !written.contains(":") else { done(.failure(Self.failure("invalid_args", "A message reference is msg:<id>, its first 8+ characters, or #<seq>"))); return }
+        perform(.messagesById(chatId: chat, agentId: agentId, prefix: id), authorize) { response in self.queue.async {
+            do {
+                let ids = Set(((try response.get() as? [[String: Any]]) ?? []).compactMap { $0["id"] as? String })
+                let exact = ids.first { $0.lowercased() == id.lowercased() }
+                let matches = exact.map { [$0] } ?? ids.filter { $0.lowercased().hasPrefix(id.lowercased()) }.sorted()
+                if matches.count == 1 { done(.success(matches[0])); return }
+                if matches.isEmpty { throw Self.failure("invalid_args", "No message matches msg:\(id) in this chat; message_history lists message ids") }
+                throw Self.failure("invalid_args", "msg:\(id) matches \(matches.count) messages: \(matches.prefix(10).map { "msg:\($0)" }.joined(separator: ", ")). Pass a longer prefix or the full id")
             } catch { done(.failure(error)) }
         } }
     }
