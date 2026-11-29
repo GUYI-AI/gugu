@@ -776,8 +776,11 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         const state = line(event.chat_id)
         if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
         if (event.kind === 'read') {
-          // Read to the tail ⇒ nothing is unread; short of it the read decides what is left (one list_rows).
-          if (event.last_read_seq < state.latest_seq) { reread.add(event.chat_id); continue }
+          // Read to the newest message I can see ⇒ nothing is unread; short of it the read decides what is left (one
+          // list_rows). latest_seq is only an upper bound (it counts whispers I cannot see), so the newest I can see is
+          // what the row shows (its preview is the newest visible message) or the last event it counted.
+          const seen = Math.max(state.preview?.seq ?? (state.origin === 'event' ? 0 : state.latest_seq), state.origin === 'event' ? state.seen_seq : 0)
+          if (event.last_read_seq < seen) { reread.add(event.chat_id); continue }
           if (!state.first_unread && state.calls === 0) continue
           write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
             seen_seq: Math.max(state.seen_seq, event.last_read_seq) })

@@ -193,6 +193,16 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'd-1')).toMatchObject({ first_unread: { message_id: 'd-1-m3', seq: 3 } })
   })
 
+  it('a read to the newest message I can see clears the row in place, though whispers I cannot see come after it', async () => {
+    // list_rows' latest_seq is an upper bound: seqs 4 and 5 are whispers between others. What I can see ends at 3.
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 5, 4, { preview: preview('g-1', 3, 'last I can see'),
+      first_unread: { message_id: 'g-1-m3', seq: 3 }, calls: 1 }), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
+    const projection = await started()
+    const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3 }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
+    expect(calls).toEqual([])
+  })
+
   it('a head_seq gap re-reads the group and its topics, and the event is not applied on top', async () => {
     const projection = await started()
     rowsByKey.set('rpc:list_rows', [listRow('g-1', 3, 7), listRow('t-1', 2, 7)])
