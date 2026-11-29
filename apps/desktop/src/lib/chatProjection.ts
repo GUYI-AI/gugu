@@ -53,7 +53,6 @@ import {
 } from './chatProjectionAlgebra'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from './accountRevisionRuntime'
 import {
-  readDeliveryRevision,
   readMemberRosterRevision,
   readRevisionResourceKey,
   type AccountRevisionEvent,
@@ -70,6 +69,8 @@ import { messageAccessWrites } from './messageRevisionWrites'
 import { forgetArchivedGroups, noteGroupArchived } from './archivedGroupsRead'
 import { messagePreviewLines } from './messagePreviews'
 import { sendGroupPreview } from './sendGroupPreview'
+import { applyAttention } from './listRowAttention'
+import { attachListChannels, type LineEvent, type TopicPort } from './listChannels'
 
 const log = rendererLogger('chat/projection')
 /** A stored value adopted at warm start: known, freshness unknown — older than any revision, so an operation naming it reads it. */
@@ -114,6 +115,12 @@ export type ChatProjection = {
   hydrate: (cursor: string, signal: AbortSignal) => Promise<ChatItem[]>
   /** 把一批 operation 折进**当前这一批推进**,返回那次推进的结果(未产生变化时 null)。 */
   advance: (operations: readonly ProjectionOperation[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
+  /**
+   * Channel events for list lines (listChannels): each is applied to the line it names in place, or names that line
+   * for a list_rows re-read (no line read yet, a read that does not reach the tail, a head_seq gap, `row`). Runs in
+   * the same scheduler as `advance`; returns that run's rows (null when nothing changed).
+   */
+  applyChannel: (events: readonly LineEvent[], cursor: string, signal: AbortSignal) => Promise<ChatItem[] | null>
   /** 接到 revision 派发上:认领哪些 event、payload 怎么变成键、批怎么合成,全在本域(I7)。 */
   attach: (attachment: ChatProjectionAttachment) => () => void
   /** Once per owner lifetime: authoritative facts for ids named by the restored layout; failures are not retried. */
@@ -144,13 +151,15 @@ export type ChatProjectionAttachment = {
   cursor: () => string
   signal: () => AbortSignal
   publish: (rows: ChatItem[]) => Promise<void>
+  /** The private realtime topics the list channels ride on (realtimeChannel subscribePrivateTopic). */
+  topics: TopicPort<unknown>
 }
 
 /** 会话域的 event —— 它们的 payload 带 chat_id;其余只带实体 id。 */
+// A list row's preview, order and unread come from the chat channels (listChannels, delivery contract §3), not from
+// the account stream: new, deleted and delivered messages and read positions are not claimed here.
 const CHAT_SCOPED_EVENTS = [
-  'chat_changed', 'chat_meta_changed', 'chat_members_changed',
-  'member_read_changed', 'member_stream_read_changed',
-  'message_created', 'message_deleted', 'reaction_changed', 'delivery_changed',
+  'chat_changed', 'chat_meta_changed', 'chat_members_changed', 'reaction_changed',
 ] as const satisfies readonly AccountRevisionEvent[]
 
 /**
@@ -169,8 +178,7 @@ export function toProjectionOperations(operations: readonly AccountRevisionOpera
   return operations.map(({ revision, event, payload }) => {
     if (CHAT_SCOPED.has(event)) {
       const own = event === 'chat_members_changed' && readMemberRosterRevision(payload).own
-      const receipt = event === 'delivery_changed' && readDeliveryRevision(payload).receipt !== null
-      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}), ...(receipt ? { receipt } : {}) }
+      return { revision, event, ...readRevisionResourceKey(payload, event as AccountRevisionEvent), ...(own ? { own } : {}) }
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error(`${event} revision payload is malformed`)
     const raw = payload as Record<string, unknown>
@@ -256,6 +264,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   const confirmedDeletions = new Map<string, string>()
+  /** The highest head_seq each group's head channel has delivered (@@@head-gap). */
+  const headsSeen = new Map<string, number>()
   const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
@@ -514,11 +524,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     return { requests, keys: [...unpublished] }
   }
 
-  /** 列表不显示的事实:回应、设备回执、别人的读位。它们不改预览、不改我的未读 ⇒ 不读。 */
+  /** 列表不显示的事实:回应。它不改预览、不改我的未读 ⇒ 不读。 */
   const notShownInList = (operation: ProjectionOperation): boolean => operation.event === 'reaction_changed'
-    || operation.receipt === true
-    || ((operation.event === 'member_read_changed' || operation.event === 'member_stream_read_changed')
-      && operation.entityId !== null && operation.entityId !== viewerId)
 
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
@@ -675,6 +682,77 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return schedule(arrival, snapshotAt === null, signal)
     },
 
+    async applyChannel(events, cursor, signal) {
+      assertRevision(cursor, 'projection cursor')
+      adoptDurable(cursor)
+      // The preview the server computed for each event that carries one; the reference lines it names are read here.
+      const previews = await previewValues(events.map(event => event.kind === 'news' || event.kind === 'call' || event.kind === 'sent' ? event.preview : null), signal)
+      signal.throwIfAborted()
+      const reread = new Set<string>()
+      const line = (chatId: string): LineValue | null => (cache.get(entityKey('line', chatId))?.value as LineValue | null | undefined) ?? null
+      const kindOf = (chatId: string) => (cache.get(entityKey('chat', chatId))?.value as { kind?: unknown } | null | undefined)?.kind
+      // @@@head-gap — every line under one group (the group's and its topics') is as of that group's head channel.
+      const groupLines = (groupId: string): string[] => [groupId, ...[...cache].flatMap(([key, cell]) => {
+        const { family, id } = splitKey(key)
+        return family === 'chat' && (cell.value as { source_chat_id?: unknown } | null)?.source_chat_id === groupId ? [id] : []
+      })]
+      const knownHead = (groupId: string): number | null => {
+        const orders = groupLines(groupId).flatMap(id => { const value = line(id); return value ? [value.order] : [] })
+        return orders.length ? Math.max(...orders) : null
+      }
+      const write = (chatId: string, value: LineValue): void => {
+        const key = entityKey('line', chatId)
+        const current = cache.get(key)!
+        if (current.value === value) return
+        // Derived from the current value, so it replaces it; the order join is for a read arriving later (@@@list-order).
+        cache.set(key, { value: value as unknown as Cell['value'], stamp: current.stamp })
+        unpublished.add(key)
+      }
+      for (const [index, event] of events.entries()) {
+        if (event.kind === 'reread') { for (const id of event.chat_ids) reread.add(id); continue }
+        if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
+        if (event.kind === 'head_gap') {
+          const read = knownHead(event.group_id), seen = headsSeen.get(event.group_id)
+          const known = read === null ? seen ?? null : Math.max(read, seen ?? read)
+          if (known === null || event.head_seq > known + 1) for (const id of groupLines(event.group_id)) reread.add(id)
+          headsSeen.set(event.group_id, Math.max(event.head_seq, known ?? event.head_seq))
+          continue
+        }
+        const state = line(event.chat_id)
+        if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
+        if (event.kind === 'read') {
+          // Read to the tail ⇒ nothing is unread; short of it the read decides what is left (one list_rows).
+          if (event.last_read_seq < state.latest_seq) { reread.add(event.chat_id); continue }
+          if (!state.first_unread && state.calls === 0) continue
+          write(event.chat_id, { ...state, first_unread: null, calls: 0, first_call: null,
+            news_seq: Math.max(state.news_seq, event.last_read_seq), call_seq: Math.max(state.call_seq, event.last_read_seq) })
+          continue
+        }
+        const direct = kindOf(event.chat_id) === 'dm'
+        // My agent's message for me in a group or topic also comes as its head; only a direct conversation's is news here.
+        if (event.kind === 'sent' && !direct) continue
+        if (event.kind === 'sent' && !event.preview) throw new Error('a direct conversation\'s sent event requires its preview')
+        const at = { message_id: event.message_id, seq: event.seq }
+        // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
+        const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
+        let next = event.kind === 'call'
+          // A direct conversation has no head: the call is also its news (contract §4, list event completeness).
+          ? applyAttention(direct ? applyAttention(state, { kind: 'news', order, ...at, mine: false, to_all: false }) : state, { kind: 'call', order, ...at })
+          : event.kind === 'sent' ? applyAttention(state, { kind: 'news', order, ...at, mine: true, to_all: false })
+            : applyAttention(state, { kind: 'news', order, ...at, mine: event.mine, to_all: event.to_all })
+        // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
+        const preview = event.kind === 'news' || direct ? previews[index] : null
+        if (preview && event.seq > next.latest_seq) next = { ...next, preview, latest_seq: event.seq }
+        write(event.chat_id, next)
+      }
+      if (reread.size > 0) {
+        const dirty = new Map(planner.dirty)
+        for (const id of reread) dirty.set(entityKey('line', id), cursor)
+        planner = { dirty, inflight: planner.inflight }
+      }
+      return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)
+    },
+
     readRestoredLayoutMemberships(chatIds, cursor, signal) {
       assertRevision(cursor, 'restored layout cursor')
       const candidates = [...new Set(chatIds)].filter(id => !restoredMembershipReads.has(id))
@@ -740,16 +818,29 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return !!cell?.value && typeof (cell.value as { conversation_deleted_at?: unknown }).conversation_deleted_at === 'string'
     },
     ledger: () => ledger,
-    attach({ subscribe, cursor, signal, publish }) {
-      return subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
-        const next = await owner.advance(toProjectionOperations(operations), cursor(), signal())
+    attach({ subscribe, cursor, signal, publish, topics }) {
+      const groups = (list: readonly ChatItem[]) => list.flatMap(row => row.kind === 'group' ? [row.id] : [])
+      const published = async (next: ChatItem[] | null) => {
         if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
         await publish(next)
+        channels.groups(groups(next))
+      }
+      const channels = attachListChannels(viewerId, topics, (events) => {
+        owner.applyChannel(events, cursor(), signal()).then(published).catch((error: unknown) => {
+          if (signal().aborted) return
+          log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
+        })
+      }, () => rows.map(row => row.id))
+      channels.groups(groups(rows))
+      const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
+        await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))
       })
+      return () => { stop(); channels.stop() }
     },
     reset() {
       forgetArchivedGroups()
       confirmedDeletions.clear()
+      headsSeen.clear()
       restoredMembershipReads.clear()
       cache = new Map()
       membersByChat.clear()

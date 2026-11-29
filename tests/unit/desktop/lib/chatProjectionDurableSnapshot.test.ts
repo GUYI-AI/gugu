@@ -112,19 +112,6 @@ describe('warm start adopts the stored list', () => {
     })
   })
 
-  it('a message reads only its conversation, whole, and keeps every other stored row as it was', async () => {
-    const stored = await storedList()
-    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
-    await projection.hydrate('9', signal())
-    rowsByKey.set('chats', [chatRow('g-1', 'group', '2026-11-04T00:00:00Z')])
-    const rows = await projection.advance([{ revision: '10', event: 'message_created', chatId: 'g-1', entityId: 'm-1' }], '10', signal())
-    expect(rows!.map(row => row.id)).toEqual(['g-1', 'd-1', 'g-2'])
-    expect(rows![1]).toBe(stored.rows[0])
-    expect(rows![2]).toBe(stored.rows[1])
-    expect(keysetReads()).toBe(0)
-    expect(new Set(calls.flatMap(call => call.ids ?? []))).toEqual(new Set(['g-1']))
-  })
-
   it('an alias change re-assembles the stored DM from its own cells instead of dropping it', async () => {
     const stored = await storedList()
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
@@ -223,7 +210,7 @@ describe('warm start adopts the stored list', () => {
     expect(projection.isMembershipRevoked('g-1')).toBe(false)
     await projection.readRestoredLayoutMemberships(['g-1'], '10', signal())
     errorsByKey.clear()
-    await projection.advance([{ revision: '11', event: 'message_created', chatId: 'g-2', entityId: 'm-1' }], '11', signal())
+    await projection.advance([{ revision: '11', event: 'chat_meta_changed', chatId: 'g-2', entityId: null }], '11', signal())
     expect(calls.filter(call => call.key === 'active_members' && call.ids?.includes('g-1'))).toHaveLength(1)
     expect(projection.current().map(row => row.id)).toContain('g-1')
   })

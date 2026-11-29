@@ -68,6 +68,8 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => {}) } }))
 vi.mock('../../../../apps/desktop/src/lib/realtimeChannel', () => ({
   subscribePrivateUserEventBus: vi.fn(() => ({ userId: 'test-user', eventName: 'message_created', listenerId: 1 })),
+  subscribePrivateTopic: vi.fn((topic: string, eventName: string) => ({ topic, eventName, listenerId: 1 })),
+  unsubscribePrivateTopic: vi.fn(),
   unsubscribeAuthenticatedRealtimeChannel: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) => {
@@ -455,8 +457,8 @@ describe('打开会话的第一帧', () => {
     await act(async () => { select('chatA') })
     await vi.waitFor(() => expect(chatService.getMessages).toHaveBeenCalledWith('chatA', 'user1', 'initialLoad', expect.any(Number)), WAIT)
     expect(vi.mocked(chatService.getMessages).mock.calls.filter(([id]) => id === 'chatA')).toHaveLength(1)
-    // One account-list projection and one conversation consumer, independent of pane count.
-    expect(revisionListeners.get('message_created')?.size).toBe(2)
+    // One conversation consumer, independent of pane count (the list's lines ride on the chat channels).
+    expect(revisionListeners.get('message_created')?.size).toBe(1)
     await act(async () => { network.resolve() })
     await vi.waitFor(() => expect(frames.at(-1)?.messages.map((row) => row.id)).toContain('msgA1'), WAIT)
     expect(frames.at(-1)?.messageWindow).not.toBe(scopedLines.get('chatA')!.messageWindow)

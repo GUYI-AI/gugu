@@ -1,0 +1,174 @@
+// @vitest-environment node
+// @@@list-channels — list lines kept current by the chat channels: what each payload means, and what the projection
+// does with it (applied in place with no request, or one list_rows for that conversation).
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { displayIdentity } from '../../../support/testHarness'
+import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
+
+type Response = { data: unknown; error: { message: string } | null }
+const calls: Array<{ key: string; ids?: readonly string[] }> = []
+const rowsByKey = new Map<string, Array<Record<string, unknown>>>()
+function builder(key: string, args?: { p_chat_ids?: readonly string[] }): unknown {
+  if (key === 'rpc:list_conversation_memberships') key = 'active_members'
+  const call: { key: string; ids?: readonly string[] } = { key, ids: args?.p_chat_ids }
+  const chain: unknown = new Proxy(function noop() {} as unknown as object, {
+    get(_target, prop) {
+      if (prop === 'in') return (_column: string, values: readonly string[]) => { call.ids = [...values]; return chain }
+      if (prop === 'then') {
+        return (onFulfilled: (value: Response) => unknown) => {
+          calls.push(call)
+          const rows = rowsByKey.get(key) ?? []
+          const id = (row: Record<string, unknown>) => String(key === 'rpc:list_rows' ? (row.chat as { id: string }).id : key === 'chats' ? row.id : row.chat_id)
+          const scoped = call.ids && key !== 'contact_overrides' ? rows.filter(row => call.ids!.includes(id(row))) : rows
+          return Promise.resolve({ data: scoped, error: null }).then(onFulfilled)
+        }
+      }
+      return () => chain
+    },
+    apply: () => chain,
+  })
+  return chain
+}
+vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
+  chatDb: { from: (table: string) => builder(table), rpc: (fn: string, args: { p_chat_ids?: readonly string[] }) => builder(`rpc:${fn}`, args) },
+  identityDb: { from: (table: string) => builder(table), rpc: (fn: string, args: { p_chat_ids?: readonly string[] }) => builder(`rpc:${fn}`, args) },
+}))
+vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
+  readDisplayIdentities: async (ids: readonly string[]) => ids.map((id) => displayIdentity(id, { display_name: `name-${id}`, type: 'human' })),
+}))
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined }))
+const { createChatProjection } = await import('../../../../apps/desktop/src/lib/chatProjection')
+const { readHeadChannelEvent, readUserChannelEvent } = await import('../../../../apps/desktop/src/lib/listChannels')
+
+const ME = 'u-me'
+const PEER = 'u-peer'
+const seat = (chat_id: string, user_id: string, last_read_seq = 1) => ({
+  chat_id, user_id, last_read_seq, version: 1, notification_level: 'all', is_pinned: false,
+  updated_at: '2026-10-29T00:00:00Z', joined_at: '2026-10-29T00:00:00Z', inbox_published_at: '2026-10-29T00:00:00Z',
+})
+const chatRow = (id: string, kind: 'group' | 'dm' | 'topic', source_chat_id: string | null = null) => ({
+  id, public_id: null, kind, status: 'active', name: kind === 'dm' ? null : id, avatar_url: null, created_at: '2026-10-29T00:00:00Z',
+  last_message_at: '2026-11-01T00:00:00Z', last_message_preview: null, next_message_seq: 2, pinned_message_id: null, source_chat_id, source_message_id: null,
+})
+const preview = (chat_id: string, seq: number, text: string, sender = PEER) => ({
+  chat_id, id: `${chat_id}-m${seq}`, created_at: `2026-11-0${seq}T00:00:00Z`, preview: text, seq, content_type: 'text', sender_user_id: sender, client_message_id: `c${seq}`,
+})
+const listRow = (id: string, latest: number, head: number | null, fields: Record<string, unknown> = {}) => ({
+  chat: { id }, latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, preview: preview(id, latest, 'old'), ...fields,
+})
+beforeEach(() => {
+  calls.length = 0
+  rowsByKey.clear()
+  rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME), seat('d-1', PEER)])
+  rowsByKey.set('chats', [chatRow('g-1', 'group'), chatRow('t-1', 'topic', 'g-1'), chatRow('d-1', 'dm')])
+  rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
+})
+const signal = () => new AbortController().signal
+const lineReads = () => calls.filter(call => call.key === 'rpc:list_rows').map(call => [...(call.ids ?? [])].sort())
+
+async function started() {
+  const projection = createChatProjection(ME)
+  await projection.hydrate('5', signal())
+  calls.length = 0
+  return projection
+}
+const row = (rows: Awaited<ReturnType<ReturnType<typeof createChatProjection>['applyChannel']>>, id: string) => rows!.find(item => item.id === id)!
+
+describe('channel payloads → list-line events', () => {
+  it('a topic\'s head goes to the topic\'s line, as of the group\'s head_seq; @all and mine are read off the event', () => {
+    const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm', sender_user_id: ME, created_at: 'x', preview: {}, to_all: true }
+    expect(readHeadChannelEvent('g-1', 'head', head, ME)).toEqual([
+      { kind: 'head_gap', group_id: 'g-1', head_seq: 9 },
+      { kind: 'news', chat_id: 't-1', order: 9, seq: 3, message_id: 'm', mine: true, to_all: true, preview: {} },
+    ])
+    expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toEqual([
+      { kind: 'head_gap', group_id: 'g-1', head_seq: 10 }, { kind: 'reread', chat_ids: ['g-1'] },
+    ])
+  })
+  it('my channel: a whisper I sent and a pin change no line; read, list and row do', () => {
+    expect(readUserChannelEvent('sent', { chat_id: 'd-1', ev: 3, row: { id: 'm', seq: 3, is_whisper: true } }, ME)).toEqual([])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toEqual([])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7 }])
+    expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
+    expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
+  })
+  it('a payload outside the contract fails loudly', () => {
+    expect(() => readHeadChannelEvent('g-1', 'head', { chat_id: 'g-2', head_seq: 1 }, ME)).toThrow('another group')
+    expect(() => readUserChannelEvent('call', { chat_id: 'd-1', ev: 1, row: { id: 'm', seq: 1 } }, ME)).toThrow('preview')
+    expect(() => readUserChannelEvent('mystery', { chat_id: 'd-1' }, ME)).toThrow('unknown')
+  })
+})
+
+describe('list lines from channel events', () => {
+  const news = (chat_id: string, order: number, seq: number, text: string, extra: Partial<Extract<LineEvent, { kind: 'news' }>> = {}): LineEvent =>
+    ({ kind: 'news', chat_id, order, seq, message_id: `${chat_id}-m${seq}`, mine: false, to_all: false, preview: preview(chat_id, seq, text), ...extra })
+
+  it('a group\'s head: the row\'s preview, order and unread move, with no request', async () => {
+    const projection = await started()
+    const rows = await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, news('g-1', 5, 2, 'hello')], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'hello', first_unread: { message_id: 'g-1-m2', seq: 2 }, calls: 0, next_message_seq: 3 })
+    expect(rows![0]!.id).toBe('g-1')
+    expect(calls).toEqual([])
+  })
+
+  it('a direct message calling me: unread, one call, its preview; a group\'s call leaves the preview to the head', async () => {
+    const projection = await started()
+    let rows = await projection.applyChannel([{ kind: 'call', chat_id: 'd-1', seq: 2, message_id: 'd-1-m2', preview: preview('d-1', 2, 'hi me') }], '5', signal())
+    expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'hi me', first_unread: { message_id: 'd-1-m2', seq: 2 }, calls: 1 })
+    rows = await projection.applyChannel([{ kind: 'call', chat_id: 'g-1', seq: 2, message_id: 'g-1-m2', preview: preview('g-1', 2, 'not here') }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'old', calls: 1, first_call: { message_id: 'g-1-m2', seq: 2 } })
+    expect(calls).toEqual([])
+  })
+
+  it('my agent\'s message for me: a direct conversation takes it as mine, a group waits for its head', async () => {
+    const projection = await started()
+    const rows = await projection.applyChannel([
+      { kind: 'sent', chat_id: 'd-1', seq: 2, message_id: 'd-1-m2', preview: preview('d-1', 2, 'from my agent', ME) },
+      { kind: 'sent', chat_id: 'g-1', seq: 2, message_id: 'g-1-m2', preview: null },
+    ], '5', signal())
+    expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'from my agent', first_unread: null })
+    expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'old' })
+    await expect(projection.applyChannel([{ kind: 'sent', chat_id: 'd-1', seq: 3, message_id: 'd-1-m3', preview: null }], '5', signal()))
+      .rejects.toThrow('requires its preview')
+  })
+
+  it('a read: to the tail clears the row in place; short of it, one list_rows for that row', async () => {
+    const projection = await started()
+    await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
+    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3 }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
+    expect(calls).toEqual([])
+    await projection.applyChannel([news('d-1', 2, 2, 'x'), news('d-1', 3, 3, 'y')], '5', signal())
+    rowsByKey.set('rpc:list_rows', [listRow('d-1', 3, null, { first_unread: { message_id: 'd-1-m3', seq: 3 } })])
+    rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2 }], '5', signal())
+    expect(lineReads()).toEqual([['d-1']])
+    expect(row(rows, 'd-1')).toMatchObject({ first_unread: { message_id: 'd-1-m3', seq: 3 } })
+  })
+
+  it('a head_seq gap re-reads the group and its topics, and the event is not applied on top', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 3, 7), listRow('t-1', 2, 7)])
+    const rows = await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 7 }, news('t-1', 7, 2, 'skipped ahead')], '5', signal())
+    expect(lineReads()).toEqual([['g-1', 't-1']])
+    expect(row(rows, 't-1')).toMatchObject({ last_message_preview: 'old', next_message_seq: 3 })
+  })
+
+  it('after a row event the next head is not a gap; a read and an event at one number: the read wins', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed') })])
+    await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    calls.length = 0
+    const rows = await projection.applyChannel([{ kind: 'head_gap', group_id: 'g-1', head_seq: 6 }, news('g-1', 6, 2, 'next')], '5', signal())
+    expect(calls).toEqual([])
+    expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'next' })
+  })
+
+  it('a line never read yet is read, not guessed', async () => {
+    const projection = await started()
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
+    rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('g-2', 'group')])
+    rowsByKey.set('rpc:list_rows', [listRow('g-2', 4, 9)])
+    await projection.applyChannel([news('g-2', 9, 4, 'first')], '5', signal())
+    expect(lineReads()).toEqual([['g-2']])
+  })
+})

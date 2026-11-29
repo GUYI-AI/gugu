@@ -224,8 +224,6 @@ export type ProjectionOperation = {
   entityId: string | null
   /** chat_members_changed kind 'own':我自己那一席的私有状态(读位等)变了。 */
   own?: boolean
-  /** delivery_changed 是某台设备的 delivered/read 回执:不改「等 agent 接走」,列表不显示它。 */
-  receipt?: boolean
 }
 
 /**
@@ -244,14 +242,8 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
     case 'chat_changed':
       return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? '')]
-    case 'message_created':
-    case 'message_deleted':
     case 'reaction_changed':
       return chatKeys()
-    case 'delivery_changed':
-      // 投递只改这条消息还算不算「等 agent 接走」⇒ 预览与未读可能变,会话行(最后一条、序号)不变。
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return [entityKey('line', chatId)]
     case 'chat_members_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
@@ -262,12 +254,6 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
         : [entityKey('chat', chatId)]
-    case 'member_read_changed':
-    case 'member_stream_read_changed':
-      if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return entityId
-        ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('line', chatId)]
-        : [entityKey('line', chatId)]
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]

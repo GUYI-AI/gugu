@@ -3,6 +3,7 @@ import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/cor
 import { createChatNotificationPayload, shouldNotify } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
+import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from '../lib/realtimeChannel'
 import { platform } from '../platform'
 import { i18n } from '@/i18n'
 import { sendGroupPreview } from '@/lib/sendGroupPreview'
@@ -330,6 +331,7 @@ export function useChatProjectionBinding(deps: {
         requestSeq: ++requestSeqRef.current, notify: true,
         preserveMissingActive: false, revokedMembership: owner.isMembershipRevoked,
       }),
+      topics: { subscribe: subscribePrivateTopic, unsubscribe: handle => unsubscribePrivateTopic(handle as PrivateTopicHandle) },
     })
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
 
