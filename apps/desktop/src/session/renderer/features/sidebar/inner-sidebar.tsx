@@ -88,7 +88,7 @@ function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarV
   if (currentViewId === 'chat') {
     const chatId = (viewParamsStore.chat as { chatId?: string } | undefined)?.chatId;
     if (!chatId) return { kind: 'other' };
-    return chatViewOf(chatId, summaries);
+    return chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   }
   if (currentViewId === 'project') {
     const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
