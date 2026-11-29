@@ -423,8 +423,8 @@ async function peerNamesOf(token: string, dms: readonly string[], viewerId: stri
 export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessageAt: string | null };
 
 /**
- * A project group's folders, as `viewerId` has them: the working directories of the viewer's own agents among its members that
- * are not archived (identity.users device_id + local_path), one per machine and path. Each is named by the agent there whose
+ * A group's folders, as `viewerId` has them: the working directories of the viewer's own agents among its members that are
+ * not archived (identity.active_users device_id + local_path; only an agent's owner reads its path), one per machine and path. Each is named by the agent there whose
  * row changed last (`folder:<device>/<agent>`): the machine finds that agent's working copy itself.
  */
 async function agentFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
@@ -435,9 +435,8 @@ async function agentFoldersOfChat(token: string, viewerId: string, chatId: strin
   const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   type AgentRow = { id: string; device_id: string; local_path: string; updated_at: string };
   const agents = await fetchInChunks(memberIds, async (chunk) => {
-    const { data, error } = await identity.from('users').select('id, device_id, local_path, updated_at').in('id', chunk)
-      .eq('type', 'agent').eq('owner_user_id', viewerId).is('removed_at', null).is('session_archived_at', null)
-      .not('device_id', 'is', null).not('local_path', 'is', null);
+    const { data, error } = await identity.from('active_users').select('id, device_id, local_path, updated_at').in('id', chunk)
+      .eq('type', 'agent').eq('owner_user_id', viewerId).not('device_id', 'is', null).not('local_path', 'is', null);
     if (error) throw new AppFileError('failed', error.message);
     return (data as AgentRow[] | null) ?? [];
   });

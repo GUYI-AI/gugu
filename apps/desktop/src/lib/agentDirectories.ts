@@ -10,8 +10,8 @@ export type AgentDirectory = { readonly deviceId: string; readonly path: string;
 type AgentIdentity = Pick<DisplayIdentity, 'type' | 'owner_user_id' | 'device_id' | 'local_path' | 'removed_at' | 'session_archived_at'>
 
 /**
- * A chat's directories are the working directories of my non-archived agents among its members (identity.users
- * device_id + local_path), one per device and path. A DM with one of my agents yields that agent's.
+ * A chat's directories are the working directories of my non-archived agents among its members (device_id + local_path,
+ * a path only its owner reads), one per device and path. A DM with one of my agents yields that agent's.
  * An agent not read yet, or without a directory, adds none.
  */
 export function myAgentDirectories(

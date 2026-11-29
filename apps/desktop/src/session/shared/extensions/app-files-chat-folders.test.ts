@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 /**
- * A project group's folders (`ctx.chat.folders`), as its viewer has them: their own agents' working directories in it,
- * one per machine and path, read from the agents' identity rows (no machine publishes its projects any more).
+ * A group's folders (`ctx.chat.folders`), as its viewer has them: their own agents' working directories in it, one per
+ * machine and path, read from the live identities (identity.active_users, where only an agent's owner reads its path).
  */
 const ME = 'me';
 const GROUP = 'g';
@@ -13,7 +13,11 @@ const agent = (id: string, patch: Row = {}): Row => ({ id, type: 'agent', owner_
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => ({
     from(table: string) {
-      let rows = [...(tables[table] ?? [])];
+      // identity.users keeps no path (always NULL); identity.active_users is the users neither removed nor session-archived,
+      // with their path (the RLS that shows a path to its owner only is the database's).
+      let rows = table === 'active_users'
+        ? (tables.users ?? []).filter((row) => !row.removed_at && !row.session_archived_at)
+        : table === 'users' ? (tables.users ?? []).map((row) => ({ ...row, local_path: null })) : [...(tables[table] ?? [])];
       const query = {
         select: () => query,
         eq: (column: string, value: unknown) => ((rows = rows.filter((row) => row[column] === value)), query),
@@ -30,7 +34,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
 
 const { extensionChatOf } = await import('./app-files-core');
 
-describe("a project group's folders", () => {
+describe("a group's folders", () => {
   it("are its viewer's own live agents' working directories, one per machine and path, named by the agent there that changed last", async () => {
     tables.chats = [{ id: GROUP, kind: 'group', name: 'G', source_chat_id: null }];
     tables.users = [
