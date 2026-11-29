@@ -27,7 +27,7 @@ it('a project recorded on the account but never handed off still shows the sampl
   const host = document.createElement('div');
   const root = createRoot(host);
   await act(async () => root.render(<Probe />));
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await act(async () => {});
   expect(seen.at(-1)).toEqual({ shown: true, settled: true });
   expect(dismiss).not.toHaveBeenCalled();
   await act(async () => root.unmount());

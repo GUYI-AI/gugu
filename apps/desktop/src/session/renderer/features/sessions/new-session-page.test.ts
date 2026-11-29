@@ -1,13 +1,9 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
-import { notifyManager } from '@tanstack/react-query';
-
-// Readings deliver at once: none is left queued to reach a component after its window closes.
-notifyManager.setScheduler((notify) => notify());
 import { setLocalePreference } from '@/i18n';
 import type { SessionFailure } from '@renderer/features/sessions/stores/session-failure';
 import { homeView } from '@renderer/app/home-view';
@@ -22,6 +18,9 @@ import { ShellTitlebar } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { NEW_SESSION_DRAFT_KEY, composerDrafts, projectDraftKey } from './composer-drafts';
 import { cancelComposerVerb } from './composer-verb-tag';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
+
+// Readings deliver at once: none is left queued to reach a component after its window closes.
+notifyManager.setScheduler((notify) => notify());
 
 const mocks = vi.hoisted(() => ({
   preferredProvider: undefined as string | undefined,
