@@ -534,7 +534,7 @@ finds a control by role and name as the snapshot says them, so:
 
 ## On the market
 
-On this computer an App needs none of this. To list it, add to manifest.json \`subtitle\` (<= 30 chars, one line
+To publish, see apps-fork. To list it, add to manifest.json \`subtitle\` (<= 30 chars, one line
 under the name; per language in \`localized\`, with \`tabs.<tab>.title\` / \`toolbar.<id>\`), \`defaultLocale\`, \`engines\` (\`{ "gugu": ">=x.y.z" }\`, the oldest gugu it
 runs on — the market picks the newest version each machine can run), and beside it a \`store/\` folder, which is never
 packed into the App:
@@ -628,6 +628,10 @@ branch, describing the change and actual checks. First-party Apps share gugu-app
 \`sources/<app-id>\`, and target its \`main\` branch. Other Apps use their own upstream repo.
 Pushing, opening a PR and merging upstream are requests the person makes to you, not actions
 to take merely because you created a local fork.
+
+When asked to publish an App, follow https://github.com/GUYI-AI/gugu-apps#publish-a-local-app.
+Prepare the store materials and publish the reviewed App files to the person's public source repo (create one if needed).
+Run add-version.mjs and verify.mjs in their fork of GUYI-AI/gugu-apps. Open the registration PR and return its link.
 `;
 
 /** The App guides \`guide_read\` serves, one topic each — see GUIDE_TOPIC_BYTE_BUDGET in gugu-guide-tool.ts. */
