@@ -161,7 +161,7 @@ import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
 import { recordedSessionModelOption } from '@main/core/sessions/utils'
 import { sessionArchivalInventory, sessionArchivalState } from '@main/core/sessions/session-archival'
-export { onSessionArchivalTransition, reconcileSessionArchivalReceipt, sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
+export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
 import { mcpLibraryService, planLibraryMcpDelivery } from '@main/core/mcp-library/service'
 import { mcpService } from '@main/core/mcp/services/McpService'
 import type { LibraryMcpServer } from '@shared/mcp-library'
@@ -2293,7 +2293,7 @@ export async function emdashSessionpageInventory(): Promise<{
 
 /** Reconcile retained task/roster projections when archival, project visibility or runtime mounts change. */
 export function onEmdashSessionpageReapTrigger(
-  cb: (reason: string) => void
+  cb: (reason: string, changedSessionId?: string) => void
 ): () => void {
   // ⚠️ 宿主把会话页后端的 main 打成一个 esbuild 包,其中一部分模块被包成 **lazy ESM 段**(`__esm(...)`):
   // 没被显式触碰过的段不会求值,于是这里的静态 binding 可能读到 undefined —— 实测 `sessionService` 就是
@@ -2314,10 +2314,10 @@ export function onEmdashSessionpageReapTrigger(
   }
   // Archival fires after persistence, including tasks that never had a runtime mount.
   sub('session:archived', () =>
-    sessionEvents.on('session:archived', () =>
-      cb('session:archived'))
+    sessionEvents.on('session:archived', id =>
+      cb('session:archived', id))
   )
-  sub('session:created', () => sessionEvents.on('session:created', () => cb('session:created')))
+  sub('session:created', () => sessionEvents.on('session:created', (session, restored) => cb('session:created', restored ? session.id : undefined)))
   sub('project:deleted', () => projectEvents.on('project:deleted', () => cb('project:deleted')))
   // App shutdown tears down runtimes while task rows remain; the inventory still decides eligibility.
   sub('session:torn-down', () =>

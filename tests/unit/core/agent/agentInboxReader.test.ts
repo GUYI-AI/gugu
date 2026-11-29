@@ -274,6 +274,20 @@ describe('archived session admission', () => {
     expect(fetchUnread).not.toHaveBeenCalled(); expect(injections).toEqual([]); expect(wakes).toEqual([]); expect(cloud.markReadCalls).toEqual([])
   })
 
+  it('re-pulls a row fetched before sync, then trusts cloud admission despite a fast device clock', async () => {
+    const cloud = cloudForArchive()
+    cloud.post(row(1, start))
+    let synced = false
+    const { deps, injections } = makeDeps(cloud, {
+      sessionArchival: () => ({ ...restored, cloudRevision: synced ? restored.revision : -1 }),
+      fetchUnread: async input => { synced = true; return cloud.fetchUnread(input) },
+    })
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow('archival changed')
+    expect(cloud.markReadCalls).toEqual([])
+    await pullAgentInbox(AGENT, deps)
+    expect(injections.map(input => input.messageId)).toEqual([row(1, start).id])
+  })
+
   it('scans an entirely suppressed page and admits the new message after it without fake read receipts', async () => {
     const cloud = cloudForArchive()
     for (let seq = 1; seq <= 160; seq++) cloud.post(row(seq, start))
@@ -301,7 +315,7 @@ describe('archived session admission', () => {
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ pulled: 2, injected: 1 })
     expect(injections.map((entry) => entry.messageId)).toEqual([row(2, end).id])
     expect(cloud.markReadCalls).toEqual([{ chatId: chat, messageId: row(2, end).id }])
-    expect(sessionMessageRefused).toHaveBeenCalledWith(AGENT, row(1, end).id, end, false)
+    expect(sessionMessageRefused).toHaveBeenCalledWith(AGENT, row(1, end).id, end, undefined)
   })
 
   it('admits a new session normally when it has no archive intervals', async () => {

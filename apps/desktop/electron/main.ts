@@ -103,7 +103,7 @@ import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import { resolveSessionPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
-import { homedir, hostname, platform } from 'os'
+import { homedir, hostname, networkInterfaces, platform } from 'os'
 import { dirname, join, resolve, sep } from 'path'
 import { autoUpdater } from 'electron-updater'
 import { mainWindowSize } from './main-window-size'
@@ -996,6 +996,7 @@ function extensionActionsFor(sessionId: string) {
     hasApp: (extensionId) => inScopeOf(sessionpageSurfaceKey(sessionId), extensionId),
   })
 }
+let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
 let sessionpageLocalDelivery: SessionpageLocalDeliveryRouter | null = null
 // 开机重注册那一份 promise。一开始就**挂着**,boot 开始那一刻(见 `bootEmdashModule` 之后)接上真正的那一份:
 // 开机期间进来的投递、重启前那些卡的认回都等它,❌ 在它真开始之前就当成「已就绪」放过去。
@@ -1025,7 +1026,8 @@ function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
   return (sessionpageLocalDelivery ??= new SessionpageLocalDeliveryRouter(sessionpageDeliveryTargets(), {
     waitUntilReady: () => sessionpageAgentRehydration,
     archivalState: (sessionId) => loadEmdashBridge()?.emdashSessionArchivalState(sessionId) ?? null,
-    messageRefused: (...args) => loadEmdashBridge()?.emdashSessionMessageRefused(...args) ?? false,
+    confirmedRevision: (agentId, state) => sessionpageArchival?.sync.confirmedRevision(agentId, state) ?? -1,
+    messageRefused: (sessionId, messageId, createdAt, revision) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt, revision) ?? false,
     wakeSession: async (sessionId) => {
       if (isQuitting) throw new Error('session-page host is shutting down; cannot wake a session')
       const emdash = loadEmdashBridge()
@@ -2337,7 +2339,7 @@ interface LocalDeviceSelfSnapshot {
   platform: string
   status: 'online'
   last_seen_at: string
-  capabilities: DeviceCapabilities
+  capabilities: DeviceCapabilities & Pick<import('@gugu/core/shared/types/deviceHost').DeviceHostInfo, 'server_boot_failures'>
 }
 
 // 本机在当前账号下的设备 id:按 owner 记一次,第一次先登记心跳(createLocalDeviceIdResolver)。设备自查、会话页身份供给、
@@ -2371,7 +2373,8 @@ async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | n
     last_seen_at: new Date().toISOString(),
     // @@@fleet-version (#663) - self 快照会在 listDevices 里整行盖掉云端行（label 除外），不带
     // app_version 的话本机行永远显示「版本未知」——本机版本恰恰是最确定的，直接取运行时真值。
-    capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion() },
+    capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion(),
+      server_boot_failures: loadEmdashBridge()?.sessionpageBootFailures() },
   }
 }
 
@@ -5475,9 +5478,13 @@ app.whenReady().then(async () => {
       } })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
-    app.once('will-quit', startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
-      onTransition: emdash.onSessionArchivalTransition, reconcile: emdash.reconcileSessionArchivalReceipt,
-      inventory: () => emdash.emdashSessionpageInventory(), subscribe: (listener) => emdash.onEmdashSessionpageReapTrigger(listener) }))
+    sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      // A disconnected host journals device time. On a connected host only the first RPC may use the hint.
+      liveState: id => Object.values(networkInterfaces()).some(addresses => addresses?.some(address => !address.internal))
+        ? emdash.emdashSessionArchivalState(id) : null,
+      failures: emdash.sessionBootTasks, onRestored: id => kickInboxForAgent(id, 'archival-restored'),
+      inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })
+    app.once('will-quit', sessionpageArchival.stop)
     // @@@task-shell-port (#5012) 「给会话开账号」的口与网页版无头宿主共用(sessionpage-identity-host.ts);
     // 这里只喂它桌面版的四样:登录态、设备 id、项目名、会话事实。
     const sessionpageIdentityHost = createSessionpageIdentityHost({

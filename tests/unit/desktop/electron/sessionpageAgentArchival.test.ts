@@ -70,15 +70,18 @@ describe('durable background session archival synchronization', () => {
   })
   it('persists the exact operation before sending and retries it after restart', async () => {
     const uncertain: AgentSessionArchivalOperation[] = []
+    deps.failures = { record: vi.fn(), clear: vi.fn() }
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => {
       expect((await stored()).agents.agent.pending).toEqual(operation)
       uncertain.push(structuredClone(operation)); throw new Error('network unavailable')
     })
     await expect(new SessionpageAgentArchivalSync(deps).flush()).rejects.toThrow('pending')
+    expect(deps.failures.record).toHaveBeenCalledWith('session-archival', 's', expect.objectContaining({ message: 'network unavailable' }))
     const pending = (await stored()).agents.agent.pending
     deps.synchronize = vi.fn(async (_id, _device, _token, operation) => { sent.push(operation); remoteRevision = operation.revision })
     await new SessionpageAgentArchivalSync(deps).flush()
     expect(sent).toEqual([pending]); expect(uncertain).toEqual([pending])
+    expect(deps.failures.clear).toHaveBeenCalledWith('session-archival', 's')
     expect((await stored()).agents.agent.pending).toBeUndefined()
     expect(deps.readRevision).toHaveBeenCalledTimes(1)
   })
@@ -109,20 +112,13 @@ describe('durable background session archival synchronization', () => {
     expect((await stored()).agents.agent.archivedAt).toBeNull()
   })
 
-  it('marks only the first send from the action and replays its operation without a new DB clock request', async () => {
-    const event = {sessionId: 's', revision: 1, intervalId: 'interval', edge: 'archive' as const}
-    deps.synchronize = vi.fn(async () => { throw new Error('receipt lost') })
-    await expect(new SessionpageAgentArchivalSync(deps).transition(event)).rejects.toThrow('pending')
-    const original = (await stored()).agents.agent.pending
-    expect(deps.synchronize).toHaveBeenCalledWith('agent', 'device', 'fixture', original, event)
-    const receipt = [{id: 'interval', server_archived_at: '2026-10-28T08:00:00.123456Z', server_restored_at: null}]
-    deps.synchronize = vi.fn(async () => receipt)
-    deps.reconcile = vi.fn()
-    local.cloudPending = true
+  it.each([true, false])('marks only a live restore in the existing interval payload (%s)', async live => {
     await new SessionpageAgentArchivalSync(deps).flush()
-    expect(deps.synchronize).toHaveBeenCalledWith('agent', 'device', 'fixture', original, undefined)
-    expect(deps.reconcile).toHaveBeenCalledWith('s', 1, receipt, false)
-    expect(deps.reconcile).toHaveBeenLastCalledWith('s', 1, [], true)
+    restore()
+    const sync = new SessionpageAgentArchivalSync(deps)
+    await sync.flush(live ? local : undefined)
+    expect(vi.mocked(deps.synchronize!).mock.lastCall?.[4]).toEqual(live ? { id: 'interval', edge: 'restored_at' } : undefined)
+    expect(sync.confirmedRevision('agent', local)).toBe(2)
   })
 
   it('uploads long offline histories in bounded batches without losing intervals', async () => {
