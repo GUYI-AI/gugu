@@ -10,7 +10,7 @@
 type RedactionReplacement = string | ((substring: string, ...args: string[]) => string);
 
 const SECRET_KEY_NAMES =
-  'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret';
+  'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   // JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\"
@@ -24,6 +24,8 @@ const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
     new RegExp(`\\b(${SECRET_KEY_NAMES})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, 'gi'),
     '$1$2[REDACTED]',
   ],
+  // A cookie header carries several `name=value;` pairs: the whole rest of the line.
+  [/\b((?:set-)?cookie)(\s*:\s*)[^\r\n"\\]+/gi, '$1$2[REDACTED]'],
   // PEM blocks (private keys)
   [/-----BEGIN[^-\n]{1,40}-----[\s\S]+?-----END[^-\n]{1,40}-----/g, '[REDACTED_PEM_BLOCK]'],
   // Known token prefixes — order matters: vendor-specific before generic

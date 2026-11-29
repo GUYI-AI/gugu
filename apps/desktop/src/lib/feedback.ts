@@ -108,9 +108,12 @@ export async function submitFeedback(input: {
 export async function submitFeedbackWithScreenshots(input: Omit<Parameters<typeof submitFeedback>[0], 'screenshotPaths'> & {
   screenshots: File[]
 }): Promise<void> {
-  const paths: string[] = []
+  // All uploads at once; the row is written after them, so it never points at a missing object.
+  const uploads = await Promise.allSettled(input.screenshots.map((file) => uploadFeedbackScreenshot(file, input.userId)))
+  const paths = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? [upload.value.path] : []))
   try {
-    for (const file of input.screenshots) paths.push((await uploadFeedbackScreenshot(file, input.userId)).path)
+    const failed = uploads.find((upload) => upload.status === 'rejected')
+    if (failed) throw failed.reason
     await submitFeedback({ ...input, screenshotPaths: paths })
   } catch (error) {
     await Promise.all(paths.map(cleanupFeedbackScreenshot))

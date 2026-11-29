@@ -2478,7 +2478,11 @@ ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotat
 ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
 // What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
-ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => collectFeedbackAttachments(event.sender, context ?? {}))
+ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
+  // The bundle carries session transcripts: only the main window's own page may ask, not an App's webview or a subframe.
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
+  return collectFeedbackAttachments(event.sender, context ?? {})
+})
 // #1931 The assistant's product rules: the trusted assistant App's, its last good copy, or the built-in copy.
 installProcessAssistantRules()
 // #7199 个人助理住在这台电脑上时,它的家在本机准备(工作目录、说明、禁用的工具、开通时主人留的那条记忆)。
