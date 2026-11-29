@@ -1,3 +1,5 @@
+import type { SessionTranslate } from '@renderer/localization/use-session-messages';
+
 /**
  * 身份卡上「设备」「文件夹」两行的值(owner 2026-10-28:一眼看出这条会话跑在哪台机器、哪个目录)。纯函数,卡与单测共用。
  *
@@ -39,4 +41,34 @@ export function splitPathTail(path: string): { head: string; tail: string } {
   if (cut <= 0) return { head: '', tail: path };
   // 分隔符跟着结尾走:截断后读作「~/Codebase/idc…/shop」,❌「…shop」看不出 shop 是一段目录名。
   return { head: path.slice(0, cut), tail: path.slice(cut) };
+}
+
+/** One row of an identity card: the session's name, its device or its folder. */
+export type IdentityRowSpec = {
+  key: 'sessionName' | 'device' | 'folder';
+  label: string;
+  /** null = 这一格没有(文件夹不知道):写 missing 那句且不可复制。 */
+  value: string | null;
+  /** 卡上显示的那一份(文件夹把主目录缩成 `~`);不给就显示 value。复制出去的始终是 value。 */
+  display?: string;
+  /** value 为 null 时写什么。 */
+  missing?: string;
+  /** 放不下时保住结尾:文件夹的最后一段目录名永远露着,截掉的是前面(「~/Codebase/idc…/shop」)。 */
+  keepTail?: boolean;
+};
+
+/** The identity card's rows, wherever it is drawn (the sidebar's session row, a session link): name, device, folder. */
+export function identityRows(translate: SessionTranslate, { title, displayTitle = title, place }: { title: string; displayTitle?: string; place: IdentityPlace }): IdentityRowSpec[] {
+  return [
+    { key: 'sessionName', label: translate('identityCard.sessionName'), value: title, display: displayTitle },
+    { key: 'device', label: translate('identityCard.device'), value: place.device },
+    {
+      key: 'folder',
+      label: translate('identityCard.folder'),
+      value: place.folder,
+      display: place.folderDisplay ?? undefined,
+      missing: translate('identityCard.folderUnknown'),
+      keepTail: true,
+    },
+  ];
 }
