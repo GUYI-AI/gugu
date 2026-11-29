@@ -690,10 +690,10 @@ describe('names in global search', () => {
       { id: GROUP, kind: 'group', unread_count: 0, name: '当前群' },
       { id: OTHER, kind: 'topic', unread_count: 0, name: '设计定稿' },
     ])
-    resetSearchSession({ sidebarChatId: GROUP, chips: [{ kind: 'in', chatId: GROUP }] })
+    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
     expect(nameRows().map(row => row.textContent)).toEqual(['设计定稿'])
-    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP }])
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(remote.opened).toEqual([conversationLink(OTHER)])

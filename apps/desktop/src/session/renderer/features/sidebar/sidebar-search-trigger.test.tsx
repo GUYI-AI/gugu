@@ -38,10 +38,10 @@ afterEach(() => {
 });
 const click = () => act(async () => host.querySelector<HTMLElement>('[data-testid="sidebar-search-trigger"]')!.click());
 
-it('with a group open, the panel opens scoped to that group', async () => {
+it('with a group open, only content results are scoped to that group', async () => {
   runInAction(() => innerSidebarChat.set({ kind: 'group', chatId: 'grp-1' }));
   await click();
-  expect(chips).toEqual([{ kind: 'in', chatId: 'grp-1' }]);
+  expect(chips).toEqual([{ kind: 'in', chatId: 'grp-1', contentOnly: true }]);
 });
 
 it('a project, or no group, opens it unscoped', async () => {

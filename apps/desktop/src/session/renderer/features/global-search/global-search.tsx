@@ -102,7 +102,7 @@ export function openHit(hit: SearchHit, words = ''): void {
  */
 export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
-  const { text, chips, facet, selectedId, sidebarChatId } = useSearchSession()
+  const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
   const view = useGlobalSearch(text, chips, facet, tasks)
   const [composition, setComposition] = useState<string | null>(null)
@@ -127,7 +127,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
   const scoped = view.scopes.some((chip) => chip.kind === 'in' || chip.kind === 'in-task')
   // @@@growing-list: the results mount around the visible part of the panel; a group's scope line heads its hits.
   const lines = groups.flatMap((group) => [...(scoped ? [] : [{ kind: 'scope' as const, group }]), ...group.hits.map((hit) => ({ kind: 'hit' as const, hit }))])
-  const sidebarScope = view.scopes.length === 1 && view.scopes[0]?.kind === 'in' && view.scopes[0].chatId === sidebarChatId
+  const sidebarScope = view.scopes.length === 1 && view.scopes[0]?.kind === 'in' && view.scopes[0].contentOnly === true
   const named = useNameMatches(view.query, NAMED_LIMIT, !!view.query && !view.unresolved && facet === 'all' && (!view.scopes.length || sidebarScope))
   const nameRows = [
     ...named.chats.map(([id, chat]) => ({ id, userId: '', topic: chat.kind === 'topic', groupAvatar: chat.avatar, name: chat.alias || chat.name || '', open: () => openConversation(id) })),
@@ -183,7 +183,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
     const at = resultIds.indexOf(selected)
     updateSearchSession({ selectedId: resultIds[Math.min(resultIds.length - 1, Math.max(0, at + direction))]! })
   }
-  const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, sidebarChatId: undefined, selectedId: null })
+  const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
   const cycleFacet = (direction: 1 | -1) =>
     updateSearchSession({ facet: facets[(facets.indexOf(facet) + direction + facets.length) % facets.length]!, selectedId: null })
   const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : String(count))
