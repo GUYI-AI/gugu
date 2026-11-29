@@ -132,13 +132,14 @@ export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit 
         const id = await access.chatId(args.chat_id)
         const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
         await access.beforeWrite(id, recipients)
+        const replyTo = args.reply_to_message_id ? await access.messageId(args.reply_to_message_id, id, 'reply source') : null
         const { file, bytes } = await artifact(args.file_path)
         const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
         await authorize(groups, file)
         const name = args.file_name?.trim() || file.name || basename(file.file_path)
         const messageId = stableId('phone-file-message', agent.agentUserId, job.id, id, file.sha256, name, recipients, args.caption ?? '')
         store.state.fileOutbox ??= {}
-        const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, recipients, caption: args.caption ?? '', replyToMessageId: args.reply_to_message_id ? uuid(args.reply_to_message_id.replace(/^msg:/, ''), 'reply source') : null }
+        const entry = store.state.fileOutbox[messageId] ??= { id: messageId, agentUserId: agent.agentUserId, artifactId: file.artifact_id, groups, status: 'pending', chatId: id, fileName: name, recipients, caption: args.caption ?? '', replyToMessageId: replyTo }
         if (entry.status === 'sent') return result({ ok: true, message_id: `msg:${messageId}`, chat_id: id })
         await store.save()
         let endpoint = await cloud.attachmentEndpoint()
@@ -154,7 +155,7 @@ export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit 
         // Declaring is not delivery. Recheck and refresh the short owner token before commit.
         await authorize(groups, file); await access.beforeWrite(id, recipients)
         endpoint = await cloud.attachmentEndpoint()
-        const message = await commitAttachment(endpoint, { staging_key: entry.stagingKey, sha256: entry.sha256, size_bytes: entry.sizeBytes, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId, file_name: name, content_type: contentType, to_user_ids: recipients, reply_to_message_id: args.reply_to_message_id ? uuid(args.reply_to_message_id.replace(/^msg:/, ''), 'reply source') : null, thread_root_id: job.route?.chatId === id ? job.route.threadRootId ?? null : null, is_thread_root: false, is_whisper: false, caption: args.caption })
+        const message = await commitAttachment(endpoint, { staging_key: entry.stagingKey, sha256: entry.sha256, size_bytes: entry.sizeBytes, message_id: messageId, chat_id: id, sender_user_id: agent.agentUserId, file_name: name, content_type: contentType, to_user_ids: recipients, reply_to_message_id: entry.replyToMessageId, thread_root_id: job.route?.chatId === id ? job.route.threadRootId ?? null : null, is_thread_root: false, is_whisper: false, caption: args.caption })
         if (message.id !== messageId) throw new Error('The file send receipt does not match the request; check message history before retrying')
         entry.status = 'committed'; entry.sentAt = new Date().toISOString()
         job.sent = [...new Set([...(job.sent ?? []), messageId])]
