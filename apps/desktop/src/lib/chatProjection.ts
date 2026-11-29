@@ -736,8 +736,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         // A direct conversation is ordered by its latest seq; a call in a group does not move the group's channel.
         const order = event.kind === 'news' ? event.order : direct ? event.seq : state.order
         let next = event.kind === 'call'
-          // A direct conversation has no head: the call is also its news (contract §4, list event completeness).
-          ? applyAttention(direct ? applyAttention(state, { kind: 'news', order, ...at, mine: false, to_all: false }) : state, { kind: 'call', order, ...at })
+          ? applyAttention(state, { kind: 'call', order, ...at, explicit: event.explicit })
           : event.kind === 'sent' ? applyAttention(state, { kind: 'news', order, ...at, mine: true, to_all: false })
             : applyAttention(state, { kind: 'news', order, ...at, mine: event.mine, to_all: event.to_all })
         // Group and topic previews come only from their head channel; a direct conversation's also from its calls.
@@ -746,8 +745,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         write(event.chat_id, next)
       }
       if (reread.size > 0) {
+        // The row whole: list_rows' line, and the conversation itself (a rename, an archive, a pinned message).
         const dirty = new Map(planner.dirty)
-        for (const id of reread) dirty.set(entityKey('line', id), cursor)
+        for (const id of reread) for (const family of ['line', 'chat'] as const) dirty.set(entityKey(family, id), cursor)
         planner = { dirty, inflight: planner.inflight }
       }
       return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)

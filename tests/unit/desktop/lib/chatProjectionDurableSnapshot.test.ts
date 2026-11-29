@@ -336,7 +336,8 @@ it('publishes a newly listed DM together with its previously unknown identity', 
     await projection.hydrate('9', signal())
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('d-new', VIEWER), seat('d-new', 'new-peer')])
     rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('d-new', 'dm', '2026-11-25T00:00:00Z')])
-    const rows = await projection.advance([{ revision: '10', event: 'chat_changed', chatId: 'd-new', entityId: null }], '10', signal())
+    // It reaches the list as `list joined` on my channel: that row is read whole.
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-new'] }], '10', signal())
     await replaceChatRowsAndIdentities(repository, rows!, projection.identities)
     expect(imSelectors.chats(repository.snapshot()).find(row => row.id === 'd-new')?.peer_user_id).toBe('new-peer')
     expect(imSelectors.identitiesById(repository.snapshot())['new-peer']?.display_name).toBe('name-new-peer')

@@ -5,7 +5,7 @@ import type { LineValue } from '../../../../apps/desktop/src/lib/chatProjectionA
 
 const news = (seq: number, extra: Partial<Extract<AttentionEvent, { kind: 'news' }>> = {}): AttentionEvent =>
   ({ kind: 'news', order: seq, seq, message_id: `m${seq}`, mine: false, to_all: false, ...extra })
-const call = (seq: number): AttentionEvent => ({ kind: 'call', order: seq, seq, message_id: `m${seq}` })
+const call = (seq: number, explicit = true): AttentionEvent => ({ kind: 'call', order: seq, seq, message_id: `m${seq}`, explicit })
 const at = (seq: number) => ({ message_id: `m${seq}`, seq })
 const unread = (fields: Partial<LineValue>) => {
   const { first_unread = null, calls = 0, first_call = null } = fields
@@ -28,7 +28,10 @@ describe('a list row\'s unread between two reads (replayable)', () => {
     ['@all of mine: nothing', nothing, [news(5, { to_all: true, mine: true })], unread({})],
     ['the first unread and first call stay the earliest', nothing, [news(5), call(5), news(6), call(6)], unread({ first_unread: at(5), calls: 2, first_call: at(5) })],
     // Out of order within one kind: the smaller one is dropped on purpose; the next read restores it.
-    ['two calls out of order: the late smaller one is dropped (next read corrects)', nothing, [call(7), call(6)], unread({ calls: 1, first_call: at(7) })],
+    ['two calls out of order: the late smaller one is dropped (next read corrects)', nothing, [call(7), call(6)], unread({ first_unread: at(7), calls: 1, first_call: at(7) })],
+    // A direct conversation: each message of the other side comes as one call (reason peer), and nothing else.
+    ['a direct message, only its call: unread and counted', nothing, [call(5, false)], unread({ first_unread: at(5), calls: 1 })],
+    ['a peer call is never the first call; a later explicit one is', nothing, [call(5, false), call(6)], unread({ first_unread: at(5), calls: 2, first_call: at(6) })],
   ])('%s', (_name, start, events, expected) => {
     expect(unread(run(start, events))).toEqual(expected)
   })

@@ -242,8 +242,10 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
   switch (event) {
     case 'chat_meta_changed':
       return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
+    // A conversation's list row changes reach the list on its channels (listChannels): messages as head / call / sent,
+    // a rename, an avatar, a pinned message or a topic as row, an archive or a removal as list. Acknowledged, not read.
     case 'chat_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? '')]
+      return []
     case 'reaction_changed':
       return chatKeys()
     case 'chat_members_changed':
@@ -251,8 +253,8 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
       // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
       // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-      // 自己那一席的私有状态(读位)决定未读三样:这一条变了,未读要跟着重读。
-      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('line', chatId)]
+      // 自己那一席:读位、置顶、免打扰另有 self 事件;列表行的线(预览、未读)由频道维护,这里只读成员行。
+      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId))]
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
         : [entityKey('chat', chatId)]

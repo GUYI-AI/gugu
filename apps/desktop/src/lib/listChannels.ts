@@ -7,7 +7,7 @@
  * - head channel `head`: a public message in the group or one of its topics (`topic_id`): news, with the preview,
  *   as of its `head_seq`. `row`: re-read that line. Both first check the group's head_seq for a gap.
  * - `user:` `call`: a message calling me, with the preview (a direct conversation takes it; a group's comes from its
- *   head). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
+ *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
  *   for me; a whisper I sent changes no list row. `self` read: my read position from any device. `list`, `row`:
  *   re-read that line.
  * After a channel is subscribed (first time and after every reconnect) the lines it covers are re-read (contract §5.2).
@@ -21,8 +21,8 @@ type Preview = Record<string, unknown>
 export type LineEvent =
   /** A public message in this conversation: `order` is the channel number it is as of (head_seq, or the seq). */
   | { kind: 'news'; chat_id: string; order: number; seq: number; message_id: string; mine: boolean; to_all: boolean; preview: Preview }
-  /** A message that calls me. */
-  | { kind: 'call'; chat_id: string; seq: number; message_id: string; preview: Preview }
+  /** A message that calls me; `explicit` unless its reason is peer (any message of a direct conversation's other side). */
+  | { kind: 'call'; chat_id: string; seq: number; message_id: string; explicit: boolean; preview: Preview }
   /** My agent's message for me (not a whisper). A group's head channel carries it too; a direct conversation only this. */
   | { kind: 'sent'; chat_id: string; seq: number; message_id: string; preview: Preview | null }
   /** My read position in this conversation. */
@@ -39,6 +39,7 @@ export type TopicPort<Handle> = {
 }
 
 const HEAD_EVENTS = ['head', 'row'] as const
+const CALL_REASONS = new Set(['named', 'reply', 'everyone', 'peer'])
 const USER_EVENTS = ['call', 'sent', 'head', 'self', 'list', 'row'] as const
 
 function record(payload: unknown, what: string): Record<string, unknown> {
@@ -80,7 +81,10 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
   switch (event) {
     case 'call': {
       const row = record(raw.row, `${what} row`)
-      return [{ kind: 'call', chat_id: chatId, seq: count(row, 'seq', what), message_id: text(row, 'id', what), preview: record(raw.preview, `${what} preview`) }]
+      const reason = text(raw, 'reason', what)
+      if (!CALL_REASONS.has(reason)) throw new Error(`${what} has an unknown reason: ${reason}`)
+      return [{ kind: 'call', chat_id: chatId, seq: count(row, 'seq', what), message_id: text(row, 'id', what), explicit: reason !== 'peer',
+        preview: record(raw.preview, `${what} preview`) }]
     }
     case 'head': {
       const seq = count(raw, 'seq', what)
@@ -94,8 +98,11 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
         preview: raw.preview === undefined ? null : record(raw.preview, `${what} preview`) }]
     }
     case 'self':
+      if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what) }]
+      // A conversation shown again (a new message after a deletion) may have been cleared meanwhile: read it whole.
+      if (raw.kind === 'hidden' && raw.value === false) return [{ kind: 'reread', chat_ids: [chatId] }]
       // Pin, mute and hiding are my seat's state, which the account stream still carries.
-      return raw.kind === 'read' ? [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what) }] : []
+      return []
     case 'list':
     case 'row':
       return [{ kind: 'reread', chat_ids: [chatId] }]
