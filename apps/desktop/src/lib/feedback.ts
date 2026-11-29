@@ -2,11 +2,11 @@ import { dataClient, identityDb } from './supabase'
 import { recentErrors } from './errorRingBuffer'
 import { FEEDBACK_SCREENSHOT_BUCKET } from './feedbackMedia'
 import { mobileListDiagnostics } from '../mobile/mobileListDiagnostics'
-import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
+import type { FeedbackContext } from '../../shared/feedback-attachments'
 
 // @@@2037 问题反馈:校验 + 附件上传 + 落库 identity.feedback,由中台读。提交失败必须冒泡,禁静默。
 // @@@2314 诊断快照与附件只在用户点提交那一刻上传,不提交不上传,非遥测;表单列出会带上的每一项。
-// 附件(用户的图、窗口截图、诊断包 .json.gz)都进私有桶,路径一起记在 screenshot_paths。
+// 附件(截图、诊断包 .json.gz)都进私有桶,路径一起记在 screenshot_paths。
 
 export const FEEDBACK_CONTENT_MAX = 2000
 export const FEEDBACK_SCREENSHOT_MAX_COUNT = 4
@@ -44,15 +44,6 @@ export async function uploadFeedbackScreenshot(file: File, userId: string): Prom
     .upload(path, file, { contentType: file.type, upsert: false })
   if (error) throw new Error(error.message)
   return { path }
-}
-
-/** The files the form gathered on this machine (window screenshot, diagnostics bundle), as uploads. */
-export function feedbackAttachmentFiles(attachments: FeedbackAttachments | null): File[] {
-  if (!attachments) return []
-  return [
-    ...(attachments.screenshot ? [new File([attachments.screenshot], 'window.jpg', { type: 'image/jpeg' })] : []),
-    ...(attachments.bundle ? [new File([attachments.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })] : []),
-  ]
 }
 
 export async function cleanupFeedbackScreenshot(path: string): Promise<void> {

@@ -5,7 +5,7 @@ export type FeedbackContext = {
   /** One line the form shows under its title: which session, which turn, what error. */
   summary?: string
 }
-export type FeedbackItemKind = 'screenshot' | 'journal' | 'record' | 'logs'
+export type FeedbackItemKind = 'journal' | 'record' | 'logs'
 export type FeedbackItem = { kind: FeedbackItemKind; bytes: number }
-/** Gathered on this machine when the form opens; uploaded only when the person submits. */
-export type FeedbackAttachments = { screenshot: Uint8Array<ArrayBuffer> | null; bundle: Uint8Array<ArrayBuffer> | null; items: FeedbackItem[] }
+/** Gathered on this machine when the form opens; uploaded only when the person submits. The screenshot (a JPEG data URL) opens as the form's first screenshot. */
+export type FeedbackAttachments = { screenshot: string | null; bundle: Uint8Array<ArrayBuffer> | null; items: FeedbackItem[] }

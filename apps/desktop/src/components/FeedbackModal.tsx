@@ -11,6 +11,7 @@ import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
 import { Unknown } from './ui/Unknown'
 import { formatBytes } from '../session/renderer/utils/formatBytes'
+import { openImageFromThumb } from '../lib/imageViewer'
 import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 import {
   FEEDBACK_CONTENT_MAX,
@@ -19,7 +20,6 @@ import {
   validateFeedbackScreenshot,
   submitFeedbackWithScreenshots,
   collectFeedbackDiagnostics,
-  feedbackAttachmentFiles,
   type FeedbackValidationCode,
 } from '../lib/feedback'
 import {
@@ -35,8 +35,9 @@ import {
 // @@@2062 问题反馈弹窗:截图改「提交才上传」——草稿期图只以 dataURL 留本地(粘贴 Ctrl/Cmd+V 或选文件),
 // 关窗(X / 取消 / Esc / 背景点击)保留草稿到 IndexedDB、重开续填,提交时才上传进私有桶(未提交绝不上传,
 // 隐私红线天然满足)。单张删走缩略图右上角 ×(与关弹窗的 × 正交)。成功/失败/边界都有明确 toast,禁静默。
-// 附件(窗口截图、会话记录、agent 记录、日志)由 FeedbackHost 在开窗前收好,这里只列出每一项和大小;
-// 一个「不附带诊断信息」总开关,❌ 逐项勾选或预览(v3)。
+// 附件由 FeedbackHost 在开窗前收好:窗口截图是「截图」里的第一张(同一套缩略图,点开看、× 删,删了不传,
+// 不进草稿);会话记录、agent 记录、日志只列出每一项和大小,一个「不附带诊断信息」总开关,❌ 逐项勾选或预览(v3)。
+const WINDOW_SHOT = 'window'
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
   /** null: this host gathers none (web, phone). 'failed': gathering failed (logged), said in the form. */
@@ -48,7 +49,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
   const { toast } = useToast()
 
   const [content, setContent] = useState('')
-  const [shots, setShots] = useState<FeedbackDraftImage[]>([])
+  const gathered = attachments === 'failed' ? null : attachments
+  const [shots, setShots] = useState<FeedbackDraftImage[]>(() =>
+    gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
   // 提交成功后停在致谢态(而不是立刻关窗):感谢发生在用户已经付出之后,这一刻本来是空的。
@@ -80,9 +83,9 @@ export function FeedbackModal({ context, attachments, onClose }: {
     void loadFeedbackDraft(user.id).then((draft) => {
       if (!alive || !draft) return
       const cur = draftRef.current
-      if (cur.content !== '' || cur.shots.length > 0) return // 用户在编辑 → 别覆盖
+      if (cur.content !== '' || cur.shots.some((s) => s.id !== WINDOW_SHOT)) return // 用户在编辑 → 别覆盖
       setContent(draft.content)
-      setShots(draft.images)
+      setShots([...cur.shots, ...draft.images])
     })
     return () => { alive = false }
   }, [user])
@@ -130,7 +133,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
   const handleClose = () => {
     if (user && !submittedRef.current) {
       const d = draftRef.current
-      const draft = { content: d.content, images: d.shots }
+      const draft = { content: d.content, images: d.shots.filter((s) => s.id !== WINDOW_SHOT) }
       if (isFeedbackDraftEmpty(draft)) void clearFeedbackDraft(user.id)
       else void saveFeedbackDraft(user.id, draft)
     }
@@ -160,7 +163,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
-          ...(withoutDiagnostics || attachments === 'failed' ? [] : feedbackAttachmentFiles(attachments)),
+          ...(withoutDiagnostics || !gathered?.bundle ? [] : [new File([gathered.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })]),
         ],
         appVersion: await appVersion.fetch(),
         platform: platform.kind,
@@ -236,10 +239,10 @@ export function FeedbackModal({ context, attachments, onClose }: {
                 : t('feedback.screenshotsOptional')}
             </span>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          <div data-image-gallery="" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
             {shots.map((s) => (
               <div key={s.id} style={{ position: 'relative', width: 64, height: 64 }}>
-                <img src={s.dataUrl} alt={s.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)' }} />
+                <img src={s.dataUrl} alt={s.name} data-image-viewer-src={s.dataUrl} onClick={(e) => openImageFromThumb(e.currentTarget)} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-control)', border: '1px solid var(--border-strong)', cursor: 'zoom-in' }} />
                 <button
                   type="button"
                   onClick={() => removeShot(s.id)}
@@ -276,7 +279,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
           <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
             <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
             {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
-            {attachments && attachments !== 'failed' && attachments.items.map((item) => (
+            {gathered?.items.map((item) => (
               <div key={item.kind} className="flex justify-between gap-2">
                 <span>{t(`feedback.attachments.${item.kind}`)}</span><span>{formatBytes(item.bytes)}</span>
               </div>

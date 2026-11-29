@@ -36,7 +36,6 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   // Trims the lists in place, so the sizes below are what is sent.
   const bundle = hasBundle ? await fitBundle(content, [...Object.values(logs), record?.lines ?? [], journal?.turns ?? []], BUNDLE_MAX_BYTES) : null
   const items: FeedbackItem[] = [
-    ...(screenshot ? [{ kind: 'screenshot' as const, bytes: screenshot.byteLength }] : []),
     ...(journal && journal.turns.length > 0 ? [{ kind: 'journal' as const, bytes: bytes(journal.turns) }] : []),
     ...(record && record.lines.length > 0 ? [{ kind: 'record' as const, bytes: bytes(record.lines) }] : []),
     ...(Object.values(logs).some((lines) => lines.length > 0) ? [{ kind: 'logs' as const, bytes: bytes(logs) }] : []),
@@ -44,14 +43,14 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
   return { screenshot, bundle, items }
 }
 
-/** JPEG of the window; at half size when the full one is over the cap, left out when that is over too. */
-async function captureWindow(window: WebContents): Promise<Uint8Array<ArrayBuffer> | null> {
+/** JPEG data URL of the window; at half size when the full one is over the cap, left out when that is over too. */
+async function captureWindow(window: WebContents): Promise<string | null> {
   if (window.isDestroyed()) return null
   const image = await window.capturePage()
   if (image.isEmpty()) return null
   for (const scaled of [image, image.resize({ width: Math.round(image.getSize().width / 2) })]) {
     const jpeg = scaled.toJPEG(80)
-    if (jpeg.byteLength <= WINDOW_SHOT_MAX_BYTES) return new Uint8Array(jpeg)
+    if (jpeg.byteLength <= WINDOW_SHOT_MAX_BYTES) return `data:image/jpeg;base64,${jpeg.toString('base64')}`
   }
   return null
 }

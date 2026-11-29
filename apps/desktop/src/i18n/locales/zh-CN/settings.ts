@@ -990,7 +990,6 @@ export default {
     "addScreenshot": "添加截图",
     "attachments": {
       "title": "会一起发送（只在点「提交」时上传）",
-      "screenshot": "窗口截图",
       "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
       "record": "Agent 自己的记录（同一时间段）",
       "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
