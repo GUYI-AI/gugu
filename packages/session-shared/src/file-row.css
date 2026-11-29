@@ -105,6 +105,21 @@
   cursor: default;
 }
 
+/* Chat message annotations are read in place, including when the original is shown in a recipient's timeline. */
+[data-message-annotations] {
+  max-width: 100%;
+  flex-direction: column;
+}
+[data-message-annotations] .gg-file-row {
+  width: fit-content;
+  max-width: min(100%, 32rem);
+  height: auto;
+}
+[data-message-annotations] .gg-file-row-text > span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* 图片:一张图,框(宽高)由宿主按 `fileRowBox` 写在行内,圆角同文件行,不带名字和说明(名字在 title / aria-label 里)。
    图没到之前、不知道宽高的图四周留白处,铺 `-fill`,不是一块透明的空。描边画在图上面(outline 在内容之上,
    inset 阴影会被图盖住):白底截图放在白底页面上,否则看不出边。 */

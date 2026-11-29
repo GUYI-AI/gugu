@@ -106,8 +106,9 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   const streamAnimation = createStreamAnimation(() => props.data.text, () => props.data.streaming === true, () => mCtx()?.caches.settledBlockCount(props.data.id) ?? 0);
 
   /** What the agent sent to people is drawn by the host's MessageBody in slots (`SentMessageBodies`), not as text here. */
+  const bodies = () => props.data.receivedMessages ?? props.data.sentMessages;
   const sent = createMemo(() => {
-    const ctx = mCtx(), messages = props.data.sentMessages;
+    const ctx = mCtx(), messages = bodies();
     return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
   });
   const stack = createMemo<Measured<StackLayout> | null>(() => {
@@ -250,7 +251,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         <StreamContext.Provider value={props.data.streaming ? streamAnimation : null}>
           <Show when={stack()}>{(s) => <BlockStackView node={s()} />}</Show>
         </StreamContext.Provider>
-        <Show when={props.data.sentMessages?.length && sent() ? props.data.sentMessages : null}>{messages =>
+        <Show when={sent() ? bodies() : null}>{messages =>
           <SentMessageBodies messages={messages()} ctx={mCtx} width={innerWidth()} />}</Show>
       </div>
       <Show when={!isExpanded() && isOverflowing()}>

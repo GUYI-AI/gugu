@@ -75,6 +75,10 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   const ownerFiles: ChatMessage['attachments'] = item.ownerNotification?.files?.map(file => ({ id: `path:${file.path}`, name: file.name,
     kind: attachmentKind({ fileName: file.name, mimeType: file.mimeType }) }));
   const originalDelivery = item.guguDelivery ?? readDeliveryEnvelope(item.text);
+  const receivedMessages = originalDelivery?.segments.flatMap(segment => {
+    const message = deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.message;
+    return message ? [message] : [];
+  });
   const originalAttachments = originalDelivery?.segments.flatMap(segment => deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.attachments ?? []);
   const segments = originalDelivery?.segments.map(segment => ({ ...segment, body: taskProtocolText(deliveredMessage?.(segment.facts?.messageId?.replace(/^msg:/, '') ?? '')?.text ?? safeDeliveredBody(segment.body)) }));
   const guguDelivery = originalDelivery ? {
@@ -90,6 +94,7 @@ export function normalizeMessage(item: ChatMessage, deliveredMessage?: (id: stri
   if (questionAnswer) return { ...item, questionAnswer };
   const normalized = {
     ...item,
+    ...(receivedMessages?.length ? { receivedMessages } : {}),
     ...(guguDelivery ? { text: guguDelivery.body, guguDelivery } : {}),
     ...(hookNotice ? { text: hookNotice.body, hookNotice } : {}),
     ...(sentFiles ? { text: sentFiles.flatMap(file => file.caption ? [file.caption] : []).join('\n\n') } : {}),
