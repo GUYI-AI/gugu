@@ -29,9 +29,9 @@ export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
       <div className="mp-card" data-slot="chat-preview" data-preview-status={reading.state}>
         <style>{MESSAGE_PREVIEW_STYLE}</style>
         <div className="mp-hd"><span className="mp-name">{chat.name}</span></div>
-        {/* column-reverse: the list opens scrolled to its end, the newest message in view (a scroll set at mount would run
+        {/* data-newest-last (column-reverse): the list opens scrolled to its end, the newest message in view (a scroll set at mount would run
             before the popup's height is bounded). So its children are newest first; on screen, oldest is on top. */}
-        <div className="mp-turns" style={{ flexDirection: 'column-reverse' }}>
+        <div className="mp-turns" data-newest-last="">
           <RefreshFailed reading={reading} />
           {reading.state === 'unknown' && <div className="mp-note">{t('chatPreview.loading')}</div>}
           {reading.state === 'value' && reading.value.length === 0 && <div className="mp-note">{t('chatPreview.empty')}</div>}

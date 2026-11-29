@@ -31,6 +31,8 @@ button.mp-hd{width:100%;border:0;border-radius:0;font:inherit;color:inherit;text
 .mp-name{font-size:var(--font-body);font-weight:500}
 .mp-name,.mp-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mp-turns{min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+/* Newest last, opened scrolled to it (ChatPreviewCard): its children come newest first. */
+.mp-turns[data-newest-last]{flex-direction:column-reverse}
 .mp-text{font-size:var(--font-body);line-height:1.625;color:var(--text-secondary);overflow-wrap:anywhere}
 .mp-note{font-size:var(--font-caption);color:var(--text-secondary)}
 .mp-now{display:flex;align-items:center;gap:6px;font-size:var(--font-caption)}
