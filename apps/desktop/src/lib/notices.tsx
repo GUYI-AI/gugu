@@ -260,6 +260,7 @@ function persistent(): PersistentStore {
     remove(key) {
       const gone = this.list.find((notice) => notice.key === key)
       if (gone) publish(this.list.filter((notice) => notice !== gone))
+      if (gone?.deferred) rememberDeferred(key, null)
       return gone
     },
   }
@@ -272,6 +273,21 @@ function publish(list: readonly PersistentNotice[]): void {
 }
 let persistentSeq = 0
 
+/**
+ * 收进铃铛的 key 和当时的标题,记在 sessionStorage:窗口重载后，发通知的一方再发同一条（同标题），它还在铃铛里，
+ * 不回到卡片叠上。只活到这个窗口关掉;重启 app 再提一次。
+ */
+const DEFERRED_STORAGE = 'gugu.notice.deferred'
+function deferredTitles(): Record<string, string> {
+  return JSON.parse(sessionStorage.getItem(DEFERRED_STORAGE) ?? '{}') as Record<string, string>
+}
+function rememberDeferred(key: string, title: string | null): void {
+  const titles = deferredTitles()
+  if (title === null) delete titles[key]
+  else titles[key] = title
+  sessionStorage.setItem(DEFERRED_STORAGE, JSON.stringify(titles))
+}
+
 function showPersistent(notice: Notice): string {
   const key = notice.key ?? `notice#${++persistentSeq}`
   const { list } = persistent()
@@ -279,7 +295,8 @@ function showPersistent(notice: Notice): string {
   if (!current || current.title !== notice.title || current.tier !== notice.tier) logIfRead({ ...notice, key })
   // 用户收进铃铛的,同一件事还在原样往前走(进度在动、说明在变)就还在铃铛里;换了标题 = 进到了新的状态
   // (可用 → 已就绪、安装中 → 失败),是一个新的决定,回到卡片叠上。
-  const deferred = current?.deferred === true && current.title === notice.title
+  const deferred = current ? current.deferred && current.title === notice.title : deferredTitles()[key] === (notice.title ?? '')
+  if (current?.deferred && !deferred) rememberDeferred(key, null)
   const next: PersistentNotice = { ...notice, key, seq: current?.seq ?? ++persistentSeq, deferred }
   publish(current ? list.map((entry) => (entry === current ? next : entry)) : [...list, next])
   return key
@@ -298,6 +315,7 @@ export const persistentNotices = {
     const { list } = persistent()
     if (!list.some((entry) => entry.key === key && entry.dismissible !== false)) return
     publish(list.map((entry) => (entry.key === key ? { ...entry, deferred: true } : entry)))
+    rememberDeferred(key, list.find((entry) => entry.key === key)?.title ?? '')
   },
   /** 用户在铃铛里把它清掉了:这才是「关掉」,回调 onDismiss(调用方据此记住不再提)。 */
   clear(key: string): void {
