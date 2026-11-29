@@ -27,6 +27,11 @@ import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
 import { useToast } from '../toastContext'
 import { messageForUser } from '../../lib/userFacingError'
+import { RowHoverCardController } from '../ui/rowHoverCardController'
+import { useChatPreviewHover } from '../chatPreviewHover'
+
+/** The topic column's hover card: the topic's last messages beside its row. */
+const topicColumnPreviewCard = new RowHoverCardController('topic-column')
 
 /**
  * #2548 内层侧栏「话题」那一格里的行(会话页留格子,ChatListSlotHost 画进来)。
@@ -142,6 +147,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
 }) {
   const { t } = useTranslation('messaging')
   const menu = useRowContextMenu()
+  const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
   const unread = calls > 0 ? <TopicCallChip count={calls} at />
     : topic.unread_count > 0 ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
@@ -156,7 +162,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
         onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
-        onContextMenu={menu.onContextMenu}
+        {...preview.hover}
+        onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
         <SidebarMenuAction allowNativeDrag data-topic-row={topic.id} data-pane-opener="" aria-current={active ? 'page' : undefined} aria-label={topic.name ?? ''}
           className={cn('gap-2', sidebarRowContentInsetX)}>
@@ -175,6 +182,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
           <span className={cn(sidebarRowRestActionsClass, 'mr-1')}>{unread}</span>
         </span>
       </SidebarMenuRow>
+      {preview.card}
       {menu.menuPos && (
         <ChatRowContextMenu
           x={menu.menuPos.x}
