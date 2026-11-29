@@ -13,8 +13,8 @@ private final class Fixture {
     let chat = UUID().uuidString.lowercased(), source = UUID().uuidString.lowercased(), recipient = UUID().uuidString.lowercased(), thread = UUID().uuidString.lowercased()
     var allowed = true, sourceMember = true, moved = false, rules = "Preserve privacy", loseACK = true, writes = 0, sendIDs: [String] = [], requestBodies: [[String: Any]] = [], messages: Set<String> = []
     var calendarAllowed = true, revokeAfterSend = false, revokeAfterHistory = false
-    /// Rows a seq lookup reads, by timeline (a thread root id, or "main"), and the ids messages_by_id_as can see.
-    var seqRows: [String: [[String: Any]]] = [:], visibleIDs: [String] = []
+    /// The messages messages_by_id_as can see, with their seq.
+    var visible: [[String: Any]] = []
     init(_ root: URL) throws {
         let owner = UUID().uuidString.lowercased(), install = UUID().uuidString.lowercased()
         binding = .init(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)
@@ -33,11 +33,9 @@ private final class Fixture {
         case "active_users": value = [["id": self.context.agentUserId, "type": "agent", "owner_user_id": self.binding.ownerId, "device_id": self.moved ? "another-device" : self.binding.deviceId]]
         case "list_member_ids": value = body["p_chat_id"] as? String == self.source && !self.sourceMember ? [] : [["user_id": self.context.agentUserId], ["user_id": self.recipient]]
         case "chat_facts": value = [["id": self.chat, "kind": "group", "group_prompt": self.rules]]
-        case "message_history_as" where body["p_limit"] as? Int == 1:
-            let before = body["p_before_seq"] as? Int ?? .max
-            value = Array((self.seqRows[body["p_thread_root_id"] as? String ?? "main"] ?? []).filter { ($0["seq"] as! Int) < before }.sorted { ($0["seq"] as! Int) > ($1["seq"] as! Int) }.prefix(1))
         case "messages_by_id_as":
-            let prefix = body["p_id"] as! String; value = self.visibleIDs.filter { $0.hasPrefix(prefix) }.map { ["id": $0] }
+            let ref = body["p_id"] as! String
+            value = self.visible.filter { ref.hasPrefix("#") ? "#\($0["seq"] as! Int)" == ref : ($0["id"] as! String).hasPrefix(ref) }
         case "message_history_as":
             value = [["id": UUID().uuidString.lowercased(), "sender_user_id": self.recipient, "content": "Synthetic private agent-visible history"]]
             if self.revokeAfterHistory { self.sourceMember = false }
@@ -117,15 +115,15 @@ private final class Fixture {
         // A message is named as msg:<id>, its first 8+ characters, or #<seq> (the desktop's idPrefix.ts contract).
         let refs = try Fixture(root.appendingPathComponent("message-refs")); refs.loseACK = false
         let inThread = UUID().uuidString.lowercased(), onMain = UUID().uuidString.lowercased()
-        refs.seqRows = [refs.thread: [["id": inThread, "seq": 21]], "main": [["id": onMain, "seq": 19]]]; refs.visibleIDs = [onMain, inThread]
+        refs.visible = [["id": onMain, "seq": 19], ["id": inThread, "seq": 21, "thread_root_id": refs.thread]]
         let refsBridge = refs.bridge(); _ = try refs.invoke(refsBridge, "message_rules", ["chat_id": refs.chat])
         func replied(_ reference: String, _ text: String) throws -> Any? {
             let sent = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": text, "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": reference])
             try require(sent["ok"] as? Bool == true, "Reply by \(reference) was refused: \(sent)")
             return refs.requestBodies.last { $0["p_message_id"] != nil }?["p_reply_to_message_id"]
         }
-        try require(try replied("#21", "seq in the task thread") as? String == inThread, "#<seq> did not resolve in the task's thread")
-        try require(try replied("#19", "seq on the main timeline") as? String == onMain, "#<seq> did not fall back to the main timeline")
+        try require(try replied("#21", "seq of a thread reply") as? String == inThread, "#<seq> did not find a thread reply")
+        try require(try replied("#19", "seq on the main timeline") as? String == onMain, "#<seq> did not find a main-timeline message")
         try require(try replied("msg:\(onMain.prefix(8))", "id prefix") as? String == onMain, "An 8-character prefix did not resolve")
         let bare = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "bare digits", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "19"])
         try require(bare["code"] as? String == "invalid_args", "Bare digits were taken as a message reference")
@@ -134,7 +132,7 @@ private final class Fixture {
         let threadRead = try refs.invoke(refsBridge, "message_history", ["chat_id": refs.chat, "thread_root_id": "#19"])
         let threadQuery = refs.requestBodies.last { $0["p_limit"] as? Int == 20 }
         try require(threadRead["ok"] as? Bool == true && threadQuery?["p_thread_root_id"] as? String == onMain, "thread_root_id #<seq> did not read that thread")
-        cases.append("message_references_take_full_id_prefix_or_seq_with_thread_first_lookup")
+        cases.append("message_references_take_full_id_prefix_or_seq_on_any_timeline")
         print(String(decoding: try JSONSerialization.data(withJSONObject: ["result": "pass", "kind": "native_message_outbox_APFS_with_synthetic_agent_as_HTTP", "cases": cases, "realCloudHTTPCalls": 0, "realMessagesSent": 0, "realModelCalls": 0, "iosAppRuns": 0], options: [.prettyPrinted, .sortedKeys]), as: UTF8.self))
     }
 }

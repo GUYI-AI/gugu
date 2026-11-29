@@ -132,7 +132,7 @@ export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit 
         const id = await access.chatId(args.chat_id)
         const recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(access.userId)) : []
         await access.beforeWrite(id, recipients)
-        const replyTo = args.reply_to_message_id ? await access.messageId(args.reply_to_message_id, id, 'reply source', job.route?.chatId === id ? job.route.threadRootId ?? null : null) : null
+        const replyTo = args.reply_to_message_id ? await access.messageId(args.reply_to_message_id, id, 'reply source') : null
         const { file, bytes } = await artifact(args.file_path)
         const groups = [...new Set([...(job.usedGroups ?? []), ...file.groups])]
         await authorize(groups, file)

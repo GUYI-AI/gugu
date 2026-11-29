@@ -119,7 +119,7 @@ function fakeCloud() {
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
       if (name === 'complete_agent_provision') { assert.equal(provision.phase, 'ready'); provision.phase = 'completed'; return { already: false } }
       if (name === 'pull_agent_inbox_v2') return inboxRows
-      if (name === 'message_history_as') return history.filter((row) => row.chat_id === args.p_chat_id && row.seq < (args.p_before_seq ?? Infinity) && (row.thread_root_id ?? null) === args.p_thread_root_id).sort((x, y) => y.seq - x.seq).slice(0, args.p_limit)
+      if (name === 'messages_by_id_as') return history.filter((row) => row.chat_id === args.p_chat_id && (args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id === args.p_id))
       if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
@@ -838,7 +838,7 @@ test('the envelope carries the message seq, and a reply written as #<seq> lands 
     await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '看一下' }], 'local-seq-request')
     await until(() => fx.messages.some((message) => message.p_sender_user_id === agentId), fx.events)
     assert.equal(fx.messages.find((message) => message.p_sender_user_id === agentId).p_reply_to_message_id, messageId)
-    assert.deepEqual(fx.calls.filter(([name]) => name === 'message_history_as').map(([, args]) => [args.p_before_seq, args.p_limit]), [[4, 1]])
+    assert.deepEqual(fx.calls.filter(([name]) => name === 'messages_by_id_as').map(([, args]) => args.p_id), ['#3'])
   } finally { await fx.close() }
 })
 

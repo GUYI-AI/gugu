@@ -34,8 +34,8 @@ enum GuguIOSCloudOperation {
     case chatMembers(chatId: String, agentId: String)
     case chatList(agentId: String)
     case chatHistory(chatId: String, agentId: String, before: Int?, limit: Int, thread: String?)
-    /// The messages of a chat the agent can read whose id starts with `prefix` (8+ characters of a UUID).
-    case messagesById(chatId: String, agentId: String, prefix: String)
+    /// The messages of a chat the agent can read named by `ref`: 8+ leading characters of an id, or `#<seq>` (any timeline).
+    case messagesById(chatId: String, agentId: String, ref: String)
 }
 
 private final class GuguIOSBrokerRedirects: NSObject, URLSessionTaskDelegate {
@@ -209,9 +209,11 @@ final class GuguIOSCloudBroker {
         case .chatHistory(let chat, let agent, let before, let limit, let thread):
             guard (1...100).contains(limit) else { throw Self.failure("invalid_args", "History limit must be between 1 and 100") }
             return rpc("message_history_as", ["p_chat_id": try id(chat), "p_as_user_id": try id(agent), "p_before_seq": before as Any? ?? NSNull(), "p_limit": limit, "p_thread_root_id": try thread.map(id) as Any? ?? NSNull()], schema: "chat")
-        case .messagesById(let chat, let agent, let prefix):
-            guard (8...36).contains(prefix.count), prefix.allSatisfy({ $0.isHexDigit || $0 == "-" }) else { throw Self.failure("invalid_args", "A message id prefix is 8 or more characters of its id") }
-            return rpc("messages_by_id_as", ["p_as": try id(agent), "p_id": prefix.lowercased(), "p_chat_id": try id(chat)], schema: "chat")
+        case .messagesById(let chat, let agent, let ref):
+            let seq = ref.hasPrefix("#") && (2...16).contains(ref.count) && ref.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
+            let prefix = (8...36).contains(ref.count) && ref.allSatisfy { $0.isHexDigit || $0 == "-" }
+            guard seq || prefix else { throw Self.failure("invalid_args", "A message reference is 8 or more characters of its id, or #<seq>") }
+            return rpc("messages_by_id_as", ["p_as": try id(agent), "p_id": ref.lowercased(), "p_chat_id": try id(chat)], schema: "chat")
         }
     }
 
