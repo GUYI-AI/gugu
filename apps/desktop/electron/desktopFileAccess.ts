@@ -6,7 +6,7 @@ import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf } fr
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, localCopy, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, knownFileVersions, localCopy, recordFileVersion, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { DEVICE_STORE, createFileResolver, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
 import { parseFileStorage } from '@gugu/core/shared/fileStorage'
@@ -112,6 +112,10 @@ export function createDesktopFileAccess(deps: {
       try { return (await cache.read(sha256!, () => storeFileBytes(cache.directory, sha256!, name, type, source)))! } finally { await source.dispose() }
     },
   }
+  /** A version the server named and this machine read, remembered so it opens offline from these bytes (`knownVersion`). */
+  const remember = (accountId: string, revision: FileRevision) => {
+    recordFileVersion(deps.home, accountId, revision).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
+  }
   const saveTo = createFileSaver(providers)
   const resolve = createFileResolver({ ...providers, saveTo })
   const blobBytes = (blob: Blob): FileBytes => ({
@@ -132,8 +136,12 @@ export function createDesktopFileAccess(deps: {
    * image without one is shown from the file, read like any file.
    */
   const windowReads = {
-    read: async (revision: FileRevision, context: FileContext) => (revision.sha256 ? await here(revision.sha256) : null)
-      ?? (revision.source === 'managed-object' ? providers.managed : providers.temporary)(revision, context),
+    async read(revision: FileRevision, context: FileContext) {
+      const bytes = (revision.sha256 ? await here(revision.sha256) : null)
+        ?? await (revision.source === 'managed-object' ? providers.managed : providers.temporary)(revision, context)
+      remember(context.actor.accountId, revision)
+      return bytes
+    },
     async preview(revision: FileRevision, context: FileContext) {
       const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
       return shown instanceof Blob ? new Uint8Array(await shown.arrayBuffer()) : shown
@@ -186,7 +194,21 @@ export function createDesktopFileAccess(deps: {
     }
     const fileRef: FileRef = 'id' in ref ? { item_id: ref.id, ...(options?.version ? { version: options.version } : {}) } : ref
     const reader = { accountId, actorId: actor ?? accountId }
-    return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}) })
+    const file = await resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}), ...(options?.lastKnown ? { lastKnown: options.lastKnown } : {}) })
+    if (file?.status === 'ready') remember(accountId, file.revision)
+    return file
+  }
+  /** A version the server named to this account, kept so it can open offline (`knownVersion`); the bytes are not checked here. */
+  const rememberVersion = async (revision: FileRevision) => recordFileVersion(deps.home, (await identity()).accountId, revision)
+  /** A version of `itemId` this account read here (`version`, else the latest) whose bytes this machine still has; no network. */
+  const knownVersion = async (itemId: string, version?: number): Promise<FileRevision | null> => {
+    const { accountId } = await identity()
+    for (const revision of await knownFileVersions(deps.home, accountId, itemId)) {
+      if (version !== undefined && revision.version !== version) continue
+      const bytes = await here(revision.sha256!)
+      if (bytes) { await bytes.dispose(); return revision }
+    }
+    return null
   }
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, root, project: deps.project, rpc: deps.rpc, env: deps.env,
@@ -208,7 +230,7 @@ export function createDesktopFileAccess(deps: {
     const projectRoot = revision ? await root(revision.host_project_id!) : null
     return revision && projectRoot ? heldFileBlob(revision, projectRoot).catch(() => null) : null
   }
-  return { providers, resolve, resolveAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, knownVersion, rememberVersion, read, stream, drain, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

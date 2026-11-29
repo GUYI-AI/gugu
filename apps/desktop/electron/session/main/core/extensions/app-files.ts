@@ -13,6 +13,7 @@ import {
   AppFileError,
   contentTypeOf,
   createAppFiles,
+  dbFailure,
   recordedProjectFolder,
   requireHandedOr,
   sourceMessageIdsOf,
@@ -50,7 +51,7 @@ import {
   FORWARD_MAX_BYTES,
 } from '@shared/extensions/app-runtime-protocol';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { currentAccountAccessToken, resolveAccountFile, publishAccountFile } from '@main/core/extensions/account-token';
+import { currentAccountAccessToken, resolveAccountFile, publishAccountFile, knownAccountFile, rememberAccountFile } from '@main/core/extensions/account-token';
 import { fileServiceUrl, fileSync, localFileService } from '@main/core/extensions/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/extensions/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -159,7 +160,7 @@ async function accounts(token: string, ids: readonly string[]) {
   const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   return fetchInChunks([...new Set(ids)], async (chunk) => {
     const { data, error } = await client.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
-    if (error) throw new AppFileError('failed', error.message);
+    if (error) throw dbFailure(error);
     return (data as { id: string; display_name: string | null; avatar: string | null; type: string | null; owner_user_id: string | null }[] | null) ?? [];
   });
 }
@@ -167,6 +168,8 @@ async function accounts(token: string, ids: readonly string[]) {
 const files = createAppFiles({
   resolveFile: resolveAccountFile,
   publishFile: publishAccountFile,
+  knownFile: knownAccountFile,
+  rememberFile: rememberAccountFile,
   async account() {
     const me = await signedIn();
     if (!me) throw new AppFileError('failed', 'Not signed in');
@@ -224,7 +227,7 @@ export const packageReads: PackageReads = {
     if (!me) throw new AppFileError('failed', 'Not signed in');
     const client = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${me.token}` } });
     const { data, error } = await client.rpc('messages_by_id_as', { p_as: reader ?? me.userId, p_id: messageId });
-    if (error) throw new AppFileError('failed', error.message);
+    if (error) throw dbFailure(error);
     return ((data as unknown as PackageMessageRow[] | null) ?? [])[0] ?? null;
   },
   async open(source, reader) {

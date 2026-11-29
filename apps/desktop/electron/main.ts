@@ -2676,7 +2676,7 @@ setAccountAccessTokenReader(async () => {
   const auth = await provider.getAuth()
   return auth?.accessToken ?? null
 })
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish)
+setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, rememberFile: desktopFiles.rememberVersion })
 
 // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
 ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {

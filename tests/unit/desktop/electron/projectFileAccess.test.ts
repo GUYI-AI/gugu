@@ -638,6 +638,25 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect([first.status, second.status]).toEqual(['rejected', 'rejected'])
     expect(failing).toHaveBeenCalledTimes(2)
   })
+  it('remembers the version it read, so that version opens offline from these bytes, and only while they are here', async () => {
+    await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
+    const content = Buffer.alloc(100_000, 4)
+    const { access, revisions, read } = cloud({ remote: content, card: Buffer.alloc(1_000, 5) }), sha = revisions.remote!.sha256!
+    // What the window read (a message's card) is remembered as well as what the resolver read.
+    await (await read('card')).dispose()
+    await vi.waitFor(async () => expect(await access.knownVersion('card')).toMatchObject({ item_id: 'card', version: 1 }))
+    const file = await access.resolveAccount({ id: 'remote' }, null)
+    if (file?.status !== 'ready') throw new Error('Missing fixture')
+    expect(digest(await file.read(0, content.length))).toBe(sha)
+    await file.dispose()
+    await vi.waitFor(async () => expect(await access.knownVersion('remote')).toMatchObject({ item_id: 'remote', chat_id: 'group', version: 1, sha256: sha }))
+    expect(await access.knownVersion('remote', 1)).toMatchObject({ version: 1 })
+    expect(await access.knownVersion('remote', 2)).toBeNull()
+    expect(await access.knownVersion('other')).toBeNull()
+    // The bytes gone from this machine, the version opens from nowhere.
+    await rm(join(home, 'file-cache'), { recursive: true, force: true })
+    expect(await access.knownVersion('remote')).toBeNull()
+  })
   it('reads the file store before the cache, and the main resolver (Apps, agents) reads this machine\'s copy before anything is signed', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(300_000, 9)

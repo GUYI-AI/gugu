@@ -1,6 +1,7 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { FileOpenerCandidate } from './file-openers';
+import type { FileRevision } from '@gugu/core/shared/fileResolver';
 import { extensionFromMimeType, mimeTypeFromName, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs';
 /**
  * The App runtime's wire: what the platform script, the preload and main agree on
@@ -823,6 +824,8 @@ export interface PreparedChatFile {
   epoch: number;
   actor: string;
   expiresAt: number;
+  /** The version its message names, opened when the server could not be asked (offline): read from this machine's bytes. */
+  known?: FileRevision;
 }
 
 /** The suffix a content type stands for (摩擦单 F41), `''` for a type that names none (bytes: `application/octet-stream`). */

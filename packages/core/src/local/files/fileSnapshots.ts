@@ -9,7 +9,7 @@ import { byteBudget, trimToBytes, type BudgetRole } from '../../shared/byteBudge
 import { createHash, randomUUID } from 'node:crypto'
 import { attachmentDownloadName } from '../../shared/attachmentDownloadName.mjs'
 import { cloudFileProviders } from '../../cloud/fileProviders'
-import { createFileResolver, openFileBytes, type FileBytes, type FileProviders, type FileContext, type FileHandle, type SavedFile } from '../../shared/fileResolver'
+import { createFileResolver, openFileBytes, type FileBytes, type FileProviders, type FileContext, type FileHandle, type FileRevision, type SavedFile } from '../../shared/fileResolver'
 import type { AttachmentsEndpoint } from '../../cloud/attachmentsApi'
 import { coreLogger } from '../../log'
 const cleanupRemoteFileDirectory = async (directory: string) => rm(await requireAgentFileTreeAccess(directory), { recursive: true, force: true })
@@ -586,6 +586,29 @@ export async function localCopy(guguHome: string, sha256: string, strict = false
   if (blob && hash.digest('hex') === sha256) return blob
   if (strict) throw new FileOriginChangedError(path)
   return null
+}
+
+/**
+ * The versions of a chat file this account read here, as the server named them: `<home>/file-versions/<account>/<item>/
+ * <version>`. Only names: the bytes are kept elsewhere (the store, the file cache). Offline, a file opens at one of them.
+ */
+const versionsOf = (guguHome: string, accountId: string, itemId: string) => {
+  if (!/^[\w-]+$/.test(accountId) || !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file version record')
+  return join(guguHome, 'file-versions', accountId, itemId)
+}
+export async function recordFileVersion(guguHome: string, accountId: string, revision: FileRevision): Promise<void> {
+  if (!revision.item_id || !revision.chat_id || !revision.version || !revision.sha256) return
+  const record = await requireAgentFileAccess(join(versionsOf(guguHome, accountId, revision.item_id), String(revision.version)))
+  const part = `${record}.${randomUUID()}.part`
+  await mkdir(dirname(record), { recursive: true, mode: 0o700 })
+  await writeFile(part, JSON.stringify(revision), { mode: 0o600 }); await rename(part, record)
+}
+/** The versions of `itemId` this account read here, the latest first. */
+export async function knownFileVersions(guguHome: string, accountId: string, itemId: string): Promise<FileRevision[]> {
+  const directory = await requireAgentFileAccess(versionsOf(guguHome, accountId, itemId))
+  const names = await readdir(directory).catch(error => { if (error.code === 'ENOENT') return [] as string[]; throw error })
+  const versions = names.filter(name => /^[1-9][0-9]*$/.test(name)).map(Number).sort((a, b) => b - a)
+  return Promise.all(versions.map(async version => JSON.parse(await readFile(join(directory, String(version)), 'utf8')) as FileRevision))
 }
 
 /** Keep outgoing bytes through the same verified, atomic, read-only store used for downloaded originals. */
