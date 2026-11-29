@@ -301,7 +301,7 @@ describe('archived session admission', () => {
     expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ pulled: 2, injected: 1 })
     expect(injections.map((entry) => entry.messageId)).toEqual([row(2, end).id])
     expect(cloud.markReadCalls).toEqual([{ chatId: chat, messageId: row(2, end).id }])
-    expect(sessionMessageRefused).toHaveBeenCalledWith(AGENT, row(1, end).id, end)
+    expect(sessionMessageRefused).toHaveBeenCalledWith(AGENT, row(1, end).id, end, false)
   })
 
   it('admits a new session normally when it has no archive intervals', async () => {

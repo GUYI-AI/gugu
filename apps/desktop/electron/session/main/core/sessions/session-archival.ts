@@ -2,10 +2,27 @@ import { randomUUID } from 'node:crypto'
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { kv, sessions } from '@main/db/schema'
-import { archiveTimestamp, sessionArchiveRefusesMessage, type RemovedSessionIdentity, type SessionArchivalState } from '@gugu/core/shared/sessionArchival'
+import { archiveTimestamp, sessionArchiveRefusesMessage, type RemovedSessionIdentity, type SessionArchivalState, type SessionArchivalTransition, type SessionArchivalReceipt } from '@gugu/core/shared/sessionArchival'
 
 const keyFor = (sessionId: string) => `session-archival:${sessionId}`
 const operations = new Map<string, Promise<void>>()
+
+type PublishTransition = (event: SessionArchivalTransition) => Promise<void>
+let publishTransition: PublishTransition | undefined
+
+export function onSessionArchivalTransition(publish: PublishTransition): () => void {
+  publishTransition = publish
+  return () => { if (publishTransition === publish) publishTransition = undefined }
+}
+
+export async function publishSessionArchivalTransition(sessionId: string): Promise<void> {
+  if (!publishTransition) return
+  const state = sessionArchivalState(sessionId)
+  const interval = state?.intervals.at(-1)
+  if (state?.cloudPending && interval) {
+    await publishTransition({ sessionId, revision: state.revision, intervalId: interval.id, edge: interval.restoredAt === null ? 'archive' : 'restore' })
+  }
+}
 
 /** Serialize stop/restore as well as the synchronous SQLite transitions. */
 export function serializeSessionArchival<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
@@ -65,11 +82,28 @@ export function setSessionArchival(sessionId: string, archived: boolean, at = ne
     }
     const archivedAt = archived ? row.archivedAt ?? at : null
     const state: SessionArchivalState = { sessionId, archivedAt, revision: prior.revision + 1, intervals,
+      ...(publishTransition && !removedIdentity && !prior.removedIdentity ? { cloudPending: true } : {}),
       removedIdentity: archived ? removedIdentity ?? prior.removedIdentity : null }
     tx.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(state), updatedAt: Date.now() })
       .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify(state), updatedAt: Date.now() } }).run()
     tx.update(sessions).set({ archivedAt, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(sessions.id, sessionId)).run()
     return archivedAt
+  })
+}
+
+/** Merge into the current journal. A receipt for an earlier archive can arrive after a local restore. */
+export function reconcileSessionArchivalReceipt(sessionId: string, revision: number, receipts: SessionArchivalReceipt[], complete: boolean): void {
+  db.transaction((tx) => {
+    const state = sessionArchivalState(sessionId)
+    if (!state) return
+    const byId = new Map(receipts.map(receipt => [receipt.id, receipt]))
+    for (const interval of state.intervals) {
+      const receipt = byId.get(interval.id)
+      if (receipt?.server_archived_at) interval.serverArchivedAt = receipt.server_archived_at
+      if (receipt?.server_restored_at) interval.serverRestoredAt = receipt.server_restored_at
+    }
+    if (complete && revision === state.revision) delete state.cloudPending
+    tx.update(kv).set({ value: JSON.stringify(state), updatedAt: Date.now() }).where(eq(kv.key, keyFor(sessionId))).run()
   })
 }
 
@@ -98,11 +132,14 @@ export function sessionArchivalInventory(): SessionArchivalState[] {
 }
 
 /** A refused message ID is permanent even if a later envelope supplies another time. */
-export function sessionMessageRefused(sessionId: string, messageId: string, createdAt: string): boolean {
+export function sessionMessageRefused(sessionId: string, messageId: string, createdAt: string, deviceTime = false): boolean {
   if (!messageId) throw new Error('Session archival admission requires a message id')
   const key = `session-archival-refusal:${sessionId}:${messageId}`
   if (db.select({ key: kv.key }).from(kv).where(eq(kv.key, key)).get()) return true
-  if (!sessionArchiveRefusesMessage(sessionArchivalState(sessionId), createdAt)) return false
+  const state = sessionArchivalState(sessionId)
+  // A response may have been lost after commit. Leave cloud rows unread until its durable receipt is known.
+  if (!deviceTime && state?.cloudPending) return true
+  if (!sessionArchiveRefusesMessage(state, createdAt, deviceTime)) return false
   db.insert(kv).values({ key, value: 'agent_archived', updatedAt: Date.now() }).onConflictDoNothing().run()
   return true
 }

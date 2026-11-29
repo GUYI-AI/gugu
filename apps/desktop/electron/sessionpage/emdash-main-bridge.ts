@@ -84,6 +84,8 @@ export {
   emdashSessionpageInventory,
   emdashSessionArchivalState,
   emdashSessionMessageRefused,
+  onSessionArchivalTransition,
+  reconcileSessionArchivalReceipt,
   onEmdashSessionpageReapTrigger,
   runSessionAction,
   // agent 的 session_* 跨机器(owner 2026-09-30):别的机器发来的动作、本机发起方的自述、「这个 id 在不在本机」。

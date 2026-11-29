@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { archiveAgents, listAgents, restoreArchivedAgents, type LocalAgentRecord } from '@gugu/core'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
 import { agentSessionArchivalRevision, syncAgentSessionArchival, type AgentSessionArchivalOperation } from '@gugu/core/cloud/sessionArchival'
-import type { SessionArchivalState } from '@gugu/core/shared/sessionArchival'
+import type { SessionArchivalState, SessionArchivalReceipt, SessionArchivalTransition } from '@gugu/core/shared/sessionArchival'
 import { cacheString, OWNER_CACHE_KEY, SESSION_CACHE_KEY, PARKED_SESSION_CACHE_KEY } from './emdash-agent-provisioning'
 import { createLogger } from '../lib/logger'
 
@@ -29,6 +29,8 @@ export interface SessionpageArchivalSyncDeps {
   resolveDeviceId: () => Promise<string | null>
   inventory: () => Promise<{ archival: SessionArchivalState[] }>
   subscribe: (listener: () => void) => () => void
+  onTransition?: (publish: (event: SessionArchivalTransition) => Promise<void>) => () => void
+  reconcile?: (sessionId: string, revision: number, receipts: SessionArchivalReceipt[], complete: boolean) => void
   env?: NodeJS.ProcessEnv
   bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
   readRevision?: typeof agentSessionArchivalRevision
@@ -56,16 +58,25 @@ export async function projectArchivalOntoRoster(archival: readonly SessionArchiv
 
 /**
  * SQLite owns local admission. This durable outbox only synchronizes its facts;
- * archive/restore never await it. A timed-out operation is retried byte-for-byte.
+ * a live click can offer its endpoint to the database on its first send. Background
+ * attempts carry only the persisted device facts and the same operation identity.
  */
 export class SessionpageAgentArchivalSync {
   private readonly path: string
   private store: SyncStore | undefined
   private running: Promise<void> | undefined
   private again = false
+  private readonly live = new Map<string, SessionArchivalTransition>()
 
   constructor(private readonly deps: SessionpageArchivalSyncDeps) {
     this.path = join(resolveGuguHome(deps.env ?? process.env), 'taskpage-agent-archival-sync.json')
+  }
+
+  async transition(event: SessionArchivalTransition): Promise<void> {
+    this.live.set(event.sessionId, event)
+    try { await this.flush() } finally {
+      if (this.live.get(event.sessionId) === event) this.live.delete(event.sessionId)
+    }
   }
 
   flush(): Promise<void> {
@@ -127,14 +138,23 @@ export class SessionpageAgentArchivalSync {
         for (;;) {
           if (!state.pending) {
             const intervals = changedIntervals(local, state)
-            if (intervals.length === 0 && state.archivedAt === local.archivedAt) break
+            if (intervals.length === 0 && state.archivedAt === local.archivedAt) {
+              if (local.cloudPending) this.deps.reconcile?.(local.sessionId, local.revision, [], true)
+              break
+            }
             const revision = await (this.deps.readRevision ?? agentSessionArchivalRevision)(binding.agentUserId, auth.accessToken)
             state.pending = { operationId: randomUUID(), revision: revision + 1, archivedAt: local.archivedAt, intervals }
             await this.persist()
           }
           const operation = state.pending
           try {
-            await (this.deps.synchronize ?? syncAgentSessionArchival)(binding.agentUserId, deviceId, auth.accessToken, operation)
+            const event = this.live.get(local.sessionId)
+            const current = event?.revision === local.revision && operation.intervals.some(interval =>
+              interval.id === event.intervalId && (interval.restoredAt === null) === (event.edge === 'archive')) ? event : undefined
+            if (current) this.live.delete(local.sessionId)
+            const receipt = await (this.deps.synchronize ?? syncAgentSessionArchival)(binding.agentUserId, deviceId, auth.accessToken, operation, current)
+            // Commit the receipt before clearing the outbox. Restart can safely repeat either write.
+            if (receipt?.length) this.deps.reconcile?.(local.sessionId, local.revision, receipt, false)
           } catch (error) {
             if ((error as { code?: string }).code === 'PT409') {
               // Rebase from today's local journal, never from an old pending
@@ -164,9 +184,11 @@ export function startSessionpageAgentArchivalSync(deps: SessionpageArchivalSyncD
   const sync = new SessionpageAgentArchivalSync(deps)
   const log = createLogger('sessionpage/archival')
   const kick = () => { void sync.flush().catch((error: unknown) => log.warn({ err: error }, 'archive state synchronization will retry; local archive has already completed')) }
+  const offTransition = deps.onTransition?.(event => sync.transition(event).catch((error: unknown) =>
+    log.warn({ err: error }, 'archival committed locally; cloud receipt pending')))
   const off = deps.subscribe(kick)
   const timer = setInterval(kick, 15_000)
   timer.unref()
   kick()
-  return () => { clearInterval(timer); off() }
+  return () => { clearInterval(timer); off(); offTransition?.() }
 }

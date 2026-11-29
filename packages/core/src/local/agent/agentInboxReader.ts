@@ -164,7 +164,7 @@ export interface AgentInboxReaderDeps {
   /** Host-owned durable refusal intervals; suppressed rows are never marked read. */
   sessionArchival?: (agentUserId: string) => SessionArchivalState | null | Promise<SessionArchivalState | null>
   /** Host persists refused message IDs separately from read receipts. */
-  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string) => boolean | Promise<boolean>
+  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string, deviceTime?: boolean) => boolean | Promise<boolean>
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   /** conversation 键控注入口(host 提供)。抛异常只拒收本项，保持未读、记录失败并披露，后续项继续；三态见类型。 */
@@ -574,7 +574,8 @@ export function __pullOnceUnguardedForTests(
 }
 
 async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<boolean> {
-  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt)) || sessionArchiveRefusesMessage(state, row.createdAt)
+  const deviceTime = Boolean(row.localSessionDirect || row.app)
+  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt, deviceTime)) || sessionArchiveRefusesMessage(state, row.createdAt, deviceTime)
 }
 
 async function filterArchivedRows(agentUserId: string, rows: AgentInboxUnreadRow[], state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<AgentInboxUnreadRow[]> {

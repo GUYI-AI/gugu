@@ -9,7 +9,7 @@ import { sessionEvents } from './session-events';
 import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
-import { setSessionArchival, sessionArchivalState, serializeSessionArchival } from './session-archival';
+import { setSessionArchival, sessionArchivalState, serializeSessionArchival, publishSessionArchivalTransition } from './session-archival';
 import { sessionIdentityHost } from './session-identity-host';
 import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
@@ -102,6 +102,7 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
   const archivedAt = row.archivedAt && previous.removedIdentity
     ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
 
+  if (!row.archivedAt && !removedIdentity) await publishSessionArchivalTransition(sessionId);
   events.emit(sessionChangedChannel, {
     sessionId,
     projectId,
@@ -158,6 +159,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
   });
   if (row.runtime === 'acp' && row.archivedAt) await sessionLife().restore(sessionId, commit);
   else commit();
+  if (row.archivedAt && !removedIdentity) await publishSessionArchivalTransition(sessionId);
   const restored = db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;
 
   events.emit(sessionChangedChannel, {

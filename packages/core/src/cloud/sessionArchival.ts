@@ -1,6 +1,6 @@
 import { egress } from '../shared/egress'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
-import type { SessionArchiveInterval } from '../shared/sessionArchival'
+import { archiveTimestamp, type SessionArchiveInterval, type SessionArchivalReceipt, type SessionArchivalTransition } from '../shared/sessionArchival'
 
 export interface AgentSessionArchivalOperation {
   operationId: string
@@ -27,17 +27,28 @@ export async function agentSessionArchivalRevision(agentUserId: string, token: s
   return revision
 }
 
-export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation) {
+export function agentSessionArchivalRpcArgs(agentUserId: string, deviceId: string, operation: AgentSessionArchivalOperation, live?: SessionArchivalTransition) {
   return {
     p_agent_user_id: agentUserId, p_device_id: deviceId, p_operation_id: operation.operationId,
     p_revision: operation.revision, p_archived_at: operation.archivedAt,
-    p_intervals: operation.intervals.map((interval) => ({ id: interval.id, archived_at: interval.archivedAt, restored_at: interval.restoredAt })),
+    p_intervals: operation.intervals.map((interval) => ({ id: interval.id, archived_at: interval.archivedAt, restored_at: interval.restoredAt,
+      ...(live?.intervalId === interval.id ? { live_edge: live.edge } : {}) })),
   }
 }
 
-export async function syncAgentSessionArchival(agentUserId: string, deviceId: string, token: string, operation: AgentSessionArchivalOperation): Promise<void> {
-  const receipt = await request('rpc/set_agent_session_archival', token, { method: 'POST', body: JSON.stringify(agentSessionArchivalRpcArgs(agentUserId, deviceId, operation)) }) as { agent_user_id?: string; operation_id?: string; revision?: number }
+export async function syncAgentSessionArchival(agentUserId: string, deviceId: string, token: string, operation: AgentSessionArchivalOperation, live?: SessionArchivalTransition): Promise<SessionArchivalReceipt[] | void> {
+  const receipt = await request('rpc/set_agent_session_archival', token, { method: 'POST', body: JSON.stringify(agentSessionArchivalRpcArgs(agentUserId, deviceId, operation, live)) }) as { intervals?: SessionArchivalReceipt[]; agent_user_id?: string; operation_id?: string; revision?: number }
   if (receipt.agent_user_id !== agentUserId || receipt.operation_id !== operation.operationId || receipt.revision !== operation.revision) {
     throw new Error('Agent session archival receipt does not match the persisted operation')
+  }
+  // Older installations acknowledge device-time intervals without the additive DB timestamps.
+  if (receipt.intervals !== undefined) {
+    if (!Array.isArray(receipt.intervals) || receipt.intervals.length !== operation.intervals.length) throw new Error('Invalid session archival interval receipt')
+    for (const [index, interval] of receipt.intervals.entries()) {
+      if (interval.id !== operation.intervals[index].id) throw new Error('Unexpected session archival interval receipt')
+      if (interval.server_archived_at !== null) archiveTimestamp(interval.server_archived_at)
+      if (interval.server_restored_at !== null) archiveTimestamp(interval.server_restored_at)
+    }
+    return receipt.intervals
   }
 }

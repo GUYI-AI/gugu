@@ -109,6 +109,22 @@ describe('durable background session archival synchronization', () => {
     expect((await stored()).agents.agent.archivedAt).toBeNull()
   })
 
+  it('marks only the first send from the action and replays its operation without a new DB clock request', async () => {
+    const event = {sessionId: 's', revision: 1, intervalId: 'interval', edge: 'archive' as const}
+    deps.synchronize = vi.fn(async () => { throw new Error('receipt lost') })
+    await expect(new SessionpageAgentArchivalSync(deps).transition(event)).rejects.toThrow('pending')
+    const original = (await stored()).agents.agent.pending
+    expect(deps.synchronize).toHaveBeenCalledWith('agent', 'device', 'fixture', original, event)
+    const receipt = [{id: 'interval', server_archived_at: '2026-10-28T08:00:00.123456Z', server_restored_at: null}]
+    deps.synchronize = vi.fn(async () => receipt)
+    deps.reconcile = vi.fn()
+    local.cloudPending = true
+    await new SessionpageAgentArchivalSync(deps).flush()
+    expect(deps.synchronize).toHaveBeenCalledWith('agent', 'device', 'fixture', original, undefined)
+    expect(deps.reconcile).toHaveBeenCalledWith('s', 1, receipt, false)
+    expect(deps.reconcile).toHaveBeenLastCalledWith('s', 1, [], true)
+  })
+
   it('uploads long offline histories in bounded batches without losing intervals', async () => {
     restore()
     local.intervals = Array.from({ length: 600 }, (_, i) => ({ ...local.intervals[0], id: `interval-${i}` }))

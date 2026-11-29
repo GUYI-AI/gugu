@@ -4,7 +4,7 @@ import type { AppDb } from '@main/db/client'
 
 const mock = vi.hoisted(() => ({ db: undefined as AppDb | undefined }))
 vi.mock('@main/db/client', () => ({ get db() { if (!mock.db) throw new Error('Missing fixture'); return mock.db } }))
-const { initializeSessionArchival, sessionArchivalInventory, sessionArchivalState, sessionMessageRefused, setSessionArchival } = await import('./session-archival')
+const { onSessionArchivalTransition, reconcileSessionArchivalReceipt, initializeSessionArchival, sessionArchivalInventory, sessionArchivalState, sessionMessageRefused, setSessionArchival } = await import('./session-archival')
 const { getSessions } = await import('./getSessions')
 let fixture: Awaited<ReturnType<typeof openFixture>>
 beforeEach(async () => {
@@ -71,6 +71,28 @@ describe('atomic local archival journal', () => {
     expect(restarted.sessionMessageRefused('s', 'after-restore', '2026-10-28T09:02:00Z')).toBe(false)
     expect(fixture.sqlite.prepare("SELECT value FROM kv WHERE key='session-archival-refusal:s:during-archive'").get()).toEqual({ value: 'agent_archived' })
   })
+  it('waits for the cloud receipt before permanently refusing cloud rows and retains device time for local sends', () => {
+    const off = onSessionArchivalTransition(async () => {})
+    try {
+      setSessionArchival('s', true, '2026-10-28T08:00:00Z')
+      setSessionArchival('s', false, '2026-10-28T10:00:00Z')
+      const { intervals: [interval], revision } = sessionArchivalState('s')!
+      const start = '2026-10-28T09:00:00.000010Z'
+      const end = '2026-10-28T09:00:00.000020Z'
+      expect(sessionMessageRefused('s', 'end', end)).toBe(true)
+      reconcileSessionArchivalReceipt('s', revision - 1, [{ id: interval.id, server_archived_at: start, server_restored_at: null }], true)
+      expect(sessionArchivalState('s')?.cloudPending).toBe(true)
+      reconcileSessionArchivalReceipt('s', revision, [{ id: interval.id, server_archived_at: start, server_restored_at: end }], true)
+      expect(sessionMessageRefused('s', 'before', '2026-10-28T09:00:00.000009Z')).toBe(false)
+      expect(sessionMessageRefused('s', 'start', start)).toBe(true)
+      expect(sessionMessageRefused('s', 'inside', '2026-10-28T09:00:00.000019Z')).toBe(true)
+      expect(sessionMessageRefused('s', 'end', end)).toBe(false)
+      expect(sessionMessageRefused('s', 'after', '2026-10-28T09:00:00.000021Z')).toBe(false)
+      expect(sessionMessageRefused('s', 'inside', end)).toBe(true)
+      expect(sessionMessageRefused('s', 'local', end, true)).toBe(true)
+    } finally { off() }
+  })
+
   it('does not reuse another session’s journal', () => {
     setSessionArchival('s', true, '2026-10-28T09:00:00Z')
     fixture.sqlite.exec("INSERT INTO sessions(id,project_id,config) VALUES('new','p',json_object('version','1','type','acp','agentDisplayName','New'))")
