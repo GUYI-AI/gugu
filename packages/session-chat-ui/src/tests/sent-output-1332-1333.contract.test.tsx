@@ -90,7 +90,7 @@ for (const active of [true, false]) {
       if (!failed) {
         expect(host.textContent).toContain('Native relay words');
         expect(host.querySelector('[data-slot="sent-to"]')?.getAttribute('aria-label'))
-          .toBe(count === 1 ? 'Sent to another task' : 'Sent to 2 tasks');
+          .toBe(count === 1 ? 'Sent to another agent' : 'Sent to 2 agents');
       }
     },
   );

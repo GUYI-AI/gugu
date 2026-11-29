@@ -222,7 +222,7 @@ describe('AgentAiModelPane', () => {
 
     it('an older device that omits nativeSession ⇒ neutral copy, claims neither', async () => {
       const text = await reopenWith({ applied: 'reload' })
-      expect(text).toContain('已生效：会话已重开。')
+      expect(text).toContain('已生效：Agent 已重开。')
       expect(text).not.toContain('历史记录已恢复')
       expect(text).not.toContain('新会话')
     })
