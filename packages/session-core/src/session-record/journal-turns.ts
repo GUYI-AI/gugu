@@ -51,7 +51,10 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const known = ended.get(turn);
   if (known?.by === by) return known.turn;
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
-  const next = { ...turn, items, ...(by.outcome ? { outcome: by.outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
+  // An error the agent recorded is its own account of how the turn ended (CodeBuddy answers an empty model stream
+  // with `cancelled`, yet records the error): the runtime's verdict fills in only where the record has none.
+  const outcome = turn.outcome?.kind === 'error' ? turn.outcome : by.outcome ?? turn.outcome;
+  const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;
 }

@@ -35,6 +35,14 @@ describe('a recorded turn that ended abnormally', () => {
     expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half']]);
   });
 
+  it('keeps an error the agent recorded over a runtime that saw the turn cancelled', () => {
+    const failed = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' } as const;
+    const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: failed })];
+    const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(failed);
+    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')])], [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+  });
+
   it('is the same object on every read', () => {
     const record = [turn('rec-3', [prompt('rec-3', 'write')])];
     expect(withJournalTurns(record, [], [runtime])[0]).toBe(withJournalTurns(record, [], [runtime])[0]);
