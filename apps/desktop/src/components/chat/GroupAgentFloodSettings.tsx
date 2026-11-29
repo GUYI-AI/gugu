@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useTopicsOfChat } from '../../hooks/useTopics'
 import { useChatStore } from '../../store/chatContext'
+import { subscribeRoomChanges } from '../../lib/roomChanges'
 import { Button } from '../ui/Button'
 import { AgentFloodThresholdSetting } from './AgentFloodThresholdSetting'
 
@@ -19,11 +20,11 @@ function useChatChangedSubscription() {
 }
 
 function GroupThreshold({ chatId }: { chatId: string }) {
-  const subscribeChatChanged = useChatChangedSubscription()
   const [revision, setRevision] = useState(0)
-  useEffect(() => subscribeChatChanged((ids) => {
-    if (ids.includes(chatId)) setRevision((value) => value + 1)
-  }), [chatId, subscribeChatChanged])
+  // @@@room-changes — the group's settings moved on its channel (the settings page sits in the open group).
+  useEffect(() => subscribeRoomChanges((_viewer, id, kind) => {
+    if (id === chatId && kind === 'settings') setRevision((value) => value + 1)
+  }), [chatId])
   return <AgentFloodThresholdSetting chatId={chatId} inherits={false} revision={revision} />
 }
 

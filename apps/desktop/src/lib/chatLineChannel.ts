@@ -16,6 +16,7 @@ import { attachConversationChannel, channelMessageWrite, type NumberedEvent, typ
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
 import { userChannel } from './chatChannelNames'
+import { announceRoomChange } from './roomChanges'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
 
 const log = rendererLogger('chat/line')
@@ -60,8 +61,9 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     eventsSince: ev => conversationEventsSince(userId, chatId, ev),
     read: (member, seq) => line.setMemberReadSeqs(prev => advanceMemberReadSeq(prev, member, seq)),
     room: (kind: RoomKind) => {
-      // Who is in the conversation decides whose read rings count; the other kinds are read by the surfaces that show them.
+      // Who is in the conversation decides whose read rings count; every kind is read again by the surfaces showing it.
       if (kind === 'roster') void readMembers().catch((error: unknown) => log.error({ chatId, error: String(error) }, 'roster re-read failed'))
+      announceRoomChange(userId, chatId, kind)
     },
     failed: line.failed,
   })
