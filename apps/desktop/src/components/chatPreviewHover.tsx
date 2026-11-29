@@ -19,8 +19,6 @@ export function useChatPreviewHover(controller: RowHoverCardController, chat: Ch
   const hover = {
     ...trigger,
     onPointerEnter: (event: PointerEvent<Element>) => {
-      // Drawn on a card of this list (a link in a preview), it does not swap that card for its own: it would unmount itself.
-      if (event.currentTarget.closest(`[data-row-hover-card="${controller.list}"]`)) return
       anchor.current = event.currentTarget
       onPointerEnter(event)
     },

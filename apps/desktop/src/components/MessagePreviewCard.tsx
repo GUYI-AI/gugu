@@ -22,7 +22,7 @@ import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-ac
 
 // Base UI supplies the anchor/visual-viewport budget for both phone presses and desktop hover. The surface (face, radius,
 // lift) is the row hover card's (components/ui/RowHoverCard.tsx); this only lays out what is on it.
-export const MESSAGE_PREVIEW_STYLE = `
+const STYLE = `
 .mp-card{max-height:min(60dvh,calc(var(--available-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)));width:340px;max-width:calc(100vw - 32px);display:flex;flex-direction:column;overflow:hidden;white-space:normal;color:var(--text-primary)}
 .mp-mono{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:var(--font-caption);letter-spacing:-0.01em;color:var(--text-secondary)}
 .mp-hd{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:14px 16px 12px}
@@ -31,8 +31,6 @@ button.mp-hd{width:100%;border:0;border-radius:0;font:inherit;color:inherit;text
 .mp-name{font-size:var(--font-body);font-weight:500}
 .mp-name,.mp-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mp-turns{min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;padding:14px 16px}
-/* Newest last, opened scrolled to it (ChatPreviewCard): its children come newest first. */
-.mp-turns[data-newest-last]{flex-direction:column-reverse}
 .mp-text{font-size:var(--font-body);line-height:1.625;color:var(--text-secondary);overflow-wrap:anywhere}
 .mp-note{font-size:var(--font-caption);color:var(--text-secondary)}
 .mp-now{display:flex;align-items:center;gap:6px;font-size:var(--font-caption)}
@@ -233,7 +231,7 @@ export function MessagePreviewCard({
       data-preview-error={state.status === 'unavailable' ? state.error : undefined}
       data-preview-rev={preview ? String(preview.rev) : undefined}
     >
-      <style>{MESSAGE_PREVIEW_STYLE}</style>
+      <style>{STYLE}</style>
       {onOpenSession
         ? <Button variant="ghost" className="mp-hd" data-preview-open="" title={t('runtime.openSession')} onClick={onOpenSession}>{head}</Button>
         : <div className="mp-hd">{head}</div>}

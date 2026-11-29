@@ -1,18 +1,28 @@
 import { useTranslation } from 'react-i18next'
-import type { ChatItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
+import { formatCalendarDay } from '@/i18n/format'
+import { useLocale } from '@/i18n/useLocale'
 import { useChatStore } from '../store/chatContext'
 import { shownMemberName } from '../lib/memberFallbackName'
 import { useChatPreviewMessages } from '../hooks/useChatPreviewMessages'
-import { ReadOnlyMessageBubble } from './chat/ReadOnlyMessageBubble'
-import { MessageBody } from './chat/MessageBody'
+import type { MemberProfileCardModel } from './MemberProfileCard'
+import { MessageBubble } from './chat/MessageBubble'
+import { MessageSenderProvider } from './chat/MessageSenderProvider'
+import { MessageRow } from './chat/MessageRow'
+import { MESSAGE_ROW_STYLE } from './chat/avatarTrack'
+import { shouldShowTimeDivider } from './chat/messageRowTime'
+import { Chip } from './ui/Chip'
 import { RefreshFailed } from './ui/RefreshFailed'
 import { RowHoverCard } from './ui/RowHoverCard'
 import type { RowHoverCardController } from './ui/rowHoverCardController'
-import { MESSAGE_PREVIEW_STYLE } from './MessagePreviewCard'
+
+const inactive = () => undefined
 
 /**
- * A chat's (a topic's, a linked chat's) hover card: its name and its last messages, drawn by the chat's own read-only
- * message frame and body. The surface and its timing are the row hover card's; the layout is MessagePreviewCard's.
+ * A chat's (a topic's, a linked chat's) hover card: its name and its last messages, drawn as the message stream draws
+ * them (MessageList's row: its row element, the bubble, grouping and time dividers), inert like the assistant's streaming reply.
+ * The surface and its timing are the row hover card's.
  */
 export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
   card: RowHoverCardController
@@ -22,28 +32,41 @@ export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
   side?: 'top' | 'right' | 'bottom' | 'left'
 }) {
   const { t } = useTranslation('messaging')
+  const { resolvedLocale } = useLocale()
   const { identitiesById } = useChatStore('identitiesById')
   const reading = useChatPreviewMessages(chat)
+  const group = chat.kind === 'group' || chat.kind === 'topic'
+  const profileOf = (message: MessageItem): MemberProfileCardModel | null => {
+    const identity = message.sender_user_id ? identitiesById[message.sender_user_id] : undefined
+    return identity ? { id: identity.id, displayName: shownMemberName(identity.display_name, identity.removed_at), avatar: identity.avatar, email: null, type: identity.type, role: 'member' } : null
+  }
+  const rows = (messages: MessageItem[]) => messages.map((message, index) => {
+    const divider = shouldShowTimeDivider(messages, index)
+    const next = messages[index + 1]
+    const profile = profileOf(message)
+    return <MessageRow key={message.id} messageId={message.id} style={MESSAGE_ROW_STYLE}>
+      {divider && <div className="mt-[var(--spacing-sm)] mb-[var(--spacing-xs)] select-none text-center"><Chip>{formatCalendarDay(message.created_at, { withTime: true }, resolvedLocale)}</Chip></div>}
+      <MessageSenderProvider message={message} group={group}>
+        <MessageBubble msg={message} isGroup={group} isAgent={profile?.type === 'agent'} memberProfile={profile} showReadReceipt={false}
+          groupedWithPrev={computeGroupedWithPrev({ showTimeDivider: divider, prevMsg: messages[index - 1] ?? null, msg: message, prevIsThreadRoot: false })}
+          groupedWithNext={!!next && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(messages, index + 1), prevMsg: message, msg: next, prevIsThreadRoot: false })}
+          onReaction={inactive} onQuote={inactive} onForward={inactive} onDelete={inactive} />
+      </MessageSenderProvider>
+    </MessageRow>
+  })
   return (
-    <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side} label={t('chatPreview.dialog', { name: chat.name })}>
-      <div className="mp-card" data-slot="chat-preview" data-preview-status={reading.state}>
-        <style>{MESSAGE_PREVIEW_STYLE}</style>
-        <div className="mp-hd"><span className="mp-name">{chat.name}</span></div>
-        {/* data-newest-last (column-reverse): the list opens scrolled to its end, the newest message in view (a scroll set at mount would run
-            before the popup's height is bounded). So its children are newest first; on screen, oldest is on top. */}
-        <div className="mp-turns" data-newest-last="">
-          <RefreshFailed reading={reading} />
-          {reading.state === 'unknown' && <div className="mp-note">{t('chatPreview.loading')}</div>}
-          {reading.state === 'value' && reading.value.length === 0 && <div className="mp-note">{t('chatPreview.empty')}</div>}
-          {reading.state === 'value' && [...reading.value].reverse().map((message) => {
-            const identity = message.sender_user_id ? identitiesById[message.sender_user_id] : undefined
-            const sender = { display_name: identity ? shownMemberName(identity.display_name, identity.removed_at) : '', avatar: identity?.avatar, type: identity?.type }
-            return <ReadOnlyMessageBubble key={message.id} message={message} mobile={false} sender={sender}>
-              {message.retracted_at
-                ? <span className="italic text-muted-foreground">{t('message.retracted')}</span>
-                : <MessageBody message={message} compact={false} isGroup={chat.kind === 'group' || chat.kind === 'topic'} senderName={sender.display_name} time={null} readOnly />}
-            </ReadOnlyMessageBubble>
-          })}
+    <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side} label={t('chatPreview.dialog', { name: chat.name })}
+      className="flex max-h-[min(60dvh,var(--available-height))] w-[400px] max-w-[calc(100vw-32px)] flex-col">
+      <div className="shrink-0 truncate px-4 py-3 text-[length:var(--font-body)] font-medium">{chat.name}</div>
+      {/* flex-col-reverse: the list opens scrolled to its end, the newest message in view (a scroll set at mount runs before
+          the popup's height is bounded); so what is drawn last comes first. Inert: a preview is looked at, not used. */}
+      <div data-slot="chat-preview" data-preview-status={reading.state}
+        className="flex min-h-0 flex-col-reverse overflow-y-auto overscroll-contain border-t border-[var(--border-color)] py-2">
+        <RefreshFailed reading={reading} />
+        <div inert>
+          {reading.state === 'value' && rows(reading.value)}
+          {reading.state === 'unknown' && <p className="px-4 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('chatPreview.loading')}</p>}
+          {reading.state === 'value' && reading.value.length === 0 && <p className="px-4 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('chatPreview.empty')}</p>}
         </div>
       </div>
     </RowHoverCard>

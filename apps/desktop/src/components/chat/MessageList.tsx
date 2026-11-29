@@ -18,6 +18,7 @@ import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
+import { MESSAGE_ROW_STYLE } from './avatarTrack'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
 import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
@@ -382,13 +383,12 @@ function useShallowShared<T>(next: T): T {
 /** The row element and its flash; only these re-render it, not the list (its place in the list is written by the list). */
 const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows }: { id: string; flash: boolean; seenRows: SeenRows }) {
   return (
-    <MessageRow messageId={id} flash={flash} style={ROW_STYLE}>
+    <MessageRow messageId={id} flash={flash} style={MESSAGE_ROW_STYLE}>
       <MessageListRow id={id} seenRows={seenRows} />
     </MessageRow>
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
-const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
 export const VIRTUOSO_START_INDEX = 100000
 const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column' }
