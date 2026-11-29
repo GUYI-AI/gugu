@@ -13,6 +13,7 @@ import { readAssistantShellBridge } from '../lib/assistantShellBridge'
 import { assistantAppUsable } from '../lib/assistantEntry'
 import { OPEN_ASSISTANT_TASK_CHAT, readAssistantTaskChat, type AssistantTaskChat } from '../lib/assistantTaskChat'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
@@ -160,7 +161,7 @@ export function useLinkNavigation(input: {
       }
       if (target.kind !== 'chat') throw new Error('This target is not available in the chat shell')
       const chatId = resolveChatId(target.chatId) ?? target.chatId
-      const chat = state.chats().find((row) => row.id === chatId)
+      const chat = state.chats().find((row) => row.id === chatId) ?? await readableTopic.reread(chatId)
       if (!chat) throw new Error('Conversation reference is unavailable')
       if (target.messageId) {
         const message = await chatService.getMessageById(target.messageId, state.ownerId)
