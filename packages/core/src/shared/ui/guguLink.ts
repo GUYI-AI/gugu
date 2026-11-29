@@ -299,7 +299,6 @@ export type GuguLinkTarget =
    * session the task list does not draw is opened through its machine); `beside` keeps the screen view's layout.
    */
   | { kind: 'session'; sessionId: string; projectId?: string; deviceId?: string; beside?: true }
-  | { kind: 'project'; projectId: string }
   | { kind: 'server-login'; code: string }
 
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
@@ -391,7 +390,6 @@ export function parseGuguLink(raw: string, options: { supabaseUrl?: string } = {
   if (!id || id.includes('/') || url.search || url.hash) return null
   try {
     if (host === 'session') return { kind: 'session', sessionId: decodeURIComponent(id) }
-    if (host === 'project') return { kind: 'project', projectId: decodeURIComponent(id) }
   } catch { return null }
   return null
 }
@@ -422,9 +420,8 @@ export function guguLink(target: Exclude<GuguLinkTarget, { kind: 'server-login' 
       return `${scheme}://agent-app/${target.agentId}${query.size ? `?${query}` : ''}`
     }
     case 'session':
-    case 'project':
       if (!scheme) throw new Error('An external resource link needs the build scheme')
-      return `${scheme}://${target.kind}/${encodeURIComponent(target.kind === 'session' ? target.sessionId : target.projectId).replace(/[()]/g, escaped)}`
+      return `${scheme}://session/${encodeURIComponent(target.sessionId).replace(/[()]/g, escaped)}`
   }
 }
 
@@ -454,7 +451,6 @@ export function linkTargetOf(args: Record<string, unknown>, own: { id: string; c
       return { kind: 'file', itemId: text(file, 'file'), ...(args.version === undefined ? {} : { version: Number(args.version) }), ...(at ? { at } : {}) }
     }
     case 'session': return { kind: 'session', sessionId: text(args.session, 'session') }
-    case 'project': return { kind: 'project', projectId: text(args.project, 'project') }
     case 'app': {
       const extensionId = args.app === undefined ? own.id : text(args.app, 'app')
       const tab = args.tab ?? (extensionId === own.id ? own.contributes.tabs[0]?.name : undefined)

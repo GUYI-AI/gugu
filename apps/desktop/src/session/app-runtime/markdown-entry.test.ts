@@ -240,7 +240,7 @@ describe('gugu.markdown(): links, the ways an App page has out', () => {
   });
 
   it('chat, App and external resource URIs each use the one host verb once', () => {
-    const links = ['gugu-chat://aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'gugu-beta://ext/chess/main/game/7', 'gugu-dev://project/p1'];
+    const links = ['gugu-chat://aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'gugu-beta://ext/chess/main/game/7', 'gugu-dev://session/s1'];
     const root = rendered(links.map((href, index) => `[resource${index}](${href})`).join(' '));
     for (const anchor of root.querySelectorAll('a')) click(anchor);
     expect(gugu.openLink.mock.calls).toEqual(links.map((href) => [href]));
