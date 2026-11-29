@@ -52,6 +52,10 @@ describe('a recorded turn that ended abnormally', () => {
     const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
     expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual({ kind: 'done' });
     expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), toOwner], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual({ kind: 'done' });
+    // The record alone says so too: after a restart no runtime journaled the turn.
+    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: empty })], [])[0]!.outcome).toEqual({ kind: 'done' });
+    const alone = [turn('rec-3', [prompt('rec-3', 'write'), toOwner], { outcome: empty })];
+    expect(withJournalTurns(alone, [])[0]).toBe(withJournalTurns(alone, [])[0]);
     // Without a send that went out, or with another error, the error is the turn's end.
     expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual(empty);
     const other = { kind: 'error', reason: 'prompt_failed', detail: '401 Invalid token' } as const;

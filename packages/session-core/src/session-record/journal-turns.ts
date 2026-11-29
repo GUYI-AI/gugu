@@ -1,6 +1,6 @@
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
-import { deliveredSend } from './reply-process';
+import { deliveredSend, replyItems } from './reply-process';
 import { sameTurnKeys } from './runtime-turn';
 
 /**
@@ -16,6 +16,10 @@ import { sameTurnKeys } from './runtime-turn';
  * (a killed agent writes nothing past the prompt): then the turn shows what the runtime saw (`endedAs`).
  */
 export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[] = []): TranscriptTurn[] {
+  return placeJournal(turns, journal, recorded).map(answered);
+}
+
+function placeJournal(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[]): TranscriptTurn[] {
   if (recorded.length > 0) {
     const nearest = nearestSameTurns(turns, recorded);
     const patched = [...turns];
@@ -54,9 +58,7 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
   // An error the agent recorded is its own account of how the turn ended (CodeBuddy answers an empty model stream
   // with `cancelled`, yet records the error): the runtime's verdict fills in only where the record has none.
-  const outcome = turn.outcome?.kind === 'error'
-    ? (answeredThenEmpty(turn, items) ? { kind: 'done' as const } : turn.outcome)
-    : by.outcome ?? turn.outcome;
+  const outcome = turn.outcome?.kind === 'error' ? turn.outcome : by.outcome ?? turn.outcome;
   const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;
@@ -64,14 +66,20 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
 
 const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'message' && item.role === 'user';
 
+const answeredTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
+
 /**
- * The agent answered through a send that went out (a chat, a session, or its owner's private chat), then the model's next step came back empty (CodeBuddy records
- * `category: empty_model_response` and ends the turn): the turn did what it was for, so it ended, not failed. The error stays in the agent's record and the journal. Any other error is shown as the turn's end.
+ * The agent answered through a send that went out (a chat, a session, or its owner's private chat), then the model's
+ * next step came back empty (CodeBuddy records `category: empty_model_response` and ends the turn): the turn did what
+ * it was for, so it ended, not failed, whether or not the runtime journaled it. The error stays in the agent's record
+ * and the journal. Any other error is shown as the turn's end. The same object on every read.
  * @@@answered-then-empty — moves into the reducer with the reply rule when one owner decides turns and replies.
  */
-function answeredThenEmpty(turn: TranscriptTurn, items: TranscriptTurn['items']): boolean {
-  if (turn.outcome?.kind !== 'error' || turn.outcome.emptyResponse !== true) return false;
-  return items.some(deliveredSend);
+function answered(turn: TranscriptTurn): TranscriptTurn {
+  if (turn.outcome?.kind !== 'error' || turn.outcome.emptyResponse !== true || !replyItems(turn).some(deliveredSend)) return turn;
+  let next = answeredTurns.get(turn);
+  if (!next) answeredTurns.set(turn, next = { ...turn, outcome: { kind: 'done' } });
+  return next;
 }
 
 /** The record's copy has fewer of the agent's items than the runtime's, or as many with less text. */
