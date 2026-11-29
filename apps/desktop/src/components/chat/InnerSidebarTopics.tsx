@@ -1,7 +1,7 @@
 import type { PersonalConversationHiding } from '../../lib/hideListedConversation'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
@@ -13,6 +13,7 @@ import { SidebarRowQuickAction } from '@/session/renderer/features/sidebar/sideb
 import { clearDraggedScreenContent, startChatDrag } from '@/session/renderer/lib/drag-screen-content'
 import { useChatStore, useChatStoreSelect, useStoreValueBy } from '../../store/chatContext'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
+import { useTopicsOfChat } from '../../hooks/useTopics'
 import { useStableHandler } from '../../hooks/useStableHandler'
 import { publishInnerSidebarTopicsView, useInnerSidebarTopicsAll } from '../../lib/innerSidebarBridge'
 import { readSessionpageViewRequestBridge } from '../../lib/sessionpageViewRequestBridge'
@@ -33,6 +34,7 @@ import { messageForUser } from '../../lib/userFacingError'
  * 行尾静止时显示未读，悬停时显示与智能体行共用的快捷按钮。右键和打开沿用聊天列表话题子行的行为。
  * 露哪几条、什么次序见 innerSidebarTopicsModel;分区头的搜索图标在会话页那一侧。
  * 点搜索图标 = 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
+ * 全部 = 我加入的那些，再接上群里我还没加入的(与手机话题面板同一份 useTopicsOfChat):同群成员点进去只读，不算加入(#1792)。
  */
 export function InnerSidebarTopics({ chatId }: { chatId: string }) {
   const all = useInnerSidebarTopicsAll() === chatId
@@ -43,6 +45,8 @@ export function InnerSidebarTopics({ chatId }: { chatId: string }) {
 function AllTopics({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
+  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
+  const others = useTopicsOfChat(chatId, subscribeAccountRevision).topics?.filter(topic => !topic.is_participant) ?? []
   return (
     <>
       <div className="px-1 pb-1">
@@ -56,12 +60,12 @@ function AllTopics({ chatId }: { chatId: string }) {
           autoFocus
         />
       </div>
-      <TopicRows chatId={chatId} all query={query} />
+      <TopicRows chatId={chatId} all query={query} others={others} />
     </>
   )
 }
 
-function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query: string }) {
+function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const closeTopic = useCloseTopic()
@@ -74,6 +78,7 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
   const { focusedChatId, split = [] } = useSidebarChatView()
   const needle = query.trim().toLocaleLowerCase()
   const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
+  const unjoined = others.filter(topic => !topics.some(joined => joined.id === topic.chat_id) && topic.name.toLocaleLowerCase().includes(needle))
   const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).forYou, 0)
   const list = useRef<HTMLDivElement>(null)
   const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
@@ -98,7 +103,7 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
   )
 
   // 与聊天列表侧栏那一份点话题同一条路:话题和群一样是一条主会话,请会话页摆出它自己那一块(#62)。
-  const open = useStableHandler((topic: ChatItem, beside: boolean) => {
+  const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
     sessionPage.openChat(topic.id, beside)
@@ -117,13 +122,21 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
     sessionPage.leaveSplit(blockKey.chat(topicId))
   })
 
-  if (needle && rows.length === 0) {
+  if (needle && rows.length === 0 && unjoined.length === 0) {
     return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
     <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
       {rows.map((topic) => (
         <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+      ))}
+      {unjoined.map((topic) => (
+        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)}>
+          <SidebarMenuAction data-topic-row={topic.chat_id} data-pane-opener="" aria-label={topic.name} className={cn('gap-2', sidebarRowContentInsetX)}>
+            <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="truncate">{topic.name}</span>
+          </SidebarMenuAction>
+        </SidebarMenuRow>
       ))}
     </div>
   )

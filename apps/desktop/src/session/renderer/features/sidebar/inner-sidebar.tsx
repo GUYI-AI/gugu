@@ -54,7 +54,7 @@ import {
 } from './inner-sidebar-parts';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
 import { SidebarUnreadCount } from './sidebar-unread-count';
-import { DEFAULT_TOPIC_ROWS, TopicViewport } from './topic-viewport';
+import { TopicViewport } from './topic-viewport';
 import { SidebarMoreRow } from './sidebar-more-row';
 import {
   SidebarContainer,
@@ -314,7 +314,6 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
     (element: HTMLDivElement | null) => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey(chatId), element),
     [chatId]
   );
-  const canDrill = levelTwo || (view?.total ?? 0) > DEFAULT_TOPIC_ROWS;
   return (
     <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
@@ -333,7 +332,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
         </span>
         {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。
             画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
-        {!collapsed && canDrill ? (
+        {!collapsed ? (
           levelTwo ? (
             <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
               <ChevronLeft data-icon="inline-start" />
@@ -352,7 +351,7 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
           <div ref={slot} data-region="inner-sidebar-topics" className="min-h-0" />
         </TopicViewport>
       )}
-      {!collapsed && view?.total === 0 ? (
+      {!collapsed && !levelTwo && view?.total === 0 ? (
         <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>
       ) : null}
     </SidebarGroup>
