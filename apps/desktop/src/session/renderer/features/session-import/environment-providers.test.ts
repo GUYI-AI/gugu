@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ImportProvider } from '@/components/settings/data-import/import-providers';
-import { codexEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
+import { codexEnvironmentProviders, grokBotEnvironmentProviders, withCodexTaskImport } from '@/components/settings/data-import/environment-import-providers';
 import { categoryHistoryReading, currentCategoryResults, groupImportProviders, syncCategoryEnabled } from '@/components/settings/data-import/environment-import-view';
 
 const calls = vi.hoisted(() => ({ scan: vi.fn(), run: vi.fn(), cancel: vi.fn(), scanTasks: vi.fn(), tasks: vi.fn(), cancelTasks: vi.fn(), preparation: vi.fn() }));
@@ -27,6 +27,19 @@ it('freezes IDs and fingerprints when queued, even if another scan finishes late
   expect(calls.run.mock.calls[0]![0].selection).toEqual([{ localSourceId: 'first', fingerprint: 'revision-first' }]);
   expect(result.imported).toEqual([]);
   expect(result.entities).toEqual([{ id: 'first', title: 'first', category: 'skills' }]);
+});
+
+it('reads and imports each Grok Bot category from the Grok Bot source, which offers its export message', async () => {
+  const provider = grokBotEnvironmentProviders.find(p => p.category === 'skills')!;
+  expect(provider).toMatchObject({ id: 'grok-bot:skills', sourceId: 'grok-bot', label: 'Grok Bot', supportsAutomaticSync: false });
+  expect(provider.exportMessage).toContain('grok-bot-export');
+  expect(codexEnvironmentProviders[0]!.exportMessage).toBeUndefined();
+  calls.scan.mockResolvedValue({ count: 1, items: [item('one')] });
+  await provider.scan(null);
+  expect(calls.scan).toHaveBeenCalledWith('skills', 'grok-bot');
+  calls.run.mockResolvedValue({ items: [item('one', 'imported')] });
+  await provider.capture!().importAll(null, progress(), new AbortController().signal);
+  expect(calls.run.mock.calls[0]![0]).toMatchObject({ source: 'grok-bot', category: 'skills', selection: [{ localSourceId: 'one', fingerprint: 'revision-one' }] });
 });
 
 it('imports only ready items and retains existing, conflict and invalid counts', async () => {

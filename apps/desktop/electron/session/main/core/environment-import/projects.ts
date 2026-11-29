@@ -165,6 +165,61 @@ export async function scanCodexProjects(options: CodexProjectOptions = {}): Prom
  * Re-read selections by opaque source ID. Neither a renderer-supplied directory
  * nor a stale scan can register/open an arbitrary path.
  */
+export type RegisteredProject = {
+  status: 'imported' | 'exists' | 'skipped' | 'failed';
+  reason?: CodexProjectImportResult['reason'];
+  target?: { projectId: string; directory: string };
+};
+
+/** Registers and opens one existing directory as a Gugu project; shared by every source that brings in a project. */
+export async function registerImportedProject(directory: string, name: string, signal?: AbortSignal): Promise<RegisteredProject> {
+  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = await Promise.all([
+    import('../projects/operations/getProjects'),
+    import('../projects/operations/project-folders'),
+    import('../projects/operations/create-local-project'),
+    import('../projects/operations/openProject'),
+    import('../projects/operations/project-groups'),
+  ]);
+  let release: (() => void) | undefined;
+  try {
+    release = await claims.acquire(directory, signal);
+    signal?.throwIfAborted();
+    const state = await directoryState(directory);
+    if (state !== 'ready') return { status: 'skipped', reason: state };
+    const attached = await getProjectOwningAttachedFolder(directory);
+    const existing = attached ?? await getLocalProjectByPath(directory);
+    if (existing?.archivedAt) return { status: 'skipped', reason: 'archived-target', target: { projectId: existing.id, directory } };
+    signal?.throwIfAborted();
+    // Match local-session import: only a directory with its own .git marker
+    // goes through repository inspection. A subdirectory keeps its exact cwd.
+    const isRepositoryRoot = !existing && await access(join(directory, '.git')).then(
+      () => true,
+      (error: unknown) => { if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return false; throw error; },
+    );
+    signal?.throwIfAborted();
+    const created = existing ? undefined : await createLocalProject({
+      path: directory, name,
+      allowNonGit: true, exactPath: !isRepositoryRoot, reuseExisting: true, automatic: true,
+      createDirectory: false, initGitRepository: false,
+    });
+    if (created && !created.success) return { status: 'failed', reason: 'create-failed' };
+    const project = existing ?? (created?.success ? created.data : undefined);
+    if (!project) throw new Error('Missing imported project');
+    const target = { projectId: project.id, directory };
+    // Also inspect the returned target: an automatic create may race another
+    // registration and reuse its archived row. Never open/restore that row.
+    if (project.archivedAt) return { status: 'skipped', reason: 'archived-target', target };
+    // Once registered, finish the mount and report it even if cancellation
+    // arrives. Cancellation is checked before the next item, not after commit.
+    const opened = await openProject(project.id);
+    if (opened.success) await ensureRegisteredProjectGroup(project);
+    return opened.success ? { status: existing ? 'exists' : 'imported', target } : { status: 'failed', reason: 'open-failed', target };
+  } catch {
+    signal?.throwIfAborted();
+    return { status: 'failed', reason: 'target-unavailable' };
+  } finally { release?.(); }
+}
+
 export async function importCodexProjects(
   selection: readonly CodexProjectSelection[],
   options: CodexProjectOptions = {},
@@ -173,14 +228,6 @@ export async function importCodexProjects(
   const scan = await scanCodexProjects(options);
   const byId = new Map(scan.items.map(item => [item.localSourceId, item]));
   const results: CodexProjectImportResult[] = [];
-  const operations = await Promise.all([
-    import('../projects/operations/getProjects'),
-    import('../projects/operations/project-folders'),
-    import('../projects/operations/create-local-project'),
-    import('../projects/operations/openProject'),
-    import('../projects/operations/project-groups'),
-  ]);
-  const [{ getLocalProjectByPath }, { getProjectOwningAttachedFolder }, { createLocalProject }, { openProject }, { ensureRegisteredProjectGroup }] = operations;
   for (const selected of selection) {
     options.signal?.throwIfAborted();
     const base = { localSourceId: selected.localSourceId, sourceFingerprint: selected.sourceFingerprint,
@@ -190,59 +237,7 @@ export async function importCodexProjects(
       results.push({ ...base, status: 'conflict', reason: 'source-changed' });
       continue;
     }
-    let release: (() => void) | undefined;
-    try {
-      release = await claims.acquire(item.directory, options.signal);
-      options.signal?.throwIfAborted();
-      const state = await directoryState(item.directory);
-      if (state !== 'ready') {
-        results.push({ ...base, status: 'skipped', reason: state });
-        continue;
-      }
-      const attached = await getProjectOwningAttachedFolder(item.directory);
-      const existing = attached ?? await getLocalProjectByPath(item.directory);
-      if (existing?.archivedAt) {
-        results.push({ ...base, status: 'skipped', reason: 'archived-target', target: { projectId: existing.id, directory: item.directory } });
-        continue;
-      }
-      options.signal?.throwIfAborted();
-      // Match local-session import: only a directory with its own .git marker
-      // goes through repository inspection. A subdirectory keeps its exact cwd.
-      const isRepositoryRoot = !existing && await access(join(item.directory, '.git')).then(
-        () => true,
-        (error: unknown) => { if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return false; throw error; },
-      );
-      options.signal?.throwIfAborted();
-      const created = existing ? undefined : await createLocalProject({
-        path: item.directory, name: item.name,
-        allowNonGit: true, exactPath: !isRepositoryRoot, reuseExisting: true, automatic: true,
-        createDirectory: false, initGitRepository: false,
-      });
-      if (created && !created.success) {
-        results.push({ ...base, status: 'failed', reason: 'create-failed' });
-        continue;
-      }
-      const project = existing ?? (created?.success ? created.data : undefined);
-      if (!project) throw new Error('Missing imported project');
-      const target = { projectId: project.id, directory: item.directory };
-      // Also inspect the returned target: an automatic create may race another
-      // registration and reuse its archived row. Never open/restore that row.
-      if (project.archivedAt) {
-        results.push({ ...base, status: 'skipped', reason: 'archived-target', target });
-        continue;
-      }
-      // Once registered, finish the mount and report it even if cancellation
-      // arrives. Cancellation is checked before the next item, not after commit.
-      const opened = await openProject(project.id);
-      if (opened.success) await ensureRegisteredProjectGroup(project);
-      results.push({ ...base, target,
-        status: opened.success ? existing ? 'exists' : 'imported' : 'failed',
-        ...(opened.success ? {} : { reason: 'open-failed' as const }),
-      });
-    } catch {
-      options.signal?.throwIfAborted();
-      results.push({ ...base, status: 'failed', reason: 'target-unavailable' });
-    } finally { release?.(); }
+    results.push({ ...base, ...await registerImportedProject(item.directory, item.name, options.signal) });
   }
   return results;
 }

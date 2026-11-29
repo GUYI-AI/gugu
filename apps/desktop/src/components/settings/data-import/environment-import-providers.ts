@@ -2,23 +2,31 @@ import { rpcOn } from '@renderer/lib/ipc'
 import type { CodexTaskScan } from '@shared/core/session-import/codex-tasks'
 import {
   ENVIRONMENT_IMPORT_CATEGORIES,
-  type EnvironmentImportCategory, type EnvironmentImportScan, type EnvironmentImportSelection,
+  type EnvironmentImportCategory, type EnvironmentImportScan, type EnvironmentImportSelection, type EnvironmentImportSource,
 } from '@shared/core/session-import/environment-import'
 import type { ImportProvider, ImportResult, ImportPreparation } from './import-providers'
 import { i18n } from '@/i18n/runtime'
 import { importError } from '@shared/core/session-import/import-error-code'
+import { GROK_EXPORT_PROMPT } from '@shared/core/session-import/grok-bot/grok-import'
 
 const emptyResult = (): ImportResult => ({ imported: [], entities: [], details: [], existing: 0, failed: 0 })
 
-function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>): ImportProvider {
+const SOURCES = {
+  codex: { label: 'ChatGPT', iconId: 'codex', supportsAutomaticSync: true },
+  'grok-bot': { label: 'Grok Bot', iconId: 'grok', supportsAutomaticSync: false, exportMessage: GROK_EXPORT_PROMPT },
+  workbuddy: { label: 'WorkBuddy', iconId: 'codebuddy', supportsAutomaticSync: false },
+} satisfies Record<EnvironmentImportSource, { label: string; iconId: string; supportsAutomaticSync: boolean; exportMessage?: string }>
+
+function categoryProvider(source: EnvironmentImportSource, category: Exclude<EnvironmentImportCategory, 'tasks'>): ImportProvider {
   let preview: EnvironmentImportScan | undefined
+  const { label, iconId, supportsAutomaticSync, ...rest } = SOURCES[source]
   const provider: ImportProvider = {
-    id: `codex:${category}`, label: 'ChatGPT', iconId: 'codex', sourceId: 'codex', sourceLabel: 'ChatGPT', category,
-    localOnly: true, supportsAutomaticSync: true,
+    id: `${source}:${category}`, label, iconId, sourceId: source, sourceLabel: label, category,
+    localOnly: true, supportsAutomaticSync, ...('exportMessage' in rest ? { exportMessage: rest.exportMessage } : {}),
     async scan(deviceId) {
       if (deviceId) return null
-      preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category)
-      return { count: preview.count, pending: false }
+      preview = await rpcOn(null).sessionImport.scanEnvironmentImport(category, source)
+      return preview.absent ? null : { count: preview.count, pending: false }
     },
     capture(seen) {
       // Freeze the preview when queued, rather than importing a later scan.
@@ -46,7 +54,7 @@ function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>)
     signal.addEventListener('abort', cancel, { once: true })
     try {
       signal.throwIfAborted()
-      const read = await api.importEnvironmentCategory({ requestId, category, selection })
+      const read = await api.importEnvironmentCategory({ requestId, source, category, selection })
       for (const item of read.items) {
         result.details!.push({ id: item.localSourceId, title: item.name, category, status: item.status === 'ready' ? 'failed' : item.status, reason: item.reason })
         if (item.status === 'imported') result.entities!.push({ id: item.localSourceId, title: item.name, category })
@@ -60,8 +68,13 @@ function categoryProvider(category: Exclude<EnvironmentImportCategory, 'tasks'>)
   return provider
 }
 
-export const codexEnvironmentProviders = ENVIRONMENT_IMPORT_CATEGORIES
-  .filter((kind): kind is Exclude<EnvironmentImportCategory, 'tasks'> => kind !== 'tasks').map(categoryProvider)
+const environmentCategories = ENVIRONMENT_IMPORT_CATEGORIES
+  .filter((kind): kind is Exclude<EnvironmentImportCategory, 'tasks'> => kind !== 'tasks')
+export const codexEnvironmentProviders = environmentCategories.map(category => categoryProvider('codex', category))
+/** Each Bot a Grok Bot export in Downloads holds; the Bot writes that export when sent GROK_EXPORT_PROMPT. */
+export const grokBotEnvironmentProviders = environmentCategories.map(category => categoryProvider('grok-bot', category))
+/** WorkBuddy's assistant, experts and agents on this computer. */
+export const workBuddyEnvironmentProviders = environmentCategories.map(category => categoryProvider('workbuddy', category))
 
 /** Local Codex uses the complete-lineage task importer; remote hosts retain their existing path. */
 export function withCodexTaskImport(transcripts: ImportProvider): ImportProvider {

@@ -13,7 +13,7 @@ import '@/styles/tokens.css'
 import '@/components/settings/data-import/data-import.css'
 
 const state = vi.hoisted(() => ({
-  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending'>,
+  counts: {} as Record<string, number | 'error' | 'unknown' | 'pending' | 'absent'>,
   enqueue: vi.fn(), refresh: vi.fn(), cancel: vi.fn(), cancelAutomatic: vi.fn(),
   owners: { fixture: { automatic: true, sources: ['codex'], categories: ['tasks'] as string[] } },
   update: vi.fn(),
@@ -29,6 +29,7 @@ vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/rep
   useReplicas: (_source: unknown, keys: [string, string | null][]) => keys.map(([id, deviceId]) => state.counts[id] === 'error'
     ? { state: 'error', error: new Error('fixture'), retry: async () => { state.refresh(id, deviceId) } }
     : state.counts[id] === 'unknown' ? { state: 'unknown' }
+    : state.counts[id] === 'absent' ? { state: 'value', value: null }
     : { state: 'value', value: { count: typeof state.counts[id] === 'number' ? state.counts[id] : 0, pending: state.counts[id] === 'pending' } }),
 }))
 vi.mock('@/components/settings/data-import/import-replicas', () => ({ importSourceCounts: { refresh: state.refresh } }))
@@ -167,3 +168,19 @@ it('shows a confirmed empty native source without a perpetual checking label', a
   expect(harness.container.querySelector('.gg-import-row button')!.hasAttribute('disabled')).toBe(true);
 });
 
+
+it('offers a source its export message, and totals only the categories this computer has', async () => {
+  const grok = providers.map(provider => ({ ...provider, id: provider.id.replace('codex', 'grok-bot'), sourceId: 'grok-bot',
+    label: 'Grok Bot', sourceLabel: 'Grok Bot', exportMessage: 'Write your setup as grok-bot-export.' }))
+  grok.forEach((provider, index) => { state.counts[provider.id] = index + 1 })
+  state.counts[grok[0]!.id] = 'absent'
+  await harness.render(withQueries(<LocalImportSources providers={grok} ownerId="fixture" jobs={[]} />))
+  await clickElement(harness.container.querySelector('.gg-import-source [aria-expanded]')!)
+  expect(harness.container.querySelector('.gg-import-source')!.textContent).toContain('14')
+  const rows = [...harness.container.querySelectorAll('.gg-import-row')]
+  expect(rows[0]!.textContent).toContain(i18n.t('settings.dataImport.exportMessage', { ns: 'main', source: 'Grok Bot' }))
+  expect(rows[0]!.querySelector('button')!.textContent).toBe(i18n.t('settings.dataImport.copyExportMessage', { ns: 'main' }))
+  expect(rows[1]!.textContent).toContain(i18n.t('settings.dataImport.categoryUnavailable', { ns: 'main' }))
+  await clickElement(importAll())
+  expect(state.enqueue.mock.calls.map(call => call[1].provider.category)).toEqual(['projects', 'memories', 'skills', 'connectors'])
+})

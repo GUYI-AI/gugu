@@ -12,6 +12,7 @@ import type { CursorSelection } from './cursor'
 import { runCursorProcess } from './cursor-process'
 import { desktopWorkerPath } from '../session/main/worker-manifest'
 import { ExternalHistoryStore } from './store'
+import { readGrokChats } from '../session/main/core/environment-import/grok-bot'
 
 type ImportRun = {
   id: string
@@ -32,7 +33,7 @@ type Scope = {
 const BATCH_SIZE = 10
 
 function parseSource(source: unknown): ExternalImportSource {
-  if (source === 'chatgpt' || source === 'cursor') return source
+  if (source === 'chatgpt' || source === 'cursor' || source === 'grok-bot') return source
   throw new Error('Unsupported import source')
 }
 
@@ -105,6 +106,25 @@ export function registerExternalImportIpc(input: {
       if (reply.result.done === reply.result.total) state.runs.delete(id)
       return reply.result
     } finally { run.pending = false }
+  })
+
+  input.ipc.handle(channels.grokScan, (event): ExternalImportScan | null => {
+    const state = scope(event)
+    if (!state) return null
+    const chats = readGrokChats()
+    return chats ? { count: chats.filter(chat => !history().has(state.owner, 'grok-bot', chat.sourceId)).length, pending: false } : null
+  })
+
+  input.ipc.handle(channels.grokImport, (event): ExternalImportBatch => {
+    const state = requireScope(event)
+    const chats = readGrokChats() ?? []
+    const batch: ExternalImportBatch = { imported: [], alreadyImported: 0, failed: 0, done: chats.length, total: chats.length }
+    for (const chat of chats) {
+      const added = history().import(state.owner, 'grok-bot', chat)
+      if (added) batch.imported.push(added)
+      else batch.alreadyImported++
+    }
+    return batch
   })
 
   input.ipc.handle(channels.cancel, (event, id: string) => {

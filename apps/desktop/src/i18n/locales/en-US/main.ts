@@ -868,6 +868,10 @@ export default {
       "categoryResults": "Import results",
       "configurationImported": "Imported {{count}} configuration items",
       "configurationOnly": "Connector configuration imported; sign-in must be checked separately",
+      "exportMessage": "First, have {{source}} export itself",
+      "exportMessageHint": "Send this message to each Bot in {{source}}. It saves grok-bot-export-<name>.json to your Downloads folder; then choose Refresh.",
+      "copyExportMessage": "Copy message",
+      "exportMessageCopied": "Message copied",
 
       "machineList": "Devices",
       "appTab": "Import from other apps",

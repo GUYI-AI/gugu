@@ -850,6 +850,10 @@ export default {
       "categoryResults": "导入结果",
       "configurationImported": "已导入 {{count}} 项配置",
       "configurationOnly": "连接器仅导入配置，登录状态需单独确认",
+      "exportMessage": "先让 {{source}} 把自己导出来",
+      "exportMessageHint": "把这条消息发给 {{source}} 里的每个 Bot。它会把 grok-bot-export-<名字>.json 存进「下载」文件夹，存好后点「刷新」。",
+      "copyExportMessage": "复制消息",
+      "exportMessageCopied": "消息已复制",
 
       "machineList": "设备",
       "appTab": "导入其他应用数据",

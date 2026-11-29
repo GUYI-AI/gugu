@@ -18,6 +18,8 @@ import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choi
 import type { ImportProvider } from './import-providers'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
 import { importFailureDescription } from './import-failure-copy'
+import { copyTextWithFeedback } from '@/lib/copyTextWithFeedback'
+import { useCopyConfirmation } from '@/hooks/useCopyConfirmation'
 
 type SourceReading = ReturnType<typeof useReplicas<[string, string | null], Awaited<ReturnType<ImportProvider['scan']>>>>[number]
 
@@ -122,6 +124,16 @@ export function FoldingRow({ label, open, onToggle, children, control, className
   )
 }
 
+function ExportMessageRow({ source, message }: { source: string; message: string }) {
+  const { t } = useTranslation('main')
+  const { copied, confirm } = useCopyConfirmation(message)
+  return (
+    <SettingsRow title={t('settings.dataImport.exportMessage', { source })} description={t('settings.dataImport.exportMessageHint', { source })}
+      className="gg-import-row" control={<Button variant="secondary" size="sm" onClick={() => { void copyTextWithFeedback(message).then(confirm, () => {}) }}>
+        {copied ? <Check size={16} /> : null}{t(copied ? 'settings.dataImport.exportMessageCopied' : 'settings.dataImport.copyExportMessage')}</Button>} />
+  )
+}
+
 function ImportRow({ label, job, children }: { label: ReactNode; job?: ImportJob; children: ReactNode }) {
   return (
     <SettingsRow title={label} control={children}
@@ -142,8 +154,10 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
         const failed = rows.some(({ reading }) => reading?.state === 'error')
         const settled = rows.every(({ reading }) => reading?.state === 'error'
           || (reading?.state === 'value' && (reading.value === null || sourceCount(reading) !== undefined)))
-        const ready = rows.every(({ reading }) => sourceCount(reading) !== undefined)
-        const total = ready ? rows.reduce((sum, { reading }) => sum + sourceCount(reading)!, 0) : undefined
+        // A category this computer has no source for (scan answered null) neither blocks nor adds to the total.
+        const present = rows.filter(({ reading }) => !(reading?.state === 'value' && reading.value === null))
+        const ready = present.length > 0 && present.every(({ reading }) => sourceCount(reading) !== undefined)
+        const total = ready ? present.reduce((sum, { reading }) => sum + sourceCount(reading)!, 0) : undefined
         const active = jobs.some(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id))
         const first = group.providers[0]!
         return (
@@ -154,12 +168,13 @@ export function LocalImportSources({ providers, ownerId, jobs }: RowsProps) {
             onToggle={() => setOpen(open === group.id ? null : group.id)}
             control={
               <Button variant="secondary" size="sm" disabled={!ready || !total || active}
-                onClick={() => rows.forEach(({ provider, reading }) => {
+                onClick={() => present.forEach(({ provider, reading }) => {
                   const count = sourceCount(reading)
                   if (count) enqueueImport(ownerId, { devices: [{ deviceId: null, deviceName: t('settings.dataImport.thisComputer'), count }], provider }, t)
                 })}>{t('settings.dataImport.importAll')}</Button>}>
+            {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
             {(first.historyOnly ? ['tasks'] as const : ENVIRONMENT_IMPORT_CATEGORIES).map(category => {
-              const source = rows.find(({ provider }) => (provider.category ?? 'tasks') === category)
+              const source = present.find(({ provider }) => (provider.category ?? 'tasks') === category)
               const job = source ? findJob(jobs, source.provider.id, null) : undefined
               const count = sourceCount(source?.reading)
               return (

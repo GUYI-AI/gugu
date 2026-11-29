@@ -80,6 +80,25 @@ function cursorProvider(open: NonNullable<ImportProvider['openImportedSession']>
   }
 }
 
+/** Grok Bot chats join the Grok Bot card as its Tasks row; the Bots themselves come from environment-import-providers. */
+function grokBotHistoryProvider(open: NonNullable<ImportProvider['openImportedSession']>): ImportProvider {
+  return {
+    ...historyProvider('grok-bot', 'Grok Bot', 'grok', open),
+    sourceId: 'grok-bot', sourceLabel: 'Grok Bot', category: 'tasks',
+    async scan(deviceId) {
+      const ipc = localIpc(deviceId)
+      return ipc ? await ipc.invoke(channels.grokScan) as ExternalImportScan | null : null
+    },
+    async importAll(deviceId, onProgress, signal) {
+      signal.throwIfAborted()
+      onProgress(0, 1)
+      const batch = await requireLocalIpc(deviceId).invoke(channels.grokImport) as ExternalImportBatch
+      onProgress(batch.done, batch.total)
+      return { imported: batch.imported, existing: batch.alreadyImported, failed: batch.failed }
+    },
+  }
+}
+
 export function useExternalImportProviders() {
   const { t } = useTranslation('main')
   const { user } = useAuth()
@@ -96,6 +115,7 @@ export function useExternalImportProviders() {
     return [
       historyProvider('chatgpt', t('settings.dataImport.chatgptExport'), 'codex', open),
       cursorProvider(open),
+      grokBotHistoryProvider(open),
     ]
   }, [ownerId, t])
 
