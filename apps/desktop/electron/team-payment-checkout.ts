@@ -10,10 +10,10 @@ interface Dependencies {
   open(input: { url: string; parameters: Record<string, string>; closed(): void }): OpenedPayment
   report(error: unknown): void
 }
-export type TeamPaymentAnswer = { ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }
+export type TeamPaymentAnswer = { ok: true; order?: TeamTopupOrder } | { ok: false; error: { code: string } }
 const safeCodes = new Set(['unauthenticated', 'team_identity_required', 'forbidden', 'membership_disabled', 'region_mismatch',
   'invalid_request', 'invalid_amount', 'quote_expired', 'idempotency_conflict', 'coupon_invalid', 'coupon_unavailable',
-  'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed', 'payment_expired'])
+  'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed'])
 function sessionIdentity(auth: Auth | null): string | null {
   if (!auth?.userId || !auth.accessToken) return null
   try {
@@ -29,7 +29,7 @@ const record = (value: unknown): Record<string, unknown> => {
 /** The renderer supplies only an approved intent. URLs and form signatures come from the verified server response. */
 export function createTeamPaymentCheckout(deps: Dependencies) {
   let identity: string | null = null, generation = 0
-  const windows = new Map<string, OpenedPayment & { order: TeamTopupOrder }>()
+  const windows = new Map<string, OpenedPayment>()
   const pending = new Map<string, { fingerprint: string; result: Promise<TeamPaymentAnswer> }>()
   function identityChanged(auth: Auth | null) {
     const next = sessionIdentity(auth)
@@ -39,31 +39,13 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
     windows.clear()
   }
   async function run(value: unknown): Promise<TeamPaymentAnswer> {
-    const receivedAt = performance.now()
     try {
       const auth = await deps.auth(), raw = record(value)
       if (!auth || !sessionIdentity(auth)) throw new TeamCheckoutError('unauthenticated')
       if (raw.actorId !== auth.userId || typeof raw.teamId !== 'string') throw new TeamCheckoutError('team_identity_required')
-      const serverTime = raw.serverTime
-      if (typeof serverTime !== 'number' || !Number.isFinite(serverTime) || Math.abs(serverTime) > 8.64e15)
-        throw new TeamCheckoutError('invalid_request')
       const intent = readTeamCheckoutIntent(raw, auth.userId, raw.teamId)
       identityChanged(auth)
       const started = generation, key = `${intent.actorId}:${intent.teamId}:${intent.key}`
-      if (raw.action === 'settled') {
-        // Only the authenticated main renderer can use this IPC. Its existing, validated
-        // order read is a close notification, never a financial settlement instruction.
-        const receipt = record(raw.receipt)
-        if (!intent.orderId || receipt.id !== intent.orderId || receipt.teamId !== intent.teamId) throw new TeamCheckoutError('invalid_response')
-        const checked = readTeamTopupOrder({ out_trade_no: receipt.id, team_id: receipt.teamId,
-          credited_credits: String(receipt.credits), amount_cny: receipt.amountCny, status: receipt.status }, { teamId: intent.teamId, id: intent.orderId })
-        const opened = windows.get(key)
-        if (checked.status === 'pending' || checked.credits !== intent.quote.credits || checked.amountCny !== intent.quote.amountCny
-          || opened && (opened.order.id !== checked.id || opened.order.credits !== checked.credits || opened.order.amountCny !== checked.amountCny))
-          throw new TeamCheckoutError('invalid_response')
-        opened?.close(); windows.delete(key)
-        return { ok: true, order: checked }
-      }
       const response = await deps.fetch(`${deps.url().replace(/\/$/, '')}/functions/v1/pay-create`, {
         method: 'POST', headers: { apikey: deps.anonKey(), Authorization: `Bearer ${auth.accessToken}`, 'Content-Type': 'application/json',
           'x-gugu-credit-unit-version': '2' },
@@ -88,10 +70,6 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
         windows.get(key)?.close(); windows.delete(key)
         return { ok: true, order }
       }
-      // Quote expiry bounds this checkout entry, not the provider's undocumented QR lifetime.
-      // Recover the original receipt above first, including an acknowledgment lost before orderId was saved.
-      // Share the renderer clock, advancing only by monotonic time spent handling this IPC.
-      if (quote.expiresAt <= serverTime + performance.now() - receivedAt) throw new TeamCheckoutError('payment_expired')
       if (!windows.has(key)) {
         if (typeof data.pay_url !== 'string' || data.pay_url.length > 2048) throw new TeamCheckoutError('invalid_response')
         const target = new URL(data.pay_url), parameters = record(data.pay_params)
@@ -99,10 +77,8 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
           || Object.values(parameters).some(item => typeof item !== 'string')
           || parameters.money !== order.amountCny || parameters.out_trade_no !== order.id
           || parameters.type !== intent.payType) throw new TeamCheckoutError('invalid_response')
-        const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => {
-          if (windows.get(key) === tracked) windows.delete(key)
-        } })
-        const tracked = { ...payment, order }; windows.set(key, tracked)
+        const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => windows.delete(key) })
+        windows.set(key, payment)
         try { await payment.ready } catch (cause) {
           payment.close(); windows.delete(key)
           deps.report(cause)
@@ -124,8 +100,10 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       try {
         const raw = record(value)
         if (typeof raw.actorId !== 'string' || typeof raw.teamId !== 'string' || typeof raw.key !== 'string') throw new TeamCheckoutError('invalid_request')
-        key = `${raw.actorId}:${raw.teamId}:${raw.key}`; fingerprint = JSON.stringify({ ...raw, serverTime: undefined })
+        key = `${raw.actorId}:${raw.teamId}:${raw.key}`; fingerprint = JSON.stringify(value)
       } catch { return Promise.resolve({ ok: false, error: { code: 'invalid_request' } }) }
+      // The main renderer saw this order leave pending; closing the cashier is all that is left.
+      if (record(value).action === 'settled') { windows.get(key)?.close(); windows.delete(key); return Promise.resolve({ ok: true }) }
       const existing = pending.get(key)
       if (existing) return existing.fingerprint === fingerprint ? existing.result
         : Promise.resolve({ ok: false, error: { code: 'idempotency_conflict' } })

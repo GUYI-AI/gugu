@@ -6,11 +6,11 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType, type TeamTopupOrder } from '../../../shared/team-topup'
+import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType } from '../../../shared/team-topup'
 import { useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
 import { TeamDialog } from './TeamPrimitives'
-import { closeSettledTeamPayment, createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from './topup-checkout'
+import { createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from './topup-checkout'
 
 function moveRadio<T extends number | string>(event: KeyboardEvent<HTMLDivElement>, values: readonly T[], current: T | null, choose: (value: T) => void) {
   const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
@@ -29,7 +29,6 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const [amountText, setAmountText] = useState('500'), [couponText, setCouponText] = useState(''), [couponCode, setCouponCode] = useState('')
   const [method, setMethod] = useState<TeamPayType>('alipay'), [intent, setIntent] = useState<TeamCheckoutIntent | null>(null)
   const [initialized, setInitialized] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
-  const [closeFailed, setCloseFailed] = useState<{ intent: TeamCheckoutIntent; order: TeamTopupOrder } | null>(null)
   const [, tick] = useState(0), alive = useRef(true), settled = useRef<string | null>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
@@ -49,7 +48,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     if (!deadline || deadline <= serverNow()) return
     const timer = setTimeout(() => tick(value => value + 1), Math.max(0, deadline - serverNow() + 1))
     return () => clearTimeout(timer)
-  }, [offered, intent, expired, entryExpired])
+  }, [offered, intent])
   const order = useReplica(teamTopupOrder, admin && intent?.orderId
     ? [teamId, intent.orderId, intent.quote.amountCny, intent.quote.credits] : null)
   const settledOrder = order.state === 'value' ? order.value : undefined
@@ -60,9 +59,8 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     settled.current = value.id
     try {
       checkout.clear(); setIntent(null); setNotice(t(value.status === 'paid' ? 'paymentPaid' : 'paymentFinished'))
-      void closeSettledTeamPayment(intent, value, openPayment).catch(cause => {
-        if (alive.current) { setCloseFailed({ intent, order: value }); setError(teamErrorCopy(cause, t)) }
-      })
+      // Only closes the cashier; if that fails the user can close it by hand.
+      void openPayment(intent, 'settled').catch(() => undefined)
       void onSettled().catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
     } catch (cause) { setError(teamErrorCopy(cause, t)) }
   }, [settledOrder, checkout, onSettled, t, busy, intent, openPayment])
@@ -102,7 +100,6 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const displayed = intent?.quote ?? current
   return <TeamDialog title={t('recharge')} onClose={() => { if (!busy) onClose() }} actions={<>
     <Button onClick={onClose} disabled={busy}>{t('close')}</Button>
-    {intent && !entryExpired && <Button disabled={busy} onClick={() => { void restart() }}>{t('replacePayment')}</Button>}
     <Button variant="primary" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void (entryExpired ? restart() : pay()) }}>
       {busy ? t('creatingPayment') : entryExpired ? t('replacePayment') : intent ? t('continuePayment') : displayed ? t('payAmount', { amount: money(displayed.amountCny) }) : t('pay')}
     </Button>
@@ -143,12 +140,6 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     </p>}
     {intent && <p role="status" className="gg-team-muted">{t(entryExpired ? 'paymentExpired' : 'paymentPending')}</p>}
     {orderFailure && order.state !== 'unknown' && <p role="alert" className="gg-team-error">{teamErrorCopy(orderFailure, t)}<Button onClick={() => { void order.retry?.() }}>{t('retry')}</Button></p>}
-    {error && <p role="alert" className="gg-team-error">{error}{closeFailed && <Button disabled={busy} onClick={() => {
-      setBusy(true)
-      void closeSettledTeamPayment(closeFailed.intent, closeFailed.order, openPayment)
-        .then(() => { if (alive.current) { setCloseFailed(null); setError('') } })
-        .catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
-        .finally(() => { if (alive.current) setBusy(false) })
-    }}>{t('retry')}</Button>}</p>}
+    {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
 }
