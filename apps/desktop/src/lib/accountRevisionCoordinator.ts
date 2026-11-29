@@ -303,6 +303,14 @@ export function createAccountRevisionCoordinator(
     claimCounts.set('message_created', 1)
   }
 
+  // The list reads these from the chat channels now (listChannels); an open conversation may still claim them for its
+  // own window. With none open nobody would, and an unclaimed one holds back every later revision: the account takes
+  // them as read.
+  const listedOnChannels: AccountRevisionEvent[] = ['message_deleted', 'delivery_changed', 'member_read_changed', 'member_stream_read_changed']
+  if (!messages) listedOnChannels.push('message_created')
+  registrations.add({ events: new Set(listedOnChannels), consumed: new Set(), failures: 0, retryAt: null, listener: () => undefined })
+  for (const event of listedOnChannels) claimCounts.set(event, (claimCounts.get(event) ?? 0) + 1)
+
   // A declared attachment's bytes arrived or were refused: the account owns this event (an unclaimed one would hold back
   // every later revision); the message's bubbles read their file again.
   registrations.add({ events: new Set(['message_file_changed']), consumed: new Set(), failures: 0, retryAt: null,

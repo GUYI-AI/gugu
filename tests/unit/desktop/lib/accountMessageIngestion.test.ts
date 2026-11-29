@@ -230,3 +230,21 @@ it('calls a repository subscriber again only when what it selected changed', asy
   await repository.transaction(tx => tx.putIdentity(displayIdentity('peer')))
   expect(seen).toEqual([[], ['peer']])
 })
+
+// Seen on the product 11-29: with no conversation open a read revision had no consumer, and as the head of the inbox it
+// held back every later one (a deletion from another device never reached the list).
+it('a message-class revision no open conversation claims does not hold back the ones after it', async () => {
+  const r = await rig()
+  const seat = vi.fn()
+  r.coordinator.subscribe('chat_members_changed', seat)
+  await r.send(
+    { revision: '1', event: 'member_read_changed', payload: { chat_id: 'room', entity_id: 'viewer', version: 2, stream_id: 'main:room' } },
+    { revision: '2', event: 'delivery_changed', payload: { chat_id: 'room', entity_id: 'm1', device_id: 'd1', status: 'read' } },
+    { revision: '3', event: 'member_stream_read_changed', payload: { chat_id: 'room', entity_id: 'viewer' } },
+    { revision: '4', event: 'message_deleted', payload: { chat_id: 'room', entity_id: 'm1' } },
+    { revision: '5', event: 'chat_members_changed', payload: { chat_id: 'room', user_id: 'viewer', kind: 'own', tombstone: false } },
+  )
+  expect(seat.mock.calls.flatMap(([operations]) => operations.map((operation: AccountRevisionOperation) => operation.revision))).toEqual(['5'])
+  // All five acknowledged: none stays in the inbox.
+  expect(r.repository.snapshot().view.filter(view => view.key.startsWith('account-revision-operation:'))).toEqual([])
+})
