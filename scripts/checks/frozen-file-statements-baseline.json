@@ -3,6 +3,6 @@
   "apps/desktop/src/store/chat.tsx": 576,
   "apps/desktop/src/components/ChatAreaPanel.tsx": 284,
   "apps/desktop/src/components/ContactsPanel.tsx": 415,
-  "apps/desktop/src/components/chat/GroupMembersSection.tsx": 152,
+  "apps/desktop/src/components/chat/GroupMembersSection.tsx": 134,
   "apps/desktop/src/components/chat/MessageBubble.tsx": 194
 }
