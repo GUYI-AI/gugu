@@ -125,7 +125,7 @@ export interface ChatContextValue {
   threadScope: ThreadScope
   // 打开/关闭话题视图：传 rootId 打开并拉取该话题消息；传 null 回到主时间线。
   openThread: (rootId: string | null) => void
-  // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ N 条新消息」),jumpToUnreadEntry 跳过去。
+  // @@@6530 列表点开有未读的会话停在最新处;unreadEntry = 这次打开时的第一条未读(「↑ 新消息」),jumpToUnreadEntry 跳过去。
   openUnreadChat: (chatId: string, alreadyOpen?: boolean) => Promise<void>
   unreadEntry?: CapturedUnreadEntry | null
   jumpToUnreadEntry: (viewport?: HTMLElement | null) => Promise<void>

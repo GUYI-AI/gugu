@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { cloudReadTarget, writeRead } from './readWriter'
 import {
   openStreamAtLocator as runOpenStreamAtLocator,
@@ -122,7 +122,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
         },
         // An opening that landed on a message addressed to you reads as it is seen: going back up to its first
         // unread must not read past what is still below.
-        markRead: async (currentTarget, commit) => { assertCurrent(); if (!saved?.first_addressed_message_id) await writeRead(cloudReadTarget(currentTarget.chatId, null, commit.readSeq)) },
+        markRead: async (currentTarget, commit) => { assertCurrent(); if (!saved?.first_call) await writeRead(cloudReadTarget(currentTarget.chatId, null, commit.readSeq)) },
         refreshChats: () => { assertCurrent(); return deps.loadChats({ acceptEmpty: true }) },
       })
     } catch (error) {
@@ -135,12 +135,15 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
   }, [waitForChatOpen, consumeUnreadEntry])
 
   // @@@6530 微信式打开:有未读的会话也停在最新处,与已读会话同一条路(尾部对账落定时水位提交到尾、角标清零)。
-  // 第一条未读只记下来给「↑ N 条新消息」,点了才走上面的定位;当前会话再点仍直接定位。
+  // 第一条未读只记下来给「↑ 新消息」,点了才走上面的定位;当前会话再点仍直接定位。
   const captureUnreadEntry = useCallback((chatId: string) => {
-    const locator = unreadLocatorOf(deps.chatsRef.current.find((chat) => chat.id === chatId))
-    if (locator) {
-      const saved = locator
-      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, consume: () => consumeUnreadEntry(chatId, saved) }
+    const chat = deps.chatsRef.current.find((row) => row.id === chatId)
+    const locator = unreadLocatorOf(chat)
+    if (locator && chat) {
+      // Something calling on you: the pill says how many and lands on the first of them; otherwise on the first unread.
+      const calls = locator.first_call ? chat.calls : 0
+      const saved = locator.first_call ? { ...locator, message_id: locator.first_call.message_id, message_seq: locator.first_call.seq } : locator
+      const entry = { chatId, epoch: getMessageSnapshotEpoch(chatId), locator: saved, calls, consume: () => consumeUnreadEntry(chatId, saved) }
       setUnreadEntries((previous) => ({ ...previous, [chatId]: entry }))
     } else dropUnreadEntry(chatId) // an opening with nothing new has no first unread: an earlier opening's pill goes
   }, [deps.chatsRef, getMessageSnapshotEpoch, consumeUnreadEntry, dropUnreadEntry])
@@ -190,7 +193,7 @@ export function useChatUnreadStreamNavigation(deps: Deps) {
 }
 
 /**
- * @@@presented-unread-entry — 「↑ N 条新消息」属于一次打开,打开在呈现它的那一面上结束:这一面不再显示这条会话
+ * @@@presented-unread-entry — 「↑ 新消息」属于一次打开,打开在呈现它的那一面上结束:这一面不再显示这条会话
  * (换会话、卸载、整面藏起)时,把它拿着的那条 entry 消掉。再进来时有新未读就重新记一条,没有就没有提示。
  * ❌ 靠「账号那条线还在不在观察这个群」判离开:侧栏打开的群只换会话页的块,不动账号的当前会话,那条线一直观察着上一个群。
  * StrictMode 的卸了再挂与换成新 entry 同一拍里认领回来,不算结束(微任务里再判)。
@@ -206,14 +209,4 @@ export function usePresentedUnreadEntry(entry: CapturedUnreadEntry | null | unde
       queueMicrotask(() => { if (claimed.current !== shown) shown.consume() })
     }
   }, [shown])
-}
-
-/**
- * 「↑ N 条新消息」的 N:从这次打开时的第一条未读起，当前窗口里别人发的条数(一次发的几个文件算一条,#2581)。
- * 窗口没够到第一条未读就写成「N+」。服务端不数未读总数，这个数只从本地来。
- */
-export function unreadAboveCount(firstUnreadSeq: number, messages: readonly MessageItem[]): number | string {
-  const counted = messages.filter((message) => message.seq >= firstUnreadSeq && !message.is_mine)
-  const above = counted.filter((message) => !message.send_group_id).length + new Set(counted.flatMap((message) => message.send_group_id ? [message.send_group_id] : [])).size
-  return messages.some((message) => message.seq > 0 && message.seq <= firstUnreadSeq) ? above : `${above}+`
 }

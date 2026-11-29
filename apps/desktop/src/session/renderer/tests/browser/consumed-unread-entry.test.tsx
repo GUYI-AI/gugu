@@ -110,7 +110,7 @@ async function renderConversation(width: number, naturallySeen = false) {
       <div data-window-head={messages[0]?.id} style={{ height: 560, width: '100%', display: hidden ? 'none' : 'flex', flexDirection: 'column' }}>
       {!emptySearch && <MessageList rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={memory.setScrollerRef}
         initialTopMostItemIndex={memory.openLocation()} followTail={!pending && !window.hasNewer} onAtBottomChange={onAtBottomChange}
-        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, label: 'Jump to first unread', onJump: jump, onSeen: entry.consume } : null} />}
+        unreadAbove={entry ? { messageId: entry.locator.message_id, messageSeq: entry.locator.message_seq, calls: 0, onJump: jump, onSeen: entry.consume } : null} />}
     </div></>
   }
   slotHarness = createReactHarness()
@@ -118,7 +118,7 @@ async function renderConversation(width: number, naturallySeen = false) {
   await renderWithAppProviders(harness, createElement(Host))
   await until('the long conversation has completed its initial tail layout', () => Number(scroller()?.querySelector('[aria-setsize]')?.getAttribute('aria-setsize')) === 40)
   if (!naturallySeen) {
-    await page.getByRole('button', { name: 'Jump to first unread' }).click()
+    await page.getByRole('button', { name: /↑/ }).click()
     await until('unread navigation confirms the visible row or reports its failure', () => confirmed.mock.calls.length > 0 || rejected.mock.calls.length > 0)
     expect(confirmed).toHaveBeenCalledWith(`m${target}`)
   }

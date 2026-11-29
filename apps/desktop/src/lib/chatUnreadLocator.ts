@@ -2,7 +2,7 @@ import { cloudReadTarget, nativeItemId, writeRead } from './readWriter'
 import type { NativeUnreadTarget } from './nativeUnreadTargets'
 import { captureBulkReadIntent, manualUnreadAfterBulkReads } from './bulkReadIntent'
 import { UI_EVENTS } from './uiEvents'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatMessagePosition, MessageItem } from '@gugu/core/shared/types/chat'
 import { chatHasUnread } from '@gugu/core/shared/ui/chatModels'
 import { persistManualUnread } from '../store/chatRealtimeMutations'
 import { rendererLogger } from './log'
@@ -14,14 +14,14 @@ const unreadLocatorLog = rendererLogger('chat/unread-locator')
 export type UnreadLocator = {
   message_id: string
   message_seq: number
-  first_addressed_message_id: string | null
+  first_call: ChatMessagePosition | null
 }
 
 export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
   if (!chat?.first_unread) return null
   return {
     message_id: chat.first_unread.message_id, message_seq: chat.first_unread.seq,
-    first_addressed_message_id: chat.first_call?.message_id ?? null,
+    first_call: chat.first_call,
   }
 }
 
@@ -98,8 +98,12 @@ export type OpenableUnreadTarget = {
   locator: UnreadLocator
 }
 
-/** consume: ends this opening's entry (seen, jumped to, or no longer presented); a newer entry for the chat survives it. */
-export type CapturedUnreadEntry = OpenableUnreadTarget & { consume: () => void }
+/**
+ * The 「↑ 新消息」 entry of one opening. calls: what called on you when it opened (the list's red number): the pill shows it and
+ * the locator lands on the first of those; 0 = only news. consume: ends the entry (seen, jumped to, or no longer presented);
+ * a newer entry for the chat survives it.
+ */
+export type CapturedUnreadEntry = OpenableUnreadTarget & { calls: number; consume: () => void }
 
 export type UnreadMessageRevealRequest = {
   token: string

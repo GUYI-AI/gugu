@@ -11,7 +11,7 @@ vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitor
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 
-// An opening lands at the latest message with 「↑ N new messages」 for the first unread above. The tail reconcile that follows
+// An opening lands at the latest message with 「↑ New messages」 for the first unread above. The tail reconcile that follows
 // replaces the window's view (a new scroller element) while the first unread keeps its place in the rows. Scrolling the new
 // scroller up to that message must still end the pill: it used to keep listening to the scroller it first saw.
 let harness: ReturnType<typeof createReactHarness> | undefined
@@ -21,7 +21,7 @@ const group = chat({ id: 'group', kind: 'group', name: 'Group', ...unread(0), ne
 const messages = Array.from({ length: 40 }, (_, i) => message({ id: `m${i + 1}`, seq: i + 1, chat_id: 'group', sender_user_id: 'sender',
   created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}. ${'A long line in a busy group. '.repeat(i % 4 + 1)}` }))
 const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group', consume, locator: {
-  message_id: 'm20', message_seq: 20, first_addressed_message_id: null } })
+  message_id: 'm20', message_seq: 20, first_call: null }, calls: 0 })
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const scroller = () => harness!.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
 

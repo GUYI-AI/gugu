@@ -166,9 +166,7 @@ export default {
     "newMessages": "{{count}} new messages ↓",
     "newMessages_one": "{{count}} new message ↓",
     "newMessages_other": "{{count}} new messages ↓",
-    "unreadAbove": "↑ {{count}} new messages",
-    "unreadAbove_one": "↑ {{count}} new message",
-    "unreadAbove_other": "↑ {{count}} new messages",
+    "unreadAbove": "↑ New messages",
     "noMessages": "No messages yet. Send one to start chatting.",
     "mobileEmpty": { "title": "No messages yet", "hint": "Messages will appear here after they are sent" },
     "notificationLevel": {
