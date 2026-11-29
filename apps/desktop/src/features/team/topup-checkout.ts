@@ -1,10 +1,11 @@
 import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../shared/team-topup'
 
-export type OpenTeamPayment = (intent: TeamCheckoutIntent) => Promise<{ ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }>
+export type OpenTeamPayment = (intent: TeamCheckoutIntent, action?: 'replace') => Promise<{ ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }>
 const definitive = new Set(['invalid_amount', 'invalid_request', 'quote_expired', 'coupon_invalid', 'coupon_unavailable', 'coupon_not_applicable'])
 export function createTeamTopupCheckout(actorId: string, teamId: string, storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, open: OpenTeamPayment) {
   const key = `gugu:team-topup:v1:${actorId}:${teamId}`
   let flight: Promise<TeamCheckoutIntent> | null = null
+  let replacement: Promise<TeamTopupOrder> | null = null
   const read = (): TeamCheckoutIntent | null => {
     let raw: string | null
     try { raw = storage.getItem(key) } catch { throw new TeamCheckoutError('storage_unavailable') }
@@ -19,11 +20,13 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
   }
   const clear = () => { try { storage.removeItem(key) } catch { throw new TeamCheckoutError('storage_unavailable') } }
   async function perform(intent: TeamCheckoutIntent): Promise<TeamCheckoutIntent> {
+    if (replacement) throw new TeamCheckoutError('checkout_pending')
     if (flight) return flight
     flight = open(intent).then(answer => {
       if (!answer.ok) throw new TeamCheckoutError(answer.error.code)
       const order = answer.order
-      if (order.teamId !== teamId || order.credits !== intent.quote.credits || order.amountCny !== intent.quote.amountCny || !order.id.startsWith('gtt-'))
+      if (order.teamId !== teamId || order.credits !== intent.quote.credits || order.amountCny !== intent.quote.amountCny || !order.id.startsWith('gtt-')
+        || intent.orderId && order.id !== intent.orderId)
         throw new TeamCheckoutError('invalid_response')
       const accepted = { ...intent, orderId: order.id }; write(accepted); return accepted
     }).catch(cause => {
@@ -34,6 +37,25 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
   }
   return {
     read, clear,
+    restart(): Promise<TeamTopupOrder> {
+      if (replacement) return replacement
+      if (flight) throw new TeamCheckoutError('checkout_pending')
+      const intent = read()
+      if (!intent) throw new TeamCheckoutError('not_found')
+      // Resolve the original idempotency key before allowing another quote, even after response loss.
+      replacement = open(intent, 'replace').then(answer => {
+        if (!answer.ok) throw new TeamCheckoutError(answer.error.code)
+        const order = answer.order
+        if (order.teamId !== teamId || order.credits !== intent.quote.credits || order.amountCny !== intent.quote.amountCny
+          || !order.id.startsWith('gtt-') || intent.orderId && order.id !== intent.orderId) throw new TeamCheckoutError('invalid_response')
+        if (read()?.key !== intent.key) throw new TeamCheckoutError('context_changed')
+        clear(); return order
+      }).catch(cause => {
+        if (!intent.orderId && cause instanceof TeamCheckoutError && definitive.has(cause.code) && read()?.key === intent.key) clear()
+        throw cause
+      }).finally(() => { replacement = null })
+      return replacement
+    },
     start(quote: TeamTopupQuote, payType: TeamPayType) {
       const existing = read()
       if (existing) {
@@ -48,10 +70,10 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
     retry() { const intent = read(); if (!intent) throw new TeamCheckoutError('not_found'); return perform(intent) },
   }
 }
-export const openTeamPayment: OpenTeamPayment = async intent => {
+export const openTeamPayment: OpenTeamPayment = async (intent, action) => {
   const invoke = window.electronAPI?.invoke
   if (!invoke) throw new TeamCheckoutError('payment_unavailable')
-  const answer = await invoke('team-payment:open', intent)
+  const answer = await invoke('team-payment:open', action ? { ...intent, action } : intent)
   if (!answer || typeof answer !== 'object' || !('ok' in answer)) throw new TeamCheckoutError('invalid_response')
   const value = answer as Awaited<ReturnType<OpenTeamPayment>>
   if (value.ok !== true && value.ok !== false) throw new TeamCheckoutError('invalid_response')

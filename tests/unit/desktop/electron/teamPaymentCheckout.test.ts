@@ -1,8 +1,10 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createTeamPaymentCheckout } from '../../../../apps/desktop/electron/team-payment-checkout'
 import type { TeamCheckoutIntent } from '../../../../apps/desktop/shared/team-topup'
 const actor = '11111111-1111-4111-8111-111111111111', team = '22222222-2222-4222-8222-222222222222'
 const token = (session = 'session-a', expiry = 1) => `header.${Buffer.from(JSON.stringify({ session_id: session, exp: expiry })).toString('base64url')}.fixture-signature`
+const hosts: ReturnType<typeof createTeamPaymentCheckout>[] = []
+afterEach(() => { for (const host of hosts.splice(0)) host.close(); vi.useRealTimers() })
 function fixture() {
   let auth: { userId: string; accessToken: string } | null = { userId: actor, accessToken: token() }
   const intent: TeamCheckoutIntent = { version: 1, actorId: actor, teamId: team, payType: 'alipay', key: 'immutable-intent',
@@ -18,6 +20,7 @@ function fixture() {
   const close = vi.fn(), open = vi.fn((_page: Page) => ({ ready: Promise.resolve(), close })), report = vi.fn()
   const host = createTeamPaymentCheckout({ auth: async () => auth, url: () => 'https://owned-backend.invalid',
     anonKey: () => 'public-fixture-key', fetch: fetcher, open, report })
+  hosts.push(host)
   return { intent, data, fetcher, open, close, report, host, setAuth(next: typeof auth) { auth = next; host.identityChanged(auth) } }
 }
 it('uses current main Auth and server-owned form data, coalesces duplicate intent calls and returns no signatures', async () => {
@@ -83,4 +86,60 @@ it('keeps a safe coupon refusal separate from private server diagnostics', async
   const answer = await f.host.request(f.intent)
   expect(answer).toEqual({ ok: false, error: { code: 'coupon_unavailable' } })
   expect(f.open).not.toHaveBeenCalled(); expect(JSON.stringify(answer)).not.toContain('private')
+})
+it('resolves an expired intent but never reopens its old QR; replacement is explicit and leaves the order pending', async () => {
+  const f = fixture(); f.intent.quote.expiresAt = Date.now() - 1
+  expect(await f.host.request(f.intent)).toMatchObject({ ok: false, error: { code: 'payment_expired' } })
+  expect(f.open).not.toHaveBeenCalled()
+  expect(await f.host.request({ ...f.intent, action: 'replace' })).toMatchObject({ ok: true, order: { status: 'pending' } })
+  expect(f.open).not.toHaveBeenCalled()
+  for (const [, options] of f.fetcher.mock.calls) expect(JSON.parse(String(options?.body)).idempotency_key).toBe(f.intent.key)
+})
+it('closes the owned cashier when replacing an unpaid order without opening another payment or changing its key', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  expect(await f.host.request({ ...f.intent, action: 'replace' })).toMatchObject({ ok: true, order: { status: 'pending' } })
+  expect(f.close).toHaveBeenCalledTimes(1); expect(f.open).toHaveBeenCalledTimes(1)
+})
+it('closes after an authenticated matching paid receipt without depending on the provider return page', async () => {
+  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(f.close).toHaveBeenCalledTimes(1)
+  const [url, options] = f.fetcher.mock.calls[1]
+  const query = new URL(String(url))
+  expect(query.pathname).toBe('/functions/v1/team-billing')
+  expect(Object.fromEntries(query.searchParams)).toEqual({ action: 'order', team_id: team, out_trade_no: f.data.out_trade_no })
+  expect(options?.body).toBeUndefined()
+  expect(new Headers(options?.headers).get('authorization')).toBe(`Bearer ${token()}`)
+  await vi.advanceTimersByTimeAsync(30000); expect(f.fetcher).toHaveBeenCalledTimes(2)
+})
+it.each(['team_id', 'out_trade_no', 'amount_cny', 'credited_credits'])('does not treat a mismatched %s receipt as payment success', async field => {
+  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
+  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid', [field]: 'mismatch' } })))
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(f.close).not.toHaveBeenCalled(); expect(f.report).toHaveBeenCalled()
+})
+it('retries a failed receipt read and cancels reads when the user closes the cashier', async () => {
+  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
+  f.fetcher.mockRejectedValueOnce(new Error('network unavailable'))
+    .mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
+  await vi.advanceTimersByTimeAsync(3000); expect(f.close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(3000); expect(f.close).toHaveBeenCalledTimes(1)
+  const other = fixture(); await other.host.request(other.intent); other.open.mock.calls[0][0].closed()
+  await vi.advanceTimersByTimeAsync(6000); expect(other.fetcher).toHaveBeenCalledTimes(1)
+})
+it('ignores an old in-flight receipt after a session boundary and never closes the new session cashier', async () => {
+  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
+  let release!: (response: Response) => void
+  f.fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+  await vi.advanceTimersByTimeAsync(3000)
+  f.setAuth({ userId: actor, accessToken: token('session-b') }); expect(f.close).toHaveBeenCalledTimes(1)
+  await f.host.request(f.intent)
+  release(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
+  await vi.advanceTimersByTimeAsync(0); expect(f.close).toHaveBeenCalledTimes(1)
+})
+it('closes an entry at its deadline even while the financial order stays pending', async () => {
+  vi.useFakeTimers(); const f = fixture(); f.intent.quote.expiresAt = Date.now() + 1000
+  await f.host.request(f.intent); await vi.advanceTimersByTimeAsync(1000)
+  expect(f.close).toHaveBeenCalledTimes(1); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })

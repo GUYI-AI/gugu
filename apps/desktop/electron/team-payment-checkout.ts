@@ -1,4 +1,5 @@
 import { TeamCheckoutError, readTeamCheckoutIntent, readTeamTopupOrder, teamCnyCents, type TeamTopupOrder } from '../shared/team-topup'
+import { watchTeamPayment } from './team-payment-status'
 
 type Auth = { userId: string; accessToken: string }
 type OpenedPayment = { ready: Promise<void>; close(): void }
@@ -13,7 +14,7 @@ interface Dependencies {
 export type TeamPaymentAnswer = { ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }
 const safeCodes = new Set(['unauthenticated', 'team_identity_required', 'forbidden', 'membership_disabled', 'region_mismatch',
   'invalid_request', 'invalid_amount', 'quote_expired', 'idempotency_conflict', 'coupon_invalid', 'coupon_unavailable',
-  'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed'])
+  'coupon_not_applicable', 'rate_limited', 'not_found', 'billing_unavailable', 'dependency_unavailable', 'invalid_response', 'context_changed', 'payment_open_failed', 'payment_expired'])
 function sessionIdentity(auth: Auth | null): string | null {
   if (!auth?.userId || !auth.accessToken) return null
   try {
@@ -66,10 +67,13 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       if (order.credits !== quote.credits || !order.id.startsWith('gtt-')) throw new TeamCheckoutError('invalid_response')
       const current = await deps.auth()
       if (started !== generation || sessionIdentity(current) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
-      if (order.status !== 'pending') {
+      if (order.status !== 'pending' || raw.action === 'replace') {
         windows.get(key)?.close(); windows.delete(key)
         return { ok: true, order }
       }
+      // Quote expiry bounds this checkout entry, not the provider's undocumented QR lifetime.
+      // Recover the original receipt above first, including an acknowledgment lost before orderId was saved.
+      if (quote.expiresAt <= Date.now()) throw new TeamCheckoutError('payment_expired')
       if (!windows.has(key)) {
         if (typeof data.pay_url !== 'string' || data.pay_url.length > 2048) throw new TeamCheckoutError('invalid_response')
         const target = new URL(data.pay_url), parameters = record(data.pay_params)
@@ -77,14 +81,37 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
           || Object.values(parameters).some(item => typeof item !== 'string')
           || parameters.money !== order.amountCny || parameters.out_trade_no !== order.id
           || parameters.type !== intent.payType) throw new TeamCheckoutError('invalid_response')
-        const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => windows.delete(key) })
-        windows.set(key, payment)
+        let stop = () => {}, tracked: OpenedPayment | undefined
+        const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => {
+          stop(); if (windows.get(key) === tracked) windows.delete(key)
+        } })
+        tracked = { ready: payment.ready, close() { stop(); payment.close() } }
+        windows.set(key, tracked)
         try { await payment.ready } catch (cause) {
           payment.close(); windows.delete(key)
           deps.report(cause)
           throw new TeamCheckoutError(started === generation ? 'payment_open_failed' : 'context_changed')
         }
         if (started !== generation) throw new TeamCheckoutError('context_changed')
+        if (windows.get(key) === tracked) stop = watchTeamPayment({ expiresAt: quote.expiresAt,
+          close: () => { tracked?.close(); if (windows.get(key) === tracked) windows.delete(key) }, report: deps.report,
+          read: async () => {
+            const active = await deps.auth()
+            if (started !== generation || sessionIdentity(active) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
+            const query = new URLSearchParams({ action: 'order', team_id: intent.teamId, out_trade_no: order.id })
+            const receipt = await deps.fetch(`${deps.url().replace(/\/$/, '')}/functions/v1/team-billing?${query}`, {
+              headers: { apikey: deps.anonKey(), Authorization: `Bearer ${active!.accessToken}`, 'x-gugu-credit-unit-version': '2' },
+              signal: AbortSignal.timeout(15000),
+            })
+            const result = record(await receipt.json())
+            if (!receipt.ok || result.ok !== true) throw new TeamCheckoutError('dependency_unavailable')
+            const checked = readTeamTopupOrder(result.data, { teamId: intent.teamId, id: order.id })
+            const latest = await deps.auth()
+            if (started !== generation || sessionIdentity(latest) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
+            if (checked.amountCny !== order.amountCny || checked.credits !== order.credits) throw new TeamCheckoutError('invalid_response')
+            return checked
+          },
+        })
       }
       return { ok: true, order }
     } catch (cause) {
