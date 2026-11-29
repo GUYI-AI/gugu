@@ -477,21 +477,21 @@ it('confirms a native send whose file is gone (a restart) by reading its message
 })
 
 it('a retried cloud file whose commit landed is read back, never committed again, and its bytes resume from the server', async () => {
+  vi.useFakeTimers()
   const f = wiringHarness('cloud-landed')
-  const persisted = { ...persistedMessage('cloud-landed'), content_type: 'attachment' as const }
-  const read = vi.spyOn(chatService, 'getMessageById').mockResolvedValue(persisted)
-  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment')
+  const file = { ...optimisticMessage('cloud-landed'), content_type: 'attachment' as const }
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  // The commit lands and its answer is lost.
+  const commit = vi.spyOn(attachmentEndpoint, 'commitCloudChatAttachment').mockRejectedValue(new TypeError('Network request failed'))
+  const read = vi.spyOn(chatService, 'getMessageById').mockResolvedValue({ ...persistedMessage(file.id), content_type: 'attachment' })
   const begin = vi.spyOn(attachmentUploads, 'beginAttachmentUpload').mockResolvedValue()
-  const now = new Date().toISOString()
-  // An attempt whose commit landed and lost its answer: the row is retried.
-  await f.wiring.outbox.enqueue({ clientMessageId: persisted.id, chatId: 'chat-1', senderUserId: 'owner-1',
-    payload: { content: 'photo.png', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
-    operation: { kind: 'attachment', commit: { ...nativeCommit(persisted.id, 'photo.png'), sha256: 'ab'.repeat(32), size_bytes: 5 } },
-    state: 'pending', attempts: 1, lastError: null, enqueuedAt: now, updatedAt: now })
-  await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id: persisted.id, seq: 42 })))
-  expect(read).toHaveBeenCalledWith(persisted.id, 'owner-1')
-  expect(commit).not.toHaveBeenCalled()
-  expect(begin).toHaveBeenCalledWith(persisted.id, null, null)
+  await f.wiring.stageAttachment(file)
+  await f.wiring.commitAttachment(file, { sha256: 'ab'.repeat(32), size_bytes: 5 }, nativeCommit(file.id, 'photo.png'))
+  await vi.advanceTimersByTimeAsync(10_000)
+  await vi.waitFor(() => expect(f.messages().find(m => m.id === file.id)?.seq).toBe(42))
+  expect(commit).toHaveBeenCalledOnce()
+  expect(read).toHaveBeenCalledWith(file.id, 'owner-1')
+  expect(begin).toHaveBeenCalledWith(file.id, null, null)
   f.wiring.dispose()
 })
 
