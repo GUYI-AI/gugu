@@ -727,13 +727,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const [index, event] of events.entries()) {
         if (event.kind === 'reread') { for (const id of event.chat_ids) reread.add(id); continue }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
-        if (event.kind === 'moved') {
-          // Only the version moves; the subscription follows on publication and re-reads once it is on the new name.
-          const state = line(event.chat_id)
-          if (!state) reread.add(event.chat_id)
-          else if (event.v > state.channel_v) write(event.chat_id, { ...state, channel_v: event.v })
-          continue
-        }
         if (event.kind === 'head_gap') {
           const read = knownHead(event.group_id), seen = headsSeen.get(event.group_id)
           const known = read === null ? seen ?? null : Math.max(read, seen ?? read)
@@ -848,12 +841,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     },
     ledger: () => ledger,
     attach({ subscribe, cursor, signal, publish, topics }) {
-      // Each group's head channel at the version its line was read or moved at; a group not read yet waits for its read.
-      const groups = (list: readonly ChatItem[]) => list.flatMap(row => {
-        if (row.kind !== 'group') return []
-        const v = (cache.get(entityKey('line', row.id))?.value as LineValue | null | undefined)?.channel_v
-        return v === undefined ? [] : [{ id: row.id, v }]
-      })
+      const groups = (list: readonly ChatItem[]) => list.flatMap(row => row.kind === 'group' ? [row.id] : [])
       const published = async (next: ChatItem[] | null) => {
         if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
         await publish(next)
@@ -939,13 +927,12 @@ export function lineValue(row: Record<string, unknown>, preview: PreviewValue | 
   const calls = count(row.calls, 'calls')!
   const latest = count(row.latest_seq, 'latest_seq')!
   const head = count(row.head_seq, 'head_seq', true)
-  const channelV = count(row.channel_v, 'channel_v')!
   return {
     chat_id: chatId,
     first_unread: position(row.first_unread, row.first_unread_id, row.first_unread_seq, 'first_unread'),
     calls,
     first_call: position(row.first_call, row.first_call_id, row.first_call_seq, 'first_call'),
-    preview, latest_seq: latest, order: head ?? latest, news_seq: latest, call_seq: latest, origin: 'read', channel_v: channelV,
+    preview, latest_seq: latest, order: head ?? latest, news_seq: latest, call_seq: latest, origin: 'read',
   }
 }
 

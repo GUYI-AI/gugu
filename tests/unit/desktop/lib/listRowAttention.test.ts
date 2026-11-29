@@ -14,7 +14,7 @@ const unread = (fields: Partial<LineValue>) => {
 const run = (start: LineValue, events: AttentionEvent[]) => events.reduce(applyAttention, start)
 // A read as list_rows gives it: the three fields as of latest_seq, both marks there.
 const read = (latest: number, fields: Partial<LineValue> = {}): LineValue =>
-  ({ chat_id: 'c', preview: null, latest_seq: latest, first_unread: null, calls: 0, first_call: null, order: latest, news_seq: latest, call_seq: latest, origin: 'read', channel_v: 1, ...fields })
+  ({ chat_id: 'c', preview: null, latest_seq: latest, first_unread: null, calls: 0, first_call: null, order: latest, news_seq: latest, call_seq: latest, origin: 'read', ...fields })
 const nothing = read(4)
 
 describe('a list row\'s unread between two reads (replayable)', () => {

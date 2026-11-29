@@ -137,8 +137,6 @@ export type LineValue = {
   chat_id: string; preview: PreviewValue | null; latest_seq: number
   first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
   order: number; news_seq: number; call_seq: number; origin: 'read' | 'event'
-  /** The version of this conversation's shared channels (chatChannelNames); moves when someone loses the right to read. */
-  channel_v: number
 }
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
