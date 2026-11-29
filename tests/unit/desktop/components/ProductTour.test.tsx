@@ -239,7 +239,7 @@ describe('feature-bar coach marks (onboarding spec §2)', () => {
     try {
       await act(async () => { sample.remove() })
       await settleTargets()
-      await waitForCondition(() => h.card()?.textContent?.includes('输入一句需求以创建智能体') === true, '创建智能体 fallback shown')
+      await waitForCondition(() => h.card()?.textContent?.includes('输入一句需求以创建 Agent') === true, '创建智能体 fallback shown')
       await clickElement(h.button('next')!)
       expect(h.card().dataset.testid).toBe('product-tour-step-chats')
     } finally { h.cleanup() }
