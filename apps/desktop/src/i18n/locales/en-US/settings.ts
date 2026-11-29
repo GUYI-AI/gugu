@@ -988,28 +988,19 @@ export default {
   },
   "feedback": {
     "addScreenshot": "Add screenshot",
+    "attachments": {
+      "title": "Sent with your report (uploaded only when you submit)",
+      "journal": "This session's record (the reported turn, or the latest 3)",
+      "record": "The agent's own record (same time span)",
+      "logs": "Local logs (from 10 minutes before, secrets removed)",
+      "environment": "Version {{version}}",
+      "off": "Don't attach diagnostics",
+      "failed": "Could not gather diagnostics; this report will carry only your text and images"
+    },
     "cancel": "Cancel",
     "close": "Close",
     "description": "Problem description",
     "descriptionPlaceholder": "Describe what happened and how to reproduce it. You can paste screenshots with Ctrl/Cmd+V.",
-    "attachLog": {
-      "label": "Also attach local logs (last 2,000 lines, secrets removed)",
-      "attached_one": "Attaching {{count}} line of logs",
-      "attached_other": "Attaching {{count}} lines of logs",
-      "unavailable": "Could not read the local logs. They will not be attached."
-    },
-    "diagnostics": "Your report will include app version {{version}}, platform details, device environment, current page, and recent errors to help locate the problem.",
-    "module": "Area",
-    "modules": {
-      "account": "Account and sign-in",
-      "agent": "Agents",
-      "billing": "Credits and billing",
-      "chat": "Chat and messages",
-      "contacts": "Contacts",
-      "discover": "Discover and activity",
-      "other": "Other",
-      "ui": "Interface and visuals"
-    },
     "removeScreenshot": "Remove screenshot",
     "removeScreenshotLabel": "Remove screenshot {{name}}",
     "screenshotReadFailed": "Could not read the screenshot: {{error}}",
@@ -1030,7 +1021,6 @@ export default {
     "validation": {
       "contentRequired": "Describe the problem before submitting",
       "contentTooLong": "The description cannot exceed {{max}} characters",
-      "moduleRequired": "Select the affected area",
       "screenshotCount": "You can attach up to {{max}} screenshots",
       "screenshotSize": "Each screenshot must be 5 MB or smaller",
       "screenshotType": "Only image files are supported"

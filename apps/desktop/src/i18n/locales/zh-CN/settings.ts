@@ -988,28 +988,19 @@ export default {
   },
   "feedback": {
     "addScreenshot": "添加截图",
+    "attachments": {
+      "title": "会一起发送（只在点「提交」时上传）",
+      "journal": "这个会话的记录（报告的那一轮或最近 3 轮）",
+      "record": "Agent 自己的记录（同一时间段）",
+      "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
+      "environment": "版本 {{version}}",
+      "off": "不附带诊断信息",
+      "failed": "诊断信息没收集到，这次只发送文字和截图"
+    },
     "cancel": "取消",
     "close": "关闭",
     "description": "问题描述",
     "descriptionPlaceholder": "请详细描述问题的具体表现、复现步骤等（可直接 Ctrl/Cmd+V 粘贴截图）",
-    "attachLog": {
-      "label": "同时附带本机日志(最近 2000 行，已自动隐去密钥)",
-      "attached_one": "本次将附带 {{count}} 行日志",
-      "attached_other": "本次将附带 {{count}} 行日志",
-      "unavailable": "无法读取本机日志，本次不附带"
-    },
-    "diagnostics": "提交时将自动附带应用版本({{version}})、平台与诊断信息(设备环境、当前页面、最近报错),以便定位问题",
-    "module": "问题模块",
-    "modules": {
-      "account": "账号与登录",
-      "agent": "Agent",
-      "billing": "额度与计费",
-      "chat": "聊天与消息",
-      "contacts": "通讯录",
-      "discover": "发现与动态",
-      "other": "其他",
-      "ui": "界面与视觉"
-    },
     "removeScreenshot": "移除截图",
     "removeScreenshotLabel": "移除截图 {{name}}",
     "screenshotReadFailed": "读取截图失败：{{error}}",
@@ -1030,7 +1021,6 @@ export default {
     "validation": {
       "contentRequired": "请填写问题描述",
       "contentTooLong": "问题描述最多 {{max}} 字",
-      "moduleRequired": "请选择问题模块",
       "screenshotCount": "截图最多 {{max}} 张",
       "screenshotSize": "单张截图不能超过 5MB",
       "screenshotType": "仅支持图片文件"

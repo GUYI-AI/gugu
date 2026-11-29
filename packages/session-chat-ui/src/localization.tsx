@@ -261,6 +261,7 @@ const fallbackMessages = {
   // ❌ 不许改成 Retry / Try again / 继续 —— 不能退回的 agent 没有这些能力
   //（证据链见 turn-outcome.def.tsx 顶部），换上去按钮就开始骗人。能退回时是下面的 rewindTurn。
   'transcript.restorePrompt': 'Restore prompt',
+  'transcript.reportTurn': 'Report a problem',
   'transcript.restorePromptHint': 'Put this prompt back in the composer (it is not re-sent)',
   // On a failed turn whose agent can step back: opens the message's editor; sending removes this turn first.
   'transcript.restoreFiles': 'Also restore the files it changed',

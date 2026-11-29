@@ -1217,6 +1217,7 @@ const enUSCoreMessages = {
   'transcript.sendEdit': 'Send',
   'acpFailure.revert': 'Could not revert conversation',
   'transcript.restorePrompt': 'Restore prompt',
+  'transcript.reportTurn': 'Report a problem',
   'transcript.restorePromptHint': 'Put this prompt back in the composer (it is not re-sent)',
   // On a failed turn whose agent can step back: opens the message's editor; sending removes this turn first.
   'transcript.restoreFiles': 'Also restore the files it changed',
@@ -2563,6 +2564,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sendEdit': '发送',
   'acpFailure.revert': '回退对话失败',
   'transcript.restorePrompt': '取回指令',
+  'transcript.reportTurn': '报告问题',
   'transcript.restorePromptHint': '把这条指令放回输入框（不会自动重发）',
   'transcript.restoreFiles': '同时还原改动的文件',
   'transcript.rewindTurn': '退回重新编辑',
