@@ -261,6 +261,14 @@ export function createGugu(
     api[key] = typeof value === 'function' && verbs.has(key) ? coded(value as (...args: never[]) => unknown) : value;
   }
   api.files = files;
+  // The file menu (showContextMenu) and the selection menu (showSelection) are two things: while one is open the other is not drawn.
+  if (typeof api.showContextMenu === 'function') {
+    const showContextMenu = api.showContextMenu as (menu: unknown) => Promise<unknown>;
+    api.showContextMenu = async (menu: unknown) => {
+      const release = selectionMenu.hold();
+      try { return await showContextMenu(menu); } finally { release(); }
+    };
+  }
   if (raw.navigationGo) api.navigation = Object.freeze({
     go: (delta: unknown): Promise<boolean> => {
       if (delta !== -1 && delta !== 1) return Promise.reject(guguError('invalid', 'Navigation delta must be -1 or 1'));

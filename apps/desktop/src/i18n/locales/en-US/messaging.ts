@@ -1079,8 +1079,6 @@ export default {
     "openFailed": "Could not open the topic. The message may have been deleted. Open the topic from another message."
   },
   "resources": {
-    "copyUrl": "Copy gugu URL",
-    "sendTo": "Copy URL & send to…",
     "appUnderstand": "About this App", "appUnderstandText": "Explain what this App can do.",
     "appFork": "Customize", "appForkText": "Ask me what I want to change, then fork this App with my confirmation.",
     "appImprove": "Suggest a change", "appImproveText": "Help me propose an improvement to this App.",
