@@ -6,21 +6,26 @@ import type { CSSProperties, MouseEvent, ReactNode, Ref } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
 import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { OPEN_AT_LATEST, useRowAboveViewport } from '@/lib/listLanding'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
+import { formatCalendarDay } from '@/i18n/format'
 import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
+import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
-import { MESSAGE_ROW_STYLE } from './avatarTrack'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
-import type { MentionTarget } from '../groups/MemberJoinNotice'
-import { MessageRowContent } from './MessageRowContent'
-import { messageRowPlacement, senderProfile } from './messageRowView'
+import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
+import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
+import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
+import { TopicAnchorCard } from './TopicAnchorCard'
+import { shouldShowTimeDivider } from './messageRowTime'
+import { TaskExchangeBubble } from '../assistant/TaskExchangeBubble'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
@@ -219,17 +224,23 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const readReceipt = computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
+    // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
+    // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
+    const showTimeDivider = shouldShowTimeDivider(props.messages, index)
+    const prevMsg = prevRow?.type === 'message' ? prevRow.message : null
     const view: RowView = {
       msg,
       taskRecipient: row.type === 'task-exchange' ? row.recipientUserId : undefined,
       album,
       showReplyQuote: quoteIds.has(msg.id),
-      ...messageRowPlacement(props.messages, index, msg, prevRow?.type === 'message' ? prevRow.message : null, nextRow?.type === 'message' ? nextRow.message : null),
+      showTimeDivider,
+      groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
+      groupedWithNext: nextRow?.type === 'message' && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
-      memberProfile: senderProfile(msg, props.memberProfiles),
+      memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
       selected: props.selectedIds.has(msg.id),
       anchoredTopics: props.topicAnchors?.get(msg.id),
       // @@@5856 自动调档那条系统消息用专门的版式渲染:居中、说清改了哪几个、就地一键全撤。
@@ -246,7 +257,7 @@ type SeenRows = Map<string, () => void>
 
 const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: string; seenRows: SeenRows }) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
-  useLocale()
+  const { resolvedLocale } = useLocale()
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -287,6 +298,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isGroupChat, selectMode, bubbleMemberProfiles } = shared
+  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
   // 右键群聊里的发送者头像 → 输入框 @ 他:与点运行中头像同一条插入链路;能 @ 谁同入群灰字(在群、不是自己)。
   const mentionFromAvatar = (event: MouseEvent<HTMLDivElement>) => {
     if (!isGroupChat || !handlers.onMentionMember || !memberProfile || msg.is_mine || memberProfile.membership === 'former') return
@@ -330,13 +342,22 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
     <div ref={anchorRef} style={ROW_CONTENTS_STYLE} onContextMenu={mentionFromAvatar}>
-      <MessageRowContent msg={msg} showTimeDivider={view.showTimeDivider} taskRecipient={view.taskRecipient} floodNotice={view.agentFloodNotice}
-        selecting={selectMode} mobile={shared.mobile} memberProfiles={bubbleMemberProfiles} anchoredTopics={view.anchoredTopics} onOpenFile={handlers.onOpenFile}
-        onAgentFloodUndone={handlers.onAgentFloodUndone} onMentionMember={handlers.onMentionMember} onOpenTopicAnchor={handlers.onOpenTopicAnchor}>
-        {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
-            全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
-            @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
-            外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
+      {view.showTimeDivider && (
+        /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
+           原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
+        <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
+          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
+        </div>
+      )}
+      {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
+          全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
+          @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
+          外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
+      {view.taskRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.taskRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
+        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
+      ) : !selectMode && notice?.kind === 'member-joined' ? (
+        <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
+      ) : (
         <div
           data-message-select-row={selectMode ? msg.id : undefined}
           onClick={selectMode ? () => whole ? whole.toggle(isSelected) : handlers.onToggleSelect(msg.id) : undefined}
@@ -345,7 +366,12 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
           {selectMode && <SelectionCheckbox checked={isSelected} />}
           <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
         </div>
-      </MessageRowContent>
+      )}
+      {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
+          没改过名时锚点不再把它念第二遍(owner:「你不感觉这个像是个文字重复吗」)。 */}
+      {view.anchoredTopics && handlers.onOpenTopicAnchor && (
+        <TopicAnchorCard topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
+      )}
     </div>
   )
 })
@@ -358,12 +384,13 @@ function useShallowShared<T>(next: T): T {
 /** The row element and its flash; only these re-render it, not the list (its place in the list is written by the list). */
 const MessageListSlot = memo(function MessageListSlot({ id, flash, seenRows }: { id: string; flash: boolean; seenRows: SeenRows }) {
   return (
-    <MessageRow messageId={id} flash={flash} style={MESSAGE_ROW_STYLE}>
+    <MessageRow messageId={id} flash={flash} style={ROW_STYLE}>
       <MessageListRow id={id} seenRows={seenRows} />
     </MessageRow>
   )
 })
 const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
+const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
 // 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
 export const VIRTUOSO_START_INDEX = 100000
 const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column' }

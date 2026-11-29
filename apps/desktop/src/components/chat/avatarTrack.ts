@@ -1,10 +1,7 @@
-import { createContext, type CSSProperties } from 'react'
+import { createContext } from 'react'
 
 /** The part of a row content-visibility skips (MessageRow): everything but the row's avatar track. */
 export const ROW_BODY_ATTR = 'data-row-body'
-
-/** A message row's own spacing (MessageRow's `style`), wherever the stream's rows are drawn: the list and the chat preview card. */
-export const MESSAGE_ROW_STYLE: CSSProperties = { paddingBottom: 'var(--spacing-xs)' }
 
 /**
  * @@@avatar-track — a group's avatar is drawn on a track in the row element, before the row's body, ❌ inside the body: the
