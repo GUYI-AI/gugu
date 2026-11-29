@@ -673,8 +673,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (receipt.cleared_at) await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, [key]), revisions: [] })
         return republish()
       }
-      return await owner.advance([{ revision: receipt.account_revision, event: 'chat_members_changed',
-        chatId: receipt.chat_id, entityId: viewerId, own: true }], receipt.account_revision, signal) ?? rows
+      // A conversation not in the list: my seat's hidden time reaches the list on user: (self hidden), which reads the
+      // row if this list does not hold my seat.
+      return rows
     },
     confirmPersonalDeletion({ chat_id, deleted_at }) {
       confirmedDeletions.set(chat_id, deleted_at)
@@ -741,10 +742,15 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           const current = cache.get(key)
           const seat = current?.value as MembershipValue | null | undefined
           if (!current || !seat) { reread.add(event.chat_id); continue }
-          if (event.version < seat.version) continue
-          const next: MembershipValue = { ...seat, version: event.version,
+          if (event.version !== null && event.version < seat.version) continue
+          // My activity has its own revision; an older one than the seat holds changes nothing.
+          const activity = event.activity && (seat.native_personal_activity_revision === undefined
+            || BigInt(event.activity.revision) > BigInt(seat.native_personal_activity_revision)) ? event.activity : null
+          const next: MembershipValue = { ...seat, ...(event.version === null ? {} : { version: event.version }),
             ...(event.is_pinned === undefined ? {} : { is_pinned: event.is_pinned }),
-            ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }) }
+            ...(event.notification_level === undefined ? {} : { notification_level: event.notification_level as MembershipValue['notification_level'] }),
+            ...(event.conversation_hidden_at === undefined ? {} : { conversation_hidden_at: event.conversation_hidden_at }),
+            ...(activity ? { native_personal_activity_at: activity.at, native_personal_activity_revision: activity.revision } : {}) }
           cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
           membersByChat.get(event.chat_id)?.set(viewerId, next)
           unpublished.add(key)

@@ -248,8 +248,9 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
       // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
       // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-      // 自己那一席:读位、置顶、免打扰另有 self 事件;列表行的线(预览、未读)由频道维护,这里只读成员行。
-      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId))]
+      // My own seat's private state reaches me on user: (self read / pin / mute / hidden / activity, list, row), its
+      // line on the channels: nothing to read here.
+      if (operation.own) return []
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
         : [entityKey('chat', chatId)]

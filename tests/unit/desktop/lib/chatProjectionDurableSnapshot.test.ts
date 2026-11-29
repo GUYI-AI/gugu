@@ -107,14 +107,10 @@ describe('warm start adopts the stored list', () => {
     expect(calls).toEqual([])
 
     errorsByKey.clear()
-    const operation = { event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true } as const
-    const older = await projection.advance([{ ...operation, revision: '10' }], '10', signal())
-    expect(older!.find(row => row.id === 'g-1')!.conversation_hidden_at).toBe(hiddenAt)
-    await projection.advance([{ ...operation, revision: '13' }], '13', signal())
-    const restored = await projection.confirmPersonalHiding(receipt, signal())
-    expect(restored.find(row => row.id === 'g-1')).toMatchObject({
-      conversation_hidden_at: null, conversation_visibility_revision: '13',
-    })
+    // Shown again from another device: my seat's hidden time comes on user:, written in place with no read.
+    // (This warm-started list holds no seat cell yet, so the event reads the row rather than guess.)
+    const shown = await projection.applyChannel([{ kind: 'seat', chat_id: 'g-1', version: null, conversation_hidden_at: null }], '13', signal())
+    expect(shown!.find(row => row.id === 'g-1')!.conversation_hidden_at).toBe(null)
   })
 
   it('an alias change re-assembles the stored DM from its own cells instead of dropping it', async () => {
@@ -165,10 +161,15 @@ describe('warm start adopts the stored list', () => {
       ? members.filter(row => row.chat_id !== 'g-1' || row.user_id !== VIEWER)
       : members.map(row => row.chat_id === 'g-1' && row.user_id === VIEWER
         ? { ...row, conversation_deleted_at: '2026-11-19T00:00:00Z' } : row))
-    const operations = toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
-      payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: kind === 'membership-removed',
-        kind: kind === 'membership-removed' ? 'roster' : 'own' } }])
-    const rows = await projection.advance(operations, '10', signal())
+    // My own deletion reaches the list as a row read (`list removed` on user:, or the read once the channels are
+    // subscribed again after the app was closed); a removal by someone else still comes as a roster revision.
+    const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
+    rowsByKey.set('rpc:list_rows', lines.map(line => line.chat.id === 'g-1'
+      ? { ...line, membership: { ...line.membership, conversation_deleted_at: '2026-11-19T00:00:00Z' } } : line))
+    const rows = kind === 'personal-delete'
+      ? await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '10', signal())
+      : await projection.advance(toProjectionOperations([{ revision: '10', event: 'chat_members_changed',
+        payload: { chat_id: 'g-1', entity_id: VIEWER, tombstone: true, kind: 'roster' } }]), '10', signal())
     expect(rows!.map(row => row.id)).not.toContain('g-1')
     expect(projection.isConversationDeleted('g-1')).toBe(kind === 'personal-delete')
     expect(projection.isMembershipRevoked('g-1')).toBe(kind === 'membership-removed')
@@ -273,8 +274,12 @@ describe('identity publication ordering', () => {
       await initialGet
       expect(f.label()).toBe('hello')
       calls.length = 0
+      // Pinned on another device: if the list holds no seat for it, the event reads the row, which carries the seat.
+      const lines = rowsByKey.get('rpc:list_rows') as Array<{ chat: { id: string }; membership: Record<string, unknown> }>
+      rowsByKey.set('rpc:list_rows', lines.map(line => line.chat.id === 'd-1'
+        ? { ...line, membership: { ...line.membership, is_pinned: true, version: 2 } } : line))
       rowsByKey.set('active_members', [seat('d-1', PEER), { ...seat('d-1', VIEWER), is_pinned: true, version: 2 }])
-      const rows = await f.projection.advance([{ revision: '10', event: 'chat_members_changed', chatId: 'd-1', entityId: VIEWER, own: true }], '10', signal())
+      const rows = await f.projection.applyChannel([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }], '10', signal())
       await f.publish(rows!)
       expect(f.label()).toBe('hello')
       expect(f.held()[PEER]!.avatar).toBe('/new.png')
