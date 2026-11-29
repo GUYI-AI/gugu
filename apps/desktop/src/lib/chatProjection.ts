@@ -874,7 +874,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
-      }, () => rows.map(row => row.id))
+      }, () => rows.flatMap(row => row.kind === 'dm' ? [row.id] : []))
       channels.groups(groups(rows))
       const stop = subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
         await published(await owner.advance(toProjectionOperations(operations), cursor(), signal()))

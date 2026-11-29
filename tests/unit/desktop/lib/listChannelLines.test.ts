@@ -116,7 +116,7 @@ describe('which channels the list is on', () => {
     const channels = attachListChannels(ME, {
       subscribe: (topic, event, _onEvent, options) => { if (event === 'head' && topic.startsWith('chat:')) open.set(topic, options); return `${topic}#${event}` },
       unsubscribe: (handle: string) => { if (handle.endsWith('#head')) open.delete(handle.slice(0, -'#head'.length)) },
-    }, events => applied.push(events), () => ['g-1'])
+    }, events => applied.push(events), () => ['d-1'])
     channels.groups(['g-1'])
     expect([...open.keys()]).toEqual(['chat:g-1:head'])
     open.get('chat:g-1:head')!.onSubscribed()

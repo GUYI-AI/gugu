@@ -10,7 +10,7 @@
  *   head). Every call is also news (listRowAttention). `head` (no head_seq): a direct conversation's new message that does not call me. `sent`: my agent's message
  *   for me; a whisper I sent changes no list row. `self` read, pin, mute: my seat from any device; hidden: re-read. `list`, `row`:
  *   re-read that line.
- * After a channel is subscribed (first time and after every reconnect) the lines it covers are re-read (contract §5.2).
+ * Once a channel is subscribed (first time and after every reconnect) the rows it covers are read once (contract §5.2).
  */
 import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
@@ -126,14 +126,16 @@ export type ListChannels = {
 }
 
 /**
- * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines, and after every
- * (re)subscription a re-read of the lines that channel covers: all of them for `user:`, the group's for a head.
+ * Subscribe `user:<me>` now and the head channels `groups` names. `apply` gets each event's lines, and once a channel is
+ * subscribed (first time and after every reconnect) one read of the rows it covers: the direct conversations for
+ * `user:`, the group and its topics for a head (list_rows carries my seat in each). There is no read before: a read
+ * then would miss what arrives until the subscription stands.
  */
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
   apply: (events: LineEvent[]) => void,
-  allChats: () => readonly string[],
+  directChats: () => readonly string[],
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
   const deliver = (read: () => LineEvent[], topic: string, event: string) => {
@@ -157,7 +159,7 @@ export function attachListChannels<Handle>(
   }
   const userTopic = userChannel(viewerId)
   open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId), userTopic, event),
-    () => ({ kind: 'reread', chat_ids: allChats() }))
+    () => ({ kind: 'reread', chat_ids: directChats() }))
   return {
     groups(groupIds) {
       const wanted = new Set(groupIds.map(headChannel))
