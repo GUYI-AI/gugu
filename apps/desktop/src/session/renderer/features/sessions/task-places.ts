@@ -69,8 +69,7 @@ export function chatPlaces(folders: readonly AgentDirectory[], localDeviceId: st
     if (own && (!latest || own.time > latest.time)) latest = { place, time: own.time };
     return place;
   });
-  // A folder none of my sessions here runs in yet cannot be started in: it is not the default either.
-  return { places, latest: latest?.place ?? places.find((place) => place.projectId) };
+  return { places, latest: latest?.place };
 }
 
 /**
