@@ -27,7 +27,7 @@ function progress(messageId: string, value?: DeclaredUploadProgress) {
       void import('./attachmentBytes').then(async ({ localAttachmentCopy }) => {
         const file = await localAttachmentCopy(value.sha256)
         if (shas.get(messageId) !== value.sha256) return
-        if (file) { copies.set(messageId, file); noteAttachmentChanged(messageId) }
+        if (file) { copies.set(messageId, file); noteAttachmentChanged(messageId, 'local') }
         else shas.delete(messageId)
       }).catch(error => { if (shas.get(messageId) === value.sha256) shas.delete(messageId); warn(error) })
     }

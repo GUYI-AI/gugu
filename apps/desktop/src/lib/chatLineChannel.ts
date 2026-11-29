@@ -12,6 +12,7 @@ import { markLatestThreadRead } from './chatUnreadLocator'
 import { ingestMessages } from './messageIngest'
 import { messageWindow } from './messageWindows'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from './realtimeChannel'
+import { announceMessageGone } from './messageGone'
 import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
@@ -92,6 +93,7 @@ async function land(line: ChatLine, span: { from: number; to: number; events: re
   const { chatId, userId } = line
   const messages = span.events.flatMap(event => event.kind === 'message' ? [event.message] : [])
   await ingestMessages(userId, { writes: messages.map(channelMessageWrite), revisions: [], channel: { chatId, from: span.from, to: span.to } })
+  for (const message of messages) if (!message.message || message.message.retracted_at) announceMessageGone(chatId, message.seq)
   const root = line.threadRootId()
   const held = [...messageWindow(userId, chatId) ?? [], ...root ? messageWindow(userId, chatId, root) ?? [] : []]
   for (const event of span.events) {

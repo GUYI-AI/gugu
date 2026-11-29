@@ -919,7 +919,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           if (event.kind === 'news' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'message', topicId: event.chat_id,
             messageId: event.message_id, createdAt: String(event.preview.created_at ?? '') })
           else if (event.kind === 'reread' && event.topic_of) for (const id of event.chat_ids) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: id })
-          if (event.kind === 'reread' && event.seq !== undefined) for (const id of event.chat_ids) announceMessageGone(id, event.seq)
+          if (event.kind === 'reread') for (const id of event.chat_ids) announceMessageGone(id, event.seq)
         }
         for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
         topicListsBehind.clear()

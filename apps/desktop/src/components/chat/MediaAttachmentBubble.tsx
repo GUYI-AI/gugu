@@ -51,9 +51,16 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(meta.source), meta.source] : null, { read: near })
   const metadata = { data: reading.state === 'value' ? reading.value : undefined, isError: reading.state === 'error' }
   const sourceKey = sourceKeyOf(meta.source)
-  // Its sender's bytes arrived or were refused (pushed, never polled): the file is read again.
+  // Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
+  // this device's own copy became readable. The file is read again.
   const changed = useAttachmentChange(messageId)
-  useEffect(() => { if (changed) void attachmentState.refresh(sourceKey) }, [changed, sourceKey])
+  const fileState = meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : meta.fileMetadata?.status
+  const seenState = useRef(fileState)
+  useEffect(() => {
+    if (!changed && seenState.current === fileState) return
+    seenState.current = fileState
+    void attachmentState.refresh(sourceKey)
+  }, [changed, fileState, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
   const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} onAccent={isMine} /> : null
   if (metadata.data?.status === 'pending' || metadata.data?.status === 'failed') return <div ref={box} className={FIT_BUBBLE} data-attachment-pending={metadata.data.status === 'pending' || undefined}>

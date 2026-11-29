@@ -169,12 +169,12 @@ export function createAccountRevisionCoordinator(
     })
   }
 
-  // A declared attachment's bytes arrived or were refused: the message's bubbles read their file again.
+  // A declared attachment's bytes arrived or were refused: a task's transcript reads its file again (@@@attachment-changes).
   registrations.add({ events: new Set(['message_file_changed']), consumed: new Set(), failures: 0, retryAt: null,
     listener: operations => {
       for (const operation of operations) {
         const changed = readRevisionResourceKey(operation.payload, 'message_file_changed').entityId
-        if (changed) noteAttachmentChanged(changed)
+        if (changed) noteAttachmentChanged(changed, 'account')
       }
     } })
 

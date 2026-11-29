@@ -59,7 +59,7 @@ function usePromptMessages(
   useEffect(() => shownKey ? subscribeMessageGone((chatId, seq) => {
     for (const shown of shownKey.split(',')) {
       const [shownChat, shownSeq, id] = shown.split(':')
-      if (shownChat === chatId && shownSeq === String(seq)) void messageById.refresh(id!)
+      if (shownChat === chatId && (seq === undefined || shownSeq === String(seq))) void messageById.refresh(id!)
     }
   }) : undefined, [shownKey])
   const read = new Map(missing.map((id, index) => [id, readings[index]!]))
