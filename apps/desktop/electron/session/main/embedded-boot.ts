@@ -22,7 +22,6 @@ import { hasAgentInstallsInProgress } from './core/agents/install-progress-ledge
 import { takeLastExit } from '../../lib/exit-reason'
 import { setGuguToolsOffReader } from '../../acp-engine-utils'
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-import { birthGroupOfConfig, type BirthGroup } from '@shared/core/sessions/create-session';
 export { readCurrentActivityInput,readCurrentAssistantWorkInput } from './core/sessions/session-activity-source'
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
@@ -2115,22 +2114,12 @@ export async function exportEmdashRawAcpLog(sessionId: string): Promise<string> 
 }
 
 /**
- * @@@sessionpage TASKPAGE-FUSION — a project's display name, for the gugu host to name the chat group it
- * mirrors that project onto (session-page spec ⑨「项目 = 群」). Read-only projection at the module boundary so
- * the host never deep-imports the session backend's projects/DB layer (owner #43). Returns null for an unknown id; the
- * host falls back to an id-derived name rather than failing a session start over a cosmetic lookup.
+ * A project's folder, read at the module boundary so the host never deep-imports the session backend's projects/DB
+ * layer (owner #43); null for an unknown id.
  */
-/** The chat a conversation was created in (its config's birthChatId): the one its agent joins; null = none. */
-export async function emdashSessionChat(sessionId: string): Promise<string | null> {
-  const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)))[0]
-  return row?.config?.birthChatId ?? null
-}
 export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
-/** The chat a conversation's agent was born in, as its row keeps it: what its identity's first mint joins. */
-export async function emdashBirthGroup(sessionId: string): Promise<BirthGroup | null> {
-  const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)))[0]
-  return birthGroupOfConfig(row?.config)
-}
+/** The chat a conversation was created in, as its row keeps it: what its identity's first mint joins; null = none. */
+export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group'
 
 export type EmdashSessionProvisionInput = {
   sessionId: string

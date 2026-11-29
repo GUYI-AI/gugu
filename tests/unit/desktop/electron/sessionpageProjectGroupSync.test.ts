@@ -759,7 +759,7 @@ describe('#6396 序号只增不减', () => {
       const { buildSessionpageChatContextBlock } = await import('../../../../apps/desktop/src/session/shared/prompt-injection')
       const claimsMembership = /is a member of it/
       // Born in a chat that refuses the seat.
-      const refused = { ...oneTripDeps, sessionChatOf: async () => 'full-chat', birthGroupOf: async () => ({ chatId: 'full-chat', asTask: true }) }
+      const refused = { ...oneTripDeps, birthGroupOf: async () => ({ chatId: 'full-chat', asTask: true }) }
       const born = await provisionFresh('conv-full-2347', {}, refused)
       expect(born.chatContext).toEqual({ chatId: 'full-chat', membership: 'unconfirmed' })
       const bornBlock = buildSessionpageChatContextBlock(born.chatContext)
@@ -774,7 +774,7 @@ describe('#6396 序号只增不减', () => {
 
       // Born in a chat that seats it.
       groups.push({ chatId: 'open-chat', name: '开放群', members: ['owner-1'] })
-      const seated = { ...oneTripDeps, sessionChatOf: async () => 'open-chat', birthGroupOf: async () => ({ chatId: 'open-chat', asTask: true }) }
+      const seated = { ...oneTripDeps, birthGroupOf: async () => ({ chatId: 'open-chat', asTask: true }) }
       const joined = await provisionFresh('conv-seat-2347', {}, seated)
       expect(joined.chatContext?.membership, '刚起、还没落地:未确认').toBe('unconfirmed')
       const back = await provisionFresh('conv-seat-2347', {}, seated)
@@ -890,7 +890,8 @@ describe('#6396 序号只增不减', () => {
       await provisionFresh('conv-pending', {}, oneTripDeps)
       expect(oneTripCalls).toEqual([{ displayName: 'Claude 29', nameMode: 'explicit' }])
     })
-    // The app stopped after the spawn and before the first mint: the reopen still joins the chat the session row names.
+    // The app stopped after the spawn and before the first mint: the reopen still joins the chat the session row names
+    // (birthGroupOf reads the row: session-birth-group, read back after a restart in session-orchestration.db.test).
     it('a session whose first mint never landed joins its birth chat when reopened after a restart', async () => {
       groups.push({ chatId: 'birth-after-restart', name: 'Group', members: ['owner-1'] })
       roster.push({
@@ -1051,7 +1052,7 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
     const { releaseAgentLocalFootprint } = await import(FOOTPRINT)
     const info = { sessionId: 'same-session', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', displayName: 'Codex 1' }
     groups.push({ chatId: 'session-chat', name: '会话群', members: ['owner-1'] })
-    const inChat = { ...deps, sessionChatOf: async () => 'session-chat' }
+    const inChat = { ...deps, birthGroupOf: async () => ({ chatId: 'session-chat', asTask: true }) }
     const original = await provisionSessionpageAgentForSession(info, inChat)
     await settleCloud()
     await releaseAgentLocalFootprint({ agentUserId: original!.guguAgentUserId, identityRemoved: true, env: deps.env })
@@ -1059,11 +1060,10 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
     expect(tombstones).toHaveLength(1)
     expect(tombstones[0]).toMatchObject({ gugu_user_id: original!.guguAgentUserId, conversation_id: info.sessionId })
     expect(await provisionSessionpageAgentForSession(info, inChat)).toBeNull()
-    const birthGroupOf = vi.fn(async () => ({ chatId: 'old-social-group', asTask: true }))
     const { setSessionpageAgentCardRevoker } = await import(SUT)
     const revokedCards: string[] = []
     setSessionpageAgentCardRevoker(async (agentUserId: string) => { revokedCards.push(agentUserId) })
-    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, { ...inChat, birthGroupOf })
+    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, inChat)
     await settleCloud()
     // The removed identity's Gugu MCP card must go first, or the restored session cannot get one.
     expect(revokedCards).toEqual([original!.guguAgentUserId])
@@ -1071,11 +1071,10 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
     expect(replacement!.guguAgentUserId).not.toBe(original!.guguAgentUserId)
     expect(roster).toHaveLength(1)
     expect(roster[0]).toMatchObject({ gugu_user_id: replacement!.guguAgentUserId, cache: { emdash_session_id: info.sessionId, sessionpage_group_chat_id: 'session-chat' } })
-    // The old identity's birth-group invitation is not consumed: the replacement sits only in the session's chat.
+    // The replacement sits only in the session's chat.
     expect(groups.filter(group => group.members.includes(replacement!.guguAgentUserId)).map(group => group.chatId)).toEqual(['session-chat'])
-    expect(await provisionSessionpageAgentForSession(info, { ...inChat, birthGroupOf })).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
+    expect(await provisionSessionpageAgentForSession(info, inChat)).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
     await settleCloud()
-    expect(birthGroupOf).not.toHaveBeenCalled()
     expect(roster.map(row => row.gugu_user_id)).not.toContain(original!.guguAgentUserId)
     expect(tombstones[0].gugu_user_id).toBe(original!.guguAgentUserId)
   })

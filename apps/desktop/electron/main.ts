@@ -1110,7 +1110,6 @@ function createDeviceSessionpageBridge() {
             userId: auth.userId,
           }),
           resolveDeviceId: async () => deviceId,
-          sessionChatOf: (sessionId: string) => emdash.emdashSessionChat(sessionId),
           birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
           env: process.env,
@@ -5458,7 +5457,6 @@ app.whenReady().then(async () => {
       getAuth: getSessionpageAuth,
       // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
       resolveDeviceId: localDeviceId,
-      sessionChatOf: (sessionId: string) => emdash.emdashSessionChat(sessionId),
       birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
       sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
       listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),

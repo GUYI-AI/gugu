@@ -271,12 +271,10 @@ export interface SessionpageSessionInfo {
 export interface SessionpageProvisionDeps {
   getAuth: () => Promise<{ accessToken: string; refreshToken: string; userId: string } | null>
   resolveDeviceId: () => Promise<string | null>
-  /** The chat this conversation was created in (its session's `birthChatId`); null = it belongs to no chat. */
-  sessionChatOf?: (sessionId: string) => Promise<string | null>
   /**
-   * The chat a conversation's agent was born in (`session_spawn` chat_id, an App's `spawnAgent` chat), as its session row
-   * keeps it, so a restart before the mint still joins it. Read only by an identity's first mint: an agent later removed
-   * from the group, or that left it, is not put back.
+   * The chat a conversation was created in (`session_spawn` chat_id, an App's `spawnAgent` chat, a group's new task), as
+   * its session row keeps it; null = it belongs to no chat. Its identity's first mint joins it, so a restart before that
+   * mint still joins; an agent later removed from the group, or that left it, is not put back.
    */
   birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null | undefined>
   /**
@@ -770,7 +768,8 @@ async function provisionLockedBody(
   const { env, mark, afterBinding } = ctx
   // The chat this conversation was created in. It joins it once, when its identity first lands (birth group); a later
   // removal from the chat is not undone here.
-  const sessionChatId = (await deps.sessionChatOf?.(info.sessionId)) ?? ''
+  const birth = (await deps.birthGroupOf?.(info.sessionId)) ?? null
+  const sessionChatId = birth?.chatId ?? ''
 
   // 1. Idempotent resolve: a roster record already bound to this conversation → reuse it (session resume /
   //    reopen). Register the live binding and return without minting a second identity. chatId may be ''
@@ -832,7 +831,7 @@ async function provisionLockedBody(
           afterBinding,
           provisionalLocalRow: false,
           // The creation's cloud send never landed, so this is still its first mint — it still joins where it was born.
-          ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
+          ...(!info.replacesRemovedIdentity && birth ? { birthGroup: async () => birth } : {}),
         })
       }
     }
@@ -890,7 +889,7 @@ async function provisionLockedBody(
   let displayName: string
   let identityCreated: boolean
   if (!info.agentUserId?.trim()) {
-    const fresh = await provisionFreshLocalFirst(info, deps, { env, ownerAuth: { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, userId: ownerUserId }, roster, sessionChatId, mark, afterBinding })
+    const fresh = await provisionFreshLocalFirst(info, deps, { env, ownerAuth: { accessToken: ownerAuth.accessToken, refreshToken: ownerAuth.refreshToken, userId: ownerUserId }, roster, birth, mark, afterBinding })
     guguAgentUserId = fresh.guguAgentUserId
     displayName = fresh.displayName
     directChatId = ''
@@ -972,12 +971,12 @@ async function provisionFreshLocalFirst(
     env: NodeJS.ProcessEnv
     ownerAuth: { accessToken: string; refreshToken: string; userId: string }
     roster: Awaited<ReturnType<typeof listAgents>>
-    sessionChatId: string
+    birth: BirthGroup | null
     mark: ReturnType<typeof provisionStage>
     afterBinding: Promise<void>
   },
 ): Promise<{ guguAgentUserId: string; displayName: string }> {
-  const { env, ownerAuth, roster, sessionChatId, mark, afterBinding } = ctx
+  const { env, ownerAuth, roster, birth, mark, afterBinding } = ctx
   const agentType = normalizeAgentType(info.providerId)
   // 设备 id 是**铸公网身份**的入参(death-bind),本机身份不需要它 —— 冷的那一次是一发云往返
   // (gugu_devices 查询,440ms 的库上实测 0.49 s)。❌ 不 await:整个交给后台那一发,连同它的失败。
@@ -1031,9 +1030,7 @@ async function provisionFreshLocalFirst(
     afterBinding,
     provisionalLocalRow: true,
     // A restored task's new identity takes its seat back in the chat the session was created in.
-    ...(info.replacesRemovedIdentity
-      ? (sessionChatId ? { birthGroup: async () => ({ chatId: sessionChatId, asTask: true }) } : {})
-      : deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
+    ...(birth ? { birthGroup: async () => (info.replacesRemovedIdentity ? { chatId: birth.chatId, asTask: true } : birth) } : {}),
   })
   return { guguAgentUserId, displayName }
 }
