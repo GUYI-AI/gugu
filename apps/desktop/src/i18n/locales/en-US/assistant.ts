@@ -808,6 +808,8 @@ export default {
     "deleteStarted_other": "Also delete the agents it started ({{count}})",
     "keepStartedNote": "Leave this unticked to archive them. You can restore them from Agent history.",
     "unreadable": "Could not read which agents it started, so it cannot be closed now. Try again later.",
+    "hostUnreadable": "{{name}} runs on “{{device}}”, and its environment and scheduled tasks are there, so it can be closed only after that device confirms. Nothing has been deleted. ",
+    "retry": "Try again",
     "confirm": "Close and clear",
     "closing": "Closing…",
     "closed": "Gugu closed",

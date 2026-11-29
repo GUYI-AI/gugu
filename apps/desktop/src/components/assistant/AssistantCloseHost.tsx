@@ -31,6 +31,7 @@ import { rendererLogger } from '../../lib/log'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { machineRpc } from '../session-watch/sessionpage-rpc'
 import { clearServerAssistantSetup } from '../../lib/assistantServerSetup'
+import { AssistantServerSetupError, assistantServerFailure, type AssistantServerErrorCode } from '../../lib/assistantServerSetupTypes'
 import { useAuth } from '../../store/auth'
 import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
@@ -42,7 +43,7 @@ const text = 'text-[length:var(--font-body)] leading-[1.5]'
 type Open = { assistantId: string; name: string } & (
   | { kind: 'local' }
   | { kind: 'cloud'; deviceId: string }
-  | { kind: 'server'; deviceId: string }
+  | { kind: 'server'; deviceId: string; device: string }
   | { kind: 'elsewhere'; device: string })
 
 export function AssistantCloseHost() {
@@ -65,9 +66,10 @@ export function AssistantCloseHost() {
         setOpen({ ...who, kind: 'cloud', deviceId: home.deviceId })
         return
       }
-      if (home.hostKind === 'server') setOpen({ ...who, kind: 'server', deviceId: home.deviceId })
+      const device = home.label ?? t('home.thatComputer')
+      if (home.hostKind === 'server') setOpen({ ...who, kind: 'server', deviceId: home.deviceId, device })
       else if (home.thisDevice) setOpen({ ...who, kind: 'local' })
-      else setOpen({ ...who, kind: 'elsewhere', device: home.label ?? t('home.thatComputer') })
+      else setOpen({ ...who, kind: 'elsewhere', device })
     }
     window.addEventListener(UI_EVENTS.closeAssistant, onRequest)
     return () => window.removeEventListener(UI_EVENTS.closeAssistant, onRequest)
@@ -82,9 +84,10 @@ export function AssistantCloseHost() {
     const checkCloud = async () => {
       if (server) {
         const row = (await listDevicesOnceIdentified()).find(device => device.device_id === server.deviceId)
-        if (!row?.is_online || row.capabilities.assistant_home_setup !== 1) throw new Error('assistant server is offline or needs updating')
+        if (!row?.is_online) throw new AssistantServerSetupError(assistantServerFailure('target_offline'))
+        if (row.capabilities.assistant_home_setup !== 1) throw new AssistantServerSetupError(assistantServerFailure('server_update_required'))
         const checked = await machineRpc(server.deviceId).assistantHome.checkClose({ ownerUserId, deviceId: server.deviceId, assistantId: server.assistantId })
-        if (!checked.ok) throw new Error(`assistant server close check failed: ${checked.error.code}`)
+        if (!checked.ok) throw new AssistantServerSetupError(checked.error)
         return
       }
       if (!cloud) return
@@ -151,15 +154,17 @@ export function AssistantCloseHost() {
   }
 
   if (!localDeps) return null
-  return <LocalCloseDialog assistantId={open.assistantId} name={name} deps={localDeps} onClose={close} />
+  return <LocalCloseDialog assistantId={open.assistantId} name={name} host={open.kind === 'server' ? open.device : null} deps={localDeps} onClose={close} />
 }
 
-function LocalCloseDialog({ assistantId, name, deps, onClose }: { assistantId: string; name: string; deps: LocalCloseDeps; onClose: () => void }) {
+/** `host` = the other machine it lives on (a Gugu server), named when that machine cannot be reached; null = this device or its cloud home. */
+function LocalCloseDialog({ assistantId, name, host, deps, onClose }: { assistantId: string; name: string; host: string | null; deps: LocalCloseDeps; onClose: () => void }) {
   const { t } = useTranslation('assistant')
-  const [plan, setPlan] = useState<LocalClosePlan | 'loading' | 'unreadable'>('loading')
+  const [plan, setPlan] = useState<LocalClosePlan | 'loading' | { unreadable: AssistantServerErrorCode }>('loading')
   const [deleteStarted, setDeleteStarted] = useState(false)
   const [closing, setClosing] = useState(false)
   const [failure, setFailure] = useState<AssistantCloseError | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -169,15 +174,15 @@ function LocalCloseDialog({ assistantId, name, deps, onClose }: { assistantId: s
       .catch((error: unknown) => {
         // 读不到它开过哪些会话 = 不知道那个勾在说什么、也不知道它自己的会话在哪:❌ 照着空清单关。
         log.warn({ error: String(error) }, 'list sessions for closing the assistant failed')
-        if (!cancelled) setPlan('unreadable')
+        if (!cancelled) setPlan({ unreadable: error instanceof AssistantServerSetupError ? error.code : 'target_unreachable' })
       })
     return () => {
       cancelled = true
     }
-  }, [assistantId, deps])
+  }, [assistantId, deps, attempt])
 
   const confirm = async () => {
-    if (typeof plan !== 'object') return
+    if (typeof plan !== 'object' || 'unreadable' in plan) return
     setClosing(true)
     setFailure(null)
     try {
@@ -192,7 +197,8 @@ function LocalCloseDialog({ assistantId, name, deps, onClose }: { assistantId: s
     }
   }
 
-  const started = typeof plan === 'object' ? plan.started : []
+  const unreadable = typeof plan === 'object' && 'unreadable' in plan ? plan.unreadable : null
+  const started = typeof plan === 'object' && !('unreadable' in plan) ? plan.started : []
   return (
     <Sheet
       onClose={closing ? () => undefined : onClose}
@@ -207,7 +213,11 @@ function LocalCloseDialog({ assistantId, name, deps, onClose }: { assistantId: s
         <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{t('closeDialog.title', { name })}</div>
         <div className={cn(text, 'text-[var(--muted-fg)]')}>{t('closeDialog.body')}</div>
         {plan === 'loading' && <div className={cn(text, 'text-[var(--muted-fg)]')}>{t('closeDialog.checking')}</div>}
-        {plan === 'unreadable' && <div className={cn(text, 'text-[var(--danger-fg)]')} role="alert">{t('closeDialog.unreadable')}</div>}
+        {unreadable && (
+          <div className={cn(text, 'text-[var(--danger-fg)]')} role="alert" data-testid="assistant-close-unreadable">
+            {host ? `${t('closeDialog.hostUnreadable', { name, device: host })}${t(`server.errors.${unreadable}`)}` : t('closeDialog.unreadable')}
+          </div>
+        )}
         {started.length > 0 && (
           <div className="flex flex-col gap-2">
             <label className={cn(text, 'flex cursor-pointer items-start gap-2 text-[var(--fg)]')}>
@@ -236,9 +246,13 @@ function LocalCloseDialog({ assistantId, name, deps, onClose }: { assistantId: s
         )}
         <div className="flex justify-end gap-2">
           <Button size="sm" onClick={onClose} disabled={closing}>{t('closeDialog.cancel')}</Button>
-          <Button size="sm" variant="danger" disabled={closing || typeof plan !== 'object'} onClick={() => void confirm()} data-testid="assistant-close-confirm">
-            {closing ? t('closeDialog.closing') : t('closeDialog.confirm')}
-          </Button>
+          {unreadable ? (
+            <Button size="sm" onClick={() => { setPlan('loading'); setAttempt((n) => n + 1) }} data-testid="assistant-close-retry">{t('closeDialog.retry')}</Button>
+          ) : (
+            <Button size="sm" variant="danger" disabled={closing || plan === 'loading'} onClick={() => void confirm()} data-testid="assistant-close-confirm">
+              {closing ? t('closeDialog.closing') : t('closeDialog.confirm')}
+            </Button>
+          )}
         </div>
       </div>
     </Sheet>

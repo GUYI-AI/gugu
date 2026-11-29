@@ -14,6 +14,8 @@ const rig = vi.hoisted(() => ({
   sessionsList: vi.fn(),
   close: vi.fn(async () => undefined),
   wake: vi.fn(),
+  devices: vi.fn(),
+  checkClose: vi.fn(),
 }))
 vi.mock('../../../../apps/desktop/src/lib/useAssistantHome', () => ({
   useAssistantHome: () => ({ contact: { id: 'agent-gugu', display_name: '咕咕' }, home: rig.home }),
@@ -22,6 +24,10 @@ vi.mock('@renderer/lib/ipc', async (original) => ({ ...await original<object>(),
 vi.mock('@gugu/core/cloud/cloudComputer', async (original) => ({ ...await original<object>(), wakeCloudComputerUntilOnline: rig.wake }))
 vi.mock('../../../../apps/desktop/src/lib/cloudComputerClient', () => ({
   rendererCloudComputerClient: () => ({ prepareAssistantClose: async () => undefined, closeAssistant: async () => undefined }),
+}))
+vi.mock('../../../../apps/desktop/src/lib/listDevicesOnceIdentified', () => ({ listDevicesOnceIdentified: rig.devices }))
+vi.mock('../../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
+  machineRpc: () => ({ assistantHome: { checkClose: rig.checkClose }, sessionTimeline: { sessionsList: rig.sessionsList } }),
 }))
 vi.mock('../../../../apps/desktop/src/lib/myAssistant', () => ({ myAssistant: { refresh: async () => undefined, peek: () => ({ state: 'unknown' }) } }))
 vi.mock('../../../../apps/desktop/src/lib/assistantClose', async (original) => ({
@@ -38,6 +44,8 @@ afterEach(() => { harness.cleanup() })
 
 const dialog = () => document.body.querySelector('[data-testid="assistant-close-dialog"]')
 const confirmButton = () => document.body.querySelector('[data-testid="assistant-close-confirm"]') as HTMLButtonElement | null
+const retryButton = () => document.body.querySelector('[data-testid="assistant-close-retry"]') as HTMLButtonElement | null
+const alertText = () => dialog()?.querySelector('[role="alert"]')?.textContent ?? ''
 const requestClose = () => act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.closeAssistant)) })
 const shownSessions = () => [...(dialog()?.querySelectorAll('.truncate') ?? [])].map((row) => row.textContent)
 
@@ -67,7 +75,8 @@ describe('the close confirmation reads the sessions it will act on', () => {
     await waitForCondition(() => !!dialog()?.querySelector('[role="alert"]'), 'failure not said')
     expect(rig.wake).toHaveBeenCalledOnce()
     expect(rig.sessionsList).not.toHaveBeenCalled()
-    expect(confirmButton()?.disabled).toBe(true)
+    expect(confirmButton()).toBeNull()
+    expect(retryButton()).not.toBeNull()
   })
 
   it('a session list that cannot be read is said, and confirm stays off (never closes on an empty list)', async () => {
@@ -76,7 +85,33 @@ describe('the close confirmation reads the sessions it will act on', () => {
     await renderWithAppProviders(harness, createNode(AssistantCloseHost), { contacts: {} })
     await requestClose()
     await waitForCondition(() => !!dialog()?.querySelector('[role="alert"]'), 'failure not said')
-    expect(confirmButton()?.disabled).toBe(true)
+    expect(confirmButton()).toBeNull()
+    expect(rig.close).not.toHaveBeenCalled()
+  })
+
+  it('a server home that cannot answer names the server and its reason; Try again reads again and then offers the close', async () => {
+    rig.home = { kind: 'computer', hostKind: 'server', thisDevice: false, deviceId: 'srv-1', label: 'Lab server', online: false, known: true }
+    rig.devices.mockResolvedValueOnce([{ device_id: 'srv-1', is_online: false, capabilities: { assistant_home_setup: 1 } }])
+      .mockResolvedValue([{ device_id: 'srv-1', is_online: true, capabilities: { assistant_home_setup: 1 } }])
+    rig.checkClose.mockResolvedValueOnce({ ok: false, error: { code: 'target_not_owned', retryable: false, next: 'sign_in' } })
+      .mockResolvedValue({ ok: true, value: { ready: true } })
+    rig.sessionsList.mockResolvedValue({ sessions: [session('s-gugu', { agent: { userId: GUGU } })] })
+    await renderWithAppProviders(harness, createNode(AssistantCloseHost), { contacts: {} })
+    await requestClose()
+    await waitForCondition(() => !!retryButton(), 'offline server not said')
+    expect(alertText()).toContain('Lab server')
+    expect(alertText()).toMatch(/offline|离线/)
+    expect(confirmButton()).toBeNull()
+    expect(rig.checkClose).not.toHaveBeenCalled()
+
+    await act(async () => { retryButton()!.click() })
+    await waitForCondition(() => /account|账号/.test(alertText()), 'server refusal not said')
+    expect(rig.sessionsList).not.toHaveBeenCalled()
+
+    await act(async () => { retryButton()!.click() })
+    await waitForCondition(() => confirmButton()?.disabled === false, 'close not offered after the server answered')
+    expect(retryButton()).toBeNull()
+    expect(rig.sessionsList).toHaveBeenCalledOnce()
     expect(rig.close).not.toHaveBeenCalled()
   })
 })

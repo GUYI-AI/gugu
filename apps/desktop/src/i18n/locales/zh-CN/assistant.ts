@@ -825,6 +825,8 @@ export default {
     "deleteStarted_other": "同时删除它创建的 Agent（{{count}} 个）",
     "keepStartedNote": "不勾选则归档这些 Agent，可从「Agent 历史」中恢复。",
     "unreadable": "无法读取它创建的 Agent，暂时无法关闭。请稍后重试。",
+    "hostUnreadable": "{{name}} 运行在「{{device}}」上，其运行环境和定时任务都在该设备上，要由该设备确认后才能关闭，未删除任何数据。",
+    "retry": "重试",
     "confirm": "关闭并清除",
     "closing": "正在关闭…",
     "closed": "已关闭咕咕",
