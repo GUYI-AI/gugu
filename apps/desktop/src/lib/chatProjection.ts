@@ -745,9 +745,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         write(event.chat_id, next)
       }
       if (reread.size > 0) {
-        // The row whole: list_rows' line, and the conversation itself (a rename, an archive, a pinned message).
+        // The row whole, in one wave: list_rows' line, the conversation itself (a rename, an archive, a pinned message)
+        // and my seat in it (a row joined on my channel has none yet; reading it a wave later put the peer and the alias
+        // in waves three and four).
         const dirty = new Map(planner.dirty)
-        for (const id of reread) for (const family of ['line', 'chat'] as const) dirty.set(entityKey(family, id), cursor)
+        for (const id of reread) {
+          for (const key of [entityKey('line', id), entityKey('chat', id), entityKey('membership', membershipId(id, viewerId))]) dirty.set(key, cursor)
+        }
         planner = { dirty, inflight: planner.inflight }
       }
       return schedule({ head: cursor, from: cursor, trigger: ['channel'] }, snapshotAt === null, signal)

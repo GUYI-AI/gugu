@@ -186,6 +186,20 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: null, last_message_at: null, first_unread: null })
   })
 
+  it('a new direct conversation joined on my channel is read whole in two waves (the seat with the row)', async () => {
+    // Seen on the product: list joined for a new DM arrived as the account stream's agent_changed for its peer; the
+    // row read its line and chat, then my seat, then the peer, then the alias — four waves, past the wave budget.
+    const projection = await started()
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('d-new', ME), seat('d-new', 'u-agent')])
+    rowsByKey.set('chats', [...rowsByKey.get('chats')!, chatRow('d-new', 'dm')])
+    rowsByKey.set('rpc:list_rows', [listRow('d-new', 1, null, { preview: preview('d-new', 1, 'hello from the agent', 'u-agent') })])
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-new'] }], '5', signal())
+    expect(row(rows, 'd-new')).toMatchObject({ peer_user_id: 'u-agent', last_message_preview: 'hello from the agent' })
+    const entry = projection.ledger().at(-1)!
+    expect(entry).toMatchObject({ ok: true, trigger: ['channel'] })
+    expect(entry.waves).toBeLessThanOrEqual(2)
+  })
+
   it('a line never read yet is read, not guessed', async () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
