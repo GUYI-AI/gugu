@@ -1,26 +1,11 @@
 # Contributing to Gugu
 
-English | [简体中文](CONTRIBUTING.zh-CN.md)
+[简体中文](CONTRIBUTING.zh-CN.md)
 
-Gugu is an agent collaboration tool built for researchers and scientists. Community development uses only the documentation and scripts in this repository; no private tooling is required.
+1. Report bugs, ask questions or propose changes in [GitHub Discussions](https://github.com/GUYI-AI/gugu/discussions).
+2. Fork the repository and branch from the latest `dev`.
+3. Use the Node.js version in `.node-version` and the pnpm version in `package.json`. From the repository root, run `pnpm install --frozen-lockfile`, then `pnpm typecheck`, `pnpm lint` and `pnpm test:unit`.
+   For database changes, also run `pnpm session:test:db`. For browser UI changes, run `pnpm exec playwright install chromium` and `pnpm test:browser`.
+4. Open a pull request targeting `dev`. Describe the change and how you tested it.
 
-## Getting started
-
-1. Read `AGENTS.md` at the repository root and set up the toolchain from `.node-version` and the `packageManager` field in `package.json`.
-2. In a separate checkout, run `pnpm install --frozen-lockfile`, then `pnpm rebuild:native` to build native modules for Electron; configuration is described in `.envs/example.env`.
-3. Use your own development backend; optional official-service settings are in `docs/guides/optional-cloud-services.md`.
-4. Start an isolated instance with `scripts/dev/dev-app.sh`; check commands are in `docs/guides/development-tools.md`.
-
-Database setup and authorization follow the backend repository's documentation.
-
-## Rules
-
-- Bugs, ideas and questions go to [Discussions](https://github.com/GUYI-AI/gugu/discussions).
-- Branch from the latest `origin/dev` and target `dev` in pull requests. `main` is the release channel; maintainers handle promotion.
-- Merging needs passing checks and review; do not merge your own PR. The required checks are whatever the repository currently enforces.
-- Use dedicated test accounts and isolated data. Never touch production, other people's instances or shared tool installations.
-- Keep secrets, login sessions and private operational details out of Git, discussions and chat.
-- Product specifications are maintained privately by the maintainers; when a change alters user-facing behavior, describe the intended behavior in the PR.
-- Most code comments are in Chinese. Comments and discussions in English are welcome.
-
-Building and integrating public Apps: see `docs/guides/writing-a-tab-extension.md`.
+To publish an App, follow the [market submission guide](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app).

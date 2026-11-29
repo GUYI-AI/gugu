@@ -15,10 +15,10 @@ export default {
   },
   "needsYou": {
     "title": "Needs you",
-    "waitingTasks": "Tasks waiting for you",
+    "waitingTasks": "Agents waiting for you",
     "count": "Needs you · {{count}}",
     "loading": "Reading the request…",
-    "sourceTask": "From task · {{title}}"
+    "sourceTask": "From agent · {{title}}"
   },
   "actions": {
     "copiedAgentId": "Agent ID copied",

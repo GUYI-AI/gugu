@@ -1,25 +1,11 @@
 # 参与咕咕开发
 
-[English](CONTRIBUTING.md) | 简体中文
+[English](CONTRIBUTING.md)
 
-咕咕是为研究者和科学家打造的科研 agent 协作工具。社区开发使用本仓文档与脚本，不要求读取私有开发插件。
+1. 请在 [GitHub Discussions](https://github.com/GUYI-AI/gugu/discussions) 反馈问题、提问或讨论改动建议。
+2. Fork 本仓库，从最新的 `dev` 创建分支。
+3. Node.js 使用 `.node-version` 指定的版本，pnpm 使用 `package.json` 指定的版本。在仓库根目录运行 `pnpm install --frozen-lockfile`，再运行 `pnpm typecheck`、`pnpm lint` 和 `pnpm test:unit`。
+   修改数据库相关代码时，另跑 `pnpm session:test:db`。修改浏览器界面时，运行 `pnpm exec playwright install chromium` 和 `pnpm test:browser`。
+4. 向 `dev` 提交 PR，说明改了什么，以及如何验证。
 
-## 快速开始
-
-1. 读取根目录 AGENTS.md，按 .node-version 和 package.json 的 packageManager 准备工具链。
-2. 在独立 checkout 执行 pnpm install --frozen-lockfile，再执行 pnpm rebuild:native 为 Electron 编译原生模块；配置见 .envs/example.env。
-3. 使用自己的开发后端；官方服务的可选配置见 docs/guides/optional-cloud-services.md。
-4. 通过 scripts/dev/dev-app.sh 启动隔离实例；检查命令见 docs/guides/development-tools.md。
-
-数据库初始化与授权以对应后端文档为准。内部共享环境只供获授权维护者使用，不能作为社区开发的必经入口。
-
-## 协作规则
-
-- 问题、建议和提问请发到 [Discussions](https://github.com/GUYI-AI/gugu/discussions)。
-- 从最新 origin/dev 切个人分支，普通 PR 明确使用 dev 作为 base。main 是发布通道，由维护者安排 promotion。
-- 合并需要检查通过和内容审核，不自合；具体必需检查以仓库当前配置为准。
-- 使用专用测试账号和隔离数据，不操作生产、其他人的实例或共享工具安装。
-- 密钥、账号登录态和私人运维资料不得进入 Git、讨论区或聊天。
-- 产品规格由维护者私下维护；改变用户可见行为的改动，请在 PR 里写清预期行为。
-
-公共 App 开发与接入说明见 docs/guides/writing-a-tab-extension.md。
+上架 App 请按[市场投稿指南](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)操作。

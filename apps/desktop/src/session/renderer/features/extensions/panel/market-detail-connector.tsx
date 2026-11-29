@@ -1,5 +1,5 @@
 import { observer } from 'mobx-react-lite';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Check, Ellipsis, FileText } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { Button } from '@renderer/lib/ui/button';
@@ -38,17 +38,18 @@ type MarketConnectorProps = {
 };
 
 export function MarketConnectorDetail(props: MarketConnectorProps) {
+  const titleId = useId();
   return (
-    <MarketDetailDialog onClose={props.onClose}>
-      <MarketConnectorCard {...props} />
+    <MarketDetailDialog onClose={props.onClose} titleId={titleId}>
+      <MarketConnectorCard {...props} titleId={titleId} />
     </MarketDetailDialog>
   );
 }
 
 function MarketConnectorCard({
-  id, name, description, icon, connected, readOnly, status, abilities, playbooks,
+  titleId, id, name, description, icon, connected, readOnly, status, abilities, playbooks,
   local, readDevice, authorizationOwnDialog, authorize, onConnected, onDisconnect, disconnectDescription, onTryPlaybook, onClose,
-}: MarketConnectorProps) {
+}: MarketConnectorProps & { titleId: string }) {
   const { translate } = useSessionMessages();
   const confirm = useMarketDetailConfirmation();
   const { active, enqueue, finish } = useMarketDetailQueue<ConnectorTarget>();
@@ -76,6 +77,7 @@ function MarketConnectorCard({
   return (
     <>
       <MarketDetailCard
+        titleId={titleId}
         name={name}
         icon={icon}
         subtitle={description}

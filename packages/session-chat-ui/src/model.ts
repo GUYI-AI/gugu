@@ -471,6 +471,9 @@ export type TurnOutcomeItem = {
   prompt?: string;
   /** The user message `prompt` was read from: the point 「退回重新编辑」 steps back to. */
   promptItemId?: string;
+  /** The turn's own clock (absent in a replay); a problem report reads the logs of that time. */
+  startedAt?: number;
+  endedAt?: number;
 };
 
 /**

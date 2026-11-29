@@ -10,7 +10,7 @@
 type RedactionReplacement = string | ((substring: string, ...args: string[]) => string);
 
 const SECRET_KEY_NAMES =
-  'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret';
+  'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   // JSON-quoted key/value: handles both "key":"value" and escaped \"key\":\"value\"
@@ -24,6 +24,8 @@ const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
     new RegExp(`\\b(${SECRET_KEY_NAMES})(\\s*[:=]\\s*)(?:bearer\\s+)?[^\\s,"'}]+`, 'gi'),
     '$1$2[REDACTED]',
   ],
+  // A cookie header carries several `name=value;` pairs: the whole rest of the line.
+  [/\b((?:set-)?cookie)(\s*:\s*)[^\r\n"\\]+/gi, '$1$2[REDACTED]'],
   // PEM blocks (private keys)
   [/-----BEGIN[^-\n]{1,40}-----[\s\S]+?-----END[^-\n]{1,40}-----/g, '[REDACTED_PEM_BLOCK]'],
   // Known token prefixes — order matters: vendor-specific before generic
@@ -46,9 +48,9 @@ const PII_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   [/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]'],
   [/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[REDACTED_IP]'],
   [/\b(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4}\b/gi, '[REDACTED_IP]'],
-  [/\/Users\/[^\s/]+/gi, '/Users/[REDACTED_USER]'],
-  [/\/home\/[^\s/]+/g, '/home/[REDACTED_USER]'],
-  [/[A-Z]:\\Users\\[^\s\\]+/gi, (match) => `${match.slice(0, 9)}[REDACTED_USER]`],
+  [/\/Users\/[^\s/"\\]+/gi, '/Users/[REDACTED_USER]'],
+  [/\/home\/[^\s/"\\]+/g, '/home/[REDACTED_USER]'],
+  [/[A-Z]:\\Users\\[^\s\\"]+/gi, (match) => `${match.slice(0, 9)}[REDACTED_USER]`],
 ];
 
 function applyRedactions(value: string, patterns: Array<[RegExp, RedactionReplacement]>): string {
