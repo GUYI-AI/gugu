@@ -94,11 +94,10 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
           || Object.values(parameters).some(item => typeof item !== 'string')
           || parameters.money !== order.amountCny || parameters.out_trade_no !== order.id
           || parameters.type !== intent.payType) throw new TeamCheckoutError('invalid_response')
-        let tracked: (OpenedPayment & { order: TeamTopupOrder }) | undefined
         const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => {
           if (windows.get(key) === tracked) windows.delete(key)
         } })
-        tracked = { ...payment, order }; windows.set(key, tracked)
+        const tracked = { ...payment, order }; windows.set(key, tracked)
         try { await payment.ready } catch (cause) {
           payment.close(); windows.delete(key)
           deps.report(cause)
