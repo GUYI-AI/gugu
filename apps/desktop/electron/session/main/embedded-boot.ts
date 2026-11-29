@@ -252,7 +252,7 @@ import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
-import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
+import { endRunningReply, readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { flushLogWrites, setLogFileOwner } from '@main/lib/file-logger'
 import { setSessionMessageOutboxReady } from '@main/core/sessions/session-message-router'
 import { sessionProcess } from '@main/core/sessions/session-process'
@@ -1617,6 +1617,12 @@ async function reloadEmdashSessionNow(input: {
     }
   }
 
+  try {
+    await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
+  } catch (error) {
+    const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
+    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+  }
   // session-life reconfigures (contract v3.1 #13): stop without a barrier, patch the record, start again. The
   // attempt's channel reports preserved/replaced in the LifeView; this call returns once the reload is issued.
   const life = sessionLife()
