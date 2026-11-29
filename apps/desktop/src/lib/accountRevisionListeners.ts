@@ -48,8 +48,6 @@ export type ChatLine = RealtimeMessageMutators & MemberReadSeqsStore & {
   readCommittedMessage: (messageId: string) => MessageItem | undefined
   /** The thread this line shows (null = its main timeline); only that thread's replies reach the line. */
   threadRootId: () => string | null
-  /** An unread navigation owns this thread's read position. */
-  ownsThread: (rootId: string) => boolean
   noteCommittedMessages: (chatId: string, messages: readonly MessageItem[]) => void
   getMessageSnapshotEpoch: (chatId: string) => number
   /** readSeqs 为 null = 载荷里没有水位信息,别动成员已读表(空表会被当成「没有其他成员」把圆环全抹掉)。 */
@@ -222,6 +220,6 @@ async function showThreadReplies(line: ChatLine, chatId: string, ids: string[]):
   if (rows.length < ids.length) return false
   if (!rootId || line.chatId() !== chatId || line.threadRootId() !== rootId) return true
   line.setThreadMessages((prev) => rows.reduce(upsertMessageById, prev))
-  if (!line.ownsThread(rootId)) markLatestThreadRead(chatId, rootId, rows)
+  markLatestThreadRead(chatId, rootId, rows)
   return true
 }

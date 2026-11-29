@@ -62,8 +62,7 @@ async function renderConversation(width: number, naturallySeen = false) {
     const activeChatIdRef = useRef<string | null>('long-chat'), cancelChatOpenRef = useRef(noop)
     // The account's primary observer stays alive when a desktop portal closes. Its snapshot epoch does not change.
     const navigation = useChatUnreadStreamNavigation({ user: { id: 'reader' }, chatsRef, activeChatIdRef, cancelChatOpenRef,
-      getMessageSnapshotEpoch: snapshotEpoch, isChatOpen: () => true, threadRootOf: () => null,
-      setActiveChatId: noop, setActiveThreadRootId: noop, setLoadingThread: noop, setThreadMessages: noop,
+      getMessageSnapshotEpoch: snapshotEpoch, isChatOpen: () => true, setActiveChatId: noop,
       loadChats: async () => { chatsRef.current = [chat({ id: 'long-chat' })] } })
     const { beginChatOpen, finishChatOpen } = navigation
     useEffect(() => {

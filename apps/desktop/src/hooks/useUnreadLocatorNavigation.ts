@@ -50,8 +50,7 @@ export function useUnreadLocatorNavigation(input: {
       if (detail?.chatId !== activeChatId) return
       const target = detail.viewport ?? 'primary'
       if (target === 'primary' ? !navigationTarget : target !== scrollerRef.current) return
-      if (typeof detail.chatId !== 'string' || typeof detail.streamId !== 'string'
-        || (detail.streamKind !== 'main' && detail.streamKind !== 'thread')
+      if (typeof detail.chatId !== 'string'
         || typeof detail.messageId !== 'string' || typeof detail.messageSeq !== 'number'
         || typeof detail.token !== 'string' || typeof detail.confirm !== 'function' || typeof detail.reject !== 'function') return
       onNavigate?.()
@@ -75,10 +74,6 @@ export function useUnreadLocatorNavigation(input: {
       finish(new DOMException('Unread navigation was superseded', 'AbortError'))
       return
     }
-    if (pending.streamKind !== 'main') {
-      finish(new Error('Unread thread ' + pending.streamId + ' is no longer available'))
-      return
-    }
     started.current = pending
     // Establish the target before replacing its window. openLocation hides an absent anchor and the
     // remounted MessageList lands on it in layout, instead of first painting the window's tail.
@@ -88,7 +83,7 @@ export function useUnreadLocatorNavigation(input: {
         return
       }
       if (!findVisibleUnreadMessageRow(scrollerRef.current, pending.messageId)) {
-        finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.streamId))
+        finish(new Error('Unread locator ' + pending.messageId + ' is not visible in ' + pending.chatId))
         return
       }
       setFlashMessageId(pending.messageId)

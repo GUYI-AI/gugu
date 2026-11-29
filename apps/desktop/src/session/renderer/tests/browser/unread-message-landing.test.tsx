@@ -78,8 +78,8 @@ async function renderConversation(target: number, width: number, portal = false)
       forgetSavedPosition: memory.forgetSavedPosition, returnToLatest, onError: rejected })
     const jump = () => {
       clicked = true
-      const request: UnreadMessageRevealRequest = { token: `jump-${target}`, chatId: 'long-chat', streamId: 'main:long-chat', streamKind: 'main',
-        threadRootId: null, messageId: `m${target}`, messageSeq: target, commit, confirm: confirmed, reject: rejected, isCurrent: () => true }
+      const request: UnreadMessageRevealRequest = { token: `jump-${target}`, chatId: 'long-chat',
+        messageId: `m${target}`, messageSeq: target, commit, confirm: confirmed, reject: rejected, isCurrent: () => true }
       globalThis.window.dispatchEvent(new CustomEvent(UI_EVENTS.openUnreadMessage, { detail: request }))
     }
     const rowProps: MessageListRowProps = { rows, messages, mobile: width < 720, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},

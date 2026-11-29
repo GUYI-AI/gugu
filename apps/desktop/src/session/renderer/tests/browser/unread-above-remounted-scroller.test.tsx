@@ -20,8 +20,8 @@ afterEach(() => { harness?.cleanup(); harness = undefined })
 const group = chat({ id: 'group', kind: 'group', name: 'Group', ...unread(0), next_message_seq: 41 })
 const messages = Array.from({ length: 40 }, (_, i) => message({ id: `m${i + 1}`, seq: i + 1, chat_id: 'group', sender_user_id: 'sender',
   created_at: '2026-11-19T08:00:00Z', content: `Message ${i + 1}. ${'A long line in a busy group. '.repeat(i % 4 + 1)}` }))
-const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group', consume, locator: { stream_id: 'main:group', stream_kind: 'main',
-  thread_root_id: null, message_id: 'm20', message_seq: 20, first_addressed_message_id: null } })
+const entryOf = (consume: () => void): CapturedUnreadEntry => ({ chatId: 'group', consume, locator: {
+  message_id: 'm20', message_seq: 20, first_addressed_message_id: null } })
 const pill = () => harness!.container.querySelector('[data-unread-above]')
 const scroller = () => harness!.container.querySelector<HTMLElement>('[data-unread-stream-surface="main"]')!
 

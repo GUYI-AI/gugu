@@ -1,5 +1,4 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { UnreadLocator } from './chatUnreadLocator'
 
 // @@@unread-locator-window (#4258) — 一次 locator 打开里，行集与 read cursor 各自的推进规则收在这里。
 //
@@ -57,36 +56,4 @@ export function commitUnreadLocatorWindow(input: {
   let readSeq = input.tailSeq // @@@6089 cursor = stream 尾部，不是窗口最大 seq（理由见文件头）。
   for (const message of rows) if (message.seq > readSeq) readSeq = message.seq
   return { rows, readSeq, reachedTail: input.reachedTail }
-}
-
-/**
- * 主线与 thread 是两条独立 stream，本地行集的归属按 locator 判：主线只认非话题行，话题只认自己的 root
- * 与它的回复。thread 视图是一个扁平数组、并且 locator 打开这条路**不经过 openThread**（那里才有
- * `setThreadMessages([])` 的清空），所以跨 root 的保留会把上一个话题的回复混进新话题里。
- */
-export function belongsToUnreadStream(
-  locator: Pick<UnreadLocator, 'stream_kind' | 'thread_root_id'>,
-  message: MessageItem,
-): boolean {
-  return locator.stream_kind === 'main'
-    ? message.thread_root_id == null
-    : message.id === locator.thread_root_id || message.thread_root_id === locator.thread_root_id
-}
-
-/**
- * 本次提交要保留的既有行：先按 stream 归属过滤（见 belongsToUnreadStream），再按是否够到尾部决定已落定行
- * 的去留。在途乐观行（`seq < 0`）永远保留 —— 与 revalidateWindowOverlays / applyThreadSnapshot 同约。
- * 已落定行只在 `reachedTail` 时保留：那时新窗口覆盖 锚点→取数时的尾部，本地窗口要么落在这段区间内、要么
- * 是取数之后 realtime/heal 连续追加的，合并不会留洞。够不到尾部时，本地尾部窗口与本次窗口之间隔着至少
- * 一整页服务端行，保留就是留洞 —— 丢弃它，让窗口严格等于本次取到的那段连续区间（剩余未读仍由服务端
- * badge 与新锚点指着）。
- */
-export function selectRetainedStreamRows(
-  previous: readonly MessageItem[],
-  commit: UnreadLocatorCommit,
-  locator: Pick<UnreadLocator, 'stream_kind' | 'thread_root_id'>,
-): MessageItem[] {
-  return previous.filter((message) => (
-    belongsToUnreadStream(locator, message) && (commit.reachedTail || message.seq < 0)
-  ))
 }

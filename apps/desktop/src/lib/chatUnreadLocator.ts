@@ -12,9 +12,6 @@ const unreadLocatorLog = rendererLogger('chat/unread-locator')
 
 /** Where an unread opening lands: the first unread of the main line, and the first message there that calls on you. */
 export type UnreadLocator = {
-  stream_id: string
-  stream_kind: 'main' | 'thread'
-  thread_root_id: string | null
   message_id: string
   message_seq: number
   first_addressed_message_id: string | null
@@ -23,7 +20,6 @@ export type UnreadLocator = {
 export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'first_call'> | undefined): UnreadLocator | null {
   if (!chat?.first_unread) return null
   return {
-    stream_id: `main:${chat.id}`, stream_kind: 'main', thread_root_id: null,
     message_id: chat.first_unread.message_id, message_seq: chat.first_unread.seq,
     first_addressed_message_id: chat.first_call?.message_id ?? null,
   }
@@ -110,9 +106,6 @@ export type UnreadMessageRevealRequest = {
   commit?: UnreadLocatorCommit
   viewport?: HTMLElement | 'primary' | null
   chatId: string
-  streamId: string
-  streamKind: 'main' | 'thread'
-  threadRootId: string | null
   messageId: string
   messageSeq: number
   isCurrent?: () => boolean
@@ -135,9 +128,6 @@ export function requestUnreadMessageReveal(target: OpenableUnreadTarget, isCurre
     const detail: UnreadMessageRevealRequest = {
       token, commit, viewport: viewport ?? 'primary',
       chatId: target.chatId,
-      streamId: target.locator.stream_id,
-      streamKind: target.locator.stream_kind,
-      threadRootId: target.locator.thread_root_id,
       messageId: target.locator.message_id,
       messageSeq: target.locator.message_seq,
       isCurrent,

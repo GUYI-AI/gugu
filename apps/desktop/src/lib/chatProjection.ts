@@ -819,22 +819,21 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
 
 // TRANSITIONAL (PR 4 step b: list_rows) — the old per-stream unread rows folded into the delivery contract's three fields.
 // The only place the old function's shape is read; step b replaces this fold with list_rows and deletes it.
-// Legacy thread streams still count toward the totals as before; where to land is the main line's only (as before, an opening
-// lands in the main line).
+// Legacy thread streams are not part of a conversation's unread (delivery contract §0): their rows are skipped.
 export function foldUnreadRows(
   rows: Array<Record<string, unknown> & { chat_id: string }>,
 ): Map<string, UnreadValue> {
   const byChat = new Map<string, UnreadValue>()
   for (const row of rows) {
-    const main = row.stream_kind !== 'thread'
+    if (row.stream_kind === 'thread') continue
     const seq = Number(row.message_seq)
     const position = typeof row.message_id === 'string' && Number.isFinite(seq) ? { message_id: row.message_id, seq } : null
-    const firstCall = main && typeof row.first_addressed_message_id === 'string' && row.first_addressed_seq != null
+    const firstCall = typeof row.first_addressed_message_id === 'string' && row.first_addressed_seq != null
       ? { message_id: row.first_addressed_message_id, seq: Number(row.first_addressed_seq) } : null
     const previous = byChat.get(row.chat_id)
     byChat.set(row.chat_id, {
       chat_id: row.chat_id,
-      first_unread: (main ? position : null) ?? previous?.first_unread ?? null,
+      first_unread: position ?? previous?.first_unread ?? null,
       first_call: firstCall ?? previous?.first_call ?? null,
       addressed: (previous?.addressed ?? 0) + addressedCount(row),
       total: (previous?.total ?? 0) + Number(row.unread_count),

@@ -3,11 +3,8 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { UnreadLocator } from './chatUnreadLocator'
 import { applyMessageOverlays } from './chatMessageRevalidation'
 import { chatDb } from './supabase'
-import { requireThreadCapableChat } from './chatThreadGate'
 import { UNREAD_LOCATOR_ANCHOR_PAGE, UNREAD_LOCATOR_FORWARD_PAGE } from './chatUnreadLocatorWindow'
 import { ingestMessagePage } from './messageIngest'
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 type OpenableLocator = UnreadLocator
 
@@ -27,9 +24,7 @@ function streamVisibilityFilter(chatId: string, locator: OpenableLocator, userId
   const query = chatDb.from('messages_view').select(select)
     .eq('chat_id', chatId).is('deleted_at', null)
     .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-  return locator.stream_kind === 'main'
-    ? query.is('thread_root_id', null).eq('is_imported_history_root', false)
-    : query.or(`id.eq.${locator.thread_root_id},thread_root_id.eq.${locator.thread_root_id}`)
+  return query.is('thread_root_id', null).eq('is_imported_history_root', false)
 }
 
 // 一条 stream 的一页。rowCount 与 items 分开报：messageItemFromRow 丢掉畸形行，拿映射后的条数判
@@ -52,7 +47,7 @@ async function readLocatorStreamPage(
   const ordered = ascending ? items : items.reverse()
   await ingestMessagePage(userId, ordered, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
-    locator.thread_root_id ?? null, rows.length)
+    null, rows.length)
   return { items: ordered, rowCount: rows.length }
 }
 
@@ -63,14 +58,14 @@ async function readStreamTailSeq(chatId: string, locator: OpenableLocator, userI
   if (error) throw new Error(error.message)
   // web 目标下 `select('seq')` 推不出 `{ seq: number }` ⇒ 先过 unknown 再当场验；❌ 别退回 0（水位会悄悄回退）。
   const seq = Number(((data ?? []) as unknown as Array<{ seq?: unknown }>)[0]?.seq)
-  if (!Number.isFinite(seq)) throw new Error(`Unread locator stream ${locator.stream_id} has no visible tail`)
+  if (!Number.isFinite(seq)) throw new Error(`Chat ${chatId} has no visible tail`)
   return seq
 }
 
 /**
  * locator 打开要的整扇窗口：锚点两侧各一页有界数据（锚点是窗口下界，不是上界 —— 见 #4258，规则在
  * chatUnreadLocatorWindow.ts 的文件头）。两页按锚点互补切分同一条可见性边界，所以拼起来必然连续；
- * 校验与 thread 能力门只做一次，overlay 也只对合并后的窗口取一次（而不是每页各来一趟）。
+ * 校验只做一次，overlay 也只对合并后的窗口取一次（而不是每页各来一趟）。
  */
 export async function getUnreadLocatorWindow(
   chatId: string,
@@ -78,19 +73,9 @@ export async function getUnreadLocatorWindow(
   userId: string,
   pages: { anchor?: number; forward?: number } = {},
 ): Promise<UnreadLocatorWindowPages> {
-  // Message ids are TEXT at the chat boundary. Imported and idempotent messages can use
-  // stable non-UUID ids; only thread roots still require UUIDs because that stream contract
-  // names a persisted root identity.
   if (typeof locator.message_id !== 'string' || locator.message_id.trim() === '') {
     throw new Error(`getUnreadLocatorWindow: invalid message id ${JSON.stringify(locator.message_id)}`)
   }
-  const expectedStream = locator.stream_kind === 'main'
-    ? `main:${chatId}`
-    : `thread:${chatId}:${locator.thread_root_id ?? ''}`
-  if (locator.stream_id !== expectedStream || (locator.stream_kind === 'thread' && !UUID_RE.test(locator.thread_root_id ?? ''))) {
-    throw new Error(`getUnreadLocatorWindow: invalid stream ${JSON.stringify(locator.stream_id)}`)
-  }
-  if (locator.stream_kind === 'thread') await requireThreadCapableChat(chatId, 'getUnreadLocatorWindow')
 
   const forwardLimit = pages.forward ?? UNREAD_LOCATOR_FORWARD_PAGE
   // 尾部与两页并发取（同一瞬间的库）；取完之后到达的是真的新消息，经 realtime 照常落进未读。
@@ -100,7 +85,7 @@ export async function getUnreadLocatorWindow(
     readStreamTailSeq(chatId, locator, userId),
   ])
   if (!anchorPage.items.some((message) => message.id === locator.message_id && message.seq === locator.message_seq)) {
-    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${locator.stream_id}`)
+    throw new Error(`Unread locator message ${locator.message_id} is not visible in ${chatId}`)
   }
   const overlaid = await applyMessageOverlays([...anchorPage.items, ...forwardPage.items], userId)
   return {

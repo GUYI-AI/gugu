@@ -414,7 +414,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         if (threadSnap) {
           applyThreadSnapshot({ chatId, ...threadSnap, chats: chatsRef.current, setThreadMessages: (update) => setThreadMessagesFor(chatId, update), patchChat,
             activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId })
-          if (threadSnap.rootId && !unreadNavigationRef.current?.ownsThread(chatId, threadSnap.rootId)) markLatestThreadRead(chatId, threadSnap.rootId, threadSnap.msgs)
+          if (threadSnap.rootId) markLatestThreadRead(chatId, threadSnap.rootId, threadSnap.msgs)
         }
         await revalidateWindowOverlays(chatId, throwOnError)
         noteFreshMessageRead(chatId) // #7199 补洞成了:窗口到了最新,「没能读到最新的」不再成立
@@ -550,7 +550,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const stop = subscribeChatLineRevisions(subscribeAccountRevision, {
       userId: userId!, chatId: () => cancelled ? null : chatId,
       readCommittedMessage: id => (messageWindow(userId!, chatId) ?? cache.rows(chatId)).find(message => message.id === id),
-      noteCommittedMessages, threadRootId: () => cache.view(chatId).activeThreadRootId, ownsThread: rootId => !!unreadNavigationRef.current?.ownsThread(chatId, rootId),
+      noteCommittedMessages, threadRootId: () => cache.view(chatId).activeThreadRootId,
       maxSeqOf, getMessageSnapshotEpoch, applyMessagesSnapshot, healMessageGap, revalidateWindowOverlays,
       setMessagesAndCache, setThreadMessages: (update) => setThreadMessagesFor(chatId, update),
       ...memberReadPorts(chatId),
@@ -570,13 +570,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (id) readChatWindow(id)
   }, [readChatWindow, setActiveChatIdState])
 
-  const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, threadRootOf: (id) => cache.view(id).activeThreadRootId,
-    getMessageSnapshotEpoch, setActiveChatId,
-    isChatOpen: (id) => cache.isObserved(id),
-    setActiveThreadRootId: (rootId, id) => cache.patchView(id, { activeThreadRootId: rootId }),
-    setLoadingThread: (loading, id) => cache.patchView(id, { loadingThread: loading }),
-    setThreadMessages: (update, id) => setThreadMessagesFor(id, update),
-    loadChats, cancelChatOpenRef })
+  const unreadNavigation = useChatUnreadStreamNavigation({ user, chatsRef, activeChatIdRef, getMessageSnapshotEpoch, setActiveChatId,
+    isChatOpen: (id) => cache.isObserved(id), loadChats, cancelChatOpenRef })
   unreadNavigationRef.current = unreadNavigation
   const { openUnreadChat, entryFor, jumpToUnreadEntry } = unreadNavigation
   // @@@threads — 打开/关闭话题视图。传 rootId 打开并拉取该话题的 root+回复；传 null 回主时间线。
@@ -603,7 +598,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         // 落地+竞态守卫+@@@1886 开话题即推水位——与 heal 的话题落地共用卫星实现(乐观行保留)。
         applyThreadSnapshot({ chatId, rootId, msgs, chats: chatsRef.current, setThreadMessages: (update) => setThreadMessagesFor(chatId, update), patchChat,
           activeChatId: () => cache.isObserved(chatId) ? chatId : null, activeThreadRootId: () => cache.view(chatId).activeThreadRootId })
-        if (!unreadNavigationRef.current?.ownsThread(chatId, rootId)) markLatestThreadRead(chatId, rootId, msgs)
+        markLatestThreadRead(chatId, rootId, msgs)
         outboxRef.current?.injectThreadOutboxRows(chatId, rootId) // #1762 洞③ 恢复的未决话题行注入
       } catch (err) {
         console.error('[ChatStore] openThread error', err)
