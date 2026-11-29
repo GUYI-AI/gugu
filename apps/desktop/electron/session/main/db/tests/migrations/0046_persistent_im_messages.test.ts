@@ -179,17 +179,18 @@ describe('0046 revision ingestion', () => {
     const commit = vi.spyOn(adapter, 'commit')
     const repository = await openImRepository('account', { adapter })
     await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '0' }))
-    const raw = { ...message(1), entity_id: 'chat-1' }
+    // The account stream's one message-store write: a chat deleted (messages come on the conversation channels).
+    store.ingest('account', { writes: [{ type: 'put', message: message(1) }], revisions: [], throughRevision: '0' })
     let calls = 0
     const coordinator = createAccountRevisionCoordinator('account', repository, {
       syncSince: async () => ++calls === 1 ? { operations: [
-        { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', message_id: raw.id, message: raw } },
+        { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
         { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
       ], hasMore: false } : { operations: [], hasMore: false },
       subscribeWake: () => () => {},
     })
     coordinator.subscribe(['chat_changed', 'presence_changed'], async () => {
-      expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toHaveLength(1)
+      expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toHaveLength(0)
       expect(repository.snapshot().view.filter(row => row.key.startsWith('account-revision-operation:'))).toHaveLength(2)
     })
     coordinator.start()
@@ -246,8 +247,8 @@ describe('0046 revision ingestion', () => {
     await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '0' }))
     store.ingest('account', { writes: [{ type: 'put', message: message(1) }], revisions: [], throughRevision: '0' })
     const operations = [
-      { revision: '1', event: 'message_deleted', payload: { chat_id: 'chat', entity_id: 'chat-1' } },
-      { revision: '2', event: 'chat_changed', payload: { chat_id: 'chat', message_id: 'chat-2', message: message(2) } },
+      { revision: '1', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
+      { revision: '2', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
     ]
     vi.spyOn(adapter, 'commit').mockRejectedValueOnce(new Error('crash before IDB cursor'))
     const source = { syncSince: async () => ({ operations, hasMore: false }), subscribeWake: () => () => {} }
@@ -265,7 +266,7 @@ describe('0046 revision ingestion', () => {
       await replay.whenIdle()
       replay.stop()
       expect(reopened.throughRevision('account')).toBe('2')
-      expect(reopened.page('account', { chatId: 'chat', limit: 10 }).rows.map(row => row.id)).toEqual(['chat-2'])
+      expect(reopened.page('account', { chatId: 'chat', limit: 10 }).rows.map(row => row.id)).toEqual([])
       expect(repository.snapshot().sync_state.find(row => row.key === 'account-revision-cursor')!.value).toEqual({ revision: '2' })
     } finally { secondConnection.close(); repository.close() }
   })
@@ -275,8 +276,8 @@ describe('0046 revision ingestion', () => {
     installStore(store)
     initializeMessages('account')
     const syncSince = vi.fn(async () => ({ operations: [
-      { revision: '11', event: 'message_deleted', payload: { chat_id: 'chat', entity_id: 'chat-1' } },
-      { revision: '12', event: 'chat_changed', payload: { chat_id: 'chat', message_id: 'chat-2', message: message(2) } },
+      { revision: '11', event: 'presence_changed', payload: { agent_user_id: 'agent' } },
+      { revision: '12', event: 'chat_changed', payload: { chat_id: 'chat', tombstone: true } },
     ], hasMore: false }))
     const signal = new AbortController().signal
     await alignMessageStore('account', '10', { syncSince }, signal)
@@ -285,7 +286,7 @@ describe('0046 revision ingestion', () => {
     await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [] })
     await alignMessageStore('account', '12', { syncSince }, signal)
     expect(syncSince).toHaveBeenCalledExactlyOnceWith('10', 100, signal)
-    expect(messageWindow('account', 'chat')?.map(row => row.id)).toEqual(['chat-2'])
+    expect(messageWindow('account', 'chat')?.map(row => row.id) ?? []).toEqual([])
     expect(store.throughRevision('account')).toBe('12')
   })
 
