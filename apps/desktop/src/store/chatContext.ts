@@ -146,6 +146,8 @@ export interface ChatContextValue {
   discardSend: (messageId: string) => void
   toggleReaction: (messageId: string, emoji: string) => Promise<void>
   refreshChats: (options?: RefreshChatsOptions) => Promise<void>
+  /** Read these conversations' list rows now: one named before the list holds it (just made, just joined). */
+  readChatRows: (chatIds: readonly string[]) => Promise<ChatItem[]>
   refreshMessages: (chatId?: string) => Promise<void>
   // @@@chat-window (#504) - load the previous page of history (scroll-up); signal whether the view is
   // pinned to the tail so the realtime path knows when it may trim the window back down (忘记位置).
@@ -223,6 +225,7 @@ const EMPTY_CHAT_STORE: ChatContextValue = {
   discardSend: () => {},
   toggleReaction: async () => {},
   refreshChats: async () => {},
+  readChatRows: async () => [],
   refreshMessages: async () => {},
   loadOlderMessages: async () => {},
   setFollowingTail: () => {},

@@ -287,6 +287,7 @@ export function chatStore(overrides: Partial<ChatContextValue> = {}): ChatContex
     discardSend: vi.fn(),
     toggleReaction: vi.fn(async () => {}),
     refreshChats: vi.fn(async () => {}),
+    readChatRows: vi.fn(async () => []),
     refreshMessages: vi.fn(async () => {}),
     loadOlderMessages: vi.fn(async () => {}),
     setFollowingTail: vi.fn(),

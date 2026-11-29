@@ -772,6 +772,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (cache.isFollowingTail(id)) await refreshMessages(id)
     else await revalidateWindowOverlays(id)
   }, [cache, refreshMessages, revalidateWindowOverlays])
+  const readChatRows = useCallback(async (chatIds: readonly string[]) => {
+    if (userId) await chatProjection.readRows(userId, chatIds)
+    return chatsRef.current.filter(chat => chatIds.includes(chat.id))
+  }, [chatProjection, chatsRef, userId])
   useChatCatchupResume(catchupPriority, loadChats, refreshOnResume, { get current() { return chatOnScreen() } }, getImRepository)
   const line = useChatConversation(activeChatId, conversations)
   const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null
@@ -796,7 +800,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         sendMessageToChat,
         sendAttachmentsToChat,
         ...forwardingDeviceFiles(outboxActions, sendAttachmentsToChat),
-        refreshChats: loadChats,
+        refreshChats: loadChats, readChatRows,
         createGroupChat,
         upsertChat,
         pinChat,

@@ -321,6 +321,19 @@ export function useChatProjectionBinding(deps: {
     return ownerRef.current === binding
   }, [getRepository, ledger])
 
+  /** A conversation named before the list holds it (a topic I just made, a link to one I just joined): read its row,
+   * the same list_rows re-read a channel `row` event makes. */
+  const readRows = useCallback(async (accountId: string, chatIds: readonly string[]) => {
+    const binding = ownerRef.current
+    if (!binding || binding.accountId !== accountId) throw new Error('Conversation projection is not attached')
+    // Covered (null): a read already in flight settled these rows (the channel's own `row` for a topic I just made);
+    // its publication may not have landed yet, so publish what the projection holds now.
+    const rows = await binding.owner.applyChannel([{ kind: 'reread', chat_ids: chatIds }], readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
+      ?? binding.owner.current()
+    if (ownerRef.current !== binding) return
+    await publish(rows, binding.owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
+  }, [publish, repositoryRef, requestSeqRef])
+
   const attach = useCallback((accountId: string, subscribe: ChatProjectionAttachment['subscribe']) => {
     const owner = ownerFor(accountId)
     return owner.attach({
@@ -337,5 +350,5 @@ export function useChatProjectionBinding(deps: {
 
   // ⚠️ 必须**稳定**:返回新字面量 ⇒ 依赖它的 effect 与 useCallback 每渲染都重建 ⇒ 订阅/渲染循环
   // (实测:第一版返回字面量,chatSelectionIntent4314 直接跑到 heap OOM)。
-  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion])
+  return useMemo(() => ({ hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows }), [hydrate, identityPublication, publish, attach, hasDeletedConversation, confirmPersonalHiding, isHideReceiptSuperseded, confirmPersonalDeletion, readRows])
 }
