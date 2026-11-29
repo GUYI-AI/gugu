@@ -52,7 +52,7 @@ function settingsRow(overrides: Partial<GroupChatSettings> = {}): GroupChatSetti
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '产品组', status: 'active',
     group_prompt: '先写 spec 再开工\n第二条', default_agent_type: null, join_token: '0123456789abcdef0123456789abcdef', description: null,
     max_members: 100, allow_member_invite: false, invite_link_enabled: false, agent_join_approval: false,
-    join_mode: 'approval', hide_history: false, avatar_url: null, is_discoverable: false,
+    join_mode: 'approval', avatar_url: null, is_discoverable: false,
     agent_flood_threshold: null, agent_flood_threshold_effective: 5,
     ...overrides,
   } as GroupChatSettings

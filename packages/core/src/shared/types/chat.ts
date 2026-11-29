@@ -235,8 +235,6 @@ export interface GroupChatSettings {
   agent_join_approval: boolean
   // @@@group-join-mode (#1018 step3 #858) — open(直接加入) / approval(需审批) / invite_only(仅邀请)
   join_mode: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 开启后仅对此后入群者隐藏加入前历史（future-only）
-  hide_history: boolean
   // @@@group-avatar (#1164 G1) — 群头像公共 URL（chats.avatar_url）；null = 未设，回落首字母占位。
   avatar_url: string | null
   // @@@1175 — 群主 opt-in「公开到广场」：true 才进 Explore 公开群发现（按名称/简介/创建者可被搜到）。默认 false=私有。
@@ -276,8 +274,6 @@ export interface UpdateGroupChatSettingsInput {
   invite_link_enabled?: boolean
   agent_join_approval?: boolean
   join_mode?: GroupJoinMode
-  // @@@hide-history (#1018 step4 #860) — 切换 future-only 历史门控
-  hide_history?: boolean
   // @@@1175 — 切换「公开到广场」（Explore 公开群发现 opt-in）
   is_discoverable?: boolean
   // @@@5856 改这条线自己的 agent 数量线；null = 交回去继承。DB 触发器会当场按新线过一遍。

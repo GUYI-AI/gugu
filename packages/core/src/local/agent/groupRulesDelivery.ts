@@ -151,7 +151,7 @@ export interface ChatFactsRow {
 }
 
 /**
- * 一条线此刻生效的群规:话题自己没立规矩时沿用来源群的(与 hide_history 跟着来源线走同一个道理)。
+ * 一条线此刻生效的群规:话题自己没立规矩时沿用来源群的。
  * 读的是 chat.chat_facts(按 agent 身份判可见),群规每次现读,❌ 不缓存(群主随时能改)。
  */
 export async function effectiveGroupRules(

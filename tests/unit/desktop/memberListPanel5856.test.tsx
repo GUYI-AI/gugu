@@ -299,7 +299,7 @@ function settingsRow(threshold: number | null, effective: number | null) {
     id: 'chat-1', public_id: 7, creator_user_id: 'owner-1', name: '话题', status: 'active' as const,
     group_prompt: null, default_agent_type: null, join_token: null, description: null,
     max_members: 100, allow_member_invite: false, invite_link_enabled: true, agent_join_approval: false,
-    join_mode: 'approval' as const, hide_history: false, avatar_url: null, is_discoverable: false,
+    join_mode: 'approval' as const, avatar_url: null, is_discoverable: false,
     agent_flood_threshold: threshold, agent_flood_threshold_effective: effective,
   }
 }
