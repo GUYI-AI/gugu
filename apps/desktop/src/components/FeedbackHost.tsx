@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
+import { rendererLogger } from '../lib/log'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { platform } from '../platform'
 import { FeedbackModal } from './FeedbackModal'
 import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
-type Opened = { context: FeedbackContext; attachments: FeedbackAttachments | Error | null }
+type Opened = { context: FeedbackContext; attachments: FeedbackAttachments | 'failed' | null }
+
+const log = rendererLogger('feedback')
 
 /**
  * Every feedback entry (an error turn, the avatar menu, settings, the session menus) opens this one form, on desktop
@@ -19,7 +22,10 @@ export function FeedbackHost() {
       if (!platform.collectFeedback) { setOpened({ context, attachments: null }); return }
       void platform.collectFeedback(context).then(
         (attachments) => setOpened({ context, attachments }),
-        (error: unknown) => setOpened({ context, attachments: error instanceof Error ? error : new Error(String(error)) }),
+        (error: unknown) => {
+          log.error({ error }, 'collect feedback attachments failed')
+          setOpened({ context, attachments: 'failed' })
+        },
       )
     }
     window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, show)

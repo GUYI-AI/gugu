@@ -1,4 +1,3 @@
-import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../store/auth'
@@ -44,8 +43,8 @@ const OS_NAMES: Record<string, string> = { mac: 'macOS', win: 'Windows', linux: 
 // 一个「不附带诊断信息」总开关,❌ 逐项勾选或预览(v3)。
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
-  /** null: this host gathers none (web, phone). An Error: gathering failed, said in the form. */
-  attachments: FeedbackAttachments | Error | null
+  /** null: this host gathers none (web, phone). 'failed': gathering failed (logged), said in the form. */
+  attachments: FeedbackAttachments | 'failed' | null
   onClose: () => void
 }) {
   const { t } = useTranslation('settings')
@@ -166,7 +165,7 @@ export function FeedbackModal({ context, attachments, onClose }: {
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
-          ...(withoutDiagnostics || attachments instanceof Error ? [] : feedbackAttachmentFiles(attachments)),
+          ...(withoutDiagnostics || attachments === 'failed' ? [] : feedbackAttachmentFiles(attachments)),
         ],
         appVersion: await appVersion.fetch(),
         platform: platform.kind,
@@ -281,8 +280,8 @@ export function FeedbackModal({ context, attachments, onClose }: {
           {/* 会一起发送的东西:每一项和大小,一个总开关。只在点「提交」时上传。 */}
           <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
             <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
-            {attachments instanceof Error && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed', { error: messageForUser(attachments) })}</div>}
-            {attachments && !(attachments instanceof Error) && attachments.items.map((item) => (
+            {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
+            {attachments && attachments !== 'failed' && attachments.items.map((item) => (
               <div key={item.kind} className="flex justify-between gap-2">
                 <span>{t(`feedback.attachments.${item.kind}`)}</span><span>{formatBytes(item.bytes)}</span>
               </div>

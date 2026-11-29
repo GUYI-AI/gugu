@@ -998,7 +998,7 @@ export default {
       "connected": "connected",
       "disconnected": "connection problem",
       "off": "Don't attach diagnostics",
-      "failed": "Could not gather diagnostics: {{error}}"
+      "failed": "Could not gather diagnostics; this report will carry only your text and images"
     },
     "cancel": "Cancel",
     "close": "Close",

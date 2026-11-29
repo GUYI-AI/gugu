@@ -998,7 +998,7 @@ export default {
       "connected": "连接正常",
       "disconnected": "连接异常",
       "off": "不附带诊断信息",
-      "failed": "诊断信息没收集到：{{error}}"
+      "failed": "诊断信息没收集到，这次只发送文字和截图"
     },
     "cancel": "取消",
     "close": "关闭",
