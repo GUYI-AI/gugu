@@ -287,7 +287,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       for (const arrival of arrivals) {
         const chat = chatsRef.current.find(row => row.id === arrival.chat_id)
         if (!chat) { revisionLog.error({ chatId: arrival.chat_id }, 'an announced message has no published list row'); continue }
-        void notifyForArrival(userId, chat, arrival, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled })
+        const peerName = chat.peer_user_id && imRepositoryRef.current ? imSelectors.identitiesById(imRepositoryRef.current.snapshot())[chat.peer_user_id]?.display_name : null
+        void notifyForArrival(userId, chat, arrival, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled, peerName })
           .catch((error: unknown) => revisionLog.error({ error, chatId: arrival.chat_id }, 'message notification failed'))
       }
     })

@@ -67,10 +67,10 @@ function sameAsk(previous: AgentStatusView | null, next: AgentStatusView): boole
   return asksYou(previous) && previous.detail === next.detail
 }
 
-/** appName: the title when the chat has no name, in the reader's language. */
-export function createChatNotificationPayload(chat: ChatItem, appName: string): ChatNotificationPayload {
+/** peerName: a direct conversation's other person, as the list names them; appName: the title when nothing names it. */
+export function createChatNotificationPayload(chat: ChatItem, appName: string, peerName?: string | null): ChatNotificationPayload {
   return {
-    title: chatDisplayName(chat, chat.name) || appName,
+    title: chatDisplayName(chat, peerName) || appName,
     body: chat.last_message_preview ?? '',
     chatId: chat.id,
   }

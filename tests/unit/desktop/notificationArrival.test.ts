@@ -2,7 +2,7 @@
 // A chat banner is decided by the server's call rows: an @ of me, @all, a reply to me, any message of a direct
 // conversation's other side — not by reading the message again on this device.
 import { describe, expect, it } from 'vitest'
-import { shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 
 const chat = (over: Partial<ChatItem> = {}) => ({ id: 'c-1', kind: 'group', is_muted: false, last_read_seq: 4, ...over }) as ChatItem
@@ -24,5 +24,14 @@ describe('a chat banner from an arrival', () => {
   })
   it('a thread reply has no read position of its own: the main line\'s does not silence it', () => {
     expect(decide(chat({ last_read_seq: 9 }), arrival({ thread: true }))).toBe(true)
+  })
+})
+
+describe('a chat banner\'s title', () => {
+  it('a direct conversation is titled with the other person, as the list names them; an alias of mine wins', () => {
+    expect(createChatNotificationPayload(chat({ kind: 'dm', name: undefined }), 'Gugu', 'smoke-b').title).toBe('smoke-b')
+    expect(createChatNotificationPayload(chat({ kind: 'dm', name: undefined, peer_alias: 'Bee' }), 'Gugu', 'smoke-b').title).toBe('Bee')
+    expect(createChatNotificationPayload(chat({ kind: 'dm', name: undefined }), 'Gugu', null).title).toBe('Gugu')
+    expect(createChatNotificationPayload(chat({ name: 'Long group' }), 'Gugu').title).toBe('Long group')
   })
 })
