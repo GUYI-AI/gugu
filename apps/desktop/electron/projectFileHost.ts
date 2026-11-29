@@ -1,10 +1,8 @@
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { copyVerifiedFile } from '@gugu/core/shared/fileCipher'
 import { fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { inWorkspace, readWorkspaceChunk, streamFileRange } from './session/main/core/files/workspace-transfer'
 import { readProjectFile, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
-import { createFileSink } from './fileSnapshot'
 import { nextPartBytes, SMALLEST_PART_BYTES } from '@shared/extensions/working-copy-upload'
 
 export const PROJECT_FILE_READ = 'file.read'
@@ -117,12 +115,6 @@ export async function openProjectFileSource(revision: FileRevision, read: Projec
   } }
 }
 
-/** A held version's bytes (parts or a stream) into a private snapshot, verified against its sha before anyone reads it. */
-export async function snapshotProjectFile(revision: FileRevision, source: FileBytes, tempRoot: string, signal?: AbortSignal): Promise<FileBytes> {
-  try { return await copyVerifiedFile(revision, source, await createFileSink(tempRoot, revision.size_bytes), signal) }
-  finally { await source.dispose() }
-}
-
 /**
  * A version this machine holds, read where it is: checked once against its sha (that pass is its progress), then read in
  * place. A file-backed Blob refuses to read once its file changes, so no later byte can come from another version.
@@ -142,15 +134,18 @@ async function openHeldFile(revision: FileRevision, root: string, progress?: Fil
   return { size: blob.size, read: async (offset, length) => { requireFileRange(blob.size, offset, length); return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) }, dispose: async () => {} }
 }
 
-/** The person's own copy, before any metadata lookup; and, once an actor's metadata lookup has authorized it, where its bytes are read (fileResolver `open`). */
+/**
+ * The person's own copy, from this device's version records (no lookup), before any metadata lookup; and, once an actor's
+ * metadata lookup has authorized a version (`authorized`), where its bytes are read (fileResolver `open`).
+ */
 export function localProjectFileProvider(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  read: ReturnType<typeof createProjectFileReader>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv; later: ProjectFileVersionLookup
+  read: ReturnType<typeof createProjectFileReader>; root(projectId: string): Promise<string | null>; env?: NodeJS.ProcessEnv
 }) {
-  return async (context: FileContext) => {
+  return async (context: FileContext, authorized?: FileRevision) => {
     const identity = await deps.identity()
     if (context.actor.actorId !== identity.accountId || context.actor.accountId !== identity.accountId) return null
-    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, deps.later)
+    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, authorized && (async () => authorized))
     if (!revision) return null
     return { revision, async open() {
       if (context.download) return openProjectFileSource(revision, request => deps.read(request, context.actor.actorId))
