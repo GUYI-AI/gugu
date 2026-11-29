@@ -23,9 +23,9 @@ describe('a recorded turn that ended abnormally', () => {
     expect(shown!.outcome).toEqual(runtime.outcome);
   });
 
-  it('shows the record when it holds as much or more (a cancel the agent wrote itself, with its marker)', () => {
-    const record = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half'), reply('rec-3', 1, 'Interrupted by user')])];
-    expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half', 'Interrupted by user']]);
+  it('shows the record when it holds as much or more (a cancel the agent wrote itself)', () => {
+    const record = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half'), reply('rec-3', 1, 'and one more line')])];
+    expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half', 'and one more line']]);
     const same = [turn('rec-3', [prompt('rec-3', 'write'), reply('rec-3', 0, 'the streamed half, written')])];
     expect(texts(withJournalTurns(same, [], [runtime]))).toEqual([['write', 'the streamed half, written']]);
   });
