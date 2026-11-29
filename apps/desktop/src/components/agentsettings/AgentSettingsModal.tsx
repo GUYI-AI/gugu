@@ -10,6 +10,7 @@ import {
   cx,
 } from './agentSettingsStyles'
 import { Sheet } from '../ui/Sheet'
+import { Button } from '../ui/Button'
 import { Avatar } from '../Avatar'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AgentProfilePane } from './AgentProfilePane'
@@ -249,10 +250,10 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
                 {t('settings.nav.aiModel')}
               </button>
 
-            {ownsAgent && <button className={agentSettingsTabClass(activeTab === 'webhooks')} style={mobileTabStyle}
+            {ownsAgent && <Button variant="ghost" className={cx(agentSettingsTabClass(activeTab === 'webhooks'), 'justify-start')} style={mobileTabStyle}
               data-testid="agent-settings-webhooks" onClick={() => selectTab('webhooks')}>
               <Plug size={16} />{messaging('group.webhooks.title')}
-            </button>}
+            </Button>}
           </nav>}
 
           {/* body — render active pane; mobile: 详情层全宽 */}

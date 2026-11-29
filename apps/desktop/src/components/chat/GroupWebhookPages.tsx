@@ -265,13 +265,13 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
-  const zIndex = useUiPopupZIndex('var(--z-modal)')
+  const layerStyle = { zIndex: useUiPopupZIndex('var(--z-modal)') }
   useBackLayer(onClose, true)
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
       <Dialog.Portal>
-        <Dialog.Backdrop forceRender style={{ zIndex }} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
-        <Dialog.Viewport style={{ zIndex }} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
+        <Dialog.Backdrop forceRender style={layerStyle} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
+        <Dialog.Viewport style={layerStyle} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
           <Dialog.Popup data-testid={testId} className={dialogPopupClass}>
             <div className="flex flex-col gap-3 p-6">
               <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
