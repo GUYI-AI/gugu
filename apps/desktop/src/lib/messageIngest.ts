@@ -106,12 +106,17 @@ export async function heldMessageEv(accountId: string, chatId: string): Promise<
   return Math.max(0, ...(await readMessageCoverage(accountId, chatId)).ranges.map(range => range.ev))
 }
 
-/** `ev`: heldMessageEv read before the page was asked for. */
+/**
+ * `ev`: heldMessageEv read before the page was asked for. Answers the page as the store holds it: a row it kept newer
+ * (its channel delivered a later change) or refused (deleted meanwhile) is shown as stored, not as the page read it.
+ */
 export async function ingestMessagePage(accountId: string, rows: MessageItem[], ev: number, chatId: string,
-  limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<void> {
+  limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<MessageItem[]> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
-  await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
+  const applied = await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
       ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })
+  const stored = new Map(applied.flatMap(write => write.type === 'put' ? [[write.message.id, write.message] as const] : []))
+  return rows.flatMap(row => stored.get(row.id) ?? [])
 }

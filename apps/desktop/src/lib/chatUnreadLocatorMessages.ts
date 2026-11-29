@@ -46,10 +46,10 @@ async function readLocatorStreamPage(
     .map((row) => messageItemFromRow(row, userId))
     .filter((message): message is MessageItem => message !== null)
   const ordered = ascending ? items : items.reverse()
-  await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
+  const stored = await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
     null, rows.length)
-  return { items: ordered, rowCount: rows.length }
+  return { items: stored, rowCount: rows.length }
 }
 
 // @@@6089 read cursor 的上界（一次 1 行查询，理由见 chatUnreadLocatorWindow.ts 文件头）。

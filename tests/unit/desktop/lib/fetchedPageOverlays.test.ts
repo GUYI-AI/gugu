@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 
 const overlays = vi.hoisted(() => ({ apply: vi.fn(async (rows: MessageItem[]) => rows.map(row => ({ ...row, reactions: [{ emoji: '👍', count: 1, my_reaction: false }] }))) }))
-const ingest = vi.hoisted(() => ({ page: vi.fn(async () => {}) }))
+const ingest = vi.hoisted(() => ({ page: vi.fn(async (_user: string, rows: MessageItem[]) => rows) }))
 vi.mock('../../../../apps/desktop/src/lib/chatMessageRevalidation', () => ({ applyMessageOverlays: overlays.apply }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessagePage: ingest.page }))
 vi.mock('@gugu/core/cloud/messageItem', () => ({ messageItemFromRow: (row: { id: string; seq: number }) => ({ id: row.id, chat_id: 'c-1', seq: row.seq }) }))

@@ -352,6 +352,15 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect(await store.page(account, { chatId: 'chat-a', afterSeq: 8, limit: 20 })).toMatchObject({ rows: [{ id: 'm9' }], covered: true, ev: 5 })
   })
 
+  it('a row read before the stored one\'s event number changes nothing: a slow page does not undo an edit its channel gave', async () => {
+    await setup()
+    await store.ingest(account, batch(message('m1', 'edited', 1, { ev: 82 })))
+    await store.ingest(account, batch(message('m1', 'original', 1, { ev: 40 })))
+    expect((await store.page(account, { chatId: 'chat-a', limit: 1 })).rows[0]).toMatchObject({ content: 'edited', ev: 82 })
+    await store.ingest(account, batch(message('m1', 'edited again', 1, { ev: 83 })))
+    expect((await store.page(account, { chatId: 'chat-a', limit: 1 })).rows[0]).toMatchObject({ content: 'edited again', ev: 83 })
+  })
+
   // @@@view-v
   it('keeps the view version its rows are of; a different one drops the conversation\'s rows and coverage', async () => {
     await setup()

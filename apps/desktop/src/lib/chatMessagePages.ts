@@ -13,6 +13,5 @@ export async function ingestFetchedMessagePage(raw: RawMessageRow[], userId: str
   // messages_view carries no reactions / deliveries / blocks: every page read from the network gets them here, or its
   // put would drop what the conversation's channel already gave the stored row.
   rows = await applyMessageOverlays(rows, userId)
-  await ingestMessagePage(userId, rows, page.ev, page.chatId, page.limit, page.beforeSeq, page.afterSeq, page.threadRootId ?? null, raw.length)
-  return rows
+  return ingestMessagePage(userId, rows, page.ev, page.chatId, page.limit, page.beforeSeq, page.afterSeq, page.threadRootId ?? null, raw.length)
 }
