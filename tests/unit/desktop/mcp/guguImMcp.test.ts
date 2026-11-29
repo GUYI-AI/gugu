@@ -1700,6 +1700,45 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       await client.close()
     })
   })
+  test('#<seq> names a message of chat_id: one single-row history read, the session thread first, then the main timeline', async () => {
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const root = '61000000-0000-4000-8000-000000000001'
+    const reply = '62000000-0000-4000-8000-000000000002'
+    const h = harness()
+    const reads: Array<Record<string, unknown>> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name !== 'message_history_as') return restRpc(name, body, profile)
+      reads.push(body)
+      // Main timeline: the root is seq 19; the thread holds 21. A read returns the newest row below before_seq.
+      if (body.p_limit === 1) {
+        const timeline = body.p_thread_root_id === null ? [{ id: root, seq: 19 }] : [{ id: reply, seq: 21 }]
+        return timeline.filter((row) => row.seq < Number(body.p_before_seq)).slice(0, 1)
+      }
+      return [{ id: 'm1', seq: 7, content: 'hello', content_type: 'text' }]
+    }
+    await callTool('message_history', { chat_id: chat, thread_root_id: '#19' }, h.deps)
+    expect(reads).toEqual([
+      { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: null, p_before_seq: 20, p_limit: 1 },
+      { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: root, p_before_seq: null, p_limit: 20 },
+    ])
+    reads.length = 0
+    // A thread-bound session finds a thread reply in its thread; the root, not in the thread, on the main timeline.
+    const threaded = (name: string, args: Record<string, unknown>) =>
+      callToolImpl({ ...TEST_CONTEXT, threadRootId: root }, name, args, splitTestDeps(h.deps).injected).catch(() => null)
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '#20' }, h.deps))
+      .rejects.toThrow(`No message #20 you can read in chat ${chat}`)
+    reads.length = 0
+    await threaded('topic_open', { chat_id: chat, source_message_id: '#21', name: 'x' })
+    expect(reads[0]).toEqual({ p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: root, p_before_seq: 22, p_limit: 1 })
+    reads.length = 0
+    await threaded('topic_open', { chat_id: chat, source_message_id: '#19', name: 'x' })
+    expect(reads.slice(0, 2).map((read) => read.p_thread_root_id)).toEqual([root, null])
+    // Bare digits are not a seq reference, and a seq needs the chat it counts in.
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '19' }, h.deps)).rejects.toThrow(/msg: id/)
+    await expect(callTool('message_download_file', { source_message_id: '#19' }, h.deps)).rejects.toThrow(/chat_id/)
+  })
+
   test('message_history/message_search 按 agent 身份走 DEFINER RPC:thread 范围、严格 seq 翻页', async () => {
     // 隐藏聊天记录对 agent 生效:不再用主人的 JWT 直读 messages_view(判的是主人的入群时间界),
     // 改走 message_history_as / message_search_as,p_as_user_id = 本 agent。

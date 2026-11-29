@@ -65,3 +65,37 @@ export function matchIdPrefix<R>({ kind, id, rows, keyOf, describe, noun, notFou
   }
   throw new Error(notFound(address))
 }
+
+// A message may also be named by its seq in the chat the tool names: `#19207`, the number its delivery envelope shows as
+// `seq="19207"`. seq is assigned once per chat when the row is inserted and never changes (a topic is its own chat with its
+// own numbers), so `chat_id + #N` names one message. Bare digits are not accepted: eight of them already read as an id prefix.
+const SEQ_REF = /^#(\d{1,15})$/
+
+/** `#N` → N; anything else (an id, a prefix, a bare number) → null, judged by the id paths. */
+export function messageSeqOf(written: unknown): number | null {
+  if (typeof written !== 'string') return null
+  const match = SEQ_REF.exec(written.trim())
+  const seq = match ? Number(match[1]) : NaN
+  return Number.isSafeInteger(seq) && seq > 0 ? seq : null
+}
+
+/** One row of `message_history_as` as far as a seq lookup reads it. */
+export type SeqRow = { id: unknown; seq: unknown }
+
+/**
+ * `#N` → the full id of the message at seq N, as the agent can read it: one single-row history read (`before_seq` N+1,
+ * limit 1) per timeline, in the order given — a session bound to a thread looks there first, since a thread reply is not
+ * on the main timeline (`null`). A timeline whose newest row below N+1 is not N does not hold it.
+ */
+export async function messageIdAtSeq(
+  seq: number,
+  timelines: ReadonlyArray<string | null>,
+  readBelow: (threadRootId: string | null, beforeSeq: number) => Promise<readonly SeqRow[] | null | undefined>,
+  chatLabel: string,
+): Promise<string> {
+  for (const thread of [...new Set(timelines)]) {
+    const [row] = (await readBelow(thread, seq + 1)) ?? []
+    if (row && Number(row.seq) === seq && typeof row.id === 'string') return row.id
+  }
+  throw new Error(`No message #${seq} you can read in chat ${chatLabel}; message_history lists messages with their seq`)
+}

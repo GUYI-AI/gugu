@@ -27,6 +27,7 @@ function fakeCloud() {
   const messages = []
   const notices = []
   const inboxRows = []
+  const history = []
   const devices = []
   const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机 Agent', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
   let provision
@@ -118,6 +119,7 @@ function fakeCloud() {
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
       if (name === 'complete_agent_provision') { assert.equal(provision.phase, 'ready'); provision.phase = 'completed'; return { already: false } }
       if (name === 'pull_agent_inbox_v2') return inboxRows
+      if (name === 'message_history_as') return history.filter((row) => row.chat_id === args.p_chat_id && row.seq < (args.p_before_seq ?? Infinity) && (row.thread_root_id ?? null) === args.p_thread_root_id).sort((x, y) => y.seq - x.seq).slice(0, args.p_limit)
       if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
@@ -126,7 +128,7 @@ function fakeCloud() {
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },
   }
-  return { cloud, commands, calls, messages, notices, inboxRows, devices, users }
+  return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
 async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, preparationOptions = {} } = {}) {
@@ -817,6 +819,26 @@ test('real phone device IDs register honestly, and remote spawn completes the ca
     assert.equal(registrations.at(-1).capabilities.host_runtime_capability, 1)
     assert.equal(fx.host.state().lastHeartbeatAt > 0, true)
     assert.deepEqual(await fx.host.invoke('agentSession.locate', [caller, { action: 'locate', session_ids: [result.session_id, randomUUID()] }], randomUUID()), { session_ids: [result.session_id] })
+  } finally { await fx.close() }
+})
+
+test('the envelope carries the message seq, and a reply written as #<seq> lands on that message', async () => {
+  const fx = await fixture(async (command, hooks) => {
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    const seq = command.prompt.match(/ seq="(\d+)"/)[1]
+    await hooks.extraTools.find((item) => item.name === 'message_send')
+      .execute('call-seq', { chat_id: chatId, text: '收到', to_user_ids: [`user:${ownerId}`], reply_to_message_id: `#${seq}` })
+    return { status: 'done', text: '已回复' }
+  })
+  const messageId = randomUUID()
+  const row = { chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 3, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '看一下', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, group_rules: null, named_identities: {}, created_at: new Date().toISOString() }
+  fx.inboxRows.push(row)
+  fx.history.push({ ...row, seq: 2, id: randomUUID() }, row, { ...row, seq: 4, id: randomUUID() })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '看一下' }], 'local-seq-request')
+    await until(() => fx.messages.some((message) => message.p_sender_user_id === agentId), fx.events)
+    assert.equal(fx.messages.find((message) => message.p_sender_user_id === agentId).p_reply_to_message_id, messageId)
+    assert.deepEqual(fx.calls.filter(([name]) => name === 'message_history_as').map(([, args]) => [args.p_before_seq, args.p_limit]), [[4, 1]])
   } finally { await fx.close() }
 })
 

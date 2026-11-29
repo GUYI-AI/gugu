@@ -58,12 +58,13 @@ export function nativeChatDelivery(input) {
     if (!thread || !Array.isArray(input.threadMessages)) throw fail('invalid_args', 'Thread bootstrap requires an authoritative thread')
     const messages = input.threadMessages.map(message => {
       if (!object(message) || typeof message.content !== 'string' || typeof message.created_at !== 'string') throw fail('cloud_protocol_error', 'Thread bootstrap row is invalid')
-      return { senderUserId: uuid(message.sender_user_id, 'Thread sender'), content: message.content, createdAt: message.created_at }
+      return { senderUserId: uuid(message.sender_user_id, 'Thread sender'), content: message.content, createdAt: message.created_at,
+        ...(Number.isSafeInteger(message.seq) ? { seq: message.seq } : {}) }
     })
     threadContext = buildThreadBootstrapBody(messages, { selfAgentUserId: agent, labelFor: id => identityShown(identities, id) ?? `user:${id}` })
   }
   const messageContext = buildAgentMentionContext(row.content, recipients, identities, agent)
-  const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, senderUserId: sender,
+  const envelope = buildAgentDeliveryEnvelope({ guguUserId: agent, chatId: chat, messageId: id, seq: row.seq, senderUserId: sender,
     contentType: row.content_type, content: row.content,
     replyTo: replyId && replySender ? { messageId: replyId, senderUserId: replySender, content: typeof row.reply_to_content === 'string' ? row.reply_to_content : '' } : null,
     threadRootId: thread, whisperTo: row.is_whisper === true ? recipients : null, viaApp: typeof row.via_app === 'string' ? row.via_app : null }, identities,

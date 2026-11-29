@@ -25,7 +25,7 @@ import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../p
 import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
-import { matchIdPrefix, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
+import { matchIdPrefix, messageIdAtSeq, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packages/core/src/shared/workspaceUpload.mjs'
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
@@ -254,11 +254,15 @@ function decodeImArgs(args) {
       ? decodeRecipientList(normalized, field)
       : decodeIdList('user', normalized, field)
   }
+  // `#N` (a seq in the named chat) is not a typed id: it passes to resolveMessagePrefixes. client_message_id is the agent's own key.
+  const seqRef = (field, value) => field !== 'client_message_id' && messageSeqOf(value) !== null
   for (const field of MESSAGE_ID_FIELDS) {
-    if (typeof out[field] === 'string' && out[field].trim()) out[field] = decodeTypedId('msg', out[field], field)
+    if (typeof out[field] === 'string' && out[field].trim() && !seqRef(field, out[field])) out[field] = decodeTypedId('msg', out[field], field)
   }
   for (const field of MESSAGE_ID_LIST_FIELDS) {
-    if (field in out) out[field] = decodeIdList('msg', out[field], field)
+    if (Array.isArray(out[field])) {
+      out[field] = out[field].map((value, index) => seqRef(field, value) ? value : decodeIdList('msg', [value], `${field}[${index}]`)[0])
+    } else if (field in out) out[field] = decodeIdList('msg', out[field], field)
   }
   return out
 }
@@ -267,8 +271,17 @@ function decodeImArgs(args) {
  * Owner 2026-11-16: a message id may be written as its first 8+ characters (idPrefix.ts, the same matcher as session ids).
  * It is matched against the messages this agent can read — in chatId when the tool names a chat — and only the full id
  * goes on. A full id (or anything that is not a prefix) is returned as written for the exact paths to judge.
+ * `#N` names the message at seq N of chatId (idPrefix.ts `messageIdAtSeq`): one single-row history read per timeline.
  */
-async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
+async function fullMessageId(deps, id, chatId = null, chatLabel = chatId, field = null) {
+  const seq = messageSeqOf(id)
+  if (seq !== null) {
+    if (!chatId) throw new Error(`#${seq} names a message by its seq in a chat: pass that chat's chat_id, or the msg: id`)
+    // A thread root is on the main timeline; any other message may be in this session's thread first.
+    const timelines = field === 'thread_root_id' ? [null] : [deps.context.threadRootId ?? null, null]
+    return messageIdAtSeq(seq, timelines,
+      (threadRootId, beforeSeq) => messageHistoryPage(deps, chatId, { threadRootId, beforeSeq, limit: 1 }), chatLabel)
+  }
   // A stored message id is opaque text (`turn-failure:batch:<hash>`): only the start of a UUID is a prefix.
   if (typeof id !== 'string' || !uuidPrefixRange(id)) return id
   const rows = await messagesAs(deps, id, { chatId })
@@ -286,15 +299,16 @@ async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
  */
 async function resolveMessagePrefixes(args, deps) {
   const prefixed = (value) => typeof value === 'string' && uuidPrefixRange(value) !== null
-  const fields = [...MESSAGE_ID_FIELDS].filter((field) => field !== 'client_message_id' && prefixed(args[field]))
-  const lists = [...MESSAGE_ID_LIST_FIELDS].filter((field) => Array.isArray(args[field]) && args[field].some(prefixed))
+  const short = (value) => prefixed(value) || messageSeqOf(value) !== null
+  const fields = [...MESSAGE_ID_FIELDS].filter((field) => field !== 'client_message_id' && short(args[field]))
+  const lists = [...MESSAGE_ID_LIST_FIELDS].filter((field) => Array.isArray(args[field]) && args[field].some(short))
   const recipients = Array.isArray(args.to_user_ids) && args.to_user_ids.some(prefixed)
   if (!fields.length && !lists.length && !recipients) return args
   const address = typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
   const chatId = address && !/^(aid|user|gugu):/.test(address) ? await requireChat(args, deps) : null
   const out = { ...args }
-  for (const field of fields) out[field] = await fullMessageId(deps, out[field], chatId, address)
-  for (const field of lists) out[field] = await Promise.all(out[field].map((value) => fullMessageId(deps, value, chatId, address)))
+  for (const field of fields) out[field] = await fullMessageId(deps, out[field], chatId, address, field)
+  for (const field of lists) out[field] = await Promise.all(out[field].map((value) => fullMessageId(deps, value, chatId, address, field)))
   if (recipients && chatId) {
     const members = (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id))
     out.to_user_ids = out.to_user_ids.map((id) => prefixed(id) ? matchIdPrefix({
@@ -2928,7 +2942,7 @@ export const TOOL_DEFS = [
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
-      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id.'),
+      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       file: z.string().optional().describe('A chat-folder file, gugu-file://<id>?v=<n>; with file_path: its next version.'),
@@ -3018,7 +3032,7 @@ export const TOOL_DEFS = [
     description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq; page back with limit and before_seq. Up to about 8 KB a call: long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
-      thread_root_id: z.string().optional(),
+      thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
     }),
@@ -3080,7 +3094,7 @@ export const TOOL_DEFS = [
     description: 'Open a topic from a message. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
-      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id>).'),
+      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id> or #<seq>).'),
       name: z.string().optional().describe('Default: the source message\'s start.'),
       to_user_ids: chatRecipientsSchema.describe('Who to bring in: members of the source chat only.'),
     }),

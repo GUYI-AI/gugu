@@ -1,7 +1,7 @@
 import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
 import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
 import { uuid } from './phone-agent-store.mjs'
-import { matchIdPrefix, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
+import { matchIdPrefix, messageIdAtSeq, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
 
 const row = (value) => Array.isArray(value) ? value[0] : value
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
@@ -58,8 +58,14 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
     return data
   }
   // A msg id written as its first 8+ characters (idPrefix.ts, the desktop's matcher): matched in this chat, among what this
-  // agent may read; only the full id goes on.
-  const messageId = async (value, id, label) => {
+  // agent may read; only the full id goes on. `#N` is the message at seq N of this chat (idPrefix.ts `messageIdAtSeq`):
+  // in `thread` first when the job is bound to one here, then the main timeline.
+  const messageId = async (value, id, label, thread = null) => {
+    const seq = messageSeqOf(value)
+    if (seq !== null) {
+      return messageIdAtSeq(seq, [thread, null], (threadRootId, beforeSeq) => cloud.rpc('chat', 'message_history_as',
+        { p_chat_id: id, p_as_user_id: agent.agentUserId, p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: 1 }), id)
+    }
     const written = bare(value, 'msg')
     if (typeof written !== 'string' || !uuidPrefixRange(written)) return uuid(written, label)
     const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: written, p_chat_id: id }) ?? []
