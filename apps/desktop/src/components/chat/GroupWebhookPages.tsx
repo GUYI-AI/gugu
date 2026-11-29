@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { Copy, Plus } from '@/lib/icons'
 import { formatCalendarDay } from '@/i18n/format'
 import { Button } from '../ui/Button'
@@ -264,12 +265,13 @@ function WebhookDialog({ testId, title, description, body, actions, onClose }: {
   actions: ReactNode
   onClose: () => void
 }) {
+  const zIndex = useUiPopupZIndex('var(--z-modal)')
   useBackLayer(onClose, true)
   return (
     <Dialog.Root open onOpenChange={(open) => { if (!open) onClose() }}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[var(--z-modal)] bg-[var(--bg-overlay-soft)]" />
-        <Dialog.Viewport className="pointer-events-none fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-6">
+        <Dialog.Backdrop forceRender style={{ zIndex }} className="fixed inset-0 bg-[var(--bg-overlay-soft)]" />
+        <Dialog.Viewport style={{ zIndex }} className="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
           <Dialog.Popup data-testid={testId} className={dialogPopupClass}>
             <div className="flex flex-col gap-3 p-6">
               <Dialog.Title className="text-[length:var(--font-title)] font-medium">{title}</Dialog.Title>
