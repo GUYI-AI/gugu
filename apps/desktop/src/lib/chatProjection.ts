@@ -72,6 +72,7 @@ import { sendGroupPreview } from './sendGroupPreview'
 import { applyAttention } from './listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from './listChannels'
 import { announceMessageArrivals } from './messageArrivals'
+import { announceTopicLineChange } from './topicLineChanges'
 import { attachMyCopies } from './conversationChannel'
 
 const log = rendererLogger('chat/projection')
@@ -284,6 +285,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * one of its topics returned, or the head channel delivered. One number per group, kept by both.
    */
   const heads = new Map<string, number>()
+  /** Groups whose head channel had a gap or was subscribed again since the last announcement: their topic lists read whole. */
+  const topicListsBehind = new Set<string>()
   const noteHead = (groupId: string, headSeq: number): void => { if (headSeq > (heads.get(groupId) ?? -1)) heads.set(groupId, headSeq) }
   const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
@@ -747,7 +750,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           for (const id of event.chat_ids) reread.add(id)
           continue
         }
-        if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
+        if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); topicListsBehind.add(event.group_id); continue }
         if (event.kind === 'seat') {
           // My seat as of the event's version: written in place, no read.
           const key = entityKey('membership', membershipId(event.chat_id, viewerId))
@@ -770,7 +773,10 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         }
         if (event.kind === 'head_gap') {
           const known = heads.get(event.group_id)
-          if (known === undefined || event.head_seq > known + 1) for (const id of groupLines(event.group_id)) reread.add(id)
+          if (known === undefined || event.head_seq > known + 1) {
+            for (const id of groupLines(event.group_id)) reread.add(id)
+            topicListsBehind.add(event.group_id)
+          }
           noteHead(event.group_id, event.head_seq)
           continue
         }
@@ -902,9 +908,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         await publish(next)
         channels.groups(groups(next))
       }
+      // @@@topic-lines — after the rows are published, what the same events mean for the groups' topic lists.
+      const announceTopicLines = (events: readonly LineEvent[]) => {
+        for (const event of events) {
+          if (event.kind === 'news' && event.topic_of) announceTopicLineChange(viewerId, event.topic_of, { kind: 'message', topicId: event.chat_id,
+            messageId: event.message_id, createdAt: String(event.preview.created_at ?? '') })
+          else if (event.kind === 'reread' && event.topic_of) for (const id of event.chat_ids) announceTopicLineChange(viewerId, event.topic_of, { kind: 'row', topicId: id })
+        }
+        for (const groupId of topicListsBehind) announceTopicLineChange(viewerId, groupId, { kind: 'all' })
+        topicListsBehind.clear()
+      }
       const channels = attachListChannels(viewerId, topics, (events, arrivals) => {
         // @@@message-arrivals — announced once the rows they change are published.
-        owner.applyChannel(events, cursor(), signal()).then(published).then(() => announceMessageArrivals(viewerId, arrivals)).catch((error: unknown) => {
+        owner.applyChannel(events, cursor(), signal()).then(published).then(() => {
+          announceMessageArrivals(viewerId, arrivals)
+          announceTopicLines(events)
+        }).catch((error: unknown) => {
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })
@@ -921,6 +940,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       forgetArchivedGroups()
       confirmedDeletions.clear()
       heads.clear()
+      topicListsBehind.clear()
       restoredMembershipReads.clear()
       cache = new Map()
       membersByChat.clear()

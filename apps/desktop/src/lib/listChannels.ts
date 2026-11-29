@@ -22,7 +22,9 @@ type Preview = Record<string, unknown>
 
 export type LineEvent =
   /** A public message in this conversation: `order` is the channel number it is as of (head_seq, or the seq). */
-  | { kind: 'news'; chat_id: string; order: number; seq: number; message_id: string; mine: boolean; calls_me: boolean; preview: Preview }
+  | { kind: 'news'; chat_id: string; order: number; seq: number; message_id: string; mine: boolean; calls_me: boolean; preview: Preview
+    /** The group whose topic this is (a head with topic_id). */
+    topic_of?: string }
   /** A message that calls me; `explicit` unless its reason is peer (any message of a direct conversation's other side). */
   | { kind: 'call'; chat_id: string; seq: number; message_id: string; explicit: boolean; preview: Preview }
   /** My agent's message for me (not a whisper). A group's head channel carries it too; a direct conversation only this. */
@@ -38,7 +40,7 @@ export type LineEvent =
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
-  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number }
+  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number; topic_of?: string }
   /** Re-read a group's line and its topics' (its head channel was subscribed again). */
   | { kind: 'reread_group'; group_id: string }
 
@@ -104,11 +106,12 @@ export function readHeadChannelEvent(groupId: string, event: string, payload: un
   const headSeq = count(raw, 'head_seq', what)
   const chatId = typeof raw.topic_id === 'string' && raw.topic_id ? raw.topic_id : groupId
   const gap: LineEvent = { kind: 'head_gap', group_id: groupId, head_seq: headSeq }
-  if (event === 'row') return [gap, { kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]
+  const topicOf = chatId !== groupId ? { topic_of: groupId } : {}
+  if (event === 'row') return [gap, { kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }), ...topicOf }]
   if (event !== 'head') throw new Error(`unknown head channel event: ${event}`)
   return [gap, {
     kind: 'news', chat_id: chatId, order: headSeq, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
-    mine: raw.sender_user_id === viewerId, calls_me: callsMe(raw.calls, viewerId, what), preview: record(raw.preview, `${what} preview`),
+    mine: raw.sender_user_id === viewerId, calls_me: callsMe(raw.calls, viewerId, what), preview: record(raw.preview, `${what} preview`), ...topicOf,
   }]
 }
 

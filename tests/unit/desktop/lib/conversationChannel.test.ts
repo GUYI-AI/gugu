@@ -18,7 +18,7 @@ const row = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({
   client_message_id: null, reply_to_message_id: null, reply_to_sender_user_id: null, forwarded_from_message_id: null, ...extra,
 })
 const message = (seq: number, ev: number, extra: Record<string, unknown> = {}) => ({ ev, id: `rt-${ev}`, row: row(seq, ev, extra) })
-const ROOM = { roster: 3, settings: 1, tasks: 1, topics: 1, announcements: 0 }
+const ROOM = { roster: 3, settings: 1, tasks: 1, announcements: 0 }
 
 /** One realtime topic per name; `subscribed()` is the server's join answer (first time and after a reconnect). */
 function topicBus() {
@@ -114,9 +114,9 @@ describe('a conversation\'s channel', () => {
     r.emit('room', { kind: 'roster', v: 4 })
     r.bus.subscribed(); await settle()
     expect(r.ports.room.mock.calls).toEqual([['roster']])
-    r.emit('room', { kind: 'topics', v: 2 })
-    r.emit('room', { kind: 'topics', v: 2 })
-    expect(r.ports.room.mock.calls).toEqual([['roster'], ['topics']])
+    r.emit('room', { kind: 'settings', v: 2 })
+    r.emit('room', { kind: 'settings', v: 2 })
+    expect(r.ports.room.mock.calls).toEqual([['roster'], ['settings']])
     r.emit('read', { user_id: A, last_read_seq: 4, version: 2 })
     r.emit('read', { user_id: B, last_read_seq: 4, version: 3 })
     expect(r.ports.read.mock.calls).toEqual([[A, 4]])

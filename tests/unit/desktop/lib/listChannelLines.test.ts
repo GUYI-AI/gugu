@@ -83,10 +83,14 @@ describe('channel payloads → list-line events', () => {
     const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm', sender_user_id: ME, created_at: 'x', preview: {}, calls: ['*'] }
     expect(readHeadChannelEvent('g-1', 'head', head, ME)).toEqual([
       { kind: 'head_gap', group_id: 'g-1', head_seq: 9 },
-      { kind: 'news', chat_id: 't-1', order: 9, seq: 3, message_id: 'm', mine: true, calls_me: true, preview: {} },
+      { kind: 'news', chat_id: 't-1', order: 9, seq: 3, message_id: 'm', mine: true, calls_me: true, preview: {}, topic_of: 'g-1' },
     ])
     expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toEqual([
       { kind: 'head_gap', group_id: 'g-1', head_seq: 10 }, { kind: 'reread', chat_ids: ['g-1'] },
+    ])
+    // A topic's row (made, renamed, archived, a seat) names its group: the group's topic list reads that topic again.
+    expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', topic_id: 't-1', head_seq: 11 }, ME)).toEqual([
+      { kind: 'head_gap', group_id: 'g-1', head_seq: 11 }, { kind: 'reread', chat_ids: ['t-1'], topic_of: 'g-1' },
     ])
   })
   it('my channel: a whisper I sent and a pin change no line; read, list and row do', () => {
@@ -315,7 +319,7 @@ describe('list lines from channel events', () => {
 
   it('a head row with a seq names it too; one without is read as before', () => {
     expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', topic_id: 't-1', head_seq: 5, seq: 2 }, ME))
-      .toEqual([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['t-1'], seq: 2 }])
+      .toEqual([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['t-1'], seq: 2, topic_of: 'g-1' }])
     expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', head_seq: 5 }, ME))
       .toEqual([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['g-1'] }])
   })

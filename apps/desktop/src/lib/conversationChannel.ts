@@ -17,7 +17,7 @@ import { rendererLogger } from './log'
  * current through: from the open (open_chat answers it), then each event one past it. A number further on is a gap,
  * filled by events_since; past its limit the conversation is opened again. Reads and room versions carry no ev.
  */
-export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'topics', 'announcements'] as const
+export const ROOM_KINDS = ['roster', 'settings', 'tasks', 'announcements'] as const
 export type RoomKind = (typeof ROOM_KINDS)[number]
 export type RoomVersions = Record<RoomKind, number>
 

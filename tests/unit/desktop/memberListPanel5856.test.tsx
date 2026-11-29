@@ -27,6 +27,7 @@ import { setAgentDisplayStatusOverride, clearAgentDisplayStatusOverrides } from 
 import { setAgentModelNameOverride, clearAgentModelNameOverrides } from '../../support/agentModelNameTestDouble'
 import { viewStateCache } from '../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache'
 import { announceRoomChange } from '../../../apps/desktop/src/lib/roomChanges'
+import { announceTopicLineChange } from '../../../apps/desktop/src/lib/topicLineChanges'
 
 vi.mock('../../../apps/desktop/src/hooks/useAgentModelName', () => import('../../support/agentModelNameTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/chat', () => ({
@@ -475,7 +476,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     await act(async () => { input.blur() })
     expect(updateSettings).toHaveBeenLastCalledWith('source-1', { agent_flood_threshold: 12 })
   })
-  it('话题的 chat_changed 重读那条话题时保留私聊话题阈值框的草稿、DOM 和焦点', async () => {
+  it('话题的 head row 重读那条话题时保留私聊话题阈值框的草稿、DOM 和焦点', async () => {
     const values = seedSettings()
     const listeners = new Set<AccountRevisionListener>()
     await renderSettings(undefined, (_event, listener) => {
@@ -493,7 +494,7 @@ describe('#5999 群设置只管群自己的阈值，私聊设置管话题阈值'
     listTopics.mockImplementationOnce(() => new Promise((resolve) => { resolveTopics = resolve }))
     values.set('source-1', 7)
     await act(async () => {
-      for (const listener of [...listeners]) await listener([{ revision: '1', event: 'chat_changed', payload: { chat_id: 'source-1', entity_id: 'topic-1' } }])
+      announceTopicLineChange('owner-1', 'source-1', { kind: 'row', topicId: 'topic-1' })
     })
     expect(listTopics).toHaveBeenLastCalledWith('source-1', 'topic-1')
     expect(inputs()[0]).toBe(input)
