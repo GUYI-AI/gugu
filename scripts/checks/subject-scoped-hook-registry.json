@@ -62,10 +62,6 @@
     "how": "subject-scoped",
     "why": "#5856:state 里带着 forChatId(这份读数是关于哪条线的),返回处在渲染期比对当前 sourceChatId —— 不符就交出空清单 + loading。切线那一帧不会把上一条线的话题端出去,锚点卡也就不会挂到别人的消息底下。晚到的响应另有 loadSeqRef 丢弃。"
   },
-  "apps/desktop/src/hooks/useAgentFloodNotice.ts::useAgentFloodNotice": {
-    "how": "subject-scoped",
-    "why": "#5856:state 存 {forChatId, messageId},返回处按当前 chatId 收口。切会话那一帧不会把上一个群的「自动调档」系统消息判定端出去 —— 那会让撤回按钮短暂挂错群。"
-  },
   "apps/desktop/src/hooks/useReadReceiptPanel.ts::useReadReceiptPanel": {
     "how": "subject-scoped",
     "why": "selection 同存 chatId/messageId,渲染时先与当前 chatId 比对,不符立即返回 null;消息和读位只从当前会话派生。effect 负责清理选择,防串台不依赖 effect 的执行时机。"
@@ -121,9 +117,5 @@
   "apps/desktop/src/hooks/useRoomCollab.ts::useRoomCollab": {
     "how": "subject-scoped",
     "why": "The roster snapshot carries scheduler.chat_id and is returned only when it matches the current chatId. A different chat or a not-participant failure returns null during render; the existing loader scopes failures and rejects stale asynchronous loads."
-  },
-  "apps/desktop/src/hooks/useRoomAuthorityRevision.ts::useRoomAuthorityRevision": {
-    "how": "no-own-state",
-    "why": "State is only a monotonic invalidation counter, not a permission or roster reading. Consumers reload settings for their current chat; subscriptions and pending timers are replaced when the chat, source group, or viewer changes."
   }
 }
