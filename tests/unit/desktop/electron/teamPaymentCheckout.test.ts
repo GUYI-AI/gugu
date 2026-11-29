@@ -84,3 +84,14 @@ it('keeps a safe coupon refusal separate from private server diagnostics', async
   expect(answer).toEqual({ ok: false, error: { code: 'coupon_unavailable' } })
   expect(f.open).not.toHaveBeenCalled(); expect(JSON.stringify(answer)).not.toContain('private')
 })
+it('replaces through the original key: closes the old cashier and opens nothing new', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  expect(await f.host.request({ ...f.intent, action: 'replace' })).toMatchObject({ ok: true, order: { status: 'pending' } })
+  expect(f.close).toHaveBeenCalledTimes(1); expect(f.open).toHaveBeenCalledTimes(1)
+  for (const [, options] of f.fetcher.mock.calls) expect(JSON.parse(String(options?.body)).idempotency_key).toBe(f.intent.key)
+})
+it('closes the cashier on a settled notice without another request', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  expect(await f.host.request({ ...f.intent, action: 'settled' })).toEqual({ ok: true })
+  expect(f.close).toHaveBeenCalledTimes(1); expect(f.fetcher).toHaveBeenCalledTimes(1)
+})
