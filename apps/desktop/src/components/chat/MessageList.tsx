@@ -18,13 +18,9 @@ import { MessageRow } from './MessageRow'
 import { MESSAGE_ROW_STYLE } from './avatarTrack'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
-import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
-import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
-import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
-import { TopicAnchorCard } from './TopicAnchorCard'
+import type { MentionTarget } from '../groups/MemberJoinNotice'
+import { MessageRowContent } from './MessageRowContent'
 import { messageRowPlacement, senderProfile } from './messageRowView'
-import { MessageTimeDivider } from './MessageTimeDivider'
-import { TaskExchangeBubble } from '../assistant/TaskExchangeBubble'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
@@ -289,7 +285,6 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isGroupChat, selectMode, bubbleMemberProfiles } = shared
-  const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种由气泡里的 SystemMessageNotice 画
   // 右键群聊里的发送者头像 → 输入框 @ 他:与点运行中头像同一条插入链路;能 @ 谁同入群灰字(在群、不是自己)。
   const mentionFromAvatar = (event: MouseEvent<HTMLDivElement>) => {
     if (!isGroupChat || !handlers.onMentionMember || !memberProfile || msg.is_mine || memberProfile.membership === 'former') return
@@ -333,16 +328,13 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
     <div ref={anchorRef} style={ROW_CONTENTS_STYLE} onContextMenu={mentionFromAvatar}>
-      {view.showTimeDivider && <MessageTimeDivider at={msg.created_at} />}
-      {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
-          全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
-          @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
-          外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {view.taskRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.taskRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
-        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
-      ) : !selectMode && notice?.kind === 'member-joined' ? (
-        <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
-      ) : (
+      <MessageRowContent msg={msg} showTimeDivider={view.showTimeDivider} taskRecipient={view.taskRecipient} floodNotice={view.agentFloodNotice}
+        selecting={selectMode} mobile={shared.mobile} memberProfiles={bubbleMemberProfiles} anchoredTopics={view.anchoredTopics} onOpenFile={handlers.onOpenFile}
+        onAgentFloodUndone={handlers.onAgentFloodUndone} onMentionMember={handlers.onMentionMember} onOpenTopicAnchor={handlers.onOpenTopicAnchor}>
+        {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
+            全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
+            @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
+            外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
         <div
           data-message-select-row={selectMode ? msg.id : undefined}
           onClick={selectMode ? () => whole ? whole.toggle(isSelected) : handlers.onToggleSelect(msg.id) : undefined}
@@ -351,12 +343,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
           {selectMode && <SelectionCheckbox checked={isSelected} />}
           <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
         </div>
-      )}
-      {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
-          没改过名时锚点不再把它念第二遍(owner:「你不感觉这个像是个文字重复吗」)。 */}
-      {view.anchoredTopics && handlers.onOpenTopicAnchor && (
-        <TopicAnchorCard topics={view.anchoredTopics} isMine={!!msg.is_mine} sourceContent={msg.content} onOpen={handlers.onOpenTopicAnchor} memberProfiles={bubbleMemberProfiles} />
-      )}
+      </MessageRowContent>
     </div>
   )
 })

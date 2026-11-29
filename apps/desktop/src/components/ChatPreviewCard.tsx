@@ -2,11 +2,12 @@ import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../store/chatContext'
 import { useChatPreviewMessages } from '../hooks/useChatPreviewMessages'
+import { topicsBySourceMessage, topicsOfChat, topicsSourceChatId } from '../hooks/useTopics'
 import { buildMemberProfileMap } from './memberProfileModels'
 import { MessageBubble } from './chat/MessageBubble'
 import { MessageSenderProvider } from './chat/MessageSenderProvider'
 import { MessageRow } from './chat/MessageRow'
-import { MessageTimeDivider } from './chat/MessageTimeDivider'
+import { MessageRowContent } from './chat/MessageRowContent'
 import { MESSAGE_ROW_STYLE } from './chat/avatarTrack'
 import { messageRowPlacement, senderProfile } from './chat/messageRowView'
 import { RefreshFailed } from './ui/RefreshFailed'
@@ -17,10 +18,11 @@ const inactive = () => undefined
 
 /**
  * A chat's (a topic's, a linked chat's) hover card: its last messages, drawn as the message stream draws them (its row
- * element, placement, time divider, sender profiles and bubble), inert like the assistant's streaming reply. The row or
+ * element, placement, sender profiles, row content and bubble), inert like the assistant's streaming reply. The row or
  * link it opens from already names the chat. The surface and its timing are the row hover card's.
- * Profiles come from identities alone: no roster read, no presence subscription, so an agent's avatar carries no live
- * status badge here.
+ * What the card has without a request: profiles from identities alone (no roster read, no presence subscription, so an
+ * agent's avatar carries no live status badge here); topic anchors when the line's topics are already read on this device;
+ * no agent-flood notice (that notice reads its own adjustment), so that message is drawn as its plain system text.
  */
 export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
   card: RowHoverCardController
@@ -35,16 +37,22 @@ export function ChatPreviewCard({ card, rowKey, anchor, chat, side }: {
   const group = chat.kind === 'group' || chat.kind === 'topic'
   const rows = (messages: MessageItem[]) => {
     const profiles = buildMemberProfileMap(null, identitiesById, {}, messages)
+    const source = topicsSourceChatId(chat)
+    const topics = source ? topicsOfChat.peekValue(source) : undefined
+    const anchors = topics && topicsBySourceMessage(topics)
     return messages.map((message, index) => {
       const placement = messageRowPlacement(messages, index, message, messages[index - 1] ?? null, messages[index + 1] ?? null)
       const profile = senderProfile(message, profiles)
       return <MessageRow key={message.id} messageId={message.id} style={MESSAGE_ROW_STYLE}>
-        {placement.showTimeDivider && <MessageTimeDivider at={message.created_at} />}
-        <MessageSenderProvider message={message} group={group}>
-          <MessageBubble msg={message} isGroup={group} isAgent={profile?.type === 'agent'} memberProfile={profile} memberProfiles={profiles}
-            showReadReceipt={false} groupedWithPrev={placement.groupedWithPrev} groupedWithNext={placement.groupedWithNext}
-            onReaction={inactive} onQuote={inactive} onForward={inactive} onDelete={inactive} />
-        </MessageSenderProvider>
+        <MessageRowContent msg={message} showTimeDivider={placement.showTimeDivider} taskRecipient={undefined} floodNotice={false} selecting={false}
+          mobile={false} memberProfiles={profiles} anchoredTopics={anchors?.get(message.id)} onOpenFile={undefined} onAgentFloodUndone={undefined}
+          onMentionMember={undefined} onOpenTopicAnchor={inactive}>
+          <MessageSenderProvider message={message} group={group}>
+            <MessageBubble msg={message} isGroup={group} isAgent={profile?.type === 'agent'} memberProfile={profile} memberProfiles={profiles}
+              showReadReceipt={false} groupedWithPrev={placement.groupedWithPrev} groupedWithNext={placement.groupedWithNext}
+              onReaction={inactive} onQuote={inactive} onForward={inactive} onDelete={inactive} />
+          </MessageSenderProvider>
+        </MessageRowContent>
       </MessageRow>
     })
   }
