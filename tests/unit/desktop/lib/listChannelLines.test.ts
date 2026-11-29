@@ -274,6 +274,28 @@ describe('list lines from channel events', () => {
     expect(calls).toEqual([])
   })
 
+  // A message deleted or recalled that is not the latest: its row names its seq (head row / user: row).
+  it.each([
+    ['it was in my unread: the row is read again', 5, 4, [['d-1']]],
+    ['it is what the row shows: the row is read again', 4, 4, [['d-1']]],
+    ['I had read it and the row shows another: nothing to read', 4, 2, []],
+  ] as const)('a deletion by seq — %s', async (_name, latest, deleted, reads) => {
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 4), listRow('t-1', 1, 4),
+      listRow('d-1', latest, null, { membership: seat('d-1', ME, 3) })])
+    rowsByKey.set('active_members', [seat('g-1', ME), seat('t-1', ME), seat('d-1', ME, 3), seat('d-1', PEER)])
+    const projection = await started()
+    expect(readUserChannelEvent('row', { chat_id: 'd-1', seq: deleted }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'], seq: deleted }])
+    await projection.applyChannel(readUserChannelEvent('row', { chat_id: 'd-1', seq: deleted }, ME), '5', signal())
+    expect(lineReads()).toEqual(reads)
+  })
+
+  it('a head row with a seq names it too; one without is read as before', () => {
+    expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', topic_id: 't-1', head_seq: 5, seq: 2 }, ME))
+      .toEqual([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['t-1'], seq: 2 }])
+    expect(readHeadChannelEvent('g-1', 'row', { chat_id: 'g-1', head_seq: 5 }, ME))
+      .toEqual([{ kind: 'head_gap', group_id: 'g-1', head_seq: 5 }, { kind: 'reread', chat_ids: ['g-1'] }])
+  })
+
   it('a line never read yet is read, not guessed', async () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])

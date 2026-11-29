@@ -36,7 +36,8 @@ export type LineEvent =
     conversation_hidden_at?: string | null; activity?: { at: string | null; revision: string } }
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
-  | { kind: 'reread'; chat_ids: readonly string[] }
+  /** Re-read these lines; `seq`: what changed is that one message (deleted or recalled), so a row past it may skip. */
+  | { kind: 'reread'; chat_ids: readonly string[]; seq?: number }
   /** Re-read a group's line and its topics' (its head channel was subscribed again). */
   | { kind: 'reread_group'; group_id: string }
 
@@ -78,7 +79,7 @@ export function readHeadChannelEvent(groupId: string, event: string, payload: un
   const headSeq = count(raw, 'head_seq', what)
   const chatId = typeof raw.topic_id === 'string' && raw.topic_id ? raw.topic_id : groupId
   const gap: LineEvent = { kind: 'head_gap', group_id: groupId, head_seq: headSeq }
-  if (event === 'row') return [gap, { kind: 'reread', chat_ids: [chatId] }]
+  if (event === 'row') return [gap, { kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]
   if (event !== 'head') throw new Error(`unknown head channel event: ${event}`)
   return [gap, {
     kind: 'news', chat_id: chatId, order: headSeq, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
@@ -133,8 +134,9 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       }
       throw new Error(`${what} has an unknown kind: ${String(raw.kind)}`)
     case 'list':
-    case 'row':
       return [{ kind: 'reread', chat_ids: [chatId] }]
+    case 'row':
+      return [{ kind: 'reread', chat_ids: [chatId], ...(raw.seq === undefined ? {} : { seq: count(raw, 'seq', what) }) }]
     default:
       throw new Error(`unknown user channel event: ${event}`)
   }

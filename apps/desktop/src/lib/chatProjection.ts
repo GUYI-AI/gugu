@@ -735,7 +735,17 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         unpublished.add(key)
       }
       for (const [index, event] of events.entries()) {
-        if (event.kind === 'reread') { for (const id of event.chat_ids) reread.add(id); continue }
+        if (event.kind === 'reread') {
+          // A message deleted or recalled at `seq`: a row that read past it, and does not show it, stays as it is.
+          if (event.seq !== undefined && event.chat_ids.length === 1 && !reread.has(event.chat_ids[0]!)) {
+            const id = event.chat_ids[0]!
+            const seat = cache.get(entityKey('membership', membershipId(id, viewerId)))?.value as MembershipValue | null | undefined
+            const shown = line(id)?.preview
+            if (seat && shown && event.seq <= seat.last_read_seq && shown.seq != null && shown.seq !== event.seq) continue
+          }
+          for (const id of event.chat_ids) reread.add(id)
+          continue
+        }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
         if (event.kind === 'seat') {
           // My seat as of the event's version: written in place, no read.
@@ -989,6 +999,7 @@ export async function previewValues(
       preview: sendGroupPreview(row.send_group_size as number | null | undefined) ?? (line == null ? null : composerCardLine(line)),
       // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
       notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
+      seq: typeof row.seq === 'number' ? row.seq : null,
     }
   })
 }
