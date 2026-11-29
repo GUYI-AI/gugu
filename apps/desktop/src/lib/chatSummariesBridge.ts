@@ -180,11 +180,6 @@ export function readChatSummary(chatId: string): ChatSummary | null {
   return summaries ? (summaries.get(chatId) ?? { unreadCount: 0, isMarkedUnread: false, hasMessages: false, name: null, kind: null, lastMessagePreview: null, sourceChatId: null, memberUserIds: [], avatar: null, notificationLevel: 'all' }) : null
 }
 
-/** 会话页:这个对话有没有过消息;壳还没告诉过 = null(还不知道,❌ 当成没有)。 */
-export function useChatHasMessages(chatId: string | undefined): boolean | null {
-  return useSyncExternalStore(subscribeChatSummaries, () => (chatId ? (readChatSummary(chatId)?.hasMessages ?? null) : null), () => null)
-}
-
 /** 会话页:壳那边全部对话的摘要(⌘K 面板搜对话和话题);壳还没告诉过 = 空。 */
 export function useChatSummaries(): Summaries {
   return useSyncExternalStore(subscribeChatSummaries, () => read() ?? NO_SUMMARIES, () => NO_SUMMARIES)

@@ -315,17 +315,3 @@ export {
   readDeviceSshTarget,
   type SettingsTableClient
 } from './cloud/deviceSshConfig'
-export {
-  readAgentCreateDefaults,
-  rememberAgentCreateDevice,
-  rememberAgentCreateProject,
-  rememberAgentCreateRunMachine
-} from './cloud/agentCreateDefaults'
-export {
-  agentCreateDeviceBlockMessage,
-  parseAgentCreateDefaults,
-  resolveAgentCreateDevice,
-  EMPTY_AGENT_CREATE_DEFAULTS,
-  type AgentCreateDefaults,
-  type AgentCreateDeviceResolution
-} from './shared/ui/agentCreateDefaultsModels'

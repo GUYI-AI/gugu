@@ -31,10 +31,6 @@ export const projectVisibilityChangedChannel = defineEvent<{
 /** A user reconnected the retained root; even the same path needs a fresh provider after recovery. */
 export const projectRootRestoredChannel = defineEvent<{ project: Project }>('project:root-restored');
 
-export const projectGroupBindingChangedChannel = defineEvent<{
-  projectId: string;
-}>('project:group-binding-changed');
-
 /**
  * 这台机器的项目刚记上账号(identity.publish_device_projects_v2 成了):账号上的项目(list_my_projects)此刻才有它们,
  * 这台电脑的窗口就在这时重读。❌ 在项目建好那一刻读 —— 那时还没记上(断网时更要等重连后那次记上)。

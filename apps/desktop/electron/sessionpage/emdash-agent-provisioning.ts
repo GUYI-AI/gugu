@@ -495,14 +495,6 @@ export function serializeProvisionForTest<T>(
   return serialize(fn, lane, label, runTimeoutMs)
 }
 
-/**
- * 在开会话的那把锁里跑 fn。interactive 车道 —— 有人正在等。
- * ❌ 在 fn 里再调本模块任何会进锁的入口(provisionSessionpageAgentForSession / provisionSessionpageAgentIdentity):锁不可重入。
- */
-export function withSessionpageProvisionLock<T>(label: string, fn: () => Promise<T>): Promise<T> {
-  return serialize(fn, 'interactive', label)
-}
-
 // #4181 —— 队列级 run 超时。曾有 provision run 永不结束：老遥测只在出队/结束时发声，卡死的 run 与被它
 // 堵住的整条队列零输出（41 分钟静默）。三补：入队即记、运行中每 30s 报「still running」、超时强制放行
 // 队列并向调用方 fail loud（被超时的 run 成为孤儿——它的迟到完成只写自己的状态，不再持有队列）。

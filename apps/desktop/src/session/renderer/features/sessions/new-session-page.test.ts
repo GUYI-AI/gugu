@@ -179,11 +179,6 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   }
 }));
 
-const runMachineCloud = vi.hoisted(() => ({ remember: vi.fn(async () => ({})) }));
-vi.mock('@/lib/agentCreateDefaults', () => ({
-  readAgentCreateDefaults: async () => ({ deviceId: null, projectByDevice: {}, projectByChat: {}, machineByProject: {} }),
-  rememberAgentCreateRunMachine: runMachineCloud.remember,
-}));
 vi.mock('@renderer/lib/ui/dropdown-menu', () => ({
   DropdownMenuGroup: ({ children }: { children: React.ReactNode }) => children,
   DropdownMenuCheckboxItem: ({ children, checked, disabled, onCheckedChange }: { children: React.ReactNode; checked: boolean; disabled?: boolean; onCheckedChange: (checked: boolean) => void }) => React.createElement('button', { role: 'menuitemcheckbox', 'aria-checked': checked, disabled, onClick: () => onCheckedChange(!checked) }, children),
