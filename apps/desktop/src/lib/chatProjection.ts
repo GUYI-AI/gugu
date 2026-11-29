@@ -105,8 +105,8 @@ export type ChatProjectionLedgerEntry = {
 export type ChatProjection = {
   /** Versioned list maintenance; a newer cleared membership supersedes a delayed hide receipt. */
   confirmPersonalHiding: (receipt: import('./hideListedConversation').PersonalConversationStateReceipt, signal?: AbortSignal) => Promise<ChatItem[]>
-  /** A hide on this device changed what the conversation's row shows (@@@local-hide). */
-  republishLocalHide: (hide: LocalHide) => ChatItem[]
+  /** A hide on this device changed what the conversation's row shows (@@@local-hide); `cursor`: the projection's head. */
+  republishLocalHide: (hide: LocalHide, cursor: string) => Promise<ChatItem[]>
   /** RPC receipt has no revision stamp; retain this monotonic list fact until account reset. */
   confirmPersonalDeletion: (receipt: import('./deleteListedConversation').PersonalConversationDeletion) => void
   /**
@@ -674,9 +674,15 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return await owner.advance([{ revision: receipt.account_revision, event: 'chat_members_changed',
         chatId: receipt.chat_id, entityId: viewerId, own: true }], receipt.account_revision, signal) ?? rows
     },
-    republishLocalHide({ chatId, ids, clearedAt }) {
+    async republishLocalHide({ chatId, ids, clearedAt }, cursor) {
       const key = entityKey('preview', chatId)
       const cell = cache.get(key)
+      // A row adopted from the stored list (@@@durable-snapshot) has no preview cell to mark: read it like any touched
+      // conversation; the preview reader asks the store what this device hides.
+      if (!cell && rows.some(row => row.id === chatId)) {
+        planner = observeKeys(planner, cache, [key], cursor)
+        return await schedule({ head: cursor, from: cursor, trigger: ['local-hide'] }, false, new AbortController().signal) ?? rows
+      }
       const preview = cell?.value as PreviewValue | undefined
       if (cell && preview?.created_at && (ids.includes(preview.id ?? '') || !historyMessageVisible(preview.created_at, clearedAt))) {
         cache.set(key, { ...cell, value: { ...preview, hidden: true } })

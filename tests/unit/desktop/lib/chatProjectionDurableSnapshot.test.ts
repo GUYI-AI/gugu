@@ -44,7 +44,10 @@ vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({
     return delayedIdentities ?? ids.map((id) => displayIdentity(id, { display_name: `name-${id}`, type: 'human' }))
   },
 }))
-vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined, localMessageQueries: () => ({ hidden: async () => [] }) }))
+// What this device hides (@@@local-hide), by message id.
+const local = vi.hoisted(() => ({ hidden: new Set<string>() }))
+vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ ingestMessages: async () => undefined, initializeMessages: () => undefined, retireClosedMessageAccount: async () => undefined,
+  localMessageQueries: () => ({ hidden: async (_account: string, refs: Array<{ id: string }>) => refs.map(ref => ref.id).filter(id => local.hidden.has(id)) }) }))
 const { createChatProjection, toProjectionOperations } = await import('../../../../apps/desktop/src/lib/chatProjection')
 
 const VIEWER = 'u-viewer'
@@ -59,6 +62,7 @@ const chatRow = (id: string, kind: 'group' | 'dm', at: string) => ({
 })
 beforeEach(() => {
   calls.length = 0
+  local.hidden.clear()
   delayedIdentities = null
   rowsByKey.clear()
   errorsByKey.clear()
@@ -150,6 +154,21 @@ describe('warm start adopts the stored list', () => {
     ], '11', signal())
     expect(rows!.find(row => row.id === 'g-1')!.last_message_preview).toEqual(before.last_message_preview)
     expect(calls.filter(call => call.key === 'rpc:list_chat_previews').flatMap(call => call.ids ?? [])).toContain('g-1')
+    expect(keysetReads()).toBe(0)
+  })
+
+  it('a message hidden on this device leaves a stored row whose preview it was: that preview alone is read again', async () => {
+    rowsByKey.set('rpc:list_chat_previews', [{ chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
+      seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' }])
+    const stored = await storedList()
+    expect(stored.rows.find(row => row.id === 'g-1')!.last_message_preview).toBeTruthy()
+    const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
+    await projection.hydrate('9', signal())
+    local.hidden.add('m-0')
+    const rows = await projection.republishLocalHide({ chatId: 'g-1', ids: ['m-0'] }, '9')
+    expect(rows.find(row => row.id === 'g-1')!.last_message_preview).toBeNull()
+    expect(rows.find(row => row.id === 'g-2')).toBe(stored.rows.find(row => row.id === 'g-2'))
+    expect(calls.filter(call => call.key === 'rpc:list_chat_previews').flatMap(call => call.ids ?? [])).toEqual(['g-1'])
     expect(keysetReads()).toBe(0)
   })
 

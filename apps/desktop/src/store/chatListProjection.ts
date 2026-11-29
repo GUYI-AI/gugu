@@ -335,7 +335,9 @@ export function useChatProjectionBinding(deps: {
       }),
     })
     const stopHides = subscribeLocalHides((hider, hide) => {
-      if (hider === accountId) void publish(owner.republishLocalHide(hide), owner.identities, { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true })
+      if (hider !== accountId) return
+      void owner.republishLocalHide(hide, readProjectionCursor(repositoryRef.current)).then(rows => publish(rows, owner.identities,
+        { requestSeq: ++requestSeqRef.current, notify: false, preserveMissingActive: true }))
     })
     return () => { detach(); stopHides() }
   }, [ownerFor, publish, repositoryRef, requestSeqRef])
