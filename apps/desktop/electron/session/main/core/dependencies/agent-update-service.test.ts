@@ -1,3 +1,4 @@
+import { egress } from '@gugu/core/shared/egress';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
@@ -64,4 +65,31 @@ describe('AgentUpdateService 的「有新版本」判据', () => {
     expect(enrich(descriptor(['brew']), '0.84.2', '0.87.0').updateAvailable).toBe(false);
   });
 
+});
+
+describe('npm release metadata', () => {
+  it('shares a pending manifest across version, refresh and platform reads for the same registry', async () => {
+    const fetch = vi.spyOn(egress, 'fetch').mockImplementation(async (url) =>
+      Response.json({ version: String(url).includes('npmmirror') ? '1.0.0' : '2.0.0' }));
+    try {
+      const service = new LatestVersionService();
+      const source = { kind: 'npm', package: 'pi' } as const;
+      const version = service.fetchLatestVersion(source);
+      service.invalidate(source);
+      const values = await Promise.all([
+        version, service.fetchLatestVersion(source, 'official'),
+        service.probePlatformBuild('pi', 'official', { platform: 'darwin', arch: 'arm64' }),
+        service.fetchLatestVersion(source, 'npmmirror'),
+      ]);
+      expect(values).toEqual(['2.0.0', '2.0.0', 'ok', '1.0.0']);
+      expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+        'https://registry.npmjs.org/pi/latest', 'https://registry.npmmirror.com/pi/latest',
+      ]);
+      service.invalidate(source);
+      await service.fetchLatestVersion(source);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
 });
