@@ -40,26 +40,30 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     ? [teamId, context.membership_revision, amount, couponCode] : null)
   const quoteFailure = refreshFailure(quote)
   const offered = quote.state === 'value' ? quote.value : undefined, expired = offered ? offered.expiresAt <= serverNow() : false
+  const entryExpired = intent ? intent.quote.expiresAt <= serverNow() : false
   const current = offered && offered.teamId === teamId && offered.credits === amount && !expired && !quoteFailure
     && offered.couponCode === (couponCode || null) && couponText.trim().toUpperCase() === couponCode ? offered : null
   useEffect(() => {
-    if (!offered || expired) return
-    const timer = setTimeout(() => tick(value => value + 1), Math.max(0, offered.expiresAt - serverNow() + 1))
+    const deadline = intent?.quote.expiresAt ?? offered?.expiresAt
+    if (!deadline || deadline <= serverNow()) return
+    const timer = setTimeout(() => tick(value => value + 1), Math.max(0, deadline - serverNow() + 1))
     return () => clearTimeout(timer)
-  }, [offered, expired])
+  }, [offered, intent])
   const order = useReplica(teamTopupOrder, admin && intent?.orderId
     ? [teamId, intent.orderId, intent.quote.amountCny, intent.quote.credits] : null)
   const settledOrder = order.state === 'value' ? order.value : undefined
   const orderFailure = refreshFailure(order)
   useEffect(() => {
     const value = settledOrder
-    if (!value || value.status === 'pending' || settled.current === value.id) return
+    if (busy || !intent || !value || value.status === 'pending' || settled.current === value.id) return
     settled.current = value.id
     try {
       checkout.clear(); setIntent(null); setNotice(t(value.status === 'paid' ? 'paymentPaid' : 'paymentFinished'))
+      // Only closes the cashier; if that fails the user can close it by hand.
+      void openPayment(intent, 'settled').catch(() => undefined)
       void onSettled().catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
     } catch (cause) { setError(teamErrorCopy(cause, t)) }
-  }, [settledOrder, checkout, onSettled, t])
+  }, [settledOrder, checkout, onSettled, t, busy, intent, openPayment])
   const money = (value: string) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2,
     minimumFractionDigits: 0 }).format(teamCnyCents(value) / 100)
   async function pay() {
@@ -75,12 +79,29 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
       }
     } finally { if (alive.current) setBusy(false) }
   }
+  async function restart() {
+    if (!admin || !intent || busy) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const original = intent, checked = await checkout.restart()
+      if (!alive.current) return
+      setIntent(null); setAmountText(String(original.quote.credits)); setMethod(original.payType)
+      setCouponText(original.quote.couponCode ?? ''); setCouponCode(original.quote.couponCode ?? '')
+      setNotice(t(checked.status === 'paid' ? 'paymentPaid' : checked.status === 'pending' ? 'replacementReady' : 'paymentFinished'))
+      await onSettled()
+    } catch (cause) {
+      if (alive.current) {
+        setError(teamErrorCopy(cause, t))
+        try { setIntent(checkout.read()) } catch { setInitialized(false) }
+      }
+    } finally { if (alive.current) setBusy(false) }
+  }
   if (!admin) return null
   const displayed = intent?.quote ?? current
   return <TeamDialog title={t('recharge')} onClose={() => { if (!busy) onClose() }} actions={<>
     <Button onClick={onClose} disabled={busy}>{t('close')}</Button>
-    <Button variant="primary" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void pay() }}>
-      {busy ? t('creatingPayment') : intent ? t('continuePayment') : displayed ? t('payAmount', { amount: money(displayed.amountCny) }) : t('pay')}
+    <Button variant="primary" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void (entryExpired ? restart() : pay()) }}>
+      {busy ? t('creatingPayment') : entryExpired ? t('replacePayment') : intent ? t('continuePayment') : displayed ? t('payAmount', { amount: money(displayed.amountCny) }) : t('pay')}
     </Button>
   </>}>
     {notice && <p role="status">{notice}</p>}
@@ -117,7 +138,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
       {amount === null ? t('topupInvalid') : expired ? t('quoteExpired') : teamErrorCopy(quoteFailure, t)}
       {amount !== null && quote.state !== 'unknown' && <Button variant="ghost" onClick={() => { void quote.retry?.() }}>{t('retry')}</Button>}
     </p>}
-    {intent && <p role="status" className="gg-team-muted">{t('paymentPending')}</p>}
+    {intent && <p role="status" className="gg-team-muted">{t(entryExpired ? 'paymentExpired' : 'paymentPending')}</p>}
     {orderFailure && order.state !== 'unknown' && <p role="alert" className="gg-team-error">{teamErrorCopy(orderFailure, t)}<Button onClick={() => { void order.retry?.() }}>{t('retry')}</Button></p>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>

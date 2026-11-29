@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import * as attachmentEndpoint from '../../../../apps/desktop/src/lib/attachmentsEndpoint'
+import * as attachmentsApi from '@gugu/core/cloud/attachmentsApi'
+import * as fileAccess from '../../../../apps/desktop/src/lib/fileAccess'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -473,6 +475,30 @@ it('confirms a native send whose file is gone (a restart) by reading its message
   expect(publish).not.toHaveBeenCalled()
   expect(box.items().filter((item) => item.kind === 'chatMessage')).toEqual([]) // the read position a send advances is its own write
   f.wiring.dispose()
+})
+
+it('a file sent into a topic is recorded, once its message is confirmed, in the folder of the chat it came from; an unlisted chat records nothing', async () => {
+  const recorded = vi.spyOn(fileAccess, 'recordSentFile').mockResolvedValue()
+  vi.spyOn(attachmentEndpoint, 'attachmentsEndpoint').mockResolvedValue(endpoint)
+  vi.spyOn(attachmentsApi, 'commitAttachment').mockImplementation(async (_endpoint, args) =>
+    ({ ...persistedMessage(args.message_id), chat_id: args.chat_id, content_type: 'attachment', file_item_id: 'item-1', file_version: 3 }))
+  const sha256 = 'ab'.repeat(32)
+  const send = async (id: string, chats: OutboxWiringIo['chats']) => {
+    const f = wiringHarness(id, { chats })
+    const now = new Date().toISOString()
+    await f.wiring.outbox.enqueue({ clientMessageId: id, chatId: 'topic-1', senderUserId: 'owner-1',
+      payload: { content: 'a.txt', contentType: 'attachment', toUserIds: [], replyToMessageId: null, threadRootId: null, isThreadRoot: false, isWhisper: false },
+      operation: { kind: 'attachment', commit: { ...nativeCommit(id, 'a.txt'), chat_id: 'topic-1', staging_key: 'staged', sha256, size_bytes: 5 } },
+      state: 'pending', attempts: 0, lastError: null, enqueuedAt: now, updatedAt: now })
+    await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ id, seq: 42 })))
+    f.wiring.dispose()
+  }
+  await send('topic-file', () => [chat({ id: 'topic-1', kind: 'topic', name: 'Topic', source_chat_id: 'chat-1' })])
+  await vi.waitFor(() => expect(recorded).toHaveBeenCalledOnce())
+  expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ item_id: 'item-1', version: 3, chat_id: 'chat-1', sha256, size_bytes: 5 }))
+  await send('unlisted-file', () => [])
+  await flushMicrotasks(10)
+  expect(recorded).toHaveBeenCalledOnce()
 })
 
 it('publishes a native file in its chat lane with no request deadline; what was sent after it waits for it', async () => {

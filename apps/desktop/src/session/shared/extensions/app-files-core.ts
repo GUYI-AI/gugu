@@ -4,7 +4,7 @@ import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAtta
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { coreLogger } from '@gugu/core/log';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, type FileHandle, type ResolvedFile } from '@gugu/core/shared/fileResolver';
+import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileAccessRefusal, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { compareByName } from '@gugu/core/shared/ui/chatModels';
 import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -76,6 +76,15 @@ export class AppFileError extends Error {
     super(message);
   }
 }
+const UNANSWERED = 'unanswered';
+/** The server never answered (offline, the request failed): unlike a refusal, this says nothing about the file or the chat. */
+export const unanswered = (error: unknown) => error instanceof AppFileError && error.detail?.reason === UNANSWERED;
+/**
+ * A database call's error as an App sees it. Status 0 is no HTTP answer at all (offline, the request failed: `unanswered`);
+ * anything with a status, a gateway's 5xx included, is the server's answer.
+ */
+export const dbFailure = ({ error, status }: { error: { message: string }; status: number }, code: AppFileError['code'] = 'failed') =>
+  new AppFileError(code, error.message, status === 0 ? { reason: UNANSWERED } : undefined);
 
 /** The one answer to what a page may do to a working copy's file: the one handed to it needs nothing, any other one of `capabilities`. */
 export function requireHandedOr(handed: boolean, has: (capability: 'files:read' | 'files:write') => boolean, capabilities: readonly ('files:read' | 'files:write')[], what: string): void {
@@ -109,7 +118,12 @@ export interface FilesPlatform {
   publishFile?(chatId: string, file: AppFileUpload, parentId: string | null, actor: string, store?: () => Promise<ItemRow>,
     options?: { next?: { itemId: string; expectedVersion: number } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
-  resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; version?: number; signal?: AbortSignal }): Promise<ResolvedFile | null>;
+  /** `lastKnown`: the version the caller holds; this machine's bytes of it are read without asking (the resolver's). */
+  resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; version?: number; signal?: AbortSignal; lastKnown?: FileRevision }): Promise<ResolvedFile | null>;
+  /** A version of the file this account read on this machine (`version`, else the latest) whose bytes are still here: no network. */
+  knownFile?(itemId: string, version?: number): Promise<FileRevision | null>;
+  /** The server refused this account the file (`version`, else every version): it no longer opens offline (`knownFile`). */
+  forgetFile?(itemId: string, version?: number): Promise<void>;
   /** The signed-in account; throw `AppFileError('failed', …)` when there is none. */
   account(): Promise<{ token: string; userId: string }>;
   hasCapability(extensionId: string, capability: 'files:read' | 'files:write'): boolean;
@@ -388,8 +402,8 @@ export function rosterMoved(members: readonly { id: string }[] | null, changes: 
  * person in it, or in the line a topic grew out of (gugu-supabase 20261016231621) — and nobody else has any.
  */
 async function membersOfChat(token: string, chatId: string, platform: Pick<FilesPlatform, 'identities' | 'faces'>, asUser: string | null): Promise<ChatMember[]> {
-  const { data, error } = await chatClient(token).rpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: asUser });
-  if (error) throw new AppFileError('failed', error.message);
+  const { data, error, status } = await chatClient(token).rpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: asUser });
+  if (error) throw dbFailure({ error, status });
   const ids = ((data as { user_id: string }[] | null) ?? []).map((row) => row.user_id);
   if (ids.length === 0) return [];
   const byId = new Map((await platform.identities(token, ids)).map((user) => [user.id, user]));
@@ -433,8 +447,8 @@ export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessag
 /** What the account records of a project group's folders (identity.device_projects, the reader's own machines only). */
 async function projectFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
   const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
-  const { data, error } = await identity.from('device_projects').select('device_id, folders').eq('user_id', viewerId).eq('chat_id', chatId);
-  if (error) throw new AppFileError('failed', error.message);
+  const { data, error, status } = await identity.from('device_projects').select('device_id, folders').eq('user_id', viewerId).eq('chat_id', chatId);
+  if (error) throw dbFailure({ error, status });
   const rows = (data ?? []) as { device_id: string; folders: { workspace_id: string; kind: string; path: string }[] }[];
   if (!rows.length) return [];
   const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', rows.map((row) => row.device_id));
@@ -473,8 +487,8 @@ export async function extensionChatOf(
   platform: Pick<FilesPlatform, 'identities'>,
 ): Promise<ExtensionChat | null> {
   const read = async (id: string) => {
-    const { data, error } = await chatClient(token).from('chats').select('id, kind, name, source_chat_id').eq('id', id).maybeSingle();
-    if (error) throw new AppFileError('failed', error.message);
+    const { data, error, status } = await chatClient(token).from('chats').select('id, kind, name, source_chat_id').eq('id', id).maybeSingle();
+    if (error) throw dbFailure({ error, status });
     return data as { id: string; kind: string; name: string | null; source_chat_id: string | null } | null;
   };
   let row = await read(chatId);
@@ -490,8 +504,8 @@ export async function extensionChatOf(
     return { id: row.id, name: row.name ?? '', kind: 'group', groupId: row.id, ...(folders.length ? { folders } : {}) };
   }
   if (row.kind === 'dm') {
-    const { data, error } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', row.id);
-    if (error) throw new AppFileError('failed', error.message);
+    const { data, error, status } = await chatClient(token).from('active_members').select('user_id').eq('chat_id', row.id);
+    if (error) throw dbFailure({ error, status });
     const other = ((data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).find((id) => id !== viewerId);
     const [peer] = other ? await platform.identities(token, [other]) : [];
     return { id: row.id, name: peer?.name ?? '', kind: 'dm', groupId: null };
@@ -661,19 +675,20 @@ function notAFile(row: ItemRow): AppFileError {
 export type ChatFileRef = Exclude<AppFileRef, WorkspacePlace>;
 
 /** One row by its id, as `actor` sees it: not there and not theirs read the same (null). */
+
 async function itemById(token: string, itemId: string, actor: string): Promise<ItemRow | null> {
   if (!UUID.test(itemId)) return null;
   // This reader uses metadata only. The live document is read by file sync, never from inline_text.
   const columns = 'id,chat_id,kind,filename,content_type,size_bytes,pointer,source_message_ids,created_by,updated_by,version,created_at,updated_at,epoch,parent_id,system_role,path,metadata';
   const read = (fields: string) => chatClient(token).rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: actor }).select(fields);
-  let { data, error } = await read(`${columns},availability,expired_at`);
+  let { data, error, status } = await read(`${columns},availability,expired_at`);
   // Rolling deployments: retry metadata only when the older RPC lacks these two new columns. Never retry a denial.
   if (error && ['42703', 'PGRST204'].includes(error.code) && /availability|expired_at/.test(error.message)) {
-    ({ data, error } = await read(columns));
+    ({ data, error, status } = await read(columns));
   }
   if (error) {
     if (codeOf(error) === 'not-found') return null;
-    throw new AppFileError(codeOf(error), error.message);
+    throw dbFailure({ error, status }, codeOf(error));
   }
   return ((Array.isArray(data) ? data[0] : data) as unknown as ItemRow | undefined) ?? null;
 }
@@ -877,8 +892,8 @@ export function createAppFiles(platform: FilesPlatform) {
     if (local?.status !== 'ready') return null;
     try { return local.revision; } finally { await local.dispose(); }
   }
-  async function fileFor(surface: FileSurface, ref: ChatFileRef, version?: number, localOnly = false): Promise<FileHandle | null> {
-    const file = await platform.resolveFile?.(ref, surface.asAgent ?? null, { version, localOnly, ...(surface.signal ? { signal: surface.signal } : {}) });
+  async function fileFor(surface: FileSurface, ref: ChatFileRef, version?: number, localOnly = false, lastKnown?: FileRevision): Promise<FileHandle | null> {
+    const file = await platform.resolveFile?.(ref, surface.asAgent ?? null, { version, localOnly, ...(surface.signal ? { signal: surface.signal } : {}), ...(lastKnown ? { lastKnown } : {}) });
     if (!file && localOnly) return null;
     if (!file) throw new AppFileError('failed', 'Verified file resolver is not installed');
     if (file.status !== 'ready') throw new AppFileError('not-found', `The file has no bytes${version === undefined ? '' : ` for version ${version}`}`);
@@ -887,15 +902,18 @@ export function createAppFiles(platform: FilesPlatform) {
     }
     return file;
   }
-  async function localFile(surface: FileSurface, ref: ChatFileRef, version?: number) {
+  async function localFile(surface: FileSurface, ref: ChatFileRef, version: number) {
     const file = await fileFor(surface, ref, version, true);
     if (!file) return null;
     const r = file.revision, metadata = r.workspace;
     if (!metadata || !r.item_id || !r.chat_id || !r.version) { await file.dispose(); throw new AppFileError('failed', 'Local file publication metadata is unavailable'); }
     if (ref.chat !== undefined && ref.chat !== r.chat_id) { await file.dispose(); throw new AppFileError('invalid', 'The file is in another chat'); }
-    const row: ItemRow = { ...metadata, id: r.item_id, chat_id: r.chat_id, filename: r.file_name, content_type: r.content_type, size_bytes: r.size_bytes, version: r.version, kind: 'file', epoch: 0, pointer: null, system_role: null };
-    return { file, entry: await claimEntry(entryOf(row), platform.claimant), self: { userId: personId(file.reader.actorId), name: selfNames.get(file.reader.actorId) ?? '' } };
+    return { file, entry: await claimEntry(entryOf(rowOf(r)), platform.claimant), self: { userId: personId(file.reader.actorId), name: selfNames.get(file.reader.actorId) ?? '' } };
   }
+  /** A stored file's row as a version this device has says it: its own published record (`workspace`), or one read here. */
+  const rowOf = (r: FileRevision): ItemRow => ({ path: r.file_name, parent_id: null, created_at: null, updated_at: null, created_by: null, source_message_ids: [],
+    ...r.workspace, id: r.item_id!, chat_id: r.chat_id!, filename: r.file_name, content_type: r.content_type, size_bytes: r.size_bytes, version: r.version!,
+    kind: 'file', epoch: 0, pointer: null, system_role: null });
   const bytesOf = async (file: FileHandle) => (await fileBlob(file)).arrayBuffer();
   const storedOpen = async (surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self'], local?: FileHandle): Promise<AppFileOpened> => {
     const text = opensAsStoredText(entry.name, entry.contentType, entry.size)
@@ -1006,12 +1024,29 @@ export function createAppFiles(platform: FilesPlatform) {
   }
 
   async function open(surface: FileSurface, args: { ref: ChatFileRef; readOnly?: boolean; deferDetails?: boolean; expectedVersion?: number }, opening?: PreparedChatFile): Promise<AppFileOpened> {
-    const local = await localFile(surface, args.ref);
+    // The version the page knows (its entry's) is answered by this device's records, if it keeps it; the current one is asked.
+    const local = args.expectedVersion === undefined ? null : await localFile(surface, args.ref, args.expectedVersion);
     if (local) return storedOpen(surface, local.entry, 'ro', local.self, local.file);
     const { token, userId } = await platform.account();
     const actor = surface.asAgent ?? userId;
-    const usable = opening && opening.expiresAt > Date.now() && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
-    if (opening && !usable) platform.warn('File opening authorization was not used; reading the file again', { item: opening.entry.id, expired: opening.expiresAt <= Date.now(), version: args.expectedVersion !== undefined && args.expectedVersion !== opening.entry.version });
+    const named = opening && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
+    // The version its message names, the server not reachable when it was clicked: this machine's bytes of it, read-only,
+    // opened at once. No authorization rides on it, so nothing about it expires: the page takes its opening once
+    // (`takeOpening`). The server is asked once more, behind the bytes: refused this reader (withdrawn, gone, expired),
+    // this machine forgets that version and it does not open again; no answer (still offline) leaves it. The question
+    // carries no page signal (the resolver's `lastKnown`), so closing the page first still hears the refusal.
+    if (named && 'known' in opening) {
+      const { known } = opening;
+      const file = (await fileFor(surface, args.ref, known.version ?? undefined, false, known))!;
+      void file.acknowledgement?.().catch(async (error: unknown) => {
+        if (!isFileAccessRefusal(error)) return;
+        await platform.forgetFile?.(known.item_id!, known.version!).catch((failure: unknown) => platform.warn('File not forgotten', { item: known.item_id, error: String(failure) }));
+      });
+      return storedOpen(surface, await claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
+    }
+    const live = opening && 'expiresAt' in opening && opening.expiresAt > Date.now();
+    const usable = named && live;
+    if (opening && !usable) platform.warn('File opening authorization was not used; reading the file again', { item: opening.entry.id, expired: !live, version: args.expectedVersion !== undefined && args.expectedVersion !== opening.entry.version });
     const resolved = usable ? null : await resolve(surface, { token, userId }, args.ref);
     const row = resolved?.row;
     if (row?.kind === 'folder') throw notAFile(row);
@@ -1238,17 +1273,32 @@ export function createAppFiles(platform: FilesPlatform) {
      * One of them, as `openTarget` answers for a page: what to open, and what kind of file it is. `chatId` omitted (a
      * link names only the file): the chat is the file's own, in the answer.
      */
-    async groupFile(chatId: string | undefined, itemId: string) {
-      const local = await localRevision(String(itemId));
-      if (local) {
-        if (chatId !== undefined && local.chat_id !== chatId) throw new AppFileError('not-found', 'No such file in this chat');
-        return { chatId: local.chat_id!, itemId: local.item_id!, name: local.file_name, typedName: typedFileName({ name: local.file_name, contentType: local.content_type }), file: { document: false, contentType: local.content_type, version: local.version!, size: local.size_bytes } };
-      }
+    async groupFile(chatId: string | undefined, itemId: string, version?: number) {
+      // Its current version is the database's to say: this device's records know only the versions it keeps.
       const { token, userId } = await platform.account();
-      const row = await itemById(token, String(itemId), userId);
-      if (row && chatId !== undefined && row.chat_id !== chatId) chatId = await resourceChatIdOf(token, chatId, userId);
-      if (!row || (chatId !== undefined && row.chat_id !== chatId)) throw new AppFileError('not-found', 'No such file in this chat');
-      return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }), file: { document: row.kind === 'document', contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 }, ...openingOf(row, userId) };
+      // Refused (not there, or not in a chat this account is in): what this machine read of it no longer opens offline.
+      const forget = () => platform.forgetFile?.(String(itemId)).catch((error: unknown) => platform.warn('File not forgotten', { item: itemId, error: String(error) }));
+      let row: ItemRow | null, known: FileRevision | null = null;
+      try { row = await itemById(token, String(itemId), userId); }
+      catch (error) {
+        // @@@offline-known-version - the server did not answer (it did not refuse): the file opens at the version its
+        // message names, else the latest one read here, from this machine's bytes of it (`open`, `opening.known`). A
+        // refusal stays an error, and so does a version whose bytes are not here.
+        if (!unanswered(error)) {
+          if (error instanceof AppFileError && error.code === 'denied') await forget();
+          throw error;
+        }
+        known = await platform.knownFile?.(String(itemId), version) ?? null;
+        if (!known?.chat_id || (chatId !== undefined && chatId !== known.chat_id)) throw error;
+        row = rowOf(known);
+      }
+      if (!known && row && chatId !== undefined && row.chat_id !== chatId) chatId = await resourceChatIdOf(token, chatId, userId);
+      if (!row || (chatId !== undefined && row.chat_id !== chatId)) {
+        if (!row) await forget();
+        throw new AppFileError('not-found', 'No such file in this chat');
+      }
+      return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }), file: { document: row.kind === 'document', contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 },
+        ...(known ? { opening: { entry: entryOf(row), epoch: 0, actor: userId, known } } : openingOf(row, userId)) };
     },
 
     /**
@@ -1695,8 +1745,7 @@ export function createAppFiles(platform: FilesPlatform) {
     },
 
     async downloadSource(surface: FileSurface, args: { ref: ChatFileRef }): Promise<DownloadSource> {
-      const local = await localFile(surface, args.ref);
-      if (local) return { name: savedFileName(local.entry), kind: 'file', file: local.file };
+      // The current version is the database's to say; its bytes are read here first when this machine keeps them (`fileFor`).
       const { token, userId } = await platform.account();
       const row = await readable(surface, { token, userId }, args.ref, 'saving');
       const name = savedFileName({ name: row.filename, contentType: row.content_type });
@@ -1768,19 +1817,14 @@ export function createAppFiles(platform: FilesPlatform) {
 
     /**
      * `files.forward`: what the forward page sends — each file read as a download reads it (the page's own file, or
-     * `files:read`: forwarding a reference gives no one more than reading it does), all of one chat. A working copy's
-     * file goes as its chat file at the version the computer published.
+     * `files:read`: forwarding a reference gives no one more than reading it does), all of one chat, each at its
+     * current version.
      */
     async forwardTargets(surface: FileSurface, args: { refs: ChatFileRef[] }): Promise<AppForwardFilesDetail> {
       if (args.refs.length === 0) throw new AppFileError('invalid', 'files.forward(files): give one file or more');
       const { token, userId } = await platform.account();
+      // The version sent is the current one, as the database says: this device's records know only the versions it keeps.
       const files = await Promise.all(args.refs.map(async (ref) => {
-        const local = await localFile(surface, ref);
-        if (local) {
-          const file = { chatId: local.file.revision.chat_id!, itemId: local.entry.id, version: local.entry.version!, name: local.entry.name, document: false };
-          await local.file.dispose();
-          return file;
-        }
         const row = await readable(surface, { token, userId }, ref, 'forwarding');
         return { chatId: row.chat_id, itemId: row.id, version: row.version, name: row.filename, document: row.kind === 'document' };
       }));
