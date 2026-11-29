@@ -18,6 +18,7 @@ import { integrationsController } from './core/integrations/controller';
 import { issueController } from './core/issues/controller';
 import { mcpController } from './core/mcp/controller';
 import { mcpLibraryController } from './core/mcp-library/controller';
+import { skillLibraryController } from './core/skill-library/controller';
 import { previewServersController } from './core/preview-servers/controller';
 import { projectController } from './core/projects/controller';
 import { promptLibraryController } from './core/prompt-library/controller';
@@ -69,6 +70,7 @@ export const rpcRouter = createRPCRouter({
   terminals: terminalsController,
   mcp: mcpController,
   mcpLibrary: mcpLibraryController,
+  skillLibrary: skillLibraryController,
   pullRequests: pullRequestController,
   viewState: viewStateController,
   search: searchController,

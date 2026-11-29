@@ -137,6 +137,15 @@ export interface LibraryMcpHarnessServer {
   server: Omit<LibraryMcpServer, 'enabledByDefault' | 'check'>;
 }
 
+/**
+ * #1800 一个项目里**项目级**的一台(各家自己的项目文件,如 Claude 的 `.mcp.json`)。只读:那几家在这个项目里自己装载,
+ * 不进资源库、不进会话能力包;同一台被几家读到只算一行(`readers`)。
+ */
+export interface LibraryMcpProjectServer {
+  readers: string[];
+  server: Omit<LibraryMcpServer, 'enabledByDefault' | 'check'>;
+}
+
 /** 读不成的原因;界面按它出文案(中英两份),`detail` 是解析器的原话。 */
 export type LibraryMcpParseProblemCode =
   | 'invalid-json'
