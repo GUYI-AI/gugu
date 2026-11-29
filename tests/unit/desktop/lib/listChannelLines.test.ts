@@ -332,6 +332,16 @@ describe('list lines from channel events', () => {
     await projection.applyChannel([news('g-2', 9, 4, 'first')], '5', signal())
     expect(lineReads()).toEqual([['g-2']])
   })
+
+  // @@@topic-lines
+  it('a topic of my group I hold no seat in is read once; its later messages read nothing (the topic list counts them)', async () => {
+    const projection = await started()
+    await projection.applyChannel([news('t-2', 6, 1, 'one', { topic_of: 'g-1' })], '5', signal())
+    expect(lineReads()).toEqual([['t-2']])
+    calls.length = 0
+    await projection.applyChannel([news('t-2', 7, 2, 'two', { topic_of: 'g-1' }), news('t-2', 8, 3, 'three', { topic_of: 'g-1' })], '5', signal())
+    expect(lineReads()).toEqual([])
+  })
 })
 
 // @@@message-arrivals

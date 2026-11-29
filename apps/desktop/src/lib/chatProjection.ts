@@ -794,6 +794,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           }
         }
         const state = line(event.chat_id)
+        // A topic of my group I hold no seat in has no line of mine (read, and absent): its messages are the group's topic
+        // list's alone (@@@topic-lines); a seat of mine there comes as that topic's row.
+        if (!state && event.kind === 'news' && event.topic_of && cache.get(entityKey('line', event.chat_id))?.value === null) continue
         if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
         if (event.kind === 'read') {
           // Read to the newest message I can see ⇒ nothing is unread; short of it the read decides what is left (one
