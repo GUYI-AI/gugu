@@ -745,7 +745,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}))),
           ])
           signal.throwIfAborted()
-          const cells = [...batches.flatMap((batch, index) => batch.map(id => {
+          // Every member row the read brought back lands, like a wave's: a conversation holding only my own seat would
+          // re-assemble as if I were its one member.
+          const cells = [...batches.flatMap((batch, index) => [...new Set([...batch, ...reads[index]!.keys()])].map(id => {
             const value = (reads[index]!.get(id) ?? null) as Cell['value']
             const observed = (value as MembershipValue | null)?.personal_state_observed_revision
             if (observed) assertRevision(observed, 'restored membership observation')

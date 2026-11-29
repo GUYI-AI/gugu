@@ -157,16 +157,22 @@ describe('warm start adopts the stored list', () => {
     expect(keysetReads()).toBe(0)
   })
 
-  it('a message hidden on this device leaves a stored row whose preview it was: that preview alone is read again', async () => {
+  it('a message hidden on this device leaves a stored row whose preview it was: that preview is read again, its members kept', async () => {
     rowsByKey.set('rpc:list_chat_previews', [{ chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
       seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' }])
+    rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-1', PEER)])
     const stored = await storedList()
     expect(stored.rows.find(row => row.id === 'g-1')!.last_message_preview).toBeTruthy()
+    const members = stored.rows.find(row => row.id === 'g-1')!.member_user_ids
+    expect(members).toHaveLength(2)
     const projection = createChatProjection(VIEWER, { rows: () => stored.rows, identity: () => undefined, durable: () => stored })
     await projection.hydrate('9', signal())
+    // The open conversation's seat is read at start (restored layout) before anything re-assembles its row.
+    await projection.readRestoredLayoutMemberships(['g-1'], '9', signal())
     local.hidden.add('m-0')
     const rows = await projection.republishLocalHide({ chatId: 'g-1', ids: ['m-0'] }, '9')
     expect(rows.find(row => row.id === 'g-1')!.last_message_preview).toBeNull()
+    expect(rows.find(row => row.id === 'g-1')!.member_user_ids).toEqual(members)
     expect(rows.find(row => row.id === 'g-2')).toBe(stored.rows.find(row => row.id === 'g-2'))
     expect(calls.filter(call => call.key === 'rpc:list_chat_previews').flatMap(call => call.ids ?? [])).toEqual(['g-1'])
     expect(keysetReads()).toBe(0)
