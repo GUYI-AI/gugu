@@ -16,6 +16,9 @@ import {
 } from './shared';
 import { createTreeJsonlSource, type TreeNode } from './tree-jsonl';
 
+/** The error CodeBuddy 2.187.0 records on the line it writes for a stopped turn. */
+const INTERRUPTED = 'Interrupted by user';
+
 /**
  * CodeBuddy Code 的会话记录(2.179.3 实测):`<根>/projects/<工作目录改写>/<会话 id>.jsonl`,每行一条，
  * 形状是 OpenAI Agents 的 run item(`message` / `reasoning` / `function_call` / `function_call_result`),
@@ -77,8 +80,15 @@ function decode(node: TreeNode): RecordEntry[] {
   }
 
   if (record.type === 'message' && record.role === 'assistant') {
-    // A stopped turn ends with CodeBuddy's own line for it ("Interrupted by user", not run): the turn's end, not words.
-    if (asRecord(record.providerData)?.skipRun === true) return [boundaryEntry(`codebuddy:${node.id}`, at, { kind: 'turn_aborted' })];
+    // CodeBuddy's own line for how a turn ended (not run): "Interrupted by user" for a stop, else the error it hit
+    // (an empty model stream, a 401). It is the turn's end, not the agent's words; an error keeps its text as detail.
+    const data = asRecord(record.providerData);
+    if (data?.skipRun === true) {
+      const failure = asRecord(data.error)?.message;
+      return [boundaryEntry(`codebuddy:${node.id}`, at, typeof failure === 'string' && failure && failure !== INTERRUPTED
+        ? { kind: 'turn_failed', detail: failure }
+        : { kind: 'turn_aborted' })];
+    }
     const out = entries(texts(record.content, 'output_text')
       .map((text) => ({ kind: 'message', role: 'assistant', messageId: node.id, text })));
     // 一轮的收尾:一步(一次模型应答)的最后一条带着这一步的 `message.usage`;最后一条是正文而不是

@@ -117,6 +117,17 @@ describe('a CodeBuddy record read as what was sent', () => {
     expect(turns[0]!.outcome?.kind).toBe('cancelled');
   });
 
+  it('shows an error CodeBuddy hit as a failed turn with its message, not as a stop', async () => {
+    const failed = JSON.stringify({
+      id: 'e-a', parentId: 'u-a', timestamp: T0 + 1_000, type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text: '401 Unauthorized' }],
+      providerData: { skipRun: true, error: { code: 0, status: 401, message: '401 Invalid token (request id: r1)' }, agent: 'cli' },
+    }) + '\n';
+    const turns = await read(user('u-a', null, T0, 'hello') + failed);
+    expect(texts(turns)).toEqual([['hello']]);
+    expect(turns[0]!.outcome).toMatchObject({ kind: 'error', detail: '401 Invalid token (request id: r1)' });
+  });
+
   it('reads a prompt sent with the session context back by its receipt, with the person\'s @ as written', async () => {
     const said = 'ask @alice about @notes.md';
     // The receipt of the prompt as sent: its text blocks joined by line (`nativePromptText`).
