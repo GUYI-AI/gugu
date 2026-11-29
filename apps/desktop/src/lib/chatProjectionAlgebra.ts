@@ -186,6 +186,9 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
     if (right.origin === 'read') return left.origin === 'read' || right.order >= left.order ? incoming : current
     return right.order > left.order ? incoming : current
   }
+  // A list_rows read that found no row (no longer in my list) is newer than the line it finds, and a line read after it
+  // is newer than that nothing.
+  if ((left && incoming.value === null) || (right?.origin === 'read' && current.value === null && !channelOrdered(current.value))) return incoming
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
 }
 
@@ -497,6 +500,9 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
   const line = source.value<LineValue>('line', chat.id) ?? null
+  // list_rows read this conversation and listed no row (@@@list-line): it is not in my list now — my agent archived, my
+  // seat hidden. Read, not unread: a line never read yet stays undecided.
+  if (!line && source.stamp('line', chat.id) !== undefined) return null
   const preview = line?.preview ?? null
   const locator = line
   const notificationLevel = own.notification_level

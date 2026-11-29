@@ -256,6 +256,13 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: null, last_message_at: null, first_unread: null })
   })
 
+  it('a re-read row list_rows no longer lists leaves the list (my agent archived): the server lists none', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', (rowsByKey.get('rpc:list_rows') ?? []).filter(listed => (listed.chat as { id: string }).id !== 'g-1'))
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(rows!.some(chat => chat.id === 'g-1')).toBe(false)
+  })
+
   it('re-reading a row is one request in one wave: list_rows carries its conversation and my seat', async () => {
     const projection = await started()
     rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed meanwhile') })])
