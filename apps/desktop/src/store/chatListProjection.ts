@@ -14,6 +14,7 @@ import type { PersonalConversationDeletion } from '../lib/deleteListedConversati
 import type { PersonalConversationStateReceipt } from '../lib/hideListedConversation'
 import { prepareProjectedReadWatermark } from './chatRealtimeMutations'
 import { currentAuthSessionSignal } from '../lib/authSessionLoss'
+import { seenTopicSource } from '../lib/visibleTopicRows'
 import { publishChatRemovalFacts, publishChatRemoved } from '../lib/chatRemovalBridge'
 import {
   createChatProjection, readProjectionCursor,
@@ -268,9 +269,13 @@ export function useChatProjectionBinding(deps: {
     })
     acceptRows(accountId, shareRows(current, acknowledged))
     const binding = ownerRef.current
-    if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, id =>
-      ownerRef.current === binding && repositoryRef.current?.accountId === accountId
-      && (binding.owner.isConversationDeleted(id) || binding.owner.isMembershipRevoked(id) || binding.owner.isConversationArchived(id)), async ids => {
+    if (binding?.accountId === accountId) publishChatRemovalFacts(accountId, function removed(id: string): boolean {
+      if (ownerRef.current !== binding || repositoryRef.current?.accountId !== accountId) return false
+      if (binding.owner.isConversationDeleted(id) || binding.owner.isConversationArchived(id)) return true
+      // A topic opened while only seeing it has no membership of its own: it goes when its source chat goes.
+      const source = seenTopicSource(id)
+      return source ? removed(source) : binding.owner.isMembershipRevoked(id)
+    }, async ids => {
         if (ownerRef.current !== binding || repositoryRef.current?.accountId !== accountId) return
         const rows = await binding.owner.readRestoredLayoutMemberships(ids, readProjectionCursor(repositoryRef.current), currentAuthSessionSignal())
         if (rows !== null && ownerRef.current === binding && repositoryRef.current?.accountId === accountId) {

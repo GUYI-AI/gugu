@@ -7,6 +7,7 @@ import { TaskChatScope } from './assistant/TaskChatScope'
 import type { AssistantChatHandlers } from './assistant/AssistantChatSlot'
 import { useProjectGroupChats } from '../lib/projectGroupChatsBridge'
 import { useChatStore, useStoreValueBy } from '../store/chatContext'
+import { chatRowOf } from '../lib/visibleTopicRows'
 import { useTheme } from '../store/theme'
 import { SessionUiTheme } from './sessionpage/SessionUiTheme'
 
@@ -40,7 +41,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: AssistantChatHa
   // Only what the slots below read: each re-render here redraws the whole chat block.
   const slotChatIds = [...entries.keys()].filter(key => key.startsWith(CHAT_SLOT_PREFIX)).map(key => key.slice(CHAT_SLOT_PREFIX.length))
   const chats = useStoreValueBy(store => store.chats, store => slotChatIds.map(id => {
-    const chat = store.chats.find(chat => chat.id === id)
+    const chat = chatRowOf(store.chats, id)
     return chat ? [id, chat.kind, chat.peer_user_id, chat.name] : null
   }))
   return (
@@ -48,7 +49,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: AssistantChatHa
       {[...entries].flatMap(([key, element]) => {
         if (!key.startsWith(CHAT_SLOT_PREFIX)) return []
         const chatId = key.slice(CHAT_SLOT_PREFIX.length)
-        const chat = chats.find(chat => chat.id === chatId)
+        const chat = chatRowOf(chats, chatId)
         if (!chat) return []
         const privateChat = chat.kind === 'dm' || chat.kind === 'ai'
         if (privateChat && !entryReady) return []

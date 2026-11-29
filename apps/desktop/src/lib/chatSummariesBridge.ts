@@ -67,10 +67,16 @@ const summaryOf = memoizeByReference((chat: SummarySource, name: string | null |
     notificationLevel: chat.notification_level ?? 'all',
   }))
 
+// Topics opened while only seeing them (lib/visibleTopicRows): no list row, yet the session page draws them as any chat.
+const unlisted = new Map<string, SummarySource>()
+let listed: { chats: readonly SummarySource[]; nameOf?: (chat: SummarySource) => string | null | undefined } = { chats: [] }
+
 /** 壳:聊天列表那一份(整份替换;没变不通知)。 */
 export function publishChatSummaries<T extends SummarySource>(chats: readonly T[], nameOf?: (chat: T) => string | null | undefined): void {
+  listed = { chats, nameOf: nameOf as typeof listed.nameOf }
   const current = read()
-  const next: Summaries = new Map(chats.map(chat => [chat.id, summaryOf(chat, nameOf?.(chat) ?? chat.name)]))
+  const next = new Map<string, ChatSummary>(chats.map(chat => [chat.id, summaryOf(chat, nameOf?.(chat) ?? chat.name)]))
+  for (const [id, chat] of unlisted) if (!next.has(id)) next.set(id, summaryOf(chat, chat.name))
   if (current && current.size === next.size && [...next].every(([id, summary]) => current.get(id) === summary)) return
   const namesChanged = !current || current.size !== next.size || [...next].some(([id, summary]) => {
     const was = current.get(id)
@@ -83,6 +89,12 @@ export function publishChatSummaries<T extends SummarySource>(chats: readonly T[
     (window as unknown as Record<string, unknown>)[NAMES_VERSION_KEY] = chatNamesVersion() + 1
     window.dispatchEvent(new Event(NAMES_EVENT))
   }
+}
+
+/** 壳:a topic you can see but have not joined, opened: summarized with the list until the list itself has it. */
+export function publishUnlistedChat(chat: SummarySource): void {
+  unlisted.set(chat.id, chat)
+  publishChatSummaries(listed.chats, listed.nameOf)
 }
 
 /**

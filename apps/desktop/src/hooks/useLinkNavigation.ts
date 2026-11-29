@@ -16,6 +16,7 @@ import { UI_EVENTS } from '../lib/uiEvents'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
+import { openableChatRow } from '../lib/visibleTopicRows'
 import { readIdentityDirectoryBridge } from '../lib/identityDirectoryBridge'
 import { openOwnedAgentFile } from '../lib/ownedAgentConversation'
 
@@ -160,7 +161,8 @@ export function useLinkNavigation(input: {
       }
       if (target.kind !== 'chat') throw new Error('This target is not available in the chat shell')
       const chatId = resolveChatId(target.chatId) ?? target.chatId
-      const chat = state.chats().find((row) => row.id === chatId)
+      // A topic you only see (not joined) opens too: openableChatRow gives it a row (lib/visibleTopicRows).
+      const chat = await openableChatRow(state.chats(), chatId)
       if (!chat) throw new Error('Conversation reference is unavailable')
       if (target.messageId) {
         const message = await chatService.getMessageById(target.messageId, state.ownerId)

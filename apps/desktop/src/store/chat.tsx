@@ -27,7 +27,7 @@ import { messageWindow } from '../lib/messageWindows'
 import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
 import { createChatListProjectionLedger, useChatProjectionBinding, notifyForIngestedMessage } from './chatListProjection'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
-import { bindRepositoryMessageCache } from './chatDiskWindow'
+import { bindRepositoryMessageCache, seedCacheFromDisk } from './chatDiskWindow'
 import { applyMessageWindowRevalidation } from '../lib/chatMessageRevalidation'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, forwardingDeviceFiles, type OutboxWiring } from './chatOutboxWiring'
@@ -47,7 +47,7 @@ import {
   maxMainlineSeq,
 } from './chatMessageWindow'
 import { commitHealedMessages } from './chatHealCommit'
-import { seedCacheFromDisk } from './chatDiskWindow'
+import { chatRowOf } from '../lib/visibleTopicRows'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import {
   createAccountRevisionCoordinator,
@@ -853,7 +853,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }, [cache, refreshMessages, revalidateWindowOverlays])
   useChatCatchupResume(catchupPriority, loadChats, refreshOnResume, { get current() { return chatOnScreen() } }, getImRepository)
   const line = useChatConversation(activeChatId, conversations)
-  const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null
+  const activeChat = chatRowOf(chats, activeChatId)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages
   hasMoreOlderRef.current = line.hasMoreOlder
