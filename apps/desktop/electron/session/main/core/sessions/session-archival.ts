@@ -98,11 +98,11 @@ export function sessionArchivalInventory(): SessionArchivalState[] {
 }
 
 /** A refused message ID is permanent even if a later envelope supplies another time. */
-export function sessionMessageRefused(sessionId: string, messageId: string, createdAt: string): boolean {
+export function sessionMessageRefused(sessionId: string, messageId: string, createdAt: string, cloudRevision?: number): boolean {
   if (!messageId) throw new Error('Session archival admission requires a message id')
   const key = `session-archival-refusal:${sessionId}:${messageId}`
   if (db.select({ key: kv.key }).from(kv).where(eq(kv.key, key)).get()) return true
-  if (!sessionArchiveRefusesMessage(sessionArchivalState(sessionId), createdAt)) return false
+  if (!sessionArchiveRefusesMessage(sessionArchivalState(sessionId), createdAt, cloudRevision)) return false
   db.insert(kv).values({ key, value: 'agent_archived', updatedAt: Date.now() }).onConflictDoNothing().run()
   return true
 }
