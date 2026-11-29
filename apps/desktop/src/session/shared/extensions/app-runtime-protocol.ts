@@ -1,6 +1,7 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { FileOpenerCandidate } from './file-openers';
+import type { FileRevision } from '@gugu/core/shared/fileResolver';
 import { extensionFromMimeType, mimeTypeFromName, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs';
 /**
  * The App runtime's wire: what the platform script, the preload and main agree on
@@ -815,13 +816,12 @@ export interface AppFileOpened {
   selectionMenu?: { id: 'copy' | 'cite' | 'send'; label: string }[];
 }
 
-/** The click's authorized document metadata, consumed by exactly one bound file open. */
-export interface PreparedChatFile {
-  entry: AppFileEntry;
-  epoch: number;
-  actor: string;
-  expiresAt: number;
-}
+/**
+ * What a click prepared for exactly one bound file open: a document's authorized metadata, used until `expiresAt`; or
+ * (`known`) the version its message names, the server not reachable, read from this machine's bytes. No authorization
+ * rides on that one, so it has no expiry: the page takes it once.
+ */
+export type PreparedChatFile = { entry: AppFileEntry; epoch: number; actor: string } & ({ expiresAt: number } | { known: FileRevision });
 
 /** The suffix a content type stands for (摩擦单 F41), `''` for a type that names none (bytes: `application/octet-stream`). */
 const SUFFIX_OF_CONTENT_TYPE: Readonly<Record<string, string>> = {

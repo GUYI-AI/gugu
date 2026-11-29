@@ -29,7 +29,6 @@ export const menuCloseChannel = defineEvent<boolean>('menu:close');
 /** 渲染层向主进程认领(true)或放下(false)「关闭」:没人认领时主进程自己关窗。 */
 export const menuCloseHandlerChannel = defineEvent<boolean>('menu:close-handler');
 export const menuQuitRequestedChannel = defineEvent<void>('menu:quit-requested');
-export const menuGiveFeedbackChannel = defineEvent<void>('menu:give-feedback');
 
 export const externalLinkOpenRequestedChannel = defineEvent<{ url: string }>(
   'external-link:open-requested'

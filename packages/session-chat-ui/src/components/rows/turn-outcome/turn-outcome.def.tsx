@@ -246,6 +246,7 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
     actions.push(actionWidth(t('transcript.discardTurn')));
   } else if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
   else if (hasRestorablePrompt(data) && !refused?.action && commands?.onRestorePrompt) actions.push(actionWidth(t('transcript.restorePrompt'), true));
+  if (outcome.kind === 'error' && commands?.onReportTurn) actions.push(actionWidth(t('transcript.reportTurn')));
   if (isStuckOutcome(outcome)) {
     const available = Math.max(1, ctx.width - FAILURE_INSET);
     const actionSpace = actions.reduce((sum, width) => sum + Math.ceil(width) + 8, 0);
@@ -510,6 +511,24 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
               >
                 <IconRestorePrompt />
                 {translate('transcript.restorePrompt')}
+              </button>
+            )}
+          </Show>
+          {/* 只在明确报错的那一轮(❌ 被停止、正常结束、拒答):把这一轮的 id 交给宿主的问题反馈。 */}
+          <Show when={props.data.outcome.kind === 'error' && commands().onReportTurn}>
+            {(report) => (
+              <button
+                type="button"
+                data-slot="turn-outcome-report"
+                class={outcomeAction}
+                onClick={() => report()({
+                  turnId: props.data.turnId,
+                  startedAt: props.data.startedAt,
+                  endedAt: props.data.endedAt,
+                  summary: [parts().label, refusal()?.text ?? parts().reason].filter(Boolean).join(translate('metadata.separator')),
+                })}
+              >
+                {translate('transcript.reportTurn')}
               </button>
             )}
           </Show>

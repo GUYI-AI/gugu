@@ -271,7 +271,7 @@ export type Session = {
   bornInChatId?: string | null;
   /**
    * spec session-graph:归档的归属键是这条会话自己。null = 在会话列表里,时间戳 = 已归档。
-   * 用户看见的入口写的是「归档任务」(他心智里一个 tab 就是一项任务),动的是这一行。
+   * 用户看见的入口写的是「归档 Agent」(界面上一个会话就是一个 Agent),动的是这一行。
    */
   archivedAt?: string | null;
   /** spec session-fork-share: set when this conversation is a fork of another one. */

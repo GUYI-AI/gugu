@@ -1,5 +1,8 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { readableTopic } from '../lib/readableTopic'
+import { useReplica, valueOf } from '../lib/replica'
+import { readRevisionResourceKey } from '../lib/accountRevisionCoordinator'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
 import type { ChatContextValue } from './chatContext'
 import { ChatHistoryWindow } from './chatHistoryWindow'
 import type { ConversationSnapshot, ConversationViewport } from './chatWindowCache'
@@ -41,4 +44,22 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
   return { ...actions, setFollowingTail, messages, messageWindow, memberReadSeqs, hasMoreOlder,
     loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading,
     messagesError: access.errorOf(chatId), activeThreadRootId, threadMessages, loadingThread, threadScope }
+}
+/** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */
+export function useChatLine(chatId: string | null, access: ChatConversationAccess, chats: readonly ChatItem[], subscribe: ChatContextValue['subscribeAccountRevision']) {
+  const line = useChatConversation(chatId, access)
+  const listed = chats.find(chat => chat.id === chatId)
+  const reading = useReplica(readableTopic, chatId && !listed ? [chatId] : null)
+  const topic = valueOf(reading)
+  useEffect(() => {
+    if (!topic || listed) return
+    return subscribe(['chat_changed', 'chat_members_changed'], operations => {
+      if (operations.some(operation => {
+        const membership = operation.event === 'chat_members_changed'
+        const { chatId, entityId } = readRevisionResourceKey(operation.payload, membership ? 'chat_members_changed' : 'chat_changed')
+        return chatId === topic.id || entityId === topic.id || (chatId === topic.source_chat_id && membership)
+      })) void readableTopic.refresh(topic.id)
+    })
+  }, [listed, topic, subscribe])
+  return { ...line, activeChat: listed ?? topic ?? null }
 }

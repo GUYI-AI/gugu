@@ -211,6 +211,18 @@ describe('常驻的进右上角那一叠(owner 选的 B):位置只由寿命决�
     expect(keys()).toEqual([])
   })
 
+  it('收进铃铛的,窗口重载后同一条(同标题)再发,还在铃铛里;换了标题回到卡片叠', () => {
+    notify({ key: 'import', title: 'Import your data', ongoing: true })
+    persistentNotices.defer('import')
+    const reload = () => { delete (globalThis as Record<symbol, unknown>)[Symbol.for('gugu.notice.persistent')] }
+    reload()
+    notify({ key: 'import', title: 'Import your data', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: true }])
+    reload()
+    notify({ key: 'import', title: 'Import failed', ongoing: true })
+    expect(persistentNotices.read()).toMatchObject([{ key: 'import', deferred: false }])
+  })
+
   it('dismissible:false 的常驻收不进铃铛,只由它的结果收掉', () => {
     notify({ key: 'must-resolve', title: 'Resolve me', tier: 'warning', ongoing: true, dismissible: false })
     persistentNotices.defer('must-resolve')
