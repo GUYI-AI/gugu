@@ -22,6 +22,11 @@ import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
 import { directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/shared/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
+import { RowHoverCardController } from '../ui/rowHoverCardController'
+import { useChatPreviewHover } from '../chatPreviewHover'
+
+/** A chat or topic link's hover card: that chat's last messages (Obsidian's page preview). One open at a time. */
+const chatLinkPreviewCard = new RowHoverCardController('chat-link')
 
 // Reads are key-only replicas (lib/replica).
 const linkedMessagePrefix = replica({ name: 'link-pill-message-prefix', scope: 'account', keep: 5 * 60_000,
@@ -164,7 +169,14 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   // Unavailable: the words already name the kind, so the mark goes. A message read before whose read again failed keeps
   // its name, greyed (❌ drawn as current, ❌ its name dropped).
   if (unavailable) { if (!named) label = t(messageId ? 'linkPill.messageUnavailable' : 'linkPill.chatUnavailable'); icon = null }
-  return <MentionPill href={href} icon={icon} title={unavailable ? t('linkPill.unavailable') : typeof label === 'string' ? label : ''} unavailable={unavailable} onClick={open} rest={rest}>{label}</MentionPill>
+  // A chat the reader is in previews its last messages on hover (no native tooltip over it); a message link names its message already.
+  const previewed = messageId ? undefined : chats.find(row => row.id === chatId)
+  const preview = useChatPreviewHover(chatLinkPreviewCard, previewed, 'bottom')
+  return <>
+    <MentionPill href={href} icon={icon} title={previewed ? undefined : unavailable ? t('linkPill.unavailable') : typeof label === 'string' ? label : ''} unavailable={unavailable} onClick={open}
+      rest={{ ...rest, ...preview.hover }}>{label}</MentionPill>
+    {preview.card}
+  </>
 }
 
 /**
