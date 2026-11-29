@@ -292,10 +292,9 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
     reachable
   );
 
-  // 一节 = 主进程给的节 key:`project:<群>` 是账号上的一个项目(几台机器上的并成一节,名字照账号上的项目);
-  // 任务那一节;别的按「机器 · 目录」各一节。
-  // @@@old-host-sections - 旧版本的远端主机还按目录给节(没有 `project:` key):它的行照目录各一节、不并进项目那一节,
-  // 升级后自然并上。这是跨版本的已知差别,不是兜底 —— 新主机的行都带着它的项目 key。
+  // 一节 = 主进程给的节 key:任务那一节;别的按「机器 · 目录」各一节。
+  // @@@old-host-sections - 还把项目绑在群上的旧版本远端主机给 `project:<群>` key:它的行并成那个项目一节(名字照
+  // 账号上的项目),升级后照目录各一节。这是跨版本的已知差别,不是兜底。
   const homeRef: SectionRef = { key: SESSION_HOME_SECTION_KEY, label: translate('sessionHistory.taskHomeSection'), path: null, machine: null };
   const sectionOf = (machine: string, keyed: SectionKeyed): SectionRef => {
     if (keyed.key === SESSION_HOME_SECTION_KEY) return homeRef;

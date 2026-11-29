@@ -222,7 +222,7 @@ export interface ExtensionChat {
   kind: 'group' | 'topic' | 'dm';
   /** The group: this chat for a group, the one a topic grew out of; null for a private chat and a topic of one. */
   groupId: string | null;
-  /** A project group's folders on the reader's own machines, the project's root first. Absent: none, or not a project group. */
+  /** A group's folders: the working copies of the reader's own agents in it. Absent: none, or not a group. */
   folders?: ExtensionChatFolder[];
 }
 

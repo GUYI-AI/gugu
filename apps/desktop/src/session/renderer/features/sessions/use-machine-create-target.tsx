@@ -1,7 +1,7 @@
-// #6264 一套工作台:「在别的机器上新建」的那一截。新建页、项目页、对话里派任务共用这一份 —— 输入框、agent 选择、
+// #6264 一套工作台:「在别的机器上新建」的那一截。新建页、对话里派任务共用这一份 —— 输入框、agent 选择、
 // 发送都是本机那一套,只是数据问那台机器(LibraryHost + rpc 按实体所在机器路由)。
-// 项目与机器解耦:这里不再按路径找 / 建项目。选了项目时,那台机器上它绑的本地项目由项目块的文件夹选择定好了(projectId);
-// 没选项目 = 那台机器的任务工作区(#609)。
+// 这里不按路径找 / 建项目:选了文件夹时,那台机器上它的本地项目由文件夹选择定好了(projectId);
+// 没选 = 那台机器的任务工作区(#609)。
 import { replica, useReplica } from '@/lib/replica';
 import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { cloudWakeFailureText, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
@@ -51,7 +51,7 @@ export function describeMachineProjectFailure(failure: unknown, device: string, 
 
 export type MachineCreateTarget = {
   deviceId: string;
-  /** 那台机器上这个项目的本地项目(项目块定好的);缺省 = 那台机器的任务工作区。 */
+  /** 那台机器上所选文件夹的本地项目;缺省 = 那台机器的任务工作区。 */
   projectId?: string;
 };
 

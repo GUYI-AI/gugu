@@ -9,7 +9,7 @@ import { sampleProjectLastLine } from '@/lib/sidebarOneList';
 import { OneListProjectRow } from './project-row-parts';
 
 /**
- * 示例项目那一行(#709,账号上的键说它在才有),在一张表里画成它代表的那个项目群的对话行(OneListSampleRow);
+ * 示例项目那一行(#709,账号上的键说它在才有),在一张表里画成一行群的样子(OneListSampleRow);
  * 点它马上打开那一块 —— 内容在包里,❌ 读网络。
  */
 export const SampleProjectSidebar = observer(function SampleProjectSidebar() {
@@ -25,7 +25,7 @@ function openSampleProject(): void {
 }
 
 /**
- * #2548 the sample in the one list, as any project group's row: a project's face, its name, then 「示例」 and the
+ * #2548 the sample in the one list, as a group's row: a project's face, its name, then 「示例」 and the
  * transcript's last message (`<sender>: <text>`). The face's colour is keyed by the sample's block kind:
  * the sample is no local project, so it has no project id of its own.
  */

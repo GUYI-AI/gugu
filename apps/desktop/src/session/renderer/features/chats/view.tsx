@@ -9,7 +9,7 @@ function ChatViewWrapper({ children }: { children: ReactNode; chatId: string }) 
 }
 
 /**
- * 看一条对话(gugu-dev#181:对话也是一块,和项目块、会话块同一屏、能拼在一组)。对话由壳画进这屏的对话块
+ * 看一条对话(gugu-dev#181:对话也是一块,和会话块同一屏、能拼在一组)。对话由壳画进这屏的对话块
  * (screen-frame 的 ChatSlot),所以这里只有参数和守卫,主区由 Workspace 按「这屏」画 —— 同 projectView。
  */
 export const chatView = {

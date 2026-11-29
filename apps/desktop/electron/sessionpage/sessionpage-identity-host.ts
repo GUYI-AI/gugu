@@ -8,7 +8,7 @@ import type { LocalDeviceIdResolver } from '@gugu/core/cloud/deviceRuntime'
 // 模块本身 ❌ 不碰 BrowserWindow / ipcMain / app,两种宿主都能 import。
 //
 // ⚠️ 这不是把桌面版 main.ts 那 10 处触发点全搬来 —— 那些还带着 MCP 注入、投递登记、平台令牌,属于
-// 「会话能收 IM 消息」那一层。本模块只管「会话有身份」:开账号、绑会话、进项目群、开私聊。
+// 「会话能收 IM 消息」那一层。本模块只管「会话有身份」:开账号、绑会话、进群、开私聊。
 import type { BirthGroup } from '../../src/session/shared/core/sessions/create-session'
 import type {
   SessionShellAgentAddress,

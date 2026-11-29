@@ -64,7 +64,7 @@ export async function provisionOwnedAgent(
   }
 }
 
-// #5331 会话页会话启动:铸身份 + 名字唯一性 + 进项目群 = **一次**往返(identity.provision_taskpage_agent)。
+// #5331 会话页会话启动:铸身份 + 名字唯一性 + 进群 = **一次**往返(identity.provision_taskpage_agent)。
 // 老链是查名字面 → 铸身份 → 查群 → 加座位/建群四发串行;owner 机器上每发 0.44 s、冷连接 1.4 s。
 export interface ProvisionSessionpageAgentOneTripInput {
   supabaseUrl: string

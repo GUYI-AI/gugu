@@ -23,7 +23,7 @@ export function sidebarStateGroup(presentation: AgentStatusPresentation | null):
 export type NeedsYouCountEntry = { presentation?: AgentStatusPresentation | null; unseen: boolean; hostOnline?: boolean };
 
 /**
- * A project's needs-you count: the desktop project dot and the phone project-group avatar badge read this one rule —
+ * A project's needs-you count: the desktop project dot and the phone group avatar badge read this one rule —
  * waits and unread failures (isNeedsYou) on hosts that are reachable.
  */
 export function needsYouCount(entries: readonly NeedsYouCountEntry[]): number {

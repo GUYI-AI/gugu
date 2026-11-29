@@ -241,7 +241,7 @@ export const sessionWorkspace = (sessionId: string): string => `session:${sessio
 export const WORKSPACE_APP_ID = 'workspace';
 export const projectWorkspace = (projectId: string): string => `project:${projectId}`;
 /**
- * One folder of a project group (`ctx.chat.folders`): the working copy of one of my agents in it, on the machine that agent
+ * One folder of a group (`ctx.chat.folders`): the working copy of one of my agents in it, on the machine that agent
  * works on. A group may hold several, on several machines.
  */
 export const folderWorkspace = (deviceId: string, agentId: string): string => `folder:${deviceId}/${agentId}`;

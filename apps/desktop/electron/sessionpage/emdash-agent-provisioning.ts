@@ -74,7 +74,7 @@ import {
 /** Roster-record cache keys binding a gugu agent to its session-page conversation and the chat it joined when it
  *  was created (empty: a DM contact only). The project key is only read on records older releases wrote. */
 // 这三格另有一个读者:会话页会话自己的 MCP 面(`@main/core/sessionpage/sessionpage-session-agent`,
-// spawn 回执据此说出对话该落在哪个项目群)。写者在这边、读者在那边,键名各写一份就会在改名时
+// spawn 回执据此说出对话该落在哪个群)。写者在这边、读者在那边,键名各写一份就会在改名时
 // 无声分家 —— 读者查不到、回执悄悄退回点对点,正是 #4566 的病灶形状。所以键名只有一处定义。
 export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
 export const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
@@ -285,7 +285,7 @@ export interface SessionpageProvisionDeps {
    */
   isAgentOwnedByCurrentUser?: (agentUserId: string) => Promise<boolean>
   /**
-   * #5331 一次往返供给:铸身份 + 名字唯一性 + 进项目群合成一个 RPC(identity.provision_taskpage_agent)。
+   * #5331 一次往返供给:铸身份 + 名字唯一性 + 进群合成一个 RPC(identity.provision_taskpage_agent)。
    * 新身份只从这里铸。宿主接线时给 @gugu/core 的实现。
    */
   provisionOneTrip: (input: ProvisionSessionpageAgentOneTripInput) => Promise<ProvisionedSessionpageAgentOneTrip>
@@ -496,8 +496,7 @@ export function serializeProvisionForTest<T>(
 }
 
 /**
- * #7341 项目群绑定(并进来 / 预留群 id)与开会话共用这把锁:两边都读改写「项目 → 群」对照与名册里的群,
- * 背靠背发生时(刚并进来就开会话、开着会话就并进来)不排队就会各记各的群。interactive 车道 —— 有人正在等。
+ * 在开会话的那把锁里跑 fn。interactive 车道 —— 有人正在等。
  * ❌ 在 fn 里再调本模块任何会进锁的入口(provisionSessionpageAgentForSession / provisionSessionpageAgentIdentity):锁不可重入。
  */
 export function withSessionpageProvisionLock<T>(label: string, fn: () => Promise<T>): Promise<T> {
@@ -1346,7 +1345,7 @@ async function unparkSessionpageAgentBinding(
  * ⇒ 这里只做一次**只读**查询，供需要展示或投递地址的产品面使用；没有私聊就是没有(`''`)，❌ 不顺手建一条。
  *
  * ❌ 不用 `open_dm`(那是 find-or-create,会建);❌ 也不能只按「agent 在哪些 chat 里」取第一条 ——
- * 有项目的 agent 同时是项目群的成员,不按 kind 收口会把群误当成私聊。
+ * agent 同时可能是群的成员,不按 kind 收口会把群误当成私聊。
  */
 async function findOwnerDirectChat(accessToken: string, guguAgentUserId: string): Promise<string> {
   const chat = makeChatClient(accessToken)

@@ -34,7 +34,7 @@ export interface AvatarProps {
   canvasPaddingX?: number
   // The assistant can use its still poster in dense rows. Ordinary agents are always static SVGs.
   still?: boolean
-  // A group or a project: `seed` is its id (the project group's chat id; a project with no group yet, its own). With no
+  // A group: `seed` is its id (its chat id; a row with no chat behind it, an id of its own). With no
   // picture of its own it shows the default face: that id's colour around the first characters of `name`.
   variant?: 'default' | 'group'
   imageMatteColor?: string

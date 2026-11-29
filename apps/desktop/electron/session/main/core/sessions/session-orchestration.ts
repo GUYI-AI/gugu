@@ -232,7 +232,6 @@ export type SessionSnapshot = {
   parent_session_id: string | null;
   /** 父级的远端祖先暂时够不着,与 session_set_parent 同一条回执。 */
   not_reached?: string[];
-  /** The project's id (its project group chat id); null for a session in no project group. */
   /** The chat the session was created in (sessionBornInChatId); null = in no chat. */
   chat_id: string | null;
   /** 跨机省略 project 时,说明实际落点及推导或回落原因。 */
@@ -281,12 +280,11 @@ async function sessionPreview(sessionId: string): Promise<SessionPreview> {
  * spawn 回执里那句「跟这条新 child 的对话该落在哪」——机器可读，交到 caller 手上的时刻**正是**它
  * 决定怎么跟 child 说话的那一刻。
  *
- * 它此前只有一种形状（`session_message`，字面量类型：结构上说不出别的话），于是不管这条会话有没有
- * 项目群，回执都把往来钉死在一条不进任何 chat 的点对点管道上——而 child 信封的 arrival 又按同一条
+ * 它此前只有一种形状（`session_message`，字面量类型：结构上说不出别的话），于是不管这条会话在不在
+ * 群里，回执都把往来钉死在一条不进任何 chat 的点对点管道上——而 child 信封的 arrival 又按同一条
  * 通道回信，父子全部对话就此从群里消失（#4566：owner 真机四个 child 全部私发 parent，群里 exact 0）。
- * 会话自己的 `<gugu_project_context>` 早就说了默认走项目群，但那是散文、这是字段，字段赢。
  *
- * 所以这里有两种形状，由一个事实分派：**这条会话有没有项目群**。
+ * 所以这里有两种形状，由一个事实分派：**child 是不是生在 caller 所在的那个群里**。
  */
 export type SessionMessageRoute =
   /** 有群：对话属于那个群，child 用它自己的 typed session 地址点名。 */

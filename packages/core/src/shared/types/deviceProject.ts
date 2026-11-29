@@ -18,7 +18,7 @@ export type DeviceProject = {
   rootPath: string
   /** 项目在那台机器上建立的时间(ISO);侧栏按它排。 */
   createdAt: string
-  /** 绑的项目群;还没绑 = null。 */
+  /** 旧版本给它绑过的群;没有 = null。 */
   chatId: string | null
   /** 根目录在前(摘除了根目录的项目没有这一项)。 */
   folders: DeviceProjectFolder[]

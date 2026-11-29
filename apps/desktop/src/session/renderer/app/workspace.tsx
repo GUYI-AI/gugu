@@ -100,7 +100,7 @@ const ScreenArea = observer(function ScreenArea({
 }: {
   /** 看着这一屏(一条会话、一个项目):画几块;别的视图(资源库、已安排……)盖在它上面。 */
   onScreenView: boolean;
-  /** 正看着的会话;看着项目块时没有。 */
+  /** 正看着的会话;看着别的块(对话、App)时没有。 */
   current: SessionParams | null;
   children: ReactNode;
 }) {

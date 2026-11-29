@@ -37,7 +37,7 @@ export type HistorySection = SectionRef & {
   offlineMachines: string[];
 };
 
-/** 一个账号项目的那一节:键 = 项目群,名字 = 项目名(各台机器上的本地项目都归这一节)。 */
+/** 一个账号项目的那一节(旧版本主机给的 `project:` key):键 = 群,名字 = 项目名。 */
 export function historyProjectSection(project: { chatId: string; name: string }): SectionRef {
   return { key: projectSectionKey(project.chatId), label: project.name, path: null, machine: null };
 }
