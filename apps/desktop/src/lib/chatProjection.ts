@@ -324,7 +324,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const readers: Record<EntityFamily, FamilyReader> = {
     chat: async (ids, signal) => {
       const { data, error } = await chatDb.from('chats')
-        .select('id, public_id, kind, status, name, avatar_url, created_at, last_message_at, last_message_preview, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
+        .select('id, public_id, kind, status, name, avatar_url, created_at, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
         .in('id', [...ids]).abortSignal(signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>

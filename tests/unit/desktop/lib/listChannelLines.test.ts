@@ -178,6 +178,14 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'before it', calls: 0, first_unread: null })
   })
 
+  it('history cleared on another device: the row has no preview, not the conversation\'s shared last message', async () => {
+    rowsByKey.set('chats', rowsByKey.get('chats')!.map(chat => chat.id === 'g-1' ? { ...chat, last_message_preview: 'shared last message' } : chat))
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: null })])
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: null, last_message_at: null, first_unread: null })
+  })
+
   it('a line never read yet is read, not guessed', async () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])

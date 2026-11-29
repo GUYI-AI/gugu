@@ -97,8 +97,6 @@ export type ChatValue = {
   name: string | null
   avatar_url: string | null
   created_at: string
-  last_message_at: string | null
-  last_message_preview: string | null
   next_message_seq: number
   pinned_message_id: string | null
   // @@@5856 话题的溯源指针(仅 kind==='topic' 非空)。
@@ -523,7 +521,9 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
   const preview = line?.preview ?? null
   const locator = line
   const notificationLevel = own.notification_level
-  const messageAt = preview ? preview.created_at : chat.last_message_at
+  // The line is read with the conversation; no preview there means none for me (cleared, all whispers to others), not
+  // "fall back to the conversation's shared last message" — that showed a cleared message again.
+  const messageAt = preview?.created_at ?? null
   const nativeAt = own.native_personal_activity_at
   const messageVisible = messageAt && historyMessageVisible(messageAt, own.conversation_cleared_at)
   const nativeVisible = nativeAt && historyMessageVisible(nativeAt, own.conversation_cleared_at)
@@ -545,7 +545,7 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
     name: isRoomChat(chat.kind) ? (chat.name ?? fallbackChatName(chat.kind)) : '',
     created_at: chat.created_at,
     last_message_at: nativeNewer ? nativeAt : messageVisible ? messageAt : null,
-    last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
+    last_message_preview: nativeNewer || !messageVisible ? null : preview!.preview,
     last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
     first_unread: locator?.first_unread ?? null,
     calls: locator?.calls ?? 0,
