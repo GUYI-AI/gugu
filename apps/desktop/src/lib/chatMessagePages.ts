@@ -9,7 +9,9 @@ export async function ingestFetchedMessagePage(raw: RawMessageRow[], userId: str
 }): Promise<MessageItem[]> {
   let rows = raw.map(row => messageItemFromRow(row, userId)).filter((row): row is MessageItem => row !== null)
   if (page.afterSeq === undefined) rows.reverse()
-  if (page.threadRootId) rows = await applyMessageOverlays(rows, userId)
+  // messages_view carries no reactions / deliveries / blocks: every page read from the network gets them here, or its
+  // put would drop what the conversation's channel already gave the stored row.
+  rows = await applyMessageOverlays(rows, userId)
   await ingestMessagePage(userId, rows, page.chatId, page.limit, page.beforeSeq, page.afterSeq, page.threadRootId ?? null, raw.length)
   return rows
 }
