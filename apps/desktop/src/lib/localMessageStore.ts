@@ -1,6 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../session/shared/core/im-messages'
-import { chatsOfBatch, messageStoreOperations, requireId, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../session/shared/core/im-message-store'
+import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../session/shared/core/im-message-store'
 import { createIndexedDbHandle } from './indexedDbHandle'
 import { MAX_WINDOW } from '../store/chatMessageWindow'
 import { requestResult, transactionDone } from './indexedDbHandle'
@@ -11,12 +11,13 @@ import { requestResult, transactionDone } from './indexedDbHandle'
 // so opening the account costs the same whether it has ten conversations or a thousand.
 
 const DB_NAME = 'gugu.messages.v1'
-const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts'] as const
+const STORES = ['messages', 'ranges', 'tombstones', 'access', 'accounts', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
 type StoreName = (typeof STORES)[number]
 type MessageRecord = { accountId: string; id: string; chatId: string; claimed: string | null; message: MessageItem }
 type RangeRecord = { accountId: string; chatId: string; root: string; ranges: SeqRange[] }
 type TombstoneRecord = { accountId: string; chatId: string; messageId: string }
+type OverlayRecord = { accountId: string; chatId: string; messageId: string; agentSender: AgentSender }
 type AccessRecord = ChatAccessRow & { accountId: string }
 type Operation = { store: StoreName; put: object } | { store: StoreName; delete: IDBValidKey | IDBKeyRange }
 
@@ -24,17 +25,23 @@ const accountRange = (accountId: string) => IDBKeyRange.bound([accountId], [acco
 const chatRange = (accountId: string, chatId: string) => IDBKeyRange.bound([accountId, chatId], [accountId, chatId, []])
 
 function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
-  const opening = indexedDb.open(DB_NAME, 2)
+  const opening = indexedDb.open(DB_NAME, 3)
   opening.onupgradeneeded = (event) => {
     const db = opening.result
-    if (event.oldVersion === 0) {
+    if (event.oldVersion < 1) {
       db.createObjectStore('messages', { keyPath: ['accountId', 'id'] }).createIndex('chat', ['accountId', 'chatId'])
       db.createObjectStore('ranges', { keyPath: ['accountId', 'chatId', 'root'] })
       db.createObjectStore('tombstones', { keyPath: ['accountId', 'chatId', 'messageId'] })
       db.createObjectStore('access', { keyPath: ['accountId', 'chatId'] })
       db.createObjectStore('accounts', { keyPath: 'accountId' })
     }
-    db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
+    if (event.oldVersion < 2) db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
+    if (event.oldVersion < 3) {
+      // The desktop's session migration 0061, the same step: coverage stored before event numbers is as of none
+      // (im-message-store @@@range-ev), and my agents' names move to their own overlay (@@@mine-overlay).
+      if (event.oldVersion >= 1) opening.transaction!.objectStore('ranges').clear()
+      db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })
+    }
   }
   return requestResult(opening)
 }
@@ -46,6 +53,7 @@ class AccountRows {
   readonly byChat = new Map<string, Set<string>>()
   readonly ranges = new Map<string, SeqRange[]>()
   readonly tombstones = new Map<string, Set<string>>()
+  readonly overlays = new Map<string, OverlayRecord>()
   readonly access = new Map<string, ChatAccessRow>()
   readonly children = new Map<string, Set<string>>()
   through: string | null = null
@@ -62,7 +70,7 @@ class AccountRows {
     }
   }
 
-  fill(chatId: string, messages: MessageRecord[], ranges: RangeRecord[], tombstones: TombstoneRecord[]) {
+  fill(chatId: string, messages: MessageRecord[], ranges: RangeRecord[], tombstones: TombstoneRecord[], overlays: OverlayRecord[]) {
     if (this.loaded.has(chatId)) return
     this.loaded.add(chatId)
     const ids = new Set<string>()
@@ -70,6 +78,7 @@ class AccountRows {
     this.byChat.set(chatId, ids)
     for (const record of ranges) this.ranges.set(`${chatId}\u0000${record.root}`, record.ranges)
     this.tombstones.set(chatId, new Set(tombstones.map(record => record.messageId)))
+    for (const record of overlays) this.overlays.set(record.messageId, record)
   }
 
   private chat(chatId: string): Set<string> {
@@ -107,6 +116,22 @@ class AccountRows {
           record({ store: 'messages', delete: [accountId, id] })
         }
       },
+      overlays: ids => new Map(ids.flatMap(id => { const found = this.overlays.get(id); return found ? [[id, found.agentSender] as const] : [] })),
+      putOverlay: (chatId, messageId, agentSender) => {
+        this.chat(chatId)
+        const value: OverlayRecord = { accountId, chatId, messageId, agentSender }
+        this.overlays.set(messageId, value)
+        record({ store: 'overlays', put: value })
+      },
+      deleteOverlays: (chatId, ids) => {
+        this.chat(chatId)
+        const doomed = ids ?? [...this.overlays.values()].filter(found => found.chatId === chatId).map(found => found.messageId)
+        for (const id of doomed) {
+          if (this.overlays.get(id)?.chatId !== chatId) continue
+          this.overlays.delete(id)
+          record({ store: 'overlays', delete: [accountId, chatId, id] })
+        }
+      },
       stream: (chatId, root, after, before, limit, newer) => stream(chatId, root)
         .filter(message => message.seq > after && message.seq < before)
         .sort((a, b) => newer ? a.seq - b.seq : b.seq - a.seq).slice(0, limit),
@@ -115,6 +140,10 @@ class AccountRows {
       rows: ids => ids.flatMap(id => this.messages.get(id)?.message ?? []),
       createdAt: chatId => [...this.chat(chatId)].map(id => ({ id, createdAt: this.messages.get(id)!.message.created_at })),
       ranges: (chatId, root) => { this.chat(chatId); return this.ranges.get(`${chatId}\u0000${root}`) ?? [] },
+      rangeRoots: chatId => {
+        this.chat(chatId)
+        return [...this.ranges.keys()].filter(key => key.startsWith(`${chatId}\u0000`)).map(key => key.slice(chatId.length + 1))
+      },
       setRanges: (chatId, root, ranges) => {
         this.chat(chatId)
         this.ranges.set(`${chatId}\u0000${root}`, [...ranges])
@@ -155,7 +184,7 @@ class AccountRows {
       },
       clear: () => {
         // The wrapper drops this account's memory after the commit; the next use reads the emptied disk.
-        for (const store of ['messages', 'ranges', 'tombstones', 'access'] as const) record({ store, delete: accountRange(accountId) })
+        for (const store of ['messages', 'ranges', 'tombstones', 'access', 'overlays'] as const) record({ store, delete: accountRange(accountId) })
         record({ store: 'accounts', delete: accountId })
       },
     }
@@ -199,13 +228,14 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
     if (missing.length) {
       const reading = (async () => {
         const db = await handle.get()
-        const transaction = db.transaction(['messages', 'ranges', 'tombstones'], 'readonly')
+        const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
         const one = missing.length === 1 ? missing[0] : null
-        const [messages, ranges, tombstones] = await Promise.all([
+        const [messages, ranges, tombstones, overlays] = await Promise.all([
           requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
             : transaction.objectStore('messages').getAll(accountRange(rows.accountId))) as Promise<MessageRecord[]>,
           requestResult(transaction.objectStore('ranges').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<RangeRecord[]>,
           requestResult(transaction.objectStore('tombstones').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<TombstoneRecord[]>,
+          requestResult(transaction.objectStore('overlays').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<OverlayRecord[]>,
         ])
         const byChat = <T extends { chatId: string }>(records: T[]) => {
           const grouped = new Map<string, T[]>()
@@ -216,8 +246,8 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
           }
           return grouped
         }
-        const [m, r, t] = [byChat(messages), byChat(ranges), byChat(tombstones)]
-        for (const chatId of missing) rows.fill(chatId, m.get(chatId) ?? [], r.get(chatId) ?? [], t.get(chatId) ?? [])
+        const [m, r, t, o] = [byChat(messages), byChat(ranges), byChat(tombstones), byChat(overlays)]
+        for (const chatId of missing) rows.fill(chatId, m.get(chatId) ?? [], r.get(chatId) ?? [], t.get(chatId) ?? [], o.get(chatId) ?? [])
       })().finally(() => { for (const chatId of missing) loads.delete(keyOf(chatId)) })
       for (const chatId of missing) loads.set(keyOf(chatId), reading)
     }

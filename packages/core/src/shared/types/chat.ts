@@ -111,6 +111,8 @@ export interface MessageItem {
   /** Public AI-sent marker; the source identity is visible only to the human sender. */
   sent_by_agent?: boolean
   agent_sender?: { id: string | null; name: string } | null
+  /** The conversation's event number of this message's latest change, as the server read it (absent on local drafts). */
+  ev?: number
   /** #7290 附件消息指向群文件夹的条目与版本(新式附件;老式的字节在正文的 [URL] 里)。条目删了 ⇒ item 为 null、正文还在。 */
   file_item_id?: string | null
   file_version?: number | null

@@ -4,7 +4,7 @@ import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localS
 import { confirmSentMessage, imSelectors, openImRepository, type OutboxRecord } from '../../../../apps/desktop/src/lib/imRepository'
 import { createAccountRevisionCoordinator, type AccountRevisionCoordinator } from '../../../../apps/desktop/src/lib/accountRevisionCoordinator'
 import type { AccountRevisionOperation } from '../../../../apps/desktop/src/lib/accountRevisionRuntime'
-import { ingestMessages, readMessagePage } from '../../../../apps/desktop/src/lib/messageIngest'
+import { ingestMessages } from '../../../../apps/desktop/src/lib/messageIngest'
 import { clearMessageWindows, initializeMessageWindows, messageWindow, publishMessageWindows, setMessageWindow } from '../../../../apps/desktop/src/lib/messageWindows'
 import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { bindRepositoryMessageCache } from '../../../../apps/desktop/src/store/chatDiskWindow'
@@ -141,15 +141,6 @@ it('does not retry an alert after a committed claim even when the notification o
   expect(r.notify).toHaveBeenCalledTimes(1)
   await r.send(arrival('3', 'another', row('another', 2)))
   expect(r.notify).toHaveBeenCalledTimes(2)
-})
-
-it('keeps the stored tail verified through a revision batch whose sequence skips numbers', async () => {
-  const r = await rig()
-  await r.send(...Array.from({ length: 30 }, (_, index) => arrival(String(index + 1), `m${index + 1}`, row(`m${index + 1}`, 2 * index + 50))))
-  // Cold open asks whether the stored tail is contiguous up to its own newest row (seq 108).
-  const page = await readMessagePage('viewer', { chatId: 'room', beforeSeq: 109, limit: 30 })
-  expect(page.rows).toHaveLength(30)
-  expect(page.covered).toBe(true)
 })
 
 it('membership rejoin permits a new body and notification after the revoked interval', async () => {

@@ -19,7 +19,10 @@ export type ChatAccessRow = {
   historyClearedAt: string | null
 }
 
-export type SeqRange = { fromSeq: number; toSeq: number }
+/** Rows fromSeq..toSeq are all present and as of the conversation's event number `ev` (@@@range-ev). */
+export type AgentSender = NonNullable<MessageItem['agent_sender']>
+
+export type SeqRange = { fromSeq: number; toSeq: number; ev: number }
 
 /** One account's storage. Every method is synchronous; `transaction` makes a batch all-or-nothing. */
 export interface MessageStoreAdapter {
@@ -29,6 +32,11 @@ export interface MessageStoreAdapter {
   putRow(message: MessageItem, claimedRevision: string | null): MessageItem
   /** Without ids: every row of the chat. */
   deleteRows(chatId: string, ids?: readonly string[]): void
+  /** Which of my agents sent each message, by message id (@@@mine-overlay); an id without one is absent. */
+  overlays(ids: readonly string[]): Map<string, AgentSender>
+  putOverlay(chatId: string, messageId: string, agentSender: AgentSender): void
+  /** Without ids: every overlay of the chat. */
+  deleteOverlays(chatId: string, ids?: readonly string[]): void
   /** Main stream when root is null; a thread is its replies plus the root row. Rows in query order. */
   stream(chatId: string, root: string | null, after: number, before: number, limit: number, newer: boolean): MessageItem[]
   /** Newest `limit` main-stream rows of each chat, ordered by chat then seq. */
@@ -37,6 +45,8 @@ export interface MessageStoreAdapter {
   createdAt(chatId: string): { id: string; createdAt: string }[]
   /** root '' is the main stream. */
   ranges(chatId: string, root: string): SeqRange[]
+  /** The streams of a chat that hold ranges ('' is the main stream). */
+  rangeRoots(chatId: string): string[]
   setRanges(chatId: string, root: string, ranges: readonly SeqRange[]): void
   dropRanges(chatId: string): void
   /** messageId '' is the conversation departure, which also hides every message of the chat. */
@@ -75,46 +85,82 @@ export function storedForm(message: MessageItem): MessageItem {
  */
 export function messageStoreOperations(store: MessageStoreAdapter, retain: number | null = null) {
   const departed = (chatId: string) => store.tombstoned(chatId, '')
+  const dropRows = (chatId: string, ids?: readonly string[]) => {
+    store.deleteRows(chatId, ids)
+    store.deleteOverlays(chatId, ids)
+  }
+  /**
+   * @@@mine-overlay - which of my agents sent a message is mine alone: the row every reader shares never holds it. It
+   * lives by message id, may arrive before the row (the sender's `sent` and the conversation's `message` race), and is
+   * folded onto the row whenever a row leaves the store.
+   */
+  const folded = (rows: MessageItem[]): MessageItem[] => {
+    if (!rows.length) return rows
+    const found = store.overlays(rows.map(row => row.id))
+    return found.size ? rows.map(row => found.has(row.id) ? { ...row, agent_sender: found.get(row.id)! } : row) : rows
+  }
 
   function trim(chatId: string): void {
     const kept = store.latest([chatId], retain!)
     if (kept.length < retain!) return
     const oldest = kept[0]!.seq
     const older = store.stream(chatId, null, 0, oldest, Number.MAX_SAFE_INTEGER, false)
-    if (older.length) store.deleteRows(chatId, older.map(row => row.id))
+    if (older.length) dropRows(chatId, older.map(row => row.id))
     const ranges = store.ranges(chatId, '')
     if (ranges.some(range => range.fromSeq < oldest)) {
-      store.setRanges(chatId, '', ranges.filter(range => range.toSeq >= oldest).map(range => ({ fromSeq: Math.max(range.fromSeq, oldest), toSeq: range.toSeq })))
+      store.setRanges(chatId, '', ranges.filter(range => range.toSeq >= oldest).map(range => ({ ...range, fromSeq: Math.max(range.fromSeq, oldest) })))
     }
   }
 
+  /**
+   * @@@range-ev - a range is as of the event number its rows were read at. Two ranges that meet become one as of the
+   * older number: whatever changed after it in either part is above it, so changed_in from there still finds it.
+   */
   function cover(range: ImMessageRange): void {
     requireId(range.chatId)
     if (!Number.isSafeInteger(range.fromSeq) || !Number.isSafeInteger(range.toSeq)
       || range.fromSeq < 1 || range.toSeq < range.fromSeq) throw new Error('Invalid message coverage range')
+    if (!Number.isSafeInteger(range.ev) || range.ev < 0) throw new Error('Invalid message coverage event number')
     if (departed(range.chatId)) return
     const root = range.threadRootId ?? ''
     let from = range.fromSeq
     let to = range.toSeq
+    let ev = range.ev
     const kept: SeqRange[] = []
     for (const existing of store.ranges(range.chatId, root)) {
       if (existing.fromSeq <= to + 1 && existing.toSeq >= from - 1) {
         from = Math.min(from, existing.fromSeq)
         to = Math.max(to, existing.toSeq)
+        ev = Math.min(ev, existing.ev)
       } else kept.push(existing)
     }
-    store.setRanges(range.chatId, root, [...kept, { fromSeq: from, toSeq: to }].sort((a, b) => a.fromSeq - b.fromSeq))
+    store.setRanges(range.chatId, root, [...kept, { fromSeq: from, toSeq: to, ev }].sort((a, b) => a.fromSeq - b.fromSeq))
   }
 
   /**
-   * A revision-ordered arrival continues its stream's covered tail. The account revision log is contiguous, so the
-   * tail stays complete even when the sequence skips numbers that other streams (thread replies) took.
+   * A message from its conversation's gapless events continues its stream's covered tail: every message written after
+   * the tail was read took an ev, so none between the tail and this one is missing as of the tail's own number, even
+   * where the sequence skips numbers other streams (thread replies) took.
    */
-  function extend(message: MessageItem): void {
+  function extend(message: MessageItem, ev: number): void {
     const ranges = store.ranges(message.chat_id, message.thread_root_id ?? '')
     const tail = ranges.length ? Math.max(...ranges.map(range => range.toSeq)) : null
     cover({ chatId: message.chat_id, threadRootId: message.thread_root_id,
-      fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq })
+      fromSeq: tail !== null && tail < message.seq ? tail + 1 : message.seq, toSeq: message.seq, ev })
+  }
+
+  /** The conversation's events (from, to] all applied: what was as of `from` is now as of `to`. */
+  function advance(channel: { chatId: string; from: number; to: number }): void {
+    requireId(channel.chatId)
+    if (!Number.isSafeInteger(channel.from) || !Number.isSafeInteger(channel.to) || channel.from < 0 || channel.to < channel.from) {
+      throw new Error('Invalid conversation event span')
+    }
+    for (const root of store.rangeRoots(channel.chatId)) {
+      const ranges = store.ranges(channel.chatId, root)
+      if (ranges.some(range => range.ev === channel.from)) {
+        store.setRanges(channel.chatId, root, ranges.map(range => range.ev === channel.from ? { ...range, ev: channel.to } : range))
+      }
+    }
   }
 
   function historyCleared(message: MessageItem): boolean {
@@ -128,20 +174,35 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     return false
   }
 
-  function put(message: MessageItem, revision?: string): ImMessageWrite[] {
+  function put(message: MessageItem, revision?: string, ev?: number): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
     if (message.seq < 1 || store.tombstoned(message.chat_id, message.id) || historyCleared(message)) return []
     const old = store.row(message.id)
+    // A row that comes with my agent's name (a read of my own message) gives it to the overlay (@@@mine-overlay); so
+    // does a row stored with it inline before overlays existed.
+    const sender = message.agent_sender ?? old?.message.agent_sender
+    if (sender) store.putOverlay(message.chat_id, message.id, sender)
     // Receipts only move forward and an arrival without overlays keeps the stored ones: the same merge as the view.
-    const merged = storedForm(mergeMessageState(old?.message, message))
+    const { agent_sender: _mine, ...body } = mergeMessageState(old?.message, message)
     // @@@arrival-claim - the first revision that delivers a message claims it, even if a page fetch stored the body
     // first; the claim lives and dies with the row.
     const claims = revision !== undefined && !old?.claimedRevision
-    const stored = store.putRow(merged, old?.claimedRevision ?? (claims ? revision : null))
-    if (revision !== undefined) extend(stored)
-    return [{ type: 'put', message: stored, ...(claims ? { claimed: true as const } : {}) }]
+    const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem), old?.claimedRevision ?? (claims ? revision : null))
+    if (ev !== undefined) extend(stored, ev)
+    return [{ type: 'put', message: folded([stored])[0]!, ...(claims ? { claimed: true as const } : {}) }]
+  }
+
+  /** My agent sent this message (the sender's `sent`); its row may come before or after. */
+  function agentSender(chatId: string, id: string, sender: AgentSender): ImMessageWrite[] {
+    requireId(chatId)
+    requireId(id)
+    if (!sender || typeof sender.name !== 'string' || !sender.name) throw new Error('Invalid agent sender')
+    if (store.tombstoned(chatId, id)) return []
+    store.putOverlay(chatId, id, sender)
+    const row = store.row(id)
+    return row ? [{ type: 'put', message: folded([row.message])[0]! }] : []
   }
 
   /** Overlay facts land on the row already stored, inside the write queue: a body read earlier cannot come back. */
@@ -155,7 +216,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
 
   function removeChat(chatId: string): ImMessageWrite {
     store.tombstone(chatId, '')
-    store.deleteRows(chatId)
+    dropRows(chatId)
     store.dropRanges(chatId)
     return { type: 'deleteChat', chatId }
   }
@@ -197,7 +258,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
           ? row.historyClearedAt : access.clearedAt
         if (row) store.putAccess({ ...row, historyClearedAt: cutoff })
         const hidden = store.createdAt(chatId).filter(stored => !historyMessageVisible(stored.createdAt, cutoff)).map(stored => stored.id)
-        store.deleteRows(chatId, hidden)
+        dropRows(chatId, hidden)
         for (const id of hidden) applied.push({ type: 'delete', chatId, id })
         store.dropRanges(chatId)
       }
@@ -211,10 +272,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     return applied
   }
 
-  function write(operation: ImMessageWrite, revision?: string): ImMessageWrite[] {
-    if (operation.type === 'put') return put(operation.message, revision)
+  function write(operation: ImMessageWrite, revision?: string, ev?: number): ImMessageWrite[] {
+    if (operation.type === 'put') return put(operation.message, revision, ev)
     if (operation.type === 'patch') return patch(operation.id, operation.fields)
     if (operation.type === 'chatAccess') return applyAccess(operation.access, revision)
+    if (operation.type === 'agentSender') return agentSender(operation.chatId, operation.id, operation.agent_sender)
     requireId(operation.chatId)
     if (operation.type === 'truncateRange') {
       store.dropRanges(operation.chatId)
@@ -223,7 +285,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     if (operation.type === 'delete') {
       requireId(operation.id)
       store.tombstone(operation.chatId, operation.id)
-      store.deleteRows(operation.chatId, [operation.id])
+      dropRows(operation.chatId, [operation.id])
       return [operation]
     }
     return applyAccess({ chatId: operation.chatId, ownMember: false, membershipRevoked: true }, revision)
@@ -233,7 +295,16 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     return store.transaction(() => {
       const previous = store.throughRevision()
       const applied: ImMessageWrite[] = []
-      for (const operation of batch.writes) applied.push(...write(operation))
+      const channel = batch.channel
+      if (channel) {
+        advance(channel)
+        for (const operation of batch.writes) {
+          if (writtenChat(operation) !== channel.chatId) {
+            throw new Error('A conversation\'s events write only that conversation')
+          }
+        }
+      }
+      for (const operation of batch.writes) applied.push(...write(operation, undefined, channel?.to))
       for (const page of batch.revisions) {
         if (!decimalRevision.test(page.revision)) throw new Error('Invalid message revision')
         // Another window or a crash before IndexedDB commit can replay a page already committed here.
@@ -260,7 +331,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     if (options.ids) {
       if (!options.ids.length || options.ids.length > 500) throw new Error('Invalid local message id page')
       options.ids.forEach(requireId)
-      return { rows: store.rows(options.ids).sort((a, b) => a.seq - b.seq), covered: false }
+      return { rows: folded(store.rows(options.ids).sort((a, b) => a.seq - b.seq)), covered: false, ev: null }
     }
     requireId(options.chatId!)
     const before = options.beforeSeq ?? Number.MAX_SAFE_INTEGER
@@ -276,7 +347,8 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const low = newer ? after + 1 : bottom
     const high = newer ? top : before - 1
     const range = store.ranges(options.chatId!, options.threadRootId ?? '').find(range => range.fromSeq <= low && range.toSeq >= high)
-    return { rows, covered: !!range && (rows.length === options.limit || (!newer && range.fromSeq === 1)) }
+    const covered = !!range && (rows.length === options.limit || (!newer && range.fromSeq === 1))
+    return { rows: folded(rows), covered, ev: covered && range ? range.ev : null }
   }
 
   return {
@@ -285,11 +357,15 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     windows(chatIds: readonly string[], limit: number): MessageItem[] {
       requireLimit(limit)
       chatIds.forEach(requireId)
-      return store.latest(chatIds, limit)
+      return folded(store.latest(chatIds, limit))
     },
     throughRevision: () => store.throughRevision(),
     clear: () => store.transaction(() => store.clear()),
   }
+}
+
+function writtenChat(write: ImMessageWrite): string {
+  return write.type === 'put' ? write.message.chat_id : write.type === 'chatAccess' ? write.access.chatId : write.chatId
 }
 
 /**
@@ -310,6 +386,7 @@ export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) =
   for (const write of batch.writes) visit(write)
   for (const page of batch.revisions) for (const write of page.writes) visit(write)
   for (const range of batch.ranges ?? []) chats.add(range.chatId)
+  if (batch.channel) chats.add(batch.channel.chatId)
   const queue = [...chats]
   while (queue.length) {
     const chatId = queue.pop()!

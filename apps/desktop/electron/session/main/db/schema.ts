@@ -79,14 +79,26 @@ export const imMessageTombstones = sqliteTable('im_message_tombstones', {
   messageId: text('message_id').notNull(),
 }, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.messageId] }) }));
 
-/** Complete visible sequence intervals; missing ranges always require a network read. */
+/** Complete visible sequence intervals, each as of the conversation's event number `ev` it was read at; missing ranges always require a network read. */
 export const imMessageRanges = sqliteTable('im_message_ranges', {
   accountId: text('account_id').notNull(),
   chatId: text('chat_id').notNull(),
   threadRootId: text('thread_root_id').notNull().default(''),
   fromSeq: integer('from_seq').notNull(),
   toSeq: integer('to_seq').notNull(),
+  ev: integer('ev').notNull(),
 }, table => ({ key: primaryKey({ columns: [table.accountId, table.chatId, table.threadRootId, table.fromSeq] }) }));
+
+/** What only this account sees about a message (which of my agents sent it), by message id; folded onto the row when read. */
+export const imMessageOverlays = sqliteTable('im_message_overlays', {
+  accountId: text('account_id').notNull(),
+  chatId: text('chat_id').notNull(),
+  messageId: text('message_id').notNull(),
+  agentSender: text('agent_sender').notNull(),
+}, table => ({
+  key: primaryKey({ columns: [table.accountId, table.messageId] }),
+  chat: index('im_message_overlays_chat').on(table.accountId, table.chatId),
+}));
 
 export const activityEvents = sqliteTable('activity_events', {
   seq: integer('seq').primaryKey({ autoIncrement: true }),

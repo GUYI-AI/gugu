@@ -98,7 +98,10 @@ export async function ingestMessagePage(accountId: string, rows: MessageItem[], 
   limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<void> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
+  // One query read every row at once, so the range is as of the newest change among them (@@@range-ev): anything in it
+  // that changes later takes a higher number. A row without its number makes the range as of nothing.
+  const ev = rows.reduce((max, row) => typeof row.ev === 'number' && max !== null ? Math.max(max, row.ev) : null, 0 as number | null) ?? 0
   await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
-      ? [{ chatId, threadRootId, fromSeq, toSeq }] : [] })
+      ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })
 }

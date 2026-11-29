@@ -142,12 +142,12 @@ describe('0046 store', () => {
     const store = await openStore()
     const rows = [...Array.from({ length: 50 }, (_, i) => message(i + 1)), ...Array.from({ length: 51 }, (_, i) => message(i + 80))]
     store.ingest('account', { writes: rows.map(value => ({ type: 'put', message: value })), revisions: [], ranges: [
-      { chatId: 'chat', fromSeq: 1, toSeq: 50 }, { chatId: 'chat', fromSeq: 80, toSeq: 130 },
+      { chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }, { chatId: 'chat', fromSeq: 80, toSeq: 130, ev: 1 },
     ] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 80, limit: 30 })).toMatchObject({ covered: false })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 110, limit: 30 })).toMatchObject({ covered: true })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 51, limit: 60 })).toMatchObject({ covered: true })
-    store.ingest('account', { writes: [], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 51, toSeq: 79 }] })
+    store.ingest('account', { writes: [], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 51, toSeq: 79, ev: 1 }] })
     expect(store.page('account', { chatId: 'chat', beforeSeq: 80, limit: 30 }).covered).toBe(true)
     expect(fixture!.sqlite.prepare('SELECT from_seq,to_seq FROM im_message_ranges').all()).toEqual([{ from_seq: 1, to_seq: 130 }])
     store.ingest('account', { writes: [{ type: 'truncateRange', chatId: 'chat' }], revisions: [] })
@@ -161,7 +161,7 @@ describe('0046 store', () => {
     store.ingest('account', { writes: [
       { type: 'chatAccess', access: { chatId: 'chat', ownMember: false, sourceChatId: 'source', revision: '1' } },
       ...Array.from({ length: 50 }, (_, i) => ({ type: 'put' as const, message: message(i + 1) })),
-    ], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50 }] })
+    ], revisions: [], ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
     store.ingest('account', { writes: [], revisions: [
       { revision: '2', writes: [{ type: 'chatAccess', access: { chatId: 'chat', ownMember: true } }] },
       { revision: '3', writes: [{ type: 'put', message: message(201) }] },
@@ -244,7 +244,7 @@ describe('0046 revision ingestion', () => {
     const repository = await openImRepository('account', { adapter: createMemoryLocalSyncDb() })
     await repository.transaction(tx => tx.putSyncState('account-revision-cursor', { revision: '0' }))
     await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [],
-      throughRevision: '0', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50 }] })
+      throughRevision: '0', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
     const operations = [
       { revision: '1', event: 'message_created', payload: { chat_id: 'chat', entity_id: 'chat-2',
         message: { ...message(2), file_metadata: { invalid: true } } } },
@@ -321,7 +321,7 @@ describe('0046 revision ingestion', () => {
     installStore(store)
     initializeMessages('account')
     await ingestMessages('account', { writes: [{ type: 'put', message: message(1) }], revisions: [],
-      throughRevision: '10', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50 }] })
+      throughRevision: '10', ranges: [{ chatId: 'chat', fromSeq: 1, toSeq: 50, ev: 1 }] })
     const syncSince = vi.fn().mockRejectedValueOnce(new Error('Failed to fetch'))
     const signal = new AbortController().signal
     await expect(alignMessageStore('account', '12', { syncSince }, signal)).rejects.toThrow('Failed to fetch')

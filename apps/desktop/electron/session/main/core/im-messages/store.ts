@@ -50,6 +50,17 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
       if (!ids) dropMessages(connection, 'account_id = ? AND chat_id = ?', accountId, chatId)
       else for (const id of ids) dropMessages(connection, 'account_id = ? AND chat_id = ? AND id = ?', accountId, chatId, id)
     },
+    overlays: ids => new Map((all(`SELECT message_id, agent_sender FROM im_message_overlays WHERE account_id=?
+      AND message_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)) as { message_id: string; agent_sender: string }[])
+      .map(row => [row.message_id, JSON.parse(row.agent_sender)])),
+    putOverlay(chatId, messageId, agentSender) {
+      run(`INSERT INTO im_message_overlays(account_id, chat_id, message_id, agent_sender) VALUES (?, ?, ?, ?)
+        ON CONFLICT(account_id, message_id) DO UPDATE SET agent_sender=excluded.agent_sender`, chatId, messageId, JSON.stringify(agentSender))
+    },
+    deleteOverlays(chatId, ids) {
+      if (!ids) run('DELETE FROM im_message_overlays WHERE account_id=? AND chat_id=?', chatId)
+      else run('DELETE FROM im_message_overlays WHERE account_id=? AND chat_id=? AND message_id IN (SELECT value FROM json_each(?))', chatId, JSON.stringify(ids))
+    },
     stream(chatId, root, after, before, limit, newer) {
       const stream = root ? '(thread_root_id=? OR id=?)' : 'thread_root_id IS NULL'
       return restoreAll(all(`SELECT * FROM im_messages WHERE account_id=? AND chat_id=?
@@ -64,12 +75,17 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
     rows: ids => restoreAll(all('SELECT * FROM im_messages WHERE account_id=? AND id IN (SELECT value FROM json_each(?))', JSON.stringify(ids))),
     createdAt: chatId => (all('SELECT id, created_at FROM im_messages WHERE account_id=? AND chat_id=?', chatId) as
       { id: string; created_at: string }[]).map(row => ({ id: row.id, createdAt: row.created_at })),
-    ranges: (chatId, root) => (all(`SELECT from_seq, to_seq FROM im_message_ranges WHERE account_id=? AND chat_id=?
-      AND thread_root_id=? ORDER BY from_seq`, chatId, root) as { from_seq: number; to_seq: number }[])
-      .map(row => ({ fromSeq: row.from_seq, toSeq: row.to_seq })),
+    ranges: (chatId, root) => (all(`SELECT from_seq, to_seq, ev FROM im_message_ranges WHERE account_id=? AND chat_id=?
+      AND thread_root_id=? ORDER BY from_seq`, chatId, root) as { from_seq: number; to_seq: number; ev: number }[])
+      .map(row => ({ fromSeq: row.from_seq, toSeq: row.to_seq, ev: row.ev })),
+    rangeRoots: chatId => (all('SELECT DISTINCT thread_root_id FROM im_message_ranges WHERE account_id=? AND chat_id=?', chatId) as
+      { thread_root_id: string }[]).map(row => row.thread_root_id),
     setRanges(chatId, root, ranges) {
       run('DELETE FROM im_message_ranges WHERE account_id=? AND chat_id=? AND thread_root_id=?', chatId, root)
-      for (const range of ranges) run('INSERT INTO im_message_ranges VALUES(?,?,?,?,?)', chatId, root, range.fromSeq, range.toSeq)
+      for (const range of ranges) {
+        run('INSERT INTO im_message_ranges(account_id,chat_id,thread_root_id,from_seq,to_seq,ev) VALUES(?,?,?,?,?,?)',
+          chatId, root, range.fromSeq, range.toSeq, range.ev)
+      }
     },
     dropRanges: chatId => { run('DELETE FROM im_message_ranges WHERE account_id=? AND chat_id=?', chatId) },
     tombstoned: (chatId, messageId) => !!get(`SELECT 1 FROM im_message_tombstones
@@ -100,7 +116,7 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
     },
     clear() {
       dropMessages(connection, 'account_id = ?', accountId)
-      for (const table of ['im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges']) {
+      for (const table of ['im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges', 'im_message_overlays']) {
         run(`DELETE FROM ${table} WHERE account_id = ?`)
       }
     },

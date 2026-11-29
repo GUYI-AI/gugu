@@ -21,12 +21,16 @@ export type ImMessageWrite =
   | { type: 'deleteChat'; chatId: string }
   | { type: 'chatAccess'; access: ImChatAccess }
   | { type: 'truncateRange'; chatId: string }
+  /** Which of my agents sent a message: kept by message id apart from the shared row, folded onto it when read. */
+  | { type: 'agentSender'; chatId: string; id: string; agent_sender: NonNullable<MessageItem['agent_sender']> }
 
 export interface ImMessageRange {
   chatId: string
   threadRootId?: string | null
   fromSeq: number
   toSeq: number
+  /** The conversation's event number the rows were read at: a row in the range changed after it has a higher ev. */
+  ev: number
 }
 
 export interface ImMessageBatch {
@@ -35,6 +39,11 @@ export interface ImMessageBatch {
   revisions: { revision: string; writes: ImMessageWrite[] }[]
   throughRevision?: string
   ranges?: ImMessageRange[]
+  /**
+   * The batch is the conversation's own events from just after `from` through `to`, without a gap (its channel, or
+   * events_since): ranges read at `from` are now as of `to`, and each message continues its stream's covered tail.
+   */
+  channel?: { chatId: string; from: number; to: number }
 }
 
 export interface ImMessagePage {
@@ -51,6 +60,8 @@ export interface ImMessagePageResult {
   rows: MessageItem[]
   /** An incomplete range must be read from the network, even when older local rows exist. */
   covered: boolean
+  /** Covered rows are as of this event number; the reader asks changed_in for what changed after it. */
+  ev: number | null
 }
 
 /** The local host owns these rows even when the workbench is connected to another machine. */
