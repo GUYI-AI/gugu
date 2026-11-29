@@ -80,7 +80,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
         desired_status: null, device_id: null, category: null, is_official: null,
         local_path: null, created_at: null, updated_at: '2026-08-09T00:00:00.000Z',
       })
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z' })
+      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z', first_unread: null, calls: 0, first_call: null })
       transaction.putMembership('chat-1', 'identity-1', { role: 'member' })
       transaction.putPresence('identity-1', { state: 'online' })
       transaction.putView('active-chat', 'chat-1')
@@ -110,7 +110,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
 
     const repositoryB = await repositoryModule.openImRepository('account-b')
     await repositoryB.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'B', created_at: '2026-08-09T00:00:00.000Z' })
+      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'B', created_at: '2026-08-09T00:00:00.000Z', first_unread: null, calls: 0, first_call: null })
     })
     await recoveredA.reset()
     const isolated = {
@@ -663,7 +663,7 @@ function healthyRows() {
       id: 'identity-ok', type: 'human', display_name: 'Healthy', avatar: null, gugu_number: null, bio: null, owner_user_id: null,
       agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: at,
     } }],
-    chat: [{ accountId, id: 'chat-ok', order: 0, value: { id: 'chat-ok', kind: 'group', name: 'Healthy', created_at: at } }],
+    chat: [{ accountId, id: 'chat-ok', order: 0, value: { id: 'chat-ok', kind: 'group', name: 'Healthy', created_at: at, first_unread: null, calls: 0, first_call: null } }],
     membership: [{ accountId, chatId: 'chat-ok', identityId: 'identity-ok', value: { role: 'member' } }],
     message: [{
       accountId, id: 'message-ok', chatId: 'chat-ok', streamId: 'main:chat-ok', seq: 1,
