@@ -124,7 +124,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     await until('group creation sheet mounts', () => !!document.querySelector('[data-testid="phone-group-agent-sheet"]'))
     composerHost = document.querySelector<HTMLElement>('[data-testid="phone-group-agent-sheet"]')!
     await page.getByTestId('agent-watch-create-folder').click()
-    await page.getByTestId('project-folder-paper').click()
+    await page.getByTestId('phone-task-folder').first().click()
   }
   await until('normal file picker mounts', () => !!composerHost.querySelector('input[type="file"][multiple]'))
   await pick(composerHost, count)
