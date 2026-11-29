@@ -11,6 +11,7 @@ import { i18n } from '../i18n'
 import type { AttachmentUploadContext } from './taskAttachmentUpload'
 import { pathOfFile } from './fileOnDisk'
 import { holdSentItem } from './sentFileCopies'
+import { PROJECT_LIST_UNREAD } from '../../shared/project-file-place'
 import { prefetchTaskFiles, pushTaskFiles, pushTaskAttachment, taskAttachmentUsesSsh, taskAttachmentWorkspacePath, type TaskAttachmentTarget } from './taskAttachmentTarget'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a task's attachment) offers this preview.
@@ -30,17 +31,25 @@ export async function attachmentsEndpoint(): Promise<AttachmentsEndpoint> {
  * with the same publisher as group-file Apps; its bytes stay on this device.
  */
 export type PreparedChatAttachment = { staging_key: string; sha256: string; size_bytes: number } | { local: File }
-async function publishNative(args: Record<string, unknown>) {
-  try { return await window.electronAPI!.invoke('files:publish', args) }
-  catch { throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' })) }
-}
 /**
- * Whether an unbound chat's file stays on this device: the account's project list, which this window already reads. Never
- * waited for: before the list is read (or when its read failed) main decides, asking only for a chat this device does not bind.
+ * Whether the chat's file stays on this device is main's to decide: a chat bound here needs no more. For an unbound chat
+ * it needs the account's project list, which this window reads: given when already read; before that main says so
+ * (PROJECT_LIST_UNREAD) and the send waits for the list. A list that cannot be read fails the send.
  */
-async function accountProject(chatId: string): Promise<boolean | undefined> {
+async function publishNative(args: { chatId: string } & Record<string, unknown>) {
   const { accountProjectsStore } = await import('@/session/renderer/features/projects/stores/account-projects-store')
-  return accountProjectsStore.knownProject(chatId)
+  const known = accountProjectsStore.knownProject(args.chatId)
+  const publish = (accountProject: boolean | null) => window.electronAPI!.invoke('files:publish', { ...args, accountProject })
+  try {
+    try { return await publish(known ?? null) }
+    catch (error) {
+      if (known !== undefined || !String(error).includes(PROJECT_LIST_UNREAD)) throw error
+      return await publish(await accountProjectsStore.isProject(args.chatId))
+    }
+  } catch (error) {
+    rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'project file not published')
+    throw new Error(i18n.t('attachmentView.fileUnavailable', { ns: 'messaging' }))
+  }
 }
 async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const name = file.name || 'file', contentType = resolveFileMimeType(file)
@@ -68,7 +77,7 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
 }
 export async function prepareChatAttachment(endpoint: AttachmentsEndpoint, file: File, scope: { chat_id: string; as: string; is_whisper?: boolean; message_id: string }, signal?: AbortSignal): Promise<PreparedChatAttachment> {
   const native = globalThis.window?.electronAPI
-  if (native && !scope.is_whisper && await publishNative({ chatId: scope.chat_id, accountProject: await accountProject(scope.chat_id) }) === true) return { local: file }
+  if (native && !scope.is_whisper && await publishNative({ chatId: scope.chat_id }) === true) return { local: file }
   return cloudChatAttachment(endpoint, file, scope, signal)
 }
 export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint, prepared: PreparedChatAttachment, args: Omit<CommitArgs, 'staging_key'>): Promise<Record<string, unknown>> {
@@ -77,8 +86,7 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
   const file = prepared.local
   // A pasted file is memory-backed and has no disk path: hand main its bytes instead.
   const path = pathOfFile(file), data = path ? undefined : await file.arrayBuffer()
-  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args,
-    accountProject: await accountProject(args.chat_id) }) as { id: string; version: number; message?: Record<string, unknown> } | null
+  const row = await publishNative({ chatId: args.chat_id, file: { name: file.name, path, size: file.size, contentType: resolveFileMimeType(file), ...(data && { data }) }, message: args }) as { id: string; version: number; message?: Record<string, unknown> } | null
   // This account's file storage setting changed after planning: the same cloud provider must authorize any upload afresh.
   if (!row) return commitPreparedChatAttachment(endpoint, await cloudChatAttachment(endpoint, file, { chat_id: args.chat_id, as: args.sender_user_id, message_id: args.message_id }), args)
   const message = row.message

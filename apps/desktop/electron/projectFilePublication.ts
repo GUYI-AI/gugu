@@ -12,6 +12,7 @@ import { rememberProjectFile } from './sessionpage/sessionpage-project-groups'
 import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
+import { PROJECT_LIST_UNREAD } from '../shared/project-file-place'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { FileStorage } from '@gugu/core/shared/fileStorage'
 import type { FilesPlatform } from '../src/session/shared/extensions/app-files-core'
@@ -26,9 +27,10 @@ export type ProjectFileNextVersion = { itemId: string; expectedVersion: number }
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
  * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
  * names its files before the agent's DM exists). `accountProject`: whether the chat is one of this account's projects, as
- * the caller already knows (the window reads the account's project list once); not given, the publisher asks.
+ * the caller already knows (the window reads the account's project list once); null, the window has not read it, and a chat
+ * not bound here is refused with PROJECT_LIST_UNREAD; not given (main's own callers), the publisher asks.
  */
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; task?: boolean; itemId?: string; accountProject?: boolean }
+export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; task?: boolean; itemId?: string; accountProject?: boolean | null }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
@@ -50,10 +52,11 @@ export function createProjectFilePublisher(deps: {
   preview?(original: Blob, contentType: string, sha256: string): Promise<void>
 }) {
   /** Null: not a project chat, so the ordinary upload decides. */
-  const place = async (chatId: string, task = false, accountProject?: boolean) => {
+  const place = async (chatId: string, task = false, accountProject?: boolean | null) => {
     const identity = await deps.identity()
     if (task) return { identity, projectId: DEVICE_STORE, storage: null }
     const bound = await deps.project(chatId)
+    if (!bound && accountProject === null) throw new Error(PROJECT_LIST_UNREAD)
     if (!bound && !(accountProject ?? await deps.projectChat(chatId))) return null
     return { identity, projectId: bound ?? DEVICE_STORE, storage: await deps.storage() }
   }
@@ -121,7 +124,7 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, store, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return Object.assign(publish, { async local(chatId: string, accountProject?: boolean) { const here = await place(chatId, false, accountProject); return !!here && !here.storage?.proactive_upload } })
+  return Object.assign(publish, { async local(chatId: string, accountProject?: boolean | null) { const here = await place(chatId, false, accountProject); return !!here && !here.storage?.proactive_upload } })
 }
 
 /**

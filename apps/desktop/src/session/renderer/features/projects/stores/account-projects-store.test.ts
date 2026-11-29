@@ -290,11 +290,22 @@ describe('accountProjectsStore reading', () => {
 });
 
 // A file sent from this desktop stays here when its chat is one of the account's projects: decided from the list, never guessed.
-describe('knownProject', () => {
-  it('answers from the list read; before a read or after a failed one it does not know, and reads nothing', async () => {
+describe('knownProject / isProject', () => {
+  it('knownProject answers from the list read; before a read it does not know, and reads nothing', async () => {
     expect(storeWith([paper]).knownProject('chat-paper')).toBe(true);
     expect(storeWith([paper]).knownProject('chat-dm')).toBe(false);
     expect(new AccountProjectsStore().knownProject('chat-paper')).toBeUndefined();
     expect(read.list).not.toHaveBeenCalled();
+  });
+  it('isProject waits for a read not yet done, and re-reads a failed one before throwing', async () => {
+    const fresh = new AccountProjectsStore();
+    read.list.mockResolvedValueOnce([empty]);
+    expect(await fresh.isProject('chat-empty')).toBe(true);
+    expect(read.list).toHaveBeenCalledOnce();
+    const failing = new AccountProjectsStore();
+    read.list.mockRejectedValueOnce(new Error('offline'));
+    await expect(failing.isProject('chat-empty')).rejects.toThrow('offline');
+    read.list.mockResolvedValueOnce([empty]);
+    expect(await failing.isProject('chat-empty')).toBe(true);
   });
 });

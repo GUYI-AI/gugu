@@ -15,10 +15,10 @@ export function createNativeFileHost(deps: {
   root: string; owner(): Promise<string | null>; alive(scope: number): boolean
   local: FileProviders['local']; ssh: FileProviders['ssh']; openPath(path: string): Promise<string>
   published(directory: string): void; maxBytes?: number
-  publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage, task?: { itemId?: string }, accountProject?: boolean): Promise<unknown>
+  publish?(chatId: string, file: SelectedProjectFile, owner: string, message?: ProjectFileMessage, task?: { itemId?: string }, accountProject?: boolean | null): Promise<unknown>
   /** A task attachment's own copy for the agent (`writeTaskCopy`): its path. */
   taskCopy?(name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }>
-  publication?(chatId: string, owner: string, accountProject?: boolean): Promise<boolean>
+  publication?(chatId: string, owner: string, accountProject?: boolean | null): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
   stored?(sha256: string): Promise<FileBytes | null>
   /**
@@ -73,7 +73,7 @@ export function createNativeFileHost(deps: {
       return result
     },
     /** `task`: a task's input attachment, kept on this device (`ProjectFilePublishOptions.task`). `accountProject`: `ProjectFilePublishOptions.accountProject`. */
-    async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; task?: boolean; itemId?: string; accountProject?: boolean }) {
+    async publish(scope: number, request: { chatId: string; file?: SelectedProjectFile; message?: ProjectFileMessage; task?: boolean; itemId?: string; accountProject?: boolean | null }) {
       const epoch = epochOf(scope), owner = await deps.owner(); if (!owner || !deps.publish || !request.file && !deps.publication) throw new Error('File publisher is unavailable')
       await check(scope, owner, epoch); const row = request.file ? await deps.publish(request.chatId, request.file, owner, request.message, request.task === true ? { itemId: request.itemId } : undefined, request.accountProject) : await deps.publication!(request.chatId, owner, request.accountProject); await check(scope, owner, epoch); return row
     },

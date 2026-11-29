@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProjectFilePublisher, writeTaskCopy } from '../../../../apps/desktop/electron/projectFilePublication'
+import { PROJECT_LIST_UNREAD } from '../../../../apps/desktop/shared/project-file-place'
 import { DEFAULT_FILE_STORAGE } from '@gugu/core/shared/fileStorage'
 import { readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
 import type { FileStorage } from '@gugu/core/shared/fileStorage'
@@ -315,10 +316,13 @@ describe('the caller\'s word on whether the chat is one of the account\'s projec
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]).toMatchObject({ p_chat: 'elsewhere', p_project: 'device-store' })
     expect(f.projectChat).not.toHaveBeenCalled()
   })
-  it('when the window does not know its project list, a chat bound here asks nothing and an unbound one asks once', async () => {
+  it('a window that has not read its project list: a chat bound here needs nothing; an unbound one is refused, never guessed', async () => {
     const f = fixture()
-    await expect(f.publish.local('group', undefined)).resolves.toBe(true)
-    expect(f.projectChat).not.toHaveBeenCalled()
+    await expect(f.publish.local('group', null)).resolves.toBe(true)
+    await expect(f.publish.local('ordinary', null)).rejects.toThrow(PROJECT_LIST_UNREAD)
+    await expect(f.publish('ordinary', file, null, 'owner', f.store, { accountProject: null })).rejects.toThrow(PROJECT_LIST_UNREAD)
+    expect(f.projectChat).not.toHaveBeenCalled(); expect(f.store).not.toHaveBeenCalled()
+    // Main's own callers (no window, no list) say nothing: the publisher asks once.
     await expect(f.publish.local('ordinary', undefined)).resolves.toBe(false)
     expect(f.projectChat).toHaveBeenCalledOnce()
   })
