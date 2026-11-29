@@ -309,8 +309,10 @@ describe('NewSessionPage', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
 
-  afterEach(() => {
+  afterEach(async () => {
     act(() => root.unmount());
+    // A reading the composer started may answer after it unmounts: let react-query's notification land before the window closes.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     queryClient.clear();
     vi.unstubAllGlobals();
     dom.window.close();
