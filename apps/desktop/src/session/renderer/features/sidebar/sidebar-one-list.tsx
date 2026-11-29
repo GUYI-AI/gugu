@@ -25,7 +25,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
       {pinned.length > 0 ? (
         // Above the chat list, which starts with its 8px top padding: these rows start the same way and run into it.
         <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
-          {pinned.map((pin) => <OneListTaskRow key={`pin:${pin.sessionId}`} projectId={pin.projectId} sessionId={pin.sessionId} />)}
+          {pinned.map((pin) => <OneListTaskRow key={`pin:${pin.sessionId}`} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
         </div>
       ) : null}
       <SidebarChatsSection />

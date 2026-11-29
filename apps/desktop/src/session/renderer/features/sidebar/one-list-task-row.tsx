@@ -18,12 +18,12 @@ import { withMountedSession } from './with-mounted-session';
 /**
  * #2548 a session the one list draws without a conversation behind it: a top-level task whose session has no 咕咕
  * identity (sidebarStore.tasksWithoutAgent), or a pinned agent's session when the chat list has no DM with that agent
- * (pinsWithoutChat). It is drawn as the conversation row it would be (OneListRow) wearing the session's own avatar and
- * status, with its title. A click opens the session as its sidebar row always did.
+ * (pinsWithoutChat). It is drawn as the conversation row it would be (OneListRow) wearing the agent's face (a pin) or the
+ * session's own, and its status, with its title. A click opens the session as its sidebar row always did.
  * Right click = the session menu (session/shared/session-menu.ts, entry 'one-list-task'): the same
  * rename / archive / copy id, through the same flows, as the task's sidebar row.
  */
-export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sessionId, agentId }: { projectId: string; sessionId: string; agentId?: string }) {
   const entry = sidebarStore.placement.nodeById.get(sessionId)?.item;
   const name = useShownAgentName({ name: entry?.title ?? '', createdAt: entry?.createdAt });
   const menu = useRowContextMenu();
@@ -43,7 +43,7 @@ export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sess
   return (
     <div onContextMenu={menu.onContextMenu}>
       <OneListRow
-        leading={<SessionAvatar sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
+        leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
         name={name}
         preview=""
         selected={open}
