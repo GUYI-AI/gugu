@@ -1082,8 +1082,6 @@ export default {
     "agents": "Agent（{{count}}）",
     "groupChat": "群聊",
     "assistant": "个人助理",
-    "groupOffline": "项目所在的电脑离线",
-    "groupUnavailable": "无法打开项目群"
   },
   "widget": {
     "empty": "无内容"

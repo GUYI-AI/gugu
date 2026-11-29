@@ -26,7 +26,7 @@ beforeEach(async () => {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  root.render(<Sheet onClose={() => {}} ariaLabel="Choose remote folder" testId="agent-create-project-sheet">
+  root.render(<Sheet onClose={() => {}} ariaLabel="Choose remote folder" testId="remote-folder-sheet">
     <RemoteFolderPicker deviceId="remote-device" initialPath="~" onSelect={() => {}} />
   </Sheet>);
   await until('the remote directory loads', () => document.body.textContent?.includes('/home/work') ?? false);

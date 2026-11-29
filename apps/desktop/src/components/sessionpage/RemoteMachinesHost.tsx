@@ -51,10 +51,10 @@ export function RemoteMachinesHost({ enabled, openSettingsSection }: {
       {request && (
         <Sheet
           onClose={() => settle(null)}
-          ariaLabel={t('create.composer.project', { ns: 'agents' })}
+          ariaLabel={t('create.remoteFolders.title', { ns: 'agents' })}
           desktopWidth="min(640px, calc(100vw - 32px))"
           mobileHeight="80dvh"
-          testId="agent-create-project-sheet"
+          testId="remote-folder-sheet"
         >
           <div className="p-4">
             <RemoteFolderPicker

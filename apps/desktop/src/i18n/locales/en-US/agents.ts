@@ -28,8 +28,6 @@ export default {
       "created": "{{name}} was created and received your message",
       "device": "Choose device",
       "deviceRequired": "Choose an online device",
-      "project": "Choose project",
-      "projectRequired": "Choose the project folder where this Agent will work",
       "prompt": "Message the Agent…",
       "provider": "Agent",
       "providerLocked": "Creating with {{name}}",

@@ -1102,8 +1102,6 @@ export default {
     "agents": "Agents ({{count}})",
     "groupChat": "Group chat",
     "assistant": "Personal assistant",
-    "groupOffline": "The computer with this project is offline",
-    "groupUnavailable": "Could not open the project group"
   },
   "widget": {
     "empty": "No content"

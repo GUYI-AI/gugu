@@ -28,8 +28,6 @@ export default {
       "created": "{{name}} 已创建，消息已发送",
       "device": "选择设备",
       "deviceRequired": "请选择一台在线设备",
-      "project": "选择项目",
-      "projectRequired": "请选择 Agent 要工作的项目目录",
       "prompt": "给 Agent 发消息…",
       "provider": "智能体",
       "providerLocked": "创建中已锁定 {{name}}",
