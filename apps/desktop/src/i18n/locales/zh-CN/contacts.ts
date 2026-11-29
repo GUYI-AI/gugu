@@ -65,16 +65,16 @@ export default {
     "wakeHint": "进入群聊后，无艾特消息会唤醒 Agent"
   },
   "confirmations": {
-    "archiveAgent": "归档 Agent「{{name}}」的任务？保留对话历史、文件和配置。",
-    "archiveAgentNoTask": "该 Agent 已无任务，此操作仅将其移出群聊和联系人。",
-    "deleteAgent": "归档会话",
+    "archiveAgent": "归档 Agent「{{name}}」？保留对话历史、文件和配置。",
+    "archiveAgentNoTask": "该 Agent 已不在任何设备上运行，此操作仅将其移出群聊和联系人。",
+    "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人「{{name}}」？删除后将解除好友关系。",
     "dissolveGroup": "解散后所有成员将退出，确认解散群聊？",
     "leaveGroup": "确认退出该群聊？"
   },
   "contextMenu": {
     "more": "更多",
-    "deleteAgent": "归档会话",
+    "deleteAgent": "归档 Agent",
     "deleteContact": "删除联系人",
     "disableNotifications": "关闭通知",
     "dissolveGroup": "解散群聊",
@@ -107,7 +107,7 @@ export default {
     "namePlaceholder": "群名称（可选）",
     "noResults": "未找到成员",
     "removeMember": "移除 {{name}}",
-    "searchPlaceholder": "搜索名字、任务、项目或设备",
+    "searchPlaceholder": "搜索名字、Agent、项目或设备",
     "selectAtLeastOne": "请至少选择一个成员",
     "title": "新建群聊"
   },
@@ -364,7 +364,7 @@ export default {
     "bio": "简介",
     "createdAt": "创建时间",
     "currentStatus": "当前状态",
-    "currentTask": "当前会话",
+    "currentTask": "当前 Agent",
     "desiredStatus": "上线意图",
     "email": "邮箱",
     "groupRole": "群角色",
@@ -444,9 +444,9 @@ export default {
     "titleWithCount_other": "标签（{{count}} 个对象）"
   },
   "toast": {
-    "deleteAgentFailed": "归档会话失败",
+    "deleteAgentFailed": "归档 Agent 失败",
     "deleteContactFailed": "删除联系人失败",
-    "deletedAgent": "会话已归档",
+    "deletedAgent": "Agent 已归档",
     "deletedContact": "已删除联系人",
     "dissolvedGroup": "已解散群聊",
     "dissolveFailed": "解散群聊失败",

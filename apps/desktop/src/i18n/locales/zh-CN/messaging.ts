@@ -19,7 +19,7 @@ export default {
     "wakeRefused": "{{name}} 无法上线：",
     "dm": {
       "resolving": "正在打开会话…",
-      "noSession": "该 agent 暂无会话。",
+      "noSession": "该 Agent 暂未运行。",
       "machineOffline": "该设备离线，无法打开会话。",
       "failed": "无法打开会话。",
       "retry": "重试"
@@ -35,27 +35,27 @@ export default {
       "resolve": "处理问题",
       "openFailed": "无法处理这个问题：{{reason}}",
       "review": {
-        "action": "请打开任务终端检查 MCP server，然后按 Enter 确认。",
+        "action": "请打开 Agent 的终端检查 MCP server，然后按 Enter 确认。",
         "title": "Agent 正等待 MCP review"
       },
       "statusSourceFault": {
-        "title": "这个任务的状态来源失效：按 Esc 打断后状态可能不会更新"
+        "title": "这个 Agent 的状态来源失效：按 Esc 打断后状态可能不会更新"
       },
       "providerBlocker": {
-        "action": "请打开任务终端继续处理。",
+        "action": "请打开 Agent 的终端继续处理。",
         "title": "Agent 被 provider 配置阻塞"
       },
       "recoveryFailed": {
         "retry": "重试恢复",
         "retryError": "恢复重试失败，请稍后重试。",
         "retrying": "恢复重试中…",
-        "title": "任务恢复失败",
-        "unknown": "无法恢复这个任务。"
+        "title": "Agent 恢复失败",
+        "unknown": "无法恢复这个 Agent。"
       },
       "startupFailure": {
         "retry": "重试",
         "retrying": "重试中…",
-        "title": "任务启动失败"
+        "title": "Agent 启动失败"
       }
     },
     "turnFailure": {
@@ -222,7 +222,7 @@ export default {
     },
     "peek": {
       "openFull": "整页打开",
-      "session": "任务",
+      "session": "Agent",
       "unsupported": "此类文件不支持预览，请用系统应用打开。"
     },
     "openWith": {
@@ -286,7 +286,7 @@ export default {
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
-    "createTask": "新建任务",
+    "createTask": "新建 Agent",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
     "newProject": "新项目",
@@ -382,7 +382,7 @@ export default {
     "send": "发送",
     "settings": "设置"
   },
-  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "任务不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个任务", "severalSessions": "你有 {{count}} 个任务以 {{prefix}} 开头，请选择一个"},
+  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "Agent 不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个 Agent", "severalSessions": "你有 {{count}} 个 Agent 以 {{prefix}} 开头，请选择一个"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
@@ -419,7 +419,7 @@ export default {
   "dispatchPick": {
     "myAgents": "我的智能体",
     "title": "分配给",
-    "search": "搜索成员、任务或对话",
+    "search": "搜索成员、Agent 或对话",
     "chatAgents": "{{chat}} 的 agent",
     "chatPeople": "{{chat}} 的成员",
     "new": "新建",
@@ -438,9 +438,9 @@ export default {
   "composer": {
     "sessionInput": {
       "attachmentsKept": "附件草稿已保留，连接恢复后可继续发送",
-      "composerNotReady": "会话输入框尚未就绪，草稿已保留",
-      "accountNotReady": "当前账号的会话输入尚未就绪",
-      "notConfirmed": "会话尚未确认接收这条消息，稍后自动重试"
+      "composerNotReady": "Agent 输入框尚未就绪，草稿已保留",
+      "accountNotReady": "当前账号的 Agent 输入尚未就绪",
+      "notConfirmed": "Agent 尚未确认接收这条消息，稍后自动重试"
     },
     "phoneTask": {
       "attachFolder": "附加文件夹",
@@ -933,7 +933,7 @@ export default {
       "quoteToComposer": "引用",
       "openFile": "打开",
       "editMessage": "编辑重发",
-      "forkTask": "分叉这个任务",
+      "forkTask": "Fork 这个 Agent",
       "select": "多选"
     },
     "attachment": "[附件]",
@@ -973,10 +973,10 @@ export default {
       "notSentWillResend": "未发出，网络恢复后将自动重发",
       "unknownNotResent": "发送失败",
       "failure": {
-        "hostOffline": "该任务的运行设备离线，设备上线后将自动发送",
-        "hostNotReady": "该任务的运行设备尚未准备好接收消息，请稍后重试",
+        "hostOffline": "运行该 Agent 的设备离线，设备上线后将自动发送",
+        "hostNotReady": "运行该 Agent 的设备尚未准备好接收消息，请稍后重试",
         "phoneUnconfirmed": "手机尚未确认收到此消息，请稍后重试",
-        "noAcknowledgement": "任务未响应，请稍后重试"
+        "noAcknowledgement": "Agent 未响应，请稍后重试"
       }
     },
     "showQuoted": "跳到被引用的消息",
@@ -995,16 +995,16 @@ export default {
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
-      "onColleagueComputer": "无法查看 {{name}} 的智能体会话",
+      "onColleagueComputer": "无法查看 {{name}} 的 Agent",
       "awaitingApproval": "等待群主同意其入群",
-      "rejected": "群主未同意其入群，结果见其会话",
-      "open": "打开这个会话",
+      "rejected": "群主未同意其入群，结果见该 Agent",
+      "open": "打开这个 Agent",
       "line": "新建智能体：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
       "questionLine": "需要你确认：{{text}}",
       "questionAnswered": "已回答：{{answer}}",
-      "questionInSession": "到任务里回答"
+      "questionInSession": "到 Agent 里回答"
     },
     "unread": "未读",
     "aiSent": "AI 发送",
