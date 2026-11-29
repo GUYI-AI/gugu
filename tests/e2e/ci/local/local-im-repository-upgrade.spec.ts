@@ -80,7 +80,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
         desired_status: null, device_id: null, category: null, is_official: null,
         local_path: null, created_at: null, updated_at: '2026-08-09T00:00:00.000Z',
       })
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z', first_unread: null, calls: 0, first_call: null })
+      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'A', created_at: '2026-08-09T00:00:00.000Z' })
       transaction.putMembership('chat-1', 'identity-1', { role: 'member' })
       transaction.putPresence('identity-1', { state: 'online' })
       transaction.putView('active-chat', 'chat-1')
@@ -110,7 +110,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
 
     const repositoryB = await repositoryModule.openImRepository('account-b')
     await repositoryB.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
-      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'B', created_at: '2026-08-09T00:00:00.000Z', first_unread: null, calls: 0, first_call: null })
+      transaction.putChat('chat-1', { id: 'chat-1', kind: 'group', name: 'B', created_at: '2026-08-09T00:00:00.000Z' })
     })
     await recoveredA.reset()
     const isolated = {
@@ -186,7 +186,7 @@ test('v2 upgrade atomically normalizes account rows and removes every legacy sto
   })
 
   // Legacy message windows are a cache the message store rebuilds (v5): they are not carried.
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   // #3967: the copy verified, so the legacy database is gone.
   expect(result.migration).toEqual({ key: 'legacy', state: 'done' })
@@ -234,7 +234,7 @@ test('published v1 upgrades every legacy row directly into the current database'
   })
 
   expect(result.error).toBe('')
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.stores.sort()).toEqual(CURRENT_STORES)
   expect(result.counts).toMatchObject({ identity: 2, membership: 2, view: 0 })
 })
@@ -296,7 +296,7 @@ test('v3 upgrades into the current database by dropping the cached message table
     return { version, counts }
   })
 
-  expect(result.version).toBe(1)
+  expect(result.version).toBe(2)
   expect(result.counts).toEqual({ chat: 1, identity: 1, membership: 1, presence: 1, outbox: 1, view: 0, sync_state: 0, retired_accounts: 0, migration: 1 })
 })
 
@@ -305,7 +305,7 @@ for (const version of [1, 2] as const) {
   for (const maxSeq of [0, 99]) test(`published v${version} empty window (max seq ${maxSeq}) upgrades into the current database without it`, async ({ page }) => {
     await seedEmptyLegacy(page, version, maxSeq)
     const result = await openLegacyUpgrade(page)
-    expect(result).toMatchObject({ error: '', version: 1 })
+    expect(result).toMatchObject({ error: '', version: 2 })
     expect(result.view).toBeUndefined()
   })
 }
@@ -347,7 +347,7 @@ test('a confirmed send lands in the message store, main and thread streams apart
 test('a malformed v1 message window is dropped with the legacy cache, not carried or validated', async ({ page }) => {
   await seedVersionOne(page, 'envelope-mismatch')
   const result = await openLegacyUpgrade(page)
-  expect(result).toMatchObject({ error: '', version: 1 })
+  expect(result).toMatchObject({ error: '', version: 2 })
 })
 
 test('a synchronous DataCloneError aborts earlier requests in the same real IDB transaction', async ({ page }) => {
@@ -416,7 +416,7 @@ for (const store of ['identity', 'chat', 'membership', 'presence', 'view', 'sync
 for (const shape of ['envelope-mismatch', 'cursor-mismatch', 'duplicate-id'] as const) {
   test(`${shape} in a legacy message window upgrades into the current database without the window`, async ({ page }) => {
     await seedVersionTwo(page, shape)
-    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 1 })
+    expect(await openLegacyUpgrade(page)).toMatchObject({ error: '', version: 2 })
   })
 }
 
@@ -663,7 +663,7 @@ function healthyRows() {
       id: 'identity-ok', type: 'human', display_name: 'Healthy', avatar: null, gugu_number: null, bio: null, owner_user_id: null,
       agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: at,
     } }],
-    chat: [{ accountId, id: 'chat-ok', order: 0, value: { id: 'chat-ok', kind: 'group', name: 'Healthy', created_at: at, first_unread: null, calls: 0, first_call: null } }],
+    chat: [{ accountId, id: 'chat-ok', order: 0, value: { id: 'chat-ok', kind: 'group', name: 'Healthy', created_at: at } }],
     membership: [{ accountId, chatId: 'chat-ok', identityId: 'identity-ok', value: { role: 'member' } }],
     message: [{
       accountId, id: 'message-ok', chatId: 'chat-ok', streamId: 'main:chat-ok', seq: 1,

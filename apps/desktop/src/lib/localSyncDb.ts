@@ -11,7 +11,10 @@ const cacheLog = rendererLogger('im/local-cache')
 // index entry by entry, undo-logged); deleting a whole database is deferred and takes milliseconds. So the live rows
 // are copied into a new database and the old one is deleted only after the copy read back identical.
 const DB_NAME = 'gugu.localSync.v2'
-const DB_VERSION = 1
+// Version 2: a chat row carries the server's unread fields (first_unread, calls, first_call); an older build stored a
+// count instead. The upgrade empties the chat rows and the revision cursor (with the cursor kept, the list would take
+// the empty store as current), so the account snapshot builds them again. Everything else stays.
+const DB_VERSION = 2
 const MIGRATION_STORE = 'migration'
 const LEGACY_DB_NAME = 'gugu.localSync.v1'
 // v4(#7290):消息行多了指向字节的列(file_item_id / file_version / file_blob_id)。老客户端存下的行没有这几列,
@@ -114,7 +117,13 @@ function openFreshDatabase(factory: IDBFactory, rows: StoreRows | null): Promise
     let refused = false
     request.onupgradeneeded = (event) => {
       const transaction = request.transaction!
-      if ((event as IDBVersionChangeEvent).oldVersion !== 0) {
+      const { oldVersion } = event as IDBVersionChangeEvent
+      if (oldVersion === 1) {
+        transaction.objectStore('chat').clear()
+        transaction.objectStore('sync_state').clear()
+        return
+      }
+      if (oldVersion !== 0) {
         transaction.abort()
         return
       }
@@ -614,10 +623,6 @@ function requiredFiniteNumber(value: unknown, label: string): number {
   return value
 }
 
-function isMessagePosition(value: unknown): boolean {
-  return value === null || (isRecord(value) && typeof value.message_id === 'string' && Number.isInteger(value.seq))
-}
-
 function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string): LocalImRow {
   if (!isRecord(raw) || raw.accountId !== accountId) throw new Error(`invalid current ${store} row`)
   try {
@@ -632,10 +637,6 @@ function validateCurrentRow(store: ImStoreName, raw: unknown, accountId: string)
       const value = raw.value
       if (!isRecord(value) || value.id !== raw.id
         || typeof value.kind !== 'string' || typeof value.name !== 'string' || typeof value.created_at !== 'string') throw new Error('chat')
-      // The unread fields of the delivery contract (first_unread, calls, first_call). A row an older build wrote carries
-      // unread_count / unread_locator instead: it is an invalid cache row and the account snapshot rebuilds it.
-      if (!isMessagePosition(value.first_unread) || !isMessagePosition(value.first_call)
-        || !Number.isInteger(value.calls) || (value.calls as number) < 0) throw new Error('chat unread fields')
     } else if (store === 'membership') {
       if (!isRecord(raw.value) || typeof raw.value.role !== 'string') throw new Error('membership')
     } else if (store === 'outbox') {
