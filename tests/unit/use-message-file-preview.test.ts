@@ -210,7 +210,8 @@ describe('useMessageFilePreview', () => {
     expect(container.querySelector('[data-testid="preview-content"]')?.textContent).toBe('fresh content')
   })
 
-  it('shows unsupported file details without executing it or fetching its bytes', async () => {
+  // Its bytes may be read once to see whether they are text (messageFilePreviewUnknownText.test.tsx); it is never run.
+  it('shows unsupported file details without executing it', async () => {
     bytesMocks.openAttachmentInSystemApp.mockResolvedValue(undefined)
     const unsupported: PreviewFile = {
       kind: 'file',
@@ -227,7 +228,6 @@ describe('useMessageFilePreview', () => {
     })
 
     expect(bytesMocks.openAttachmentInSystemApp).not.toHaveBeenCalled()
-    expect(bytesMocks.attachmentBytes).not.toHaveBeenCalled()
     expect(container.querySelector('[data-testid="preview-content"]')).not.toBeNull()
     expect(closeRightSurfaces).toHaveBeenCalledTimes(1)
   })

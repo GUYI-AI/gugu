@@ -21,3 +21,10 @@ export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 
   if (/^video\/(mp4|webm|quicktime)$/.test(mime) || /^(mp4|m4v|mov|webm)$/.test(extension)) return 'video' // 三个宿主都能直接播的容器;avi、mkv 照旧交给系统应用
   return 'unsupported'
 }
+
+/** A file of a type with no preview, shown as read-only text when its bytes are text: strict UTF-8 with no NUL. Null: not text. */
+export function unknownFileText(bytes: ArrayBuffer): string | null {
+  let text: string
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) } catch { return null }
+  return text.includes('\u0000') ? null : text
+}
