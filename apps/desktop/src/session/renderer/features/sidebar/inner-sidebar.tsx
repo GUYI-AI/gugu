@@ -3,6 +3,8 @@ import { ChevronLeft, Search } from '@/lib/icons';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
 import { Avatar } from '@/components/Avatar';
 import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -86,7 +88,7 @@ function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarV
   if (currentViewId === 'chat') {
     const chatId = (viewParamsStore.chat as { chatId?: string } | undefined)?.chatId;
     if (!chatId) return { kind: 'other' };
-    return chatViewOf(chatId, summaries);
+    return chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   }
   if (currentViewId === 'project') {
     const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
@@ -126,6 +128,8 @@ export const InnerSidebar = observer(function InnerSidebar() {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   const view = currentView(summaries);
+  // An unjoined topic finds its group through this read (chatViewOf): draw again when it lands.
+  useReplica(readableTopic, view.kind === 'chat' && !summaries.has(view.chatId) ? [view.chatId] : null);
   // 这一屏挂在哪,只认这一屏自己记着的入口(screen-layout `entry`):从群 / 项目里点开的智能体、切走再回来摆回的那一屏,都挂回那个群。
   const next = followInnerSidebar(
     roomOfEntry(screenLayout.currentEntry, summaries),
