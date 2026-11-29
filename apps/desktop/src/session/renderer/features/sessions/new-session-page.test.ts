@@ -4,6 +4,10 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followRendererSession, queryClient } from '@/lib/replica';
+import { notifyManager } from '@tanstack/react-query';
+
+// Readings deliver at once: none is left queued to reach a component after its window closes.
+notifyManager.setScheduler((notify) => notify());
 import { setLocalePreference } from '@/i18n';
 import type { SessionFailure } from '@renderer/features/sessions/stores/session-failure';
 import { homeView } from '@renderer/app/home-view';
@@ -309,10 +313,8 @@ describe('NewSessionPage', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   }
 
-  afterEach(async () => {
+  afterEach(() => {
     act(() => root.unmount());
-    // A reading the composer started may answer after it unmounts: let react-query's notification land before the window closes.
-    await new Promise((resolve) => setTimeout(resolve, 0));
     queryClient.clear();
     vi.unstubAllGlobals();
     dom.window.close();
