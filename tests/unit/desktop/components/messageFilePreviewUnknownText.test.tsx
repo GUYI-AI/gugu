@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// A file of a type with no preview is read once when its size is known and within the opened-file cap: text bytes
+// A file of a type with no preview is read once when its size is known and at most UNKNOWN_TEXT_MAX_BYTES: text bytes
 // (strict UTF-8, no NUL) are shown read-only as text; anything else, or a larger file (never read), stays "not supported".
 import { createElement, act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { OPENED_FILE_MAX_BYTES } from '@gugu/session-core/session-record/contract'
+import { UNKNOWN_TEXT_MAX_BYTES } from '@/components/chat/documentPreview'
 import { createReactHarness } from '../../../support/testHarness'
 
 const bytes = vi.hoisted(() => ({ blob: new Blob([]) }))
@@ -41,6 +41,6 @@ it('binary bytes still say the type is not supported', async () => {
 })
 
 it('a file over the cap is not read', async () => {
-  expect(await open('big.bin', 'plain text', OPENED_FILE_MAX_BYTES + 1)).toContain('chatArea.filePreview.unsupported')
+  expect(await open('big.log.bin', 'plain text', UNKNOWN_TEXT_MAX_BYTES + 1)).toContain('chatArea.filePreview.unsupported')
   expect(attachmentBytes).not.toHaveBeenCalled()
 })

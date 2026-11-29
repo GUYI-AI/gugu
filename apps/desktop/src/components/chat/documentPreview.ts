@@ -22,6 +22,9 @@ export function classifyDocumentPreview(file: Pick<AttachmentMeta, 'fileName' | 
   return 'unsupported'
 }
 
+/** The largest file of a type with no preview that is read to see whether it is text; a larger one is not read (shown as unsupported). */
+export const UNKNOWN_TEXT_MAX_BYTES = 1024 * 1024
+
 /** A file of a type with no preview, shown as read-only text when its bytes are text: strict UTF-8 with no NUL. Null: not text. */
 export function unknownFileText(bytes: ArrayBuffer): string | null {
   let text: string

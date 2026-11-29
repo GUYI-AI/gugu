@@ -18,8 +18,7 @@ import { holderOfflineText, offlineHolder, useHolderBack } from '../../lib/fileH
 import { messageForUser } from '../../lib/userFacingError'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
-import { classifyDocumentPreview, unknownFileText, type DocumentPreviewKind } from './documentPreview'
-import { OPENED_FILE_MAX_BYTES } from '@gugu/session-core/session-record/contract'
+import { classifyDocumentPreview, UNKNOWN_TEXT_MAX_BYTES, unknownFileText, type DocumentPreviewKind } from './documentPreview'
 import { savedFileName } from '../../session/shared/extensions/app-runtime-protocol'
 import { chatFolderPreview } from '../preview/chat-folder-preview-registration'
 import type { FileTextSelection } from '../preview/FileTextContent'
@@ -148,8 +147,8 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const kind = classifyDocumentPreview(file)
-  // A type with no preview, of a known size within the opened-file cap, is read once: its bytes may be text (.log, .conf, none).
-  const readsUnknown = kind === 'unsupported' && file.sizeBytes > 0 && file.sizeBytes <= OPENED_FILE_MAX_BYTES
+  // A type with no preview, of a known small size, is read once: its bytes may be text (.log, .conf, none).
+  const readsUnknown = kind === 'unsupported' && file.sizeBytes > 0 && file.sizeBytes <= UNKNOWN_TEXT_MAX_BYTES
   const key = file.source.kind === 'hosted' ? file.source.key : sourceKeyOf(file.source)
   const activeKey = useRef(key)
   const viewerRef = useRef<HTMLElement>(null)
