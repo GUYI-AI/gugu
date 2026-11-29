@@ -90,12 +90,10 @@ export function useLinkNavigation(input: {
           const { appsHere } = await import('../components/appSlot/appsHere')
           if (!appsHere) throw new Error('The file opener is unavailable')
           // The version its message names: what opens from this machine's bytes if the server cannot be asked.
-          // (The message's own file_metadata is from when it was made: the sender's copy says pending for good.)
           const version = request.message?.file_item_id === target.itemId ? request.message.file_version ?? undefined : undefined
-          const source = version ? { kind: 'item' as const, itemId: target.itemId, version } : null
-          const card = source ? (await import('../lib/attachmentState')).attachmentState.peekValue((await import('../lib/attachmentBytes')).sourceKeyOf(source), source) : undefined
-          const known = card?.status === 'ready' ? card.revision : undefined
-          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(request.chatId ? { chatId: request.chatId } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}), ...(version ? { version } : {}), ...(known ? { known } : {}) })
+          // A topic's files are its source's: asked from a topic, the file is looked up in the chat it is in.
+          const fileChat = request.chatId ? panelChat(request.chatId) ?? request.chatId : undefined
+          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(fileChat ? { chatId: fileChat } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}), ...(version ? { version } : {}) })
           if (asked !== generation || current.current.ownerId !== state.ownerId) throw new OpenSuperseded()
           if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
           const resourceChat = panelChat(found.data.chatId)

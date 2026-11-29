@@ -6,7 +6,7 @@ import { accountAttachmentsEndpoint, attachmentRequest, offerImagePreviewOf } fr
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, knownFileVersions, localCopy, recordFileVersion, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
+import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, forgetFileVersions, knownFileVersions, localCopy, recordFileVersion, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { DEVICE_STORE, createFileResolver, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
 import { parseFileStorage } from '@gugu/core/shared/fileStorage'
@@ -83,40 +83,47 @@ export function createDesktopFileAccess(deps: {
   const metadata = createFileMetadataLoader(async (context, refs) => attachmentRequest(await endpoint(context), 'file-resolve', { refs, as: context.actor.actorId }, context.signal))
   const cache = createFileCache(fileCacheDirectory(deps.home)), log = coreLogger('file-cache')
   const cloud = cloudFileProviders({ endpoint, metadata, cache: createFileChunkCache(deps.tempRoot), sink: size => createFileSink(deps.tempRoot, size) })
+  const local = localProjectFileProvider({ identity, read, root, env: deps.env })
+  const ssh = async (revision: FileRevision, context: FileContext) => { const links = deps.links(); return links ? ownSshFileProvider(links)(revision, context) : null }
+  // Saving reads into its own file, never through this machine's copies (which a read into the file cache is filling).
+  const saveTo = createFileSaver({ ...cloud, local, ssh })
+  /** A version read straight into this machine's file cache, verified as it is written: the cache's copy is the read. */
+  const intoCache = async (revision: FileRevision, fill: () => Promise<unknown>) => (await cache.read(revision.sha256!, fill))!
   /**
-   * A read over the network, kept in this machine's file cache once the server acknowledged it, so the next read of its sha
-   * is here (`here`). A copy may be shown before that acknowledgement; keeping it only saves a later read, and failing to
-   * never takes down what was read. A historical object without a sha has no place in the cache and is only read.
+   * @@@one-record - The one place a version is recorded for opening offline (`knownVersion`): main served the person's own
+   * read of it (not an agent's, which reads as itself), from this machine or acknowledged over the network. Recorded once.
    */
-  const cachedRead = async (read: FileProviders['managed'], revision: FileRevision, context: FileContext): Promise<FileBytes> => {
-    const file = await read(revision, context)
-    const { sha256, file_name: name, content_type: type } = revision
-    if (!sha256) return file
-    const keep = () => cache.read(sha256, () => storeFileBytes(cache.directory, sha256, name, type, file))
-      .then(kept => kept?.dispose(), (error: unknown) => log.warn({ error }, 'read copy not kept'))
-    const acknowledged = (file.acknowledged ?? Promise.resolve()).then(keep)
-    acknowledged.catch(() => undefined)
-    // The read's own copy goes only once the cache has its bytes.
-    return { ...file, here: true, acknowledged, dispose: () => acknowledged.catch(() => undefined).then(() => file.dispose()) }
+  const served = <T extends FileBytes | null>(revision: FileRevision, context: FileContext, bytes: T): T => {
+    if (bytes && context.actor.actorId === context.actor.accountId) {
+      recordFileVersion(deps.home, context.actor.accountId, revision).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
+    }
+    return bytes
   }
-  const providers: FileProviders = { ...cloud,
-    managed: (revision, context) => cachedRead(cloud.managed, revision, context),
-    temporary: (revision, context) => cachedRead(cloud.temporary, revision, context),
-    local: localProjectFileProvider({ identity, read, root, env: deps.env }),
-    here: sha256 => here(sha256),
-    // A held version read over this account's own SSH link is kept in the file cache too; a download streams the line.
+  const providers: FileProviders = { ...cloud, local,
+    managed: async (revision, context) => !revision.sha256 ? cloud.managed(revision, context)
+      : served(revision, context, await intoCache(revision, () => saveTo(revision, context, cache.directory, revision.file_name, true))),
+    /**
+     * A copy another device relays may be shown before its read is acknowledged: it is kept once it is, and keeping it only
+     * saves a later read. Failing to never takes down what was read, and no reader waits for it.
+     */
+    temporary: async (revision, context) => {
+      const file = await cloud.temporary(revision, context), { sha256, file_name: name, content_type: type } = revision
+      if (!sha256) return file
+      const acknowledged = file.acknowledged ?? Promise.resolve()
+      const kept = acknowledged.then(() => cache.read(sha256, () => storeFileBytes(cache.directory, sha256, name, type, file))
+        .then(copy => { served(revision, context, copy); return copy?.dispose() }, (error: unknown) => log.warn({ error }, 'relayed copy not kept')), () => undefined)
+      return { ...file, here: true, acknowledged, dispose: () => kept.then(() => file.dispose()) }
+    },
+    here: async (revision, context) => served(revision, context, await here(revision.sha256!)),
+    // A held version read over this account's own SSH link goes straight into the file cache, as a managed read does; a
+    // download streams the line.
     ssh: async (revision, context) => {
-      const links = deps.links(), source = links ? await ownSshFileProvider(links)(revision, context) : null
+      const source = await ssh(revision, context)
       if (!source || context.download) return source
       const { sha256, file_name: name, content_type: type } = revision
-      try { return (await cache.read(sha256!, () => storeFileBytes(cache.directory, sha256!, name, type, source)))! } finally { await source.dispose() }
+      try { return await intoCache(revision, () => storeFileBytes(cache.directory, sha256!, name, type, source)) } finally { await source.dispose() }
     },
   }
-  /** A version the server named and this machine read, remembered so it opens offline from these bytes (`knownVersion`). */
-  const remember = (accountId: string, revision: FileRevision) => {
-    recordFileVersion(deps.home, accountId, revision).catch((error: unknown) => log.warn({ error }, 'file version not recorded'))
-  }
-  const saveTo = createFileSaver(providers)
   const resolve = createFileResolver({ ...providers, saveTo })
   const blobBytes = (blob: Blob): FileBytes => ({
     size: blob.size, here: true, dispose: async () => {},
@@ -137,10 +144,8 @@ export function createDesktopFileAccess(deps: {
    */
   const windowReads = {
     async read(revision: FileRevision, context: FileContext) {
-      const bytes = (revision.sha256 ? await here(revision.sha256) : null)
+      return (revision.sha256 ? await providers.here!(revision, context) : null)
         ?? await (revision.source === 'managed-object' ? providers.managed : providers.temporary)(revision, context)
-      remember(context.actor.accountId, revision)
-      return bytes
     },
     async preview(revision: FileRevision, context: FileContext) {
       const shown = await providers.preview!(revision, context, async () => { throw new Error('File preview is the file itself') })
@@ -194,22 +199,31 @@ export function createDesktopFileAccess(deps: {
     }
     const fileRef: FileRef = 'id' in ref ? { item_id: ref.id, ...(options?.version ? { version: options.version } : {}) } : ref
     const reader = { accountId, actorId: actor ?? accountId }
-    const file = await resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}), ...(options?.lastKnown ? { lastKnown: options.lastKnown } : {}) })
-    if (file?.status === 'ready') remember(accountId, file.revision)
-    return file
+    return resolve(fileRef, reader, { ...(options?.localOnly ? { localOnly: true } : {}), ...(options?.signal ? { signal: options.signal } : {}), ...(options?.lastKnown ? { lastKnown: options.lastKnown } : {}) })
   }
-  /** A version the server named to this account, kept so it can open offline (`knownVersion`); the bytes are not checked here. */
-  const rememberVersion = async (revision: FileRevision) => recordFileVersion(deps.home, (await identity()).accountId, revision)
-  /** A version of `itemId` this account read here (`version`, else the latest) whose bytes this machine still has; no network. */
+  /**
+   * A version of `itemId` this account read here (`version`, else the latest) whose bytes this machine still has; no network.
+   * A record whose bytes are gone (the cache let them go) is forgotten as it is passed.
+   */
   const knownVersion = async (itemId: string, version?: number): Promise<FileRevision | null> => {
     const { accountId } = await identity()
     for (const revision of await knownFileVersions(deps.home, accountId, itemId)) {
       if (version !== undefined && revision.version !== version) continue
       const bytes = await here(revision.sha256!)
       if (bytes) { await bytes.dispose(); return revision }
+      await forgetFileVersions(deps.home, accountId, itemId, revision.version!)
     }
     return null
   }
+  /** The server refused this account `itemId`: what this machine read of it no longer opens, offline or from the cache. */
+  const forgetFile = async (itemId: string) => {
+    const { accountId } = await identity()
+    const versions = await knownFileVersions(deps.home, accountId, itemId)
+    await Promise.all(versions.map(revision => cache.drop(revision.sha256!)))
+    await forgetFileVersions(deps.home, accountId, itemId)
+  }
+  /** Signed out: nothing this account read here opens offline any more. */
+  const forgetAccount = (accountId: string) => forgetFileVersions(deps.home, accountId)
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
   const publish = createProjectFilePublisher({ identity, root, project: deps.project, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
@@ -230,7 +244,7 @@ export function createDesktopFileAccess(deps: {
     const projectRoot = revision ? await root(revision.host_project_id!) : null
     return revision && projectRoot ? heldFileBlob(revision, projectRoot).catch(() => null) : null
   }
-  return { providers, resolve, resolveAccount, knownVersion, rememberVersion, read, stream, drain, publish, held, here, cloud: windowReads, download,
+  return { providers, resolve, resolveAccount, knownVersion, forgetFile, forgetAccount, read, stream, drain, publish, held, here, cloud: windowReads, download,
     handlers: (transport: 'ssh' | 'realtime'): DeviceRpcHandlers => transport === 'ssh' ? sshHandlers : {},
   }
 }

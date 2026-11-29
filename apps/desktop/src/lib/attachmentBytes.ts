@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileReadRevokedError, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { isFileReadRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, forgetRefusedFile, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
 import { onAccountChange, replica } from './replica'
 import { offlineHolder, type OfflineHolder } from './fileHost'
 import { platform } from '../platform'
@@ -166,8 +166,8 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({ blob,
     // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
     acknowledged: acknowledged.then(() => keep(blob).catch((error) => log.warn({ error }, 'acknowledged copy not kept')), async (error) => {
-      if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
-        await Promise.all([forgetVersion(source), key && (await attachmentCache()).delete(key)])
+      if (isFileReadRefusal(error)) {
+        await Promise.all([forgetVersion(source), key && (await attachmentCache()).delete(key), forgetRefusedFile(file.revision)]).catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
       }
       throw error
     }) }))
@@ -518,8 +518,8 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
 /**
- * The one way to this machine's bytes of a sha: on the desktop what main holds on disk (its file store or file cache, or an original it
- * sent, checked against the sha); where there is no main process, what the page kept of bytes it read over the network.
+ * This machine's bytes of a sha, for a reader that holds no version: on the desktop main's (`nativeLocalBytes`, the same
+ * read as the resolver's `here`); where there is no main process, what the page kept of bytes it read over the network.
  * Never signs or downloads; ACL is checked by the caller.
  */
 export async function localAttachmentCopy(sha256: string | null, contentType = ''): Promise<Blob | null> {

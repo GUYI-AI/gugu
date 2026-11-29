@@ -19,8 +19,9 @@ const known: FileRevision = {
   source: 'managed-object', item_id: ITEM, chat_id: CHAT, version: 1, file_name: 'notes.md', content_type: 'text/markdown',
   size_bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
 };
-// What workspace_get_as answers: no answer at all (supabase-js: no code), or the database's refusal.
-let answer: { data: null; error: { message: string; code: string; hint?: string } };
+// What workspace_get_as answers: no answer at all (postgrest-js: status 0), a gateway's 5xx, or the database's refusal.
+let answer: { data: null; error: { message: string; code: string; hint?: string }; status: number };
+const OFFLINE = { data: null, error: { message: 'TypeError: fetch failed', code: '' }, status: 0 } as const;
 vi.mock('@gugu/core/cloud/supabase', () => ({
   createGuguSupabaseClient: () => ({ rpc: rpcQuery(async () => answer) }),
 }));
@@ -29,6 +30,7 @@ const { createAppFiles, AppFileError } = await import('./app-files-core');
 const asked: { lastKnown?: FileRevision; version?: number; localOnly?: boolean }[] = [];
 // The versions this account read on this machine and still has the bytes of.
 let read: FileRevision[] = [];
+const forgotten: string[] = [];
 const platform: FilesPlatform = {
   account: async () => ({ token: 'token', userId: PERSON }),
   hasCapability: () => false,
@@ -37,7 +39,7 @@ const platform: FilesPlatform = {
   faces: async () => ({}),
   filesUrl: () => 'http://files.test',
   warn: () => undefined,
-  rememberFile: async revision => { read = [revision, ...read.filter(other => other.version !== revision.version)]; },
+  forgetFile: async itemId => { forgotten.push(itemId); read = read.filter(revision => revision.item_id !== itemId); },
   knownFile: async (itemId, version) => read.find(revision => revision.item_id === itemId && (version === undefined || revision.version === version)) ?? null,
   // This machine has the message's version in its file cache; it holds no project version of it.
   resolveFile: async (_ref, _actor, options) => {
@@ -50,12 +52,12 @@ const platform: FilesPlatform = {
 const files = createAppFiles(platform);
 const surface = { pageId: 1, extensionId: 'workspace', itemId: ITEM } as FileSurface;
 
-beforeEach(() => { asked.length = 0; read = [known]; });
+beforeEach(() => { asked.length = 0; forgotten.length = 0; read = [known]; });
 
 describe('a chat file opened from its message, offline', () => {
   it('opens the version the message names from this machine\'s bytes', async () => {
-    answer = { data: null, error: { message: 'TypeError: fetch failed', code: '' } };
-    const target = await files.groupFile(CHAT, ITEM, { version: 1 });
+    answer = OFFLINE;
+    const target = await files.groupFile(CHAT, ITEM, 1);
     expect(target).toMatchObject({ chatId: CHAT, itemId: ITEM, name: 'notes.md', file: { version: 1, size: bytes.length } });
     // A page starts slowly offline: its opening holds no authorization, and is used however late it is taken.
     const late = { ...target.opening!, expiresAt: Date.now() - 1 };
@@ -65,24 +67,26 @@ describe('a chat file opened from its message, offline', () => {
     expect(asked.at(-1)).toMatchObject({ lastKnown: known, version: 1 });
   });
 
-  it('the version the message\'s card was told is kept, so it opens offline after this machine kept nothing else', async () => {
-    read = [];
-    answer = { data: null, error: { message: 'TypeError: fetch failed', code: '' } };
-    const target = await files.groupFile(CHAT, ITEM, { version: 1, known });
-    expect(target).toMatchObject({ itemId: ITEM, file: { version: 1 } });
-    expect(read).toEqual([known]);
+  it('a gateway\'s 5xx is an answer, not offline: nothing opens from these bytes', async () => {
+    answer = { data: null, error: { message: 'Bad gateway', code: '' }, status: 502 };
+    await expect(files.groupFile(CHAT, ITEM, 1)).rejects.toBeInstanceOf(AppFileError);
+    expect(asked).toEqual([]);
+    expect(forgotten).toEqual([]);
   });
 
   it('a version this machine never read stays an error offline', async () => {
-    answer = { data: null, error: { message: 'TypeError: fetch failed', code: '' } };
-    await expect(files.groupFile(CHAT, ITEM, { version: 2 })).rejects.toBeInstanceOf(AppFileError);
+    answer = OFFLINE;
+    await expect(files.groupFile(CHAT, ITEM, 2)).rejects.toBeInstanceOf(AppFileError);
     read = [];
     await expect(files.groupFile(CHAT, ITEM)).rejects.toBeInstanceOf(AppFileError);
   });
 
-  it('the server refusing is an error, whatever the message names', async () => {
-    answer = { data: null, error: { message: 'Not a member', code: '42501', hint: 'workspace_item_not_yours' } };
-    await expect(files.groupFile(CHAT, ITEM, { version: 1 })).rejects.toBeInstanceOf(AppFileError);
+  it('the server refusing is an error, whatever the message names, and what was read here no longer opens offline', async () => {
+    answer = { data: null, error: { message: 'Not a member', code: '42501', hint: 'workspace_item_not_yours' }, status: 403 };
+    await expect(files.groupFile(CHAT, ITEM, 1)).rejects.toBeInstanceOf(AppFileError);
     expect(asked).toEqual([]);
+    expect(forgotten).toEqual([ITEM]);
+    answer = OFFLINE;
+    await expect(files.groupFile(CHAT, ITEM, 1)).rejects.toBeInstanceOf(AppFileError);
   });
 });

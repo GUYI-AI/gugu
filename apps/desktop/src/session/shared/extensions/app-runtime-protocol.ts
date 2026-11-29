@@ -818,15 +818,12 @@ export interface AppFileOpened {
   selectionMenu?: { id: 'copy' | 'cite' | 'send'; label: string }[];
 }
 
-/** The click's authorized document metadata, consumed by exactly one bound file open. */
-export interface PreparedChatFile {
-  entry: AppFileEntry;
-  epoch: number;
-  actor: string;
-  expiresAt: number;
-  /** The version its message names, opened when the server could not be asked (offline): read from this machine's bytes. */
-  known?: FileRevision;
-}
+/**
+ * What a click prepared for exactly one bound file open: a document's authorized metadata, used until `expiresAt`; or
+ * (`known`) the version its message names, the server not reachable, read from this machine's bytes. No authorization
+ * rides on that one, so it has no expiry: the page takes it once.
+ */
+export type PreparedChatFile = { entry: AppFileEntry; epoch: number; actor: string } & ({ expiresAt: number } | { known: FileRevision });
 
 /** The suffix a content type stands for (摩擦单 F41), `''` for a type that names none (bytes: `application/octet-stream`). */
 const SUFFIX_OF_CONTENT_TYPE: Readonly<Record<string, string>> = {

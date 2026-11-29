@@ -512,6 +512,11 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
   }
   const budget = byteBudget(maxBytes, trim, error => storeLog.warn({ error }, 'file cache trim failed'))
   return { directory, idle: budget.idle,
+    /** Drop the copy of `sha256` (a version the server refused): one being read stays until its reader lets go. */
+    async drop(sha256: string) {
+      if (!/^[0-9a-f]{64}$/.test(sha256) || held.has(sha256)) return
+      await rm(await requireAgentFileTreeAccess(join(directory, sha256)), { recursive: true, force: true })
+    },
     /**
      * The cached copy of `sha256`, held until disposed, and where it is (`path`, for a clone; never handed out); `null`
      * when the cache has none. `fill`: write it first when it is missing (into `directory`, the way the store is written).
@@ -592,13 +597,15 @@ export async function localCopy(guguHome: string, sha256: string, strict = false
  * The versions of a chat file this account read here, as the server named them: `<home>/file-versions/<account>/<item>/
  * <version>`. Only names: the bytes are kept elsewhere (the store, the file cache). Offline, a file opens at one of them.
  */
-const versionsOf = (guguHome: string, accountId: string, itemId: string) => {
-  if (!/^[\w-]+$/.test(accountId) || !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file version record')
-  return join(guguHome, 'file-versions', accountId, itemId)
+const versionsOf = (guguHome: string, accountId: string, itemId?: string) => {
+  if (!/^[\w-]+$/.test(accountId) || itemId !== undefined && !/^[\w-]+$/.test(itemId)) throw new Error('Invalid file version record')
+  return join(guguHome, 'file-versions', accountId, ...(itemId === undefined ? [] : [itemId]))
 }
+/** Recorded once: a version's record never changes, so one already there is left as it is. */
 export async function recordFileVersion(guguHome: string, accountId: string, revision: FileRevision): Promise<void> {
   if (!revision.item_id || !revision.chat_id || !revision.version || !revision.sha256) return
   const record = await requireAgentFileAccess(join(versionsOf(guguHome, accountId, revision.item_id), String(revision.version)))
+  if (await stat(record).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error })) return
   const part = `${record}.${randomUUID()}.part`
   await mkdir(dirname(record), { recursive: true, mode: 0o700 })
   await writeFile(part, JSON.stringify(revision), { mode: 0o600 }); await rename(part, record)
@@ -609,6 +616,11 @@ export async function knownFileVersions(guguHome: string, accountId: string, ite
   const names = await readdir(directory).catch(error => { if (error.code === 'ENOENT') return [] as string[]; throw error })
   const versions = names.filter(name => /^[1-9][0-9]*$/.test(name)).map(Number).sort((a, b) => b - a)
   return Promise.all(versions.map(async version => JSON.parse(await readFile(join(directory, String(version)), 'utf8')) as FileRevision))
+}
+/** Forget one version (`version`), every version of `itemId`, or, with neither, everything this account read here. */
+export async function forgetFileVersions(guguHome: string, accountId: string, itemId?: string, version?: number): Promise<void> {
+  const path = versionsOf(guguHome, accountId, itemId)
+  await rm(await requireAgentFileTreeAccess(version === undefined ? path : join(path, String(version))), { recursive: true, force: true })
 }
 
 /** Keep outgoing bytes through the same verified, atomic, read-only store used for downloaded originals. */

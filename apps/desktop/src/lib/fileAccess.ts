@@ -148,8 +148,8 @@ function mainCloudProviders(): CloudProviders {
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
   : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
-  async here(sha256, context) {
-    const file = await native('stored', context, { sha256 }) as ServedFile | null
+  async here(revision, context) {
+    const file = await storedBytes(context, revision.sha256!, { revision })
     return file ? { ...servedBytes(context, file), here: true } : null
   },
   async local(context) {
@@ -163,13 +163,24 @@ export const resolveFile = createFileResolver({ ...cloud,
 })
 
 /**
- * The bytes of `sha256` the main process holds on this machine (its file store, an original this machine sent, its file cache, a file it
- * holds), checked against the sha: their address, until `release`. No network.
+ * The one way to the bytes of `sha256` the main process holds on this machine (its file store, an original this machine sent,
+ * its file cache, a file it holds), checked against the sha: their address, until disposed. No network. `revision`: the
+ * version they are read as (the resolver's `here`), which main remembers for this reader.
  */
+const storedBytes = (context: FileContext, sha256: string, of: { contentType?: string; revision?: FileRevision }) =>
+  native('stored', context, { sha256, ...of }) as Promise<ServedFile | null>
+
+/** The server refused this reader a version it read: main forgets what this machine read of its file (its bytes, that version). */
+export async function forgetRefusedFile(revision: FileRevision): Promise<void> {
+  if (!revision.item_id) return
+  await native('refused', { ref: { item_id: revision.item_id, version: revision.version! }, actor: fileReader() }, { revision })
+}
+
+/** The same bytes for a reader that holds no version, a thumbnail or a sent copy (`localAttachmentCopy`). */
 export async function nativeLocalBytes(sha256: string, contentType = ''): Promise<{ url: string; size: number; blob(): Promise<Blob>; release(): Promise<void> } | null> {
   if (!globalThis.window?.electronAPI) return null
   const context: FileContext = { ref: { attachment_id: sha256 }, actor: fileReader(), signal: fileReadSignal() }
-  const file = await native('stored', context, { sha256, contentType }) as ServedFile | null
+  const file = await storedBytes(context, sha256, { contentType })
   if (!file) return null
   return {
     url: file.url, size: file.size,

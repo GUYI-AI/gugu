@@ -7,11 +7,11 @@ let readAccessToken: AccessTokenReader | null = null;
 type AccountFileResolver = (ref: FileRef | ChatFileRef, actor?: string | null, options?: Parameters<NonNullable<FilesPlatform['resolveFile']>>[2]) => Promise<ResolvedFile | null>;
 let fileResolver: AccountFileResolver | undefined;
 let publishFile: NonNullable<FilesPlatform['publishFile']> | undefined;
-type FileVersions = Required<Pick<FilesPlatform, 'knownFile' | 'rememberFile'>>;
+type FileVersions = Required<Pick<FilesPlatform, 'knownFile' | 'forgetFile'>>;
 let fileVersions: FileVersions | undefined;
 export const setAccountFileResolver = (resolve: AccountFileResolver, publish?: NonNullable<FilesPlatform['publishFile']>, versions?: FileVersions) => { fileResolver = resolve; publishFile = publish; fileVersions = versions; };
 export const knownAccountFile: FileVersions['knownFile'] = async (...args) => fileVersions ? fileVersions.knownFile(...args) : null;
-export const rememberAccountFile: FileVersions['rememberFile'] = async (...args) => fileVersions?.rememberFile(...args);
+export const forgetAccountFile: FileVersions['forgetFile'] = async (...args) => fileVersions?.forgetFile(...args);
 export const publishAccountFile: NonNullable<FilesPlatform['publishFile']> = (...args) => { if (!publishFile) throw new Error('Account file publisher is not installed'); return publishFile(...args); };
 export const resolveAccountFile: AccountFileResolver = (ref, actor, options) => {
   if (!fileResolver) throw new Error('Account file resolver is not installed');
