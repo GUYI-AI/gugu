@@ -30,13 +30,13 @@ export const enUSCapabilityMessages = {
   'taskDefaults.autoGenerateName': 'Auto-generate agent names',
   'taskDefaults.titleModel': 'Name agents with a model',
   'taskDefaults.titleModelDescription':
-    'When a new task starts, this model reads the first message and gives the task a short name. Billed in credits; without credits the first message stays as the name.',
+    'When a new agent starts, this model reads the first message and gives the agent a short name. Billed in credits; without credits the first message stays as the name.',
   'taskDefaults.titleModelOff': 'Do not name',
   'taskDefaults.titleModelMembership': 'Membership',
   'taskDefaults.titleModelsLoadFailed': 'Could not read the model list.',
   'taskDefaults.titleInstructions': 'Naming preferences',
   'taskDefaults.titleInstructionsDescription':
-    'Added to the model instructions when it names a task. Style only, such as the language or a prefix.',
+    'Added to the model instructions when it names an agent. Style only, such as the language or a prefix.',
   'taskDefaults.titleInstructionsPlaceholder': 'e.g. in English; start with the project name',
   'taskDefaults.titleInstructionsEmpty': 'empty',
   'taskDefaults.autoApprove': 'Auto-approve by default',
@@ -50,13 +50,13 @@ export const enUSCapabilityMessages = {
     'Skip the folder trust prompt in supported CLIs for new agents.',
   'taskDefaults.preserveCapitalization': 'Preserve agent name capitalization',
   'taskDefaults.preserveCapitalizationDescription':
-    'Keep uppercase letters in generated and manually entered task names. Defaults to lowercase.',
+    'Keep uppercase letters in generated and manually entered agent names. Defaults to lowercase.',
   'taskDefaults.idleCompaction': 'Compact long conversations while you are away',
   'taskDefaults.idleCompactionDescription':
     'Claude Code conversations are summarized before the prompt cache expires, so your next message costs less and replies sooner.',
   'taskDefaults.enableTmux': 'Enable tmux',
   'taskDefaults.enableTmuxDescription':
-    'Use tmux for agent tasks and terminals unless the project has its own setting.',
+    'Use tmux for agents and terminals unless the project has its own setting.',
 
   // ── settings · theme ───────────────────────────────────────────────────────
   'theme.sidebarTint': 'Tinted list column',
@@ -975,7 +975,7 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.authRequiredWith': '{name} requires sign-in ({methods})',
   'harnessCatalog.unavailable': "Could not read {name}'s models",
   'harnessCatalog.probeFailedDetail':
-    "Could not read {name}'s model catalog. Select a Gugu gateway model in this task, or check your {name} sign-in and retry.",
+    "Could not read {name}'s model catalog. Select a Gugu gateway model in this agent, or check your {name} sign-in and retry.",
   'harnessCatalog.retry': 'Retry',
   // 咕咕那一组为什么不在(宿主报原因码,见 session-core `GuguCatalogReason`)。说出了什么事 + 接下来能做什么;
   // 服务端原文只在日志里。
@@ -1048,7 +1048,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'taskDefaults.autoGenerateName': '自动生成 Agent 名称',
   'taskDefaults.titleModel': '使用模型为 Agent 命名',
   'taskDefaults.titleModelDescription':
-    '新会话开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
+    '新 Agent 开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
   'taskDefaults.titleModelOff': '不命名',
   'taskDefaults.titleModelMembership': '会员',
   'taskDefaults.titleModelsLoadFailed': '无法读取模型列表。',
@@ -1065,7 +1065,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'taskDefaults.autoTrustWorktreesDescription': '新建的 Agent 在支持的 CLI 中跳过目录信任提示。',
   'taskDefaults.preserveCapitalization': '保留 Agent 名称大小写',
   'taskDefaults.preserveCapitalizationDescription':
-    '在生成和手动输入的会话名中保留大写字母，默认转小写。',
+    '在生成和手动输入的 Agent 名称中保留大写字母，默认转小写。',
   'taskDefaults.idleCompaction': '离开时压缩长对话',
   'taskDefaults.idleCompactionDescription': 'Claude Code 的长对话在提示缓存过期前压缩为摘要，下次发送消息时费用更低、响应更快。',
   'taskDefaults.enableTmux': '启用 tmux',
@@ -1336,7 +1336,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
     '允许在 {appName} 浏览器标签页中从 localhost 打开的页面调用未返回匹配 CORS 头的接口。',
   'browserSettings.profiles': '浏览器配置',
   'browserSettings.profilesDescription':
-    '每个配置保留各自的 cookie 和登录状态，并在智能体间共享。',
+    '每个配置保留各自的 cookie 和登录状态，并在 Agent 之间共享。',
   'browserSettings.renameProfileLabel': '重命名浏览器配置 {name}',
   'browserSettings.saveProfileNameLabel': '保存浏览器配置 {name} 的名称',
   'browserSettings.cancelRenameLabel': '取消重命名浏览器配置 {name}',
@@ -1942,7 +1942,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.authRequiredWith': '{name} 需要先登录（{methods}）',
   'harnessCatalog.unavailable': '读取 {name} 的模型失败',
   'harnessCatalog.probeFailedDetail':
-    '无法读取 {name} 的模型目录。可在任务里直接选择咕咕网关的模型，或检查 {name} 的登录状态后重试。',
+    '无法读取 {name} 的模型目录。可在 Agent 里直接选择咕咕网关的模型，或检查 {name} 的登录状态后重试。',
   'harnessCatalog.retry': '重试',
   'guguCatalog.reason.not-routable': '咕咕模型尚未对此 Agent 开放',
   'guguCatalog.reason.no-identity-chat': '咕咕模型暂不支持 Chat UI 形态的 Agent',

@@ -63,7 +63,7 @@ it.each([false, true])('shows session_message words and recipient count and reta
   expect(host.querySelector<HTMLElement>('[data-sent-message-body="8417511d-8f36-4cbc-8cbb-81ce9f97df73"]')?.textContent).toBe('Group message control');
   const destinations = conversation ? [...host.querySelectorAll('[data-slot="sent-to"]')].map(e => e.getAttribute('aria-label'))
     : [...host.querySelectorAll('[data-agent-send-to]')].map(e => e.textContent);
-  expect(destinations).toEqual(['Sent to 2 tasks', 'Sent to Design review']);
+  expect(destinations).toEqual(['Sent to 2 agents', 'Sent to Design review']);
   await page.screenshot({ path: `__screenshots__/sent-output-1332/${conversation ? 'conversation' : 'session'}-messages.png` });
 });
 

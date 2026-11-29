@@ -750,7 +750,7 @@ export const enUSSessionWorkflowMessages = {
   'taskError.sessionStartRetry': 'Retry',
   'taskError.sessionStartRetrying': 'Retrying…',
   'taskError.runtimeUpgradeRequired':
-    'This task needs {harnessName} {supportedFloor} or newer. The copy in use is {installedVersion}.',
+    'This agent needs {harnessName} {supportedFloor} or newer. The copy in use is {installedVersion}.',
   'taskError.runtimeUpgradeExecutable': 'Copy in use: {executable}',
   'taskError.runtimeUpgradeOpenInstaller': 'Install or update {harnessName}',
   'taskError.runtimeUpgradeSelfHint': 'The task retries when you close the panel. You can also upgrade your own copy, then retry. Gugu does not change copies it did not install.',

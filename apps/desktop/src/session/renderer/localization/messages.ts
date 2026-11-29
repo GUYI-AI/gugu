@@ -747,7 +747,7 @@ const enUSCoreMessages = {
   'settings.contextBarShown': 'shown',
   'settings.confirmBeforeArchive': 'Ask before archiving',
   'settings.confirmBeforeArchiveDescription':
-    'Confirm before a task is archived. When off, tasks are archived immediately. Choosing “Do not ask again” in the archive dialog turns this off; turn it back on here.',
+    'Confirm before an agent is archived. When off, agents are archived immediately. Choosing “Do not ask again” in the archive dialog turns this off; turn it back on here.',
   'settings.confirmBeforeArchiveAsk': 'ask',
   'settings.confirmBeforeCancelAndSend': 'Ask before sending during a reply',
   'settings.confirmBeforeCancelAndSendDescription':
@@ -839,7 +839,7 @@ const enUSCoreMessages = {
   'chat.providerSessionMissingAction': 'Start again',
   'chat.providerSessionMissingActionBusy': 'Starting…',
   'chat.providerSessionMissingLegacyDescription':
-    'The previous conversation history is no longer available, and this task cannot be started again. Archive it to continue.',
+    'The previous conversation history is no longer available, and this agent cannot be started again. Archive it to continue.',
   'chat.loading': 'Loading chat...',
   'chat.startingSession': 'Starting agent...',
   'chat.startingSessionChecking': 'Checking the {engine} executable since {since}.',
@@ -900,9 +900,9 @@ const enUSCoreMessages = {
   // ⚠️ 平台模型**中途能换了**(#5160 的重开那一跳),所以这句 ❌ 不再是「还没做」——
   //    它现在只落在「目录里压根没有这一条」那一态上,别把它写回旧口径。
   'composer.modelNotInCatalog':
-    'Gugu no longer offers this model for this agent, so this task cannot use it. Choose another model.',
+    'Gugu no longer offers this model for this agent, so it cannot use it. Choose another model.',
   'composer.effortLockedToSession':
-    'This task did not report a thinking level, so it cannot be changed during the task. Choose one when you create the task.',
+    'This agent did not report a thinking level, so it cannot be changed while it runs. Choose one when you create the agent.',
   'composer.default': 'Default',
   'composer.defaultValue': 'Default ({value})',
   'composer.stopGeneration': 'Stop generation',
@@ -2104,7 +2104,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'settings.contextBarShown': '显示',
   'settings.confirmBeforeArchive': '归档前询问',
   'settings.confirmBeforeArchiveDescription':
-    '归档会话前弹出确认框。关闭后将直接归档。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
+    '归档 Agent 前弹出确认框。关闭后将直接归档。在确认框中选择「不再询问」会关闭此项，可在此重新开启。',
   'settings.confirmBeforeArchiveAsk': '询问',
   'settings.confirmBeforeCancelAndSend': '回复进行中直接发送前询问',
   'settings.confirmBeforeCancelAndSendDescription':
@@ -2190,7 +2190,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'chat.providerSessionMissingAction': '重新开始',
   'chat.providerSessionMissingActionBusy': '正在开始…',
   'chat.providerSessionMissingLegacyDescription':
-    '之前的对话记录已不可用，此会话也无法重新开始。请将其归档后继续。',
+    '之前的对话记录已不可用，此 Agent 也无法重新开始。请将其归档后继续。',
   'chat.loading': '正在加载对话...',
   'chat.startingSession': '正在启动 Agent...',
   'chat.startingSessionChecking': '自 {since} 起正在检查 {engine} 可执行文件。',
@@ -2246,9 +2246,9 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'composer.fastModeLabel': '快速模式',
   'composer.effortLocked': '此 Agent 当前无法更改思考档位。',
   'composer.modelNotInCatalog':
-    '咕咕已不再为此 agent 提供该模型，此会话无法使用它。请选择其他模型。',
+    '咕咕已不再为此 agent 提供该模型，此 Agent 无法使用它。请选择其他模型。',
   'composer.effortLockedToSession':
-    '此会话未报告思考档位，无法在会话中途更改。请在创建会话时选择。',
+    '此 Agent 未报告思考档位，无法在运行中途更改。请在创建 Agent 时选择。',
   'composer.default': '默认',
   'composer.defaultValue': '默认（{value}）',
   'composer.stopGeneration': '停止生成',
