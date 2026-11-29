@@ -1,5 +1,5 @@
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { isDmFriendshipRequired, messageForUser } from '../lib/userFacingError'
+import { messageForUser, serverDenial } from '../lib/userFacingError'
 import { openTopicChat } from '../hooks/useTopicSurface'
 import type { AppForwardFilesDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { AttachmentsError, commitAttachment, forwardAttachment, shareAttachment, type CommitArgs } from '@gugu/core/cloud/attachmentsApi'
@@ -254,7 +254,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         const name = chat && chatDisplayName(chat, chat.peer_user_id ? io.identity(chat.peer_user_id)?.display_name : null)
         const chatName = name || i18n.t('outbox.chatById', { ns: 'messaging', id: record.chatId })
         failureFor(record).begin().failed({ title: i18n.t('outbox.offscreenFailure', { ns: 'messaging', chatName }), tier: 'error',
-          ...(isDmFriendshipRequired(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
+          ...(serverDenial(record.lastError) ? { description: messageForUser(record.lastError) } : {}) })
       }
     }
   }

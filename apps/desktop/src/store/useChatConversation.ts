@@ -45,8 +45,6 @@ export function useChatConversation(chatId: string | null, access: ChatConversat
     loadingOlder: messageWindow.loading === 'older', loadingMessages: state.loading,
     messagesError: access.errorOf(chatId), activeThreadRootId, threadMessages, loadingThread, threadScope }
 }
-export type ChatConversation = ReturnType<typeof useChatConversation>
-
 /** A viewport resolves its chat independently of whether the viewer has an inbox row for it. */
 export function useChatLine(chatId: string | null, access: ChatConversationAccess, chats: readonly ChatItem[], subscribe: ChatContextValue['subscribeAccountRevision']) {
   const line = useChatConversation(chatId, access)

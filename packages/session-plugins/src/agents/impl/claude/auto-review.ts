@@ -4,7 +4,6 @@ import { flattenSelectOptions, meetsReviewModeRequirements, meetsReviewModeVersi
 import { cliRefusesAutoMode } from '@gugu/session-core/models/auto-review-model';
 
 export const CLAUDE_REVIEWER_MODEL = 'claude-haiku-5-5';
-export const CLAUDE_AUTO_REVIEW_MIN_VERSION = '2.1.302';
 
 export type ClaudeAutoReviewer = { label: string; kind: 'platform' | 'connection' };
 

@@ -9,7 +9,6 @@ import { ChatListPanel } from './ChatListPanel'
 import { InnerSidebarTopics } from './chat/InnerSidebarTopics'
 import { INNER_SIDEBAR_TOPICS_SLOT_PREFIX } from '../lib/innerSidebarBridge'
 import { useMarkChatsRead } from '../hooks/useMarkChatsRead'
-import { useAssistantShell } from '../session/renderer/features/assistant/assistant-shell'
 
 installShellSlots()
 
@@ -36,10 +35,9 @@ export function ChatListSlotHost() {
     take()
     return subscribeShellChatActions(take)
   }, [markRead])
-  const assistant = useAssistantShell()
   useEffect(() => {
-    publishSidebarChatSignals(sidebarChatSignals(chats, assistant, !loadingChats))
-  }, [chats, assistant, loadingChats])
+    publishSidebarChatSignals(sidebarChatSignals(chats, !loadingChats))
+  }, [chats, loadingChats])
   const slots = readShellSlots()
   const targets = useSyncExternalStore(
     (listener) => slots?.subscribeSlots(listener) ?? (() => undefined),

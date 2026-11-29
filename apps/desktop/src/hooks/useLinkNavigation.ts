@@ -19,12 +19,13 @@ import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '../lib/identityDirectoryBridge'
 import { openOwnedAgentFile } from '../lib/ownedAgentConversation'
+import { ASSISTANT_PROMOTED } from '../session/shared/extensions/assistant-entry'
 
 /**
  * Whether the assistant's tasks have their place here: the phone's own layer, or on a computer the assistant App (the one
- * decision, lib/assistantEntry.ts). Not: the task is an ordinary one, opened as any chat or session is.
+ * decision, lib/assistantEntry.ts). Not (always, while it is retired): the task is an ordinary one, opened as any chat or session is.
  */
-const assistantTasksHavePlace = () => readMobileShell() || assistantAppUsable()
+const assistantTasksHavePlace = () => ASSISTANT_PROMOTED && (readMobileShell() || assistantAppUsable())
 
 /** The navigation belongs to the chat shell, not a Markdown renderer or an agent. */
 export function useLinkNavigation(input: {

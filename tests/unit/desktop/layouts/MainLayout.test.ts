@@ -207,8 +207,15 @@ const phoneAssistantMock = vi.hoisted(() => ({
     stage: { stage: 'cloud-loading' } as { stage: string },
   },
 }))
+// The assistant is retired (assistant-entry.ts ASSISTANT_PROMOTED off); these cases pin what its entries do while it is a feature.
+const promotion = vi.hoisted(() => ({ on: true }))
+vi.mock('../../../../apps/desktop/src/session/shared/extensions/assistant-entry', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  get ASSISTANT_PROMOTED() { return promotion.on },
+}))
+afterEach(() => { promotion.on = true })
 vi.mock('../../../../apps/desktop/src/mobile/assistant/usePhoneAssistant', () => ({
-  usePhoneAssistant: () => phoneAssistantMock.state,
+  usePhoneAssistant: (enabled: boolean) => enabled ? phoneAssistantMock.state : { ...phoneAssistantMock.state, available: false, assistant: null, chatId: null },
 }))
 vi.mock('../../../../apps/desktop/src/mobile/assistant/MobileAssistantTab', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
@@ -1003,9 +1010,10 @@ describe('MainLayout', () => {
     expect(layerOpen('mobile-settings-layer')).toBe(true)
     expect(harness.container.querySelector(`[data-testid="mock-settings-panel"][data-section="${section}"]`)).not.toBeNull()
   })
-  // The assistant is not promoted (assistant-entry.ts ASSISTANT_PROMOTED): no pinned row in 消息, even for an account that has
+  // The assistant is retired (assistant-entry.ts ASSISTANT_PROMOTED): no pinned row in 消息, even for an account that has
   // one — its private chat is a chat in the list like any other.
   it('pins no 咕咕 row in 消息, even with an assistant', async () => {
+    promotion.on = false
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
     phoneAssistantMock.state.available = true
