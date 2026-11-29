@@ -663,7 +663,7 @@ async function sessionElsewhere(place: WorkspacePlace): Promise<{ sessionId: str
  */
 async function agentSessionElsewhere(deviceId: string, agentId: string): Promise<{ sessionId: string; projectId: string | null }> {
   const { otherMachines } = await import('@main/core/sessions/session-family');
-  const { sessions, unreached } = await otherMachines().sessions(null, { fresh: true });
+  const { sessions, unreached } = await otherMachines().sessions(null, { fresh: true, deviceId });
   const row = sessions.find((each) => each.deviceId === deviceId && each.session.agent?.userId === agentId);
   if (row) return { sessionId: row.session.conversationId, projectId: row.session.projectId || null };
   const unasked = unreached.some((machine) => machine.deviceId === deviceId || machine.deviceId === null)

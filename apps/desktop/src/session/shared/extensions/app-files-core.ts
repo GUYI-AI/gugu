@@ -426,31 +426,28 @@ export type AppChat = Pick<ExtensionChat, 'id' | 'name' | 'kind'> & { lastMessag
  * A group's folders, as `viewerId` has them: the working directories of the viewer's own agents among its members that are
  * not archived (identity.active_users device_id + local_path; only an agent's owner reads its path), one per machine and path. Each is named by the agent there whose
  * row changed last (`folder:<device>/<agent>`): the machine finds that agent's working copy itself.
+ * One round trip: the group's members, the viewer's agents and the viewer's devices are read side by side (an account has
+ * few agents and devices; a group may have many members).
  */
 async function agentFoldersOfChat(token: string, viewerId: string, chatId: string): Promise<ExtensionChatFolder[]> {
-  const members = await chatClient(token).from('active_members').select('user_id').eq('chat_id', chatId);
-  if (members.error) throw new AppFileError('failed', members.error.message);
-  const memberIds = ((members.data as { user_id: string }[] | null) ?? []).map((member) => member.user_id).filter((id) => id !== viewerId);
-  if (!memberIds.length) return [];
   const identity = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
   type AgentRow = { id: string; device_id: string; local_path: string; updated_at: string };
-  const agents = await fetchInChunks(memberIds, async (chunk) => {
-    const { data, error } = await identity.from('active_users').select('id, device_id, local_path, updated_at').in('id', chunk)
-      .eq('type', 'agent').eq('owner_user_id', viewerId).not('device_id', 'is', null).not('local_path', 'is', null);
-    if (error) throw new AppFileError('failed', error.message);
-    return (data as AgentRow[] | null) ?? [];
-  });
+  type DeviceRow = { device_id: string; label: string | null; hostname: string | null; status: string };
+  const [members, agents, devices] = await Promise.all([
+    chatClient(token).from('active_members').select('user_id').eq('chat_id', chatId),
+    identity.from('active_users').select('id, device_id, local_path, updated_at')
+      .eq('type', 'agent').eq('owner_user_id', viewerId).not('device_id', 'is', null).not('local_path', 'is', null),
+    identity.from('gugu_devices').select('device_id, label, hostname, status').eq('user_id', viewerId),
+  ]);
+  for (const read of [members, agents, devices]) if (read.error) throw new AppFileError('failed', read.error.message);
+  const memberIds = new Set(((members.data as { user_id: string }[] | null) ?? []).map((member) => member.user_id));
   const byPlace = new Map<string, AgentRow>();
-  for (const agent of [...agents].sort((a, b) => b.updated_at.localeCompare(a.updated_at))) {
+  for (const agent of [...((agents.data as AgentRow[] | null) ?? [])].filter((row) => memberIds.has(row.id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))) {
     const key = `${agent.device_id}\0${agent.local_path}`;
     if (!byPlace.has(key)) byPlace.set(key, agent);
   }
-  if (!byPlace.size) return [];
-  const places = [...byPlace.values()].sort((a, b) => a.device_id.localeCompare(b.device_id) || a.local_path.localeCompare(b.local_path));
-  const machines = await identity.from('gugu_devices').select('device_id, label, hostname, status').in('device_id', [...new Set(places.map((place) => place.device_id))]);
-  if (machines.error) throw new AppFileError('failed', machines.error.message);
-  const machineOf = new Map(((machines.data ?? []) as { device_id: string; label: string | null; hostname: string | null; status: string }[]).map((device) => [device.device_id, device]));
-  return places.map((place) => {
+  const machineOf = new Map(((devices.data as DeviceRow[] | null) ?? []).map((device) => [device.device_id, device]));
+  return [...byPlace.values()].sort((a, b) => a.device_id.localeCompare(b.device_id) || a.local_path.localeCompare(b.local_path)).map((place) => {
     const machine = machineOf.get(place.device_id);
     return {
       workspace: folderWorkspace(place.device_id, place.id),
@@ -486,7 +483,7 @@ export async function extensionChatOf(
   if (row.kind === 'group') {
     // A chat whose folders cannot be read now is still that chat: its own files must not go with them.
     const folders = await agentFoldersOfChat(token, viewerId, row.id).catch((error: unknown) => {
-      coreLogger('app-files').warn({ chatId: row.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a project group could not be read');
+      coreLogger('app-files').warn({ chatId: row.id, error: error instanceof Error ? error.message : String(error) }, 'The folders of a group could not be read');
       return [];
     });
     return { id: row.id, name: row.name ?? '', kind: 'group', groupId: row.id, ...(folders.length ? { folders } : {}) };

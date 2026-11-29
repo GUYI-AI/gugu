@@ -503,11 +503,12 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
    * 别的机器上的会话:每台在线机器报界面那份列表(手机目录读的同一个方法),整行交回。离线的机器只报 `since` 之后
    * 还在线过的(更早就离线的上面不可能有这棵树的 child);`since` = null 全报。
    */
-  const eachMachine = async (since: string | null, options: { fresh?: boolean } | undefined, each: (device: Device, listed: Awaited<ReturnType<typeof sessionsOn>>) => void) => {
+  const eachMachine = async (since: string | null, options: { fresh?: boolean; deviceId?: string } | undefined, each: (device: Device, listed: Awaited<ReturnType<typeof sessionsOn>>) => void) => {
     const { thisDeviceId, rows } = await devices()
     const sinceMs = since ? Date.parse(since) : Number.NEGATIVE_INFINITY
     const unreached: UnreachedMachine[] = []
-    await Promise.all(rows.filter((row) => row.device_id !== thisDeviceId).map(async (device) => {
+    const asked = rows.filter((row) => row.device_id !== thisDeviceId && (!options?.deviceId || row.device_id === options.deviceId))
+    await Promise.all(asked.map(async (device) => {
       if (!isAgentHostDevice(device)) {
         unreached.push({ deviceId: device.device_id, label: device.label, detail: noTaskRuntime(device).message })
         return

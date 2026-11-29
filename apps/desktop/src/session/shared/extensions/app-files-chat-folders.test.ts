@@ -49,7 +49,7 @@ describe("a group's folders", () => {
       { id: 'h', type: 'human', owner_user_id: null },
     ];
     tables.active_members = ['me', 'a1', 'a2', 'a3', 'archived', 'removed', 'theirs', 'nowhere', 'h'].map((user_id) => ({ chat_id: GROUP, user_id }));
-    tables.gugu_devices = [{ device_id: 'dev-a', label: 'Laptop', hostname: 'lap', status: 'online' }];
+    tables.gugu_devices = [{ device_id: 'dev-a', user_id: 'me', label: 'Laptop', hostname: 'lap', status: 'online' }, { device_id: 'dev-c', user_id: 'someone', label: 'Theirs', hostname: 'th', status: 'online' }];
     const chat = await extensionChatOf('token', GROUP, ME, { identities: async () => [] });
     expect(chat?.folders).toEqual([
       { workspace: 'folder:dev-a/a2', path: '/x', machine: 'Laptop', online: true },

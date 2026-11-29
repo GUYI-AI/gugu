@@ -654,6 +654,13 @@ describe('the family across machines', () => {
     }])
   })
 
+  it('asks only the named machine when one is named', async () => {
+    const listDevices = async () => [device('dev-a', 'this box', true), device('dev-b', 'gpu server', true), device('dev-d', 'mini', true)]
+    const { xm, call } = makeCrossMachine(async () => ({ result: { sessions: [] } }), { listDevices })
+    expect(await xm.sessionsElsewhere(null, { fresh: true, deviceId: 'dev-d' })).toEqual({ sessions: [], unreached: [] })
+    expect(call.mock.calls.map(([deviceId, type]) => [deviceId, type])).toEqual([['dev-d', 'sessionTimeline.sessionsList']])
+  })
+
   it('archives one session there with the method the phone uses, says why it did not, and refuses an offline machine', async () => {
     const { xm, call } = makeCrossMachine(async (_deviceId, _type, { args }) =>
       (args[0] as { conversationId: string }).conversationId === 's1'
