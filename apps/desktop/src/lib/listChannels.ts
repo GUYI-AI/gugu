@@ -27,7 +27,7 @@ export type LineEvent =
   /** My agent's message for me (not a whisper). A group's head channel carries it too; a direct conversation only this. */
   | { kind: 'sent'; chat_id: string; seq: number; message_id: string; preview: Preview | null }
   /** My read position in this conversation. */
-  | { kind: 'read'; chat_id: string; last_read_seq: number }
+  | { kind: 'read'; chat_id: string; last_read_seq: number; version: number }
   /**
    * My seat changed (from any of my devices): pin or mute at the seat's `version`; hidden (its time, null when shown
    * again) and my activity in a native conversation (at its own revision) carry no seat version.
@@ -115,7 +115,7 @@ export function readUserChannelEvent(event: string, payload: unknown, viewerId: 
       return [{ kind: 'sent', chat_id: chatId, seq: count(raw, 'seq', what), message_id: text(raw, 'message_id', what),
         preview: record(raw.preview, `${what} preview`) }]
     case 'self':
-      if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what) }]
+      if (raw.kind === 'read') return [{ kind: 'read', chat_id: chatId, last_read_seq: count(raw, 'value', what), version: count(raw, 'version', what) }]
       if (raw.kind === 'pin') {
         if (typeof raw.value !== 'boolean') throw new Error(`${what} pin requires a boolean value`)
         return [{ kind: 'seat', chat_id: chatId, version: count(raw, 'version', what), is_pinned: raw.value }]

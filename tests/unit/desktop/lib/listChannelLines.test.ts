@@ -2,6 +2,7 @@
 // @@@list-channels — list lines kept current by the chat channels: what each payload means, and what the projection
 // does with it (applied in place with no request, or one list_rows for that conversation).
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
 import { displayIdentity } from '../../../support/testHarness'
 import type { LineEvent } from '../../../../apps/desktop/src/lib/listChannels'
 
@@ -92,7 +93,7 @@ describe('channel payloads → list-line events', () => {
     expect(readUserChannelEvent('sent', { chat_id: 'd-1', ev: 3, row: { id: 'm', seq: 3, is_whisper: true } }, ME)).toEqual([])
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'pin', value: true, version: 2 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 2, is_pinned: true }])
     expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'mute', value: 'none', version: 3 }, ME)).toEqual([{ kind: 'seat', chat_id: 'd-1', version: 3, notification_level: 'none' }])
-    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7 }])
+    expect(readUserChannelEvent('self', { chat_id: 'd-1', kind: 'read', value: 7, version: 2 }, ME)).toEqual([{ kind: 'read', chat_id: 'd-1', last_read_seq: 7, version: 2 }])
     expect(readUserChannelEvent('list', { chat_id: 'g-2', kind: 'joined' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['g-2'] }])
     expect(readUserChannelEvent('row', { chat_id: 'd-1' }, ME)).toEqual([{ kind: 'reread', chat_ids: ['d-1'] }])
     // aa5b596 channel samples, steps 16 and 20: hidden carries its time (null when shown again), activity its revision.
@@ -183,14 +184,27 @@ describe('list lines from channel events', () => {
   it('a read: to the tail clears the row in place; short of it, one list_rows for that row', async () => {
     const projection = await started()
     await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
-    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3 }], '5', signal())
+    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
     expect(calls).toEqual([])
     await projection.applyChannel([news('d-1', 2, 2, 'x'), news('d-1', 3, 3, 'y')], '5', signal())
     rowsByKey.set('rpc:list_rows', [listRow('d-1', 3, null, { first_unread: { message_id: 'd-1-m3', seq: 3 } })])
-    rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2 }], '5', signal())
+    rows = await projection.applyChannel([{ kind: 'read', chat_id: 'd-1', last_read_seq: 2, version: 9 }], '5', signal())
     expect(lineReads()).toEqual([['d-1']])
     expect(row(rows, 'd-1')).toMatchObject({ first_unread: { message_id: 'd-1-m3', seq: 3 } })
+  })
+
+  it('my read moves my seat: the next message from someone else is unread again, over the store\'s own read of the row', async () => {
+    const projection = await started()
+    await projection.applyChannel([news('g-1', 5, 2, 'a'), news('g-1', 6, 3, 'b')], '5', signal())
+    let rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
+    expect(row(rows, 'g-1')).toMatchObject({ last_read_seq: 3, read_state_version: 9, first_unread: null })
+    // The store read the row to 3 itself (its optimistic tuple, one version past the seat it read).
+    const local = { ...row(rows, 'g-1')!, read_state_version: 10 }
+    rows = await projection.applyChannel([news('g-1', 7, 4, 'after I left')], '5', signal())
+    const [shown] = mergeFetchedChatsPreservingActiveLocal([row(rows, 'g-1')!], [local], null)
+    expect(shown).toMatchObject({ last_read_seq: 3, first_unread: { message_id: 'g-1-m4', seq: 4 } })
+    expect(calls).toEqual([])
   })
 
   it('a read to the newest message I can see clears the row in place, though whispers I cannot see come after it', async () => {
@@ -198,7 +212,7 @@ describe('list lines from channel events', () => {
     rowsByKey.set('rpc:list_rows', [listRow('g-1', 5, 4, { preview: preview('g-1', 3, 'last I can see'),
       first_unread: { message_id: 'g-1-m3', seq: 3 }, calls: 1 }), listRow('t-1', 1, 4), listRow('d-1', 1, null)])
     const projection = await started()
-    const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3 }], '5', signal())
+    const rows = await projection.applyChannel([{ kind: 'read', chat_id: 'g-1', last_read_seq: 3, version: 9 }], '5', signal())
     expect(row(rows, 'g-1')).toMatchObject({ first_unread: null, calls: 0, first_call: null })
     expect(calls).toEqual([])
   })

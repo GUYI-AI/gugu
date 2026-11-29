@@ -773,6 +773,19 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           noteHead(event.group_id, event.head_seq)
           continue
         }
+        if (event.kind === 'read') {
+          // My read is my seat's cursor too, at the seat's version: the row's read tuple comes from the seat, and a
+          // local read the seat has not reached is kept over the row (mergeFetchedChatsPreservingActiveLocal).
+          const key = entityKey('membership', membershipId(event.chat_id, viewerId))
+          const current = cache.get(key)
+          const seat = current?.value as MembershipValue | null | undefined
+          if (current && seat && event.version > seat.version) {
+            const next: MembershipValue = { ...seat, version: event.version, last_read_seq: Math.max(seat.last_read_seq, event.last_read_seq) }
+            cache.set(key, { value: next as unknown as Cell['value'], stamp: current.stamp })
+            membersByChat.get(event.chat_id)?.set(viewerId, next)
+            unpublished.add(key)
+          }
+        }
         const state = line(event.chat_id)
         if (!state || reread.has(event.chat_id)) { reread.add(event.chat_id); continue }
         if (event.kind === 'read') {
