@@ -65,9 +65,7 @@ import type {
 } from '@gugu/core/shared/types/chat'
 import {
   loadMessageOverlays,
-  revalidateMessageWindow,
   type MessageOverlay,
-  type WindowRevalidation,
 } from './chatMessageRevalidation'
 import {
   uploadCanonicalGroupAvatar,
@@ -80,8 +78,6 @@ import { currentGroupAdmin } from './groupAdmin'
 import { hideListedConversation } from './hideListedConversation'
 export type {
   MessageOverlay,
-  MessageMutationPatch,
-  WindowRevalidation,
 } from './chatMessageRevalidation'
 
 type GroupCollabMemberRow = {
@@ -393,18 +389,6 @@ export const chatService = {
    *  full load doesn't let mutable overlays (which have no realtime for reactions/retract) go stale. */
   async fetchMessageOverlays(messages: readonly Pick<MessageItem, 'id' | 'chat_id'>[], userId: string): Promise<Map<string, MessageOverlay>> {
     return loadMessageOverlays(messages, userId)
-  },
-
-  /** @@@msg-cache (#621/P2/#947) - bounded reopen revalidation over the cached window's ids: reactions +
-   *  delivery overlays AND edit/retract body patches AND which ids still exist for this user (deleted rows
-   *  fall out of `presentIds`). gugu has no realtime for delete/edit/retract, so this single bounded sweep
-   *  keeps the persistent L2 cache correct on reopen WITHOUT a body refetch of new messages. The overlay
-   *  fetch and the body-mutation sweep run in parallel. */
-  async revalidateWindow(
-    messageIds: string[],
-    userId: string
-  ): Promise<WindowRevalidation> {
-    return revalidateMessageWindow(messageIds, userId)
   },
 
   /** Insert a new message. seq and last_message fields are set by DB triggers.

@@ -3,9 +3,9 @@ import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { AccountImRepository } from '../lib/imRepository'
 import { chatService } from '../lib/chat'
-import { openConversation, type OpenedConversation } from '../lib/conversationReads'
+import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { readMessagePage } from '../lib/messageIngest'
+import { readMessageCoverage, readMessagePage } from '../lib/messageIngest'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
@@ -53,7 +53,17 @@ export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
   return async (chatId, way, cursor, limit) => {
     if (way === 'older') {
       const local = await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })
-      if (local.covered) return local.rows
+      if (local.covered) {
+        // @@@range-ev — the covered rows are as of local.ev; the conversation is verified up to its newest range's ev.
+        // Behind it: what changed in this span since local.ev comes from changed_in, and the page is read again.
+        const verified = Math.max(0, ...(await readMessageCoverage(userId, chatId)).ranges
+          .filter(range => !range.threadRootId).map(range => range.ev))
+        const first = local.rows[0]
+        if (!first || (local.ev ?? 0) >= verified) return local.rows
+        await refreshStoredRange(userId, { chatId, threadRootId: null, fromSeq: first.seq,
+          toSeq: cursor !== undefined ? cursor - 1 : local.rows[local.rows.length - 1]!.seq, ev: local.ev ?? 0 }, verified)
+        return (await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })).rows
+      }
     }
     return way === 'newer'
       ? chatService.getMessages(chatId, userId, 'loadNewer', limit, undefined, cursor)

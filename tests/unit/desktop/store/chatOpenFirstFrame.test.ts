@@ -52,7 +52,6 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
     getMessages: vi.fn(async (chatId: string) => { await network.promise; return messagesByChat[chatId] ?? [] }),
     getThreadMessages: vi.fn(async () => []),
     markRead: vi.fn(async () => {}),
-    revalidateWindow: vi.fn(),
     sendMessage: vi.fn(async () => {}),
     getMessageById: vi.fn(async () => null),
     fetchMessageOverlays: vi.fn(async () => new Map()),
@@ -198,7 +197,6 @@ describe('打开会话的第一帧', () => {
     vi.mocked(chatService.getMessageById).mockResolvedValue(null)
     scopedFrames.length = 0
     scopedLines.clear()
-    vi.mocked(chatService.revalidateWindow).mockImplementation(async (ids) => ({ overlays: new Map(), mutations: new Map(), presentIds: new Set(ids) }))
     messagesByChat = { chatA: [msgA1], chatB: [msgB1] }
     revisionListeners.clear()
     projectionStub.reset()
@@ -209,44 +207,25 @@ describe('打开会话的第一帧', () => {
     openImRepositoryMock.mockResolvedValue(repository)
   })
 
-  it.each(['foreground', 'online'] as const)('recovers a missed native message after a failed %s read without duplicating the window', async (signal) => {
+  it.each(['foreground', 'online'] as const)('a native %s reads the list, not the open conversation: its channel catches it up', async (signal) => {
     shell.native = true
     network.resolve()
     const harness = await mount()
     const scheduling = coordinatorFactory.mock.calls[0]?.[4] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
     const settled = () => scheduling.beforeRequest(new AbortController().signal)
-    const resume = () => {
-      if (signal === 'foreground') shell.foreground?.()
-      else window.dispatchEvent(new Event('online'))
-    }
     try {
       await act(async () => { select('chatA') })
       shell.visibleChat = 'chatA'
       act(() => followCurrent(true))
       await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1']), WAIT)
       await settled()
-
-      vi.mocked(chatService.getMessages).mockClear().mockRejectedValueOnce(new TypeError('Network request failed'))
-      await act(async () => { resume() })
-      await settled()
-      expect(chatService.getMessages).toHaveBeenCalledTimes(1)
-      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
-
-      // No revision broadcast arrives: the next lifecycle/network signal must
-      // retry the authoritative read, even though the previous read failed.
-      const missed = message({ id: 'missed-while-offline', chat_id: 'chatA', seq: 2, sender_user_id: 'a1', content: 'sent during the outage' })
-      messagesByChat.chatA = [msgA1, missed]
-      network = deferred<void>()
       vi.mocked(chatService.getMessages).mockClear()
-      await act(async () => { resume(); shell.foreground?.(); window.dispatchEvent(new Event('online')) })
-      expect(chatService.getMessages).toHaveBeenCalledTimes(1)
-      await act(async () => { network.resolve(); await settled() })
-      await vi.waitFor(() => expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1', missed.id]), WAIT)
-
-      await act(async () => { resume(); await settled() })
-      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1', missed.id])
-      expect(sharedAccess.read('chatA').messageWindow.messages.filter(row => row.id === missed.id)).toHaveLength(1)
-    } finally { network.resolve(); harness.cleanup() }
+      await act(async () => { if (signal === 'foreground') shell.foreground?.(); else window.dispatchEvent(new Event('online')) })
+      await settled()
+      // Rejoining its channel reads what it missed (events_since / open_chat, conversationChannel); resume adds no read.
+      expect(chatService.getMessages).not.toHaveBeenCalled()
+      expect(framesOf('chatA').at(-1)?.messages.map(row => row.id)).toEqual(['msgA1'])
+    } finally { harness.cleanup() }
   })
 
   it('preserves an older reading window on native resume instead of replacing it with the tail', async () => {
@@ -259,7 +238,6 @@ describe('打开会话的第一帧', () => {
       act(() => followCurrent(false))
       await act(async () => { await Promise.resolve() })
       vi.mocked(chatService.getMessages).mockClear()
-      vi.mocked(chatService.revalidateWindow).mockClear()
       const before = framesOf('chatA').at(-1)?.messages
       await act(async () => { shell.foreground?.() })
       expect(chatService.getMessages).not.toHaveBeenCalled()

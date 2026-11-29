@@ -27,7 +27,6 @@ import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPubl
 import { createChatListProjectionLedger, useChatProjectionBinding, notifyForIngestedMessage } from './chatListProjection'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
 import { bindRepositoryMessageCache } from './chatDiskWindow'
-import { applyMessageWindowRevalidation } from '../lib/chatMessageRevalidation'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, forwardingDeviceFiles, type OutboxWiring } from './chatOutboxWiring'
 import { markLatestThreadRead } from '../lib/chatUnreadLocator'
@@ -334,30 +333,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     return true
   }, [applyFreshMessageSnapshot, cache, memberReadPorts, noteCommittedMessages, userId])
 
-  // ── #621 incremental spine ────────────────────────────────────────────────
-  // @@@msg-cache (#621/P2/#947) — revalidate only cached, settled ids on open/reconnect, bounded by window size.
-  // Patch mutable overlays/body fields and remove confirmed missing rows so cold reopen cannot resurrect them.
-  // Never query/drop optimistic rows; failed chunks preserve their ids and cannot block opening.
-  const revalidateWindowOverlays = useCallback(
-    async (chatId: string, throwOnError = false) => {
-      if (!userId) return
-      const epoch = getMessageSnapshotEpoch(chatId)
-      const cached = cache.rows(chatId)
-      if (!cached || cached.length === 0) return
-      const ids = cached.filter((m) => m.seq >= 0).map((m) => m.id)
-      if (ids.length === 0) return
-      try {
-        const revalidation = await chatService.revalidateWindow(ids, userId)
-        if (epoch !== getMessageSnapshotEpoch(chatId) || imRepositoryScope.disposed) return
-        const queriedIds = new Set(ids)
-        setMessagesAndCache((rows) => applyMessageWindowRevalidation(rows, queriedIds, revalidation), chatId)
-      } catch (err) {
-        if (!isLifecycleCancellation(err)) console.error('[ChatStore] revalidateWindowOverlays failed', err) // #2187 取消≠失败
-        if (throwOnError) throw err
-      }
-    },
-    [cache, getMessageSnapshotEpoch, imRepositoryScope, setMessagesAndCache, userId],
-  )
   const refreshMessages = useCallback(async (chatId = activeChatIdRef.current ?? undefined) => {
     if (!chatId || !userId) return
     const epoch = getMessageSnapshotEpoch(chatId)
@@ -368,11 +343,10 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         chatService.getOtherMembersReadSeqs(chatId, userId),
       ]))
       applyMessagesSnapshot(chatId, msgs, readSeqs, epoch)
-      await revalidateWindowOverlays(chatId)
     } finally {
       revalidateInFlightRef.current.delete(chatId)
     }
-  }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, revalidateWindowOverlays, userId])
+  }, [applyMessagesSnapshot, getMessageSnapshotEpoch, trackMessageRead, userId])
 
   const loadHistoryPage = useCallback(async (direction: 'older' | 'newer' | 'latest', chatId = activeChatIdRef.current, viewport?: ConversationViewport) => {
     if (!userId || !chatId) return
@@ -384,14 +358,13 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         if (direction === 'latest') cache.establishTail(window.chatId, window.messages)
         else cache.update(window.chatId, (rows) => mergeMessagesById(rows, window.messages, window.chatId!))
         completeIdentities(window.chatId)
-        await revalidateWindowOverlays(window.chatId)
       }
       if (direction !== 'older' && window.chatId) noteFreshMessageRead(window.chatId) // #7199 往新翻 / 回到最新成了:读得到最新的了
     } catch (err) {
       if (!isLifecycleCancellation(err)) console.error('[ChatStore] history page failed', err)
       throw err
     }
-  }, [userId, cache, completeIdentities, noteFreshMessageRead, revalidateWindowOverlays])
+  }, [userId, cache, completeIdentities, noteFreshMessageRead])
   const loadMessageAnchor = useCallback(async (messageId: string, targetChatId = activeChatIdRef.current, viewport?: ConversationViewport, commit?: UnreadLocatorCommit) => {
     if (!userId || !targetChatId) return
     const targetWindow = cache.history(targetChatId, viewport)
@@ -401,9 +374,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       if (!window.hasNewer) cache.establishTail(targetChatId, window.messages)
       else cache.update(targetChatId, (rows) => mergeMessagesById(rows, window.messages, targetChatId))
       completeIdentities(targetChatId)
-      await revalidateWindowOverlays(targetChatId)
     }
-  }, [userId, cache, completeIdentities, revalidateWindowOverlays])
+  }, [userId, cache, completeIdentities])
   const markMessageVisible = useCallback((message: MessageItem) => {
     const chatId = message.chat_id
     if (!userId || !isAppActive() || !cache.isObserved(chatId)) return
@@ -625,8 +597,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     setMessagesAndCache((rows) => rows.map(wish.apply), chatId); setThreadMessagesFor(chatId, (rows) => rows.map(wish.apply))
     await enqueueReaction({ chatId, messageId, userId, emoji, on: wish.on }, wish.reactions)
   }, [cache, setMessagesAndCache, setThreadMessagesFor, userId])
-  const revalidateOverlaysRef = useRef(revalidateWindowOverlays); revalidateOverlaysRef.current = revalidateWindowOverlays
-  useEffect(() => registerReactions((wish) => { void revalidateOverlaysRef.current(wish.chatId) }), [])
+  // The confirmed counts come back on the conversation's channel (a reaction is an event of its message).
+  useEffect(() => registerReactions(), [])
 
   const createGroupChat = useGroupCreation({ userId, loadChats, setChats, toast })
 
@@ -768,15 +740,11 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     subscribe: subscribeChatWindow,
     actions: conversationActions, setFollowingTail: cache.setFollowingTail, errorOf: messageReadFailureOf,
   }), [cache, readChatWindow, subscribeChatWindow, conversationActions, messageReadFailureOf])
-  const refreshOnResume = useCallback(async (id: string) => {
-    if (cache.isFollowingTail(id)) await refreshMessages(id)
-    else await revalidateWindowOverlays(id)
-  }, [cache, refreshMessages, revalidateWindowOverlays])
   const readChatRows = useCallback(async (chatIds: readonly string[]) => {
     if (userId) await chatProjection.readRows(userId, chatIds)
     return chatsRef.current.filter(chat => chatIds.includes(chat.id))
   }, [chatProjection, chatsRef, userId])
-  useChatCatchupResume(catchupPriority, loadChats, refreshOnResume, { get current() { return chatOnScreen() } }, getImRepository)
+  useChatCatchupResume(catchupPriority, loadChats, getImRepository)
   const line = useChatConversation(activeChatId, conversations)
   const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null
   messagesRef.current = line.messages

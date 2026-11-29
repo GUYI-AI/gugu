@@ -1,14 +1,12 @@
-import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem'
 import { agentReaderUserId } from '@gugu/core/shared/ui/messageState'
 import type {
-  MessageContentType,
   MessageDeliveryRefusalReason,
   MessageDeliveryStatus,
   MessageItem,
   ReactionGroup,
 } from '@gugu/core/shared/types/chat'
 import { chatDb } from './supabase'
-import { ingestMessages, readMessagePage } from './messageIngest'
+import { ingestMessages } from './messageIngest'
 
 /** Server overlay facts land on the stored rows inside the store's write queue, merged by the store's own rules. */
 export async function persistMessagePatches(userId: string, patches: { chatId: string; id: string; fields: Partial<MessageItem> }[]): Promise<void> {
@@ -49,45 +47,6 @@ export interface MessageOverlayRows {
 // it was fetched and have no realtime: an edit rewrites content/content_type, a retract stamps
 // retracted_at. A delete (global or delete-for-me) removes the id from the view entirely — that case
 // is reported via `presentIds` below, not here.
-export interface MessageMutationPatch {
-  content: string | null
-  content_type: MessageContentType
-  retracted_at: string | null
-}
-
-// @@@msg-cache (#621/P2/#947) - bounded reopen revalidation result over the cached window's ids. Carries
-// the reaction/delivery overlays AND the edit/retract body patches AND the set of ids that still exist for
-// this user (re-queried with the SAME deleted filters as getMessages). The caller patches surviving rows in
-// place and drops ids missing from `presentIds` — NO body refetch of new messages. This is the second
-// staleness vector the persistent L2 cache introduces: edit/retract/delete-while-closed (no realtime).
-export interface WindowRevalidation {
-  overlays: Map<string, MessageOverlay>
-  mutations: Map<string, MessageMutationPatch>
-  presentIds: Set<string>
-}
-
-export function applyMessageWindowRevalidation(
-  list: MessageItem[],
-  queriedIds: ReadonlySet<string>,
-  result: WindowRevalidation,
-): MessageItem[] {
-  const next: MessageItem[] = []
-  for (const message of list) {
-    // A revalidation response only has authority over the exact id snapshot it queried. A persisted
-    // message can arrive while that request is in flight; absence from an older result says nothing
-    // about the new row and must not erase it from the transcript.
-    if (message.seq < 0 || !queriedIds.has(message.id)) {
-      next.push(message)
-      continue
-    }
-    if (!result.presentIds.has(message.id)) continue
-    const overlay = result.overlays.get(message.id)
-    const mutation = result.mutations.get(message.id)
-    next.push(overlay || mutation ? { ...message, ...(overlay ?? {}), ...(mutation ?? {}) } : message)
-  }
-  return next
-}
-
 // @@@overlay-in-chunked — see git history for full context.
 const OVERLAY_IN_CHUNK = 64
 
@@ -210,53 +169,6 @@ export function foldMessageOverlays(
   return out
 }
 
-// @@@msg-cache (#621/P2/#947) - re-query the cached window's rows from messages_view with the SAME deleted
-// filters getMessages uses, chunked like the overlay fetch. Ids absent from the result were deleted
-// (globally or for this user); ids present carry their current mutable body fields (content /
-// content_type / retracted_at). This is a metadata sweep over already-known ids — never a body refetch
-// of new messages. Fail-soft per chunk: an errored chunk is skipped and its ids treated as present
-// (unknown) so a transient error never deletes cached rows.
-async function loadWindowBodyMutations(
-  messageIds: string[],
-  userId: string
-): Promise<{ mutations: Map<string, MessageMutationPatch>; presentIds: Set<string>; rows: MessageItem[] }> {
-  const mutations = new Map<string, MessageMutationPatch>()
-  const presentIds = new Set<string>()
-  const rows: MessageItem[] = []
-  if (messageIds.length === 0) return { mutations, presentIds, rows }
-  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
-    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
-    const { data, error } = await chatDb
-      .from('messages_view')
-      .select(MESSAGES_VIEW_SELECT)
-      .in('id', chunk)
-      .is('deleted_at', null)
-      .eq('is_imported_history_root', false)
-      .not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
-    if (error) {
-      console.warn(
-        `[chat] window body revalidation failed (offset ${i}/${messageIds.length}): ${error.message}`
-      )
-      // Skip this chunk — treat its ids as present (unknown) so a transient error never deletes rows.
-      for (const id of chunk) presentIds.add(id)
-      continue
-    }
-    // Reuse the canonical row mapper, then keep only the mutable body fields (content / content_type /
-    // retracted_at). Ids that map to null (missing id/chat/sender) are simply skipped.
-    for (const raw of (data ?? []) as RawMessageRow[]) {
-      const item = messageItemFromRow(raw, userId)
-      if (!item) continue
-      rows.push(item)
-      presentIds.add(item.id)
-      mutations.set(item.id, {
-        content: item.content,
-        content_type: item.content_type,
-        retracted_at: item.retracted_at,
-      })
-    }
-  }
-  return { mutations, presentIds, rows }
-}
 
 export async function applyMessageOverlays(items: MessageItem[], userId: string): Promise<MessageItem[]> {
   const overlays = await loadMessageOverlays(items, userId)
@@ -266,21 +178,3 @@ export async function applyMessageOverlays(items: MessageItem[], userId: string)
   }))
 }
 
-export async function revalidateMessageWindow(
-  messageIds: string[],
-  userId: string
-): Promise<WindowRevalidation> {
-  // The window writes below carry the overlays; persisting them separately would write each row twice.
-  const [overlays, { mutations, presentIds, rows }] = await Promise.all([
-    fetchMessageOverlays(messageIds, userId),
-    loadWindowBodyMutations(messageIds, userId),
-  ])
-  for (let i = 0; i < messageIds.length; i += 64) {
-    const local = await readMessagePage(userId, { ids: messageIds.slice(i, i + 64), limit: 64 })
-    await ingestMessages(userId, { writes: [
-      ...rows.filter(row => messageIds.slice(i, i + 64).includes(row.id)).map(row => ({ type: 'put' as const, message: { ...row, ...overlays.get(row.id) } })),
-      ...(local?.rows ?? []).filter(row => !presentIds.has(row.id)).map(row => ({ type: 'delete' as const, chatId: row.chat_id, id: row.id })),
-    ], revisions: [] })
-  }
-  return { overlays, mutations, presentIds }
-}
