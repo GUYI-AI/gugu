@@ -57,7 +57,9 @@ describe('a chat file opened from its message, offline', () => {
     answer = { data: null, error: { message: 'TypeError: fetch failed', code: '' } };
     const target = await files.groupFile(CHAT, ITEM, { version: 1 });
     expect(target).toMatchObject({ chatId: CHAT, itemId: ITEM, name: 'notes.md', file: { version: 1, size: bytes.length } });
-    const opened = await files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 }, target.opening);
+    // A page starts slowly offline: its opening holds no authorization, and is used however late it is taken.
+    const late = { ...target.opening!, expiresAt: Date.now() - 1 };
+    const opened = await files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 }, late);
     expect(new TextDecoder().decode(opened.bytes)).toBe(TEXT);
     expect(opened.access).toBe('ro');
     expect(asked.at(-1)).toMatchObject({ lastKnown: known, version: 1 });

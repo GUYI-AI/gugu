@@ -1000,8 +1000,7 @@ export function createAppFiles(platform: FilesPlatform) {
       version: known.version!, kind: 'file', epoch: 0, pointer: null, system_role: null } as unknown as ItemRow;
     return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
       file: { document: false, contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 },
-      // No authorization rides on it (the server is asked behind the bytes), and a page starts slower offline.
-      opening: { entry: entryOf(row, undefined), epoch: 0, actor, expiresAt: Date.now() + 60_000, known } };
+      opening: { entry: entryOf(row, undefined), epoch: 0, actor, expiresAt: Date.now() + 5_000, known } };
   };
   const openingOf = (row: ItemRow, actor: string, asAgent: string | null = null): { opening?: PreparedChatFile } => {
     if (row.kind !== 'document') return {};
@@ -1031,14 +1030,16 @@ export function createAppFiles(platform: FilesPlatform) {
     if (local) return storedOpen(surface, local.entry, 'ro', local.self, local.file);
     const { token, userId } = await platform.account();
     const actor = surface.asAgent ?? userId;
-    const usable = opening && opening.expiresAt > Date.now() && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
-    if (opening && !usable) platform.warn('File opening authorization was not used; reading the file again', { item: opening.entry.id, expired: opening.expiresAt <= Date.now(), version: args.expectedVersion !== undefined && args.expectedVersion !== opening.entry.version });
+    const named = opening && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
     // The version its message names, the server not reachable when it was clicked: this machine's bytes of it, read-only.
-    // The resolver asks the server once behind them; without them here it asks first, and fails as offline does.
-    if (usable && opening.known) {
+    // No authorization rides on it, so nothing about it expires: the page takes its opening once (`takeOpening`), and the
+    // resolver asks the server once behind the bytes; without them here it asks first, and fails as offline does.
+    if (named && opening.known) {
       const file = (await fileFor(surface, args.ref, opening.known.version ?? undefined, false, opening.known))!;
       return storedOpen(surface, claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
     }
+    const usable = named && opening.expiresAt > Date.now();
+    if (opening && !usable) platform.warn('File opening authorization was not used; reading the file again', { item: opening.entry.id, expired: opening.expiresAt <= Date.now(), version: args.expectedVersion !== undefined && args.expectedVersion !== opening.entry.version });
     const resolved = usable ? null : await resolve(surface, { token, userId }, args.ref);
     const row = resolved?.row;
     if (row?.kind === 'folder') throw notAFile(row);
