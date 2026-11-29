@@ -16,6 +16,9 @@ import { AgentProfilePane } from './AgentProfilePane'
 import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
 import { AssistantLookPane } from './AssistantLookPane'
 import { AgentSharePane } from './AgentSharePane'
+import { useAuth } from '../../store/auth'
+import { Plug } from '@/lib/icons'
+import { AgentWebhookPane } from './AgentWebhookPane'
 import { AgentTasksPane } from './AgentTasksPane'
 import { AgentAiModelPane } from './AgentAiModelPane'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
@@ -34,12 +37,15 @@ export interface AgentSettingsModalProps {
 
 export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = 'profile', zIndex }: AgentSettingsModalProps) {
   const { t } = useTranslation('agents')
+  const { t: messaging } = useTranslation('messaging')
   // 打开时拿到的是一份快照(通讯录把选中的人存在自己的 state 里);资料 / 形象一保存,头部头像与各页要看到新的那份 ——
   // 通讯录里有这个人就读通讯录里最新的。
   const { contacts } = useContactsStore()
   const agent = contacts.find((contact) => contact.id === openedAgent.id) ?? openedAgent
   // 个人助理(owner 11-12):这里只有形象 —— 名字在它 App 资料页的标题上改,定时任务在 App 的任务页,模型在 App 资料页,
   // 分享对个人助理不适用。没有左栏,任何入口(哪怕点名要某一页)都落到形象。
+  const { user } = useAuth()
+  const ownsAgent = !!user && agent.owner_user_id === user.id
   const assistant = useIsAssistantAvatar(agent.id)
   const { presence } = useAgentDisplayStatus(agent.id)
   const headerStatus = useAgentHeaderStatus(agent.id)
@@ -54,7 +60,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
   }, [onClose])
   const [chosenTab, setActiveTab] = useState<AgentSettingsTab>(resolveAgentSettingsTab(initialTab, assistant))
   // 认出它是个人助理可能晚于打开:按此刻认的算,❌ 只看打开那一刻。
-  const activeTab: AgentSettingsTab = assistant ? 'look' : chosenTab
+  const activeTab: AgentSettingsTab = assistant ? 'look' : chosenTab === 'webhooks' && !ownsAgent ? 'profile' : chosenTab
   // @@@1787 手机化(owner 审核:桌面双栏塞 390px 全挤坏)——mobile 单栏状态机:nav 全宽列表 ⇄ 详情页,
   // 出口/返回=左上箭头(手机导航规范),✗ 只留桌面。
   const mobileShell = useMobileShell()
@@ -243,6 +249,10 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
                 {t('settings.nav.aiModel')}
               </button>
 
+            {ownsAgent && <button className={agentSettingsTabClass(activeTab === 'webhooks')} style={mobileTabStyle}
+              data-testid="agent-settings-webhooks" onClick={() => selectTab('webhooks')}>
+              <Plug size={16} />{messaging('group.webhooks.title')}
+            </button>}
           </nav>}
 
           {/* body — render active pane; mobile: 详情层全宽 */}
@@ -270,6 +280,7 @@ export function AgentSettingsModal({ agent: openedAgent, onClose, initialTab = '
             <div className={agentSettingsPaneClass(activeTab === 'aimodel')}>
               <AgentAiModelPane {...paneProps} />
             </div>
+            {ownsAgent && activeTab === 'webhooks' && showDetail && <AgentWebhookPane key={agent.id} agent={agent} />}
             </>}
 
           </div>
