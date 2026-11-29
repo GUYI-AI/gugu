@@ -48,7 +48,8 @@ import {
   type PlannerState,
   type ProjectionBatch,
   type ProjectionOperation,
-  type UnreadValue,
+  type LineValue,
+  type PreviewValue,
 } from './chatProjectionAlgebra'
 import { ACCOUNT_REVISION_CURSOR_KEY, type AccountRevisionOperation } from './accountRevisionRuntime'
 import {
@@ -303,7 +304,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
   const incompleteTouched = (settled: readonly EntityKey[]): EntityKey[] => {
     const missing: EntityKey[] = []
     for (const chatId of touchedChats(settled, userId => chatsByUser.get(userId) ?? [])) {
-      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('preview', chatId), entityKey('unread', chatId)]) {
+      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('line', chatId)]) {
         if (!cache.has(key)) missing.push(key)
       }
     }
@@ -346,18 +347,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       return indexExact(ids, byId)
     },
-    unread: async (ids, signal) => {
-      // 服务端的未读三样,只问这一批脏了的会话(list_rows 按 id 读,delivery contract §4)。
-      // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
-      const { data, error } = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byChat = new Map<string, unknown>()
-      for (const row of (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown } }>) {
-        const value = unreadValue({ ...row, chat_id: row.chat?.id })
-        byChat.set(value.chat_id, value)
-      }
-      return indexExact(ids, byChat)
-    },
     presence: async (ids, signal) => {
       const { data, error } = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
       if (error) throw new Error(error.message)
@@ -369,35 +358,18 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
       return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
     },
-    preview: async (ids, signal, onReferenceRead) => {
-      // @@@chat-list-visibility — list_chat_previews 是 security invoker 的函数 ⇒ 走 `messages` 那套 RLS
-      // (成员门 + `hide_history_before` 门 + whisper 门),列表 preview 与 transcript 消费同一成员可见性。
-      // 每条会话各取最后一条可见、非私语、非待接走的消息,不算回复投影 —— 从前 messages_view 按 ids×4 行
-      // 一起截,忙会话会把安静会话的那一行挤掉。带引用的那几条另带原文(preview_source),供摘要换掉引用块。
-      const { data, error } = await chatDb.rpc('list_chat_previews', { p_chat_ids: [...ids] }).abortSignal(signal)
+    line: async (ids, signal, onReferenceRead) => {
+      // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
+      // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
+      // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
+      const { data, error } = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
       if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string } & Parameters<typeof parseSystemNotice>[0]>
+      const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
+      const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)
       const byChat = new Map<string, unknown>()
-      const latest = new Map<string, typeof found[number]>()
-      for (const row of found) {
-        // 还在等 agent 接走的那种行不画(气泡上说),也不当预览;与 sync_snapshot 的 chat.is_pending_delivery 同一判据。
-        if (latest.has(row.chat_id) || isPendingDelivery(row)) continue
-        latest.set(row.chat_id, row)
-      }
-      const selected = [...latest.values()]
-      const previews = await messagePreviewLines(selected.map(row => ({
-        preview: typeof row.preview === 'string' ? row.preview : null,
-        source: typeof row.preview_source === 'string' ? row.preview_source : null,
-      })), signal, onReferenceRead)
-      for (const [index, row] of selected.entries()) {
-        byChat.set(row.chat_id, {
-          chat_id: row.chat_id,
-          created_at: String(row.created_at),
-          // 只有带引用的行才有原文:先按同一份 AST 把引用块换成摘要再截;其它行照用库里截好的 preview。
-          preview: sendGroupPreview(row.send_group_size) ?? (previews[index] == null ? null : composerCardLine(previews[index])),
-          // 最后一条是系统行:列表按看的人的语言说(systemNotice.ts),❌ 显示那句写进库里的原文。
-          notice: parseSystemNotice(row),
-        })
+      for (const [index, row] of found.entries()) {
+        const value = lineValue({ ...row, chat_id: row.chat?.id }, previews[index]!)
+        byChat.set(value.chat_id, value)
       }
       return indexExact(ids, byChat)
     },
@@ -573,7 +545,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // 我的成员行 + 那条会话本身 + 它的预览与未读。同伴成员行由 membership 那一发顺带带回,
       // 缺失的身份由闭包补 ⇒ 一共 2 波(spec「输入 1」)。
       keys.push(entityKey('membership', membershipId(chatId, viewerId)))
-      for (const family of ['chat', 'preview', 'unread'] as const) keys.push(entityKey(family, chatId))
+      for (const family of ['chat', 'line'] as const) keys.push(entityKey(family, chatId))
     }
     // ❌ 不在这里点名 identity(viewerId):闭包本来就会补它,那时它与对端身份**合成同一发**。
     // 提前点名只会让 identity 族被读两次(两波各一次)—— 波数没变,发数白多一个。
@@ -820,8 +792,8 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-/** One conversation's unread, as list_rows (nested positions) and sync_snapshot's attention (flat columns) give it. */
-export function unreadValue(row: Record<string, unknown>): UnreadValue {
+/** One conversation's list line, as list_rows (nested positions) and sync_snapshot's attention (flat columns) give it. */
+export function lineValue(row: Record<string, unknown>, preview: PreviewValue | null): LineValue {
   const chatId = row.chat_id
   if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
   const position = (nested: unknown, id: unknown, seq: unknown, field: string): ChatMessagePosition | null => {
@@ -833,14 +805,49 @@ export function unreadValue(row: Record<string, unknown>): UnreadValue {
     }
     return { message_id: at.message_id, seq: value }
   }
-  const calls = typeof row.calls === 'string' ? Number(row.calls) : row.calls
-  if (typeof calls !== 'number' || !Number.isInteger(calls) || calls < 0) throw new Error(`unread row for ${chatId} has no calls`)
+  const count = (value: unknown, field: string, nullable = false): number | null => {
+    const number = typeof value === 'string' ? Number(value) : value
+    if (nullable && number == null) return null
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < 0) throw new Error(`unread row for ${chatId} has no ${field}`)
+    return number
+  }
+  const calls = count(row.calls, 'calls')!
+  const latest = count(row.latest_seq, 'latest_seq')!
+  const head = count(row.head_seq, 'head_seq', true)
   return {
     chat_id: chatId,
     first_unread: position(row.first_unread, row.first_unread_id, row.first_unread_seq, 'first_unread'),
     calls,
     first_call: position(row.first_call, row.first_call_id, row.first_call_seq, 'first_call'),
+    preview, latest_seq: latest, order: head ?? latest, news_seq: latest, call_seq: latest, origin: 'read',
   }
+}
+
+/**
+ * The preview line of each list_chat_previews-shaped row (null = nothing visible): what list_rows, sync_snapshot and the
+ * head event carry. A message still waiting for an agent to take it is not a preview (its bubble says so).
+ */
+export async function previewValues(
+  rows: ReadonlyArray<Record<string, unknown> | null>, signal?: AbortSignal, onReferenceRead?: () => void,
+): Promise<Array<PreviewValue | null>> {
+  const shown = rows.map(row => row && !isPendingDelivery(row as Parameters<typeof isPendingDelivery>[0]) ? row : null)
+  const lines = await messagePreviewLines(shown.flatMap(row => row ? [{
+    preview: typeof row.preview === 'string' ? row.preview : null,
+    source: typeof row.preview_source === 'string' ? row.preview_source : null,
+  }] : []), signal, onReferenceRead)
+  let next = 0
+  return shown.map(row => {
+    if (!row) return null
+    const line = lines[next++]
+    return {
+      chat_id: String(row.chat_id),
+      created_at: String(row.created_at),
+      // Only a row that quotes has its source: the quote is replaced by its summary first, then cut.
+      preview: sendGroupPreview(row.send_group_size as number | null | undefined) ?? (line == null ? null : composerCardLine(line)),
+      // A system row as the last message: the list says it in the viewer's language (systemNotice.ts).
+      notice: parseSystemNotice(row as Parameters<typeof parseSystemNotice>[0]),
+    }
+  })
 }
 
 /** 请求过的键一律落位:读到 = 值,没读到 = null(tombstone,spec I3)。 */

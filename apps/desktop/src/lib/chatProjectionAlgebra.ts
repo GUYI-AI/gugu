@@ -17,7 +17,7 @@ import { compareChatsByActivityDesc, fallbackChatName, isRoomChat, mergeConversa
 
 /** 实体族 = 批量取数的单位:一个族一波,该族这一轮要的键按**有界批**放进 `in()`(见 FAMILY_BATCH_KEYS)。 */
 export const ENTITY_FAMILIES = [
-  'chat', 'membership', 'identity', 'unread', 'presence', 'preview', 'override',
+  'chat', 'membership', 'identity', 'line', 'presence', 'override',
 ] as const
 export type EntityFamily = typeof ENTITY_FAMILIES[number]
 
@@ -41,8 +41,8 @@ export const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   chat: IN_FILTER_CHUNK,
   membership: IN_FILTER_CHUNK,
   identity: IN_FILTER_CHUNK,
-  preview: IN_FILTER_CHUNK,
-  unread: Number.POSITIVE_INFINITY,
+  // list_rows reads at most 200 conversations at once.
+  line: 200,
   override: Number.POSITIVE_INFINITY,
   presence: Number.POSITIVE_INFINITY,
 }
@@ -127,15 +127,26 @@ export type MembershipValue = {
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 export type IdentityValue = { id: string } & Record<string, unknown>
-/** A conversation's unread for me (delivery contract §2): the first unread, how many call on me, the first explicit call. */
-export type UnreadValue = { chat_id: string; first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null }
+/**
+ * @@@list-line — what a conversation's list row shows that changes with its messages, read whole by list_rows and
+ * kept current by its channels: the last visible message (preview), the latest seq, and my unread (delivery contract
+ * §2: the first unread, how many call on me, the first explicit call). `order` is the channel number the value is as
+ * of (@@@list-order): its group's head_seq for a group or topic, its latest_seq for a direct chat. `news_seq` /
+ * `call_seq` are the replayable-attention marks (listRowAttention.ts). `origin`: a read or a channel event — at the
+ * same order a read wins.
+ */
+export type LineValue = {
+  chat_id: string; preview: PreviewValue | null; latest_seq: number
+  first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null
+  order: number; news_seq: number; call_seq: number; origin: 'read' | 'event'
+}
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null }
 export type OverrideValue = { alias: string | null }
 
 export type EntityValue =
-  | ChatValue | MembershipValue | IdentityValue | UnreadValue | PresenceValue | PreviewValue | OverrideValue
+  | ChatValue | MembershipValue | IdentityValue | LineValue | PresenceValue | OverrideValue
 
 /**
  * 一格缓存。`value === null` 表示**权威读没有返回该行** —— 那本身就是 tombstone,
@@ -168,7 +179,20 @@ export function compareStamp(left: string, right: string): number {
  */
 export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (!current) return incoming
+  // @@@list-order — a value that says which channel number it is as of is ordered by that number, not by the account
+  // revision: channel events carry no revision. The larger number wins; at the same number a read beats an event.
+  const left = channelOrdered(current.value), right = channelOrdered(incoming.value)
+  if (left && right) {
+    if (right.order !== left.order) return right.order > left.order ? incoming : current
+    return right.origin === 'read' && left.origin === 'event' ? incoming : current
+  }
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
+}
+
+function channelOrdered(value: EntityValue | null): { order: number; origin: 'read' | 'event' } | null {
+  if (!value || typeof value !== 'object') return null
+  const { order, origin } = value as { order?: unknown; origin?: unknown }
+  return typeof order === 'number' && (origin === 'read' || origin === 'event') ? { order, origin } : null
 }
 
 /** 把一批取数结果 join 进缓存。与到达顺序无关(spec I3)。 */
@@ -213,13 +237,13 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
   const { event, chatId, entityId } = operation
   const chatKeys = (): EntityKey[] => {
     if (!chatId) throw new Error(`${event} revision requires chat_id`)
-    return [entityKey('chat', chatId), entityKey('preview', chatId), entityKey('unread', chatId)]
+    return [entityKey('chat', chatId), entityKey('line', chatId)]
   }
   switch (event) {
     case 'chat_meta_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
+      return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? ''), entityKey('override', `group/${chatId ?? ''}`)]
     case 'chat_changed':
-      return [entityKey('chat', chatId ?? ''), entityKey('preview', chatId ?? '')]
+      return [entityKey('chat', chatId ?? ''), entityKey('line', chatId ?? '')]
     case 'message_created':
     case 'message_deleted':
     case 'reaction_changed':
@@ -227,14 +251,14 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
     case 'delivery_changed':
       // 投递只改这条消息还算不算「等 agent 接走」⇒ 预览与未读可能变,会话行(最后一条、序号)不变。
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
-      return [entityKey('preview', chatId), entityKey('unread', chatId)]
+      return [entityKey('line', chatId)]
     case 'chat_members_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
       // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
       // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
       // 自己那一席的私有状态(读位)决定未读三样:这一条变了,未读要跟着重读。
-      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
+      if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('line', chatId)]
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
         : [entityKey('chat', chatId)]
@@ -242,8 +266,8 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
     case 'member_stream_read_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       return entityId
-        ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
-        : [entityKey('unread', chatId)]
+        ? [entityKey('membership', membershipId(chatId, entityId)), entityKey('line', chatId)]
+        : [entityKey('line', chatId)]
     case 'presence_changed':
       if (!entityId) throw new Error(`${event} revision requires entity_id`)
       return [entityKey('presence', entityId)]
@@ -424,9 +448,8 @@ export function missingDependencies(
     if (!cell?.value) continue
     const { family, id } = splitKey(key)
     if (family === 'chat') {
-      // 会话要它的预览与未读;群还要群备注。
-      need(entityKey('preview', id))
-      need(entityKey('unread', id))
+      // 会话要它的列表行(预览与未读);群还要群备注。
+      need(entityKey('line', id))
       if ((cell.value as ChatValue).kind === 'group') need(entityKey('override', `group/${id}`))
       if ((cell.value as ChatValue).kind === 'dm') {
         for (const member of membersOf(id)) if (member.user_id !== viewerId) {
@@ -506,8 +529,9 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
   const peerUserId = isPeerChat ? (source.members(chat.id).find(member => member.user_id !== viewerId)?.user_id ?? null) : null
   // 身份引用只存稳定 id;peer 身份缺行时不把 name='' 当成功投影 ⇒ 该行不发布。
   if (isPeerChat && (!peerUserId || !source.value('identity', peerUserId))) return null
-  const preview = source.value<PreviewValue>('preview', chat.id)
-  const locator = source.value<UnreadValue>('unread', chat.id) ?? null
+  const line = source.value<LineValue>('line', chat.id) ?? null
+  const preview = line?.preview ?? null
+  const locator = line
   const notificationLevel = own.notification_level
   const messageAt = preview ? preview.created_at : chat.last_message_at
   const nativeAt = own.native_personal_activity_at
@@ -540,7 +564,8 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
     last_read_seq: own.last_read_seq,
     read_state_version: own.version,
     member_updated_at: own.updated_at,
-    next_message_seq: chat.next_message_seq,
+    // A channel event moves the line past what the chat row was read at.
+    next_message_seq: Math.max(chat.next_message_seq, (line?.latest_seq ?? 0) + 1),
     is_pinned: own.is_pinned,
     notification_level: notificationLevel,
     is_muted: notificationLevel === 'none',
@@ -634,7 +659,7 @@ export function touchedChats(keys: Iterable<EntityKey>, chatsOf: (userId: string
   const touched = new Set<string>()
   for (const key of keys) {
     const { family, id } = splitKey(key)
-    if (family === 'chat' || family === 'preview' || family === 'unread') touched.add(id)
+    if (family === 'chat' || family === 'line') touched.add(id)
     else if (family === 'membership') touched.add(splitMembershipId(id).chatId)
     else if (family === 'override' && id.startsWith('group/')) touched.add(id.slice('group/'.length))
     else if (family === 'override' || family === 'identity') for (const chatId of chatsOf(id)) touched.add(chatId)

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from './chatProjectionAlgebra'
-import { membershipValue, unreadValue } from './chatProjection'
+import { lineValue, membershipValue } from './chatProjection'
 import { displayIdentityFromRow } from './displayIdentity'
 import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionRuntime'
 import { imSelectors, writeChatRows, type AccountImRepository } from './imRepository'
@@ -42,13 +42,14 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     put('membership', membershipId(member.chat_id, member.user_id), membershipValue(member))
   }
   for (const identity of snapshot.identities) put('identity', identity.id, displayIdentityFromRow(identity))
-  for (const preview of snapshot.previews) put('preview', preview.chat_id, {
-    chat_id: preview.chat_id, created_at: preview.created_at,
-    preview: sendGroupPreview(preview.send_group_size) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
+  // @@@list-line — a conversation's line is its attention row (with latest_seq / head_seq) and its preview row.
+  const previews = new Map(snapshot.previews.map((preview) => [String(preview.chat_id), {
+    chat_id: String(preview.chat_id), created_at: String(preview.created_at),
+    preview: sendGroupPreview(preview.send_group_size as number | null | undefined) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
-  })
-  const unread = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), unreadValue(attention)]))
-  for (const chat of snapshot.chats) put('unread', chat.id, unread.get(String(chat.id)) ?? null)
+  }]))
+  const lines = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), lineValue(attention, previews.get(String(attention.chat_id)) ?? null)]))
+  for (const chat of snapshot.chats) put('line', chat.id, lines.get(String(chat.id)) ?? null)
   const overrides = new Map(snapshot.overrides.map((value) => [value.target_kind === 'group' ? `group/${value.target_id}` : value.contact_user_id, value]))
   for (const identity of snapshot.identities) put('override', identity.id, overrides.get(identity.id) ?? null)
   for (const chat of snapshot.chats) {

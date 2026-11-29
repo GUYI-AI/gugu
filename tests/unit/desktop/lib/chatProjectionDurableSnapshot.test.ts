@@ -136,9 +136,10 @@ describe('warm start adopts the stored list', () => {
     expect(keysetReads()).toBe(0)
   })
 
-  it('a stored conversation whose chat and seat an operation reads still gets its preview and unread read (no partial row)', async () => {
-    rowsByKey.set('rpc:list_chat_previews', [{ chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
-      seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' }])
+  it('a stored conversation whose chat and seat an operation reads still gets its list line read (no partial row)', async () => {
+    rowsByKey.set('rpc:list_rows', [{ chat: { id: 'g-1' }, latest_seq: 1, head_seq: 1, first_unread: null, calls: 0, first_call: null,
+      preview: { chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
+        seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' } }])
     const stored = await storedList()
     const before = stored.rows.find(row => row.id === 'g-1')!
     expect(before.last_message_preview).toBeTruthy()
@@ -149,7 +150,7 @@ describe('warm start adopts the stored list', () => {
       { revision: '11', event: 'chat_members_changed', chatId: 'g-1', entityId: VIEWER, own: true },
     ], '11', signal())
     expect(rows!.find(row => row.id === 'g-1')!.last_message_preview).toEqual(before.last_message_preview)
-    expect(calls.filter(call => call.key === 'rpc:list_chat_previews').flatMap(call => call.ids ?? [])).toContain('g-1')
+    expect(calls.filter(call => call.key === 'rpc:list_rows').flatMap(call => call.ids ?? [])).toContain('g-1')
     expect(keysetReads()).toBe(0)
   })
 
