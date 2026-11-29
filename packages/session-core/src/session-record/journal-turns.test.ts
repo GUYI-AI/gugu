@@ -43,6 +43,18 @@ describe('a recorded turn that ended abnormally', () => {
     expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')])], [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
   });
 
+  it('ends a turn the agent answered through a send that went out, when the model then came back empty', () => {
+    const sent = { kind: 'mcp-tool-call', id: 'rec-3:send', seq: 1, toolCallId: 'send-1', server: 'gugu', tool: 'message_send', title: 'message_send',
+      status: 'done', rawInput: JSON.stringify({ chat_id: 'c1', text: 'WH-ACK-2' }), rawOutput: JSON.stringify({ ok: true }) } as unknown as TranscriptTurn['items'][number];
+    const empty = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream: upstream gateway sent only placeholder chunks without any model output' } as const;
+    const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
+    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual({ kind: 'done' });
+    // Without a send that went out, or with another error, the error is the turn's end.
+    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual(empty);
+    const other = { kind: 'error', reason: 'prompt_failed', detail: '401 Invalid token' } as const;
+    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: other })], [], [cancelled])[0]!.outcome).toEqual(other);
+  });
+
   it('is the same object on every read', () => {
     const record = [turn('rec-3', [prompt('rec-3', 'write')])];
     expect(withJournalTurns(record, [], [runtime])[0]).toBe(withJournalTurns(record, [], [runtime])[0]);

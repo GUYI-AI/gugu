@@ -1,5 +1,6 @@
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
+import { agentSendOf } from './reply-process';
 import { sameTurnKeys } from './runtime-turn';
 
 /**
@@ -53,13 +54,26 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
   // An error the agent recorded is its own account of how the turn ended (CodeBuddy answers an empty model stream
   // with `cancelled`, yet records the error): the runtime's verdict fills in only where the record has none.
-  const outcome = turn.outcome?.kind === 'error' ? turn.outcome : by.outcome ?? turn.outcome;
+  const outcome = turn.outcome?.kind === 'error'
+    ? (answeredThenEmpty(turn, items) ? { kind: 'done' as const } : turn.outcome)
+    : by.outcome ?? turn.outcome;
   const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;
 }
 
 const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'message' && item.role === 'user';
+
+/**
+ * The agent answered through a send that went out, then the model's next step came back empty (CodeBuddy records
+ * "Empty stream: …", category `empty_model_response`, and ends the turn): the turn did what it was for, so it ended,
+ * not failed. The error stays in the agent's record and the journal. Any other error is shown as the turn's end.
+ * @@@answered-then-empty — moves into the reducer with the reply rule when one owner decides turns and replies.
+ */
+function answeredThenEmpty(turn: TranscriptTurn, items: TranscriptTurn['items']): boolean {
+  if (turn.outcome?.kind !== 'error' || !turn.outcome.detail?.startsWith('Empty stream:')) return false;
+  return items.some(item => 'toolCallId' in item && item.status === 'done' && agentSendOf(item, turn) !== null);
+}
 
 /** The record's copy has fewer of the agent's items than the runtime's, or as many with less text. */
 function holdsLess(record: TranscriptTurn, runtime: TranscriptTurn): boolean {
