@@ -165,7 +165,7 @@ export async function convertSampleProject(deps: SampleConversionDeps, seed: Sam
 
 /**
  * 交出去那一刻就从账号上删掉示例(❌ 等任务建好:窗口一重载、任务没建成,示例就删不掉了,项目一移走它又回来)。
- * 删不掉:日志 + 说出来;读键的那一侧(use-sample-project)看到「键上记着变成的项目、还没删」会再删。
+ * 删不掉:日志 + 说出来;示例那一行还在,他自己可以删。
  */
 async function dismissHandedOver(deps: SampleConversionDeps): Promise<void> {
   try {
