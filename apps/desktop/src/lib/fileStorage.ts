@@ -20,7 +20,7 @@ export async function writeFileStorage(userId: string, change: Partial<FileStora
 
 /** One device's own choice for the files sent from it (deviceUploads): the other devices' choices stay as they are. */
 export async function writeDeviceUpload(userId: string, deviceId: string, upload: boolean): Promise<void> {
-  await updateOwnSettingsKey(userId, USER_SCOPE, DEVICE_FILE_UPLOAD_KEY, (value) => ({ ...(value as Record<string, unknown> | undefined), [deviceId]: upload }))
+  await updateOwnSettingsKey(userId, USER_SCOPE, DEVICE_FILE_UPLOAD_KEY, (value) => ({ ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}), [deviceId]: upload }))
 }
 
 /** What the 「文件存储与读取」 dashboard shows: the caller's own cloud copies (chat.file_storage_overview_as). */

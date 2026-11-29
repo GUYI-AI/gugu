@@ -17,9 +17,10 @@ describe('file storage settings', () => {
     expect(deviceUploads({}, 'other', undefined)).toBe(true)
   })
 
-  it('a malformed device choice throws instead of reading as the default', () => {
+  it('a malformed device choice reads as the default, so attachments from that device still go', () => {
     for (const config of [{ device_file_upload: [] }, { device_file_upload: 'yes' }, { device_file_upload: { desk: 'yes' } }]) {
-      expect(() => deviceUploads(config, 'desk', undefined)).toThrow('device_file_upload is malformed')
+      expect(deviceUploads(config, 'desk', undefined)).toBe(true)
+      expect(deviceUploads(config, 'desk', 'ssh')).toBe(false)
     }
   })
 })

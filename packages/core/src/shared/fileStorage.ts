@@ -50,12 +50,12 @@ export const DEVICE_FILE_UPLOAD_KEY = 'device_file_upload'
  * Do files sent from this device go up to the cloud (owner 11-28, D4: one setting, per device)? The device's own choice
  * when it has one; otherwise by how the device is reached: an SSH host keeps them (its desktop reads them over SSH, no
  * cloud copy), a desktop or a tunnel host uploads them (a tunnel is not read over SSH, so a kept file would still need a
- * temporary cloud copy). A malformed value throws (❌ read as the default).
+ * temporary cloud copy). A value that is not a boolean is no choice: the default applies, so one bad settings row does not
+ * stop every attachment from the device.
  */
 export function deviceUploads(config: Record<string, unknown>, deviceId: string, connectVia: DeviceConnectVia | undefined): boolean {
   const value = config[DEVICE_FILE_UPLOAD_KEY]
-  if (value !== undefined && (!value || typeof value !== 'object' || Array.isArray(value))) throw new Error(`user_settings.${DEVICE_FILE_UPLOAD_KEY} is malformed`)
-  const chosen = (value as Record<string, unknown> | undefined)?.[deviceId]
-  if (chosen !== undefined && typeof chosen !== 'boolean') throw new Error(`user_settings.${DEVICE_FILE_UPLOAD_KEY} is malformed`)
-  return chosen ?? connectVia !== 'ssh'
+  const chosen = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[deviceId] : undefined
+  if (typeof chosen === 'boolean') return chosen
+  return connectVia !== 'ssh'
 }
