@@ -1,4 +1,5 @@
 import { readTeamCheckoutIntent, TeamCheckoutError, type TeamCheckoutIntent, type TeamPayType, type TeamTopupQuote, type TeamTopupOrder } from '../../../shared/team-topup'
+import { serverNow } from '@gugu/core/shared/serverClock'
 
 export type OpenTeamPayment = (intent: TeamCheckoutIntent, action?: 'replace' | 'settled', receipt?: TeamTopupOrder) => Promise<{ ok: true; order: TeamTopupOrder } | { ok: false; error: { code: string } }>
 const definitive = new Set(['invalid_amount', 'invalid_request', 'quote_expired', 'coupon_invalid', 'coupon_unavailable', 'coupon_not_applicable'])
@@ -62,7 +63,7 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
         if (existing.quote.id !== quote.id || existing.payType !== payType) throw new TeamCheckoutError('checkout_pending')
         return perform(existing)
       }
-      if (quote.teamId !== teamId || quote.expiresAt <= Date.now()) throw new TeamCheckoutError('quote_expired')
+      if (quote.teamId !== teamId || quote.expiresAt <= serverNow()) throw new TeamCheckoutError('quote_expired')
       const intent = readTeamCheckoutIntent({ version: 1, actorId, teamId, quote, payType, key: crypto.randomUUID() }, actorId, teamId)
       write(intent)
       return perform(intent)
@@ -73,7 +74,8 @@ export function createTeamTopupCheckout(actorId: string, teamId: string, storage
 export const openTeamPayment: OpenTeamPayment = async (intent, action, receipt) => {
   const invoke = window.electronAPI?.invoke
   if (!invoke) throw new TeamCheckoutError('payment_unavailable')
-  const answer = await invoke('team-payment:open', action ? { ...intent, action, ...(receipt ? { receipt } : {}) } : intent)
+  const answer = await invoke('team-payment:open', { ...intent, serverTime: serverNow(),
+    ...(action ? { action, ...(receipt ? { receipt } : {}) } : {}) })
   if (!answer || typeof answer !== 'object' || !('ok' in answer)) throw new TeamCheckoutError('invalid_response')
   const value = answer as Awaited<ReturnType<OpenTeamPayment>>
   if (value.ok !== true && value.ok !== false) throw new TeamCheckoutError('invalid_response')

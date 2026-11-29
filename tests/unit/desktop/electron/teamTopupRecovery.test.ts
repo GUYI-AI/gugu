@@ -1,6 +1,12 @@
-import { expect, it, vi } from 'vitest'
-import { closeSettledTeamPayment, createTeamTopupCheckout, type OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
+import { afterEach, expect, it, vi } from 'vitest'
+import { closeSettledTeamPayment, createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
 import type { TeamCheckoutIntent } from '../../../../apps/desktop/shared/team-topup'
+import { serverNow } from '@gugu/core/shared/serverClock'
+vi.mock('@gugu/core/shared/serverClock', () => ({ serverNow: vi.fn(() => Date.now()) }))
+afterEach(() => {
+  vi.useRealTimers(); vi.unstubAllGlobals()
+  vi.mocked(serverNow).mockReset().mockImplementation(() => Date.now())
+})
 
 function fixture() {
   const intent: TeamCheckoutIntent = { version: 1, actorId: 'actor', teamId: 'team', key: 'original-key', orderId: 'gtt-original', payType: 'alipay',
@@ -43,5 +49,24 @@ it('forwards an existing validated paid receipt over the local close path and su
   f.open.mockResolvedValueOnce({ ok: true, order: receipt })
   await closeSettledTeamPayment(f.intent, receipt, f.open)
   expect(f.open.mock.calls[1]).toEqual([f.intent, 'settled', receipt])
+  expect(f.checkout.read()).toEqual(f.intent)
+})
+it.each([-20, 20])('uses server time to start checkout when the device clock is offset by %i minutes', async minutes => {
+  vi.useFakeTimers(); const serverTime = Date.UTC(2026, 10, 29, 4)
+  vi.setSystemTime(serverTime + minutes * 60000); vi.mocked(serverNow).mockReturnValue(serverTime)
+  const f = fixture(); f.checkout.clear()
+  await f.checkout.start({ ...f.intent.quote, expiresAt: serverTime + 1000 }, 'alipay')
+  expect(f.open).toHaveBeenCalledTimes(1)
+  f.checkout.clear()
+  expect(() => f.checkout.start({ ...f.intent.quote, expiresAt: serverTime - 1 }, 'alipay')).toThrow('Team checkout failed')
+  expect(f.open).toHaveBeenCalledTimes(1)
+})
+it('passes the same server clock to main on IPC without persisting it as financial intent', async () => {
+  const f = fixture(), serverTime = Date.UTC(2026, 10, 29, 4)
+  vi.mocked(serverNow).mockReturnValue(serverTime)
+  const invoke = vi.fn(async () => ({ ok: true, order: { id: 'gtt-original', teamId: 'team', credits: 100, amountCny: '100.00', status: 'pending' } }))
+  vi.stubGlobal('window', { electronAPI: { invoke } })
+  await openTeamPayment(f.intent)
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('team-payment:open', { ...f.intent, serverTime })
   expect(f.checkout.read()).toEqual(f.intent)
 })

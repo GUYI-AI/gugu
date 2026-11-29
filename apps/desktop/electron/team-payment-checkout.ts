@@ -39,10 +39,14 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
     windows.clear()
   }
   async function run(value: unknown): Promise<TeamPaymentAnswer> {
+    const receivedAt = performance.now()
     try {
       const auth = await deps.auth(), raw = record(value)
       if (!auth || !sessionIdentity(auth)) throw new TeamCheckoutError('unauthenticated')
       if (raw.actorId !== auth.userId || typeof raw.teamId !== 'string') throw new TeamCheckoutError('team_identity_required')
+      const serverTime = raw.serverTime
+      if (typeof serverTime !== 'number' || !Number.isFinite(serverTime) || Math.abs(serverTime) > 8.64e15)
+        throw new TeamCheckoutError('invalid_request')
       const intent = readTeamCheckoutIntent(raw, auth.userId, raw.teamId)
       identityChanged(auth)
       const started = generation, key = `${intent.actorId}:${intent.teamId}:${intent.key}`
@@ -86,7 +90,8 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       }
       // Quote expiry bounds this checkout entry, not the provider's undocumented QR lifetime.
       // Recover the original receipt above first, including an acknowledgment lost before orderId was saved.
-      if (quote.expiresAt <= Date.now()) throw new TeamCheckoutError('payment_expired')
+      // Share the renderer clock, advancing only by monotonic time spent handling this IPC.
+      if (quote.expiresAt <= serverTime + performance.now() - receivedAt) throw new TeamCheckoutError('payment_expired')
       if (!windows.has(key)) {
         if (typeof data.pay_url !== 'string' || data.pay_url.length > 2048) throw new TeamCheckoutError('invalid_response')
         const target = new URL(data.pay_url), parameters = record(data.pay_params)
@@ -119,7 +124,7 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       try {
         const raw = record(value)
         if (typeof raw.actorId !== 'string' || typeof raw.teamId !== 'string' || typeof raw.key !== 'string') throw new TeamCheckoutError('invalid_request')
-        key = `${raw.actorId}:${raw.teamId}:${raw.key}`; fingerprint = JSON.stringify(value)
+        key = `${raw.actorId}:${raw.teamId}:${raw.key}`; fingerprint = JSON.stringify({ ...raw, serverTime: undefined })
       } catch { return Promise.resolve({ ok: false, error: { code: 'invalid_request' } }) }
       const existing = pending.get(key)
       if (existing) return existing.fingerprint === fingerprint ? existing.result
