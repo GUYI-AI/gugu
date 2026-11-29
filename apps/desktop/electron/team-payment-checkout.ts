@@ -1,5 +1,4 @@
 import { TeamCheckoutError, readTeamCheckoutIntent, readTeamTopupOrder, teamCnyCents, type TeamTopupOrder } from '../shared/team-topup'
-import { watchTeamPayment } from './team-payment-status'
 
 type Auth = { userId: string; accessToken: string }
 type OpenedPayment = { ready: Promise<void>; close(): void }
@@ -30,7 +29,7 @@ const record = (value: unknown): Record<string, unknown> => {
 /** The renderer supplies only an approved intent. URLs and form signatures come from the verified server response. */
 export function createTeamPaymentCheckout(deps: Dependencies) {
   let identity: string | null = null, generation = 0
-  const windows = new Map<string, OpenedPayment>()
+  const windows = new Map<string, OpenedPayment & { order: TeamTopupOrder }>()
   const pending = new Map<string, { fingerprint: string; result: Promise<TeamPaymentAnswer> }>()
   function identityChanged(auth: Auth | null) {
     const next = sessionIdentity(auth)
@@ -47,6 +46,20 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
       const intent = readTeamCheckoutIntent(raw, auth.userId, raw.teamId)
       identityChanged(auth)
       const started = generation, key = `${intent.actorId}:${intent.teamId}:${intent.key}`
+      if (raw.action === 'settled') {
+        // Only the authenticated main renderer can use this IPC. Its existing, validated
+        // order read is a close notification, never a financial settlement instruction.
+        const receipt = record(raw.receipt)
+        if (!intent.orderId || receipt.id !== intent.orderId || receipt.teamId !== intent.teamId) throw new TeamCheckoutError('invalid_response')
+        const checked = readTeamTopupOrder({ out_trade_no: receipt.id, team_id: receipt.teamId,
+          credited_credits: String(receipt.credits), amount_cny: receipt.amountCny, status: receipt.status }, { teamId: intent.teamId, id: intent.orderId })
+        const opened = windows.get(key)
+        if (checked.status === 'pending' || checked.credits !== intent.quote.credits || checked.amountCny !== intent.quote.amountCny
+          || opened && (opened.order.id !== checked.id || opened.order.credits !== checked.credits || opened.order.amountCny !== checked.amountCny))
+          throw new TeamCheckoutError('invalid_response')
+        opened?.close(); windows.delete(key)
+        return { ok: true, order: checked }
+      }
       const response = await deps.fetch(`${deps.url().replace(/\/$/, '')}/functions/v1/pay-create`, {
         method: 'POST', headers: { apikey: deps.anonKey(), Authorization: `Bearer ${auth.accessToken}`, 'Content-Type': 'application/json',
           'x-gugu-credit-unit-version': '2' },
@@ -81,37 +94,17 @@ export function createTeamPaymentCheckout(deps: Dependencies) {
           || Object.values(parameters).some(item => typeof item !== 'string')
           || parameters.money !== order.amountCny || parameters.out_trade_no !== order.id
           || parameters.type !== intent.payType) throw new TeamCheckoutError('invalid_response')
-        let stop = () => {}, tracked: OpenedPayment | undefined
+        let tracked: (OpenedPayment & { order: TeamTopupOrder }) | undefined
         const payment = deps.open({ url: target.href, parameters: parameters as Record<string, string>, closed: () => {
-          stop(); if (windows.get(key) === tracked) windows.delete(key)
+          if (windows.get(key) === tracked) windows.delete(key)
         } })
-        tracked = { ready: payment.ready, close() { stop(); payment.close() } }
-        windows.set(key, tracked)
+        tracked = { ...payment, order }; windows.set(key, tracked)
         try { await payment.ready } catch (cause) {
           payment.close(); windows.delete(key)
           deps.report(cause)
           throw new TeamCheckoutError(started === generation ? 'payment_open_failed' : 'context_changed')
         }
         if (started !== generation) throw new TeamCheckoutError('context_changed')
-        if (windows.get(key) === tracked) stop = watchTeamPayment({ expiresAt: quote.expiresAt,
-          close: () => { tracked?.close(); if (windows.get(key) === tracked) windows.delete(key) }, report: deps.report,
-          read: async () => {
-            const active = await deps.auth()
-            if (started !== generation || sessionIdentity(active) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
-            const query = new URLSearchParams({ action: 'order', team_id: intent.teamId, out_trade_no: order.id })
-            const receipt = await deps.fetch(`${deps.url().replace(/\/$/, '')}/functions/v1/team-billing?${query}`, {
-              headers: { apikey: deps.anonKey(), Authorization: `Bearer ${active!.accessToken}`, 'x-gugu-credit-unit-version': '2' },
-              signal: AbortSignal.timeout(15000),
-            })
-            const result = record(await receipt.json())
-            if (!receipt.ok || result.ok !== true) throw new TeamCheckoutError('dependency_unavailable')
-            const checked = readTeamTopupOrder(result.data, { teamId: intent.teamId, id: order.id })
-            const latest = await deps.auth()
-            if (started !== generation || sessionIdentity(latest) !== sessionIdentity(auth)) throw new TeamCheckoutError('context_changed')
-            if (checked.amountCny !== order.amountCny || checked.credits !== order.credits) throw new TeamCheckoutError('invalid_response')
-            return checked
-          },
-        })
       }
       return { ok: true, order }
     } catch (cause) {

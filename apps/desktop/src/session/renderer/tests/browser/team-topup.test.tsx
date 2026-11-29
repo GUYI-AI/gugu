@@ -33,7 +33,7 @@ const click = (name: string) => act(async () => { await userEvent.click(page.get
 it('applies a server coupon, opens one original intent and refreshes only after a paid order read', async () => {
   let status: 'pending' | 'paid' = 'pending'
   const base = mockTeamApi('admin'), topupQuote = vi.fn(base.topupQuote), settled = vi.fn(async () => undefined)
-  const open = vi.fn<OpenTeamPayment>(async intent => ({ ok: true, order: { id: 'gtt-owned-ui', teamId: intent.teamId,
+  const open = vi.fn<OpenTeamPayment>(async (intent, _action, receipt) => ({ ok: true, order: receipt ?? { id: 'gtt-owned-ui', teamId: intent.teamId,
     credits: intent.quote.credits, amountCny: intent.quote.amountCny, status: 'pending' } }))
   await mount({ ...base, topupQuote, topupOrder: async (teamId, id) => ({ id, teamId, credits: 500, amountCny: '425.00', status }) }, open, settled)
   await until('the undiscounted coupon-free quote loads', () => /[¥￥]475/.test(document.body.textContent ?? ''))
@@ -53,6 +53,7 @@ it('applies a server coupon, opens one original intent and refreshes only after 
   status = 'paid'
   await until('only an authorized paid order confirms the credit', () => document.body.textContent?.includes('充值已到账') === true)
   expect(settled).toHaveBeenCalledTimes(1); expect(localStorage.getItem(storageKey)).toBeNull()
+  expect(open.mock.calls[1]?.[1]).toBe('settled'); expect(open.mock.calls[1]?.[2]?.status).toBe('paid')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ path: '__screenshots__/team-topup-paid.png' })
 })
 it('checks the same key after response loss, then replaces an expired entry only after reviewing a fresh quote', async () => {

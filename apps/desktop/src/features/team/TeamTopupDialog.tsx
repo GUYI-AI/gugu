@@ -6,11 +6,11 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 import { useAuth } from '@/store/auth'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType } from '../../../shared/team-topup'
+import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType, type TeamTopupOrder } from '../../../shared/team-topup'
 import { useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
 import { TeamDialog } from './TeamPrimitives'
-import { createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from './topup-checkout'
+import { closeSettledTeamPayment, createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from './topup-checkout'
 
 function moveRadio<T extends number | string>(event: KeyboardEvent<HTMLDivElement>, values: readonly T[], current: T | null, choose: (value: T) => void) {
   const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0
@@ -29,6 +29,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const [amountText, setAmountText] = useState('500'), [couponText, setCouponText] = useState(''), [couponCode, setCouponCode] = useState('')
   const [method, setMethod] = useState<TeamPayType>('alipay'), [intent, setIntent] = useState<TeamCheckoutIntent | null>(null)
   const [initialized, setInitialized] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
+  const [closeFailed, setCloseFailed] = useState<{ intent: TeamCheckoutIntent; order: TeamTopupOrder } | null>(null)
   const [, tick] = useState(0), alive = useRef(true), settled = useRef<string | null>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => {
@@ -55,13 +56,16 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const orderFailure = refreshFailure(order)
   useEffect(() => {
     const value = settledOrder
-    if (busy || !value || value.status === 'pending' || settled.current === value.id) return
+    if (busy || !intent || !value || value.status === 'pending' || settled.current === value.id) return
     settled.current = value.id
     try {
       checkout.clear(); setIntent(null); setNotice(t(value.status === 'paid' ? 'paymentPaid' : 'paymentFinished'))
+      void closeSettledTeamPayment(intent, value, openPayment).catch(cause => {
+        if (alive.current) { setCloseFailed({ intent, order: value }); setError(teamErrorCopy(cause, t)) }
+      })
       void onSettled().catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
     } catch (cause) { setError(teamErrorCopy(cause, t)) }
-  }, [settledOrder, checkout, onSettled, t, busy])
+  }, [settledOrder, checkout, onSettled, t, busy, intent, openPayment])
   const money = (value: string) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2,
     minimumFractionDigits: 0 }).format(teamCnyCents(value) / 100)
   async function pay() {
@@ -139,6 +143,12 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     </p>}
     {intent && <p role="status" className="gg-team-muted">{t(entryExpired ? 'paymentExpired' : 'paymentPending')}</p>}
     {orderFailure && order.state !== 'unknown' && <p role="alert" className="gg-team-error">{teamErrorCopy(orderFailure, t)}<Button onClick={() => { void order.retry?.() }}>{t('retry')}</Button></p>}
-    {error && <p role="alert" className="gg-team-error">{error}</p>}
+    {error && <p role="alert" className="gg-team-error">{error}{closeFailed && <Button disabled={busy} onClick={() => {
+      setBusy(true)
+      void closeSettledTeamPayment(closeFailed.intent, closeFailed.order, openPayment)
+        .then(() => { if (alive.current) { setCloseFailed(null); setError('') } })
+        .catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
+        .finally(() => { if (alive.current) setBusy(false) })
+    }}>{t('retry')}</Button>}</p>}
   </TeamDialog>
 }

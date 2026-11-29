@@ -100,46 +100,35 @@ it('closes the owned cashier when replacing an unpaid order without opening anot
   expect(await f.host.request({ ...f.intent, action: 'replace' })).toMatchObject({ ok: true, order: { status: 'pending' } })
   expect(f.close).toHaveBeenCalledTimes(1); expect(f.open).toHaveBeenCalledTimes(1)
 })
-it('closes after an authenticated matching paid receipt without depending on the provider return page', async () => {
-  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
-  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
-  await vi.advanceTimersByTimeAsync(3000)
-  expect(f.close).toHaveBeenCalledTimes(1)
-  const [url, options] = f.fetcher.mock.calls[1]
-  const query = new URL(String(url))
-  expect(query.pathname).toBe('/functions/v1/team-billing')
-  expect(Object.fromEntries(query.searchParams)).toEqual({ action: 'order', team_id: team, out_trade_no: f.data.out_trade_no })
-  expect(options?.body).toBeUndefined()
-  expect(new Headers(options?.headers).get('authorization')).toBe(`Bearer ${token()}`)
-  await vi.advanceTimersByTimeAsync(30000); expect(f.fetcher).toHaveBeenCalledTimes(2)
+const paidReceipt = (f: ReturnType<typeof fixture>) => ({ id: f.data.out_trade_no, teamId: team, credits: 500, amountCny: '425.00', status: 'paid' as const })
+it('closes only the matching cashier using the main renderer receipt without another HTTP request or timer', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  const receipt = paidReceipt(f)
+  expect(await f.host.request({ ...f.intent, orderId: receipt.id, action: 'settled', receipt })).toEqual({ ok: true, order: receipt })
+  expect(f.close).toHaveBeenCalledTimes(1); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })
-it.each(['team_id', 'out_trade_no', 'amount_cny', 'credited_credits'])('does not treat a mismatched %s receipt as payment success', async field => {
-  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
-  f.fetcher.mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid', [field]: 'mismatch' } })))
-  await vi.advanceTimersByTimeAsync(3000)
-  expect(f.close).not.toHaveBeenCalled(); expect(f.report).toHaveBeenCalled()
+it.each(['teamId', 'id', 'amountCny', 'credits', 'status'])('does not close for a mismatched or pending %s receipt', async field => {
+  const f = fixture(); await f.host.request(f.intent)
+  const receipt = { ...paidReceipt(f), [field]: field === 'status' ? 'pending' : 'mismatch' }
+  expect(await f.host.request({ ...f.intent, orderId: f.data.out_trade_no, action: 'settled', receipt })).toMatchObject({ ok: false, error: { code: 'invalid_response' } })
+  expect(f.close).not.toHaveBeenCalled(); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })
-it('retries a failed receipt read and cancels reads when the user closes the cashier', async () => {
-  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
-  f.fetcher.mockRejectedValueOnce(new Error('network unavailable'))
-    .mockResolvedValue(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
-  await vi.advanceTimersByTimeAsync(3000); expect(f.close).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(3000); expect(f.close).toHaveBeenCalledTimes(1)
-  const other = fixture(); await other.host.request(other.intent); other.open.mock.calls[0][0].closed()
-  await vi.advanceTimersByTimeAsync(6000); expect(other.fetcher).toHaveBeenCalledTimes(1)
+it('binds the close notification to the order actually opened, not only the renderer intent', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  const receipt = { ...paidReceipt(f), id: 'gtt-another' }
+  expect(await f.host.request({ ...f.intent, orderId: receipt.id, action: 'settled', receipt })).toMatchObject({ ok: false, error: { code: 'invalid_response' } })
+  expect(f.close).not.toHaveBeenCalled(); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })
-it('ignores an old in-flight receipt after a session boundary and never closes the new session cashier', async () => {
-  vi.useFakeTimers(); const f = fixture(); await f.host.request(f.intent)
-  let release!: (response: Response) => void
-  f.fetcher.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
-  await vi.advanceTimersByTimeAsync(3000)
-  f.setAuth({ userId: actor, accessToken: token('session-b') }); expect(f.close).toHaveBeenCalledTimes(1)
-  await f.host.request(f.intent)
-  release(new Response(JSON.stringify({ ok: true, data: { ...f.data, status: 'paid' } })))
-  await vi.advanceTimersByTimeAsync(0); expect(f.close).toHaveBeenCalledTimes(1)
+it('acknowledges settlement after a user-closed cashier without reopening it or making HTTP requests', async () => {
+  const f = fixture(); await f.host.request(f.intent); f.open.mock.calls[0][0].closed()
+  const receipt = paidReceipt(f)
+  expect(await f.host.request({ ...f.intent, orderId: receipt.id, action: 'settled', receipt })).toMatchObject({ ok: true })
+  expect(f.close).not.toHaveBeenCalled(); expect(f.open).toHaveBeenCalledTimes(1); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })
-it('closes an entry at its deadline even while the financial order stays pending', async () => {
-  vi.useFakeTimers(); const f = fixture(); f.intent.quote.expiresAt = Date.now() + 1000
-  await f.host.request(f.intent); await vi.advanceTimersByTimeAsync(1000)
+it('does not accept an old actor notification after an account boundary', async () => {
+  const f = fixture(); await f.host.request(f.intent)
+  f.setAuth({ userId: 'another-principal', accessToken: token('session-b') })
+  const receipt = paidReceipt(f)
+  expect(await f.host.request({ ...f.intent, orderId: receipt.id, action: 'settled', receipt })).toMatchObject({ ok: false, error: { code: 'team_identity_required' } })
   expect(f.close).toHaveBeenCalledTimes(1); expect(f.fetcher).toHaveBeenCalledTimes(1)
 })

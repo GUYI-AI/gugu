@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createTeamTopupCheckout, type OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
+import { closeSettledTeamPayment, createTeamTopupCheckout, type OpenTeamPayment } from '../../../../apps/desktop/src/features/team/topup-checkout'
 import type { TeamCheckoutIntent } from '../../../../apps/desktop/shared/team-topup'
 
 function fixture() {
@@ -33,4 +33,15 @@ it('returns a late paid result rather than creating another order', async () => 
   const f = fixture(); f.open.mockResolvedValueOnce({ ok: true, order: { id: 'gtt-original', teamId: 'team', credits: 100, amountCny: '100.00', status: 'paid' } })
   expect(await f.checkout.restart()).toMatchObject({ status: 'paid' }); expect(f.checkout.read()).toBeNull()
   expect(f.open).toHaveBeenCalledTimes(1)
+})
+
+it('forwards an existing validated paid receipt over the local close path and surfaces an IPC refusal for explicit retry', async () => {
+  const f = fixture(), receipt = { id: 'gtt-original', teamId: 'team', credits: 100, amountCny: '100.00', status: 'paid' as const }
+  f.open.mockResolvedValueOnce({ ok: false, error: { code: 'dependency_unavailable' } })
+  await expect(closeSettledTeamPayment(f.intent, receipt, f.open)).rejects.toMatchObject({ code: 'dependency_unavailable' })
+  expect(f.checkout.read()).toEqual(f.intent)
+  f.open.mockResolvedValueOnce({ ok: true, order: receipt })
+  await closeSettledTeamPayment(f.intent, receipt, f.open)
+  expect(f.open.mock.calls[1]).toEqual([f.intent, 'settled', receipt])
+  expect(f.checkout.read()).toEqual(f.intent)
 })
