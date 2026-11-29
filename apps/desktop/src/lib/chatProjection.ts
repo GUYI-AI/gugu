@@ -233,6 +233,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     // The cache belongs only to this owner. Validate before mutating, then join the settled keys in place;
     // immutable copies are needed for published rows, not for this private cache.
     for (const [key, cell] of merged) { splitKey(key); assertRevision(cell.stamp, `cell stamp for ${key}`) }
+    const readLines: string[] = []
     for (const [key, incoming] of merged) {
       const previous = cache.get(key)
       const cell = joinCell(previous, incoming)
@@ -245,6 +246,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         else { identitiesById.delete(id); identityReads.delete(id) }
         identities = undefined
       }
+      if (family === 'line') readLines.push(id)
       if (family !== 'membership') continue
       const { chatId, userId } = splitMembershipId(id)
       const value = cell.value as MembershipValue | null
@@ -260,6 +262,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         chats?.delete(chatId)
       }
     }
+    // A read line of a group or topic is as of the group's head channel number (@@@head-gap).
+    for (const id of readLines) {
+      const value = cache.get(entityKey('line', id))?.value as LineValue | null | undefined
+      const chat = cache.get(entityKey('chat', id))?.value as { kind?: unknown; source_chat_id?: unknown } | null | undefined
+      if (!value || value.origin !== 'read' || !chat) continue
+      const group = chat.kind === 'group' ? id : chat.kind === 'topic' && typeof chat.source_chat_id === 'string' ? chat.source_chat_id : null
+      if (group) noteHead(group, value.order)
+    }
   }
   const source: AssembleSource = {
     value: <T extends EntityValue>(family: EntityFamily, id: string) => (cache.get(entityKey(family, id))?.value ?? undefined) as T | undefined,
@@ -267,8 +277,12 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
   }
   const confirmedDeletions = new Map<string, string>()
-  /** The highest head_seq each group's head channel has delivered (@@@head-gap). */
-  const headsSeen = new Map<string, number>()
+  /**
+   * @@@head-gap — each group's head channel number this owner is as of: the highest head_seq any read of the group or
+   * one of its topics returned, or the head channel delivered. One number per group, kept by both.
+   */
+  const heads = new Map<string, number>()
+  const noteHead = (groupId: string, headSeq: number): void => { if (headSeq > (heads.get(groupId) ?? -1)) heads.set(groupId, headSeq) }
   const restoredMembershipReads = new Set<string>()
   const ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
@@ -710,10 +724,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         const { family, id } = splitKey(key)
         return family === 'chat' && (cell.value as { source_chat_id?: unknown } | null)?.source_chat_id === groupId ? [id] : []
       })]
-      const knownHead = (groupId: string): number | null => {
-        const orders = groupLines(groupId).flatMap(id => { const value = line(id); return value ? [value.order] : [] })
-        return orders.length ? Math.max(...orders) : null
-      }
       const write = (chatId: string, value: LineValue): void => {
         const key = entityKey('line', chatId)
         const current = cache.get(key)!
@@ -726,10 +736,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         if (event.kind === 'reread') { for (const id of event.chat_ids) reread.add(id); continue }
         if (event.kind === 'reread_group') { for (const id of groupLines(event.group_id)) reread.add(id); continue }
         if (event.kind === 'head_gap') {
-          const read = knownHead(event.group_id), seen = headsSeen.get(event.group_id)
-          const known = read === null ? seen ?? null : Math.max(read, seen ?? read)
-          if (known === null || event.head_seq > known + 1) for (const id of groupLines(event.group_id)) reread.add(id)
-          headsSeen.set(event.group_id, Math.max(event.head_seq, known ?? event.head_seq))
+          const known = heads.get(event.group_id)
+          if (known === undefined || event.head_seq > known + 1) for (const id of groupLines(event.group_id)) reread.add(id)
+          noteHead(event.group_id, event.head_seq)
           continue
         }
         const state = line(event.chat_id)
@@ -860,7 +869,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     reset() {
       forgetArchivedGroups()
       confirmedDeletions.clear()
-      headsSeen.clear()
+      heads.clear()
       restoredMembershipReads.clear()
       cache = new Map()
       membersByChat.clear()
