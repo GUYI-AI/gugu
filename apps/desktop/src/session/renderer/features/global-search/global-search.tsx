@@ -6,7 +6,7 @@ import { Avatar } from '@/components/Avatar'
 import { ListRowContent } from '@/components/ui/ListRow'
 import { SectionLabel } from '@/components/ui/SectionLabel'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
-import { AtSign, Clock, FileText, History, Image, Link, Search, Users, X } from '@/lib/icons'
+import { AtSign, Clock, FileText, Hash, History, Image, Link, Search, Users, X } from '@/lib/icons'
 import { FileMark } from '@gugu/session-ui/file-mark'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
@@ -24,7 +24,7 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
-import { openGroup, openPerson, useNameMatches } from '../command-palette/palette-chats'
+import { openConversation, openPerson, useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
 
 const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: SearchHit; name: string }) {
@@ -42,12 +42,12 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
   )
 })
 
-/** A group (`groupAvatar`: its picture, null when unset) or person (`userId`) found by name. The phone has no quick switcher, so its panel answers names too. */
-const NameRow = observer(function NameRow({ id, userId, groupAvatar, name, query, onOpen }: { id: string; userId: string; groupAvatar?: string | null; name: string; query: string; onOpen: () => void }) {
+/** A conversation or person found by name. */
+const NameRow = observer(function NameRow({ id, userId, groupAvatar, topic, name, query, selected, onSelect, onOpen }: { id: string; userId: string; groupAvatar?: string | null; topic: boolean; name: string; query: string; selected: boolean; onSelect: () => void; onOpen: () => void }) {
   const identity = useAvatarIdentity(userId)
   return (
-    <button type="button" data-testid="global-search-name" data-id={id} onClick={onOpen} className="gg-list-row gg-row max-sm:min-h-11">
-      <ListRowContent leading={groupAvatar !== undefined ? <Avatar name={name} avatarUrl={groupAvatar} seed={id} size={20} variant="group" />
+    <button type="button" data-testid="global-search-name" data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined} onMouseMove={onSelect} onClick={onOpen} className="gg-list-row gg-row max-sm:min-h-11">
+      <ListRowContent leading={topic ? <Hash size={20} /> : groupAvatar !== undefined ? <Avatar name={name} avatarUrl={groupAvatar} seed={id} size={20} variant="group" />
         : <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity?.type === 'agent'} still />}
         title={<Highlighted text={name} query={query} />} />
     </button>
@@ -98,12 +98,11 @@ export function openHit(hit: SearchHit, words = ''): void {
  * The global search panel (the desktop modal and the phone's full-screen page). One filter row, newest first, the
  * matched sentence leading each row; scope by typing in: / from:, or by a group's header. `tasks`: this device has
  * local tasks to search (the phone has none, so it has no task filter). `onOpen` closes the panel because a result was
- * opened (done, not dismissed: focus goes to the result, not back to the box that opened the panel). `names`: no quick
- * switcher beside this panel (the phone), so unscoped words also list the groups and people they name, above the messages.
+ * opened (done, not dismissed: focus goes to the result, not back to the box that opened the panel).
  */
-export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks: boolean; names?: boolean; onClose: () => void; onOpen: () => void }) {
+export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
-  const { text, chips, facet, selectedId } = useSearchSession()
+  const { text, chips, facet, selectedId, sidebarChatId } = useSearchSession()
   const summaries = useChatSummaries()
   const view = useGlobalSearch(text, chips, facet, tasks)
   const [composition, setComposition] = useState<string | null>(null)
@@ -128,23 +127,35 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
   const scoped = view.scopes.some((chip) => chip.kind === 'in' || chip.kind === 'in-task')
   // @@@growing-list: the results mount around the visible part of the panel; a group's scope line heads its hits.
   const lines = groups.flatMap((group) => [...(scoped ? [] : [{ kind: 'scope' as const, group }]), ...group.hits.map((hit) => ({ kind: 'hit' as const, hit }))])
-  const named = useNameMatches(view.query, NAMED_LIMIT, names && !!view.query && facet === 'all' && chips.length === 0)
-  const nameRows = [...named.groups.map(([id, chat]) => ({ id, userId: '', groupAvatar: chat.avatar ?? null, name: chat.name ?? '', open: () => openGroup(id) })),
-      ...named.people.map((person) => ({ id: person.id, userId: person.id, groupAvatar: undefined, name: person.name, open: () => openPerson(person.id, person.chatId) }))]
-  const selected = ordered.find((hit) => hit.id === selectedId) ?? ordered[0] ?? null
+  const sidebarScope = view.scopes.length === 1 && view.scopes[0]?.kind === 'in' && view.scopes[0].chatId === sidebarChatId
+  const named = useNameMatches(view.query, NAMED_LIMIT, !!view.query && !view.unresolved && facet === 'all' && (!view.scopes.length || sidebarScope))
+  const nameRows = [
+    ...named.chats.map(([id, chat]) => ({ id, userId: '', topic: chat.kind === 'topic', groupAvatar: chat.avatar, name: chat.alias || chat.name || '', open: () => openConversation(id) })),
+    ...named.people.map(person => ({ id: person.id, userId: person.id, topic: false, groupAvatar: undefined, name: person.name, open: () => openPerson(person.id, person.chatId) })),
+  ]
+  const resultIds = [...nameRows.map(row => row.id), ...ordered.map(hit => hit.id)]
+  const selected = selectedId && resultIds.includes(selectedId) ? selectedId : resultIds[0]
   // Words, a sender or a kind of message: any of them is a search; with none the panel shows the quick filters.
   const hasQuery = !!text.trim() || chips.some((chip) => chip.kind === 'from' || chip.kind === 'type')
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null
   const inputRef = useRef<HTMLInputElement>(null)
   const [dateNote, setDateNote] = useState<string | null>(null)
 
-  const selectedLine = lines.findIndex((line) => line.kind === 'hit' && line.hit.id === selected?.id)
-  useEffect(() => { if (selectedLine >= 0) lineWindowRef.current?.scrollToIndex(selectedLine, { align: 'auto' }) }, [selectedLine])
+  const selectedLine = lines.findIndex((line) => line.kind === 'hit' && line.hit.id === selected)
+  useEffect(() => {
+    if (selectedLine >= 0) lineWindowRef.current?.scrollToIndex(selectedLine, { align: 'auto' })
+    else if (selectedId) list?.querySelector('[data-testid=global-search-name][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [list, selectedId, selectedLine])
 
   const open = (hit: SearchHit) => {
     if (hit.kind === 'message') updateSearchSession({ selectedId: hit.id })
     if (view.query) rememberSearch(recentScope, view.query)
     onOpen(); openHit(hit, view.query)
+  }
+  const openName = (row: typeof nameRows[number]) => {
+    rememberSearch(recentScope, view.query)
+    onOpen()
+    row.open()
   }
   const addKind = (type: SearchKind) => { if (!chips.some((chip) => chip.kind === 'type' && chip.type === type)) setChips([...chips, { kind: 'type', type }]) }
   // 「日期」 alone goes straight to that day's first message in this conversation.
@@ -168,11 +179,11 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
   const [, setForgotten] = useState(0)
   const recent = recentSearches(recentScope)
   const move = (direction: 1 | -1) => {
-    if (!ordered.length) return
-    const at = selected ? ordered.indexOf(selected) : -1
-    updateSearchSession({ selectedId: ordered[Math.min(ordered.length - 1, Math.max(0, at + direction))]!.id })
+    if (!selected) return
+    const at = resultIds.indexOf(selected)
+    updateSearchSession({ selectedId: resultIds[Math.min(resultIds.length - 1, Math.max(0, at + direction))]! })
   }
-  const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, selectedId: null })
+  const setChips = (next: SearchChip[]) => updateSearchSession({ chips: next, sidebarChatId: undefined, selectedId: null })
   const cycleFacet = (direction: 1 | -1) =>
     updateSearchSession({ facet: facets[(facets.indexOf(facet) + direction + facets.length) % facets.length]!, selectedId: null })
   const countLabel = (count: number) => (view.capped && count >= SEARCH_LIMIT ? `${SEARCH_LIMIT}+` : String(count))
@@ -190,8 +201,8 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
               className="grid h-5 w-5 place-items-center rounded text-foreground/40 hover:bg-foreground/10 hover:text-foreground"><X className="h-3 w-3" /></button>
           </span>
         ))}
-        <input ref={inputRef} autoFocus enterKeyHint="search" value={composition ?? text} data-testid="global-search-input" aria-label={translate(names ? 'globalSearch.placeholderNames' : 'globalSearch.placeholder')}
-          placeholder={translate(chips.length ? 'globalSearch.placeholderScoped' : names ? 'globalSearch.placeholderNames' : 'globalSearch.placeholder')}
+        <input ref={inputRef} autoFocus enterKeyHint="search" value={composition ?? text} data-testid="global-search-input" aria-label={translate('globalSearch.placeholderNames')}
+          placeholder={translate(chips.length ? 'globalSearch.placeholderScoped' : 'globalSearch.placeholderNames')}
           className="h-full min-w-24 flex-1 bg-transparent text-[length:var(--font-title)] outline-none placeholder:text-foreground/35"
           onCompositionStart={(event) => setComposition(event.currentTarget.value)}
           onCompositionEnd={(event) => { setComposition(null); updateSearchSession({ text: event.currentTarget.value, selectedId: null }) }}
@@ -199,7 +210,13 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
           onKeyDown={(event) => {
             if (composition !== null || isImeComposing(event)) return
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1) }
-            else if (event.key === 'Enter') { event.preventDefault(); if (selected) open(selected) }
+            else if (event.key === 'Enter') {
+              event.preventDefault()
+              const name = nameRows.find(row => row.id === selected)
+              const hit = ordered.find(row => row.id === selected)
+              if (name) openName(name)
+              else if (hit) open(hit)
+            }
             else if (event.key === 'Tab') { event.preventDefault(); cycleFacet(event.shiftKey ? -1 : 1) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
           }} />
@@ -211,7 +228,7 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
         <div className="relative flex h-9 shrink-0 items-end gap-5 overflow-x-auto border-b border-foreground/[0.08] px-4 [scrollbar-width:none]" role="tablist">
           {facets.map((value) => {
             const on = facet === value
-            const count = view.counts ? view.counts[value] : null
+            const count = view.counts ? view.counts[value] + (value === 'all' ? nameRows.length : 0) : null
             return (
               <button type="button" role="tab" aria-selected={on} key={value} tabIndex={-1}
                 onClick={() => updateSearchSession({ facet: value, selectedId: null })}
@@ -245,7 +262,7 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
         {!hasQuery && (
           <>
           {/* The phone page lists the types one per row, every label on one line. */}
-          {names && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
+          {!tasks && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(max(8em,calc((100%_-_0.5rem)/3)),1fr))] gap-1 border-t border-foreground/[0.08] px-1 pt-2 text-[length:var(--font-body)] max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:border-t-0 max-sm:pt-0" data-testid="global-search-quick">
             {quick.filter((item) => !item.scoped || inChat).map((item) => (
               <span key={item.key} className="relative">
@@ -286,7 +303,7 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
         {nameRows.length > 0 && (
           <div data-testid="global-search-names">
             <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
-            {nameRows.map((row) => <NameRow key={row.id} id={row.id} userId={row.userId} groupAvatar={row.groupAvatar} name={row.name} query={view.query} onOpen={() => { rememberSearch(recentScope, view.query); onOpen(); row.open() }} />)}
+            {nameRows.map((row) => <NameRow key={row.id} {...row} query={view.query} selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={() => openName(row)} />)}
           </div>
         )}
         {hasQuery && !view.unresolved && view.hits === null && !view.error && (
@@ -308,6 +325,7 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
             )}
           </div>
         )}
+        {nameRows.length > 0 && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
         <GrowingList
           scroller={list}
           count={lines.length}
@@ -328,7 +346,7 @@ export function GlobalSearch({ tasks, names = false, onClose, onOpen }: { tasks:
               )
             }
             const { hit } = line
-            const isSelected = hit.id === selected?.id
+            const isSelected = hit.id === selected
             const sender = hit.kind === 'message' ? hit.sender ?? translate('globalSearch.system') : translate(hit.role === 'assistant' || hit.activity ? 'globalSearch.agent' : 'globalSearch.you')
             return (
               <button type="button" role="option" aria-selected={isSelected} data-selected={isSelected}

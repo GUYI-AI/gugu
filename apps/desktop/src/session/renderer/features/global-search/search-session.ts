@@ -18,6 +18,7 @@ export type SearchFacet = 'all' | 'message' | 'task' | 'file'
 export interface SearchSession {
   text: string
   chips: SearchChip[]
+  sidebarChatId?: string
   facet: SearchFacet
   /** The highlighted result (null: the first one); the opened one, kept while the panel is reopened as it was left. */
   selectedId: string | null
@@ -37,8 +38,8 @@ export function useSearchSession(): SearchSession {
 }
 
 /** Start a fresh search with this text and scope, without opening anything. */
-export function resetSearchSession(options: { text?: string; chips?: SearchChip[] } = {}): void {
-  updateSearchSession({ ...EMPTY, text: options.text ?? '', chips: options.chips ?? [] })
+export function resetSearchSession(options: { text?: string; chips?: SearchChip[]; sidebarChatId?: string } = {}): void {
+  updateSearchSession({ ...EMPTY, sidebarChatId: options.sidebarChatId, text: options.text ?? '', chips: options.chips ?? [] })
 }
 
 /**
@@ -47,7 +48,7 @@ export function resetSearchSession(options: { text?: string; chips?: SearchChip[
  * scoped with an in: chip the user can remove. The panel's host answers app.globalSearch: the task workspace's modal,
  * or the sheet on the phone shell and wherever there is no workspace.
  */
-export function openGlobalSearch(options: { text?: string; chips?: SearchChip[] } = {}): void {
+export function openGlobalSearch(options: { text?: string; chips?: SearchChip[]; sidebarChatId?: string } = {}): void {
   resetSearchSession(options)
   if (!commandRegistry.dispatch('app.globalSearch')) throw new Error('No global search panel is mounted')
 }
