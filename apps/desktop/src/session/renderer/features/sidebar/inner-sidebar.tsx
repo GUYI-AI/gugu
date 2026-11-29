@@ -1,5 +1,5 @@
 import { columnAgents } from './inner-sidebar-column';
-import { ChevronLeft, ChevronRight } from '@/lib/icons';
+import { ChevronLeft, Search } from '@/lib/icons';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, type ReactNode } from 'react';
@@ -223,8 +223,8 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   return (
     <InnerSidebarFrame kind={anchor.kind} chatId={anchor.chatId}>
       <InnerHeadRow anchor={anchor} summary={summary} active={headActive} />
-      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。「全部 ›」在这一列里原地摊开全部话题(带搜索),
-          收走下面的「智能体」,「全部 › / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
+      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
+          收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
         { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} levelTwo={levelTwo} view={topicsView} /> },
         { id: 'agents', node: <InnerAgentsSection anchor={anchor} agents={agents} /> },
@@ -331,26 +331,19 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
           {/* 收起时标题旁挂里面叫到你的(同「对话」分区头那个未读数)。 */}
           {collapsed ? <SidebarUnreadCount count={view?.calling ?? 0} /> : null}
         </span>
-        {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。 */}
+        {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。
+            画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
         {!collapsed && canDrill ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            data-inner-topics-drill={levelTwo ? 'back' : 'all'}
-            onClick={() => setInnerSidebarTopicsAll(levelTwo ? null : chatId)}
-          >
-            {levelTwo ? (
-              <>
-                <ChevronLeft data-icon="inline-start" />
-                {translate('common.back')}
-              </>
-            ) : (
-              <>
-                {translate('sidebar.allTopics')}
-                <ChevronRight data-icon="inline-end" />
-              </>
-            )}
-          </Button>
+          levelTwo ? (
+            <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
+              <ChevronLeft data-icon="inline-start" />
+              {translate('common.back')}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon-xs" data-inner-topics-drill="all" aria-label={translate('sidebar.searchTopics')} onClick={() => setInnerSidebarTopicsAll(chatId)}>
+              <Search />
+            </Button>
+          )
         ) : null}
       </div>
       {/* 话题行画进这一格(壳那棵树);格子里的东西归壳管,这一侧 ❌ 往里放子元素。左右留白归 list body(SidebarMenu)。 */}
