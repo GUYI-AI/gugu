@@ -1,0 +1,43 @@
+import { replica, useReplica } from '@/lib/replica'
+import { keepLibraryHost, libraryHostOf, useLibraryHost } from '@renderer/features/library/library-host'
+import type { LibraryMcpProjectServer } from '@shared/mcp-library'
+import type { LibrarySkill, ProjectSkill } from '@shared/skill-library'
+
+/** #1800 The skill library of a library host (@@@client-state-model). No push: `refresh` reads it again. */
+export const librarySkills = replica({
+  name: 'librarySkills',
+  scope: 'device',
+  read: (_owner: string, hostKey: string): Promise<LibrarySkill[]> => libraryHostOf(hostKey).skillLibrary.list(),
+})
+
+/** The projects on that machine: the Marketplace 「项目」 group lists them, read only. */
+export const libraryProjects = replica({
+  name: 'libraryProjects',
+  scope: 'device',
+  read: (_owner: string, hostKey: string): Promise<{ id: string; name: string }[]> => libraryHostOf(hostKey).skillLibrary.projects(),
+})
+
+export const projectSkills = replica({
+  name: 'projectSkills',
+  scope: 'device',
+  read: (_owner: string, hostKey: string, projectId: string): Promise<ProjectSkill[]> => libraryHostOf(hostKey).skillLibrary.projectSkills(projectId),
+})
+
+export const projectMcp = replica({
+  name: 'projectMcp',
+  scope: 'device',
+  read: (_owner: string, hostKey: string, projectId: string): Promise<LibraryMcpProjectServer[]> => libraryHostOf(hostKey).skillLibrary.projectMcp(projectId),
+})
+
+export function useSkillLibrary() {
+  const host = keepLibraryHost(useLibraryHost())
+  const reachable = host.remote?.online !== false
+  const list = useReplica(librarySkills, [host.key], { read: reachable })
+  const refresh = () => void librarySkills.refresh(host.key)
+  return {
+    list,
+    setEnabled: async (id: string, enabled: boolean) => { try { await host.skillLibrary.setEnabled(id, enabled) } finally { refresh() } },
+    addFolder: async (path: string) => { try { return await host.skillLibrary.addFolder(path) } finally { refresh() } },
+    remove: async (id: string) => { try { await host.skillLibrary.remove(id) } finally { refresh() } },
+  }
+}

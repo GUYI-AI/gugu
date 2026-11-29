@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type InstalledSection = 'agents' | 'apps' | 'connectors'
+export type InstalledSection = 'agents' | 'apps' | 'connectors' | 'skills'
 export type InstalledItem = {
   id: string
   name: string

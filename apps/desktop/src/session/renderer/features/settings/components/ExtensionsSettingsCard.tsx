@@ -6,7 +6,7 @@ import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-requ
 import { currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { navigateBack } from '@renderer/lib/components/nav-buttons';
 import { messageForUser } from '@/lib/userFacingError';
-import { CircleAlert, LayoutGrid, Plug, SquareTerminal } from '@/lib/icons';
+import { BookOpen, CircleAlert, LayoutGrid, Plug, SquareTerminal } from '@/lib/icons';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -48,6 +48,7 @@ import { extensionAgentStatus, extensionDataBytes, marketChanged, marketEntry, m
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/extensions/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/extensions/panel/connector-market-page';
+import { AddSkillButton } from '@renderer/features/extensions/installed/InstalledSkills';
 import { DesktopExtensionMarket, type DesktopMarketShelf } from '@renderer/features/extensions/panel/desktop-extension-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { appLifecycle } from '@renderer/features/extensions/panel/app-lifecycle';
@@ -175,7 +176,9 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     if (next === tab) return;
     moveAppsLocation((place) => ({
       ...place, tab: next, detail: undefined, scroll: undefined,
-      installed: installedPlace && { ...installedPlace, scroll: undefined, query: undefined, focusId: undefined },
+      // Skills have no market: their section opens on the device's list.
+      installed: next === 'skills' ? { ...(installedPlace ?? { deviceId: place.deviceId }), scroll: undefined, query: undefined, focusId: undefined }
+        : installedPlace && { ...installedPlace, scroll: undefined, query: undefined, focusId: undefined },
     }));
   };
   const selectScope = (value?: string) => {
@@ -1018,7 +1021,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         aria-label={translate('extensions.tabMarket')}
         value={[tab]}
         onValueChange={([value]) => {
-          if (value === 'agents' || value === 'market' || value === 'connectors') setTab(value);
+          if (value === 'agents' || value === 'market' || value === 'connectors' || value === 'skills') setTab(value);
         }}
       >
         <ToggleGroupItem value="agents" data-testid="extensions-section-agents">
@@ -1033,15 +1036,21 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
           <Plug className="size-4" aria-hidden />
           {translate('extensions.tabConnectors')}
         </ToggleGroupItem>
+        <ToggleGroupItem value="skills" data-testid="extensions-section-skills">
+          <BookOpen className="size-4" aria-hidden />
+          {translate('extensions.tabSkills')}
+        </ToggleGroupItem>
       </ToggleGroup>
       <div className="mk-market-actions">
         {!installedPlace && (!detail || browsing) && search}
-        <ToggleGroup className="mk-scope" size="sm" aria-label={translate('extensions.tabMarket')}
+        {/* Skills have no market: the section is what is on the device (and its projects). */}
+        {tab !== 'skills' && <ToggleGroup className="mk-scope" size="sm" aria-label={translate('extensions.tabMarket')}
           value={[installedPlace ? 'installed' : 'market']} onValueChange={([value]) => selectScope(value)}>
           <ToggleGroupItem value="market" data-testid="extensions-open-market">{translate('extensions.tabMarket')}</ToggleGroupItem>
           <ToggleGroupItem value="installed" data-testid="extensions-open-installed">{translate('extensions.tabInstalled')}</ToggleGroupItem>
-        </ToggleGroup>
+        </ToggleGroup>}
         {tab === 'connectors' && !detail && <AddConnectorButton />}
+        {tab === 'skills' && <AddSkillButton />}
       </div>
     </div>
   );

@@ -110,7 +110,8 @@ export default {
     "names": {
       "agents": "智能体",
       "apps": "应用",
-      "connectors": "连接器"
+      "connectors": "连接器",
+      "skills": "技能"
     },
     "searchLocal": "搜索已安装的{{section}}",
     "searchRemote": "搜索 {{device}} 上的{{section}}",
@@ -126,7 +127,25 @@ export default {
     "offlineStatus": "离线",
     "sectionsBack": "返回连接器",
     "connectorEditFailed": "无法保存连接器设置，请重试。",
-    "manageConnections": "管理连接"
+    "manageConnections": "管理连接",
+    "projects": "项目",
+    "readOnly": "只读",
+    "projectNote": "{{project}} 里的{{section}}由各家 Agent 在这个项目里自己读取，不进「{{device}}」的共享列表。",
+    "searchProject": "搜索 {{project}} 里的{{section}}",
+    "projectReaders": "{{names}} 读取 · {{root}}",
+    "projectMcpReaders": "{{names}} 读取 · {{target}}",
+    "addSkill": "添加技能",
+    "addSkillFailed": "这个文件夹里没有可用的 SKILL.md（需要 name 和 description）。",
+    "skillEditFailed": "无法保存技能设置，请重试。",
+    "source": {
+      "harness": "引用 {{names}} 的技能目录",
+      "shared": "引用共享目录 {{root}}（{{names}} 自己会读）",
+      "folder": "引用 {{path}}",
+      "imported": "从 {{from}} 导入的副本",
+      "app": "连接应用",
+      "mcp": "自己添加 · {{target}}"
+    },
+    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "外部来源" }
   },
   "agentHome": {
   "sourceUnavailable": "无法读取这台机器的终端配置。",
