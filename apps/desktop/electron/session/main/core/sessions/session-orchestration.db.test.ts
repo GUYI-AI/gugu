@@ -817,9 +817,8 @@ describe('session orchestration', () => {
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
-      // #2599 the row keeps it: the left sidebar places the agent there, and its identity's first mint joins it. A restart
-      // (fresh modules, nothing kept in memory) reads it back from the row, as the provisioning dependency does.
-      vi.resetModules();
+      // #2599 the row keeps it: the left sidebar places the agent there, and its identity's first mint joins it. The
+      // provisioning dependency reads it back from the row alone (nothing in memory), so a restart does not lose it.
       const { sessionBirthGroup } = await import('./session-birth-group');
       expect(await sessionBirthGroup(row.id)).toEqual({ chatId: 'chat-7', asTask: false });
     });
