@@ -742,7 +742,7 @@ describe('#6396 序号只增不减', () => {
     // An agent born in a chat joins it once its identity lands; a refused join (here: the chat is not there) leaves the
     // identity ready, records no chat on the roster, keeps the failure for a retry, and removes nothing.
     it('出生群入群失败仍使身份就绪,名册不记群,失败留待重试,不撤身份', async () => {
-      const refused = { ...oneTripDeps, takeBirthGroup: async () => ({ chatId: 'missing-chat', asTask: true }) }
+      const refused = { ...oneTripDeps, birthGroupOf: async () => ({ chatId: 'missing-chat', asTask: true }) }
       const first = await provisionFresh('conv-no-seat', {}, refused)
       const { awaitSessionpageCloudIdentity } = await import(SUT)
       await expect(awaitSessionpageCloudIdentity(first.guguAgentUserId)).resolves.toBeUndefined()
@@ -759,7 +759,7 @@ describe('#6396 序号只增不减', () => {
       const { buildSessionpageChatContextBlock } = await import('../../../../apps/desktop/src/session/shared/prompt-injection')
       const claimsMembership = /is a member of it/
       // Born in a chat that refuses the seat.
-      const refused = { ...oneTripDeps, sessionChatOf: async () => 'full-chat', takeBirthGroup: async () => ({ chatId: 'full-chat', asTask: true }) }
+      const refused = { ...oneTripDeps, sessionChatOf: async () => 'full-chat', birthGroupOf: async () => ({ chatId: 'full-chat', asTask: true }) }
       const born = await provisionFresh('conv-full-2347', {}, refused)
       expect(born.chatContext).toEqual({ chatId: 'full-chat', membership: 'unconfirmed' })
       const bornBlock = buildSessionpageChatContextBlock(born.chatContext)
@@ -774,7 +774,7 @@ describe('#6396 序号只增不减', () => {
 
       // Born in a chat that seats it.
       groups.push({ chatId: 'open-chat', name: '开放群', members: ['owner-1'] })
-      const seated = { ...oneTripDeps, sessionChatOf: async () => 'open-chat', takeBirthGroup: async () => ({ chatId: 'open-chat', asTask: true }) }
+      const seated = { ...oneTripDeps, sessionChatOf: async () => 'open-chat', birthGroupOf: async () => ({ chatId: 'open-chat', asTask: true }) }
       const joined = await provisionFresh('conv-seat-2347', {}, seated)
       expect(joined.chatContext?.membership, '刚起、还没落地:未确认').toBe('unconfirmed')
       const back = await provisionFresh('conv-seat-2347', {}, seated)
@@ -890,6 +890,17 @@ describe('#6396 序号只增不减', () => {
       await provisionFresh('conv-pending', {}, oneTripDeps)
       expect(oneTripCalls).toEqual([{ displayName: 'Claude 29', nameMode: 'explicit' }])
     })
+    // The app stopped after the spawn and before the first mint: the reopen still joins the chat the session row names.
+    it('a session whose first mint never landed joins its birth chat when reopened after a restart', async () => {
+      groups.push({ chatId: 'birth-after-restart', name: 'Group', members: ['owner-1'] })
+      roster.push({
+        id: 'rec-restart', name: 'Claude 30', agent_type: 'claude-code', gugu_user_id: 'a-restart',
+        cache: { emdash_session_id: 'conv-restart', sessionpage_owner_user_id: 'owner-1', sessionpage_cloud_identity_state: 'pending' },
+      })
+      const rowKeeps = { ...oneTripDeps, birthGroupOf: async (sessionId: string) => sessionId === 'conv-restart' ? { chatId: 'birth-after-restart', asTask: true } : null }
+      await provisionFresh('conv-restart', {}, rowKeeps)
+      expect(groups.find((group) => group.chatId === 'birth-after-restart')?.members).toContain('a-restart')
+    })
   })
 })
 describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
@@ -971,7 +982,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     groups.push({ chatId: 'birth-chat', name: '出生群', members: ['owner-1'] })
     await provisionCreated({ sessionId: 'missing', providerId: 'codex', surface: 'tui', cwd: '/w/a' },
-      { ...deps, takeBirthGroup: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps)
+      { ...deps, birthGroupOf: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps)
     await settleCloud()
     const members = [...groups[0].members]
     expect(members).toHaveLength(2)
@@ -1048,11 +1059,11 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
     expect(tombstones).toHaveLength(1)
     expect(tombstones[0]).toMatchObject({ gugu_user_id: original!.guguAgentUserId, conversation_id: info.sessionId })
     expect(await provisionSessionpageAgentForSession(info, inChat)).toBeNull()
-    const takeBirthGroup = vi.fn(async () => ({ chatId: 'old-social-group', asTask: true }))
+    const birthGroupOf = vi.fn(async () => ({ chatId: 'old-social-group', asTask: true }))
     const { setSessionpageAgentCardRevoker } = await import(SUT)
     const revokedCards: string[] = []
     setSessionpageAgentCardRevoker(async (agentUserId: string) => { revokedCards.push(agentUserId) })
-    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, { ...inChat, takeBirthGroup })
+    const replacement = await provisionSessionpageAgentForSession({ ...info, replacesRemovedIdentity: original!.guguAgentUserId }, { ...inChat, birthGroupOf })
     await settleCloud()
     // The removed identity's Gugu MCP card must go first, or the restored session cannot get one.
     expect(revokedCards).toEqual([original!.guguAgentUserId])
@@ -1062,9 +1073,9 @@ describe('#4526 A:owner 删除 ⇒ 释放本机足迹 + 墓碑挡住重新开户
     expect(roster[0]).toMatchObject({ gugu_user_id: replacement!.guguAgentUserId, cache: { emdash_session_id: info.sessionId, sessionpage_group_chat_id: 'session-chat' } })
     // The old identity's birth-group invitation is not consumed: the replacement sits only in the session's chat.
     expect(groups.filter(group => group.members.includes(replacement!.guguAgentUserId)).map(group => group.chatId)).toEqual(['session-chat'])
-    expect(await provisionSessionpageAgentForSession(info, { ...inChat, takeBirthGroup })).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
+    expect(await provisionSessionpageAgentForSession(info, { ...inChat, birthGroupOf })).toMatchObject({ guguAgentUserId: replacement!.guguAgentUserId })
     await settleCloud()
-    expect(takeBirthGroup).not.toHaveBeenCalled()
+    expect(birthGroupOf).not.toHaveBeenCalled()
     expect(roster.map(row => row.gugu_user_id)).not.toContain(original!.guguAgentUserId)
     expect(tombstones[0].gugu_user_id).toBe(original!.guguAgentUserId)
   })
@@ -1153,7 +1164,7 @@ describe('#3969 新进程第一次归档唯一的任务', () => {
     const { reconcileSessionpageAgents } = await import(REAPER)
     const input = { sessionId: 'conv-kept', providerId: 'codex', surface: 'tui' as const, cwd: '/w/kept' }
     groups.push({ chatId: 'birth-chat', name: '出生群', members: ['owner-1'] })
-    const born = { ...deps, takeBirthGroup: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps
+    const born = { ...deps, birthGroupOf: async () => ({ chatId: 'birth-chat', asTask: true }) } as typeof deps
     const original = await provisionCreated(input, born)
     await settleCloud()
     const name = roster[0].name

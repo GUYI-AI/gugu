@@ -191,7 +191,7 @@ import {
 import { restoreSession } from './archiveSession';
 import { enqueuePending } from './session-pending';
 import { getSessions } from './getSessions';
-import { takeBirthGroup } from './birth-groups';
+import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { recordChildHarnessDefault } from './child-harness-default';
 import type { NewSessionMemory } from '@shared/core/app-settings';
 import { getPlugin } from '../agents/plugin-registry';
@@ -818,10 +818,9 @@ describe('session orchestration', () => {
       expect(mocks.resolveProjectWorkspace).toHaveBeenCalledWith({ projectPath: '/other' });
       expect(appRow(row.id)).toMatchObject({ provider: 'codex', runtime: 'pty', project_id: 'project-2' });
       // An App's agent is pulled into its chat on purpose: an ordinary seat, not a task seat.
-      expect(takeBirthGroup(row.id)).toEqual({ chatId: 'chat-7', asTask: false });
-      // #2599 and the row keeps it: the left sidebar places the agent in the chat it was born in.
+      // #2599 the row keeps it: the left sidebar places the agent there, and its first mint joins it, after a restart too.
       const config = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(row.id) as { config: string };
-      expect(JSON.parse(config.config)).toMatchObject({ birthChatId: 'chat-7' });
+      expect(birthGroupOfConfig(JSON.parse(config.config))).toEqual({ chatId: 'chat-7', asTask: false });
     });
 
     // owner 10-14: started from a page an agent works — spawned by that agent, by session_spawn's rule (its child, whatever

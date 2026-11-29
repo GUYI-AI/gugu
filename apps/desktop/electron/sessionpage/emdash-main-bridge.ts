@@ -56,7 +56,7 @@ export {
   // mirrors that project onto (spec ⑨「项目 = 群」) without deep-importing the session backend's projects/DB layer.
   emdashSessionChat,
   emdashProjectRoot,
-  emdashTakeBirthGroup,
+  emdashBirthGroup,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
   emdashRecordLibraryMcp,

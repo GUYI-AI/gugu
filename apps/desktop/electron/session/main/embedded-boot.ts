@@ -22,7 +22,7 @@ import { hasAgentInstallsInProgress } from './core/agents/install-progress-ledge
 import { takeLastExit } from '../../lib/exit-reason'
 import { setGuguToolsOffReader } from '../../acp-engine-utils'
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-import type { BirthGroup } from '@shared/core/sessions/create-session';
+import { birthGroupOfConfig, type BirthGroup } from '@shared/core/sessions/create-session';
 export { readCurrentActivityInput,readCurrentAssistantWorkInput } from './core/sessions/session-activity-source'
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
@@ -2126,9 +2126,10 @@ export async function emdashSessionChat(sessionId: string): Promise<string | nul
   return row?.config?.birthChatId ?? null
 }
 export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
-/** The chat a conversation's agent was born in, taken at its first mint (birth-groups.ts). */
-export async function emdashTakeBirthGroup(sessionId: string): Promise<BirthGroup | null> {
-  return (await import('@main/core/sessions/birth-groups')).takeBirthGroup(sessionId)
+/** The chat a conversation's agent was born in, as its row keeps it: what its identity's first mint joins. */
+export async function emdashBirthGroup(sessionId: string): Promise<BirthGroup | null> {
+  const row = (await db.select({ config: sessions.config }).from(sessions).where(eq(sessions.id, sessionId)))[0]
+  return birthGroupOfConfig(row?.config)
 }
 
 export type EmdashSessionProvisionInput = {
