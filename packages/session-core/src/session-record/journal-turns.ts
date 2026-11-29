@@ -1,6 +1,6 @@
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
-import { agentSendOf } from './reply-process';
+import { deliveredSend } from './reply-process';
 import { sameTurnKeys } from './runtime-turn';
 
 /**
@@ -65,13 +65,13 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
 const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'message' && item.role === 'user';
 
 /**
- * The agent answered through a send that went out, then the model's next step came back empty (CodeBuddy records
+ * The agent answered through a send that went out (a chat, a session, or its owner's private chat), then the model's next step came back empty (CodeBuddy records
  * `category: empty_model_response` and ends the turn): the turn did what it was for, so it ended, not failed. The error stays in the agent's record and the journal. Any other error is shown as the turn's end.
  * @@@answered-then-empty — moves into the reducer with the reply rule when one owner decides turns and replies.
  */
 function answeredThenEmpty(turn: TranscriptTurn, items: TranscriptTurn['items']): boolean {
   if (turn.outcome?.kind !== 'error' || turn.outcome.emptyResponse !== true) return false;
-  return items.some(item => 'toolCallId' in item && item.status === 'done' && agentSendOf(item, turn) !== null);
+  return items.some(deliveredSend);
 }
 
 /** The record's copy has fewer of the agent's items than the runtime's, or as many with less text. */

@@ -159,6 +159,17 @@ export function agentSendOf(item: TranscriptItem, turn?: TranscriptTurn): AgentS
   return { text: args.text, to: chatSendTarget(args, item, turn) };
 }
 
+/**
+ * The agent sent a message through 咕咕 and it went out, wherever it went: a chat, a session, or its owner's private
+ * chat. That last one is no send row (agentSendOf): the host puts it in the session as a message of its own.
+ */
+export function deliveredSend(item: TranscriptItem): boolean {
+  if (item.kind !== 'mcp-tool-call' || item.status !== 'done' || item.parentToolCallId || !isGuguServer(item.server)) return false;
+  const tool = catalogCall(item.tool, item.rawInput)?.tool ?? item.tool;
+  if (/(?:^|__)session_message$/.test(tool)) return successfulSessionSend(item) !== null;
+  return /(?:^|__)(?:message_send|widget_send)$/.test(tool) && sentMessageId(item) !== null;
+}
+
 /** Every recipient must have a successful delivery receipt; partial failures remain readable as tool output. */
 export function successfulSessionSend(item: ToolCallItem): { text: string; id: string; messageIds: string[] } | null {
   if (!isRootGuguTool(item, 'session_message') || item.status !== 'done') return null;
