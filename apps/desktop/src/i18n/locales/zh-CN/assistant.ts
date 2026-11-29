@@ -1,4 +1,5 @@
 export default {
+  "retired": {"setup": "个人助理已下线，不再开放认领。", "chatNote": "个人助理已下线，这段对话和文件都会保留。它的本地记忆在咕咕数据目录的 assistant/.claude/memory/ 下。"},
   "resourceKinds": {"memory": "记忆", "personality": "性格约定", "files": "资料", "skills": "技能", "schedules": "定时任务", "integrations": "应用", "voice-notes": "语音笔记", "tasks": "任务"},
   "library": {
     "emptyContent": "暂无补充说明。",

@@ -9,7 +9,7 @@ import { QuickChatHost } from './QuickChatHost'
 import { ASSISTANT_PROMOTED } from '@/session/shared/extensions/assistant-entry'
 import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
 import { Button } from '../ui/Button'
-import { SettingsGroup, SettingsRow } from '../settings/SettingsPrimitives'
+import { SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsPrimitives'
 import { CloudComputerDot, CloudComputerRowStatus } from '../settings/CloudComputerSection'
 import {
   installAssistantShellBridge,
@@ -21,8 +21,9 @@ import { canSetUpCloudAssistant, cloudComputer, cloudFailureOf, cloudSnapshotOf,
 import { assistantIdentityState, myAssistant, useMyAssistantContact } from '../../lib/myAssistant'
 import { assistantHomePlace, withoutAssistantHome } from '../../lib/assistantHome'
 import { readSetupStep, subscribeSetupStep, writeSetupStep } from '../../lib/assistantSetupState'
-import { pendingLocalAssistant, resumeLocalAssistant, setupStillStarting } from '../../lib/assistantSetup'
-import { keepFinishingLocalAssistant } from '../../lib/assistantSetupFinish'
+import { assistantResumeStore } from '../../lib/assistantSetup'
+import { ASSISTANT_HOME_CHANNELS } from '../../lib/assistantHomeIpc'
+import { desktopIpc } from '../../platform/desktopIpc'
 import { requestAssistantClose } from '../../lib/assistantClose'
 import { isMember, useSpendingPower } from '../../lib/billing/useSpendingPower'
 import { membershipSettingsSection } from '../../lib/billing/settingsDestination'
@@ -58,6 +59,7 @@ function openSettings(section: ActiveSection) {
  * 画在咕咕 App 面板上的开通那一层(AssistantSetupPage)与它的设置页(没有它时)画的是同一份,数据都从壳的 store 读。
  */
 export function OnboardingSlot({ snapshot: given, device: givenDevice }: { snapshot?: CloudComputerSnapshot | null; device?: Device | null } = {}) {
+  const { t } = useTranslation('assistant')
   const { user } = useAuth()
   const { devices } = useDevicesStore()
   const cloud = useCloudComputer()
@@ -66,6 +68,8 @@ export function OnboardingSlot({ snapshot: given, device: givenDevice }: { snaps
   const device = givenDevice !== undefined ? givenDevice : cloudDeviceId ? devices.find((d) => d.device_id === cloudDeviceId) ?? null : null
   const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
   if (!user?.id) return null
+  // Retired (assistant-entry.ts): an installed copy of its App still asks for its setup; it says so instead.
+  if (!ASSISTANT_PROMOTED) return <SettingsNote>{t('retired.setup')}</SettingsNote>
   return (
     <AssistantOnboarding
       ownerUserId={user.id}
@@ -183,45 +187,21 @@ export function AssistantShellHost() {
   // 会员档:最左栏入口在「还没有咕咕」时按它写提示;没读到、读不到 = null(不当成非会员)。
   const spending = useSpendingPower(user)
   const member = teamAccount ? null : isMember(spending)
-  // 本机正在给它安家:那一次的恢复记录在(建好或失败才清);云上正在开 = 管家说 provisioning。
-  const [localPreparing, setLocalPreparing] = useState(false)
-  useEffect(() => {
-    if (contact || !ownerUserId) {
-      setLocalPreparing(false)
-      return
-    }
-    const tick = () => {
-      try {
-        setLocalPreparing(!!pendingLocalAssistant(ownerUserId))
-      } catch {
-        setLocalPreparing(false)
-      }
-    }
-    tick()
-    const timer = window.setInterval(tick, 2000)
-    return () => window.clearInterval(timer)
-  }, [contact, ownerUserId])
-  const preparing = !contact && (snapshot?.state === 'provisioning' || localPreparing)
+  // 云上正在开 = 管家说 provisioning。
+  const preparing = !contact && snapshot?.state === 'provisioning'
   const rules = useReplica(assistantRulesState, [])
   useAssistantRulesStuckNotice(rules.state === 'value' && rules.value.stuck)
-  // 它已经有了、这台电脑上那一次开通却没走完(开通页没等到它起来):接着推完,让它先开口(见 lib/assistantSetupFinish)。
-  const contactId = contact?.id ?? null
+  // gugu-dev#1708 Retired: a setup an earlier version left on this computer (the database refused it) is dropped, never resumed.
+  // With no assistant, the fresh home that setup prepared here goes too; an existing assistant's home and memory stay.
   useEffect(() => {
-    if (!contactId || !ownerUserId || !localDeviceId) return
-    return keepFinishingLocalAssistant({
-      pending: () => pendingLocalAssistant(ownerUserId),
-      resume: async (record) => {
-        await resumeLocalAssistant(record)
-        writeSetupStep(ownerUserId, 'connect')
-        await myAssistant.refresh()
-      },
-      // 只有「还没起来」值得过一会儿再推;别的失败(真失败、那一单已被收回……)再推也一样,停下、原因进日志,下次打开 App 再试。
-      isFinal: (error) => !setupStillStarting(error),
-      setTimer: (run, ms) => window.setTimeout(run, ms),
-      clearTimer: (timer) => window.clearTimeout(timer as number),
-      warn: (detail, message) => log.warn(detail, message),
-    })
-  }, [contactId, ownerUserId, localDeviceId])
+    if (!ownerUserId || (assistantState !== 'none' && assistantState !== 'found')) return
+    for (const record of assistantResumeStore.list(ownerUserId)) {
+      assistantResumeStore.forget(ownerUserId, record.operationId)
+      if (assistantState !== 'none' || !localDeviceId || record.deviceId !== localDeviceId) continue
+      void desktopIpc()?.invoke(ASSISTANT_HOME_CHANNELS.wipe)
+        .catch((error: unknown) => log.warn({ error: String(error) }, 'abandoned assistant home could not be removed'))
+    }
+  }, [ownerUserId, assistantState, localDeviceId])
   // 引导走到哪一步(记在这台电脑上):还没有它 = 前半(欢迎 → 起名 → 称呼 → 安家);安好之后接着连应用 → 一切就绪。
   const storedStep = useSyncExternalStore(
     subscribeSetupStep,
@@ -256,10 +236,10 @@ export function AssistantShellHost() {
       {settingsTab && contact ? <AgentSettingsModal key={settingsTab} agent={contact} initialTab={settingsTab} onClose={() => setSettingsTab(null)} /> : null}
       {/* 搬家的弹窗:搬着时设置页上的搬家那一组会换位置、重挂,弹窗不跟着丢(状态在 assistant-move-controller)。 */}
       <AssistantMoveDialog />
-      {/* 会议提醒(语音笔记):有个人助理才看日历 —— 录下的要交给它整理。 */}
-      <MeetingReminder enabled={!!contact} />
-      {/* 快速聊天:全局快捷键叫出的那扇小窗(只在桌面版;没有它时小窗里说怎么开通 —— 只在推广它时,assistant-entry.ts)。 */}
-      {ASSISTANT_PROMOTED || contact ? <QuickChatHost
+      {/* 会议提醒(语音笔记):有个人助理才看日历 —— 录下的要交给它整理;下线后没有。 */}
+      <MeetingReminder enabled={ASSISTANT_PROMOTED && !!contact} />
+      {/* 快速聊天:全局快捷键叫出的那扇小窗(只在桌面版;下线后没有,assistant-entry.ts)。 */}
+      {ASSISTANT_PROMOTED ? <QuickChatHost
         assistant={contact ? { id: contact.id, display_name: contact.display_name, avatar: contact.avatar } : null}
         assistantState={assistantState}
         chatId={dm.chatId}

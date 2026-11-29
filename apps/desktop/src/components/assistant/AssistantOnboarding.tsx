@@ -148,8 +148,8 @@ export function AssistantOnboarding({
     setBusy('cloud')
     setCloudFailure(null)
     writeSetupStep(ownerUserId, 'connect')
-    // 「自定义」卡在人决定开通的这一刻就记下,❌ 等开通返回:开通可能等不到它起来就先返回「还在启动」,而它随后照样会起来
-    // (见 lib/assistantSetupFinish)。卡只画在它的聊天里 —— 没开成就没有聊天,卡也就不会出现。
+    // 「自定义」卡在人决定开通的这一刻就记下,❌ 等开通返回:开通可能等不到它起来就先返回「还在启动」,而它随后照样会起来。
+    // 卡只画在它的聊天里 —— 没开成就没有聊天,卡也就不会出现。
     offerCustomizeCard(ownerUserId)
     try {
       await claimCloudAssistant(await setupDraft())
