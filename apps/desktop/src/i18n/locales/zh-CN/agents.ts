@@ -141,7 +141,7 @@ export default {
       "broadUseAnyway": "仍然使用",
       "broadPickAnother": "换一个"
     },
-    "title": "创建智能体",
+    "title": "创建 Agent",
     "unfinished": {
       "title": "未完成创建",
       "continue": "继续",

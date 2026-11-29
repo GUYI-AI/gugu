@@ -6,7 +6,7 @@ export default {
       "phone": "手机 Agent",
       "pending": "正在确认智能体类型",
       "unavailable": "智能体类型不可用",
-      "removed": "已移除的智能体",
+      "removed": "已移除的 Agent",
       "cloud": "Gagent"
     },
     "fallbackName": "助手",
@@ -276,13 +276,13 @@ export default {
     "undoHideFailed": "无法撤销隐藏",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hiddenRefreshFailed": "已从列表删除，但列表刷新失败，请重试",
-    "agentDeleted": "智能体已删除",
+    "agentDeleted": "Agent 已删除",
     "hideAgentDescription": "这条对话会从你的列表移除，有新消息时会重新出现。",
     "removeFromList": "从列表删除",
     "hideFailed": "无法隐藏这条对话",
     "deleteHistoryDescription": "仅清空你的聊天记录，其他成员不受影响。",
     "hide": "从列表隐藏",
-    "createAgent": "创建智能体",
+    "createAgent": "创建 Agent",
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
@@ -306,8 +306,8 @@ export default {
     "moreTopics_one": "更多话题（{{count}}）",
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
-    "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "请在「项目」页右上角创建智能体以开始对话",
+    "emptyHint": "点击上方“创建 Agent”开始对话",
+    "emptyHintMobile": "请在「项目」页右上角创建 Agent 以开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "removeProject": "移除项目",
@@ -417,7 +417,7 @@ export default {
     "retry": "重试"
   },
   "dispatchPick": {
-    "myAgents": "我的智能体",
+    "myAgents": "我的 Agent",
     "title": "分配给",
     "search": "搜索成员、Agent 或对话",
     "chatAgents": "{{chat}} 的 agent",
@@ -445,8 +445,8 @@ export default {
     "phoneTask": {
       "attachFolder": "附加文件夹",
       "attachFailed": "无法附加文件夹，请重试",
-      "action": "新建智能体",
-      "chip": "用 {{agent}} 新建智能体",
+      "action": "新建 Agent",
+      "chip": "用 {{agent}} 新建 Agent",
       "pickAgent": "选择 agent",
       "placeholder": "描述要 {{agent}} 做什么",
       "pickFolder": "点击文件夹以开始",
@@ -457,8 +457,8 @@ export default {
       "loading": "正在读取 {{machine}} 上的 agent",
       "cancel": "取消创建",
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体",
-        "start_failed": "智能体启动失败，请在卡片上查看原因"
+        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建 Agent",
+        "start_failed": "Agent 启动失败，请在卡片上查看原因"
       }
     },
     "notInGroup": "不在本群",
@@ -496,7 +496,7 @@ export default {
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
-    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及智能体",
+    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及 Agent",
     "removeAttachment": "移除 {{fileName}}",
     "sendFailed": "消息发送失败：{{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -600,7 +600,7 @@ export default {
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",
-      "newAgent": "创建智能体",
+      "newAgent": "创建 Agent",
       "makeAdmin": "设为管理员",
       "manage": "管理 {{name}}",
       "noMatches": "没有匹配「{{query}}」的成员",
@@ -616,7 +616,7 @@ export default {
       "notParticipant": "暂时看不到这条话题的成员",
       "sectionAgents": "Agent",
       "sectionPeople": "人",
-      "myAgents": "我的智能体",
+      "myAgents": "我的 Agent",
       "otherAgents": "其他人的 agent",
       "listen": {
         "activeHint": "主动：群里有人发的、没指定对象的消息也收。",
@@ -837,8 +837,8 @@ export default {
     "searchChat": "搜索对话",
     "people": "{{count}} 人",
     "people_one": "{{count}} 人",
-    "agents": "{{count}} 个智能体",
-    "agents_one": "{{count}} 个智能体"
+    "agents": "{{count}} 个 Agent",
+    "agents_one": "{{count}} 个 Agent"
   },
   "conversationCard": {
     "rename": "改名",
@@ -902,14 +902,14 @@ export default {
     "view": "查看 {{title}}"
   },
   "message": {
-    "myAgentTag": "我的智能体",
+    "myAgentTag": "我的 Agent",
     "removedMemberName": "{{name}}（已移除）",
     "webhookTag": "Webhook",
     "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
     "webhookCardManage": "在群管理里查看",
     "agentOwnerUnavailableTag": "主人信息不可用",
     "agentOwnerTag": "{{owner}} 的 agent",
-    "agentOwnerSuffix": "（{{owner}} 的智能体）",
+    "agentOwnerSuffix": "（{{owner}} 的 Agent）",
     "actions": {
       "keepTemporary": "设为临时",
       "keepPermanent": "持续保存",
@@ -991,7 +991,7 @@ export default {
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
     "taskCard": {
-      "task": "新建智能体",
+      "task": "新建 Agent",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
@@ -999,7 +999,7 @@ export default {
       "awaitingApproval": "等待群主同意其入群",
       "rejected": "群主未同意其入群，结果见该 Agent",
       "open": "打开这个 Agent",
-      "line": "新建智能体：{{text}}",
+      "line": "新建 Agent：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
       "questionLine": "需要你确认：{{text}}",

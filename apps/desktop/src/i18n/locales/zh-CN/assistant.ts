@@ -28,7 +28,7 @@ export default {
     "skip": "跳过", "skipped": "已跳过",
     "count": "{{count}} 个问题", "flowHint": "选完后统一提交", "progress": "回答进度",
     "singleSelect": "单选", "multiSelect": "可多选", "review": "核对回答", "reviewTitle": "提交前核对",
-    "reviewHint": "确认后一次提交给智能体", "edit": "修改", "back": "返回", "noSelection": "未选择", "answerSeparator": "、",
+    "reviewHint": "确认后一次提交给 Agent",
     "answerUnreadable": "无法读取回答详情",
     "title": "需要你确认", "other": "自行填写", "later": "稍后回答", "resume": "继续回答",
     "previous": "上一题", "next": "下一题", "submit": "提交回答", "submitting": "发送中…",

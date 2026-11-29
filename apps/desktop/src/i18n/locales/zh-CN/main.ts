@@ -278,8 +278,8 @@ export default {
     "unreadableBody": "网络或账号权限异常。读取成功前，不会要求重新填写，也不会跳过引导。",
     "retry": "重试",
     "profileTitle": "个人资料",
-    "profileSub": "咕咕和你的智能体将使用这些信息称呼你。可在「设置 → 账户」中修改。",
-    "profileSubDesktop": "咕咕和你的智能体会用这些称呼你。",
+    "profileSub": "咕咕和你的 Agent 将使用这些信息称呼你。可在「设置 → 账户」中修改。",
+    "profileSubDesktop": "咕咕和你的 Agent 会用这些称呼你。",
     "avatar": "换头像",
     "avatarUploading": "正在上传…",
     "nameLabel": "称呼",
@@ -488,7 +488,7 @@ export default {
       "byMobile": "手机端"
     },
     "create": {
-      "title": "创建智能体",
+      "title": "创建 Agent",
       "pickMachine": "选择机器",
       "welcome": "在 {{machine}} 上新建 Agent",
       "placeholder": "输入任务内容",
@@ -737,8 +737,8 @@ export default {
       "notificationsChat": "聊天消息通知",
       "notificationsChatAria": "开启聊天消息通知",
       "notificationsChatDescription": "私聊的新消息，和群里叫到你的消息",
-      "notificationsEmpty": { "title": "暂无通知", "hint": "智能体等你确认或出错时会显示在这里。" },
-      "notificationsScope": "此处仅设置咕咕消息的通知。项目中智能体的通知请在「项目」页设置。",
+      "notificationsEmpty": { "title": "暂无通知", "hint": "Agent 等你确认或出错时会显示在这里。" },
+      "notificationsScope": "此处仅设置咕咕消息的通知。项目中 Agent 的通知请在「项目」页设置。",
       "notificationsBlocked": "系统已阻止咕咕的通知。",
       "notificationsBlockedAction": "在「本机控制」中开启",
       "notificationsSound": "提示音",
@@ -784,7 +784,7 @@ export default {
     "guguNumberCopied": "已复制咕咕号",
     "guguNumberUnassigned": "咕咕号未分配",
     "my": "我的",
-    "newAgent": "创建智能体",
+    "newAgent": "创建 Agent",
     "newTask": "新建 Agent",
     "apps": {
       "intro": "此手机上从聊天卡片或市场安装的应用。咕咕内置应用不在此列。",
@@ -904,7 +904,7 @@ export default {
     "permissions": {
       "intro": "咕咕仅在需要时向系统申请这些权限。此处显示系统当前设置，从系统设置返回后将自动刷新。",
       "notifications": "通知",
-      "notificationsPurpose": "用于在智能体完成任务、等待你处理或收到聊天消息时通知你",
+      "notificationsPurpose": "用于在 Agent 完成任务、等待你处理或收到聊天消息时通知你",
       "batteryOptimization": "后台运行",
       "batteryOptimizationPurpose": "用于在切换到其他应用后继续及时通知；点击将咕咕移出系统电池优化名单",
       "camera": "相机",
@@ -937,7 +937,7 @@ export default {
         "help": "帮助"
       },
       "items": {
-        "newAgent": "创建智能体",
+        "newAgent": "创建 Agent",
         "settings": "设置",
         "exit": "退出",
         "undo": "撤销",
@@ -996,7 +996,7 @@ export default {
     "mainNavigation": "主导航",
     "messages": "消息",
     "my": "我的",
-    "newAgent": "创建智能体",
+    "newAgent": "创建 Agent",
     "newTask": "新建 Agent",
     "usage": "用量",
     "sessionExpired": {

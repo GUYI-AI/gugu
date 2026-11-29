@@ -24,7 +24,7 @@ export default {
     "full": "群人数已满，请联系群主增加人数上限。"
 },
   "agentName": {
-    "editAction": "编辑智能体名字",
+    "editAction": "编辑 Agent 名字",
     "edit": "重命名",
     "label": "Agent 名称",
     "failed": "保存失败，请重试"
@@ -321,7 +321,7 @@ export default {
     "contactCountSummary_other": "共 {{count}} 位联系人",
     "contactDetail": "联系人详情",
     "contactSectionTitle": "个人",
-    "createAgent": "创建智能体",
+    "createAgent": "创建 Agent",
     "createGroup": "创建群聊",
     "groupCount": "{{count}} 个群组",
     "groupCount_one": "{{count}} 个群组",
@@ -336,8 +336,8 @@ export default {
     "newRequests": "新的请求",
     "noAgents": "暂无 Agent",
     "noAgentsYet": "暂无 Agent",
-    "noAgentsPage": "这台设备上还没有智能体",
-    "noAgentsPageHint": "智能体在这台电脑上替你干活。用一句话说出你要做的事，就能建一个。",
+    "noAgentsPage": "这台设备上还没有 Agent",
+    "noAgentsPageHint": "Agent 在这台电脑上替你干活。用一句话说出你要做的事，就能建一个。",
     "noContacts": "暂无联系人",
     "noContactsYet": "暂无联系人",
     "noGroups": "暂无群组",
@@ -356,7 +356,7 @@ export default {
     "title": "联系人"
   },
   "profile": {
-    "myAgentLabel": "我的智能体",
+    "myAgentLabel": "我的 Agent",
     "agentOwnerUnavailable": "主人信息不可用",
     "agentOwnerLabel": "{{owner}} 的 agent",
     "alias": "备注",
