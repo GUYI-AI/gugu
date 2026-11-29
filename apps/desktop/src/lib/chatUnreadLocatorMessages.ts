@@ -4,7 +4,7 @@ import type { UnreadLocator } from './chatUnreadLocator'
 import { applyMessageOverlays } from './chatMessageRevalidation'
 import { chatDb } from './supabase'
 import { UNREAD_LOCATOR_ANCHOR_PAGE, UNREAD_LOCATOR_FORWARD_PAGE } from './chatUnreadLocatorWindow'
-import { ingestMessagePage } from './messageIngest'
+import { heldMessageEv, ingestMessagePage } from './messageIngest'
 
 type OpenableLocator = UnreadLocator
 
@@ -38,6 +38,7 @@ async function readLocatorStreamPage(
   const ascending = page.direction === 'forward'
   const scoped = streamVisibilityFilter(chatId, locator, userId, MESSAGES_VIEW_SELECT)
   const query = ascending ? scoped.gt('seq', locator.message_seq) : scoped.lte('seq', locator.message_seq)
+  const ev = await heldMessageEv(userId, chatId)
   const { data, error } = await query.order('seq', { ascending }).limit(page.limit)
   if (error) throw new Error(error.message)
   const rows = (data ?? []) as RawMessageRow[]
@@ -45,7 +46,7 @@ async function readLocatorStreamPage(
     .map((row) => messageItemFromRow(row, userId))
     .filter((message): message is MessageItem => message !== null)
   const ordered = ascending ? items : items.reverse()
-  await ingestMessagePage(userId, ordered, chatId, page.limit,
+  await ingestMessagePage(userId, ordered, ev, chatId, page.limit,
     ascending ? undefined : locator.message_seq + 1, ascending ? locator.message_seq : undefined,
     null, rows.length)
   return { items: ordered, rowCount: rows.length }

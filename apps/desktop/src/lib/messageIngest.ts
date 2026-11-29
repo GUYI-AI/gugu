@@ -98,13 +98,19 @@ export function readMessageCoverage(accountId: string, chatId: string): Promise<
   return store().coverage(accountId, chatId)
 }
 
-export async function ingestMessagePage(accountId: string, rows: MessageItem[], chatId: string,
+/**
+ * The number the conversation is held to here: its stored ranges' newest (@@@range-ev). Read before a page is asked for,
+ * it is what that page is as of: the server answers at least that, and every later event still reaches the store.
+ */
+export async function heldMessageEv(accountId: string, chatId: string): Promise<number> {
+  return Math.max(0, ...(await readMessageCoverage(accountId, chatId)).ranges.map(range => range.ev))
+}
+
+/** `ev`: heldMessageEv read before the page was asked for. */
+export async function ingestMessagePage(accountId: string, rows: MessageItem[], ev: number, chatId: string,
   limit: number, beforeSeq?: number, afterSeq?: number, threadRootId: string | null = null, rawCount = rows.length): Promise<void> {
   const fromSeq = afterSeq !== undefined ? afterSeq + 1 : rawCount < limit ? 1 : rows[0]?.seq
   const toSeq = beforeSeq !== undefined ? beforeSeq - 1 : rows[rows.length - 1]?.seq
-  // One query read every row at once, so the range is as of the newest change among them (@@@range-ev): anything in it
-  // that changes later takes a higher number. A row without its number makes the range as of nothing.
-  const ev = rows.reduce((max, row) => typeof row.ev === 'number' && max !== null ? Math.max(max, row.ev) : null, 0 as number | null) ?? 0
   await ingestMessages(accountId, { writes: rows.map(message => ({ type: 'put', message })), revisions: [],
     ranges: fromSeq !== undefined && toSeq !== undefined && fromSeq <= toSeq
       ? [{ chatId, threadRootId, fromSeq, toSeq, ev }] : [] })

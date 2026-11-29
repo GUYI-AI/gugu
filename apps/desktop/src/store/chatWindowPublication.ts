@@ -5,7 +5,7 @@ import type { AccountImRepository } from '../lib/imRepository'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { readMessageCoverage, readMessagePage } from '../lib/messageIngest'
+import { heldMessageEv, readMessagePage } from '../lib/messageIngest'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
@@ -54,10 +54,9 @@ export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
     if (way === 'older') {
       const local = await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })
       if (local.covered) {
-        // @@@range-ev — the covered rows are as of local.ev; the conversation is verified up to its newest range's ev.
+        // @@@range-ev — the covered rows are as of local.ev; the conversation is held to its newest range's ev.
         // Behind it: what changed in this span since local.ev comes from changed_in, and the page is read again.
-        const verified = Math.max(0, ...(await readMessageCoverage(userId, chatId)).ranges
-          .filter(range => !range.threadRootId).map(range => range.ev))
+        const verified = await heldMessageEv(userId, chatId)
         const first = local.rows[0]
         if (!first || (local.ev ?? 0) >= verified) return local.rows
         await refreshStoredRange(userId, { chatId, threadRootId: null, fromSeq: first.seq,
