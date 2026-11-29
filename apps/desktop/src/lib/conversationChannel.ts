@@ -88,7 +88,7 @@ export type ConversationPorts = {
  * reconnect, what the channel missed is read with events_since.
  */
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
-  ports: ConversationPorts): () => void {
+  ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
   let held: number | null = null
   let rooms: RoomVersions | null = null
@@ -178,9 +178,13 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
       })
     },
   }))
-  return () => {
-    stopped = true
-    for (const handle of handles) topics.unsubscribe(handle)
+  return {
+    stop: () => {
+      stopped = true
+      for (const handle of handles) topics.unsubscribe(handle)
+    },
+    /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */
+    reopen: () => { if (subscribedOnce) serial(async () => { pending.clear(); held = null; await open() }) },
   }
 }
 

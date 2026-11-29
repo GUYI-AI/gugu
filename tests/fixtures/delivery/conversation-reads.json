@@ -1,5 +1,5 @@
 {
- "note": "Backend channel samples at aa5b596 (fake ids): one open_chat answer and two events_since answers.",
+ "note": "Backend channel samples at aa5b596 (fake ids): one open_chat answer and two events_since answers. view_v (10065de) added by hand: 0, no private change.",
  "open_chat": {
   "ev": 5,
   "room": {
@@ -111,7 +111,8 @@
     "forwarded_from_message_id": null
    }
   ],
-  "latest_seq": 3
+  "latest_seq": 3,
+  "view_v": 0
  },
  "events_since": [
   {

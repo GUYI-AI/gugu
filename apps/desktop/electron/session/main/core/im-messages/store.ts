@@ -6,12 +6,12 @@ import { dropMessages, encodeRest, restore, reusingStatements, type MessageSqlDa
 import { searchMessages } from './search'
 
 type AccessRecord = { chat_id: string; source_chat_id: string | null; own_member: number | null; membership_revoked: number;
-  archived: number; membership_revision: string | null; chat_revision: string | null; history_cleared_at: string | null }
+  archived: number; membership_revision: string | null; chat_revision: string | null; history_cleared_at: string | null; view_v: number | null }
 
 const accessRow = (row: AccessRecord): ChatAccessRow => ({ chatId: row.chat_id, sourceChatId: row.source_chat_id,
   ownMember: row.own_member === null ? null : row.own_member === 1, membershipRevoked: row.membership_revoked === 1,
   archived: row.archived === 1, membershipRevision: row.membership_revision, chatRevision: row.chat_revision,
-  historyClearedAt: row.history_cleared_at })
+  historyClearedAt: row.history_cleared_at, viewV: row.view_v ?? null })
 
 /** The session SQLite adapter of the shared message store contract: storage only, every rule is in the contract. */
 function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): MessageStoreAdapter {
@@ -99,12 +99,12 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
     },
     putAccess(row) {
       run(`INSERT INTO im_message_chats(account_id,chat_id,source_chat_id,own_member,membership_revoked,archived,
-        membership_revision,chat_revision,history_cleared_at) VALUES (?,?,?,?,?,?,?,?,?)
+        membership_revision,chat_revision,history_cleared_at,view_v) VALUES (?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(account_id,chat_id) DO UPDATE SET source_chat_id=excluded.source_chat_id,own_member=excluded.own_member,
         membership_revoked=excluded.membership_revoked,archived=excluded.archived,membership_revision=excluded.membership_revision,
-        chat_revision=excluded.chat_revision,history_cleared_at=excluded.history_cleared_at`,
+        chat_revision=excluded.chat_revision,history_cleared_at=excluded.history_cleared_at,view_v=excluded.view_v`,
       row.chatId, row.sourceChatId, row.ownMember === null ? null : Number(row.ownMember), Number(row.membershipRevoked),
-      Number(row.archived), row.membershipRevision, row.chatRevision, row.historyClearedAt)
+      Number(row.archived), row.membershipRevision, row.chatRevision, row.historyClearedAt, row.viewV)
     },
     accessChildren: sourceChatId => (all('SELECT * FROM im_message_chats WHERE account_id=? AND source_chat_id=?',
       sourceChatId) as AccessRecord[]).map(accessRow),
@@ -149,7 +149,7 @@ export function createImMessageStore(database: MessageSqlDatabase) {
     windows: (accountId: string, chatIds: string[], limit: number): MessageItem[] => account(accountId).windows(chatIds, limit),
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
     throughRevision: (accountId: string) => account(accountId).throughRevision(),
-    ranges: (accountId: string, chatId: string) => account(accountId).ranges(chatId),
+    coverage: (accountId: string, chatId: string) => account(accountId).coverage(chatId),
     clearAccount: (accountId: string) => account(accountId).clear(),
     search: (accountId: string, chatId: string, query: string, limit: number, fromUserId?: string) =>
       searchMessages(connection, accountId, chatId, query, limit, fromUserId),

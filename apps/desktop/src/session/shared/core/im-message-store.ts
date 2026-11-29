@@ -1,7 +1,7 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
 import { historyMessageVisible, historyTime } from '@gugu/core/shared/conversationHistoryTime'
-import type { ImChatAccess, ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from './im-messages'
+import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from './im-messages'
 
 // @@@client-state-model - one IM message storage contract. Every rule about which rows exist, which sequence
 // ranges are verified contiguous and how a stored row merges with an arrival lives here, once. A platform supplies
@@ -17,6 +17,8 @@ export type ChatAccessRow = {
   membershipRevision: string | null
   chatRevision: string | null
   historyClearedAt: string | null
+  /** My own view of the conversation's version (open_chat's view_v) the stored rows were read at; null: none yet. */
+  viewV: number | null
 }
 
 /** Rows fromSeq..toSeq are all present and as of the conversation's event number `ev` (@@@range-ev). */
@@ -254,13 +256,22 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const revoked = (membership && access.membershipRevoked) || (old?.ownMember === true && member === false)
       ? true : member === true ? false : old?.membershipRevoked ?? false
     const archived = !chat || access.archived === undefined ? old?.archived ?? false : access.archived
+    // @@@view-v - my private view changed (I hid messages for myself, cleared, deleted the conversation) since the rows
+    // were stored: they may show what I no longer see, so they and their coverage go, and the conversation opens anew.
+    const viewChanged = access.viewV !== undefined && access.viewV !== (old?.viewV ?? null)
+    if (access.viewV !== undefined && (!Number.isSafeInteger(access.viewV) || access.viewV < 0)) throw new Error('Invalid conversation view version')
     store.putAccess({ chatId: access.chatId, sourceChatId: source, ownMember: member, membershipRevoked: revoked, archived,
       membershipRevision: membership ? stamp ?? old?.membershipRevision ?? null : old?.membershipRevision ?? null,
       chatRevision: chat ? stamp ?? old?.chatRevision ?? null : old?.chatRevision ?? null,
-      historyClearedAt: old?.historyClearedAt ?? null })
+      historyClearedAt: old?.historyClearedAt ?? null, viewV: access.viewV ?? old?.viewV ?? null })
     // Observer reads do not receive every revision. Joining starts a new coverage baseline.
     if (membership && member === true && old?.ownMember !== true) store.dropRanges(access.chatId)
     const applied: ImMessageWrite[] = []
+    if (viewChanged) {
+      for (const stored of store.createdAt(access.chatId)) applied.push({ type: 'delete', chatId: access.chatId, id: stored.id })
+      dropRows(access.chatId)
+      store.dropRanges(access.chatId)
+    }
     if (access.clearedAt && (!old?.historyClearedAt || historyTime(access.clearedAt) > historyTime(old.historyClearedAt))) {
       for (const chatId of descendants(access.chatId)) {
         const row = store.access(chatId)
@@ -371,10 +382,10 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       return folded(store.latest(chatIds, limit))
     },
     throughRevision: () => store.throughRevision(),
-    ranges(chatId: string): ImMessageRange[] {
+    coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)
-      return store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
-        .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev })))
+      return { viewV: store.access(chatId)?.viewV ?? null, ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
+        .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev }))) }
     },
     clear: () => store.transaction(() => store.clear()),
   }

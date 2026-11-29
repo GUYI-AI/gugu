@@ -49,8 +49,8 @@ function rig(opened = { ev: 5, room: ROOM }, since: Ports['eventsSince'] = async
     eventsSince: vi.fn(since),
     read: vi.fn(), room: vi.fn(), failed: vi.fn(),
   }
-  const stop = attachConversationChannel(CHAT, B, bus.port, ports)
-  return { bus, ports, landed, stop, emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
+  const { stop, reopen } = attachConversationChannel(CHAT, B, bus.port, ports)
+  return { bus, ports, landed, stop, reopen, emit: (event: string, payload: unknown) => bus.emit(`chat:${CHAT}`, event, payload) }
 }
 
 describe('a conversation\'s channel', () => {
@@ -130,6 +130,17 @@ describe('a conversation\'s channel', () => {
     await settle()
     expect(r.landed).toEqual([])
     expect(r.ports.room).not.toHaveBeenCalled()
+  })
+
+  it('opens again when what I see of it changed beyond its events (view_v), then lands from the new number', async () => {
+    const opens = [{ ev: 5, room: ROOM }, { ev: 9, room: ROOM }]
+    const r = rig()
+    r.ports.open.mockImplementation(async () => opens.shift()!)
+    r.bus.subscribed(); await settle()
+    r.reopen(); await settle()
+    expect(r.ports.open).toHaveBeenCalledTimes(2)
+    r.emit('message', message(10, 10)); await settle()
+    expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
   })
 
   it('stops listening when the conversation closes', async () => {

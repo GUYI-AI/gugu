@@ -10,6 +10,8 @@ export interface ImChatAccess {
   membershipRevoked?: boolean
   archived?: boolean
   clearedAt?: string | null
+  /** My view of the conversation's version (open_chat's view_v); a change drops its stored rows and coverage. */
+  viewV?: number
 }
 
 export type ImMessageWrite =
@@ -32,6 +34,8 @@ export interface ImMessageRange {
   /** The conversation's event number the rows were read at: a row in the range changed after it has a higher ev. */
   ev: number
 }
+
+export interface ImMessageCoverage { viewV: number | null; ranges: ImMessageRange[] }
 
 export interface ImMessageBatch {
   writes: ImMessageWrite[]
@@ -75,8 +79,8 @@ export interface MessageStore {
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>
   throughRevision(accountId: string): Promise<string | null>
-  /** Every stored range of a chat, each stream's, with the event number it is as of. */
-  ranges(accountId: string, chatId: string): Promise<ImMessageRange[]>
+  /** Every stored range of a chat, each stream's, with the event number it is as of; and the view version they are of. */
+  coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>
   /** Only where the platform indexes message text (the desktop's SQLite FTS). */
   search?(accountId: string, chatId: string, query: string, limit: number, fromUserId?: string): Promise<MessageItem[]>

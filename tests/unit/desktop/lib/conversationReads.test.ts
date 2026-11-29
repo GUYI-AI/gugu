@@ -15,9 +15,10 @@ describe('open_chat\'s answer as the store writes it', () => {
   it('lands every row it gave, confirms the ranges it was sent, and covers the tail it read through the latest seq', () => {
     const sent = [{ chatId: CHAT, threadRootId: null, fromSeq: 1, toSeq: 2, ev: 2 }]
     const { batch, opened } = openedBatch(CHAT, B, samples.open_chat, sent)
-    expect(opened).toEqual({ ev: 5, latestSeq: 3, room: { roster: 3, settings: 1, tasks: 1, topics: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 } })
+    expect(opened).toEqual({ ev: 5, latestSeq: 3, viewV: 0, room: { roster: 3, settings: 1, tasks: 1, topics: 1, announcements: 0 }, reads: { [A]: 0, [B]: 2 } })
     // changed: seq 2 was deleted after ev 2; latest: the whisper to b (seq 3).
     expect(batch.writes).toEqual([
+      { type: 'chatAccess', access: { chatId: CHAT, viewV: 0 } },
       { type: 'delete', chatId: CHAT, id: expect.any(String) },
       { type: 'put', message: expect.objectContaining({ seq: 3, is_whisper: true, content: 'just between us' }) },
     ])

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openFixture, type FixtureDb } from '@tooling/utils/db'
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { ImMessageBatch, ImMessagePage, ImMessageRange, ImMessageWrite } from '@shared/core/im-messages'
+import type { ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessageWrite } from '@shared/core/im-messages'
 import { createImMessageStore } from './store'
 import { createLocalMessageStore } from '../../../../../src/lib/localMessageStore'
 
@@ -18,7 +18,7 @@ type Store = {
   windows(accountId: string, chatIds: string[], limit: number): Promise<MessageItem[]>
   page(accountId: string, page: ImMessagePage): Promise<{ rows: MessageItem[]; covered: boolean; ev: number | null }>
   throughRevision(accountId: string): Promise<string | null>
-  ranges(accountId: string, chatId: string): Promise<ImMessageRange[]>
+  coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>
 }
 type Rig = { store: Store; reopen(): Store; close(): void }
@@ -31,7 +31,7 @@ const subjects: [string, () => Promise<Rig>][] = [
       windows: async (...args) => store.windows(...args),
       page: async (...args) => store.page(...args),
       throughRevision: async (...args) => store.throughRevision(...args),
-      ranges: async (...args) => store.ranges(...args),
+      coverage: async (...args) => store.coverage(...args),
       clearAccount: async (...args) => store.clearAccount(...args),
     })
     return { store: wrap(createImMessageStore(fixture.sqlite)), reopen: () => wrap(createImMessageStore(fixture.sqlite)), close: () => fixture.close() }
@@ -331,15 +331,33 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     await setup()
     await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('r3', 'reply', 3, { thread_root_id: 'm1' })),
       ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }, { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 }] })
-    expect(await store.ranges(account, 'chat-a')).toEqual([
+    expect((await store.coverage(account, 'chat-a')).ranges).toEqual([
       { chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 4 },
       { chatId: 'chat-a', threadRootId: 'm1', fromSeq: 3, toSeq: 3, ev: 2 },
     ])
     await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 9 }] })
-    expect((await store.ranges(account, 'chat-a')).map(range => range.ev)).toEqual([9, 2])
+    expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
     // A span older than what is stored changes nothing.
     await store.ingest(account, { writes: [], revisions: [], verified: [{ chatId: 'chat-a', threadRootId: null, fromSeq: 1, toSeq: 2, ev: 3 }] })
-    expect((await store.ranges(account, 'chat-a')).map(range => range.ev)).toEqual([9, 2])
+    expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
+  })
+
+  // @@@view-v
+  it('keeps the view version its rows are of; a different one drops the conversation\'s rows and coverage', async () => {
+    await setup()
+    // Rows stored before any view version are of no known view: the first one (an open's answer) drops them too.
+    await store.ingest(account, { ...batch(message('old', 'a', 1)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 1, ev: 1 }] })
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    expect(await store.coverage(account, 'chat-a')).toEqual({ viewV: 0, ranges: [] })
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2)), ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 2, ev: 4 }] })
+    expect(await store.coverage(account, 'chat-a')).toMatchObject({ viewV: 0, ranges: [{ fromSeq: 1, toSeq: 2 }] })
+    // The same version again changes nothing.
+    await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 0 } }], revisions: [] })
+    expect(ids(await store.windows(account, ['chat-a'], 5))).toEqual(['m1', 'm2'])
+    const applied = await store.ingest(account, { writes: [{ type: 'chatAccess', access: { chatId: 'chat-a', viewV: 1 } }], revisions: [] })
+    expect(applied).toEqual(expect.arrayContaining([{ type: 'delete', chatId: 'chat-a', id: 'm1' }, { type: 'delete', chatId: 'chat-a', id: 'm2' }]))
+    expect(await rig.reopen().coverage(account, 'chat-a')).toEqual({ viewV: 1, ranges: [] })
+    expect(await store.windows(account, ['chat-a'], 5)).toEqual([])
   })
 
   // @@@mine-overlay

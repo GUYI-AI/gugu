@@ -15,6 +15,7 @@ import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle
 import { attachConversationChannel, channelMessageWrite, type NumberedEvent, type RoomKind } from './conversationChannel'
 import { conversationEventsSince, refreshStoredRange, type OpenedConversation } from './conversationReads'
 import type { TopicPort } from './listChannels'
+import { userChannel } from './chatChannelNames'
 import { reconcileMemberReadSeqs } from '../store/chatRealtimeMutations'
 
 const log = rendererLogger('chat/line')
@@ -48,7 +49,7 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
   const { chatId, userId } = line
   const readMembers = () => chatService.getOtherMembersReadSeqs(chatId, userId)
     .then(seqs => reconcileMemberReadSeqs(chatId, seqs, line))
-  const stop = attachConversationChannel(chatId, userId, topics, {
+  const channel = attachConversationChannel(chatId, userId, topics, {
     open: async () => {
       const opened = await line.open()
       const others = Object.fromEntries(Object.entries(opened.reads).filter(([member]) => member !== userId))
@@ -64,13 +65,20 @@ export function attachChatLine(line: ChatLine, topics: TopicPort<unknown> = priv
     },
     failed: line.failed,
   })
+  // My own view of this conversation changed (I hid messages for myself or cleared it, on any device): user: says row
+  // without a seq. The open compares view_v and reads the conversation anew (@@@view-v). A row with a seq is a public
+  // deletion, which the conversation's channel has carried already.
+  const mine = topics.subscribe(userChannel(userId), 'row', (payload) => {
+    const raw = payload as { chat_id?: unknown; seq?: unknown } | null
+    if (raw?.chat_id === chatId && raw.seq === undefined) channel.reopen()
+  }, { onSubscribed: () => undefined })
   const invalidateMembers = (event: Event) => {
     const id = (event as CustomEvent<{ id: string | null }>).detail.id
     if (id !== null && !(id in line.readMemberReadSeqs())) return
     void readMembers().catch(error => log.error({ error }, 'Member identity invalidation failed'))
   }
   window.addEventListener(UI_EVENTS.identityInvalidated, invalidateMembers)
-  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, invalidateMembers); stop() }
+  return () => { window.removeEventListener(UI_EVENTS.identityInvalidated, invalidateMembers); topics.unsubscribe(mine); channel.stop() }
 }
 
 /**

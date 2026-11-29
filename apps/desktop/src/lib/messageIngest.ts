@@ -1,5 +1,5 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import type { MessageStore, ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite } from '../session/shared/core/im-messages'
+import type { MessageStore, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageWrite } from '../session/shared/core/im-messages'
 import type { imMessagesController } from '../../electron/session/main/core/im-messages/controller'
 import { createRPCClient } from '../session/shared/lib/ipc/rpc'
 import { desktopIpc } from '../platform/desktopIpc'
@@ -36,8 +36,8 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
 
 /** Read-only access cannot acquire either renderer write method. */
 export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, search, throughRevision, ranges } = store()
-  return { windows, page, search, throughRevision, ranges }
+  const { windows, page, search, throughRevision, coverage } = store()
+  return { windows, page, search, throughRevision, coverage }
 }
 
 export function initializeMessages(accountId: string): void {
@@ -94,8 +94,8 @@ export function readMessagePage(accountId: string, page: ImMessagePage): Promise
   return store().page(accountId, page)
 }
 
-export function readMessageRanges(accountId: string, chatId: string): Promise<ImMessageRange[]> {
-  return store().ranges(accountId, chatId)
+export function readMessageCoverage(accountId: string, chatId: string): Promise<ImMessageCoverage> {
+  return store().coverage(accountId, chatId)
 }
 
 export async function ingestMessagePage(accountId: string, rows: MessageItem[], chatId: string,

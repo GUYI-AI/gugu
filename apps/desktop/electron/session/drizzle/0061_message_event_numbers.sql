@@ -26,6 +26,9 @@ BEGIN
   SELECT RAISE(ABORT, 'im_account_retired');
 END;
 --> statement-breakpoint
+-- My own view of each conversation's version (open_chat's view_v) its rows were read at; null until the next open.
+ALTER TABLE im_message_chats ADD COLUMN view_v integer;
+--> statement-breakpoint
 -- What only this account sees about a message, kept by message id apart from the row every reader shares: which of
 -- my agents sent it. It may arrive before the row and is folded onto it when read.
 CREATE TABLE im_message_overlays (

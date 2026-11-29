@@ -680,6 +680,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "view_v": {
+          "name": "view_v",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -2992,6 +2999,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "c26614ba-33cc-48fb-b223-6765af6aa02b",
+  "id": "7a86df12-8948-45fd-8206-e56c2c190213",
   "prevId": "969578b3-7357-4920-a18f-b57d3073f406"
 }
