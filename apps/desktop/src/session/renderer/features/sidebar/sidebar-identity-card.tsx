@@ -1,5 +1,4 @@
 import { observer } from 'mobx-react-lite';
-import { RowHoverCard } from '@/components/ui/RowHoverCard';
 import { RowHoverCardController } from '@/components/ui/rowHoverCardController';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { useReplica, valueOf } from '@/lib/replica';
@@ -8,8 +7,8 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { getWorkspaceForSession } from '@renderer/features/sessions/stores/session-selectors';
 import { getProjectStore } from '@renderer/features/projects/stores/project-selectors';
-import { identityPlace, identityRows } from './sidebar-identity-place';
-import { IdentityRow } from './sidebar-identity-rows';
+import { identityPlace } from './sidebar-identity-place';
+import { IdentityCard } from './sidebar-identity-rows';
 
 /**
  * 侧栏会话行的**身份卡**(#6092,取代 #5818 的「标题就地翻成 agent 名」)。
@@ -69,21 +68,5 @@ export const SidebarIdentityCard = observer(function SidebarIdentityCard({
     projectPath: getProjectStore(projectId)?.data?.path,
     home: machine ? remoteHostsStore.homeDir(machine) : localHome,
   });
-  const rows = identityRows(translate, { title, displayTitle, place });
-
-  return (
-    <RowHoverCard
-      card={sidebarIdentityCard}
-      rowKey={sessionId}
-      anchor={anchor}
-      label={translate('identityCard.dialog', { name: displayTitle })}
-      className="flex w-max max-w-80 flex-col py-1"
-    >
-      {/* 宽度跟内容走,封顶 20rem:短名字不再拖着一大截空白(owner 2026-10-16 实看:「占的留白太多了」);
-          16rem 时文件夹那一行只剩「~/Codebase/idcard…」,看不到是哪个目录(2026-10-27 实机),放宽一档。 */}
-      {rows.map((row) => (
-        <IdentityRow key={row.key} row={row} />
-      ))}
-    </RowHoverCard>
-  );
+  return <IdentityCard card={sidebarIdentityCard} rowKey={sessionId} anchor={anchor} title={title} displayTitle={displayTitle} place={place} />;
 });

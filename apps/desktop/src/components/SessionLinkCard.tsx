@@ -2,9 +2,8 @@ import { useReplica, valueOf } from '../lib/replica'
 import { thisDeviceId } from '../store/thisDevice'
 import { homeDirectory } from '@renderer/lib/machine-paths'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
-import { identityPlace, identityRows } from '@renderer/features/sidebar/sidebar-identity-place'
-import { IdentityRow } from '@renderer/features/sidebar/sidebar-identity-rows'
-import { RowHoverCard } from './ui/RowHoverCard'
+import { identityPlace } from '@renderer/features/sidebar/sidebar-identity-place'
+import { IdentityCard } from '@renderer/features/sidebar/sidebar-identity-rows'
 import type { RowHoverCardController } from './ui/rowHoverCardController'
 
 /** What a session link's card shows, as the account's session directory lists the session (SessionPill). */
@@ -41,11 +40,5 @@ export function SessionLinkCard({ card, rowKey, anchor, session, side }: {
     projectPath: session.projectPath,
     home: local ? home : null,
   })
-  const rows = identityRows(translate, { title: session.title, place })
-  return (
-    <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side} label={translate('identityCard.dialog', { name: session.title })}
-      className="flex w-max max-w-80 flex-col py-1">
-      {rows.map((row) => <IdentityRow key={row.key} row={row} />)}
-    </RowHoverCard>
-  )
+  return <IdentityCard card={card} rowKey={rowKey} anchor={anchor} side={side} title={session.title} place={place} />
 }

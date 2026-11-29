@@ -4,14 +4,60 @@ import { log } from '@renderer/utils/logger';
 import { useEffect, useRef, useState } from 'react';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
-import type { IdentityRowSpec } from './sidebar-identity-place';
+import { RowHoverCard } from '@/components/ui/RowHoverCard';
+import type { RowHoverCardController } from '@/components/ui/rowHoverCardController';
+import type { IdentityPlace } from './sidebar-identity-place';
 import { TailValue } from './sidebar-identity-tail';
 
-/** One row of an identity card (sidebar-identity-card.tsx): label and value, the whole row copies「label: value」. */
+/** An identity card's rows: label and value, the whole row copies「label: value」(sidebar-identity-card.tsx). */
 
 const COPIED_MS = 1600;
 
-export function IdentityRow({ row }: { row: IdentityRowSpec }) {
+/** One row of an identity card: the session's name, its device or its folder. */
+export type IdentityRowSpec = {
+  key: 'sessionName' | 'device' | 'folder';
+  label: string;
+  /** null = 这一格没有(文件夹不知道):写 missing 那句且不可复制。 */
+  value: string | null;
+  /** 卡上显示的那一份(文件夹把主目录缩成 `~`);不给就显示 value。复制出去的始终是 value。 */
+  display?: string;
+  /** value 为 null 时写什么。 */
+  missing?: string;
+  /** 放不下时保住结尾:文件夹的最后一段目录名永远露着,截掉的是前面(「~/Codebase/idc…/shop」)。 */
+  keepTail?: boolean;
+};
+
+/**
+ * A session's identity card (name, device, folder) on the row hover card surface, wherever a session is pointed at: its
+ * sidebar row, a session link. The caller supplies where the facts come from; the card is drawn the same.
+ */
+export function IdentityCard({ card, rowKey, anchor, side, title, displayTitle = title, place }: {
+  card: RowHoverCardController;
+  rowKey: string;
+  /** 取行本体。传取值函数:虚拟列表重渲染会换掉行节点,拿着旧节点定位是对着脱离文档的元素算坐标。 */
+  anchor: () => Element | null;
+  side?: 'top' | 'right' | 'bottom' | 'left';
+  title: string;
+  displayTitle?: string;
+  place: IdentityPlace;
+}) {
+  const { translate } = useSessionMessages();
+  const rows: IdentityRowSpec[] = [
+    { key: 'sessionName', label: translate('identityCard.sessionName'), value: title, display: displayTitle },
+    { key: 'device', label: translate('identityCard.device'), value: place.device },
+    { key: 'folder', label: translate('identityCard.folder'), value: place.folder, display: place.folderDisplay ?? undefined, missing: translate('identityCard.folderUnknown'), keepTail: true },
+  ];
+  return (
+    <RowHoverCard card={card} rowKey={rowKey} anchor={anchor} side={side}
+      label={translate('identityCard.dialog', { name: displayTitle })} className="flex w-max max-w-80 flex-col py-1">
+      {/* 宽度跟内容走,封顶 20rem:短名字不再拖着一大截空白(owner 2026-10-16 实看:「占的留白太多了」);
+          16rem 时文件夹那一行只剩「~/Codebase/idcard…」,看不到是哪个目录(2026-10-27 实机),放宽一档。 */}
+      {rows.map((row) => <IdentityRow key={row.key} row={row} />)}
+    </RowHoverCard>
+  );
+}
+
+function IdentityRow({ row }: { row: IdentityRowSpec }) {
   const { translate } = useSessionMessages();
   const copiedLabel = translate('identityCard.copied');
   const [state, setState] = useState<string | null>(null);
