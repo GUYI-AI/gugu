@@ -68,7 +68,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
   return [
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id.',
-      parameters: { type: 'object', required: ['chat_id', 'text'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' } } },
+      parameters: { type: 'object', required: ['chat_id', 'text'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string' }, whisper: { type: 'boolean' } } },
       execute: messageSend,
     },
     {

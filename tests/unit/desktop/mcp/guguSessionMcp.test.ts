@@ -83,6 +83,7 @@ const socialContext = (
   supabaseUrl: 'https://supabase.example',
   anonKey: 'anon-key',
   agentId: 'agent-1',
+  threadRootId: null,
   guguHome: '/tmp/gugu-mcp-test',
   getAccessToken: async () => 'token',
   ...(runSessionAction ? { runSessionAction } : {}),
@@ -228,7 +229,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   it('tools/list 一字不随 grant 变:另一个会话、另一个 thread 拿到同一份,session_spawn 不带调用方的形态', async () => {
     const list = async (context: GuguMcpContext) => JSON.stringify((await (await connectTo(context)).listTools()).tools)
     const one = await list(socialContext(async () => ({ ok: true })))
-    const anotherSession = { subjectId: 'agent-2', agentId: 'agent-2', guguHome: '/tmp/gugu-mcp-test-2' }
+    const anotherSession = { subjectId: 'agent-2', agentId: 'agent-2', threadRootId: 'root-2', guguHome: '/tmp/gugu-mcp-test-2' }
     const other = await list({ ...socialContext(async () => ({ ok: true })), ...anotherSession })
     expect(other).toBe(one)
     const spawn = (JSON.parse(one) as Array<{ name: string; description: string }>).find((tool) => tool.name === 'session_spawn')

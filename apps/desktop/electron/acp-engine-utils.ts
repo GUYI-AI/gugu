@@ -200,6 +200,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
       supabaseUrl: string
       anonKey: string
       agentId: string
+      threadRootId: string | null
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
@@ -394,7 +395,7 @@ const registeredTools = (server: McpServer) => (server as unknown as { _register
 export async function guguMcpTools(): Promise<Tool[]> {
   const unavailable = async (): Promise<never> => { throw new Error('listing only') }
   const context: GuguMcpContext = {
-    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
+    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', threadRootId: null, guguHome: '',
     getAccessToken: unavailable, runSessionAction: unavailable, runExtensionAction: unavailable,
     webSearch: { available: () => true, run: unavailable },
   }
@@ -455,6 +456,7 @@ export interface BuildSocialBridgeDeps {
 export async function buildSocialBridge(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
+  threadRootId: string | null | undefined,
   deps: BuildSocialBridgeDeps,
 ): Promise<AcpMcpServer[]> {
   try {
@@ -482,6 +484,7 @@ export async function buildSocialBridge(
       supabaseUrl,
       anonKey,
       agentId: agentUserId,
+      threadRootId: threadRootId ?? null,
       guguHome: resolveGuguHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,

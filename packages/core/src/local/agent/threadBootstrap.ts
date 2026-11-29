@@ -10,8 +10,6 @@ export interface ThreadMessageRow {
   senderUserId: string | null
   content: string
   createdAt: string
-  /** The message's seq in its chat (`#N` in tools); absent when the backend read did not return one. */
-  seq?: number
 }
 
 export interface ThreadBootstrapOptions {
@@ -45,7 +43,7 @@ export function buildThreadBootstrapBody(
     : id === opts.selfAgentUserId ? 'you (this agent)' : opts.labelFor?.(id) ?? id
   const lines = usable.map((r) => {
     const t = hhmm(r.createdAt)
-    return `${t ? `[${t}] ` : ''}${r.seq === undefined ? '' : `#${r.seq} `}${label(r.senderUserId)}: ${oneLine(r.content)}`
+    return `${t ? `[${t}] ` : ''}${label(r.senderUserId)}: ${oneLine(r.content)}`
   })
   // 超长时从**最新**端保留（丢最旧的几行），thread 前情近的更相关。
   let kept = lines

@@ -266,6 +266,7 @@ export interface BuildSessionBundleDeps {
   sessionKey?: string
   /** Assistant reception discovers App tools through the existing catalog. */
   extensionTools?: 'catalog'
+  threadRootId?: string | null
   additionalMcpServers?: readonly AcpMcpServer[]
   additionalEnv?: NodeJS.ProcessEnv
   model?: SessionModelCapability | null
@@ -547,6 +548,7 @@ export async function buildSessionBundle(
   const socialBridge = await buildSocialBridge(
     deps.runtime,
     deps.agentUserId,
+    deps.threadRootId,
     {
       ...deps.socialBridgeDeps,
       ...(sessionWebSearchBridge && searchSessionId ? { webSearch: sessionWebSearchBridge(searchSessionId) } : {}),

@@ -31,6 +31,7 @@ import {
   identityShown,
   mergeDeliveryEnvelopes,
   type AgentDeliveryToolNames,
+  type ChatEnvelopeInfo,
   type GuguIdentity,
 } from './deliveryEnvelope'
 import { markAgentDeliveredMessageRead, type AgentDeliveredMessageRead } from './deliveredReadMarkers'
@@ -1031,7 +1032,6 @@ async function prepareMessage(
       guguUserId: agentUserId,
       chatId: row.chatId,
       messageId: row.id,
-      seq: row.seq,
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
@@ -1049,9 +1049,52 @@ async function prepareMessage(
     formatDeliveryTimestamp(row.createdAt),
     null,
     toolNames,
+    { listenMode: resolveListenModeDefault(row.listenMode), messageContext, groupRules },
+  )
+  return {
+    row,
+    envelope: threadContext
+      ? rebuildEnvelopeWithThreadContext(agentUserId, row, content, identities, chat, toolNames, threadContext, messageContext, groupRules)
+      : envelope,
+    ...(bootstrapKey ? { bootstrapKey } : {}),
+  }
+}
+
+function rebuildEnvelopeWithThreadContext(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  content: string,
+  identities: Map<string, GuguIdentity>,
+  chat: ChatEnvelopeInfo,
+  toolNames: AgentDeliveryToolNames | undefined,
+  threadContext: string,
+  messageContext: string | undefined,
+  groupRules: { version: string; text: string | null } | null,
+): string {
+  return buildAgentDeliveryEnvelope(
+    {
+      guguUserId: agentUserId,
+      chatId: row.chatId,
+      messageId: row.id,
+      senderUserId: row.senderUserId,
+      contentType: row.contentType,
+      widgetId: row.widgetId,
+      content,
+      replyTo: row.replyToMessageId && row.replyToSenderUserId
+        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
+        : null,
+      threadRootId: row.threadRootId ?? (row.isThreadRoot ? row.id : null),
+      whisperTo: row.isWhisper ? row.toUserIds : null,
+      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
+    },
+    identities,
+    chat,
+    formatDeliveryTimestamp(row.createdAt),
+    null,
+    toolNames,
     { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
   )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
 }
 
 /**

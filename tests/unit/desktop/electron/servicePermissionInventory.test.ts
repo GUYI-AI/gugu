@@ -21,7 +21,7 @@ describe('service permission risk inventory', () => {
           const grant = await host.grant('permission-inventory', {
             kind: 'social', ...(assistant ? { personalAssistant: true as const } : {}),
             expectedOwnerUserId: 'inventory-owner', subjectId: 'inventory-agent', agentId: 'inventory-agent',
-            supabaseUrl: 'https://supabase.invalid', anonKey: 'test',
+            supabaseUrl: 'https://supabase.invalid', anonKey: 'test', threadRootId: null,
             guguHome: join(tmpdir(), 'permission-inventory'), getAccessToken: async () => 'test',
             runSessionAction: async () => ({}), runExtensionAction: async () => ({}),
             webSearch: { available: () => true, run: async () => '' },
