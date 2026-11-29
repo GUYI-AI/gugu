@@ -6,6 +6,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { HumanAuthSession } from '@gugu/core'
 import type { NativeTextSelection } from './nativeTextSelection'
 import type { FileHandle } from '@gugu/core/shared/fileResolver'
+import type { FeedbackAttachments, FeedbackContext } from '../../shared/feedback-attachments'
 
 interface PlatformCapabilities {
   directoryPicker: boolean
@@ -25,8 +26,6 @@ interface PlatformCapabilities {
   modelSettings?: boolean
   externalFileOpen: boolean
   appRelaunch: boolean
-  /** 有本地日志文件可读 —— 只有 Electron 有。web / 移动壳上「附带日志」不该出现在界面上。 */
-  logTail: boolean
   /**
    * 能让实时连接在 App 切到后台之后继续活着(安卓的前台服务)。
    * 桌面不需要这个概念(窗口关了进程还在),浏览器给不了 —— 所以这是手机壳独有的一位。
@@ -83,14 +82,6 @@ export type SystemPermission = 'notifications' | 'camera' | 'fileAccess' | 'batt
  *                 如实说「查不到」,点进去直达系统设置 —— ❌ 既不编一个「已开启」,也不因此把整页藏掉。
  */
 export type SystemPermissionState = 'granted' | 'prompt' | 'blocked' | 'unreadable'
-
-/** 反馈里自愿附带的日志尾巴。文本已在主进程再脱敏过一遍(#4899)。 */
-export interface FeedbackLogTail {
-  text: string
-  lines: number
-  bytes: number
-  truncated: boolean
-}
 
 export type DeviceFreeCreditsStatus = 'granted' | 'already_claimed' | 'device_full' | 'not_confirmed' | null
 
@@ -169,11 +160,8 @@ export interface AppPlatform {
    */
   fetchChangelog?: () => Promise<unknown>
   getAppVersion: () => Promise<string>
-  /**
-   * 取本地日志尾巴,供用户在反馈里自愿附带。
-   * ❌ 读不到就抛 —— 调用方必须当场告诉用户「这次带不上」,不许静默附一个空的。
-   */
-  readLogTail: () => Promise<FeedbackLogTail>
+  /** 问题反馈打开前在本机收好的附件(截图、会话记录、日志);只有桌面有,别的宿主表单里没有附件这一块。 */
+  collectFeedback?: (context: FeedbackContext) => Promise<FeedbackAttachments>
   /** 本机设备的免费额度认领结果；没有桌面缓存的宿主不提供。 */
   readDeviceFreeCreditsStatus?: () => Promise<DeviceFreeCreditsStatus>
   /**
@@ -182,8 +170,8 @@ export interface AppPlatform {
    */
   openRemoteFile: (file: FileHandle, filename: string) => Promise<void>
   /**
-   * 「保存」:把这份字节存成一个文件。桌面与网页交给浏览器的下载(a[download]);安卓的 WebView 不接下载,交给系统的
-   * 「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
+   * 「保存」:把这份字节存成一个文件。桌面走主进程的保存框(和 Files 的下载同一份);网页交给浏览器的下载(a[download]);
+   * 安卓的 WebView 不接下载,交给系统的「保存到…」。saved:false = 人在系统界面里取消了(不是失败);写不进去照常抛。
    */
   saveFile: (blob: Blob, filename: string) => Promise<{ saved: boolean }>
   writeClipboardText: (value: string) => Promise<void>

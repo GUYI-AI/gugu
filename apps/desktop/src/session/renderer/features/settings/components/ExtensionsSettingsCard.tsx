@@ -51,8 +51,9 @@ import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/exte
 import { DesktopExtensionMarket, type DesktopMarketShelf } from '@renderer/features/extensions/panel/desktop-extension-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { appLifecycle } from '@renderer/features/extensions/panel/app-lifecycle';
-import { MarketDetailConfirmations, MarketDetailDialog } from '@renderer/features/extensions/panel/market-detail-dialog';
-import { MarketAgentDetail } from '@renderer/features/extensions/panel/market-detail-agent';
+import { MarketDetailConfirmations } from '@renderer/features/extensions/panel/market-detail-dialog';
+import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
+import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketExtensionDevices } from '@renderer/features/extensions/panel/market-detail-extension-devices';
 import { useBrowseList } from '@renderer/features/extensions/panel/use-browse-list';
 import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifecycle-button';
@@ -84,8 +85,6 @@ import { ASSISTANT_APP_ID, isPromotedAssistantApp } from '@shared/extensions/ass
 import { compareExtensionVersions, declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
 import { readCachedDevices } from '@/store/devicesCache';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-
-export type MarketplaceTab = 'agents' | 'market' | 'connectors';
 
 /** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
  *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
@@ -200,7 +199,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => !!element && !!rootRef.current?.contains(element),
-    getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', hideFromPalette: true, execute: () => searchRef.current?.focus() }],
+    getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', execute: () => searchRef.current?.focus() }],
   });
 
   const scroller = () => {
@@ -1299,12 +1298,13 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
 
       </fieldset>
       {shown && marketDetail && (
-        <MarketDetailDialog onClose={closeMarketDetail}>
-          <MarketAgentDetail agentId={marketDetail.agentId} onCreate={() => {
-            closeMarketDetail();
-            navigate('new-session', { agentId: marketDetail.agentId });
-          }} />
-        </MarketDetailDialog>
+        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} onConfigureDevice={deviceId => {
+          closeMarketDetail();
+          openAgentDeviceSettings(navigate, marketDetail.agentId, deviceId);
+        }} onCreate={() => {
+          closeMarketDetail();
+          navigate('new-session', { agentId: marketDetail.agentId });
+        }} />
       )}
       {agentDetailId && <AgentDetailModal agentId={agentDetailId} onClose={() => setAgentDetailId(null)} />}
     </div>

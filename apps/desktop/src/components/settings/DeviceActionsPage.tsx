@@ -20,7 +20,6 @@ import { messageForUser } from '../../lib/userFacingError'
 // 「这台电脑能做的事」的现读状态:与助理 App「能力 · 设备」那一行(AssistantDevicesPage)共用一份。
 import { useThisDeviceState } from '../../hooks/useThisDeviceActions'
 import { formatRelativeTime } from '../../lib/relativeTime'
-import { useDevicesStore } from '../../store/devicesContext'
 import {
   Bell,
   CalendarClock,
@@ -52,9 +51,7 @@ import { Chip } from '../ui/Chip'
 import { IconButton } from '../ui/IconButton'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow, Toggle } from './SettingsPrimitives'
 import { useDeviceActionGroupText } from './deviceActionGroupText'
-import { reportAssistantAppChange } from '../assistant/assistant-app-client'
-import { libraryDeviceId } from '../assistant/assistant-library-client'
-import { cachedDevicesAccount, devicesModel } from '../../store/devicesCache'
+import { devicesModel } from '../../store/devicesCache'
 import { useReplica } from '../../lib/replica'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { useSettingsDetail } from './SettingsDetailNavigation'
@@ -62,14 +59,10 @@ import { DeviceMachineConfigurations, type DeviceConfigurationActions } from '..
 import { DeviceRenameField } from '../devices/DeviceRenameField'
 import { useDeviceRename } from '../../hooks/useDeviceRename'
 
-async function saveDevicePermission(channel: string, args: unknown, change: { action: string; enabled?: boolean; group?: string }): Promise<void> {
+async function saveDevicePermission(channel: string, args: unknown): Promise<void> {
   const ipc = desktopIpc()
   if (!ipc) throw new Error('This device is unavailable')
-  const ownerId = cachedDevicesAccount()
   await ipc.invoke(channel, args)
-  const deviceId = libraryDeviceId(null)
-  await reportAssistantAppChange(null, undefined, { resource: 'devices', operation: 'edited', section: 'permissions',
-    id: deviceId ?? 'permission-settings', deviceId, after: change }, ownerId)
 }
 
 /** One error outlet for a committed permission change; success only refreshes real state. */
@@ -152,19 +145,6 @@ export function DeviceActionsPage({ device, isThisDevice, onBack, embedded = fal
       <OtherDeviceActions device={selected} compact={embedded} machineOnline={device.is_online || configurations?.some(version => version.is_online) === true} />
     </SettingsPage>
   )
-}
-
-/** Compatibility route: local and remote device pages both summarize grants. */
-export function DeviceCapabilitiesPage({ deviceId, onBack }: { deviceId?: string; onBack?: () => void }) {
-  const { t } = useTranslation('settings')
-  const { devices, loading } = useDevicesStore()
-  const device = deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : devices.find((d) => d.is_current_device) ?? null
-  if (!device) {
-    // 这台电脑在设备列表登记上之前,本机的授权页照样能用(授权只在本机)。
-    if (!deviceId && desktopIpc()) return <ThisDeviceActions onBack={onBack} />
-    return <SettingsPage data-testid="settings-device-actions"><SettingsNote>{loading ? t('devices.loading') : t('devices.deviceActions.otherNone')}</SettingsNote></SettingsPage>
-  }
-  return <DeviceActionsPage device={device} isThisDevice={device.is_current_device === true} onBack={onBack} />
 }
 
 function PageHeader({ title, subtitle, backLabel, onBack, trailing, testId, panelNavigation = false, navigationKey }: { panelNavigation?: boolean; navigationKey?: string; title: ReactNode; subtitle?: ReactNode; backLabel: string; onBack?: () => void; trailing?: ReactNode; testId?: string }) {
@@ -267,7 +247,7 @@ export function ThisDeviceActions({ onBack, bare = false, panelNavigation = fals
             <Toggle
               checked={state.denyAll}
               ariaLabel={t('devices.deviceActions.denyAll')}
-              onChange={(on) => { void save(DEVICE_ACTIONS_CHANNELS.setDenyAll, on, { action: 'deny-all', enabled: on }) }}
+              onChange={(on) => { void save(DEVICE_ACTIONS_CHANNELS.setDenyAll, on) }}
             />
           )}
           data-testid="settings-device-actions-deny-all"
@@ -331,17 +311,11 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
   const connect = useCallback(async () => {
     const ipc = desktopIpc()
     if (!ipc) return
-    const ownerId = cachedDevicesAccount()
     setBusy(true)
     setFailure(null)
     try {
       const result = (await ipc.invoke(DEVICE_ACTIONS_CHANNELS.connect, group.id)) as DeviceActionsConnectResult
       if (!result.ok) setFailure({ message: result.message, ...(result.settingsUrl ? { settingsUrl: result.settingsUrl } : {}), ...(result.restart ? { restart: true } : {}) })
-      else {
-        const deviceId = libraryDeviceId(null)
-        await reportAssistantAppChange(null, undefined, { resource: 'devices', operation: 'edited', section: 'permissions',
-          id: deviceId ?? 'permission-settings', deviceId, after: { group: group.id, enabled: true } }, ownerId)
-      }
     } catch (error) {
       setFailure({ message: messageForUser(error) })
     } finally {
@@ -350,7 +324,7 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
     }
   }, [group.id, reload])
 
-  const disconnect = () => save(DEVICE_ACTIONS_CHANNELS.disconnect, group.id, { action: 'disconnect', group: group.id, enabled: false })
+  const disconnect = () => save(DEVICE_ACTIONS_CHANNELS.disconnect, group.id)
 
   const settingsUrl = failure?.settingsUrl ?? (group.blocked?.reason === 'os_permission' ? group.settingsUrl : undefined)
   const problem = failure?.message ?? (group.connected ? group.blocked?.message : group.blocked?.reason === 'unsupported' ? group.blocked.message : undefined)
@@ -433,7 +407,7 @@ function GroupDetail({ group, denyAll, onBack, reload, backLabel, panelNavigatio
           )}
           footer={overrides > 0
             ? (
-                <Button variant="ghost" size="sm" onClick={() => { void save(DEVICE_ACTIONS_CHANNELS.resetOverrides, undefined, { action: 'reset-overrides' }) }} data-testid="settings-device-action-reset-overrides">
+                <Button variant="ghost" size="sm" onClick={() => { void save(DEVICE_ACTIONS_CHANNELS.resetOverrides, undefined) }} data-testid="settings-device-action-reset-overrides">
                   {t('devices.deviceActions.resetOverrides')}
                 </Button>
               )
@@ -471,7 +445,7 @@ function ActionRow({ action, english, disabled, save }: { action: DeviceActionsA
           <Toggle
             checked={action.enabled}
             ariaLabel={english ? action.titleEn : action.title}
-            onChange={(enabled) => { void save(DEVICE_ACTIONS_CHANNELS.setActionEnabled, { action: action.name, enabled }, { action: action.name, enabled }) }}
+            onChange={(enabled) => { void save(DEVICE_ACTIONS_CHANNELS.setActionEnabled, { action: action.name, enabled }) }}
           />
         </span>
       )}

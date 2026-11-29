@@ -26,8 +26,8 @@ import {
 } from '@shared/core/sessions/sessionEvents';
 
 /**
- * spec session-graph:归档的归属键是**这条会话自己**。用户看见的标签说「归档任务」——在他心智里
- * 会话列表的一行就是一项任务(owner 2026-09-11)——而产品动的是这条 conversation。
+ * spec session-graph:归档的归属键是**这条会话自己**。用户看见的标签说「归档 Agent」——界面上
+ * 会话列表的一行就是一个 Agent(2026-11-29 口径)——而产品动的是这条 conversation。
  *
  * 移出身份先取得云端收据,再本地封住投递并停 runtime;保留身份时沿原离线同步。
  *
@@ -167,7 +167,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
   });
   const session = mapSessionRowToSession(restored, false);
   await publishProjectVisibility(projectId);
-  sessionEvents._emit('session:created', session);
+  sessionEvents._emit('session:created', session, Boolean(row.archivedAt && !removedIdentity));
   events.emit(sessionCreatedChannel, { session });
   return session;
 }

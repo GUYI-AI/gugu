@@ -219,7 +219,7 @@ import { appService } from '@main/core/app/service'
 import { appSettingsService } from '@main/core/settings/settings-service'
 import { settleTerminalEnabled } from '@main/core/settings/terminal-visibility'
 import { upgradeProjectPinsToSidebarOnce } from '@main/core/sessions/sidebar-pin-upgrade'
-import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry'
+import { applyKeyboardSettings } from '@main/core/settings/keyboard-settings'
 import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-profile-session'
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
@@ -748,9 +748,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   } catch (e) {
     log.error('sidebar pin upgrade failed; it runs again on the next start', { error: e })
   }
-  if (browserFeatures) {
-    browserWebContentsRegistry.setKeyboardSettings(await appSettingsService.get('keyboard'))
-  }
+  applyKeyboardSettings(await appSettingsService.get('keyboard'))
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
@@ -2295,7 +2293,7 @@ export async function emdashSessionpageInventory(): Promise<{
 
 /** Reconcile retained task/roster projections when archival, project visibility or runtime mounts change. */
 export function onEmdashSessionpageReapTrigger(
-  cb: (reason: string) => void
+  cb: (reason: string, changedSessionId?: string) => void
 ): () => void {
   // ⚠️ 宿主把会话页后端的 main 打成一个 esbuild 包,其中一部分模块被包成 **lazy ESM 段**(`__esm(...)`):
   // 没被显式触碰过的段不会求值,于是这里的静态 binding 可能读到 undefined —— 实测 `sessionService` 就是
@@ -2316,10 +2314,10 @@ export function onEmdashSessionpageReapTrigger(
   }
   // Archival fires after persistence, including tasks that never had a runtime mount.
   sub('session:archived', () =>
-    sessionEvents.on('session:archived', () =>
-      cb('session:archived'))
+    sessionEvents.on('session:archived', id =>
+      cb('session:archived', id))
   )
-  sub('session:created', () => sessionEvents.on('session:created', () => cb('session:created')))
+  sub('session:created', () => sessionEvents.on('session:created', (session, restored) => cb('session:created', restored ? session.id : undefined)))
   sub('project:deleted', () => projectEvents.on('project:deleted', () => cb('project:deleted')))
   // App shutdown tears down runtimes while task rows remain; the inventory still decides eligibility.
   sub('session:torn-down', () =>

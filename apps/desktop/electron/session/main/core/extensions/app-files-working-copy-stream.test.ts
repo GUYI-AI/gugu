@@ -7,7 +7,7 @@ const f = vi.hoisted(() => ({ capabilities: new Set<string>(), machine: vi.fn(as
 vi.mock('electron', () => ({ BrowserWindow: {}, dialog: {}, app: { getPath: () => '/tmp' } }));
 vi.mock('@main/lib/events', () => ({ events: { on: () => () => undefined, emit: () => undefined } }));
 vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({ hasCapability: (_app: string, cap: string) => f.capabilities.has(cap), get: () => ({ manifest: { id: 'reader' } }) }) }));
-vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: vi.fn(), resolveAccountFile: vi.fn(), publishAccountFile: vi.fn() }));
+vi.mock('@main/core/extensions/account-token', () => ({ currentAccountAccessToken: vi.fn(), resolveAccountFile: vi.fn(), publishAccountFile: vi.fn(), knownAccountFile: vi.fn(), forgetAccountFile: vi.fn() }));
 vi.mock('@main/core/extensions/file-sync', () => ({ fileSync: {}, localFileService: {}, fileServiceUrl: vi.fn() }));
 vi.mock('@main/core/extensions/extension-icon', () => ({ renderExtensionIcon: vi.fn() }));
 vi.mock('@main/core/extensions/app-programs-elsewhere', () => ({ sessionMachine: f.machine, callOnSessionMachine: f.remote }));

@@ -1,7 +1,7 @@
 import type { PersonalConversationHiding } from '../../lib/hideListedConversation'
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention } from '@gugu/core/shared/ui/chatModels'
 import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
@@ -13,6 +13,7 @@ import { SidebarRowQuickAction } from '@/session/renderer/features/sidebar/sideb
 import { clearDraggedScreenContent, startChatDrag } from '@/session/renderer/lib/drag-screen-content'
 import { useChatStore, useChatStoreSelect, useStoreValueBy } from '../../store/chatContext'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
+import { useTopicsOfChat } from '../../hooks/useTopics'
 import { useStableHandler } from '../../hooks/useStableHandler'
 import { publishInnerSidebarTopicsView, useInnerSidebarTopicsAll } from '../../lib/innerSidebarBridge'
 import { readSessionpageViewRequestBridge } from '../../lib/sessionpageViewRequestBridge'
@@ -22,17 +23,23 @@ import { Chip } from '../ui/Chip'
 import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
 import { TopicCallChip } from './GroupTopicsRows'
-import { innerSidebarTopicRows, topicsOfChat } from './innerSidebarTopicsModel'
+import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
 import { useToast } from '../toastContext'
 import { messageForUser } from '../../lib/userFacingError'
+import { RowHoverCardController } from '../ui/rowHoverCardController'
+import { useChatPreviewHover } from '../chatPreviewHover'
+
+/** The topic column's hover card: the topic's last messages beside its row. */
+const topicColumnPreviewCard = new RowHoverCardController('topic-column')
 
 /**
  * #2548 内层侧栏「话题」那一格里的行(会话页留格子,ChatListSlotHost 画进来)。
  * 行尾静止时显示未读，悬停时显示与智能体行共用的快捷按钮。右键和打开沿用聊天列表话题子行的行为。
- * 露哪几条、什么次序见 innerSidebarTopicsModel;分区头的「全部 ›」在会话页那一侧。
- * 「全部 ›」= 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
+ * 露哪几条、什么次序见 innerSidebarTopicsModel;分区头的搜索图标在会话页那一侧。
+ * 点搜索图标 = 这一格原地摊开(yangchichi 11-24 msg:a5090525):顶上一个搜索框筛名字,下面是全部话题;主区照旧是当前会话。
+ * 全部 = 我加入的那些，再接上这个群其余所有进行中的话题(与手机话题面板同一份 useTopicsOfChat,不另筛):同群成员点进去只读，不算加入(#1792)。
  */
 export function InnerSidebarTopics({ chatId }: { chatId: string }) {
   const all = useInnerSidebarTopicsAll() === chatId
@@ -43,6 +50,8 @@ export function InnerSidebarTopics({ chatId }: { chatId: string }) {
 function AllTopics({ chatId }: { chatId: string }) {
   const { t } = useTranslation('messaging')
   const [query, setQuery] = useState('')
+  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
+  const others = useTopicsOfChat(chatId, subscribeAccountRevision).topics ?? []
   return (
     <>
       <div className="px-1 pb-1">
@@ -56,12 +65,12 @@ function AllTopics({ chatId }: { chatId: string }) {
           autoFocus
         />
       </div>
-      <TopicRows chatId={chatId} all query={query} />
+      <TopicRows chatId={chatId} all query={query} others={others} />
     </>
   )
 }
 
-function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query: string }) {
+function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: boolean; query: string; others?: readonly TopicSummary[] }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const closeTopic = useCloseTopic()
@@ -72,21 +81,34 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
     (store) => [chatId, store.chats.filter((chat) => chat.source_chat_id === chatId)],
   )
   const { focusedChatId, split = [] } = useSidebarChatView()
-  const openTopicIds = topics.filter(topic => topic.id === focusedChatId || split.includes(blockKey.chat(topic.id))).map(topic => topic.id)
   const needle = query.trim().toLocaleLowerCase()
-  const rows = innerSidebarTopicRows(needle ? topics.filter((topic) => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics, { all, openTopicIds })
-  const level = innerSidebarTopicRows(topics, { all: false })
+  const rows = needle ? topics.filter(topic => (topic.name ?? '').toLocaleLowerCase().includes(needle)) : topics
+  const unjoined = others.filter(topic => !topics.some(joined => joined.id === topic.chat_id) && topic.name.toLocaleLowerCase().includes(needle))
+  const calling = topics.reduce((sum, topic) => sum + chatAttention(topic).forYou, 0)
+  const list = useRef<HTMLDivElement>(null)
+  const active = topics.some(topic => topic.id === focusedChatId) ? focusedChatId : null
+  // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
+  useLayoutEffect(() => {
+    if (!active || all) return
+    const viewport = list.current?.closest<HTMLElement>('[data-topic-viewport]')
+    const row = list.current?.querySelector('[aria-current="page"]')?.closest('[role="listitem"]')
+    if (!viewport || !row) return
+    const item = row.getBoundingClientRect()
+    const frame = viewport.getBoundingClientRect()
+    if (item.top < frame.top) viewport.scrollTop += item.top - frame.top
+    else if (item.bottom > frame.bottom) viewport.scrollTop += item.bottom - frame.bottom
+  }, [active, all])
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
-  const { settings, error } = useGroupChatSettings(rows.shown.length ? chatId : null, sourceRole)
+  const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
   const canClose = !error && settings?.can_manage === true && (sourceRole === 'unknown' || settings.my_role === sourceRole)
   useEffect(
-    () => publishInnerSidebarTopicsView({ chatId, total: topics.length, hidden: level.hidden, calling: level.calling }),
-    [chatId, topics.length, level.hidden, level.calling],
+    () => publishInnerSidebarTopicsView({ chatId, total: topics.length, calling }),
+    [chatId, topics.length, calling],
   )
 
   // 与聊天列表侧栏那一份点话题同一条路:话题和群一样是一条主会话,请会话页摆出它自己那一块(#62)。
-  const open = useStableHandler((topic: ChatItem, beside: boolean) => {
+  const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
     sessionPage.openChat(topic.id, beside)
@@ -105,13 +127,21 @@ function TopicRows({ chatId, all, query }: { chatId: string; all: boolean; query
     sessionPage.leaveSplit(blockKey.chat(topicId))
   })
 
-  if (needle && rows.shown.length === 0) {
+  if (needle && rows.length === 0 && unjoined.length === 0) {
     return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-tertiary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
-    <div role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
-      {rows.shown.map((topic) => (
+    <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
+      {rows.map((topic) => (
         <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+      ))}
+      {unjoined.map((topic) => (
+        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)}>
+          <SidebarMenuAction data-topic-row={topic.chat_id} data-pane-opener="" aria-label={topic.name} className={cn('gap-2', sidebarRowContentInsetX)}>
+            <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="truncate">{topic.name}</span>
+          </SidebarMenuAction>
+        </SidebarMenuRow>
       ))}
     </div>
   )
@@ -130,6 +160,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
 }) {
   const { t } = useTranslation('messaging')
   const menu = useRowContextMenu()
+  const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
   const unread = calls > 0 ? <TopicCallChip count={calls} at />
     : topic.unread_count > 0 ? <Chip shape="dot" role="img" aria-label={t('chatList.newsNotCallingYou')} title={t('chatList.newsNotCallingYou')} /> : null
@@ -144,7 +175,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
         onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
-        onContextMenu={menu.onContextMenu}
+        {...preview.hover}
+        onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
         <SidebarMenuAction allowNativeDrag data-topic-row={topic.id} data-pane-opener="" aria-current={active ? 'page' : undefined} aria-label={topic.name ?? ''}
           className={cn('gap-2', sidebarRowContentInsetX)}>
@@ -163,6 +195,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onPin
           <span className={cn(sidebarRowRestActionsClass, 'mr-1')}>{unread}</span>
         </span>
       </SidebarMenuRow>
+      {preview.card}
       {menu.menuPos && (
         <ChatRowContextMenu
           x={menu.menuPos.x}

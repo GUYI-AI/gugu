@@ -91,6 +91,12 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
           used_credits: cap.used_credits, cap_credits: cap.cap_credits, cap_revision: cap.cap_revision, stop_reason: null,
         } }), next_cursor: after + selected.length < matched.length ? selected.at(-1)!.id : null }
     },
+    topupOrders: async input => {
+      const orders = (['paid', 'paid', 'refunded', 'paid'] as const).map((status, index) => ({ out_trade_no: `gtt-fixture-${index}`,
+        created_at: `2026-11-2${8 - index}T06:02:00Z`, credits: cd(index === 1 ? '500' : '100'), amount_cny: index === 1 ? '475.00' : '100.00', status }))
+      const after = input?.cursor ? orders.findIndex(order => order.out_trade_no === input.cursor) + 1 : 0, page = orders.slice(after, after + (input?.limit ?? 20))
+      return { orders: page, next_cursor: after + page.length < orders.length ? page.at(-1)!.out_trade_no : null }
+    },
     setCaps: async members => {
       if (members.some(member => caps.find(cap => cap.member_id === member.member_id)?.cap_revision !== member.expected_revision)) throw new TeamApiError('version_conflict')
       for (const member of members) { const cap = caps.find(cap => cap.member_id === member.member_id)!; cap.cap_credits = member.cap_credits; cap.cap_revision++ }

@@ -76,7 +76,7 @@ it('opens a discovered local address without claiming that it is online', async 
 })
 
 it('uses localized agent labels without changing the isolated profile identity', () => {
-  for (const [projects, settings, expected] of [[enUSProjectMessages, enUSCapabilityMessages, 'agent'], [zhCNProjectMessages, zhCNCapabilityMessages, '智能体']] as const) {
+  for (const [projects, settings, expected] of [[enUSProjectMessages, enUSCapabilityMessages, 'agent'], [zhCNProjectMessages, zhCNCapabilityMessages, 'Agent']] as const) {
     const label = projects['browser.isolatedPerTask']
     expect(label).toContain(expected)
     expect(browserProfileLabel(BROWSER_ISOLATED_PROFILE_ID, [], label)).toBe(label)

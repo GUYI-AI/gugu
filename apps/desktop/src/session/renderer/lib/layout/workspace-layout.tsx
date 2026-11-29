@@ -191,6 +191,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent, innerSidebar = null,
       </PanelSlot>
       <div
         ref={fillRef}
+        tabIndex={-1}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         data-workspace-content-surface=""
         data-panel-fill=""

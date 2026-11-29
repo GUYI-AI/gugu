@@ -44,7 +44,7 @@ beforeEach(async () => {
   root.innerHTML = '<header>fixture.txt</header><div data-file-selection>Precise file selection</div>'
   document.body.append(root)
   body = root.lastElementChild as HTMLElement
-  unbind = bindFileViewerMenu(root, () => ({ quote, canSelectAll: true }), state.toast)
+  unbind = bindFileViewerMenu(root, () => ({ quote }), state.toast)
   harness = createReactHarness()
   await harness.render(createNode(MobileFileContextMenu))
   vi.useFakeTimers()
@@ -63,7 +63,7 @@ describe('mobile file menu uses captured viewer actions', () => {
   it('copies the captured selection through the host after focus clears it', async () => {
     select()
     await hold()
-    expect(menuItems().map(node => node.querySelector('.gg-menu-item-label')?.textContent)).toEqual(['Copy', 'Select All', 'Quote Selection', 'Quote File'])
+    expect(menuItems().map(node => node.querySelector('.gg-menu-item-label')?.textContent)).toEqual(['Copy', 'Quote Selection'])
     document.getSelection()!.removeAllRanges()
     vi.useRealTimers()
     await clickElement(item('Copy'))
@@ -86,7 +86,7 @@ describe('mobile file menu uses captured viewer actions', () => {
 
   it('ignores selections outside the file and supports an HTML header without reaching into its iframe', async () => {
     unbind()
-    unbind = bindFileViewerMenu(root, () => ({ quote, canSelectAll: false }), state.toast)
+    unbind = bindFileViewerMenu(root, () => ({ quote }), state.toast)
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-scripts')
     body.replaceChildren(frame)
@@ -100,9 +100,8 @@ describe('mobile file menu uses captured viewer actions', () => {
     range.selectNodeContents(outside)
     document.getSelection()!.addRange(range)
     await hold(root.firstElementChild as HTMLElement)
-    expect(item('Copy').getAttribute('aria-disabled')).toBe('true')
-    expect(item('Select All').getAttribute('aria-disabled')).toBe('true')
-    expect(item('Quote Selection').getAttribute('aria-disabled')).toBe('true')
+    // Nothing of the file is selected and it cannot be selected whole: those rows are not drawn, the file is quoted whole.
+    expect(menuItems().map(node => node.querySelector('.gg-menu-item-label')?.textContent)).toEqual(['Quote File'])
     vi.useRealTimers()
     await clickElement(item('Quote File'))
     expect(quote).toHaveBeenCalledWith(null)

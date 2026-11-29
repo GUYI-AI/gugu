@@ -35,10 +35,11 @@ export function editableSnapshotScript(key: string): string {
   })()`;
 }
 
+/** The frame's focused editable element, kept for the menu's commands; null when nothing editable has the focus. */
 export async function captureEditableContext(contents: WebContents, frame: WebFrameMain, report: (error: unknown) => void) {
   const key = `gugu:editable-menu:${randomUUID()}`;
   const snapshot = await frame.executeJavaScript(editableSnapshotScript(key)) as ContentMenuSnapshot | false;
-  if (!snapshot) throw new Error('The editable menu target is unavailable');
+  if (!snapshot) return null;
   const restore = async (action?: HistoryAction) => {
     if (contents.isDestroyed() || frame.isDestroyed()) throw new Error('The editable menu source was closed');
     // Electron WebContents.focus() intentionally does nothing for guests; focus their embedding frame.
@@ -63,6 +64,7 @@ export async function captureEditableContext(contents: WebContents, frame: WebFr
 export async function showEditableContextMenu(contents: WebContents, params: ContextMenuParams, position: Parameters<typeof showContentContextMenu>[1], report: (error: unknown) => void, labels?: TextContextMenu['labels']): Promise<void> {
   if (!params.frame) return;
   const captured = await captureEditableContext(contents, params.frame, report);
+  if (!captured) throw new Error('The editable menu target is unavailable');
   showContentContextMenu(textContextMenuItems({
     labels, selectionText: params.selectionText, enabled: editingEnabled(params.editFlags), editorHistory: captured.editorHistory,
     actions: {

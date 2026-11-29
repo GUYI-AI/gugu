@@ -2,7 +2,6 @@ import {
   FILE_VIEWER_ATTRIBUTE,
   FILE_VIEWER_MENU_EVENT,
   type FileViewerMenuRequest,
-  type FileViewerEditAction,
   type FileViewerSelection,
 } from '@/session/shared/preview/file-viewer-menu';
 import type { ResourceContext } from '@/session/shared/resource-actions';
@@ -12,12 +11,6 @@ export interface FileViewerSnapshot {
   resource?: ResourceContext;
   quote: (selection: FileViewerSelection | null) => Promise<void> | void;
   selection?: FileViewerSelection;
-  selectAll?: () => void;
-  canSelectAll?: boolean;
-  edit?: (action: FileViewerEditAction) => void;
-  editable?: boolean;
-  enabled?: FileViewerMenuRequest['enabled'];
-  editorHistory?: FileViewerMenuRequest['editorHistory'];
 }
 
 /** A single binding per viewer; callbacks and editor selections are captured before the menu takes focus. */
@@ -36,15 +29,6 @@ export function bindFileViewerMenu(
       pending = { requestId: detail.requestId, snapshot: current };
       if (current.resource) detail.resourceActions = resourceMenuItems(current.resource).map(({ id, label }) => ({ id, label }));
       if (current.selection) detail.selection = current.selection;
-      if (current.canSelectAll !== undefined) detail.canSelectAll = current.canSelectAll;
-      detail.customSelectAll = Boolean(current.selectAll);
-      detail.customEditing = Boolean(current.edit);
-      if (current.editable !== undefined) detail.editable = current.editable;
-      if (current.enabled) detail.enabled = { ...detail.enabled, ...current.enabled };
-      if (current.editorHistory) {
-        if (!current.edit) throw new Error('Editor history requires its editing commands');
-        detail.editorHistory = current.editorHistory;
-      }
       return;
     }
     if (!pending || pending.requestId !== detail.requestId) return;
@@ -52,14 +36,6 @@ export function bindFileViewerMenu(
     pending = null;
     if (detail.action === 'copy-resource-url' || detail.action === 'send-resource-url') {
       if (captured.resource) void runResourceAction(detail.action, captured.resource);
-      return;
-    }
-    if (detail.action === 'select-all') {
-      captured.selectAll?.();
-      return;
-    }
-    if (detail.action === 'undo' || detail.action === 'redo' || detail.action === 'cut' || detail.action === 'paste') {
-      captured.edit?.(detail.action);
       return;
     }
     try {

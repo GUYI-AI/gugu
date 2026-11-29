@@ -59,7 +59,6 @@ import { closeCheckPages } from '@main/core/extensions/extension-check';
 import { installExtensionFromAttachment, type AttachmentInstall } from '@main/core/extensions/extension-attachment-install';
 import { installExtensionFromMarket, type MarketInstall } from '@main/core/extensions/extension-market-install';
 import { autoUpdateApps } from '@main/core/extensions/auto-update-apps';
-import { appService } from '@main/core/app/service';
 import { cloudExtensionMarket } from '@main/core/extensions/market-catalog-root';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
@@ -323,12 +322,12 @@ export const extensionsController = createRPCController({
    * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
    * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
    */
-  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
+  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }) => {
     try {
       const [files, { viewedAmongOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-files-core')]);
       // API 57: the images an App page showed with it, read while the file is (`viewedAmong`, the phone's too).
       const among = viewedAmongOf(files.viewedAmong, args);
-      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
+      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''), typeof args?.version === 'number' ? args.version : undefined);
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
       if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
@@ -486,6 +485,22 @@ export const extensionsController = createRPCController({
       return { success: true as const, target };
     } catch (error) {
       return { success: false as const, error: error instanceof Error ? error.message : String(error), code: (error as { code?: string }).code };
+    }
+  },
+  /**
+   * Bytes this window holds (a chat attachment, a preview, a session's output) saved where the person says: the save
+   * dialog and write of an App's `files.download` (app-files.ts `saveBytesAs`), the desktop's one way to save a file.
+   * `target` null = cancelled. Electron's own download of an `<a download>` showed no dialog and wrote nothing (gugu-dev#1623).
+   */
+  saveFile: async (args: { name?: unknown; bytes?: unknown }) => {
+    const { saveBytesAs } = await import('@main/core/extensions/app-files');
+    if (typeof args?.name !== 'string' || !args.name || !(args.bytes instanceof Uint8Array)) {
+      return { success: false as const, error: 'saveFile needs a file name and its bytes' };
+    }
+    try {
+      return { success: true as const, target: await saveBytesAs(getMainWindow()?.webContents ?? null, args.name, args.bytes) };
+    } catch (error) {
+      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
     }
   },
   /**
@@ -771,11 +786,11 @@ export const extensionsController = createRPCController({
     try {
       const { bytes, sha256, fileName } = await packInstalledExtension(extensionsService(), args.extensionId);
       // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1): the native save dialog cannot be driven, so a test names the file.
+      const named = process.env.GUGU_SESSION_TEST_HOOKS === '1' ? process.env.GUGU_EXTENSION_EXPORT_PATH : undefined;
+      if (args.save && named) fs.writeFileSync(named, bytes);
+      // Saved as every other file the window holds: the same dialog (opening in Downloads) and write.
       const saved = !args.save ? null
-        : process.env.GUGU_SESSION_TEST_HOOKS === '1' && process.env.GUGU_EXTENSION_EXPORT_PATH
-          ? process.env.GUGU_EXTENSION_EXPORT_PATH
-          : (await appService.showDownloadSaveDialog(fileName)) ?? null;
-      if (saved) fs.writeFileSync(saved, bytes);
+        : named ?? await (await import('@main/core/extensions/app-files')).saveBytesAs(getMainWindow()?.webContents ?? null, fileName, new Uint8Array(bytes));
       return { success: true, data: { bytes: new Uint8Array(bytes), sha256, fileName, mimeType: EXTENSION_ARCHIVE_MIME, saved } };
     } catch (error) {
       log.error('Failed to pack an installed extension:', error);

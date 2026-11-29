@@ -18,10 +18,9 @@ import { BINDING_ACTION_CAPABILITY } from './unread-binding';
 export const ASSISTANT_APP_ID = 'gugu-assistant';
 
 /**
- * Whether the personal assistant is promoted as a feature of its own. Off (for now its App is an ordinary App): no pinned
- * entry (the first slot in my menu, the row atop the agent markets, the phone's first Messages row), nothing sends a person
- * to set one up, its App is never put in by itself, and it is listed among the Apps like any other. An assistant someone
- * already has, and its App, keep working.
+ * Whether the personal assistant is a feature of its own. Off: it is retired (gugu-dev#1708). No pinned entry, nothing sends
+ * a person to set one up, its App is never put in by itself and is listed among the Apps like any other. An assistant someone
+ * already has is an ordinary agent: its chat opens as any chat, no entry leads to its App, and its runtime is not started.
  */
 export const ASSISTANT_PROMOTED: boolean = false;
 

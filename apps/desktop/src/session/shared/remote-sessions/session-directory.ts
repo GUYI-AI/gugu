@@ -56,13 +56,6 @@ export function registerDeviceSessionsRetry(ownerId: string, deviceId: string, r
   return () => { if (retries.get(deviceId) === entry) retries.delete(deviceId) }
 }
 
-/** A stale page from another account or a stopped device cannot reconnect that device. */
-export async function retryDeviceSessions(ownerId: string, deviceId: string): Promise<void> {
-  const entry = directoryState().retries.get(deviceId)
-  if (!ownerId || !entry || entry.ownerId !== ownerId) throw new Error('The current account has no retryable connection for this device.')
-  await entry.run()
-}
-
 function publish(next: Readonly<Record<string, DeviceSessions>>): void {
   const state = directoryState()
   state.live = next
@@ -206,12 +199,15 @@ export function listedSession(
   sessionId: string,
 ): { row: SessionDirectoryRow } | { unread: string[] } {
   const row = directoryRows(devices, liveSessions).find(({ session }) => session.conversationId === sessionId)
-  if (row) return { row }
-  const unread = devices.filter((device) => {
+  return row ? { row } : { unread: unreadDevices(devices, liveSessions) }
+}
+
+/** The machines whose list is not read yet (online, still loading or failed): a session missing from the rest may be on one. */
+export function unreadDevices(devices: readonly Device[], liveSessions: Readonly<Record<string, DeviceSessions>>): string[] {
+  return devices.filter((device) => {
     if (!device.is_online) return false
     const listed = liveSessions[device.device_id]
     return !listed || listed.loading || listed.error !== null
-  })
-  return { unread: unread.map((device) => device.label) }
+  }).map((device) => device.label)
 }
 

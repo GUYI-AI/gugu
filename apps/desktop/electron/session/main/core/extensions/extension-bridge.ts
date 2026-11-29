@@ -52,6 +52,7 @@ import {
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/extensions/file-sync';
@@ -59,10 +60,10 @@ import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { endCallsIn } from '@main/core/extensions/extension-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { rosterMoved, type MemberChange } from '@shared/extensions/app-files-core';
+import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { stopResourceWatches } from './app-resource-watches';
@@ -1284,9 +1285,11 @@ const chatIsRead = (binding: SurfaceBinding) => {
 
 /**
  * The folder's first reads belong to this binding, consumed once even on failure. Machine presence may move before that first call.
- * What the App reads first: the top, one folder — never the whole tree.
+ * What the Files App reads first (workspace/app.js `readFolders`): the top's first page and its folders — never the whole tree.
+ * Keyed by the list's options, as the App's call names them.
  */
-const OPENING_FOLDERS = [''] as const;
+const OPENING_LISTS: readonly ChatListOptions[] = [{ folder: '', limit: 100 }, { folder: '', kind: 'folder' }];
+const listKey = (options: ChatListOptions) => JSON.stringify(Object.entries(options).sort(([a], [b]) => a.localeCompare(b)));
 const openingFolders = new WeakMap<SurfaceBinding, { lists: Map<string, Promise<AppFileEntry[]>>; preferences?: Promise<{ showAppData: boolean }> }>();
 function preloadFolder(binding: SurfaceBinding, pageId: number): void {
   if (binding.extensionId !== 'workspace' || binding.tabName !== 'main' || !binding.resourceChat || binding.workspace || binding.itemId || binding.modal
@@ -1294,7 +1297,7 @@ function preloadFolder(binding: SurfaceBinding, pageId: number): void {
   const page = pageCaller(binding, pageId, false).filePage({});
   const args = { place: { chat: binding.resourceChat } };
   const files = import('@main/core/extensions/app-files');
-  const lists = new Map(OPENING_FOLDERS.map((folder) => [folder, files.then((files) => files.listAppFiles(page, { ...args, folder }))] as const));
+  const lists = new Map(OPENING_LISTS.map((options) => [listKey(options), files.then((files) => files.listAppFiles(page, { ...args, ...options }))] as const));
   const preferences = files.then((files) => files.appFileViewPreferences(page, args));
   openingFolders.set(binding, { lists, preferences });
   // Observe rejection while the App is loading; the original promises still deliver those same errors to its calls.
@@ -1977,21 +1980,25 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
 }
 
 /**
- * A press on a page's selection menu: the conversation it goes to, and the file named for its readers (`fileReferenceOf`,
- * once per file; a chat file checked against the chat as its pill is read). A file of another place is refused.
+ * A file of this page's own places (another place's is refused): the conversation its quotes go to, and the file named for
+ * its readers (`fileReferenceOf`, once per file; a chat file checked against the chat as its pill is read). Null where none.
  */
-async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+async function pageFile(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
   const { conversation, folders, own } = selectionPlace(page, ref);
   if (!own) throw Object.assign(new Error('A selection is in a file of this page\'s own places'), { code: 'denied' });
-  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
-  const key = JSON.stringify([ref, version ?? null, conversation]);
+  const key = JSON.stringify([ref, version ?? null]);
   const named = selectionNames.get(page) ?? new Map<string, FileReference | null>();
   selectionNames.set(page, named);
   if (!named.has(key)) {
     const { fileReferenceOf } = await import('./file-selection-reference');
     named.set(key, await fileReferenceOf(ref, version, { chat: page.resourceChat, folders }));
   }
-  const file = named.get(key);
+  return { conversation, file: named.get(key) ?? null };
+}
+
+async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+  const { conversation, file } = await pageFile(page, ref, version);
+  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
   if (!file) throw Object.assign(new Error('Where this file is cannot be named from this computer'), { code: 'not-found' });
   return { conversation, file };
 }
@@ -2092,7 +2099,12 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       if (!binding) return contextOutside(extensionId);
       // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
       // files API's own error), never left out: no `chat` would tell the App it is not in one.
-      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding));
+      // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
+      // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
+      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
+        if (!handedFileOf(binding) || !unanswered(error)) throw error;
+        log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
+      });
       return contextFor(binding, await workspaceOf(binding));
 
     case 'getAppState':
@@ -2480,7 +2492,11 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'showContextMenu': {
       const { showAppContextMenu } = await import('./app-context-menu');
-      return showAppContextMenu(caller.pageId, args);
+      const menu = appContextMenuOf(args);
+      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+      const page = thePage(caller);
+      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
     }
 
     case 'filesOpen':
@@ -2516,12 +2532,12 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
       if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
         const opening = openingFolders.get(binding);
-        const folder = typeof args.folder === 'string' ? args.folder : undefined;
         let read: Promise<unknown> | undefined;
         if (method === 'filesList') {
           // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
-          read = folder === undefined ? undefined : opening?.lists.get(folder);
-          if (read) opening?.lists.delete(folder!);
+          const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
+          read = key === undefined ? undefined : opening?.lists.get(key);
+          if (read) opening?.lists.delete(key!);
           else opening?.lists.clear();
         } else if (method === 'filesViewPreferences') {
           read = opening?.preferences;

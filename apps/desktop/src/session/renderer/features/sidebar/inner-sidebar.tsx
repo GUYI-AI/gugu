@@ -1,8 +1,10 @@
 import { columnAgents } from './inner-sidebar-column';
-import { ChevronLeft, ChevronRight } from '@/lib/icons';
+import { ChevronLeft, Search } from '@/lib/icons';
 import { observable, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
 import { Avatar } from '@/components/Avatar';
 import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -54,6 +56,7 @@ import {
 } from './inner-sidebar-parts';
 import { SidebarGroupToggle } from './sidebar-group-toggle';
 import { SidebarUnreadCount } from './sidebar-unread-count';
+import { TopicViewport } from './topic-viewport';
 import { SidebarMoreRow } from './sidebar-more-row';
 import {
   SidebarContainer,
@@ -68,7 +71,7 @@ import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent
 import { SampleInnerSidebar } from './sample-inner-sidebar';
 import { SidebarSessionItem } from './sidebar-session-item';
 
-// #2548 内层侧栏:桌面上打开一个用户群或一个项目时,左边列表与对话之间多出来的一列(手机永不出现)。分区顺序:群里「话题」在上、「我的智能体」在下;项目里「智能体」在上、「话题」在下。
+// #2548 内层侧栏:桌面上打开一个用户群或一个项目时,左边列表与对话之间多出来的一列(手机永不出现)。分区顺序:群里「话题」在上、「我的智能体」在下;项目与群同序。
 // 私聊(连派过子会话的智能体)没有这一列(推翻 #2574):子会话从它的详情页进。
 // 手机永不出现是结构上的:这一列住在会话页的工作区里,手机壳不画工作区(check-ui-visual-spec 守着「任务渲染层只在桌面」)。
 // 这一列只重排现有的组件:头一行是侧栏顶上那几行动作行(SidebarMenuButton)画这个群 / 项目自己,分区头是侧栏分区头,
@@ -85,7 +88,7 @@ function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarV
   if (currentViewId === 'chat') {
     const chatId = (viewParamsStore.chat as { chatId?: string } | undefined)?.chatId;
     if (!chatId) return { kind: 'other' };
-    return chatViewOf(chatId, summaries);
+    return chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   }
   if (currentViewId === 'project') {
     const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
@@ -125,6 +128,8 @@ export const InnerSidebar = observer(function InnerSidebar() {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   const view = currentView(summaries);
+  // An unjoined topic finds its group through this read (chatViewOf): draw again when it lands.
+  useReplica(readableTopic, view.kind === 'chat' && !summaries.has(view.chatId) ? [view.chatId] : null);
   // 这一屏挂在哪,只认这一屏自己记着的入口(screen-layout `entry`):从群 / 项目里点开的智能体、切走再回来摆回的那一屏,都挂回那个群。
   const next = followInnerSidebar(
     roomOfEntry(screenLayout.currentEntry, summaries),
@@ -222,8 +227,8 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   return (
     <InnerSidebarFrame kind={anchor.kind} chatId={anchor.chatId}>
       <InnerHeadRow anchor={anchor} summary={summary} active={headActive} />
-      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。「全部 ›」在这一列里原地摊开全部话题(带搜索),
-          收走下面的「智能体」,「全部 › / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
+      {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
+          收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
         { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} levelTwo={levelTwo} view={topicsView} /> },
         { id: 'agents', node: <InnerAgentsSection anchor={anchor} agents={agents} /> },
@@ -313,7 +318,6 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
     (element: HTMLDivElement | null) => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey(chatId), element),
     [chatId]
   );
-  const canDrill = levelTwo || (view?.hidden ?? 0) > 0;
   return (
     <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">
       <div className={sidebarGroupHeaderClass}>
@@ -330,35 +334,28 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelT
           {/* 收起时标题旁挂里面叫到你的(同「对话」分区头那个未读数)。 */}
           {collapsed ? <SidebarUnreadCount count={view?.calling ?? 0} /> : null}
         </span>
-        {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。 */}
-        {!collapsed && canDrill ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            data-inner-topics-drill={levelTwo ? 'back' : 'all'}
-            onClick={() => setInnerSidebarTopicsAll(levelTwo ? null : chatId)}
-          >
-            {levelTwo ? (
-              <>
-                <ChevronLeft data-icon="inline-start" />
-                {translate('common.back')}
-              </>
-            ) : (
-              <>
-                {translate('sidebar.allTopics')}
-                <ChevronRight data-icon="inline-end" />
-              </>
-            )}
-          </Button>
+        {/* 全部话题只有这一个入口(#2548 ⑦「一个去处一个入口」):❌ 行底下再一行「全部 N 个话题」。
+            画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
+        {!collapsed ? (
+          levelTwo ? (
+            <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
+              <ChevronLeft data-icon="inline-start" />
+              {translate('common.back')}
+            </Button>
+          ) : (
+            <Button variant="ghost" size="icon-xs" data-inner-topics-drill="all" aria-label={translate('sidebar.searchTopics')} onClick={() => setInnerSidebarTopicsAll(chatId)}>
+              <Search />
+            </Button>
+          )
         ) : null}
       </div>
       {/* 话题行画进这一格(壳那棵树);格子里的东西归壳管,这一侧 ❌ 往里放子元素。左右留白归 list body(SidebarMenu)。 */}
       {collapsed ? null : (
-        <SidebarMenu data-inner-rows="">
+        <TopicViewport all={levelTwo} total={view?.total ?? 0} label={translate('sidebar.resizeTopics')}>
           <div ref={slot} data-region="inner-sidebar-topics" className="min-h-0" />
-        </SidebarMenu>
+        </TopicViewport>
       )}
-      {!collapsed && view?.total === 0 ? (
+      {!collapsed && !levelTwo && view?.total === 0 ? (
         <div className={innerSectionEmptyClass}>{translate('sidebar.noTopics')}</div>
       ) : null}
     </SidebarGroup>

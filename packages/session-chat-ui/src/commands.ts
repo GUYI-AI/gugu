@@ -197,6 +197,9 @@ export type ChatCommands = {
    */
   onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
+  /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
+  onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
+
   /** Explicit native-phone retry starts one new attempt and preserves the old
    * ledger. This is not provider rewind or retry of an unaccepted message. */
   onRetryPhoneTask?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
@@ -237,12 +240,6 @@ export type ChatCommands = {
 
   /** A web link's click, after product links and workspace files have had their own openers. */
   onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
-
-  /**
-   * The picture an attachment's link shows is already drawn here (its thumbnail): told just before that link is followed,
-   * so the file opens out of it, as a chat message's picture does, rather than from nothing.
-   */
-  onDrawnPictureLink?: (href: string, picture: HTMLImageElement) => void;
 
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——
