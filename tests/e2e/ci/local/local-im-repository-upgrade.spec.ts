@@ -709,7 +709,7 @@ function accountSnapshot() {
       chat_id: 'chat-1', id: 'message-rebuilt', created_at: at, preview: 'Rebuilt', seq: 1, content_type: 'text',
       sender_user_id: 'identity-1', client_message_id: null,
     }],
-    unread: [], overrides: [], presence: {},
+    attention: [], overrides: [], presence: {},
   }
 }
 

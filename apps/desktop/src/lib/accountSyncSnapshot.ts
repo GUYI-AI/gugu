@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { assemble, entityKey, membershipId, missingDependencies, type Cell, type EntityValue, type ProjectionCache } from './chatProjectionAlgebra'
-import { membershipValue, foldUnreadRows } from './chatProjection'
+import { membershipValue, unreadValue } from './chatProjection'
 import { displayIdentityFromRow } from './displayIdentity'
 import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionRuntime'
 import { imSelectors, writeChatRows, type AccountImRepository } from './imRepository'
@@ -21,7 +21,7 @@ const row = z.record(z.string(), z.unknown())
 const schema = z.object({
   account_id: z.string().min(1), revision: z.string().regex(/^(0|[1-9]\d*)$/),
   chats: z.array(row), memberships: z.array(row), identities: z.array(row),
-  previews: z.array(row), unread: z.array(row), overrides: z.array(row),
+  previews: z.array(row), attention: z.array(row), overrides: z.array(row),
   presence: z.record(z.string(), z.object({ presence: row })),
 })
 
@@ -47,7 +47,7 @@ export function decodeAccountSnapshot(value: unknown, accountId: string) {
     preview: sendGroupPreview(preview.send_group_size) ?? (typeof preview.preview === 'string' ? composerCardLine(preview.preview) : null),
     notice: parseSystemNotice(preview as Parameters<typeof parseSystemNotice>[0]),
   })
-  const unread = foldUnreadRows(snapshot.unread as Array<Record<string, unknown> & { chat_id: string }>)
+  const unread = new Map(snapshot.attention.map((attention) => [String(attention.chat_id), unreadValue(attention)]))
   for (const chat of snapshot.chats) put('unread', chat.id, unread.get(String(chat.id)) ?? null)
   const overrides = new Map(snapshot.overrides.map((value) => [value.target_kind === 'group' ? `group/${value.target_id}` : value.contact_user_id, value]))
   for (const identity of snapshot.identities) put('override', identity.id, overrides.get(identity.id) ?? null)
@@ -68,7 +68,7 @@ export async function initializeAccountSync(repository: AccountImRepository): Pr
   const startedAt = performance.now()
   // Before the account has a cursor, this is the beat's pull, so it is the reading of backendReachability too.
   const signal = currentAuthSessionSignal()
-  const { data, error } = await chatDb.rpc('sync_snapshot').abortSignal(signal)
+  const { data, error } = await chatDb.rpc('sync_snapshot', { p_attention: true }).abortSignal(signal)
     .then(answer => answer, (thrown: unknown) => ({ data: null, error: thrown }))
   if (!signal.aborted) noteBackendAnswer(!error)
   if (error) throw error

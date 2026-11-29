@@ -12,7 +12,7 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
-import type { ChatItem, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
+import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import {
@@ -347,12 +347,16 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return indexExact(ids, byId)
     },
     unread: async (ids, signal) => {
-      // 服务端的未读投影,只问这一批脏了的会话(一条集合查询,冷启与增量同一条)。
+      // 服务端的未读三样,只问这一批脏了的会话(list_rows 按 id 读,delivery contract §4)。
       // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
-      const { data, error } = await chatDb.rpc('list_unread_locators_for_chats', { p_chat_ids: [...ids] }).abortSignal(signal)
+      const { data, error } = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
       if (error) throw new Error(error.message)
-      const byChat = foldUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
-      return indexExact(ids, byChat as Map<string, unknown>)
+      const byChat = new Map<string, unknown>()
+      for (const row of (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown } }>) {
+        const value = unreadValue({ ...row, chat_id: row.chat?.id })
+        byChat.set(value.chat_id, value)
+      }
+      return indexExact(ids, byChat)
     },
     presence: async (ids, signal) => {
       const { data, error } = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
@@ -816,38 +820,27 @@ export function membershipValue(row: Record<string, unknown>): Record<string, un
   }
 }
 
-// TRANSITIONAL (PR 4 step b: list_rows) — the old per-stream unread rows folded into the delivery contract's three fields.
-// The only place the old function's shape is read; step b replaces this fold with list_rows and deletes it.
-// Legacy thread streams are not part of a conversation's unread (delivery contract §0): their rows are skipped.
-export function foldUnreadRows(
-  rows: Array<Record<string, unknown> & { chat_id: string }>,
-): Map<string, UnreadValue> {
-  const byChat = new Map<string, UnreadValue>()
-  for (const row of rows) {
-    if (row.stream_kind === 'thread') continue
-    const seq = Number(row.message_seq)
-    const position = typeof row.message_id === 'string' && Number.isFinite(seq) ? { message_id: row.message_id, seq } : null
-    const firstCall = typeof row.first_addressed_message_id === 'string' && row.first_addressed_seq != null
-      ? { message_id: row.first_addressed_message_id, seq: Number(row.first_addressed_seq) } : null
-    const previous = byChat.get(row.chat_id)
-    byChat.set(row.chat_id, {
-      chat_id: row.chat_id,
-      first_unread: position ?? previous?.first_unread ?? null,
-      first_call: firstCall ?? previous?.first_call ?? null,
-      addressed: (previous?.addressed ?? 0) + addressedCount(row),
-      total: (previous?.total ?? 0) + Number(row.unread_count),
-    })
+/** One conversation's unread, as list_rows (nested positions) and sync_snapshot's attention (flat columns) give it. */
+export function unreadValue(row: Record<string, unknown>): UnreadValue {
+  const chatId = row.chat_id
+  if (typeof chatId !== 'string' || !chatId) throw new Error('unread row has no chat_id')
+  const position = (nested: unknown, id: unknown, seq: unknown, field: string): ChatMessagePosition | null => {
+    const at = nested && typeof nested === 'object' ? nested as { message_id?: unknown; seq?: unknown } : { message_id: id, seq }
+    if (at.message_id == null && at.seq == null) return null
+    const value = typeof at.seq === 'string' ? Number(at.seq) : at.seq
+    if (typeof at.message_id !== 'string' || typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+      throw new Error(`unread row for ${chatId} has a malformed ${field}`)
+    }
+    return { message_id: at.message_id, seq: value }
   }
-  return byChat
-}
-
-/** addressed_count 是 list_unread_locators 的必有列(gugu-supabase#73):缺了或不是数 = 协议错误,大声失败。 */
-function addressedCount(row: Record<string, unknown>): number {
-  const value = typeof row.addressed_count === 'string' ? Number(row.addressed_count) : row.addressed_count
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-    throw new Error(`list_unread_locators row for ${String(row.chat_id)} has no addressed_count`)
+  const calls = typeof row.calls === 'string' ? Number(row.calls) : row.calls
+  if (typeof calls !== 'number' || !Number.isInteger(calls) || calls < 0) throw new Error(`unread row for ${chatId} has no calls`)
+  return {
+    chat_id: chatId,
+    first_unread: position(row.first_unread, row.first_unread_id, row.first_unread_seq, 'first_unread'),
+    calls,
+    first_call: position(row.first_call, row.first_call_id, row.first_call_seq, 'first_call'),
   }
-  return value
 }
 
 /** 请求过的键一律落位:读到 = 值,没读到 = null(tombstone,spec I3)。 */

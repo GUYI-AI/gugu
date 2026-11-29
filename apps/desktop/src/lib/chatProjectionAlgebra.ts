@@ -127,8 +127,8 @@ export type MembershipValue = {
 
 /** 完整的 display identity 行(装配只用它的**存在性**,消费者要整行)。 */
 export type IdentityValue = { id: string } & Record<string, unknown>
-// TRANSITIONAL (PR 4 step b: list_rows): addressed / total exist only because the old rows do not say calls per kind.
-export type UnreadValue = { chat_id: string; first_unread: ChatMessagePosition | null; first_call: ChatMessagePosition | null; addressed: number; total: number }
+/** A conversation's unread for me (delivery contract §2): the first unread, how many call on me, the first explicit call. */
+export type UnreadValue = { chat_id: string; first_unread: ChatMessagePosition | null; calls: number; first_call: ChatMessagePosition | null }
 export type PresenceValue = { id: string; online: boolean }
 /** viewer-scoped 最后一条可见消息:gated 成员看到的活动可能与 chat 行不同。 */
 export type PreviewValue = { chat_id: string; created_at: string | null; preview: string | null; notice: SystemNotice | null }
@@ -233,7 +233,7 @@ export function operationKeys(operation: ProjectionOperation): EntityKey[] {
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路
       // (open_dm 只写成员/publication、不发 chat_changed)由闭包补:我的成员行**蕴含**它的会话。
       // entityId 缺失时不知道是谁变了,退回读该会话的成员集合所依赖的 chat 行。
-      // 自己那一席的私有状态喂着 list_unread_locators:这一条变了,未读要跟着重读。
+      // 自己那一席的私有状态(读位)决定未读三样:这一条变了,未读要跟着重读。
       if (operation.own && entityId) return [entityKey('membership', membershipId(chatId, entityId)), entityKey('unread', chatId)]
       return entityId
         ? [entityKey('membership', membershipId(chatId, entityId))]
@@ -534,8 +534,7 @@ export function assembleChat(source: AssembleSource, viewerId: string, chatId: s
     last_message_preview: nativeNewer || !messageVisible ? null : preview ? preview.preview : chat.last_message_preview,
     last_message_notice: messageVisible && !nativeNewer ? preview?.notice ?? null : null,
     first_unread: locator?.first_unread ?? null,
-    // TRANSITIONAL (PR 4 step b: list_rows gives calls itself): rooms count what calls on you, dm every message.
-    calls: locator ? (isRoomChat(chat.kind) ? locator.addressed : locator.total) : 0,
+    calls: locator?.calls ?? 0,
     first_call: locator?.first_call ?? null,
     pinned_message_id: chat.pinned_message_id,
     last_read_seq: own.last_read_seq,
