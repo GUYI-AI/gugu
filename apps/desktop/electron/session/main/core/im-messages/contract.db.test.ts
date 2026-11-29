@@ -342,6 +342,16 @@ describe.each(subjects)('IM message store contract (%s)', (_name, open) => {
     expect((await store.coverage(account, 'chat-a')).ranges.map(range => range.ev)).toEqual([9, 2])
   })
 
+  it('a short newer page is covered when it ends in the newest stored range; rows past every range are not', async () => {
+    await setup()
+    await store.ingest(account, { ...batch(message('m1', 'a', 1), message('m2', 'b', 2), message('m3', 'c', 3), message('m9', 'i', 9)),
+      ranges: [{ chatId: 'chat-a', fromSeq: 1, toSeq: 3, ev: 5 }] })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 20 })).toMatchObject({ covered: false })
+    await store.ingest(account, { writes: [], revisions: [], ranges: [{ chatId: 'chat-a', fromSeq: 9, toSeq: 9, ev: 5 }] })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 1, limit: 2 })).toMatchObject({ covered: true, ev: 5 })
+    expect(await store.page(account, { chatId: 'chat-a', afterSeq: 8, limit: 20 })).toMatchObject({ rows: [{ id: 'm9' }], covered: true, ev: 5 })
+  })
+
   // @@@view-v
   it('keeps the view version its rows are of; a different one drops the conversation\'s rows and coverage', async () => {
     await setup()

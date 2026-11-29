@@ -368,8 +368,12 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     const top = rows[rows.length - 1]?.seq ?? after
     const low = newer ? after + 1 : bottom
     const high = newer ? top : before - 1
-    const range = store.ranges(options.chatId!, options.threadRootId ?? '').find(range => range.fromSeq <= low && range.toSeq >= high)
-    const covered = !!range && (rows.length === options.limit || (!newer && range.fromSeq === 1))
+    const ranges = store.ranges(options.chatId!, options.threadRootId ?? '')
+    const range = ranges.find(range => range.fromSeq <= low && range.toSeq >= high)
+    // A short page reaches the stream's start (older) or, newer, the end of its newest stored range: as far as anything is
+    // stored. Whether that end is the conversation's tail is the reader's call, by the number it holds (@@@range-ev).
+    const reachesEnd = !!range && (newer ? ranges.every(other => other.fromSeq <= range.fromSeq) : range.fromSeq === 1)
+    const covered = !!range && (rows.length === options.limit || reachesEnd)
     return { rows: folded(rows), covered, ev: covered && range ? range.ev : null }
   }
 

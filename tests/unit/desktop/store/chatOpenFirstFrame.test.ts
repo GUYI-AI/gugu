@@ -79,7 +79,8 @@ vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
       const rows = await chatService.getMessages(chatId, viewerId, 'initialLoad', 30)
       const latest = Math.max(0, ...rows.map(row => row.seq))
       await ingestMessages(viewerId, { writes: rows.map(message => ({ type: 'put' as const, message })), revisions: [],
-        ranges: latest ? [{ chatId, threadRootId: null, fromSeq: 1, toSeq: latest, ev: latest }] : [] })
+        // As the real answer: a full page reaches back to its oldest row, a short one to the start.
+        ranges: latest ? [{ chatId, threadRootId: null, fromSeq: rows.length < 30 ? 1 : Math.min(...rows.map(row => row.seq)), toSeq: latest, ev: latest }] : [] })
       return { ev: latest, latestSeq: latest, room: { roster: 0, settings: 0, tasks: 0, topics: 0, announcements: 0 },
         reads: await chatService.getOtherMembersReadSeqs(chatId, viewerId) }
     }),

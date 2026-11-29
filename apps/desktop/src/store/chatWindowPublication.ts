@@ -5,7 +5,8 @@ import type { AccountImRepository } from '../lib/imRepository'
 import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { heldMessageEv, readMessagePage } from '../lib/messageIngest'
+import { readMessagePage } from '../lib/messageIngest'
+import { heldConversationEv } from '../lib/conversationChannel'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
@@ -48,36 +49,40 @@ export async function openConversationWindow(options: {
   return opened
 }
 
+/**
+ * @@@one-page-read — one page of the main stream, either way (older: below `beforeSeq`, newer: above `afterSeq`): the
+ * stored rows when a stored range covers it and the conversation's attached channel holds it; a range behind that number
+ * first reads what changed in the span since (changed_in, @@@range-ev). Uncovered, or the conversation not open: the
+ * network.
+ */
+async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq?: number; afterSeq?: number; limit: number }): Promise<MessageItem[]> {
+  const local = await readMessagePage(userId, { chatId, ...page })
+  const held = heldConversationEv(userId, chatId)
+  if (local.covered && held !== null) {
+    const first = local.rows[0]
+    if (!first || (local.ev ?? 0) >= held) return local.rows
+    await refreshStoredRange(userId, { chatId, threadRootId: null, fromSeq: page.afterSeq !== undefined ? page.afterSeq + 1 : first.seq,
+      toSeq: page.beforeSeq !== undefined ? page.beforeSeq - 1 : local.rows[local.rows.length - 1]!.seq, ev: local.ev ?? 0 }, held)
+    return (await readMessagePage(userId, { chatId, ...page })).rows
+  }
+  return page.afterSeq !== undefined ? chatService.getMessages(chatId, userId, 'loadNewer', page.limit, undefined, page.afterSeq)
+    : chatService.getMessages(chatId, userId, page.beforeSeq !== undefined ? 'loadOlder' : 'initialLoad', page.limit, page.beforeSeq)
+}
+
 /** The existing history controller owns both primary and scoped pagination. */
 export function fetchChatHistoryPage(userId: string): FetchHistoryPage {
-  return async (chatId, way, cursor, limit) => {
-    if (way === 'older') {
-      const local = await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })
-      if (local.covered) {
-        // @@@range-ev — the covered rows are as of local.ev; the conversation is held to its newest range's ev.
-        // Behind it: what changed in this span since local.ev comes from changed_in, and the page is read again.
-        const verified = await heldMessageEv(userId, chatId)
-        const first = local.rows[0]
-        if (!first || (local.ev ?? 0) >= verified) return local.rows
-        await refreshStoredRange(userId, { chatId, threadRootId: null, fromSeq: first.seq,
-          toSeq: cursor !== undefined ? cursor - 1 : local.rows[local.rows.length - 1]!.seq, ev: local.ev ?? 0 }, verified)
-        return (await readMessagePage(userId, { chatId, beforeSeq: cursor, limit })).rows
-      }
-    }
-    return way === 'newer'
-      ? chatService.getMessages(chatId, userId, 'loadNewer', limit, undefined, cursor)
-      : way === 'older' ? chatService.getMessages(chatId, userId, 'loadOlder', limit, cursor)
-        : chatService.getMessages(chatId, userId, 'initialLoad', limit)
-  }
+  return (chatId, way, cursor, limit) => readHistoryPage(userId, chatId,
+    way === 'older' ? { beforeSeq: cursor, limit } : way === 'newer' ? { afterSeq: cursor, limit } : { limit })
 }
 
 export function restoreChatHistoryAnchor(window: ChatHistoryWindow, userId: string, messageId: string): Promise<boolean> {
   return window.restoreAnchor(async (chatId) => {
-    const anchor = await chatService.getMessageById(messageId, userId)
+    const stored = (await readMessagePage(userId, { ids: [messageId], limit: 1 })).rows[0]
+    const anchor = stored?.chat_id === chatId ? stored : await chatService.getMessageById(messageId, userId)
     if (!anchor || anchor.chat_id !== chatId || anchor.thread_root_id) throw new Error('Saved conversation message is no longer available')
     const [older, newer] = await Promise.all([
-      chatService.getMessages(chatId, userId, 'loadOlder', 20, anchor.seq + 1),
-      chatService.getMessages(chatId, userId, 'loadNewer', 20, undefined, anchor.seq),
+      readHistoryPage(userId, chatId, { beforeSeq: anchor.seq + 1, limit: 20 }),
+      readHistoryPage(userId, chatId, { afterSeq: anchor.seq, limit: 20 }),
     ])
     const messages = mergeMessagesById(older, newer, chatId)
     if (!messages.some((row) => row.id === messageId)) throw new Error('Saved conversation message is no longer visible')

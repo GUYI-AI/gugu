@@ -87,6 +87,11 @@ export type ConversationPorts = {
  * before would miss what arrives until then), and its events are numbered from what that read answered. After a
  * reconnect, what the channel missed is read with events_since.
  */
+/** The number each attached conversation's events are applied through, by viewer and chat (null: not opened yet). */
+const attached = new Map<string, () => number | null>()
+/** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
+export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.() ?? null
+
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
   let stopped = false
@@ -162,6 +167,9 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   }
 
   let subscribedOnce = false
+  const key = `${viewerId}:${chatId}`
+  const holding = () => held
+  attached.set(key, holding)
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
     // One bus per topic: the first listener hears the subscription for all of them.
@@ -181,6 +189,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   return {
     stop: () => {
       stopped = true
+      if (attached.get(key) === holding) attached.delete(key)
       for (const handle of handles) topics.unsubscribe(handle)
     },
     /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */
