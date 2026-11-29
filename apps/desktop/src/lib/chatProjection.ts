@@ -81,7 +81,10 @@ const STORED_VALUE_STAMP = '0'
  * 所以这里 ❌ 不再自己分批 —— 请求形状的上界只有一个属主,读函数只管把一批发出去。
  * 批间与族间都并行 ⇒ 波数仍是串行深度,发数是 `Σ ⌈键/K⌉`。
  */
-type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void) => Promise<Map<string, unknown>>
+/** `alongside`: a value of another family the same response carried (list_rows' conversation and my seat); it settles
+ * in this wave as if read, so the same row is not read twice. */
+type FamilyReader = (ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void,
+  alongside: (family: EntityFamily, id: string, value: unknown) => void) => Promise<Map<string, unknown>>
 
 export type ChatProjectionLedgerEntry = {
   trigger: string[]
@@ -368,7 +371,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
       return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
     },
-    line: async (ids, signal, onReferenceRead) => {
+    line: async (ids, signal, onReferenceRead, alongside) => {
       // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
       // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
       // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
@@ -380,6 +383,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       for (const [index, row] of found.entries()) {
         const value = lineValue({ ...row, chat_id: row.chat?.id }, previews[index]!)
         byChat.set(value.chat_id, value)
+        // The same row's conversation and my seat in it: one read for the whole row.
+        alongside('chat', value.chat_id, row.chat)
+        if (row.membership) alongside('membership', membershipId(value.chat_id, viewerId), membershipValue(row.membership as Record<string, unknown>))
       }
       return indexExact(ids, byChat)
     },
@@ -470,6 +476,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
       let referenceReadWave = false
+      const carried: Array<readonly [EntityFamily, string, unknown]> = []
       planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
       try {
@@ -480,7 +487,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
             requests += 1
             requestsByFamily.reference = (requestsByFamily.reference ?? 0) + 1
             if (!referenceReadWave) { referenceReadWave = true; waves += 1 }
-          })] as const
+          }, (other, id, value) => carried.push([other, id, value]))] as const
         }))
         signal.throwIfAborted()
       } catch (err) {
@@ -489,7 +496,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
       const cells: Array<readonly [EntityKey, Cell]> = []
       const settled: EntityKey[] = []
-      for (const [family, byId] of results) {
+      for (const [family, byId] of [...results, ...carried.map(([family, id, value]) => [family, new Map([[id, value]])] as const)]) {
         for (const [id, value] of byId) {
           const key = entityKey(family, id)
           // A read can observe a personal action newer than the wake requesting
@@ -504,6 +511,15 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
       planner = settleWave(planner, [...settled, ...claimed])
+      // A carried value read at this cursor covers its key's dirty mark as a read of its own would.
+      if (carried.length > 0) {
+        const dirty = new Map(planner.dirty)
+        for (const [family, id] of carried) {
+          const key = entityKey(family, id), needed = dirty.get(key)
+          if (needed && compareStamp(needed, cursor) <= 0) dirty.delete(key)
+        }
+        planner = { dirty, inflight: planner.inflight }
+      }
 
       const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
       if (missing.length === 0) continue
@@ -745,12 +761,14 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         write(event.chat_id, next)
       }
       if (reread.size > 0) {
-        // The row whole, in one wave: list_rows' line, the conversation itself (a rename, an archive, a pinned message)
-        // and my seat in it (a row joined on my channel has none yet; reading it a wave later put the peer and the alias
-        // in waves three and four).
+        // The row whole in one read: list_rows carries the line, the conversation (a rename, an archive, a pinned message)
+        // and my seat. A conversation with no seat known yet (joined on my channel) also reads its seats in the same wave:
+        // the peer's seat is what makes it a direct conversation's row. Read a wave later, the peer and the alias fell in
+        // waves three and four, past the budget.
         const dirty = new Map(planner.dirty)
         for (const id of reread) {
-          for (const key of [entityKey('line', id), entityKey('chat', id), entityKey('membership', membershipId(id, viewerId))]) dirty.set(key, cursor)
+          dirty.set(entityKey('line', id), cursor)
+          if (!membersByChat.get(id)?.size) dirty.set(entityKey('membership', membershipId(id, viewerId)), cursor)
         }
         planner = { dirty, inflight: planner.inflight }
       }
@@ -774,8 +792,8 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
           requestsByFamily: { membership: batches.length, chat: chatBatches.length }, requests: batches.length + chatBatches.length, waves: 1 }
         try {
           const [reads, chatReads] = await Promise.all([
-            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}))),
-            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}))),
+            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}, () => {}))),
+            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}, () => {}))),
           ])
           signal.throwIfAborted()
           const cells = [...batches.flatMap((batch, index) => batch.map(id => {

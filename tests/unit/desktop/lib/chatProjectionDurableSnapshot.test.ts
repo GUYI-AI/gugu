@@ -67,7 +67,7 @@ beforeEach(() => {
   rowsByKey.set('contact_overrides', [{ target_kind: 'user', target_id: PEER, alias: 'Pal' }])
   // The list's own line for each conversation: its last message is what orders the list.
   rowsByKey.set('rpc:list_rows', ([['g-1', '2026-11-01T00:00:00Z'], ['g-2', '2026-11-02T00:00:00Z'], ['d-1', '2026-11-03T00:00:00Z']] as const).map(([id, at]) => ({
-    chat: { id }, latest_seq: 1, head_seq: id === 'd-1' ? null : 1, first_unread: null, calls: 0, first_call: null,
+    chat: chatRow(id, id === 'd-1' ? 'dm' : 'group', at), membership: seat(id, VIEWER), latest_seq: 1, head_seq: id === 'd-1' ? null : 1, first_unread: null, calls: 0, first_call: null,
     preview: { chat_id: id, id: `${id}-m1`, created_at: at, preview: `last in ${id}`, seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: `${id}-m1` },
   })))
 })
@@ -129,7 +129,7 @@ describe('warm start adopts the stored list', () => {
   })
 
   it('a stored conversation whose chat and seat an operation reads still gets its list line read (no partial row)', async () => {
-    rowsByKey.set('rpc:list_rows', [{ chat: { id: 'g-1' }, latest_seq: 1, head_seq: 1, first_unread: null, calls: 0, first_call: null,
+    rowsByKey.set('rpc:list_rows', [{ chat: chatRow('g-1', 'group', '2026-11-01T00:00:00Z'), membership: seat('g-1', VIEWER), latest_seq: 1, head_seq: 1, first_unread: null, calls: 0, first_call: null,
       preview: { chat_id: 'g-1', id: 'm-0', created_at: '2026-11-01T00:00:00Z', preview: 'stored line',
         seq: 1, content_type: 'text', sender_user_id: PEER, client_message_id: 'm-0' } }])
     const stored = await storedList()

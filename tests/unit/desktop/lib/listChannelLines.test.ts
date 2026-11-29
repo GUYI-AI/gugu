@@ -53,8 +53,11 @@ const chatRow = (id: string, kind: 'group' | 'dm' | 'topic', source_chat_id: str
 const preview = (chat_id: string, seq: number, text: string, sender = PEER) => ({
   chat_id, id: `${chat_id}-m${seq}`, created_at: `2026-11-0${seq}T00:00:00Z`, preview: text, seq, content_type: 'text', sender_user_id: sender, client_message_id: `c${seq}`,
 })
+const kindOf = (id: string) => id.startsWith('d-') ? 'dm' : id.startsWith('t-') ? 'topic' : 'group'
+// What list_rows returns for a row: the conversation, my seat in it, and its line.
 const listRow = (id: string, latest: number, head: number | null, fields: Record<string, unknown> = {}) => ({
-  chat: { id }, latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, preview: preview(id, latest, 'old'), ...fields,
+  chat: chatRow(id, kindOf(id), id.startsWith('t-') ? 'g-1' : null), membership: seat(id, ME),
+  latest_seq: latest, head_seq: head, first_unread: null, calls: 0, first_call: null, preview: preview(id, latest, 'old'), ...fields,
 })
 beforeEach(() => {
   calls.length = 0
@@ -186,7 +189,17 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: null, last_message_at: null, first_unread: null })
   })
 
-  it('a new direct conversation joined on my channel is read whole in two waves (the seat with the row)', async () => {
+  it('re-reading a row is one request in one wave: list_rows carries its conversation and my seat', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', [listRow('g-1', 1, 5, { preview: preview('g-1', 1, 'renamed meanwhile') })])
+    rowsByKey.set('chats', rowsByKey.get('chats')!.map(chat => chat.id === 'g-1' ? { ...chat, name: 'stale name' } : chat))
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['g-1'] }], '5', signal())
+    expect(calls.map(call => call.key)).toEqual(['rpc:list_rows'])
+    expect(projection.ledger().at(-1)).toMatchObject({ ok: true, trigger: ['channel'], requests: 1, waves: 1 })
+    expect(row(rows, 'g-1')).toMatchObject({ name: 'g-1', last_message_preview: 'renamed meanwhile' })
+  })
+
+  it('a new direct conversation joined on my channel is read whole in two waves (its seats with the row)', async () => {
     // Seen on the product: list joined for a new DM arrived as the account stream's agent_changed for its peer; the
     // row read its line and chat, then my seat, then the peer, then the alias — four waves, past the wave budget.
     const projection = await started()
