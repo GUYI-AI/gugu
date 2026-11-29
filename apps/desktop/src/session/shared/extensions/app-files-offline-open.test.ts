@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { rpcQuery } from '../../../../../../tests/support/rpcQuery';
 import { verifiedFileHandle } from '../../../../../../tests/support/verifiedFileHandle';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FileRevision } from '@gugu/core/shared/fileResolver';
+import { FileReadRevokedError, type FileRevision } from '@gugu/core/shared/fileResolver';
 import type { FilesPlatform, FileSurface } from './app-files-core';
 
 /**
@@ -31,6 +31,8 @@ const asked: { lastKnown?: FileRevision; version?: number; localOnly?: boolean }
 // The versions this account read on this machine and still has the bytes of.
 let read: FileRevision[] = [];
 const forgotten: string[] = [];
+// The server's answer behind the bytes (the handle's acknowledgement): by default none comes, as on a network that drops.
+let acknowledgement: () => Promise<void> = () => new Promise(() => undefined);
 const platform: FilesPlatform = {
   account: async () => ({ token: 'token', userId: PERSON }),
   hasCapability: () => false,
@@ -39,20 +41,23 @@ const platform: FilesPlatform = {
   faces: async () => ({}),
   filesUrl: () => 'http://files.test',
   warn: () => undefined,
-  forgetFile: async itemId => { forgotten.push(itemId); read = read.filter(revision => revision.item_id !== itemId); },
+  forgetFile: async (itemId, version) => {
+    forgotten.push(version === undefined ? itemId : `${itemId}@${version}`);
+    read = read.filter(revision => revision.item_id !== itemId || version !== undefined && revision.version !== version);
+  },
   knownFile: async (itemId, version) => read.find(revision => revision.item_id === itemId && (version === undefined || revision.version === version)) ?? null,
   // This machine has the message's version in its file cache; it holds no project version of it.
   resolveFile: async (_ref, _actor, options) => {
     asked.push({ lastKnown: options.lastKnown, version: options.version, localOnly: options.localOnly });
     if (options.localOnly) return null;
     if (!options.lastKnown) throw new Error('fetch failed');
-    return { ...await verifiedFileHandle(bytes, options.lastKnown), reader: { accountId: PERSON, actorId: PERSON } };
+    return { ...await verifiedFileHandle(bytes, options.lastKnown), acknowledgement: () => acknowledgement(), reader: { accountId: PERSON, actorId: PERSON } };
   },
 };
 const files = createAppFiles(platform);
 const surface = { pageId: 1, extensionId: 'workspace', itemId: ITEM } as FileSurface;
 
-beforeEach(() => { asked.length = 0; forgotten.length = 0; read = [known]; });
+beforeEach(() => { asked.length = 0; forgotten.length = 0; read = [known]; acknowledgement = () => new Promise(() => undefined); });
 
 describe('a chat file opened from its message, offline', () => {
   it('opens the version the message names from this machine\'s bytes', async () => {
@@ -65,6 +70,25 @@ describe('a chat file opened from its message, offline', () => {
     expect(new TextDecoder().decode(opened.bytes)).toBe(TEXT);
     expect(opened.access).toBe('ro');
     expect(asked.at(-1)).toMatchObject({ lastKnown: known, version: 1 });
+  });
+
+  it('opens at once while the server\'s answer behind it never comes; a refusal of the reader then forgets that version', async () => {
+    answer = OFFLINE;
+    const open = async () => files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 }, (await files.groupFile(CHAT, ITEM, 1)).opening!);
+    expect(new TextDecoder().decode((await open()).bytes)).toBe(TEXT);
+    expect(forgotten).toEqual([]);
+    acknowledgement = async () => { throw new FileReadRevokedError('access'); };
+    expect(new TextDecoder().decode((await open()).bytes)).toBe(TEXT);
+    await vi.waitFor(() => expect(forgotten).toEqual([`${ITEM}@1`]));
+    await expect(files.groupFile(CHAT, ITEM, 1)).rejects.toBeInstanceOf(AppFileError);
+  });
+
+  it('a version moved on is not this reader refused: it still opens offline', async () => {
+    answer = OFFLINE;
+    acknowledgement = async () => { throw new FileReadRevokedError('revision'); };
+    await files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 }, (await files.groupFile(CHAT, ITEM, 1)).opening!);
+    await new Promise(done => setTimeout(done, 10));
+    expect(forgotten).toEqual([]);
   });
 
   it('a gateway\'s 5xx is an answer, not offline: nothing opens from these bytes', async () => {

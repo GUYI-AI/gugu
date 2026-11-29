@@ -148,8 +148,8 @@ function mainCloudProviders(): CloudProviders {
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
   : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
-  async here(revision, context) {
-    const file = await storedBytes(context, revision.sha256!, { revision })
+  async here(sha256, context) {
+    const file = await storedBytes(context, sha256)
     return file ? { ...servedBytes(context, file), here: true } : null
   },
   async local(context) {
@@ -164,23 +164,26 @@ export const resolveFile = createFileResolver({ ...cloud,
 
 /**
  * The one way to the bytes of `sha256` the main process holds on this machine (its file store, an original this machine sent,
- * its file cache, a file it holds), checked against the sha: their address, until disposed. No network. `revision`: the
- * version they are read as (the resolver's `here`), which main remembers for this reader.
+ * its file cache, a file it holds), checked against the sha: their address, until disposed. No network.
  */
-const storedBytes = (context: FileContext, sha256: string, of: { contentType?: string; revision?: FileRevision }) =>
-  native('stored', context, { sha256, ...of }) as Promise<ServedFile | null>
+const storedBytes = (context: FileContext, sha256: string, contentType = '') =>
+  native('stored', context, { sha256, contentType }) as Promise<ServedFile | null>
 
-/** The server refused this reader a version it read: main forgets what this machine read of its file (its bytes, that version). */
-export async function forgetRefusedFile(revision: FileRevision): Promise<void> {
-  if (!revision.item_id) return
-  await native('refused', { ref: { item_id: revision.item_id, version: revision.version! }, actor: fileReader() }, { revision })
+/** Main's record of the chat-folder versions this account read or sent here: the one of `itemId` at `version` whose bytes are here. */
+const versionContext = (itemId: string, version: number): FileContext => ({ ref: { item_id: itemId, version }, actor: fileReader() })
+export const knownFileVersion = async (itemId: string, version: number) => await native('known', versionContext(itemId, version)) as FileRevision | null
+/** Refused this reader: that version no longer opens offline. */
+export const forgetFileVersion = async (itemId: string, version: number) => { await native('refused', versionContext(itemId, version)) }
+/** A version this account just sent, recorded so it opens offline from the bytes it was sent from. */
+export async function recordSentFile(revision: FileRevision): Promise<void> {
+  await native('sent', versionContext(revision.item_id!, revision.version!), { revision })
 }
 
 /** The same bytes for a reader that holds no version, a thumbnail or a sent copy (`localAttachmentCopy`). */
 export async function nativeLocalBytes(sha256: string, contentType = ''): Promise<{ url: string; size: number; blob(): Promise<Blob>; release(): Promise<void> } | null> {
   if (!globalThis.window?.electronAPI) return null
   const context: FileContext = { ref: { attachment_id: sha256 }, actor: fileReader(), signal: fileReadSignal() }
-  const file = await storedBytes(context, sha256, { contentType })
+  const file = await storedBytes(context, sha256, contentType)
   if (!file) return null
   return {
     url: file.url, size: file.size,

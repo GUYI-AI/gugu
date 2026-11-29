@@ -294,7 +294,7 @@ export function cloudFileProviders(deps: {
         if (destination) { await acknowledge(); return await sink.commit() }
         const acknowledged = acknowledge()
         acknowledged.catch(() => undefined)
-        return { size: file.size, read: (offset, length) => file.read(offset, length), dispose: () => file.dispose(), acknowledged }
+        return { ...file, acknowledged }
       }
       // Whether the version still stands, asked once the bytes are read: a save waits for it, bytes for display do not
       // (`acknowledged`), as with the combined acknowledgement above.
@@ -305,7 +305,7 @@ export function cloudFileProviders(deps: {
       if (destination) { await acknowledge(); context.signal?.throwIfAborted(); return await sink.commit() }
       const acknowledged = acknowledge()
       acknowledged.catch(() => undefined)
-      return { size: file.size, read: (offset, length) => file.read(offset, length), dispose: () => file.dispose(), acknowledged }
+      return { ...file, acknowledged }
     } catch (error) { await sink?.abort(); throw error } finally {
       dataKey?.fill(0); if (lease) delete lease.key; await source.dispose()
       // The sink holds the bytes once read. Only an interrupted or abandoned read keeps its chunks, to resume from them.

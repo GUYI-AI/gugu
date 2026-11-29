@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFileResolver, FileIntegrityError, FileReadRevokedError, isFileReadRefusal, MissingFileObjectError, type FileMetadata, type FileProviders, type FileRevision } from '../../../../packages/core/src/shared/fileResolver'
-import { ciphertextSize, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
+import { ciphertextSize, copyVerifiedFile, createFileKey, transformFile } from '../../../../packages/core/src/shared/fileCipher'
 import { createProjectTransferHost } from '../../../../apps/desktop/electron/projectFileTransferHost'
 import { createFileChunkCache, createFileSink } from '../../../../apps/desktop/electron/fileSnapshot'
 import { createFileCache, createNodeFileResolver, saveFileHandle, saveToFileStore, storeFileBytes } from '@gugu/core/local/files/fileSnapshots'
@@ -398,8 +398,7 @@ afterEach(async () => {
   const path = home
   console.log('Removing own project file fixture:', path)
   if (!path.startsWith(join(tmpdir(), 'gugu-project-file-access-'))) throw Error('Unexpected fixture path')
-  // A version read is recorded behind the read: a record still being written is removed on the next try.
-  await rm(path, { recursive: true, force: true, maxRetries: 5 })
+  await rm(path, { recursive: true, force: true })
 })
 
 describe('account/project revision cache', () => {
@@ -637,18 +636,18 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect([first.status, second.status]).toEqual(['rejected', 'rejected'])
     expect(failing).toHaveBeenCalledTimes(2)
   })
-  it('remembers the version the person read, so it opens offline from these bytes while they are here, until refused or signed out', async () => {
+  it('records the version the person read once the server acknowledged it, and what they sent; it opens offline while its bytes are here', async () => {
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'host-device')
     const content = Buffer.alloc(100_000, 4)
     const { access, revisions, read } = cloud({ remote: content, card: Buffer.alloc(1_000, 5), theirs: Buffer.alloc(2_000, 6) }), sha = revisions.remote!.sha256!
-    // What the window read (a message's card) is remembered as well as what the resolver read.
+    // What the window read (a message's card) is recorded as well as what the resolver read: letting the read go waits for it.
     await (await read('card')).dispose()
-    await vi.waitFor(async () => expect(await access.knownVersion('card')).toMatchObject({ item_id: 'card', version: 1 }))
+    expect(await access.knownVersion('card')).toMatchObject({ item_id: 'card', version: 1 })
     const file = await access.resolveAccount({ id: 'remote' }, null)
     if (file?.status !== 'ready') throw new Error('Missing fixture')
     expect(digest(await file.read(0, content.length))).toBe(sha)
     await file.dispose()
-    await vi.waitFor(async () => expect(await access.knownVersion('remote')).toMatchObject({ item_id: 'remote', chat_id: 'group', version: 1, sha256: sha }))
+    expect(await access.knownVersion('remote')).toMatchObject({ item_id: 'remote', chat_id: 'group', version: 1, sha256: sha })
     expect(await access.knownVersion('remote', 1)).toMatchObject({ version: 1 })
     expect(await access.knownVersion('remote', 2)).toBeNull()
     expect(await access.knownVersion('other')).toBeNull()
@@ -657,17 +656,22 @@ describe('what the window reads over the network is kept in this machine\'s file
     if (agents?.status !== 'ready') throw new Error('Missing fixture')
     await agents.read(0, 1); await agents.dispose()
     expect(await access.knownVersion('theirs')).toBeNull()
-    // Refused: the record and the cached copy go.
-    await access.forgetFile('card')
+    // Refused: that version's record goes; its bytes stay a cache copy (another file may be the same bytes).
+    await access.forgetFile('card', 1)
     expect(await access.knownVersion('card')).toBeNull()
-    expect(await cached()).not.toContain(revisions.card!.sha256)
-    // Signed out: nothing this account read opens offline.
-    await access.forgetAccount('owner')
+    expect(await cached()).toContain(revisions.card!.sha256)
+    // Sent by the person: recorded, and it opens from the bytes here; sent as an agent, not.
+    await access.recordSent(revisions.card!, { accountId: 'owner', actorId: 'agent' })
+    expect(await access.knownVersion('card')).toBeNull()
+    await access.recordSent(revisions.card!, actor)
+    expect(await access.knownVersion('card')).toMatchObject({ version: 1 })
+    // The bytes not here for now, the version does not open; the record stays for when they are back.
+    await rm(join(home, 'file-cache'), { recursive: true, force: true })
     expect(await access.knownVersion('remote')).toBeNull()
     await (await read('remote')).dispose()
-    await vi.waitFor(async () => expect(await access.knownVersion('remote')).toMatchObject({ version: 1 }))
-    // The bytes gone from this machine, the version opens from nowhere.
-    await rm(join(home, 'file-cache'), { recursive: true, force: true })
+    expect(await access.knownVersion('remote')).toMatchObject({ version: 1 })
+    // Signed out: nothing this account read opens offline.
+    await access.forgetAccount('owner')
     expect(await access.knownVersion('remote')).toBeNull()
   })
   it('reads the file store before the cache, and the main resolver (Apps, agents) reads this machine\'s copy before anything is signed', async () => {
@@ -815,7 +819,7 @@ describe('local read fence and verified snapshot', () => {
       const file = await createFileResolver({ local: async () => null, here, metadata, managed: never, ssh: never, temporary: never })({ message_id: 'message' }, actor, { lastKnown: known })
       if (file.status !== 'ready') throw Error('ready expected')
       expect(await file.read(0, 2)).toEqual(new Uint8Array([83, 83]))
-      expect(here).toHaveBeenCalledWith(known, expect.anything())
+      expect(here).toHaveBeenCalledWith(known.sha256, expect.anything())
       release()
       return { file, metadata }
     }
@@ -888,7 +892,7 @@ describe('local read fence and verified snapshot', () => {
     accountId = 'other'
     await expect(reader()({ ref, offset: 0, length: 0 }, 'owner')).rejects.toThrow('device owner')
   })
-  it('creates private bounded staging, does not publish partial data, and cleans an abort', async () => {
+  it('creates private bounded staging, does not publish partial data, cleans an abort, and refuses a same-size SHA change', async () => {
     const sink = await createFileSink(tempRoot, 2)
     await sink.write(new Uint8Array([1]))
     await expect(sink.commit()).rejects.toThrow('Incomplete')
@@ -897,6 +901,11 @@ describe('local read fence and verified snapshot', () => {
     const [dir] = await readdir(tempRoot)
     expect((await stat(join(tempRoot, dir!))).mode & 0o777).toBe(0o700)
     await sink.abort(); expect(await readdir(tempRoot)).toEqual([])
+    // Bytes of the right size that are not the version's sha are refused whole, and nothing is left staged.
+    await writeFile(join(root, 'file.bin'), Buffer.alloc(bytes.length, 9))
+    const changed = await openProjectFileSource(revision, request => reader()(request, 'owner'))
+    await expect(copyVerifiedFile(revision, changed, await createFileSink(tempRoot, revision.size_bytes))).rejects.toThrow('SHA-256 mismatch')
+    expect(await readdir(tempRoot)).toEqual([])
   })
 })
 

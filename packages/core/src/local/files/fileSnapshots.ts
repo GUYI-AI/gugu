@@ -512,10 +512,16 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
   }
   const budget = byteBudget(maxBytes, trim, error => storeLog.warn({ error }, 'file cache trim failed'))
   return { directory, idle: budget.idle,
-    /** Drop the copy of `sha256` (a version the server refused): one being read stays until its reader lets go. */
-    async drop(sha256: string) {
-      if (!/^[0-9a-f]{64}$/.test(sha256) || held.has(sha256)) return
-      await rm(await requireAgentFileTreeAccess(join(directory, sha256)), { recursive: true, force: true })
+    /**
+     * A file already read and verified as `sha256` (a network read's own private file) made the cache's copy, linked where
+     * the filesystem can: its bytes are not written again. Through `read`'s `fill`, as any copy comes in.
+     */
+    async place(sha256: string, name: string, path: string) {
+      if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('Invalid stored file SHA-256')
+      const target = await requireAgentFileAccess(join(directory, sha256, attachmentDownloadName(name))), part = `${target}.${randomUUID()}.part`
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 })
+      await link(await requireAgentFileAccess(path), part).catch(async error => { if (error.code !== 'EXDEV') throw error; await copyFile(path, part) })
+      await rename(part, target)
     },
     /**
      * The cached copy of `sha256`, held until disposed, and where it is (`path`, for a clone; never handed out); `null`

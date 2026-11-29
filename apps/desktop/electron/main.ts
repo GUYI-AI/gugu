@@ -2589,8 +2589,8 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
   taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
-  stored: (sha256, of) => of ? desktopFiles.providers.here!(of.revision, of.context) : desktopFiles.here(sha256),
-  refused: itemId => desktopFiles.forgetFile(itemId),
+  stored: sha256 => desktopFiles.here(sha256),
+  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
     const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
     const { url, previewId } = createBytesPreview(sha256, contentType, file)

@@ -19,13 +19,14 @@ export function createNativeFileHost(deps: {
   /** A task attachment's own copy for the agent (`writeTaskCopy`): its path. */
   taskCopy?(name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }>
   publication?(chatId: string, owner: string): Promise<boolean>
-  /**
-   * This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized.
-   * `of`: the version they are read as, by this reader (the resolver's `here`).
-   */
-  stored?(sha256: string, of?: { revision: FileRevision; context: FileContext }): Promise<FileBytes | null>
-  /** The server refused this reader a file the window had read (`refused`): this machine forgets what it read of it. */
-  refused?(itemId: string): Promise<void>
+  /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
+  stored?(sha256: string): Promise<FileBytes | null>
+  /** The versions this account read or sent here (`desktopFileAccess`): which one opens offline, one it sent, one refused. */
+  versions?: {
+    known(itemId: string, version?: number): Promise<FileRevision | null>
+    sent(revision: FileRevision, actor: FileContext['actor']): Promise<void>
+    refused(itemId: string, version: number): Promise<void>
+  }
   /**
    * This machine's bytes reach the renderer at an address (`createBytesPreview`, `gugu-preview://<id>/<sha>`), never over
    * this IPC: a `<video>` reads its ranges, a Blob is fetched whole. `release` takes the address down.
@@ -131,15 +132,17 @@ export function createNativeFileHost(deps: {
         if (read?.scope === scope) read.stop.abort(new Error('File read cancelled'))
         return
       }
-      if (request.op === 'refused') {
-        const itemId = request.revision?.item_id
-        if (itemId && context.actor.actorId === context.actor.accountId) await deps.refused?.(itemId)
-        return
+      // The version a ref names (`item_id`, `version`): the one this machine knows, one this account sent, one refused.
+      if (request.op === 'known' || request.op === 'refused') {
+        if (!('item_id' in context.ref) || !deps.versions) return null
+        if (request.op === 'known') return await deps.versions.known(context.ref.item_id, context.ref.version)
+        if (context.ref.version !== undefined) await deps.versions.refused(context.ref.item_id, context.ref.version)
+        return null
       }
+      if (request.op === 'sent') { if (request.revision) await deps.versions?.sent(request.revision, context.actor); return null }
       if (request.op === 'stored') {
-        const sha256 = request.sha256!, revision = request.revision
-        if (revision) { requireFileRevision(revision); if (revision.sha256 !== sha256) throw new Error('Stored bytes are not this version') }
-        const file = await deps.stored?.(sha256, revision ? { revision, context } : undefined) ?? null
+        const sha256 = request.sha256!
+        const file = await deps.stored?.(sha256) ?? null
         return file ? served(sha256, typeof request.contentType === 'string' ? request.contentType : '', file) : null
       }
       if (request.op === 'local' || request.op === 'open' || request.op === 'ssh') {

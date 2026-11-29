@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isFileReadRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, forgetRefusedFile, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
 import { onAccountChange, replica } from './replica'
 import { offlineHolder, type OfflineHolder } from './fileHost'
 import { platform } from '../platform'
@@ -23,18 +23,23 @@ const log = rendererLogger('attachment-bytes')
  */
 export async function resolveAttachment(source: AttachmentSource, options: { showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision } = {}) {
   const ref = attachmentFileRef(source)
-  const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
+  // Refused this reader (withdrawn, gone, expired) however it is asked, a card with no version known as well: forgotten.
+  const forget = () => forgetVersion(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
+  const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options })
+    .catch(async (error: unknown) => { if (isFileAccessRefusal(error)) await forget(); throw error }) : { status: 'gone' as const, sha256: null }
   if (file.status === 'ready') void rememberVersion(source, file.revision)
+  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forget()
   return file
 }
 
 /**
  * @@@local-first - Which version an immutable source is (a message's file, an attachment, a chat-folder version) is its
- * message's to say, or learned from its first resolve and remembered beside the bytes, in this account's Cache Storage:
- * opening it again shows that version's bytes on this machine (this run's preview read, this machine's disk, the kept copy)
- * without waiting for the server, which is asked once behind them (the resolver's `lastKnown`). Only bytes that are not
- * here are authorized and fetched. A version the server refuses (withdrawn, a member removed, moved on) is forgotten and
- * its shown bytes taken down; offline or a timeout leaves them.
+ * message's to say, or one this account read here before: on the desktop main's record (`knownFileVersion`, a chat-folder
+ * version read or sent here), elsewhere learned from its first resolve and remembered beside the bytes, in this account's
+ * Cache Storage. Opening it again shows that version's bytes on this machine (this run's preview read, this machine's disk,
+ * the kept copy) without waiting for the server, which is asked once behind them (the resolver's `lastKnown`). Only bytes
+ * that are not here are authorized and fetched. A refusal (withdrawn, gone, moved on) takes shown bytes down; one that
+ * refuses this reader the version (`isFileAccessRefusal`) also forgets it. Offline or a timeout leaves them.
  */
 const versionKey = (accountId: string, sourceKey: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/source/${encodeURIComponent(sourceKey)}`
 const versions = new Map<string, FileRevision>()
@@ -46,7 +51,7 @@ function versionKeysOf(source: AttachmentSource, revision: FileRevision): string
 }
 /** In memory from its resolve (a preview opened during the read joins it); beside the bytes (`persist`) once they are here. */
 async function rememberVersion(source: AttachmentSource, revision: FileRevision, persist = false) {
-  if (!immutableSource(source) || source.kind === 'session-file' || !revision.sha256) return
+  if (mainKeepsFiles || !immutableSource(source) || source.kind === 'session-file' || !revision.sha256) return
   const accountId = fileReader().accountId
   for (const sourceKey of versionKeysOf(source, revision)) {
     const key = versionKey(accountId, sourceKey)
@@ -54,12 +59,16 @@ async function rememberVersion(source: AttachmentSource, revision: FileRevision,
     if (persist) await putAttachment(key, new Blob([JSON.stringify(revision)], { type: 'application/json' }))
   }
 }
-async function forgetVersion(source: AttachmentSource) {
+/** Refused this reader: the version no longer opens from this machine's bytes (main's record, or the page's). */
+async function forgetVersion(source: AttachmentSource, revision?: FileRevision) {
+  const item = revision?.item_id && revision.version !== undefined ? { itemId: revision.item_id, version: revision.version } : source.kind === 'item' ? source : null
+  if (mainKeepsFiles) { if (item) await forgetFileVersion(item.itemId, item.version); return }
   const key = versionKey(fileReader().accountId, sourceKeyOf(source))
   versions.delete(key)
   await (await attachmentCache()).delete(key)
 }
 async function knownVersion(source: AttachmentSource): Promise<FileRevision | null> {
+  if (mainKeepsFiles) return source.kind === 'item' ? knownFileVersion(source.itemId, source.version) : null
   if (!immutableSource(source) || source.kind === 'session-file') return null
   const key = versionKey(fileReader().accountId, sourceKeyOf(source))
   const remembered = versions.get(key)
@@ -166,8 +175,9 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({ blob,
     // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
     acknowledged: acknowledged.then(() => keep(blob).catch((error) => log.warn({ error }, 'acknowledged copy not kept')), async (error) => {
-      if (isFileReadRefusal(error)) {
-        await Promise.all([forgetVersion(source), key && (await attachmentCache()).delete(key), forgetRefusedFile(file.revision)]).catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
+      if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
+        await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision)])
+          .catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
       }
       throw error
     }) }))

@@ -73,6 +73,10 @@ export class FileReadRevokedError extends Error {
 export function isFileReadRefusal(error: unknown): boolean {
   return error instanceof FileReadRevokedError || error instanceof MissingFileObjectError || isFileIntegrityError(error)
 }
+/** Of those, the ones that refuse this reader the version (access withdrawn, the file gone or expired): it is forgotten. */
+export function isFileAccessRefusal(error: unknown): boolean {
+  return error instanceof FileReadRevokedError && error.reason !== 'revision'
+}
 /**
  * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
  * match the pinned sha are refused whole: nothing is delivered, saved or shown.
@@ -127,6 +131,8 @@ export interface FileBytes {
   readonly acknowledged?: Promise<void>
   /** On this machine's disk already (its own file, or the copy the desktop keeps in its file cache): nothing keeps another copy of them. */
   readonly here?: true
+  /** The private file these bytes were read into, on this machine's disk (never handed out). */
+  readonly path?: string
 }
 export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   status: 'ready'
@@ -161,8 +167,8 @@ export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
-  /** This machine's own bytes of a version (its store, a version it holds, its file cache), verified, without the network. */
-  here?(revision: FileRevision, context: FileContext): Promise<FileBytes | null>
+  /** This machine's own bytes of a sha (its store, a version it holds, its file cache), verified, without the network. */
+  here?(sha256: string, context: FileContext): Promise<FileBytes | null>
   /**
    * This device's own version, from its records alone (never a lookup): checks the current account, device and project
    * binding locally. `authorized`: the version a metadata lookup named, checked against them even when the records lack it.
@@ -230,7 +236,7 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
   }
   if (local) return consume(await local.open())
   // Bytes this machine already has are read here: nothing is signed or fetched for them.
-  const kept = revision.sha256 ? await providers.here?.(revision, context) : null
+  const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
   if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
@@ -277,7 +283,7 @@ export function createFileResolver(providers: FileProviders) {
     if (projected?.status === 'ready' && 'item_id' in ref && (projected.revision.item_id !== ref.item_id ||
       ref.version !== undefined && projected.revision.version !== ref.version)) throw new Error('File preview reference changed')
     const known = !local && options.purpose !== 'preview' && options.lastKnown?.sha256 ? options.lastKnown : undefined
-    const kept = known ? await providers.here?.(known, context) ?? null : null
+    const kept = known ? await providers.here?.(known.sha256!, context) ?? null : null
     const metadata = local ? { status: 'ready' as const, revision: local.revision } : kept ? { status: 'ready' as const, revision: known! } : projected ?? await providers.metadata(context)
     if (metadata.status !== 'ready') return unavailable(metadata)
     const revision = Object.freeze({ ...metadata.revision })

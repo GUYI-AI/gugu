@@ -4,7 +4,7 @@ import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAtta
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { coreLogger } from '@gugu/core/log';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
-import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileReadRefusal, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
+import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileAccessRefusal, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { compareByName } from '@gugu/core/shared/ui/chatModels';
 import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs';
@@ -122,8 +122,8 @@ export interface FilesPlatform {
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; version?: number; signal?: AbortSignal; lastKnown?: FileRevision }): Promise<ResolvedFile | null>;
   /** A version of the file this account read on this machine (`version`, else the latest) whose bytes are still here: no network. */
   knownFile?(itemId: string, version?: number): Promise<FileRevision | null>;
-  /** The server refused this account the file: forget what this machine read of it (`knownFile`, its cached bytes). */
-  forgetFile?(itemId: string): Promise<void>;
+  /** The server refused this account the file (`version`, else every version): it no longer opens offline (`knownFile`). */
+  forgetFile?(itemId: string, version?: number): Promise<void>;
   /** The signed-in account; throw `AppFileError('failed', …)` when there is none. */
   account(): Promise<{ token: string; userId: string }>;
   hasCapability(extensionId: string, capability: 'files:read' | 'files:write'): boolean;
@@ -1029,18 +1029,17 @@ export function createAppFiles(platform: FilesPlatform) {
     const { token, userId } = await platform.account();
     const actor = surface.asAgent ?? userId;
     const named = opening && opening.actor === actor && surface.itemId === opening.entry.id && 'id' in args.ref && args.ref.id === opening.entry.id && (args.ref.chat === undefined || args.ref.chat === opening.entry.chat) && (args.expectedVersion === undefined || args.expectedVersion === opening.entry.version);
-    // The version its message names, the server not reachable when it was clicked: this machine's bytes of it, read-only.
-    // No authorization rides on it, so nothing about it expires: the page takes its opening once (`takeOpening`). The
-    // server is asked once more, behind the bytes: its refusal (withdrawn, moved on) is the error it is online, and this
-    // machine forgets the file; no answer (still offline) leaves the bytes.
+    // The version its message names, the server not reachable when it was clicked: this machine's bytes of it, read-only,
+    // opened at once. No authorization rides on it, so nothing about it expires: the page takes its opening once
+    // (`takeOpening`). The server is asked once more, behind the bytes: refused this reader (withdrawn, gone), this machine
+    // forgets that version and it does not open again; no answer (still offline) leaves it.
     if (named && 'known' in opening) {
-      const file = (await fileFor(surface, args.ref, opening.known.version ?? undefined, false, opening.known))!;
-      const refused = await file.acknowledgement?.().then(() => null, (error: unknown) => isFileReadRefusal(error) ? error : null);
-      if (refused) {
-        await file.dispose();
-        await platform.forgetFile?.(opening.known.item_id!).catch((error: unknown) => platform.warn('File not forgotten', { item: opening.known.item_id, error: String(error) }));
-        throw refused instanceof FileReadRevokedError && refused.reason === 'revision' ? staleVersion() : new AppFileError('not-found', 'No such file in a chat you are in');
-      }
+      const { known } = opening;
+      const file = (await fileFor(surface, args.ref, known.version ?? undefined, false, known))!;
+      void file.acknowledgement?.().catch(async (error: unknown) => {
+        if (!isFileAccessRefusal(error)) return;
+        await platform.forgetFile?.(known.item_id!, known.version!).catch((failure: unknown) => platform.warn('File not forgotten', { item: known.item_id, error: String(failure) }));
+      });
       return storedOpen(surface, claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
     }
     const live = opening && 'expiresAt' in opening && opening.expiresAt > Date.now();
