@@ -76,6 +76,7 @@ export default {
     "confirming": "正在确认…",
     "confirmedSource": "邀请来源已确认：{{code}}",
     "claimUnavailable": "此账号当前不能补填邀请来源。",
+    "continueNote": "点“继续”即确认这个邀请来源。也可以留空，稍后在账户中补填。",
     "optionalNote": "填写后点“确认邀请来源”。也可以留空继续，稍后在账户中补填。",
     "condition": {
       "verified_login": "朋友首次验证登录并确认来源后计为成功。",

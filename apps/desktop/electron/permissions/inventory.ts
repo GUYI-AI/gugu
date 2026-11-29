@@ -20,7 +20,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   ...entries('owner', 'high', `message_send_as_owner`),
   ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide`),
   ...entries('permission', 'high', `app_install app_manage group_remove_member group_set_role group_update
-    session_archive`),
+    group_webhook session_archive`),
   ...entries('send', 'medium', 'web_search'),
   // html_preview runs the agent's own page in a sandboxed, storage-less window; like a fence in chat, that page may
   // reach any https host, so it can send what the agent put in it.

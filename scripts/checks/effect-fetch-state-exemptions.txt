@@ -32,7 +32,6 @@ components/session-watch/useSessionRestart.ts: effect-flow(command) - waits for 
 components/settings/AddServerPanel.tsx: effect-flow(command) - a re-login starts the install run once when the panel opens
 components/settings/DevicesSection.tsx: effect-flow(command) - renaming the machine just added once its row appears.
 components/settings/ServerUninstallDialog.tsx: effect-flow(command) - following the uninstall run this dialog started (its progress events).
-components/settings/ServerUninstallDialog.tsx: effect-flow(command) - removing the machine once its uninstall finished.
 components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - starting the WeChat sign-in this dialog is for.
 components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - polling the sign-in in progress until it finishes.
 components/usage/useUsageData.ts: effect-flow(command) - uploading this device's usage on open; the page shows the readings above, this only says it is syncing.
