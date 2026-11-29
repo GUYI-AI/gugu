@@ -157,7 +157,7 @@ export const extensionsController = createRPCController({
           log.warn(`Extension ${entry.manifest.id}: variants unreadable`, error);
         }
         if (entry.manifest.icon) {
-          const rendered = renderExtensionIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
+          const rendered = await renderExtensionIcon(entry.rootDir, entry.manifest.icon, APP_ICON_PIXELS);
           if ('dataUrl' in rendered) appIcons[entry.manifest.id] = rendered.dataUrl;
           else log.warn(`Extension ${entry.manifest.id}: ${rendered.reason}`);
         }
@@ -165,7 +165,7 @@ export const extensionsController = createRPCController({
           // A tab without an icon of its own is drawn with its App's (owner 10-17: 日历、雷达 in the 「+」 menu).
           const icon = tab.icon ?? entry.manifest.icon;
           if (!icon) continue;
-          const rendered = renderExtensionIcon(entry.rootDir, icon);
+          const rendered = await renderExtensionIcon(entry.rootDir, icon);
           if ('dataUrl' in rendered) {
             icons[extensionTabKind(entry.manifest.id, tab.name)] = rendered.dataUrl;
           } else {
@@ -176,7 +176,7 @@ export const extensionsController = createRPCController({
         // showing such a file draws it, as the folder list does (app-files.ts `claimant`).
         for (const tab of entry.manifest.contributes.tabs) {
           for (const [claim, path] of Object.entries(tab.fileIcons ?? {})) {
-            const rendered = renderExtensionIcon(entry.rootDir, path);
+            const rendered = await renderExtensionIcon(entry.rootDir, path);
             if ('dataUrl' in rendered) icons[fileIconKey(extensionTabKind(entry.manifest.id, tab.name), claim)] = rendered.dataUrl;
             else log.warn(`Extension ${entry.manifest.id} fileIcons ${claim}: ${rendered.reason}`);
           }
