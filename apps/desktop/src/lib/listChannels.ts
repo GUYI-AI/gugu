@@ -31,12 +31,11 @@ export type LineEvent =
   /** An event numbered `head_seq` on this group's head channel; one past the last seen re-reads the group's lines. */
   | { kind: 'head_gap'; group_id: string; head_seq: number }
   | { kind: 'reread'; chat_ids: readonly string[] }
-  /** Re-read a group's line and its topics' (its head channel was subscribed again, or refused me). */
+  /** Re-read a group's line and its topics' (its head channel was subscribed again). */
   | { kind: 'reread_group'; group_id: string }
 
 export type TopicPort<Handle> = {
-  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void,
-    options: { onSubscribed: () => void; onError: () => void }) => Handle
+  subscribe: (topic: string, event: string, onEvent: (payload: unknown) => void, options: { onSubscribed: () => void }) => Handle
   unsubscribe: (handle: Handle) => void
 }
 
@@ -143,9 +142,6 @@ export function attachListChannels<Handle>(
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
       // One bus per topic: every listener hears the subscription; the first one re-reads.
       onSubscribed: index === 0 ? () => apply([covered()]) : () => undefined,
-      // Refused or failed: read what it covers; a row that is gone means I am no longer in it, and the next
-      // publication leaves its channel.
-      onError: index === 0 ? () => apply([covered()]) : () => undefined,
     })))
   }
   const close = (topic: string) => {

@@ -109,8 +109,8 @@ describe('channel payloads → list-line events', () => {
 })
 
 describe('which channels the list is on', () => {
-  it('a group\'s head channel is joined and re-read; a refused join re-reads it; a group gone is left', () => {
-    const open = new Map<string, { onSubscribed: () => void; onError: () => void }>()
+  it('a group\'s head channel is joined and re-read once subscribed; a group gone is left', () => {
+    const open = new Map<string, { onSubscribed: () => void }>()
     const applied: LineEvent[][] = []
     const channels = attachListChannels(ME, {
       subscribe: (topic, event, _onEvent, options) => { if (event === 'head' && topic.startsWith('chat:')) open.set(topic, options); return `${topic}#${event}` },
@@ -119,8 +119,7 @@ describe('which channels the list is on', () => {
     channels.groups(['g-1'])
     expect([...open.keys()]).toEqual(['chat:g-1:head'])
     open.get('chat:g-1:head')!.onSubscribed()
-    open.get('chat:g-1:head')!.onError()
-    expect(applied).toEqual([[{ kind: 'reread_group', group_id: 'g-1' }], [{ kind: 'reread_group', group_id: 'g-1' }]])
+    expect(applied).toEqual([[{ kind: 'reread_group', group_id: 'g-1' }]])
     channels.groups([])
     expect([...open.keys()]).toEqual([])
     channels.stop()
