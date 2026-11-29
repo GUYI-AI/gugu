@@ -180,11 +180,13 @@ export function compareStamp(left: string, right: string): number {
 export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
   if (!current) return incoming
   // @@@list-order — a value that says which channel number it is as of is ordered by that number, not by the account
-  // revision: channel events carry no revision. The larger number wins; at the same number a read beats an event.
+  // revision: channel events carry no revision. The larger number wins. At the same number the incoming read wins over
+  // an event and over an earlier read: a deletion or an edit changes the row without moving the number, and reads of
+  // one key are single-flight, so the one merged later was taken later.
   const left = channelOrdered(current.value), right = channelOrdered(incoming.value)
   if (left && right) {
     if (right.order !== left.order) return right.order > left.order ? incoming : current
-    return right.origin === 'read' && left.origin === 'event' ? incoming : current
+    return right.origin === 'read' ? incoming : current
   }
   return compareStamp(incoming.stamp, current.stamp) > 0 ? incoming : current
 }

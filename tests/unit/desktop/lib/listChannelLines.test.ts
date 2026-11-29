@@ -163,6 +163,15 @@ describe('list lines from channel events', () => {
     expect(row(rows, 'g-1')).toMatchObject({ last_message_preview: 'next' })
   })
 
+  it('a recall re-read replaces the read before it at the same number (a deletion does not move it)', async () => {
+    const projection = await started()
+    rowsByKey.set('rpc:list_rows', [listRow('d-1', 2, null, { preview: preview('d-1', 2, 'oops'), calls: 1, first_unread: { message_id: 'd-1-m2', seq: 2 } })])
+    await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
+    rowsByKey.set('rpc:list_rows', [listRow('d-1', 2, null, { preview: preview('d-1', 1, 'before it') })])
+    const rows = await projection.applyChannel([{ kind: 'reread', chat_ids: ['d-1'] }], '5', signal())
+    expect(row(rows, 'd-1')).toMatchObject({ last_message_preview: 'before it', calls: 0, first_unread: null })
+  })
+
   it('a line never read yet is read, not guessed', async () => {
     const projection = await started()
     rowsByKey.set('active_members', [...rowsByKey.get('active_members')!, seat('g-2', ME)])
