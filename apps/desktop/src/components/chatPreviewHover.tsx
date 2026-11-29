@@ -2,7 +2,8 @@ import { Suspense, lazy, useId, useRef, type PointerEvent } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { useRowHoverCardOpen, useRowHoverCardTrigger, type RowHoverCardController } from './ui/rowHoverCardController'
 
-// Loaded on the first hover: the card draws messages (MessageBody), whose module graph a row or a link does not otherwise need.
+// Loaded on the first hover: the card draws the message stream's bubbles (MessageBubble), whose module graph a row or a
+// link does not otherwise need.
 const ChatPreviewCard = lazy(() => import('./ChatPreviewCard').then((module) => ({ default: module.ChatPreviewCard })))
 
 /**

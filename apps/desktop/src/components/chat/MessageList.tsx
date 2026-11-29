@@ -6,17 +6,14 @@ import type { CSSProperties, MouseEvent, ReactNode, Ref } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
 import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
-import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
 import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { OPEN_AT_LATEST, useRowAboveViewport } from '@/lib/listLanding'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
-import { formatCalendarDay } from '@/i18n/format'
 import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
-import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MESSAGE_ROW_STYLE } from './avatarTrack'
 import { MessageSenderProvider } from './MessageSenderProvider'
@@ -25,7 +22,8 @@ import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
 import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { TopicAnchorCard } from './TopicAnchorCard'
-import { shouldShowTimeDivider } from './messageRowTime'
+import { messageRowPlacement, senderProfile } from './messageRowView'
+import { MessageTimeDivider } from './MessageTimeDivider'
 import { TaskExchangeBubble } from '../assistant/TaskExchangeBubble'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
@@ -223,23 +221,17 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const readReceipt = computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
-    // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
-    // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index)
-    const prevMsg = prevRow?.type === 'message' ? prevRow.message : null
     const view: RowView = {
       msg,
       taskRecipient: row.type === 'task-exchange' ? row.recipientUserId : undefined,
       album,
       showReplyQuote: quoteIds.has(msg.id),
-      showTimeDivider,
-      groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
-      groupedWithNext: nextRow?.type === 'message' && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
+      ...messageRowPlacement(props.messages, index, msg, prevRow?.type === 'message' ? prevRow.message : null, nextRow?.type === 'message' ? nextRow.message : null),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
-      memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
+      memberProfile: senderProfile(msg, props.memberProfiles),
       selected: props.selectedIds.has(msg.id),
       anchoredTopics: props.topicAnchors?.get(msg.id),
       // @@@5856 自动调档那条系统消息用专门的版式渲染:居中、说清改了哪几个、就地一键全撤。
@@ -256,7 +248,7 @@ type SeenRows = Map<string, () => void>
 
 const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: string; seenRows: SeenRows }) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
-  const { resolvedLocale } = useLocale()
+  useLocale()
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -341,13 +333,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
   return (
     // The row element itself (MessageRow) is drawn by the list: its position and flash change without this row's view.
     <div ref={anchorRef} style={ROW_CONTENTS_STYLE} onContextMenu={mentionFromAvatar}>
-      {view.showTimeDivider && (
-        /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
-           原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
-        <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
-          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
-        </div>
-      )}
+      {view.showTimeDivider && <MessageTimeDivider at={msg.created_at} />}
       {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
