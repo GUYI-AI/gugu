@@ -12,6 +12,7 @@
  *   re-read that line.
  * Once a channel is subscribed (first time and after every reconnect) the rows it covers are read once (contract §5.2).
  */
+import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { headChannel, userChannel } from './chatChannelNames'
 import { rendererLogger } from './log'
 
@@ -69,6 +70,29 @@ function count(raw: Record<string, unknown>, field: string, what: string): numbe
 function callsMe(calls: unknown, viewerId: string, what: string): boolean {
   if (!Array.isArray(calls) || calls.some(id => typeof id !== 'string')) throw new Error(`${what} requires calls`)
   return calls.includes('*') || calls.includes(viewerId)
+}
+
+/**
+ * The new message an event announces (@@@message-arrivals): a group's `head`, and on my channel a `call` and a direct
+ * conversation's `head` — each carries the message's preview, one shape on every channel. `calls`: the server's call
+ * rows say it calls me (a head's `calls`; a `call` always). My agent's `sent` calls no one and, in a group, its head
+ * announces it already. Any other event announces none.
+ */
+export function readMessageArrival(channel: 'head' | 'user', event: string, payload: unknown, viewerId: string): MessageArrival | null {
+  const what = `${channel} channel ${event} arrival`
+  const raw = record(payload, what)
+  if (channel === 'head' ? event !== 'head' : event !== 'call' && event !== 'head') return null
+  const preview = record(raw.preview, `${what} preview`)
+  const row = event === 'call' ? record(raw.row, `${what} row`) : undefined
+  const size = preview.send_group_size
+  return { id: text(preview, 'id', what), chat_id: text(preview, 'chat_id', what), seq: count(preview, 'seq', what),
+    sender_user_id: typeof preview.sender_user_id === 'string' ? preview.sender_user_id : null, created_at: text(preview, 'created_at', what),
+    content_type: text(preview, 'content_type', what) as MessageArrival['content_type'], client_message_id: typeof preview.client_message_id === 'string' ? preview.client_message_id : null,
+    preview: typeof preview.preview === 'string' ? preview.preview : '',
+    send_group_id: typeof row?.send_group_id === 'string' ? row.send_group_id : null,
+    send_group_size: typeof size === 'number' && Number.isSafeInteger(size) ? size : null,
+    thread: typeof row?.thread_root_id === 'string' && !!row.thread_root_id,
+    calls: event === 'call' || (channel === 'head' && callsMe(raw.calls, viewerId, what)) }
 }
 
 /** One event of `chat:<group>:head`. */
@@ -157,23 +181,24 @@ export type ListChannels = {
 export function attachListChannels<Handle>(
   viewerId: string,
   topics: TopicPort<Handle>,
-  apply: (events: LineEvent[]) => void,
+  apply: (events: LineEvent[], arrivals: MessageArrival[]) => void,
   directChats: () => readonly string[],
 ): ListChannels {
   const handles = new Map<string, Handle[]>()
-  const deliver = (read: () => LineEvent[], topic: string, event: string) => {
+  const deliver = (read: () => LineEvent[], arrival: () => MessageArrival | null, topic: string, event: string) => {
     let events: LineEvent[]
-    try { events = read() } catch (error) {
+    let arrived: MessageArrival | null
+    try { events = read(); arrived = arrival() } catch (error) {
       // A payload outside the contract is a defect on one side of it: say so loudly.
       log.error({ topic, event, error: String(error) }, 'list channel event rejected')
       return
     }
-    if (events.length > 0) apply(events)
+    if (events.length > 0 || arrived) apply(events, arrived ? [arrived] : [])
   }
   const open = (topic: string, names: readonly string[], onEvent: (event: string, payload: unknown) => void, covered: () => LineEvent) => {
     handles.set(topic, names.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
       // One bus per topic: every listener hears the subscription; the first one re-reads.
-      onSubscribed: index === 0 ? () => apply([covered()]) : () => undefined,
+      onSubscribed: index === 0 ? () => apply([covered()], []) : () => undefined,
     })))
   }
   const close = (topic: string) => {
@@ -181,7 +206,8 @@ export function attachListChannels<Handle>(
     handles.delete(topic)
   }
   const userTopic = userChannel(viewerId)
-  open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId), userTopic, event),
+  open(userTopic, USER_EVENTS, (event, payload) => deliver(() => readUserChannelEvent(event, payload, viewerId),
+    () => readMessageArrival('user', event, payload, viewerId), userTopic, event),
     () => ({ kind: 'reread', chat_ids: directChats() }))
   return {
     groups(groupIds) {
@@ -190,7 +216,8 @@ export function attachListChannels<Handle>(
       for (const groupId of groupIds) {
         const topic = headChannel(groupId)
         if (handles.has(topic)) continue
-        open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId), topic, event),
+        open(topic, HEAD_EVENTS, (event, payload) => deliver(() => readHeadChannelEvent(groupId, event, payload, viewerId),
+          () => readMessageArrival('head', event, payload, viewerId), topic, event),
           () => ({ kind: 'reread_group', group_id: groupId }))
       }
     },

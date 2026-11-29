@@ -329,3 +329,24 @@ describe('list lines from channel events', () => {
     expect(lineReads()).toEqual([['g-2']])
   })
 })
+
+// @@@message-arrivals
+describe('what a channel event announces', () => {
+  const preview = { id: 'm-3', chat_id: 't-1', seq: 3, created_at: '2026-11-29T10:00:00Z', content_type: 'attachment', preview: 'vote.guguext',
+    sender_user_id: 'peer', client_message_id: null, send_group_size: 2 }
+  it('a group head says whether it calls me; a call always does and carries its thread and send group; a direct head does not', async () => {
+    const { readMessageArrival } = await import('../../../../apps/desktop/src/lib/listChannels')
+    const head = { chat_id: 'g-1', topic_id: 't-1', head_seq: 9, seq: 3, message_id: 'm-3', sender_user_id: 'peer', created_at: 'x', preview }
+    expect(readMessageArrival('head', 'head', { ...head, calls: ['*'] }, ME)).toEqual({ id: 'm-3', chat_id: 't-1', seq: 3, sender_user_id: 'peer',
+      created_at: '2026-11-29T10:00:00Z', content_type: 'attachment', client_message_id: null, preview: 'vote.guguext', send_group_id: null,
+      send_group_size: 2, thread: false, calls: true })
+    expect(readMessageArrival('head', 'head', { ...head, calls: ['other'] }, ME)).toMatchObject({ calls: false })
+    expect(readMessageArrival('head', 'row', { chat_id: 'g-1', head_seq: 10 }, ME)).toBeNull()
+    const call = { chat_id: 'g-1', ev: 4, reason: 'named', row: { id: 'm-3', seq: 3, thread_root_id: 'root', send_group_id: 'sg' }, preview }
+    expect(readMessageArrival('user', 'call', call, ME)).toMatchObject({ calls: true, thread: true, send_group_id: 'sg' })
+    expect(readMessageArrival('user', 'head', { chat_id: 'd-1', seq: 3, message_id: 'm-3', sender_user_id: ME, created_at: 'x', preview }, ME))
+      .toMatchObject({ calls: false })
+    expect(readMessageArrival('user', 'sent', { chat_id: 'd-1', seq: 3, message_id: 'm-3', agent_sender: { name: 'a' }, preview }, ME)).toBeNull()
+    expect(() => readMessageArrival('user', 'call', { ...call, preview: {} }, ME)).toThrow('requires')
+  })
+})

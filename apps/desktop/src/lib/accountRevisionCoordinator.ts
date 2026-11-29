@@ -1,5 +1,4 @@
-import { messageItemFromRow, type RawMessageRow } from '@gugu/core/cloud/messageItem'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { RawMessageRow } from '@gugu/core/cloud/messageItem'
 import {
   createAccountRevisionRuntime,
   type AccountRevisionOperation,
@@ -7,7 +6,7 @@ import {
   type AccountRevisionSource,
   type AccountRevisionScheduling,
 } from './accountRevisionRuntime'
-import { imSelectors, type AccountImRepository } from './imRepository'
+import type { AccountImRepository } from './imRepository'
 import { rendererLogger } from './log'
 import { noteAttachmentChanged } from './attachmentChanges'
 
@@ -123,21 +122,6 @@ export function readDeviceRevision(
   return { deviceId: raw.device_id, row: raw.kind !== 'projects', projects: raw.kind !== 'row', removed: raw.tombstone }
 }
 
-// @@@5649 message_created 的 payload 自迁移 20260915083000 起由 sync_since 带上消息行本身(messages_view 同形,键 message),
-// 客户端直接追加进窗口,不再跑一次「断线补洞」。旧行 / 行已硬删 ⇒ message 为 null,调用方按旧路补洞。
-export function readMessageCreatedRevision(
-  payload: unknown,
-): { chatId: string; messageId: string; message: RawMessageRow | null } {
-  const key = readRevisionResourceKey(payload, 'message_created')
-  if (!key.entityId) throw new Error('message_created revision requires entity_id')
-  const raw = (payload as { message?: unknown }).message
-  if (raw === undefined || raw === null) return { chatId: key.chatId, messageId: key.entityId, message: null }
-  if (typeof raw !== 'object' || Array.isArray(raw) || (raw as { id?: unknown }).id !== key.entityId) {
-    throw new Error('message_created revision has malformed message')
-  }
-  return { chatId: key.chatId, messageId: key.entityId, message: raw as RawMessageRow }
-}
-
 /** An additive chat_changed fact refreshes an existing body without announcing another arrival. */
 export function readMessageRefreshRevision(payload: unknown): { chatId: string; messageId: string; message: RawMessageRow | null } | null {
   const key = readRevisionResourceKey(payload, 'chat_changed')
@@ -173,10 +157,6 @@ export function createAccountRevisionCoordinator(
   accountId: string,
   repository: AccountImRepository,
   source: AccountRevisionSource,
-  messages?: {
-    recover: (messageId: string) => Promise<MessageItem | null>
-    notify: (message: MessageItem) => Promise<void>
-  },
   scheduling?: AccountRevisionScheduling,
 ): AccountRevisionCoordinator {
   const runtime: AccountRevisionRuntime = createAccountRevisionRuntime(accountId, repository, source, undefined, scheduling)
@@ -202,78 +182,20 @@ export function createAccountRevisionCoordinator(
   let unsubscribeRepository: (() => void) | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let presenceTrailingTimer: ReturnType<typeof setTimeout> | null = null
-  const baseline = (imSelectors.syncState('account-revision-cursor')(repository.snapshot()) as { revision: string } | undefined)?.revision ?? '0'
-
-  // Inline payloads and recovered bodies share this one commit-then-notify path.
-  const commitArrival = (operation: AccountRevisionOperation, message: MessageItem, live: boolean,
-    arrived?: ReadonlySet<string>) => {
-    const arrival = readMessageCreatedRevision(operation.payload)
-    if (message.id !== arrival.messageId || message.chat_id !== arrival.chatId) throw new Error('message revision crossed chat boundary')
-    // @@@arrival-claim - the message store reports which puts of this page claimed their row (a later delete in the same
-    // page withdraws it). A recovered body (no page) was fetched once by its own recovery.
-    const won = arrived?.has(message.id) ?? true
-    return () => {
-      // The claim is committed. Never retry the OS side effect: a crash may lose one alert, never duplicate it.
-      if (!active || !live || !won) return
-      void messages!.notify(message).catch(error => coordinatorLog.error({ error, messageId: message.id }, 'message notification failed'))
-    }
-  }
-
-  // null = never materialize (deleted / imported root); undefined = incomplete payload, recover the body.
-  const decodeArrival = (operation: AccountRevisionOperation): MessageItem | null | undefined => {
-    const raw = readMessageCreatedRevision(operation.payload).message as (RawMessageRow & { deleted_at?: unknown; deleted_for_user_ids?: unknown; is_imported_history_root?: unknown }) | null
-    if (raw?.deleted_at || raw?.is_imported_history_root === true
-      || (Array.isArray(raw?.deleted_for_user_ids) && raw.deleted_for_user_ids.includes(accountId))) return null
-    if (!raw || typeof raw.created_at !== 'string' || !Object.hasOwn(raw, 'content')
-      || !Object.hasOwn(raw, 'to_user_ids') || !Object.hasOwn(raw, 'content_type')) return undefined
-    const message = messageItemFromRow(raw, accountId)
-    return message && Number.isSafeInteger(message.seq) && message.seq >= 1 ? message : undefined
-  }
 
   for (const event of ACCOUNT_REVISION_EVENTS) {
     claimCounts.set(event, 0)
-    runtime.register(event, (operation, transaction, live, arrived) => {
-      let afterCommit: (() => void) | undefined
-      let messageCommitted = false
-      if (messages && event === 'message_created') {
-        try {
-          const message = decodeArrival(operation)
-          if (message) afterCommit = commitArrival(operation, message, live, arrived)
-          messageCommitted = message !== undefined
-        } catch (error) {
-          // A bad/legacy payload belongs to the existing inbox consumer's
-          // failure isolation. It must not roll back unrelated revision rows.
-          coordinatorLog.error({ error, revision: operation.revision }, 'message payload requires inbox recovery')
-        }
-      }
-      transaction.putView(operationKey(operation.revision), messages && event === 'message_created'
-        ? { ...operation, notify: live, messageCommitted } : operation)
-      return afterCommit
+    runtime.register(event, (operation, transaction) => {
+      transaction.putView(operationKey(operation.revision), operation)
+      return undefined
     })
-  }
-
-  if (messages) {
-    // Account ownership remains mounted even when no conversation is observed.
-    // Incomplete payloads use the original inbox consumer and its retry policy.
-    registrations.add({ events: new Set(['message_created']), consumed: new Set(), failures: 0, retryAt: null,
-      listener: async operations => {
-        for (const operation of operations) {
-          if (operation.messageCommitted) continue
-          const message = await messages.recover(readMessageCreatedRevision(operation.payload).messageId)
-          if (!active || !message) continue // Authoritative RLS/deletion absence; never synthesize a row.
-          const live = operation.notify === true && BigInt(operation.revision) > BigInt(baseline)
-          commitArrival(operation, message, live)()
-        }
-      } })
-    claimCounts.set('message_created', 1)
   }
 
   // The list reads these from the chat channels now (listChannels); an open conversation may still claim them for its
   // own window. With none open nobody would, and an unclaimed one holds back every later revision: the account takes
   // them as read. TRANSITIONAL — removed in delivery PR 6, together with the projection's empty claims on chat_changed
   // and reaction_changed, by acknowledging any revision no consumer claims.
-  const listedOnChannels: AccountRevisionEvent[] = ['message_deleted', 'delivery_changed', 'member_read_changed', 'member_stream_read_changed']
-  if (!messages) listedOnChannels.push('message_created')
+  const listedOnChannels: AccountRevisionEvent[] = ['message_created', 'message_deleted', 'delivery_changed', 'member_read_changed', 'member_stream_read_changed']
   registrations.add({ events: new Set(listedOnChannels), consumed: new Set(), failures: 0, retryAt: null, listener: () => undefined })
   for (const event of listedOnChannels) claimCounts.set(event, (claimCounts.get(event) ?? 0) + 1)
 

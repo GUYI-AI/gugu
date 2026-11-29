@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react'
 import { chatHasUnread, mergeFetchedChatsPreservingActiveLocal } from '@gugu/core/shared/ui/chatModels'
-import { createChatNotificationPayload, shouldNotify } from '@gugu/core/shared/ui/notificationModels'
-import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { createChatNotificationPayload, shouldNotify, type MessageArrival } from '@gugu/core/shared/ui/notificationModels'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { publishChatSnapshot, readDurableList } from '../lib/chatSnapshotPublication'
 import { subscribePrivateTopic, unsubscribePrivateTopic, type PrivateTopicHandle } from '../lib/realtimeChannel'
 import { platform } from '../platform'
@@ -99,11 +99,11 @@ const notifiedSends = new Set<string>()
 /** #3416 How long a banner waits for its pictures before going out without them (they are then refreshed, silently). */
 const PRESENTATION_BUDGET_MS = 1200
 
-/** Only the winner of the committed account message's IDB claim calls this outlet. */
-export async function notifyForIngestedMessage(
+/** A message my list's channels announced (@@@message-arrivals), with its list row already published. */
+export async function notifyForArrival(
   accountId: string,
   chat: ChatItem,
-  message: MessageItem,
+  message: MessageArrival,
   context: { onScreen: (chatId: string) => boolean; notificationsEnabled: boolean; soundEnabled: boolean; isCurrent?: () => boolean },
 ): Promise<void> {
   if (!platform.capabilities.notifications) return
@@ -116,7 +116,7 @@ export async function notifyForIngestedMessage(
     if (notifiedSends.size > 256) notifiedSends.delete(notifiedSends.values().next().value!)
   }
   const payload = { ...createChatNotificationPayload({ ...chat,
-    last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.content, last_message_notice: parseSystemNotice(message) }))
+    last_message_preview: (sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) }))
       || i18n.t('chatList.newMessage', { ns: 'messaging' }) }, i18n.t('brand.name', { ns: 'main' })), silent: !context.soundEnabled }
   // #3416 A host that draws conversations is told whose message this is (the other person's / the group's face, the real
   // author); the rest of the hosts get the notification exactly as before. Identity and faces stay on this device.

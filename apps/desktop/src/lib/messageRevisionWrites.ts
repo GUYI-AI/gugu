@@ -1,33 +1,14 @@
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch, ImMessageWrite } from '../session/shared/core/im-messages'
 import type { AccountRevisionOperation } from './accountRevisionRuntime'
-import { readMemberRosterRevision, readMessageCreatedRevision, readMessageRefreshRevision, readRevisionResourceKey } from './accountRevisionCoordinator'
+import { readMemberRosterRevision, readMessageRefreshRevision, readRevisionResourceKey } from './accountRevisionCoordinator'
 import { entityKey, membershipId, splitMembershipId, type ProjectionCache } from './chatProjectionAlgebra'
-import { rendererLogger } from './log'
 
 /** Parse server facts directly, before any IndexedDB delivery-queue or cursor commit. */
 export function messageRevisionWrites(accountId: string, operations: readonly AccountRevisionOperation[], throughRevision: string): ImMessageBatch {
   return { writes: [], throughRevision, revisions: operations.map(operation => {
     const writes: ImMessageWrite[] = []
-    if (operation.event === 'message_created') {
-      const { chatId, messageId, message } = readMessageCreatedRevision(operation.payload)
-      if (!message) {
-        // Old payloads name no sequence. No interval can safely bridge this unknown arrival.
-        writes.push({ type: 'truncateRange', chatId })
-      } else {
-        const row = message as typeof message & { deleted_at?: unknown; deleted_for_user_ids?: unknown; is_imported_history_root?: unknown }
-        if (row.deleted_at || (Array.isArray(row.deleted_for_user_ids) && row.deleted_for_user_ids.includes(accountId))) {
-          writes.push({ type: 'delete', chatId, id: messageId })
-        } else if (row.is_imported_history_root !== true) {
-          const item = messageItemFromRow(row, accountId)
-          if (item) writes.push({ type: 'put', message: item })
-          else {
-            rendererLogger('chat/message-ingest').warn({ chatId, messageId }, 'Malformed message row invalidated local coverage')
-            writes.push({ type: 'truncateRange', chatId })
-          }
-        }
-      }
-    } else if (operation.event === 'message_deleted') {
+    if (operation.event === 'message_deleted') {
       const { chatId, entityId } = readRevisionResourceKey(operation.payload, 'message_deleted')
       if (!entityId) throw new Error('message_deleted revision requires entity_id')
       writes.push({ type: 'delete', chatId, id: entityId })

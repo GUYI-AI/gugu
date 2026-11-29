@@ -212,7 +212,7 @@ describe('打开会话的第一帧', () => {
     shell.native = true
     network.resolve()
     const harness = await mount()
-    const scheduling = coordinatorFactory.mock.calls[0]?.[4] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
+    const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
     const settled = () => scheduling.beforeRequest(new AbortController().signal)
     try {
       await act(async () => { select('chatA') })
@@ -264,7 +264,7 @@ describe('打开会话的第一帧', () => {
     projectionStub.hydrateImpl = async () => { throw new Error('list unavailable') }
     const harness = await mount()
     try {
-      const scheduling = coordinatorFactory.mock.calls[0]?.[4] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
+      const scheduling = coordinatorFactory.mock.calls[0]?.[3] as import('../../../../apps/desktop/src/lib/accountRevisionRuntime').AccountRevisionScheduling
       await scheduling.beforeRequest(new AbortController().signal)
       expect(scheduling).toBeDefined()
     } finally { harness.cleanup() }
@@ -272,7 +272,7 @@ describe('打开会话的第一帧', () => {
 
   it('does not add account scheduling on desktop', async () => {
     const desktop = await mount()
-    try { expect(coordinatorFactory.mock.calls[0]?.[4]).toBeUndefined() } finally { desktop.cleanup() }
+    try { expect(coordinatorFactory.mock.calls[0]?.[3]).toBeUndefined() } finally { desktop.cleanup() }
   })
 
   it('keeps a denied topic visible and removes it only after authoritative archival succeeds', async () => {

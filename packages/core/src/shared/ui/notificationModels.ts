@@ -8,10 +8,23 @@ export type ChatNotificationPayload = {
   chatId: string
 }
 
+/**
+ * A new message as my list's channels announce it (a group's head, a call on my own channel): where, who, its preview
+ * text, and whether it calls me — the server's call rows (an @ of me, @all, a reply to me, any message of a direct
+ * conversation's other side), the same rule that wakes agents.
+ */
+export type MessageArrival = {
+  id: string; chat_id: string; seq: number; sender_user_id: string | null; created_at: string
+  content_type: MessageItem['content_type']; client_message_id: string | null; preview: string; send_group_id: string | null; send_group_size: number | null
+  /** A reply inside a legacy thread: it has no read position of its own. */
+  thread: boolean
+  calls: boolean
+}
+
 /** 一次可能要叫人的变化:会话列表里的一行,或一条 agent 会话的状态读数。 */
 export type NotificationChange =
   | { kind: 'chat'; previous: ChatItem | undefined; next: ChatItem }
-  | { kind: 'message'; chat: ChatItem; message: MessageItem; accountId: string }
+  | { kind: 'message'; chat: ChatItem; message: MessageArrival; accountId: string }
   | { kind: 'agent'; previous: AgentStatusView | null; next: AgentStatusView | null }
 
 export type NotificationContext = {
@@ -37,12 +50,9 @@ export function shouldNotify(change: NotificationChange, context: NotificationCo
     const { chat, message, accountId } = change
     if (chat.is_muted || message.sender_user_id === accountId || message.chat_id !== chat.id) return false
     // A legacy thread reply has no read position of its own: only the main line's is known.
-    const readSeq = message.thread_root_id ? 0 : chat.last_read_seq
+    const readSeq = message.thread ? 0 : chat.last_read_seq
     if (message.seq <= readSeq) return false
-    if (chat.kind === 'dm') return true
-    // The existing wire recipient sentinel '*' is @all, not a text-name match.
-    return message.to_user_ids?.includes(accountId) === true || message.to_user_ids?.includes('*') === true
-      || message.reply_to_sender_user_id === accountId
+    return message.calls
   }
   const count = chatAttention(change.next).askingYou
   return count > 0 && count > (change.previous ? chatAttention(change.previous).askingYou : 0)

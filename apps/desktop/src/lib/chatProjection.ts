@@ -71,6 +71,7 @@ import { messagePreviewLines } from './messagePreviews'
 import { sendGroupPreview } from './sendGroupPreview'
 import { applyAttention } from './listRowAttention'
 import { attachListChannels, type LineEvent, type TopicPort } from './listChannels'
+import { announceMessageArrivals } from './messageArrivals'
 import { attachMyCopies } from './conversationChannel'
 
 const log = rendererLogger('chat/projection')
@@ -901,8 +902,9 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         await publish(next)
         channels.groups(groups(next))
       }
-      const channels = attachListChannels(viewerId, topics, (events) => {
-        owner.applyChannel(events, cursor(), signal()).then(published).catch((error: unknown) => {
+      const channels = attachListChannels(viewerId, topics, (events, arrivals) => {
+        // @@@message-arrivals — announced once the rows they change are published.
+        owner.applyChannel(events, cursor(), signal()).then(published).then(() => announceMessageArrivals(viewerId, arrivals)).catch((error: unknown) => {
           if (signal().aborted) return
           log.error({ events: events.map(event => event.kind), error: String(error) }, 'list channel events failed')
         })

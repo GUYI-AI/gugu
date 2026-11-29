@@ -24,7 +24,8 @@ import {
 } from '../lib/imRepository'
 import { closeImRepository, completeWindowIdentities } from '../lib/chatMessageWindowPublication'
 import { paintLocalChats, publishLocalFirstFrame } from '../lib/chatSnapshotPublication'
-import { createChatListProjectionLedger, useChatProjectionBinding, notifyForIngestedMessage } from './chatListProjection'
+import { createChatListProjectionLedger, useChatProjectionBinding, notifyForArrival } from './chatListProjection'
+import { subscribeMessageArrivals } from '../lib/messageArrivals'
 import { adoptOptimisticChatRow } from '../lib/optimisticChatIdentity'
 import { bindRepositoryMessageCache } from './chatDiskWindow'
 import { platform } from '../platform'
@@ -85,7 +86,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // Used by smoke pollUntilCacheHitRevalidated to wait for SWR completion.
   const revalidateInFlightRef = useRef<Set<string>>(new Set())
   const imRepositoryRef = useRef<AccountImRepository | null>(null)
-  const messageNotificationRef = useRef<(repository: AccountImRepository, message: MessageItem) => Promise<void>>(async () => {})
   const imRepositoryPromiseRef = useRef<{ accountId: string; promise: Promise<AccountImRepository> } | null>(null)
   const revisionCoordinatorRef = useRef<AccountRevisionCoordinator | null>(null)
   const revisionCoordinatorPromiseRef = useRef<Promise<AccountRevisionCoordinator> | null>(null)
@@ -165,10 +165,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         userId,
         repository,
         createSupabaseAccountRevisionSource(),
-        {
-          recover: messageId => chatService.getMessageById(messageId, userId),
-          notify: message => messageNotificationRef.current(repository, message),
-        },
         catchupPriority?.scheduling,
       )
       revisionCoordinatorRef.current = coordinator
@@ -282,18 +278,20 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   const loadChats = useChatListRefresh(userId, chatProjection, chatsRef, listRequestSeqRef, setChatsLoad, catchupPriority)
 
-  messageNotificationRef.current = async (repository, message) => {
-    if (imRepositoryScope.disposed || repository.accountId !== userId) return
-    let chat = chatsRef.current.find(row => row.id === message.chat_id)
-      ?? repository.snapshot().chat.find(row => row.id === message.chat_id)?.value
-    if (!chat) {
-      await loadChats({ throwOnError: true })
-      chat = repository.snapshot().chat.find(row => row.id === message.chat_id)?.value
-    }
-    if (!chat || imRepositoryScope.disposed || repository.accountId !== userId) return
-    await notifyForIngestedMessage(userId, chat, message, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed,
-      notificationsEnabled: devicePreferences.chatMessages, soundEnabled: devicePreferences.chatSound })
-  }
+  // @@@message-arrivals — the announcement comes once its list row is published: the row says muted, read and the title.
+  const { chatMessages: notificationsEnabled, chatSound: soundEnabled } = devicePreferences
+  useEffect(() => {
+    if (!userId) return undefined
+    return subscribeMessageArrivals((accountId, arrivals) => {
+      if (accountId !== userId || imRepositoryScope.disposed) return
+      for (const arrival of arrivals) {
+        const chat = chatsRef.current.find(row => row.id === arrival.chat_id)
+        if (!chat) { revisionLog.error({ chatId: arrival.chat_id }, 'an announced message has no published list row'); continue }
+        void notifyForArrival(userId, chat, arrival, { onScreen: isChatOnScreen, isCurrent: () => !imRepositoryScope.disposed, notificationsEnabled, soundEnabled })
+          .catch((error: unknown) => revisionLog.error({ error, chatId: arrival.chat_id }, 'message notification failed'))
+      }
+    })
+  }, [chatsRef, imRepositoryScope, notificationsEnabled, soundEnabled, userId])
 
   const patchChat: PatchChat = useCallback((chatId, partial, expectedReadStateVersion) => {
     setChats((prev) => patchChatRows(prev, chatId, partial, expectedReadStateVersion))
