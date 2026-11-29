@@ -305,7 +305,8 @@ export function createAccountRevisionCoordinator(
 
   // The list reads these from the chat channels now (listChannels); an open conversation may still claim them for its
   // own window. With none open nobody would, and an unclaimed one holds back every later revision: the account takes
-  // them as read.
+  // them as read. TRANSITIONAL — removed in delivery PR 6, together with the projection's empty claims on chat_changed
+  // and reaction_changed, by acknowledging any revision no consumer claims.
   const listedOnChannels: AccountRevisionEvent[] = ['message_deleted', 'delivery_changed', 'member_read_changed', 'member_stream_read_changed']
   if (!messages) listedOnChannels.push('message_created')
   registrations.add({ events: new Set(listedOnChannels), consumed: new Set(), failures: 0, retryAt: null, listener: () => undefined })

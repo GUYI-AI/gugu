@@ -233,21 +233,18 @@ export type ProjectionOperation = {
  */
 export function operationKeys(operation: ProjectionOperation): EntityKey[] {
   const { event, chatId, entityId } = operation
-  const chatKeys = (): EntityKey[] => {
-    if (!chatId) throw new Error(`${event} revision requires chat_id`)
-    return [entityKey('chat', chatId), entityKey('line', chatId)]
-  }
   switch (event) {
     // A rename or a new avatar reaches the row as a row event on the group's head channel; this keeps only my own
     // name for the group.
     case 'chat_meta_changed':
       return [entityKey('override', `group/${chatId ?? ''}`)]
     // A conversation's list row changes reach the list on its channels (listChannels): messages as head / call / sent,
-    // a rename, an avatar, a pinned message or a topic as row, an archive or a removal as list. Acknowledged, not read.
+    // a rename, an avatar, a pinned message or a topic as row, an archive or a removal as list; a reaction is not in the
+    // list. Claimed with no keys only so an unclaimed one does not hold back the stream. TRANSITIONAL — removed in
+    // delivery PR 6 (see accountRevisionCoordinator listedOnChannels).
     case 'chat_changed':
-      return []
     case 'reaction_changed':
-      return chatKeys()
+      return []
     case 'chat_members_changed':
       if (!chatId) throw new Error(`${event} revision requires chat_id`)
       // 成员行变化不改 chat 行 ⇒ 不顺带重读它。「已存在的会话刚被发布进我的收件箱」那一路

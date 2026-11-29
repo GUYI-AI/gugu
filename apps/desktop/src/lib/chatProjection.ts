@@ -540,8 +540,6 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     return { requests, keys: [...unpublished] }
   }
 
-  /** 列表不显示的事实:回应。它不改预览、不改我的未读 ⇒ 不读。 */
-  const notShownInList = (operation: ProjectionOperation): boolean => operation.event === 'reaction_changed'
 
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
   const republish = (snapshot = false): ChatItem[] => {
@@ -687,7 +685,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       assertRevision(cursor, 'projection cursor')
       adoptDurable(cursor)
       // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
-      planner = observe(planner, cache, operations.filter(operation => !notShownInList(operation)))
+      planner = observe(planner, cache, operations)
       const arrival: ProjectionBatch = {
         head: cursor,
         from: operations.length > 0 ? operations[0]!.revision : cursor,
