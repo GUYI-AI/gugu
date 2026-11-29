@@ -6,6 +6,7 @@ import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodebuddyJsonlSource } from './codebuddy-jsonl';
 import { createSessionTimeline } from '../timeline';
+import { HOST_PROMPT_HASH, nativePromptMeta } from '../../acp/native-prompt';
 
 const SESSION = '01a22575-1cc1-7722-aed6-6d21ffcc4f1a';
 const T0 = Date.parse('2026-11-28T17:00:00.000Z');
@@ -61,14 +62,16 @@ const VARIANTS: Variant[] = [
 describe('a CodeBuddy turn after an interrupted one the host saw no end of', () => {
   it.each(VARIANTS)('$name: keeps the next prompt and its reply once that turn settles', async (v) => {
     const s = await setup();
+    // The runtime's turn starts before the agent writes how it ended.
     await writeFile(s.file,
       user('u-a', null, T0, '接着刚才停下的地方继续。')
       + assistant('a-a', 'u-a', T0 + 2_000, 'partial')
-      + interrupted('i-a', 'a-a', T0 + 3_000));
+      + (v.priorRuntime ? '' : interrupted('i-a', 'a-a', T0 + 3_000)));
     const timeline = await createSessionTimeline(createCodebuddyJsonlSource(s.locator), { sessionId: 'cb-interrupted' });
     cleanups.push(() => timeline.dispose());
     if (v.priorRuntime) {
       timeline.syncActiveTurn(live('S:turn:4', '接着刚才停下的地方继续。', T0, 'u-a', 'partial'));
+      await appendFile(s.file, interrupted('i-a', 'a-a', T0 + 3_000));
     }
     await awaitFact('the interrupted turn from the record', () => texts(timeline.getSnapshot().turns).length === 1 ? true : undefined);
     if (v.priorRuntime) timeline.syncActiveTurn(null);
@@ -89,5 +92,41 @@ describe('a CodeBuddy turn after an interrupted one the host saw no end of', () 
     for (let i = 0; i < 3; i += 1) { await timeline.catchUp(); await new Promise<void>(resolve => setTimeout(resolve, 30)); }
     const shown = texts(timeline.getSnapshot().turns);
     expect(shown.at(-1)).toEqual(['?', 'the reply']);
+  });
+});
+
+describe('a CodeBuddy record read as what was sent', () => {
+  const prompt = (id: string, at: number, ...parts: string[]) => JSON.stringify({
+    id, parentId: null, timestamp: at, type: 'message', role: 'user',
+    content: parts.map((text) => ({ type: 'input_text', text })), providerData: { startsNewUserRequest: true, agent: 'cli' },
+  }) + '\n';
+  const reminder = '<system-reminder data-role="tool-hint">\nCalled the Bash tool\n</system-reminder>';
+  const context = '<gugu_platform>\n- An @-mention or a reply is a request.\n</gugu_platform>';
+  const read = async (lines: string, hostPrompts?: (digest: string) => { text: string } | null | undefined) => {
+    const s = await setup();
+    await writeFile(s.file, lines);
+    const timeline = await createSessionTimeline(createCodebuddyJsonlSource(s.locator), { sessionId: 'cb-read', ...(hostPrompts ? { hostPrompts } : {}) });
+    cleanups.push(() => timeline.dispose());
+    await awaitFact('the record read', () => timeline.getSnapshot().turns.length > 0 ? true : undefined);
+    return timeline.getSnapshot().turns;
+  };
+
+  it('shows a stopped turn as stopped, not CodeBuddy\'s "Interrupted by user" as the agent\'s words', async () => {
+    const turns = await read(user('u-a', null, T0, 'write') + assistant('a-a', 'u-a', T0 + 1_000, 'partial') + interrupted('i-a', 'a-a', T0 + 2_000));
+    expect(texts(turns)).toEqual([['write', 'partial']]);
+    expect(turns[0]!.outcome?.kind).toBe('cancelled');
+  });
+
+  it('reads a prompt sent with the session context back by its receipt, with the person\'s @ as written', async () => {
+    const said = 'ask @alice about @notes.md';
+    // The receipt of the prompt as sent: its text blocks joined by line (`nativePromptText`).
+    const sent = nativePromptMeta([{ type: 'text', text: context }, { type: 'text', text: said }])[HOST_PROMPT_HASH];
+    const turns = await read(prompt('u-a', T0, reminder, context, said), (digest) => digest === sent ? { text: said } : undefined);
+    expect(texts(turns)).toEqual([[said]]);
+  });
+
+  it('takes the context out by its tags where no receipt was kept (an older turn)', async () => {
+    const turns = await read(prompt('u-a', T0, reminder, context, 'hi'));
+    expect(texts(turns)).toEqual([['hi']]);
   });
 });

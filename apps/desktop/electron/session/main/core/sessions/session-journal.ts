@@ -10,6 +10,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
+import { keepNativePromptReceipts } from './native-prompt-receipts';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): what no agent record
@@ -236,7 +237,10 @@ export async function commitLeftRunningTurns(): Promise<string[]> {
     if (!name.endsWith('.json')) continue;
     const sessionId = name.slice(0, -'.json'.length);
     const left = JSON.parse(await readFile(join(root(), RUNNING, name), 'utf8')) as { at: number; providerId: string; turn: TranscriptTurn };
-    await journalCommittedTurn({ sessionId, providerId: left.providerId, source: 'host-exit', turn: { ...left.turn, outcome: { kind: 'cancelled' }, endedAt: left.at } });
+    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'cancelled' }, endedAt: left.at };
+    // What was sent, as a committed live turn keeps it: the receipts of its prompt and the session context it carried.
+    keepNativePromptReceipts(sessionId, turn);
+    await journalCommittedTurn({ sessionId, providerId: left.providerId, source: 'host-exit', turn });
     await dropRunningTurn(sessionId);
     committed.push(sessionId);
   }

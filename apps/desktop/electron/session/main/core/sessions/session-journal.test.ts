@@ -5,16 +5,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 
-const mocks = vi.hoisted(() => ({ userData: '' }));
+const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
 const { commitLeftRunningTurns, dropRunningTurn, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
 
-beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); });
+beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
 
 const goalLine = '/goal find ten fun places';
@@ -62,6 +63,8 @@ it('commits a running turn the last host left, as stopped, once', async () => {
   const running = { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn;
   await keepRunningTurn('S', 'codex', running);
   expect(await commitLeftRunningTurns()).toEqual(['S']);
+  // What it sent is kept as for a committed turn: its prompt's receipt and the session context it carried.
+  expect(mocks.receipts).toEqual([{ sessionId: 'S', turn: expect.objectContaining({ id: 'S:turn:7', outcome: { kind: 'cancelled' } }) }]);
   const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { recorded?: true; turn: TranscriptTurn });
   expect(lines).toHaveLength(1);
   expect(lines[0]!.recorded).toBe(true);

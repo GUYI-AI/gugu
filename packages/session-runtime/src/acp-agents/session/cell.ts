@@ -47,14 +47,14 @@ import {
   createToolCallItem,
   makeToolId,
   permissionWaitKind,
-  isSessionContextText,
+  withoutSessionContext,
   runningBackgroundCommands,
   SESSION_PLAN_ID,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import { GOAL_TOKENS_FLAG, goalAcceptsTokenBudget, invokesCommand, parseGoalCommand } from '@gugu/session-core/acp/commands';
-import { nativePromptMeta, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
+import { nativePromptDigest, nativePromptMeta, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 import { inlinePromptParts } from './inline-images';
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import { classifyTurnFailure, refusedTurnOutcome } from './turn-failure';
@@ -149,7 +149,9 @@ export class SessionCell {
    */
   private pendingTurnContext = new Map<string, string>();
   private replayingHistory = false;
-  private lastReplayedSessionContext: string | null = null;
+  /** What the agent replays while `replayingHistory`, folded in one go when it ends (`@@@replay-is-history`). */
+  private replayedEvents: NormalizedEvent[] = [];
+  private foldingReplay = false;
   private replayHistoryUnknown = false;
   /** #980 见 `useRecordedDeliveries`。`undefined` = 这次以重放为准。 */
   private recordedDeliveryIds: ReadonlySet<string> | null | undefined = undefined;
@@ -426,6 +428,7 @@ export class SessionCell {
     this.recordedDeliveryIds = undefined;
     this.transcript.setTurnIndexBase(0);
     this.replayingHistory = true;
+    this.replayedEvents = [];
     this.promptSequence += 1;
     this.applyEvent({ type: 'ReplayStarted' });
     this.transcript.beginReplay(at);
@@ -433,20 +436,27 @@ export class SessionCell {
     this.lastRunningCommandTaskIds = [];
   }
 
+  /**
+   * @@@replay-is-history - what an agent replays on `session/load` is history that comes over the ACP stream, never a
+   * turn in progress. It is held while the replay runs and folded here in one go, so no replayed turn is ever this
+   * session's active turn (the host would draw it as one). When the host reads this agent's own record (it gave the
+   * deliveries that record holds, `useRecordedDeliveries`), the record is the history: the replay only brought the agent
+   * back, and what it says of the past is dropped, its state (config, modes, commands, agents) kept. Otherwise the
+   * replay is the history, without the session context Gugu sent in front of a prompt: the one place a replayed
+   * message is read for it.
+   */
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
     this.lastTurnError = outcome?.kind === 'error' ? outcome.detail ?? outcome.said ?? outcome.reason ?? null : null;
-    this.replayingHistory = false;
-    // 历史里最近一次送过的会话级背景与这次要送的一字不差 ⇒ agent 手上已经有了,❌ 不再追加一份
-    // (每次重开都追加会让同一段 ~20KB 在历史里越堆越多)。内容变了(规则改过、平台块升级)才送新的。
-    if (
-      this.pendingSessionContext
-      && this.lastReplayedSessionContext?.trim() === this.pendingSessionContext.trim()
-    ) {
-      this.pendingSessionContext = null;
+    this.foldingReplay = true;
+    try {
+      for (const event of this.replayedEvents.splice(0)) this.push(event);
+    } finally {
+      this.foldingReplay = false;
     }
-    this.lastReplayedSessionContext = null;
+    this.replayingHistory = false;
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.endReplay(at, outcome);
+    this.transcript.replaceHistory(this.recordedDeliveryIds instanceof Set ? [] : withoutReplayedContext(this.transcript.history));
     this.reconcileReplayedQueue();
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
     this.applyEvent({ type: 'ReplayEnded', status: outcome?.kind === 'error' ? 'error' : 'complete' });
@@ -498,7 +508,7 @@ export class SessionCell {
    */
   abandonReplay(at = Date.now()): void {
     this.replayingHistory = false;
-    this.lastReplayedSessionContext = null;
+    this.replayedEvents = [];
     const previousRunningAgentCount = this.lastRunningAgentCount;
     this.transcript.endReplay(at);
     this.dispatchAgentsChangedIfNeeded(previousRunningAgentCount);
@@ -620,6 +630,10 @@ export class SessionCell {
       }
       return;
     }
+    if (this.replayingHistory && !this.foldingReplay) {
+      this.replayedEvents.push(event);
+      return;
+    }
     // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
     if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
     if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
@@ -628,12 +642,6 @@ export class SessionCell {
       event = resolved;
       // Multiple inserted user messages can belong to the same foreground cycle.
       if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
-    }
-    // 会话级背景(③)是第一轮里**单独的一个文本块**;回放历史时这一家把它当用户的话原样放回来
-    // (Antigravity ACP 1.2.1 `session/load` 实测)。那不是用户说的 ⇒ 回放里丢掉,❌ 不画进转录。
-    if (this.replayingHistory && isReplayedSessionContext(event)) {
-      this.lastReplayedSessionContext = (event as { text: string }).text;
-      return;
     }
     if (
       this.deps.sessionModes === 'none'
@@ -2211,8 +2219,10 @@ export class SessionCell {
       // ③ 只在**第一次真正发出去的那一轮**随行,发完即清。放在最前面:它是这场会话的
       // 常驻背景,该在用户这一句之前被读到。
       // ⚠️ 在 await 之后、构造请求之前取并清空 —— 并发的第二轮不会再带上它。
-      const sessionContext = this.pendingSessionContext;
+      const pendingContext = this.pendingSessionContext;
       this.pendingSessionContext = null;
+      // This agent session already holds the same context: its last process was sent it (the host keeps that, not the replay).
+      const sessionContext = pendingContext && nativePromptDigest(pendingContext) !== this.deps.sessionContextSent ? pendingContext : null;
       const contextBlocks = sessionContext
         ? [{ type: 'text' as const, text: sessionContext }]
         : [];
@@ -2258,7 +2268,8 @@ export class SessionCell {
       };
       // Bind the exact native bytes to the person's own prompt, without putting any marker on the wire: a record holds
       // the native prompt, and the host restores what the person sent from this receipt (`host-prompts.ts`).
-      submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt) };
+      submittedMessage._meta = { ...submittedMessage._meta, ...nativePromptMeta(promptRequest.prompt),
+        ...(sessionContext ? { [SESSION_CONTEXT_SENT]: { digest: nativePromptDigest(sessionContext), providerSessionId: this.acpSessionId } } : {}) };
       if (!nativeSteer) this.push({ ...submittedMessage, steering: true, trigger: undefined }, true);
       this.rawLog.record({
         kind: 'prompt',
@@ -2811,6 +2822,7 @@ export class SessionCell {
   }
 
   private emitTranscriptChanged(): void {
+    if (this.foldingReplay) return;
     this.deps.callbacks?.onTranscriptChanged?.();
   }
 }
@@ -2907,8 +2919,22 @@ function promptTrigger(prompt: { origin?: QueuedPrompt['origin']; text: string }
   return { kind: 'delivery', ...(chatIds.length ? { chatIds } : {}) };
 }
 
-function isReplayedSessionContext(event: NormalizedEvent): boolean {
-  return event.kind === 'message' && event.role === 'user' && isSessionContextText(event.text);
+/**
+ * Replayed history without the session context Gugu sent in front of a prompt (`@@@replay-is-history`): an agent
+ * replays it as the person's words, as one message of its own (Antigravity ACP 1.2.1) or joined with theirs.
+ */
+function withoutReplayedContext(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+  return turns.map((turn) => {
+    let changed = false;
+    const items = turn.items.flatMap((item) => {
+      if (item.kind !== 'message' || item.role !== 'user') return [item];
+      const text = withoutSessionContext(item.text);
+      if (text === item.text) return [item];
+      changed = true;
+      return text ? [{ ...item, text, content: [{ type: 'text' as const, text }] }] : [];
+    });
+    return changed ? { ...turn, items } : turn;
+  });
 }
 
 function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOutcome {

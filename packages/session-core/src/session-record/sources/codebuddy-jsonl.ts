@@ -69,17 +69,20 @@ function decode(node: TreeNode): RecordEntry[] {
 
   if (record.type === 'message' && record.role === 'user') {
     if (!isRealUserMessage(record)) return [];
-    return entries(texts(record.content, 'input_text').filter(isPersonText)
-      // A prompt rolls back to its own record id: the `userMessageId` its live answer gave (`codebuddyRevert`).
-      .map((text) => ({ kind: 'message', role: 'user', messageId: node.id, text, revertAnchor: node.id })));
+    // One prompt is one message: the blocks it was sent as, joined by line as the host's receipt joins them
+    // (`nativePromptText`), so the receipt reads it back as the person sent it.
+    const text = texts(record.content, 'input_text').filter(isPersonText).join('\n');
+    // A prompt rolls back to its own record id: the `userMessageId` its live answer gave (`codebuddyRevert`).
+    return text ? entries([{ kind: 'message', role: 'user', messageId: node.id, text, revertAnchor: node.id }]) : [];
   }
 
   if (record.type === 'message' && record.role === 'assistant') {
+    // A stopped turn ends with CodeBuddy's own line for it ("Interrupted by user", not run): the turn's end, not words.
+    if (asRecord(record.providerData)?.skipRun === true) return [boundaryEntry(`codebuddy:${node.id}`, at, { kind: 'turn_aborted' })];
     const out = entries(texts(record.content, 'output_text')
       .map((text) => ({ kind: 'message', role: 'assistant', messageId: node.id, text })));
     // 一轮的收尾:一步(一次模型应答)的最后一条带着这一步的 `message.usage`;最后一条是正文而不是
     // `function_call` ⇒ 这一步没有工具要跑，这一轮到此为止。同一步里先说话再调工具时，正文那条不带 usage。
-    // 被打断的轮盘上没有记号，由下一句话关上。
     if (asRecord(record.message)?.usage) {
       const step = asRecord(record.providerData)?.messageId;
       out.push(boundaryEntry(`codebuddy:${node.id}`, at, {
