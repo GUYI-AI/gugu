@@ -5,6 +5,7 @@
  * 从哪台设备发的文件上不上传是**每台设备一份**(owner 11-28,D4),在同一行的 device_file_upload 一格(deviceUploads)。
  */
 import type { DeviceConnectVia } from './types/deviceHost'
+import { coreLogger } from '../log'
 
 export const FILE_RETENTIONS = ['read-once', '1d', '7d', '30d'] as const
 export const TEMPORARY_RETENTIONS = ['1d', '7d', '30d'] as const
@@ -51,11 +52,20 @@ export const DEVICE_FILE_UPLOAD_KEY = 'device_file_upload'
  * when it has one; otherwise by how the device is reached: an SSH host keeps them (its desktop reads them over SSH, no
  * cloud copy), a desktop or a tunnel host uploads them (a tunnel is not read over SSH, so a kept file would still need a
  * temporary cloud copy). A value that is not a boolean is no choice: the default applies, so one bad settings row does not
- * stop every attachment from the device.
+ * stop every attachment from the device; it is logged once per value so the row can be found.
  */
 export function deviceUploads(config: Record<string, unknown>, deviceId: string, connectVia: DeviceConnectVia | undefined): boolean {
   const value = config[DEVICE_FILE_UPLOAD_KEY]
-  const chosen = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[deviceId] : undefined
+  const plain = !!value && typeof value === 'object' && !Array.isArray(value)
+  const chosen = plain ? (value as Record<string, unknown>)[deviceId] : undefined
   if (typeof chosen === 'boolean') return chosen
+  if ((value !== undefined && !plain) || chosen !== undefined) {
+    const seen = JSON.stringify(plain ? { [deviceId]: chosen } : value)
+    if (!malformedSeen.has(seen)) {
+      malformedSeen.add(seen)
+      coreLogger('file-storage').warn({ deviceId, value: seen }, `user_settings.${DEVICE_FILE_UPLOAD_KEY} is malformed; the device default applies`)
+    }
+  }
   return connectVia !== 'ssh'
 }
+const malformedSeen = new Set<string>()
