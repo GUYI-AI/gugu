@@ -1126,19 +1126,6 @@
     --chat-tool-strip-height: 46px;
   }
 
-  /* 窄、开着工具 = 宽的那两张卡上下摞起来(chat-workspace-chrome stacked):上面对话自己的胶囊栏,下面工具卡片那条页签条
-     (同一份几何,见下面 [data-chat-tool-strip]),❌ 新的高度。一次只看一页:工具在看时胶囊放平,点它回到对话。 */
-  [data-chat-workspace-header][data-chat-tool-stacked] {
-    --chat-tool-strip-height: 46px;
-    --chat-card-half-gap: 0px;
-    --chat-card-ring: transparent;
-    height: auto;
-  }
-  [data-chat-conversation-shown='false'] {
-    --capsule-bg: transparent;
-    --capsule-shadow: none;
-  }
-
   [data-chat-workspace-header][data-chat-tool-cards] {
     height: var(--chat-card-head-height);
     align-items: flex-start;
@@ -1180,7 +1167,7 @@
     box-shadow: inset 0 -1px 0 var(--border);
   }
 
-  [data-chat-workspace-header]:is([data-chat-tool-cards], [data-chat-tool-stacked]) [data-chat-tool-strip] {
+  [data-chat-workspace-header][data-chat-tool-cards] [data-chat-tool-strip] {
     /* 稿子 .strip 左右各 8,页签之间 4,页签最宽 240(.tab max-width)。 */
     --tab-strip-edge: 8px;
     --tab-slot-max-width: 240px;

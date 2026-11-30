@@ -388,31 +388,6 @@ it('keeps the conversation as the first tab of the strip however narrow, and kee
   expect(tool()).toBe(originalTool);
 });
 
-it('narrow with the tools shown keeps the conversation\'s own head over a strip of only the tools, and its capsule brings it back', async () => {
-  const { inside, chat, tool, mode, workspace } = await mountWorkspace(undefined, true);
-  await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
-  await mode('split');
-  await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
-  await until('narrow, the header stacks', () => !!inside('[data-chat-workspace-header][data-chat-tool-stacked]'));
-  // The wide view stacked: the capsule row with the block's buttons, then the tools' strip with only their tabs.
-  expect(inside('[data-chat-workspace-header] [data-chat-workspace-title]')).not.toBeNull();
-  expect(inside('[data-chat-workspace-header]')!.textContent).toContain('聊天操作');
-  expect(inside('[data-chat-tool-strip] [data-chat-workspace-conversation-tab]')).toBeNull();
-  expect(inside('[data-chat-tool-strip]')!.textContent).toContain('工具页签');
-  await userEvent.click(page.getByText('工具页签', { exact: true }));
-  await until('the tool shows, the conversation is put away', () => tool()?.closest('[inert]') === null && !!chat()?.closest('[inert]'));
-  expect(inside('[data-chat-conversation-shown]')!.dataset.chatConversationShown).toBe('false');
-  // The capsule is the conversation's own head: pressed while a tool shows, it brings the conversation back (not its card).
-  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-  await until('the conversation returns', () => chat()?.closest('[inert]') === null);
-  expect(workspace.activePaneId).toBe(workspace.chatWorkspacePanes!.chat.paneId);
-  expect(document.querySelector('[data-chat-workspace-test-card]')).toBeNull();
-  expect(inside('[data-chat-conversation-shown]')!.dataset.chatConversationShown).toBe('true');
-  // Showing, it is the title again: the press opens its card.
-  await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-  await until('the card opens', () => !!document.querySelector('[data-chat-workspace-test-card]'));
-});
-
 it('shrinks and scrolls the group strip with the selected tab still in view', async () => {
   const { inside, mode, workspace, chat, tool } = await mountWorkspace();
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
