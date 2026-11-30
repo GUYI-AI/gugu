@@ -124,7 +124,6 @@ import {
   EXTENSION_INSTALLED_CHANGED_METHOD,
   EXTENSION_LISTED_SESSION_METHOD,
   EXTENSION_MEMBER_FACES_METHOD,
-  EXTENSION_VOICE_NOTE_METHOD,
   type ExtensionInstallConsentResult,
 } from '@shared/extensions/host-actions'
 import { givesAgentTools } from '@shared/extensions/app-places'
@@ -261,8 +260,6 @@ import {
   type GuguIdentity,
 } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import { enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
-import {withAssistantWorkReply} from '@gugu/core/shared/assistantWorkReply'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -390,14 +387,6 @@ import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/a
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
-import {
-  VOICE_NOTE_MEETINGS_CHANNEL,
-  VOICE_NOTE_MICROPHONE_CHANNEL,
-  VOICE_NOTE_RELEASE_CHANNEL,
-  VOICE_NOTE_TRANSCRIBE_CHANNEL,
-  type VoiceNoteTranscribeRequest,
-} from '../src/session/shared/core/voice-notes'
-import { release as releaseVoiceNoteTicket, transcribeVoiceNoteSegment, upcomingMeetings, voiceNoteMicrophone } from './voice-notes'
 import { createSessionTitleNamer } from './session-title-namer'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
 import { sessionEvents } from './session/main/core/sessions/session-events'
@@ -445,7 +434,6 @@ import { assistantHomeTaskContext } from './sessionpage/assistant-context'
 import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
-import { assistantWorkForAgent } from './sessionpage/assistant-work'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
@@ -2502,27 +2490,6 @@ ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
     .map((model) => ({ id: model.id, displayName: model.displayName, requiresMembership: model.requiresMembership }))
 })
 
-// #7199 语音笔记:转写一段(以个人助理的名义签平台票,按积分计费)、结票、麦克风授权。只在本机问(录音在这台电脑上)。
-ipcMain.handle(VOICE_NOTE_TRANSCRIBE_CHANNEL, (_event, input: unknown) => {
-  const row = (input ?? {}) as Partial<VoiceNoteTranscribeRequest>
-  return transcribeVoiceNoteSegment(desktopAuthProvider(), {
-    agentUserId: requiredIpcString(row.agentUserId, 'agentUserId'),
-    audioBase64: requiredIpcString(row.audioBase64, 'audioBase64'),
-    prompt: requiredIpcString(row.prompt, 'prompt'),
-  })
-})
-ipcMain.handle(VOICE_NOTE_RELEASE_CHANNEL, (_event, agentUserId: unknown) =>
-  releaseVoiceNoteTicket(desktopAuthProvider(), requiredIpcString(agentUserId, 'agentUserId')))
-ipcMain.handle(VOICE_NOTE_MICROPHONE_CHANNEL, (_event, action: unknown) =>
-  voiceNoteMicrophone(action === 'open-settings' ? 'open-settings' : 'request'))
-ipcMain.handle(VOICE_NOTE_MEETINGS_CHANNEL, () => {
-  // 实测 / e2e:用一份 JSON(calendar.events.list 回的那个形状)冒充这台电脑的日历,不碰真日历、不弹授权框。只在开发包里认。
-  const fakeCalendar = process.env.GUGU_FAKE_CALENDAR_FILE?.trim()
-  if (fakeCalendar && !app.isPackaged)
-    return upcomingMeetings(async () => ({ ok: true, data: JSON.parse(readFileSync(fakeCalendar, 'utf8')) as unknown }))
-  return upcomingMeetings((args) => deviceActionsRuntime().readLocal('calendar.events.list', args))
-})
-
 // #7103 人点的重试:这条会话下一次签咕咕额度真去问一次(自动唤醒照旧被取票退避挡着)。
 handleShellChannel(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event, sessionId: unknown) => {
   if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
@@ -4495,11 +4462,6 @@ function loadEmdashBridge(): EmdashBridgeModule | null {
         if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
         return invokeRendererExtensions(EXTENSION_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow.webContents.id) as Promise<string | null>
       },
-      // #1927 (47) `gugu.voiceNote`: the recorder lives in this window, whichever window drew the App's page.
-      voiceNote: (request) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(Object.assign(new Error('Renderer not ready'), { code: 'unavailable' }))
-        return invokeRendererExtensions(EXTENSION_VOICE_NOTE_METHOD, request, mainWindow.webContents.id) as Promise<import('../src/session/shared/extensions/voice-note-session').VoiceNoteWindowAnswer>
-      },
       act: async (command) => {
         if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Renderer not ready')
         const result = await invokeRendererExtensions(EXTENSION_HOST_ACTION_METHOD, command, mainWindow.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').ExtensionHostActionResult }
@@ -4920,8 +4882,6 @@ app.whenReady().then(async () => {
       signal: AbortSignal,
     ): Promise<unknown> => {
       signal.throwIfAborted()
-      record=await withAssistantWorkReply(record,await emdash.readCurrentAssistantWorkInput(context.sessionId),async number=>
-        (await crossMachine().messageDeps(()=>remoteCaller(auth,context),signal).locateAgents({userIds:[],numbers:[number]})).numberToUserId.get(number))
       const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
           await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
           const sender = await senderBinding(context, auth.userId)
@@ -4948,27 +4908,6 @@ app.whenReady().then(async () => {
       return handleUnifiedSessionMessage(record, {
         prepareFiles,
         localDeviceId: () => crossMachine().thisDevice().then(row => row.deviceId),
-        enqueueWork: enqueueAssistantWorkMessage,
-        workTitle:async(intent,targets)=>{
-          const store=assistantWorkForAgent(intent.assistant_id)
-          if(!store)throw new Error('Assistant dispatch reference is unavailable')
-          // Dispatch never waits on reachability: only a local task's title is read here. A remote or
-          // unreadable one keeps the requested title; the work list projects it from the device digest.
-          const target=targets.length===1?targets[0]:undefined
-          if(!target||target.deviceId!==(await crossMachine().thisDevice()).deviceId)return intent.title
-          return store.dispatchTitle(intent.work_id,intent.operation_id,async()=>{
-            const snapshot=await emdash.runSessionAction(context,{action:'get',session_id:target.sessionId},signal)
-            const title=(snapshot as {title?:unknown})?.title
-            if(typeof title!=='string')throw new Error('Addressed task has no readable title')
-            return title
-          }).catch((error:unknown)=>{
-            if(signal.aborted)throw error
-            createLogger('assistant/work').warn({workId:intent.work_id,error:String(error)},'assistant work title unavailable; dispatching with the requested title')
-            return intent.title
-          })
-        },
-        // gugu-dev#1708 The personal assistant is retired: a task it started has no one to report its work to.
-        enqueueReport: async () => { throw new Error('assistant_retired') },
         graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
           context,
           { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,

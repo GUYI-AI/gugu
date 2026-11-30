@@ -8,7 +8,6 @@ import '../../../../apps/desktop/src/i18n/registerAssistantCatalog'
 const fixture = vi.hoisted(() => ({ data: {} as Record<string,unknown>,rows: [] as unknown[],snapshotFails: false,change: vi.fn(async () => ({ status: 'pending' })),
   notify: vi.fn(),showSetup: vi.fn(),showGithub: vi.fn(),showConfirm: vi.fn(),retryOperation: vi.fn(async () => {}) }))
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
-vi.mock('@/lib/useAssistantHome',() => ({ useAssistantHome() { throw new Error('Unexpected assistant initialization') } }))
 vi.mock('@/hooks/useMobileShell',() => ({ useMobileShell: () => true, readMobileShell: () => true }))
 vi.mock('@/store/devicesContext',() => ({ useDevicesStore: () => ({ devices: [],loading: false,error: null }) }))
 // No chat channels client in this build: the `chatChannels` replica reads `absent`.

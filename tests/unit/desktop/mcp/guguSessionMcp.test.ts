@@ -135,7 +135,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     expect((await client.callTool({ name: 'session_message', arguments: { ...args, purpose: 'reply' } })).isError).not.toBe(true)
     expect(seen).toEqual([{ action: 'message', ...args, purpose: 'reply' }])
     await client.callTool({ name: 'session_message', arguments: { ...args, purpose: 'task' } })
-    expect(seen[1]).toMatchObject({ action: 'message', purpose: 'task', text: expect.stringContaining('<gugu_task_context>') })
+    expect(seen[1]).toEqual({ action: 'message', ...args, purpose: 'task' })
   })
 
   it('注册清单:两份 DEF 的原子工具名字→分派动作一一对应(前缀在注册机剥掉)', () => {

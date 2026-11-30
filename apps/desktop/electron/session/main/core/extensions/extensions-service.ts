@@ -23,7 +23,6 @@ import { assertConfinedProgramBundle } from './extension-validate';
 
 import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
-import type { ResourceBindingAction } from '@shared/extensions/agent-resources';
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type ExtensionVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
@@ -131,15 +130,6 @@ const MARKET_SOURCES_FILENAME = '.extension-market-sources.json';
 const isReleaseProof = (value: unknown) => !!value && typeof value === 'object'
   && ['keyId', 'manifest', 'signature'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string');
 /**
- * Who made each conversation binding (#1927), as `{ [<owner>/<publisher>/<id>]: 'person' | { host: handle | null } }`: the
- * person in the App's permissions (their chooser, a pick or a removal), or the host itself for the trusted assistant App
- * (assistant-app-entry.ts), with the handle it wrote. A binding the host did not write — the person's, or one from before
- * this record — is the person's choice, and the host never writes over it (owner: automation never overrides an explicit
- * choice). Pruned on uninstall and when another publisher's App replaces it, like the bindings.
- */
-const BINDING_AUTHORS_FILENAME = '.conversation-binding-authors.json';
-type BindingAuthor = 'person' | { host: string | null };
-/**
  * API 61 (app-credentials.ts): the saved credential the person picked for an App on a website, App id → site → password
  * vault credential id. On this device only; forgotten on uninstall and when another publisher's App takes the id.
  */
@@ -219,19 +209,15 @@ export class ExtensionsService {
   private readonly marketSourcesFile: JsonFile<Record<string, MarketInstallRecord>>;
   private readonly openWithFile: JsonFile<Record<string, string>>;
   private readonly unreadBindingsFile: JsonFile<Record<string, import('@shared/extensions/unread-binding').StoredUnreadBinding>>;
-  private readonly bindingAuthorsFile: JsonFile<Record<string, BindingAuthor>>;
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   private readonly surfaceAuthorities = new Map<string, { scope: string; value: string }>();
-  /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
+  /** Who holds a binding's authority past one call (the assistant rules' trust), told when it may have changed. */
   private readonly bindingAuthorityListeners = new Set<(extensionId: string) => void>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledExtension }>();
 
   constructor(private readonly rootDir: string) {
     this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
-    this.bindingAuthorsFile = jsonFile(rootDir, BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
-      (value) => value === 'person' || (!!value && typeof value === 'object' && Object.keys(value).length === 1
-        && (typeof (value as { host?: unknown }).host === 'string' || (value as { host?: unknown }).host === null))), 0o600);
     this.credentialChoicesFile = jsonFile(rootDir, CREDENTIAL_CHOICES_FILENAME, '{}', mapOf<Record<string, string>>(CREDENTIAL_CHOICES_FILENAME, 'credential choices',
       (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id) => typeof id === 'string')), 0o600);
     this.variantsFile = jsonFile(rootDir, '.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
@@ -276,7 +262,7 @@ export class ExtensionsService {
 
   /**
    * Host-only (#1927): the same binding, for one more of its actions — declared on it, and that action's own capability
-   * still granted (`chat:files`, `chat:draft`, `chat:surface`, `chat:work`) on top of everything the unread grant needs. Refused
+   * still granted (`chat:files`, `chat:draft`, `chat:surface`) on top of everything the unread grant needs. Refused
    * otherwise, as that is.
    */
   conversationBinding(ownerId: string, extensionId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
@@ -286,18 +272,6 @@ export class ExtensionsService {
       throw Object.assign(new Error(`This App has no "${action}" grant for this binding`), { code: 'denied' });
     }
     return this.conversationUnreadBinding(ownerId, extensionId, name);
-  }
-
-  /**
-   * Host-only (#1927, 42): the binding for a resource action on one domain — the action declared and granted as above, and
-   * the domain listed for it in the manifest. Refused otherwise; null: nobody chose the conversation yet.
-   */
-  conversationResourceBinding(ownerId: string, extensionId: string, name: string, action: ResourceBindingAction, domain: string): StoredUnreadBinding | null {
-    const binding = this.conversationBinding(ownerId, extensionId, name, action);
-    if (!(this.get(extensionId).manifest.permissions?.bindings?.[0]?.domains?.[action] ?? []).includes(domain)) {
-      throw Object.assign(new Error(`This App has no "${action}" grant for the ${domain} domain`), { code: 'denied' });
-    }
-    return binding;
   }
 
   /**
@@ -344,41 +318,16 @@ export class ExtensionsService {
     this.surfaceAuthorities.delete(extensionId);
   }
 
-  /**
-   * Only the host's common permission UI calls this (`by` person: the person's own pick or removal), after validating
-   * current membership — or the host's binding of the trusted assistant App (`by` host, assistant-app-entry.ts), which is
-   * refused over a binding the person chose (`conversationBindingChosenByPerson`).
-   */
-  setConversationUnreadBinding(ownerId: string, extensionId: string, name: string, chatId: string | null, by: 'person' | 'host' = 'person'): void {
+  /** Only the host's common permission UI calls this (the person's own pick or removal), after validating current membership. */
+  setConversationUnreadBinding(ownerId: string, extensionId: string, name: string, chatId: string | null): void {
     this.conversationUnreadBinding(ownerId, extensionId, name);
-    if (by === 'host' && this.conversationBindingChosenByPerson(ownerId, extensionId, name)) {
-      throw Object.assign(new Error('The person chose this App\'s conversation; the host does not change it'), { code: 'denied' });
-    }
     const key = unreadBindingKey(ownerId, appKey(this.identityOf(extensionId)!));
     const stored = this.unreadBindingsFile.read();
-    const handle = chatId === null ? null : randomUUID();
     if (chatId === null) delete stored[key];
-    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: handle! };
+    else stored[key] = { ownerId, name, chatId: z.string().uuid().parse(chatId), handle: randomUUID() };
     this.unreadBindingsFile.write(readUnreadBindings(stored));
-    const authors = this.bindingAuthorsFile.read();
-    authors[key] = by === 'person' ? 'person' : { host: handle };
-    this.bindingAuthorsFile.write(authors);
     this.forgetAuthorities(extensionId);
     this.bindingAuthorityChanged(extensionId);
-  }
-
-  /**
-   * Whether this account's binding of this App is the person's choice: they picked or removed it in the App's permissions,
-   * or a binding is there that the host did not write (one from before the record was kept counts as theirs). No binding
-   * and no pick: nobody chose — the host may bind the trusted assistant App (assistant-app-entry.ts).
-   */
-  conversationBindingChosenByPerson(ownerId: string, extensionId: string, name: string): boolean {
-    const binding = this.conversationUnreadBinding(ownerId, extensionId, name);
-    const key = unreadBindingKey(ownerId, appKey(this.identityOf(extensionId)!));
-    const authors = this.bindingAuthorsFile.read();
-    const author = Object.hasOwn(authors, key) ? authors[key]! : undefined;
-    if (author === 'person') return true;
-    return binding !== null && author?.host !== binding.handle;
   }
 
   private forgetConversationUnreadBindings(extensionId: string): void {
@@ -388,15 +337,6 @@ export class ExtensionsService {
     const stored = this.unreadBindingsFile.read();
     for (const key of Object.keys(stored)) if (key.endsWith(suffix)) delete stored[key];
     this.unreadBindingsFile.write(stored);
-  }
-
-  /** Who chose this App's bindings: forgotten with the App itself, or when another publisher's App takes its id. */
-  private forgetBindingAuthors(extensionId: string): void {
-    const suffix = `/${extensionId}`;
-    const authors = this.bindingAuthorsFile.read();
-    const kept = Object.keys(authors).filter((key) => !key.endsWith(suffix));
-    if (kept.length === Object.keys(authors).length) return;
-    this.bindingAuthorsFile.write(Object.fromEntries(kept.map((key) => [key, authors[key]!])));
   }
 
   /** The vault credential the person picked for this App on `site` (API 61), or null when they picked none. */
@@ -618,7 +558,6 @@ export class ExtensionsService {
     if (previousIdentity && identity && appKey(previousIdentity) !== appKey(identity)) {
       delete grants[appKey(previousIdentity)];
       this.setGivenHere(previousIdentity, null);
-      this.forgetBindingAuthors(manifest.id);
       this.forgetCredentialChoices(manifest.id);
     }
     if (identity) grants[appKey(identity)] = approved;
@@ -990,12 +929,8 @@ export class ExtensionsService {
     }
     // A binding's other grants (#1927) change what a pending selection authorizes: a chooser drawn before must ask again.
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
-    if (permission === 'chat:files' || permission === 'chat:draft' || permission === 'chat:work') this.unreadAuthorities.delete(extensionId);
+    if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(extensionId);
     if (permission === 'chat:surface') this.forgetAuthorities(extensionId);
-    // #1925 / #1927 The assistant's and the agent resources' grants likewise.
-    if (permission === 'assistant:status' || permission === 'assistant:open' || permission === 'assistant:rename') this.unreadAuthorities.delete(extensionId);
-    if (permission === 'chat:resources' || permission === 'chat:resources:write' || permission === 'chat:voice-notes:record' || permission === 'chat:voice-notes:manage') this.unreadAuthorities.delete(extensionId);
-    if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(extensionId);
     this.revocationsFile.write(revocations);
     this.bindingAuthorityChanged(extensionId);
   }
@@ -1020,7 +955,6 @@ export class ExtensionsService {
     // can fail has succeeded.
     this.forgetAuthorities(extensionId);
     this.forgetConversationUnreadBindings(extensionId);
-    this.forgetBindingAuthors(extensionId);
     this.forgetCredentialChoices(extensionId);
     this.bindingAuthorityChanged(extensionId);
     this.forgetRevocations(extensionId);

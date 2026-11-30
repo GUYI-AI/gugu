@@ -1,4 +1,3 @@
-import { ActivitySourceBadge } from './ActivitySourceBadge'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AgentSentBadge } from './AgentSentBadge'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -30,7 +29,6 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 export interface MessageMetaRowProps {
   /** 兜底徽标标签(路由有、正文缺 @token 的对象;displayName / 「全员」)。一致态为空 → 不挂。 */
   targetingLabels: readonly string[]
-  activitySource?: { chatId: string; messageId: string }
   sentByAgent?: boolean
   agentSender?: MessageItem['agent_sender']
   /** 非空 = 这条是转发来的;它同时是「引自哪条线」的查询键。 */
@@ -41,14 +39,13 @@ export interface MessageMetaRowProps {
   viaAppSender: string | null
 }
 
-export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp, viaAppSender, sentByAgent, agentSender, activitySource }: MessageMetaRowProps) {
+export function MessageMetaRow({ targetingLabels, forwardedFromMessageId, viaApp, viaAppSender, sentByAgent, agentSender }: MessageMetaRowProps) {
   const { t } = useTranslation('messaging')
   const targetText = targetingLabels.join(t('message.targetingSeparator'))
-  if (!targetText && !forwardedFromMessageId && !viaApp && !sentByAgent && !activitySource) return null
+  if (!targetText && !forwardedFromMessageId && !viaApp && !sentByAgent) return null
 
   return (
     <>
-      {activitySource && <ActivitySourceBadge {...activitySource} />}
       {sentByAgent && <AgentSentBadge source={agentSender ?? null} />}
       {viaApp && <ViaAppBadge appId={viaApp} sender={viaAppSender} />}
       {targetText && (

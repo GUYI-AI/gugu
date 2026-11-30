@@ -25,7 +25,6 @@ import '@renderer/index.css';
 
 const APP = 'gugu-assistant';
 const CHAT = '33000000-0000-4000-8000-000000000003';
-const OWNER = 'u1';
 vi.mock('@renderer/lib/ipc', () => {
   const rpc = { extensions: { reportConversationSurface: async () => ({ success: true }) } };
   return { rpc, rpcOn: () => rpc, invokeOnMachine: async () => undefined, events: { on: () => () => {} }, onMachineEvent: () => () => {}, routeMachine: () => {} };
@@ -38,19 +37,13 @@ vi.mock('@renderer/lib/layout/navigation-provider', async (original) => ({
 vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
   ExtensionSharedSlot: () => <div className="flex min-h-0 flex-1" data-extension-slot="" />,
 }));
-vi.mock('@renderer/features/apps/app-conversation-voice-bar', () => ({ default: () => null }));
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: () => undefined }));
-// The panel's own host pages and their reads (app-host-layer.tsx): not this test's; their modules read the cloud on import.
-vi.mock('@renderer/features/assistant/assistant-data', () => ({ useAssistantMachine: () => ({ data: undefined }) }));
-vi.mock('@/components/assistant/AssistantProjectsLibrary', () => ({ AssistantProjectsLibrary: () => null }));
-vi.mock('@renderer/features/apps/assistant-app-counts', () => ({ AssistantAppCountsSource: () => null }));
 
 const { appView } = await import('@renderer/features/apps/apps-views');
 const { WorkspaceContentLayout } = await import('@renderer/lib/layout/workspace-layout');
 const { setAppConversationPanelCollapsed } = await import('@renderer/features/apps/app-conversation-panel');
 const { installedExtensions } = await import('@renderer/features/extensions/installed-extensions');
 const { installAppConversationSurfaceBridge, publishAppConversationSurfaces } = await import('@/lib/appConversationSurfaceBridge');
-const { installAssistantShellBridge, publishAssistantShell } = await import('@/lib/assistantShellBridge');
 const { installShellSlots } = await import('@/lib/shellSlots');
 const { EXTENSION_API_VERSION } = await import('@shared/extensions/manifest');
 
@@ -106,19 +99,14 @@ beforeEach(async () => {
   localStorage.clear();
   installShellSlots();
   installAppConversationSurfaceBridge();
-  installAssistantShellBridge();
   installedExtensions.set(['local'], {
     extensions: [{
       id: APP, name: 'Gugu', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
-      contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation', header: 'assistant' } },
+      contributes: { tabs: [{ name: 'main', title: 'Gugu' }], conversationSurface: { binding: 'conversation' } },
     }],
     invalid: [], icons: {}, appIcons: {}, disabled: [], disclosure: {}, dock: [APP],
   } as never);
-  publishAssistantShell({
-    cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: { id: 'a1', display_name: '小咕', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', ownerId: OWNER, chatId: CHAT, home: null, setup: null, member: false, preparing: false,
-  } as never);
-  publishAppConversationSurfaces({ [APP]: CHAT }, { [APP]: { kind: 'assistant', ownerId: OWNER } });
+  publishAppConversationSurfaces({ [APP]: CHAT });
   host = document.createElement('div');
   host.className = 'emlight gugu-skin';
   host.style.cssText = 'position: relative; width: 1200px; height: 800px;';

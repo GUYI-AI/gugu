@@ -15,7 +15,6 @@ const outlets: Record<string, string> = {
   'apps/desktop/src/lib/notificationDiagnostics.ts': 'Exception: person pressed the test-notification button.',
   'apps/desktop/src/platform/electron.ts': 'Platform bridge implementation.',
   'apps/desktop/src/platform/phoneNotificationOutlet.ts': 'Shared Android/iOS OS outlet; existing decisions retain platform permission and sound policy.',
-  'apps/desktop/src/session/renderer/features/assistant/voice-notes/voice-recorder.ts': 'Audio input capture, not a notification sound.',
 };
 const outlet = /\bnew (electron\.)?Notification\(|\.showNotification\(|LocalNotifications\.schedule\(|\bsetBadgeCount\(|\.setBadge\(|setOverlayIcon\(|flashFrame\(|requestUserAttention\(|dock\.bounce\(|\bnew Audio\(|new AudioContext\(/;
 

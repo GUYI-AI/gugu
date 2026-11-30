@@ -9,13 +9,12 @@ import { createCrossMachineSessions } from '../../desktop/electron/cross-machine
 import { handleUnifiedSessionMessage } from '../../desktop/electron/unified-session-message.ts'
 import { listDevices } from '../../../packages/core/src/cloud/devices.ts'
 import { stableId } from './phone-agent-store.mjs'
-import { withAssistantWorkReply } from '../../../packages/core/src/shared/assistantWorkReply.ts'
 
 const permitted = new Set(['session_devices', 'session_list_harnesses', 'session_list_models', 'session_spawn', 'session_children', 'session_message', 'session_get', 'session_stop'])
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
 
 /** The phone uses the same owner-device routing, identity aliases and typed tool boundary as desktop. */
-export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, work, requester, invoke, authorize, emit }) {
+export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, requester, invoke, authorize, emit }) {
   const local = () => Object.values(store.state.agents)
   const caller = () => ({ deviceId, deviceLabel: 'Android', sessionId: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, harness: 'pi', transport: 'acp', model: null, platformModel: `platform:${agent.modelId}` })
   const lookupAgents = async ({ userIds, numbers }) => {
@@ -83,13 +82,7 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, wo
       }
   const send = async (action, callId, signal) => {
     await authorize(job.usedGroups ?? [])
-    action=await withAssistantWorkReply(action,job.prompt,async (number)=>{
-      const own=local().find((row)=>row.guguNumber===number)
-      return own ? own.agentUserId : (await lookupAgents({userIds:[],numbers:[number]})).find((row)=>row.guguNumber===number)?.userId
-    })
-    const sent = action.work_result
-      ? await work.enqueueReport({agent,job,callId,record:action,prepare:(files,target)=>prepareFiles(files,[target],callId,signal)})
-      : await handleUnifiedSessionMessage(action, {
+    const sent = await handleUnifiedSessionMessage(action, {
       caller: { sessionId: agent.sessionId, runtimeFork: false },
       prepareFiles: (files,targets) => prepareFiles(files,targets,callId,signal),
       graphMessage: (ids, text, said) => here({ action: 'message', session_ids: ids, text, ...said }, callId),

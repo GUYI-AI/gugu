@@ -63,118 +63,30 @@ export type AssistantShellSnapshot = {
 }
 
 /** 壳往会话页里画的那几格(在 lib/shellSlots.ts 里登记为 `assistant:<格>`)。新增一格 = 这里加一个名字,壳那一侧配一个组件。 */
-export type AssistantShellSlot = 'onboarding' | 'chat' | 'file-preview' | 'task-chat' | 'connectors' | 'connectors-device' | 'connectors-other' | 'settings'
+export type AssistantShellSlot = 'onboarding' | 'chat' | 'file-preview' | 'connectors' | 'connectors-device' | 'connectors-other' | 'settings'
 
 // 连接应用复用全局设置的同一个组件,在助理资料页直接展开;聊天工具与状态仍走设置。
 // ⚠ 'connectors-device' / 'connectors-other' 只为「助理安家」的 assistant-capabilities.tsx(安好家之后的「连应用」一步,设置重做把它删了)暂时编得过,
 // 总分支把两边对齐时一起去掉(那一步该用设置里的连接应用)。
 
-/** 会话页要壳替它做的几件事(那些状态只在壳那棵树里:通讯录、agent 设置弹窗)。 */
-export type AssistantShellActions = {
-  /** 改它的名字(与 agent 设置里改名同一条路:云端身份 + 本机花名册)。 */
-  renameAssistant(name: string): Promise<void>
-  /** 打开它的形象工坊(它的 agent 设置只有这一页)。 */
-  openLook(): void
-  /** Archive it the way any owned agent is archived (lib/archiveOwnedAgent: the one agent archive confirmation). */
-  archive(): Promise<void>
-  /** #1925 打开它用哪个模型:App 资料页(画在 App 面板上)的模型那一屏,与资料页「模型」那一行同一份。 */
-  openModel(): void
-  /** 再问一次管家云电脑此刻的样子(读不到时页面上的「重试」)。 */
-  refreshCloud(): void
-  /** 引导往下走一步(连应用 → 一切就绪)/ 走完(null)。 */
-  advanceSetup(next: AssistantSetupStep | null): void
-}
-
-/**
- * #7199 语音笔记的录音机在会话页那一侧(它要读写云电脑);聊天框「+」在壳这一侧。会话页挂上时登记这一份,
- * 壳的「+」菜单照它画「录制语音笔记」(正在录时置灰),点了叫它开录。
- */
-export type AssistantVoiceNoteHandler = {
-  /** 开录;从会议提醒开始的带上那场会(写进这条笔记,交给助理时一并说)。 */
-  start(meeting?: { title: string; start: string; end: string | null }): Promise<boolean>
-  busy(): boolean
-  subscribe(listener: () => void): () => void
-}
-
 export interface AssistantShellBridge {
   getSnapshot(): AssistantShellSnapshot | null
   subscribe(listener: () => void): () => void
-  filePreviewOpen(): boolean
-  setFilePreviewOpen(open: boolean): void
-
-  /** 会话页:把这句话(和要带上的文件,如「分析健康报告」选的那份)填进和个人助理那条私聊的输入框(只填不发,人看过再发)。 */
-  fillChatDraft(text: string, files?: File[]): void
-  /** 壳:取走还没填进去的那句(那条私聊就绪时取);没有 = null。 */
-  takeChatDraft(): AssistantChatDraft | null
-  subscribeChatDraft(listener: () => void): () => void
-  /** 壳挂上时登记、卸下时清空;会话页读到 null = 壳还没挂上。 */
-  setActions(actions: AssistantShellActions | null): void
-  getActions(): AssistantShellActions | null
-  /** 会话页:登记 / 注销语音笔记的录音机(见 AssistantVoiceNoteHandler)。 */
-  setVoiceNoteHandler(handler: AssistantVoiceNoteHandler | null): void
-  getVoiceNoteHandler(): AssistantVoiceNoteHandler | null
-  subscribeVoiceNoteHandler(listener: () => void): () => void
 }
-
-/** 填进输入框的那一份:一句话,和要作为附件带上的文件(没有 = 空)。 */
-export type AssistantChatDraft = { text: string; files: File[] }
 
 export const ASSISTANT_SHELL_BRIDGE_KEY = '__GUGU_ASSISTANT_SHELL__' as const
 
 type BridgeWindow = Window & { [ASSISTANT_SHELL_BRIDGE_KEY]?: AssistantShellBridge }
 
 let current: AssistantShellSnapshot | null = null
-let filePreviewOpen = false
 const listeners = new Set<() => void>()
-let pendingDraft: AssistantChatDraft | null = null
-let actions: AssistantShellActions | null = null
-const draftListeners = new Set<() => void>()
-let voiceNoteHandler: AssistantVoiceNoteHandler | null = null
-const voiceNoteListeners = new Set<() => void>()
 
 const bridge: AssistantShellBridge = {
-  filePreviewOpen: () => filePreviewOpen,
-  setFilePreviewOpen: (open) => {
-    if (filePreviewOpen === open) return
-    filePreviewOpen = open
-    for (const listener of listeners) listener()
-  },
   getSnapshot: () => current,
   subscribe: (listener) => {
     listeners.add(listener)
     return () => {
       listeners.delete(listener)
-    }
-  },
-  fillChatDraft: (text, files = []) => {
-    pendingDraft = { text, files }
-    for (const listener of draftListeners) listener()
-  },
-  takeChatDraft: () => {
-    const draft = pendingDraft
-    pendingDraft = null
-    return draft
-  },
-  subscribeChatDraft: (listener) => {
-    draftListeners.add(listener)
-    return () => {
-      draftListeners.delete(listener)
-    }
-  },
-  setActions: (next) => {
-    actions = next
-  },
-  getActions: () => actions,
-  setVoiceNoteHandler: (handler) => {
-    if (voiceNoteHandler === handler) return
-    voiceNoteHandler = handler
-    for (const listener of voiceNoteListeners) listener()
-  },
-  getVoiceNoteHandler: () => voiceNoteHandler,
-  subscribeVoiceNoteHandler: (listener) => {
-    voiceNoteListeners.add(listener)
-    return () => {
-      voiceNoteListeners.delete(listener)
     }
   },
 }

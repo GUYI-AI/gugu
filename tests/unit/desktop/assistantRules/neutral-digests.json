@@ -159,30 +159,6 @@
     "bytes": 146,
     "sha256": "cf34fb8cce8fd8fa59cefdafcfbb9a38beacf877c9ffd0164bf188220ebd6326"
   },
-  "executionAction/0": {
-    "bytes": 130,
-    "sha256": "dd6d82ecbaed0429ae3bae358230876caee649fbe4ba3ceb7b27c7190e0d2de3"
-  },
-  "executionAction/1": {
-    "bytes": 125,
-    "sha256": "611e8170c26de2a22dc1f5a69cf4587ebea46750fdf450debacfcc056235a19c"
-  },
-  "executionAction/2": {
-    "bytes": 54,
-    "sha256": "d64e0e14d7c22ef6b8f29e97e353e37315c9d7ce8f52d7e78d4350f71312cfc6"
-  },
-  "executionAction/3": {
-    "bytes": 106,
-    "sha256": "e40fa655ba7341c62a43615d6559b9857e08b134500dbd7cae3eb48d20dfa889"
-  },
-  "executionAction/4": {
-    "bytes": 17,
-    "sha256": "584e7600815c4c752e42f8f3c00aa4bf1597f13bb08ed5de443b33097e1a1751"
-  },
-  "executionAction/5": {
-    "bytes": 13,
-    "sha256": "7ea2f34019caa424e54577f9a4dea40eeb005d73997d7e4081e6c9d6c67ab157"
-  },
   "platform/block": {
     "bytes": 6562,
     "sha256": "0fa8a76a70c23a0980ffe559aeacae28d779472b4158ad772f66c1425f38df9a"
@@ -246,13 +222,5 @@
   "refresh/cloud-claude/settings": {
     "bytes": 8,
     "sha256": "a4d0f0eb87fed960b9f1819efda1cd7935b4f665fdd3872149260986d11e96da"
-  },
-  "dispatch/executorReport": {
-    "bytes": 24,
-    "sha256": "63dc099ef601586216b988ad9cb4decfa5fbd355d96f317d24254b2727159a0c"
-  },
-  "dispatch/shape": {
-    "bytes": 208,
-    "sha256": "ebecf323f04ab5f0da93f8ec8df0cbbb60a9e8c9d86ffbfca264fe07703693b4"
   }
 }

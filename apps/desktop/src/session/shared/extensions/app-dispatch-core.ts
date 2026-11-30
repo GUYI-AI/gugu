@@ -3,7 +3,7 @@ import type { ExtensionCapability } from './manifest';
 import { decodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { personId } from './app-runtime-protocol';
 import { BINDING_NAME } from './unread-binding';
-import { draftAttachmentsOf, type DraftAttachment } from './resources-management';
+import { draftAttachmentsOf, type DraftAttachment } from './draft-attachments';
 
 /**
  * `gugu.dispatch(text, options)` (15): the one way an App hands something to someone — owner 10-25「全部统一」. Before it there
@@ -110,7 +110,7 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   if (named(args.images) && !draft) invalid('images go only into a chat\'s composer: { draft: true }');
   if (draft && to && ('member' in to || 'new' in to)) invalid('A draft goes into a composer: to { chat }, { agent } or { binding }');
   if (to && 'binding' in to && !draft) invalid('A binding\'s conversation takes only a draft the person sends: { draft: true, to: { binding } }');
-  if (to && 'binding' in to && (named(args.refs) || named(args.images))) invalid('A draft into a binding\'s conversation carries no refs or images: files of its folder or the agent\'s go in attach');
+  if (to && 'binding' in to && (named(args.refs) || named(args.images))) invalid('A draft into a binding\'s conversation carries no refs or images: files of its folder go in attach');
   if (named(args.attach) && !(to && 'binding' in to && draft)) invalid('attach is for a draft into a binding\'s conversation: { draft: true, to: { binding }, attach }');
   const attach = named(args.attach) ? draftAttachmentsOf(args.attach) : undefined;
   if (!draft && to && !('member' in to) && !('agent' in to) && !('new' in to)) invalid('A chat as such is told nothing: to { chat, member }, or { draft: true }');

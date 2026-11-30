@@ -46,7 +46,7 @@ vi.mock('./app-files', async (original) => ({
   },
 }));
 
-const state = vi.hoisted(() => ({ origin: 'preinstalled' as string | undefined, invoke: null as unknown as import('vitest').Mock }));
+const state = vi.hoisted(() => ({ origin: 'preinstalled' as string | undefined, invoke: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined) }));
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<unknown>>();
 vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, fn: (event: unknown, raw: unknown) => Promise<unknown>) => handlers.set(name, fn), on: vi.fn() },
@@ -62,7 +62,6 @@ vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () 
   get: () => ({ manifest: { name: 'Files' } }),
 }) }));
 vi.mock('@main/core/extensions/extension-bridge-relay', async (original) => {
-  state.invoke = vi.fn(async (): Promise<unknown> => undefined);
   return { ...(await original<object>()), invokeInEmbedder: (...args: unknown[]) => state.invoke(...args) };
 });
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), error: vi.fn(), info: vi.fn() } }));

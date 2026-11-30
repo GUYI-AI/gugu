@@ -36,7 +36,6 @@ import { ME_SLOT_PREFIX } from './MeSlot'
 import { useTeamMenuCredits } from '@/features/team/menuCredits'
 import '../Sidebar.css'
 import './MeMenu.css'
-import '../../i18n/registerVoiceNotesCatalog'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 

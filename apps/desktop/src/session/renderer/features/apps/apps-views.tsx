@@ -10,7 +10,7 @@ import { SquareArrowOutUpRight, Settings } from '@/lib/icons';
 import { followLink } from '@/lib/guguLinks';
 import { openAppInWindow } from '@renderer/features/extensions/app-dock';
 import { AppConversationFrame } from './app-conversation-frame';
-import { AppHostLayerFrame } from './app-host-layer';
+import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
 import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
 import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
 import { Unknown } from '@/components/ui/Unknown';
@@ -249,7 +249,7 @@ const AppMainPanel = observer(function AppMainPanel() {
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}
           {/* #1925 Its main page placed beside its bound conversation: the conversation's frame, while the host may draw it. */}
           {/* #1925 (44, 46) Elsewhere its page stands alone; a host page over it (a task, the assistant's own pages) in its place. */}
-          {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} /> : <AppHostLayerFrame extensionId={main.extensionId} tabKind={main.kind} />}
+          {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} /> : <ExtensionSharedSlot tabKind={main.kind} tabId="dock" />}
         </>
       )}
     </div>

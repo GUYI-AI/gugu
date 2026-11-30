@@ -1,44 +1,34 @@
 import { deviceMachines } from '@gugu/core/shared/deviceMachines'
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { CloudComputerSnapshot } from '@gugu/core/cloud/cloudComputer'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { useAssistantDm } from './useAssistantDm'
-import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
 import { Button } from '../ui/Button'
 import { SettingsGroup, SettingsNote, SettingsRow } from '../settings/SettingsPrimitives'
 import { CloudComputerDot, CloudComputerRowStatus } from '../settings/CloudComputerSection'
 import {
   installAssistantShellBridge,
   publishAssistantShell,
-  readAssistantShellBridge,
   type AssistantSetupStep,
 } from '../../lib/assistantShellBridge'
-import { cloudComputer, cloudFailureOf, cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
+import { cloudFailureOf, cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 import { assistantIdentityState, myAssistant, useMyAssistantContact } from '../../lib/myAssistant'
 import { assistantHomePlace, withoutAssistantHome } from '../../lib/assistantHome'
-import { readSetupStep, subscribeSetupStep, writeSetupStep } from '../../lib/assistantSetupState'
-import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
-import { notify } from '../../lib/notices'
-import { messageForUser } from '../../lib/userFacingError'
-import { i18n } from '../../i18n'
+import { readSetupStep, subscribeSetupStep } from '../../lib/assistantSetupState'
 import { isMember, useSpendingPower } from '../../lib/billing/useSpendingPower'
 import { membershipSettingsSection } from '../../lib/billing/settingsDestination'
-import { rendererLogger } from '../../lib/log'
 import { installShellSlots } from '../../lib/shellSlots'
 import { platform } from '../../platform'
 import { assistantRulesState, useAssistantRulesStuckNotice } from '../../lib/assistantRulesState'
 import { useReplica } from '../../lib/replica'
 import { UI_EVENTS } from '../../lib/uiEvents'
-import { openAssistantPageInApp } from '../../lib/assistantEntry'
 import { useAuth } from '../../store/auth'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
 import { useContactsStore } from '../../store/contactsContext'
 import { useDevicesStore } from '../../store/devicesContext'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import '../../i18n/registerAssistantCatalog'
-
-const log = rendererLogger('assistant/shell')
 
 installAssistantShellBridge()
 installShellSlots()
@@ -96,7 +86,7 @@ export function AssistantStatusGroups({
 export function AssistantShellHost() {
   const { user } = useAuth()
   const teamAccount = hasTeamAccountMarker(user)
-  const { contacts, contactsStatus, updateAgentProfile, removeOwnedAgent } = useContactsStore()
+  const { contacts, contactsStatus } = useContactsStore()
   const { devices, phones } = useDevicesStore()
   const cloud = useCloudComputer()
   const snapshot = cloudSnapshotOf(cloud)
@@ -106,8 +96,6 @@ export function AssistantShellHost() {
   const contact = mine.contact
   // 和它的那条私聊:聊天格子画它,「今天」页读它的文件夹 —— 同一条,在这里认一次。
   const dm = useAssistantDm(contact?.id ?? null)
-  // 它的 agent 设置只有形象(形象工坊)一页(owner 11-12);null = 没开。
-  const [settingsTab, setSettingsTab] = useState<'look' | null>(null)
   const ownerUserId = user?.id ?? null
   const readyCloudDeviceId = snapshot?.state === 'awake' ? snapshot.deviceId : null
   useEffect(() => {
@@ -115,34 +103,6 @@ export function AssistantShellHost() {
     // remain unchanged. Re-read its marker when the host reports completion.
     if (ownerUserId && readyCloudDeviceId) void myAssistant.refresh()
   }, [ownerUserId, readyCloudDeviceId])
-  useEffect(() => {
-    const bridge = readAssistantShellBridge()
-    if (!bridge) return
-    bridge.setActions({
-      renameAssistant: async (name) => {
-        if (!contact) throw new Error('personal assistant is not in contacts')
-        await updateAgentProfile(contact.id, { name })
-      },
-      openLook: () => setSettingsTab('look'),
-      archive: async () => {
-        if (!contact) throw new Error('personal assistant is not in contacts')
-        try {
-          if (await confirmOwnedAgentArchive(contact.id, contact.display_name, removeOwnedAgent)) notify({ title: i18n.t('toast.deletedAgent', { ns: 'contacts' }), tier: 'success' })
-        } catch (error) {
-          log.error({ error: String(error) }, 'archive assistant failed')
-          notify({ title: i18n.t('toast.deleteAgentFailed', { ns: 'contacts' }), description: messageForUser(error), tier: 'error' })
-        }
-      },
-      openModel: () => {
-        openAssistantPageInApp('settings')
-      },
-      refreshCloud: () => void cloudComputer.refresh(),
-      advanceSetup: (next) => {
-        if (ownerUserId) writeSetupStep(ownerUserId, next === 'shell' ? null : next)
-      },
-    })
-    return () => bridge.setActions(null)
-  }, [contact, updateAgentProfile, removeOwnedAgent, ownerUserId])
   // 这台电脑能不能当它的家:桌面版(有本机运行时)才行,网页 / 手机装不了它。
   const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
   const home = useMemo(() => (contact ? assistantHomePlace(mine.homeDeviceId, devices, cloudDeviceId) : null), [contact, mine.homeDeviceId, devices, cloudDeviceId])
@@ -184,9 +144,5 @@ export function AssistantShellHost() {
     })
   }, [deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user?.nickname, user?.id, user?.avatarUrl, dm.chatId, dm.failed, home, setup, member, teamAccount, preparing, rules])
 
-  return (
-    <>
-      {settingsTab && contact ? <AgentSettingsModal key={settingsTab} agent={contact} initialTab={settingsTab} onClose={() => setSettingsTab(null)} /> : null}
-    </>
-  )
+  return null
 }

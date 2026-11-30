@@ -3,7 +3,7 @@
 个人助理(人级别的 agent,不住项目区)。**已退役**(gugu-dev#1708):没有入口通往它的 App,也没有任何地方引人去开通。
 已经有它的人:它是一个普通 agent —— 通知、链接、通讯录都经同一个决定 `decideAssistantEntry`(`lib/assistantEntry.ts`)把和它的私聊当普通聊天开;
 归档走普通的归档流程;它的 App 是一个普通 App,两端都不自己装它(只在它住的那台机器上补装它的规则)。
-产品预期见 product spec。这个目录剩下的是壳仍在画的(设置页、设备页、语音笔记录音与转写、给 App 的宿主接口要读的数据)。
+产品预期见 product spec。这个目录剩下的是壳仍在画的(设置页、设备页)。它的 App 的界面壳、给 App 的助理接口、派活投递链与语音笔记已删除。
 
 **设置不在 App 里**(owner 10-16「只有一个设置,咕咕的设置是全局设置里的一组;齿轮直接开到那一组,❌ 再有第二个设置页」):
 齿轮 = `UI_EVENTS.openSettings {section:'assistant'}`;「资料」页的「连接应用」「聊天工具」行同样直接打开全局设置的 `connectors` / `channels`。
@@ -29,16 +29,8 @@ portal 到 body 的菜单加 `data-ta-menu=""` 即得玻璃。
 会话页与咕咕壳是同一个 document 里两个 React 根,壳的 context(通讯录、设备、聊天、登录态)到不了这里。所以:
 
 - 壳 → 这里:`lib/assistantShellBridge.ts` 发布云电脑状态、个人助理是谁(`assistantState` 分清在读 / 没有 / 读不到)、主人叫什么、和它那条私聊(`chatId`,`useAssistantDm`);这里用 `useAssistantShell()` 读。
-- 这里 → 壳:`<ShellSlot name="…" />` 留格子,壳那一侧把自己的组件 portal 进来(`task-chat` → `AssistantTaskChatOpener`)。格子外层加 `.ta-skin`。(云电脑开关 / 连接应用 / 聊天工具在全局设置的「咕咕」组。)
-- 要壳替这里做的事走 `getActions()`:`renameAssistant` / `openLook`(形象工坊)/ `refreshCloud`;填输入框走 `fillChatDraft`。
-- today.json(私聊文件夹里它写的那份)的格式在 `assistant-today-file.ts`(纯函数 + 单测);读它走主进程 `rpc.extensions.readChatFolderText`(`electron/.../extensions/chat-folder-text.ts`),❌ 叫醒云电脑。灵感面板 `assistant-ideas.tsx`、胶囊隐藏 `lib/assistantIdeas.ts`。
+- 这里 → 壳:`<ShellSlot name="…" />` 留格子,壳那一侧把自己的组件 portal 进来。格子外层加 `.ta-skin`。
 
 ## 任务区
 
 侧栏(`sidebar-store.ts`)从同一座桥拿到它的 id:它自己的会话不进任务区,它派的会话行上标「助理发起」。认法与这里的「任务」分段同一份(`assistant-lineage.ts`)。
-
-## 语音笔记(`voice-notes/`)
-
-录音笔记:聊天框「+」→ 录(`voice-recorder.ts`,5 分钟一段)→ 传到云电脑记忆夹 `voice-notes/<id>/` → 主进程以助理名义签票转写(`electron/voice-notes.ts`)→ 投给助理自己那条会话写 `summary.md`(`voice-note-jobs.ts`)。
-文件格式在 `@gugu/core/shared/voiceNotes`;录音条 `voice-recording-bar.tsx`;App 经 #1927 (47) `gugu.voiceNote` 要录走 `app-voice-note-host.ts`,录着时它在桥上登记(`setVoiceNoteHandler`),栏上红点据此知道在录。
-

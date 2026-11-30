@@ -3,9 +3,6 @@ import { createPhoneConversationHistory } from './phone-conversation-history.mjs
 import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
-import { createPhoneAssistantWorkOutbox } from './phone-assistant-work-outbox.mjs'
-import { createPhoneAssistantWorkHistory } from './phone-assistant-work-history.mjs'
-import { createPhoneAssistantWork } from './phone-assistant-work.mjs'
 import { randomUUID } from 'node:crypto'
 import { registerGuguDevice } from '../../../packages/core/src/cloud/deviceRegistration.ts'
 import { mkdir } from 'node:fs/promises'
@@ -67,8 +64,6 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   let ready = false
   let signingOut = false
   let rpcHost = null
-  let workPump = null
-  let workHistory = null
   let conversationPublisher = null
   let heartbeatTimer = null
   let reconciliationTimer = null
@@ -112,7 +107,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     ready = startupComplete && authenticated && rpcConnected && heartbeatHealthy && !stopped && !signingOut
     publish()
     if (authenticated && !stopped && !signingOut) void conversationPublisher?.kick()
-    if (ready && !wasReady) setImmediate(() => { void drain().catch((error) => warn(error.message)); void workPump?.kick().catch(error=>warn(error.message)); void workHistory?.kick() })
+    if (ready && !wasReady) setImmediate(() => { void drain().catch((error) => warn(error.message)) })
   }
   const restoreLogger = setCoreLoggerFactory((scope) => Object.fromEntries(['debug', 'info', 'warn', 'error'].map((level) => [level, (_fields, message) => emit({ type: 'host_log', ownerId, level, message: `${scope}: ${message}` })])))
   const recordRequestFailure = (failure) => {
@@ -472,7 +467,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
         phoneWebTool({ agent, job, authorize: authorizeReply }),
         ...phoneMemoryTools({ agent, job, store, authorize: authorizeReply }),
         ...skillTurn.tools,
-        ...createPhoneSessionTools({ agent, job, cloud, store, deviceId, work, requester: rpcHost.requester, invoke, authorize: authorizeReply, emit }),
+        ...createPhoneSessionTools({ agent, job, cloud, store, deviceId, requester: rpcHost.requester, invoke, authorize: authorizeReply, emit }),
         ...actions.tools({ agent, job }),
       ]
       const unconfirmedHistory = Object.values(store.state.jobs).some((previous) => previous.id !== job.id && previous.agentUserId === agent.agentUserId && (previous.status === 'interrupted' || previous.errorCode === 'execution_unknown' || previous.confirmationResult?.code === 'execution_unknown'))
@@ -563,8 +558,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
         }
       }
       if (job.route?.kind === 'session-direct' && !job.sent?.length && !stopped && !signingOut) {
-        // Ordinary session messages retain their existing receipt. Correlated work uses only the cloud queue.
-        if (!work.correlation(agent,job)) job.failureNotice ??= { id: stableId('phone-session-failure', job.id), text: failureText, status: 'pending', createdAt: new Date().toISOString() }
+        job.failureNotice ??= { id: stableId('phone-session-failure', job.id), text: failureText, status: 'pending', createdAt: new Date().toISOString() }
         await store.save()
       }
     } finally {
@@ -584,17 +578,9 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   async function flushFailureNotices() {
     if (deliveringFailures || stopped || signingOut || !rpcHost) return deliveringFailures
     deliveringFailures = (async () => {
-      void workHistory?.kick()
       for (const job of Object.values(store.state.jobs)) {
         const notice = job.failureNotice
         const agent = agents().find((row) => row.agentUserId === job.agentUserId)
-        if (agent && ['failed','interrupted','cancelled'].includes(job.status) && !job.sent?.length && work.correlation(agent,job)) {
-          try {
-            await authorizeReply([...new Set([...(agent.dataProof?.groups??[]),...(job.usedGroups??[])])],{sessionId:agent.sessionId,permissionRequirements:uniqueProofs(agent.dataProof?.permissionRequirements,job.permissionRequirements)})
-            await work.enqueueHostFailure(agent,job)
-          } catch(error) { warn(`work failure admission: ${error.code??'UNAVAILABLE'}`) }
-          continue
-        }
         if (!agent || notice?.status !== 'pending' || stopped || signingOut || Date.parse(notice.nextAttemptAt ?? '') > Date.now()) continue
         try {
           await sendSession(agent, [job.route.caller.sessionId], notice.text, { reply_to_message_id: `msg:${job.route.sourceMessageId}`, delivery_id: notice.id, delivery_at: notice.createdAt }, notice.id)
@@ -660,14 +646,9 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     onSettled: () => { setImmediate(() => { void drain().catch((error) => warn(error.message)) }) },
   })
 
-  const work=createPhoneAssistantWork({ownerId,deviceId,instanceId,cloud,store,isReady:()=>ready && !stopped && !signingOut,
-    invoke:(...args)=>invoke(...args),kick:()=>{void workPump?.kick().catch(error=>warn(error.message))}})
-  workPump=createPhoneAssistantWorkOutbox({cloud,ownerId,deviceId,instanceId,isReady:()=>ready && !stopped && !signingOut,requester:()=>rpcHost?.requester,receive:work.receive,warn:detail=>warn(`work delivery: ${detail.code}`)})
-  workHistory=createPhoneAssistantWorkHistory({root,store,cloud,deviceId,instanceId,isReady:()=>ready && !stopped && !signingOut,authorize:authorizeReply,warn:detail=>warn(`work history: ${detail.code}`)})
   const invoke = async (channel, args, requestId, source = { kind: 'device-rpc' }) => {
     if (!ready || stopped || signingOut) throw Object.assign(new Error('The phone host is not ready yet'), { code: 'host_not_ready' })
     source.signal?.throwIfAborted()
-    if(channel==='assistantWork.deliver') return work.receive(args[0],source.signal)
     const attachmentCreation = await attachmentCreations(channel, args, source)
     if (attachmentCreation) return attachmentCreation.value
     const configuredSkills = await skills.invoke(channel, args, requestId, source)
@@ -675,12 +656,10 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     const task = await taskApi(channel, args, requestId, source)
     if (task) return task.value
     const [caller, action] = args
-    const preparingWork=channel==='assistantWork.prepare'
-    if (preparingWork || channel.startsWith('agentSession.')) {
+    if (channel.startsWith('agentSession.')) {
       if (!caller || typeof caller !== 'object' || !action || typeof action !== 'object') throw new Error('caller and action are required')
       required(caller.deviceId, 'caller deviceId'); uuid(caller.sessionId, 'caller sessionId')
-      const name = preparingWork ? 'spawn' : channel.slice('agentSession.'.length)
-      if(preparingWork && !action.assistant_work) throw new Error('Assistant work prepare requires its host intent')
+      const name = channel.slice('agentSession.'.length)
       if (action.action !== name) throw new Error('session action does not match channel')
       const inputDataProof = trustedSourceProof(source, caller)
       if (name === 'spawn') return provision(requestId, action, caller, inputDataProof)
@@ -783,9 +762,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
         setImmediate(() => { void drain().catch((error) => warn(error.message)) })
       }
       lastHeartbeatAt = Date.now(); heartbeatHealthy = true; healthErrors.heartbeat = null; updateReadiness()
-      void workPump?.kick().catch(error=>warn(error.message))
-      void workHistory?.kick()
-      void flushFailureNotices().catch(()=>warn('work failure recovery unavailable'))
+      void flushFailureNotices().catch(()=>warn('failure notice recovery unavailable'))
       for (const agent of agents()) await report(agent).catch((error) => warn(error.message))
     })().catch((error) => {
       if (!stopped && !signingOut) { heartbeatHealthy = false; healthErrors.heartbeat = { message: error.message, code: error.code ?? null }; updateReadiness() }
@@ -808,12 +785,12 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     if (closing) return closing
     stopped = true; ready = false; abort.abort(new Error('手机宿主已停止'))
     inboxScans.clear()
-    clearInterval(heartbeatTimer); clearInterval(reconciliationTimer); workPump?.close()
+    clearInterval(heartbeatTimer); clearInterval(reconciliationTimer)
     if (activeJob) cancelTurn(store.state.agents[activeJob.agentUserId]?.sessionId)
     // host_stop and native pipe EOF can arrive while the first cleanup is awaiting I/O.
     // Every caller must join it; EOF may terminate the process as soon as close resolves.
     closing = (async () => {
-      await Promise.allSettled([draining, commandTick, heartbeating, deliveringFailures, conversationPublisher?.close(), workHistory?.close(), rpcHost?.close()])
+      await Promise.allSettled([draining, commandTick, heartbeating, deliveringFailures, conversationPublisher?.close(), rpcHost?.close()])
       await withdrawHostCapability().catch((error) => warn(`撤销手机宿主运行能力失败: ${error.message}`))
       for (const agent of agents()) await report(agent, false).catch((error) => warn(error.message))
       await timelines.close(); await cloud.close(); await store.flush(); restoreLogger(); publish()

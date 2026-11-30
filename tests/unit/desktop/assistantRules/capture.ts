@@ -12,11 +12,9 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as policy from '@gugu/core/shared/assistantPolicy'
-import * as workflow from '@gugu/core/shared/assistantWorkflow'
 import { GUGU_PLATFORM_BLOCK, personalAssistantPlatformPrompt } from '../../../../apps/desktop/electron/product-platform-prompt'
 import { assistantRules } from '../../../../apps/desktop/electron/assistant-rules-resolver'
 import { assistantHomeTaskContext, personalAssistantContext, refreshAssistantContext } from '../../../../apps/desktop/electron/sessionpage/assistant-context'
-import { coordinateAssistantAction } from '../../../../apps/desktop/electron/sessionpage/assistant-work'
 import type { Materialization } from '../../../../apps/desktop/electron/capability-bundle'
 
 const KINDS = ['cloud', 'computer'] as const
@@ -102,16 +100,6 @@ export async function captureAssistantRenders(): Promise<Record<string, string>>
     '# 你是谁\n旧的整份',
   ].forEach((old, at) => put(`upsert/${at}`, policy.upsertAssistantGuide(old, guide)))
 
-  // Dispatch wrappers.
-  ;[
-    { action: 'spawn', prompt: '查一下日程', device: 'mac' },
-    { action: 'message', text: '继续', to: ['session:a'] },
-    { action: 'message', purpose: 'reply', text: '收到' },
-    { action: 'message', text: `已有\n\n<gugu_task_context>\n${rules.texts['task-execution']}\n</gugu_task_context>` },
-    { action: 'list' },
-    'not an object',
-  ].forEach((action, at) => put(`executionAction/${at}`, workflow.assistantExecutionAction(action, rules)))
-
   // Platform block: generic and the assistant's.
   put('platform/block', GUGU_PLATFORM_BLOCK)
   put('platform/assistant/alone', personalAssistantPlatformPrompt(GUGU_PLATFORM_BLOCK))
@@ -142,15 +130,6 @@ export async function captureAssistantRenders(): Promise<Record<string, string>>
       })())
     }
 
-    // The executor report wording attached to every assistant dispatch (work ids are random: only the report is kept).
-    const memoryDir = join(root, 'work')
-    let dispatched: Record<string, unknown> = {}
-    await coordinateAssistantAction({ sessionId: 'assistant-session', memoryDir }, { action: 'spawn', prompt: '做一件事', device: 'mac' },
-      async action => { dispatched = action as Record<string, unknown>; return { session_id: 'child' } })
-    const work = /<gugu_work>\n(.*)\n<\/gugu_work>/.exec(String(dispatched.prompt))![1]!
-    const parsed = JSON.parse(work) as Record<string, unknown>
-    put('dispatch/executorReport', parsed.report)
-    put('dispatch/shape', { keys: Object.keys(parsed), prompt: String(dispatched.prompt).replace(String(parsed.work_id), '<WORK>') })
   } finally {
     await rm(root, { recursive: true, force: true })
   }

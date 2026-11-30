@@ -23,7 +23,7 @@ import { takeLastExit } from '../../lib/exit-reason'
 import { setGuguToolsOffReader } from '../../acp-engine-utils'
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 import type { BirthGroup } from '@shared/core/sessions/create-session';
-export { readCurrentActivityInput,readCurrentAssistantWorkInput } from './core/sessions/session-activity-source'
+export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
@@ -2652,4 +2652,3 @@ export function setSessionpageLogFileOwner(ownerUserId: string | null): string |
   return setLogFileOwner(ownerUserId)
 }
 
-export {readAssistantWorkReceipts} from '@main/core/session-timeline/task-exchanges'

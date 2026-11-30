@@ -83,15 +83,12 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
     },
     {
       name: 'session_message', label: 'Message another task Agent', description: 'Sends a message to a task session. Address recipients as session:<id>. When this turn came from session-direct, you must reply to the source session with this tool. The message travels over Gugu device RPC to the recipient\'s host.',
-      parameters: { type: 'object', required: ['to', 'text'], properties: { to: { type: 'array', minItems: 1, items: { type: 'string' } }, text: { type: 'string' }, reply_to_message_id: { type: 'string' }, then: { type: 'string', enum: ['continue', 'wait', 'stop'] }, work_result: { type: 'object', required: ['work_id', 'status'], additionalProperties: false, properties: { work_id: { type: 'string', format: 'uuid' }, status: { type: 'string', enum: ['progress', 'question', 'completed', 'cancelled'] } } } } },
+      parameters: { type: 'object', required: ['to', 'text'], properties: { to: { type: 'array', minItems: 1, items: { type: 'string' } }, text: { type: 'string' }, reply_to_message_id: { type: 'string' }, then: { type: 'string', enum: ['continue', 'wait', 'stop'] } } },
       execute: async (callId, args) => {
         await authorize(job.usedGroups ?? [])
         if (!Array.isArray(args.to) || !args.to.length) throw new Error('to is required')
         const ids = [...new Set(args.to.map((id) => uuid(bare(id, 'session'), 'session recipient')))]
-        const work = args.work_result
-        if (work && (Object.keys(work).some(key => !['work_id', 'status'].includes(key)) || !['progress', 'question', 'completed', 'cancelled'].includes(work.status))) throw new Error('Invalid work_result')
-        if (work) uuid(work.work_id, 'work_id')
-        const result = await sendSession(agent, ids, text(args.text, 'text'), { reply_to_message_id: args.reply_to_message_id, then: args.then, ...(work ? { work_result: work } : {}) }, stableId(job.id, callId))
+        const result = await sendSession(agent, ids, text(args.text, 'text'), { reply_to_message_id: args.reply_to_message_id, then: args.then }, stableId(job.id, callId))
         job.sent = [...new Set([...(job.sent ?? []), callId])]
         await store.save()
         return toolResult(result)

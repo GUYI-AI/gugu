@@ -10,7 +10,6 @@ import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { readAssistantShellBridge } from '../lib/assistantShellBridge'
-import { OPEN_ASSISTANT_TASK_CHAT } from '../lib/assistantTaskChat'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
@@ -32,7 +31,7 @@ export function useLinkNavigation(input: {
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (extensionId: string, tab: string) => void
-  openAssistant: (tasks: boolean) => string | void
+  openAssistant: () => string | void
 }) {
   const current = useRef(input)
   current.current = input
@@ -158,7 +157,7 @@ export function useLinkNavigation(input: {
       }
       if (asked !== generation || current.current.ownerId !== state.ownerId) return
       const assistant = readAssistantShellBridge()?.getSnapshot()
-      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id)
+      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant() : state.openChat(chat.id)
       if (target.messageId) {
         revealChatWorkspaceMessage(chat.id)
         askReveal(chat.id, target.messageId, viewportKey || undefined)
@@ -184,10 +183,8 @@ export function useLinkNavigation(input: {
       if (file) opening = { file, done }
       void done.then(request.resolve, request.reject)
     }
-    const receiveTask = () => { generation++; current.current.openAssistant(true) }
-    window.addEventListener(OPEN_ASSISTANT_TASK_CHAT, receiveTask)
     window.addEventListener(OPEN_LINK_TARGET, receive)
-    return () => { generation++; window.removeEventListener(OPEN_LINK_TARGET, receive); window.removeEventListener(OPEN_ASSISTANT_TASK_CHAT, receiveTask) }
+    return () => { generation++; window.removeEventListener(OPEN_LINK_TARGET, receive) }
   }, [])
 }
 

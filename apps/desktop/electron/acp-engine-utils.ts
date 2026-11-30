@@ -12,9 +12,6 @@ import { registerGuguWebSearchTool, type SessionWebSearch } from './mcp/gugu-web
 
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { requireRuntimeAuth, resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
-import { assistantExecutionAction } from '@gugu/core/shared/assistantWorkflow'
-import { coordinateAssistantAction, type AssistantWorkBinding } from './sessionpage/assistant-work'
-import { assistantRules } from './assistant-rules-resolver'
 import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
@@ -163,7 +160,6 @@ interface GuguMcpContextBase {
   subjectId: string
   /** The agent the assistant App is bound to, never inferred from workspace or inherited by executors. */
   personalAssistant?: true
-  assistantWork?: AssistantWorkBinding
   runSessionAction?: (action: unknown, signal?: AbortSignal) => Promise<unknown>
   readAssistantResources?: () => Promise<AssistantLocalSource[]>
   /** @@@2374 `gugu_session` 的 app_* 动作:写一个会话页 tab 扩展并装上。不需要 owner 令牌。 */
@@ -292,12 +288,7 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
           const run = getContext().runSessionAction
           if (!run) throw new Error('session_* tools are unavailable for this grant')
           const dispatch = (input: unknown) => run(input, anySignal([grantSignal, requestSignal]))
-          if (!initial.personalAssistant) return dispatch(action)
-          // One snapshot of the assistant's product rules for the whole dispatch (#1931): the task context and the report.
-          // A running assistant started with them, so they are there; nothing is dispatched without them.
-          const { rules } = await assistantRules().available()
-          const work = assistantExecutionAction(action, rules)
-          return initial.assistantWork ? coordinateAssistantAction(initial.assistantWork, work, dispatch, rules) : dispatch(work)
+          return dispatch(action)
         }, resolveChatId)
       : undefined
     registerGuguSessionTools(server, sessionDispatcher, trackRequest, initial.personalAssistant === true)
@@ -442,7 +433,6 @@ export interface BuildSocialBridgeDeps {
   nativeSessionId?: string
   ownerReads?: 'session' | 'terminal'
   personalAssistant?: true
-  assistantWork?: AssistantWorkBinding
   runHostAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   runSessionAction?: (action: unknown, auth: RuntimeAuth, signal: AbortSignal) => Promise<unknown>
   readAssistantResources?: () => Promise<AssistantLocalSource[]>
@@ -496,7 +486,6 @@ export async function buildSocialBridge(
         },
       } } : {}),
       ...(deps.personalAssistant ? { personalAssistant: true as const } : {}),
-      ...(deps.personalAssistant && deps.assistantWork ? { assistantWork: deps.assistantWork } : {}),
       getAccessToken: async (signal?: AbortSignal) => (await getBoundAuth(signal)).accessToken,
       ...(deps.resolveFile ? { resolveFile: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => deps.resolveFile!(ref, { accountId: expectedOwnerUserId, actorId }, options) } : {}),
       ...(deps.readDocument ? { readDocument: async (itemId: string, actorId: string) => deps.readDocument!(itemId, (await getBoundAuth()).accessToken, actorId) } : {}),

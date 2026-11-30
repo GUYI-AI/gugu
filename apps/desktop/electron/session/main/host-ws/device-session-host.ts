@@ -48,7 +48,6 @@ const REMOTE_ALLOWED_APP = new Set([
   'app.getElectronVersion',
   'app.readUserFile',
   'app.readUserImageDataUrl',
-  // The assistant's books belong to this host and signed-in owner, including when read on a phone.
 ]);
 const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
@@ -60,24 +59,6 @@ export const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
   if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
   return !REMOTE_DENIED_EXTENSIONS.test(channel);
 };
-
-/** Owner-bound grants for a remote caller (callerId = the device RPC's authenticated account):
- * - app.assistantAppCall: read or explicitly clear recovery entries from an owner-bound remote App page.
- *   This is not a grant to the whole App dispatcher. */
-export function remoteInvokePolicyForCaller(callerId: string | undefined): FrameInvokePolicy {
-  return (channel, args) => {
-    if (channel !== 'app.assistantAppCall') return remoteInvokePolicy(channel, args);
-    if (!callerId || args?.length !== 3 || args[0] !== 'callProgram' || args[2] !== callerId) return false;
-    const input = args[1];
-    if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-    const operation = input as Record<string, unknown>;
-    if (Object.keys(operation).some(key => !['name', 'arguments', 'server'].includes(key))) return false;
-    if (operation.server !== undefined && operation.server !== 'resources') return false;
-    if (operation.arguments !== undefined && (!operation.arguments || typeof operation.arguments !== 'object'
-      || Array.isArray(operation.arguments) || Object.keys(operation.arguments).length !== 0)) return false;
-    return operation.name === 'assistant_work_list' || operation.name === 'assistant_work_clear';
-  };
-}
 
 /**
  * What is packed for a reader that asked (`taskhost.open {pack}`): an answer. A page of history is one, and the bulk
@@ -159,7 +140,6 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
     publish: PublishDeviceRpcEvent,
     frameHost: FrameSessionHost,
     asker: DeviceRpcAskerContext | undefined,
-    callerId: string | undefined,
     packed: boolean,
   ): void => {
     clients.get(client)?.close('replaced');
@@ -218,7 +198,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
     log.warn('[session-host-device] client opened', { client });
     frameHost.attach(socket, {
       remote: `device:${client.slice(0, 8)}`,
-      policy: remoteInvokePolicyForCaller(callerId),
+      policy: remoteInvokePolicy,
       outgoing: createRemotePtyPacer({ screenSnapshot: (id) => ptySessionRegistry.screenSnapshot(id) }),
     });
   };
@@ -246,7 +226,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       }
       // The reader says what it can read packed; one that says nothing is sent every frame as it is.
       const pack = (payload as { pack?: unknown }).pack;
-      openClient(client, ctx.publishEvent, frameHost, ctx.asker, ctx.request?.user_id, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
+      openClient(client, ctx.publishEvent, frameHost, ctx.asker, Array.isArray(pack) && pack.includes(SESSION_HOST_PACK));
       return { result: { opened: true, protocol: REMOTE_PROTOCOL_VERSION } };
     },
     [SESSION_HOST_RPC.frame]: (payload) => {
@@ -261,7 +241,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
       link.receive(body.seq, body.frames);
       return { result: { ok: true } };
     },
-    [SESSION_HOST_RPC.call]: async (payload, ctx) => {
+    [SESSION_HOST_RPC.call]: async (payload) => {
       const frameHost = host();
       if (!frameHost) return { error: { code: 'unavailable', message: 'session host is not running on this machine' } };
       const body = (payload ?? {}) as { channel?: unknown; args?: unknown };
@@ -269,7 +249,7 @@ export function createSessionHostDeviceRpcHandlers(options: { host?: () => Frame
         return { error: { code: 'invalid_payload', message: 'channel 与 args 是必填的' } };
       }
       try {
-        const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicyForCaller(ctx.request?.user_id))) ?? null;
+        const value = (await frameHost.invokeOnce(body.channel, body.args, remoteInvokePolicy)) ?? null;
         return { result: { value, protocol: REMOTE_PROTOCOL_VERSION } };
       } catch (error) {
         const failed = serializeHostWsError(error);

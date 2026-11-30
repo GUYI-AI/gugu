@@ -1,4 +1,3 @@
-import { installAssistantWorkLedgerHost } from '../../../../sessionpage/assistant-work-ledger';
 import { formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { openFixture } from '@tooling/utils/db';
 import { HarnessNotInstalledError } from './impl/resolve-agent-executable';
@@ -1058,24 +1057,6 @@ describe('session orchestration', () => {
       expect(admittedTurns(result.session_id)).toHaveLength(1);
     });
 
-    it('prepares one stable dormant account-work seat without delivering or starting its first turn', async () => {
-      project2Root();
-      const stop=installAssistantWorkLedgerHost({context:async()=>({ownerId:'owner',runtimeInstanceId:'runtime',deviceId:'device-b',client:{rpc:async()=>({data:null,error:null})}}),kick:()=>{}});
-      const intent={version:1 as const,assistant_id:'10000000-0000-4000-8000-000000000001',work_id:'10000000-0000-4000-8000-000000000002',operation_id:'10000000-0000-4000-8000-000000000003',message_id:'10000000-0000-4000-8000-000000000004',child_session_id:'10000000-0000-4000-8000-000000000005',coordinator:{session_id:'remote-caller',device_id:'device-a'},title:'Task',continuation:false};
-      try {
-        const action={action:'spawn' as const,prompt:'Run after account acceptance',project_id:'group-2',assistant_work:intent};
-        const first=await runRemoteSessionAction(remoteCaller,action) as {session_id:string;assistant_work_target:unknown};
-        expect(first.session_id).toBe(intent.child_session_id);
-        expect(first.assistant_work_target).toMatchObject({session_id:intent.child_session_id,device_id:'device-b'});
-        await runRemoteSessionAction(remoteCaller,action);
-        expect(childRows()).toHaveLength(1);
-        expectNothingStarted();
-        expect(mocks.ptyStartSession).not.toHaveBeenCalled();
-        expect(mocks.sendMessage).not.toHaveBeenCalled();
-        expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
-      } finally {stop();}
-    });
-
     it('spawns a child nested under the caller on the other machine, recorded in config, and answers to its session id', async () => {
       project2Root();
       const result = (await runRemoteSessionAction(remoteCaller, {
@@ -1143,17 +1124,6 @@ describe('session orchestration', () => {
       expect(configOf(child.session_id).spawnedByRemote).toMatchObject({ deviceId: 'device-a', sessionId: 'remote-caller' });
       expect(await runRemoteSessionAction(remoteCaller, { action: 'children' })).toEqual([]);
       expect(await runSessionAction(context, { action: 'children' })).toEqual([expect.objectContaining({ session_id: child.session_id })]);
-    });
-
-    it('refuses a reserved child self-parent before creating a dormant remote work seat', async () => {
-      project2Root();
-      const childId = '10000000-0000-4000-8000-000000000005';
-      const intent = { version: 1 as const, assistant_id: '10000000-0000-4000-8000-000000000001', work_id: '10000000-0000-4000-8000-000000000002', operation_id: '10000000-0000-4000-8000-000000000003', message_id: '10000000-0000-4000-8000-000000000004', child_session_id: childId, coordinator: { session_id: 'remote-caller', device_id: 'device-a' }, title: 'Task', continuation: false };
-      await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'x', parent_session_id: childId, assistant_work: intent }))
-        .rejects.toThrow('a session cannot be its own parent');
-      expect(childRows()).toEqual([]);
-      expectNothingStarted();
-      expect(mocks.sendMessage).not.toHaveBeenCalled();
     });
 
     // owner 2026-10-30: project and parent are orthogonal — naming a project does not unhook the child from its spawner.

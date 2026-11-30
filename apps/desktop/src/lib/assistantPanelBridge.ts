@@ -1,16 +1,14 @@
 import { useSyncExternalStore } from 'react'
-import type { AssistantWorkReads } from './assistantWorkReadBridge'
 import { AssistantPanelError, type AssistantPanelSnapshot } from '@gugu/core/cloud/assistantPanel'
 import type { AssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles'
 
 /** The shell owns authentication and cloud effects. Session-page bundles receive
  * operations and public account identity, never credentials or an AuthContext. */
 export interface AssistantPanelBridge {
-  work?: AssistantWorkReads
   accountId(): string | null
   subscribeAccount(listener: () => void): () => void
   files(input: { ownerId: string; assistantId: string; chatId: string; deviceId: string }): AssistantPanelFiles
-  subscribeChanges(ownerId: string, listener: (payload?: unknown) => void, domain?: 'panel' | 'work'): () => void
+  subscribeChanges(ownerId: string, listener: (payload?: unknown) => void): () => void
   /** The panel's cloud snapshot, read as `ownerId` (refused once another account is signed in). */
   panelSnapshot(ownerId: string, assistantId: string): Promise<AssistantPanelSnapshot>
 }

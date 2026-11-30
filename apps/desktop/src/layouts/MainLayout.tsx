@@ -77,13 +77,9 @@ import { AssistantShellHost } from '../components/assistant/AssistantShellHost'
 import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourcesHost'
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { AppConversationSurfaceHost } from '../components/appSlot/AppConversationSurfaceHost'
-import { AppHostLayerHost } from '../components/appSlot/AppHostLayerHost'
-import { AppWorkLedgerHost } from '../components/appSlot/AppWorkLedgerHost'
-import { AssistantAppEntryHost } from '../components/appSlot/AssistantAppEntryHost'
 import { openAssistantPageInApp } from '../lib/assistantEntry'
 import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
-import { AssistantTaskChatOpener } from '../components/assistant/AssistantTaskChatOpener'
 import { FeedbackHost } from '../components/FeedbackHost'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
@@ -313,12 +309,11 @@ function InnerLayout({
     },
     openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: openChatTarget,
-    openAssistant: (tasks) => {
+    openAssistant: () => {
       // A phone has no assistant surface of its own: its chat is any chat.
       if (mobile) return undefined
       setOpenedPhoneApp(null); setActiveTab('tasks')
-      // The assistant's chat as any chat; a task it started opens as any session (AssistantTaskChatOpener).
-      if (tasks) return undefined
+      // The assistant's chat as any chat.
       const chatId = readAssistantShellBridge()?.getSnapshot()?.chatId
       return chatId ? openChatTarget(chatId) : undefined
     },
@@ -1250,7 +1245,6 @@ function InnerLayout({
           挂最后 ht=1、点最小化窗口收起。❌ 别把它移回上面去。 */}
       <WindowControls activeTab={activeTab} activeChatId={activeChatId} sessionHostAvailable={sessionHostAvailable} onSelectTab={selectTab} onOpenChat={(chatId) => { if (!chatId || !openChatBlock(chatId)) setActiveChatId(chatId) }} onNewAgent={openAgentCreateDraftFromContacts} onOpenSettings={openSettingsSection} />
       {/* #7199 「助理」App 在壳这一侧的那一半:发布云电脑 / 个人助理,把壳的组件画进 App 留的格子(lib/assistantShellBridge.ts)。 */}
-      <AssistantTaskChatOpener visible={!mobile && screenTab === 'tasks'} desktop={!mobile} />
       <FeedbackHost />
       {!mobile && sessionHostAvailable && (
         <AssistantShellHost />
@@ -1268,11 +1262,6 @@ function InnerLayout({
       {!mobile && sessionHostAvailable && (
         <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
-      {/* #1925 (46) The assistant's work, for an App that lists it; a task it opens is drawn in its panel. */}
-      {!mobile && sessionHostAvailable && <AppWorkLedgerHost />}
-      {!mobile && sessionHostAvailable && <AppHostLayerHost visible={screenTab === 'tasks'} />}
-      {/* Entry switch: the trusted assistant App bound to the assistant's chat by the host; every entry asks lib/assistantEntry.ts. */}
-      {!mobile && sessionHostAvailable && <AssistantAppEntryHost />}
       {!sessionHostAvailable && <SessionModalHost />}
 
     </PhoneViewportShell>

@@ -14,10 +14,12 @@ export const GUIDE_TOPICS: readonly { topic: string; about: string; text: string
 
 /** Topics that left guide_read (MCP surface review 11-16), so an agent remembering one learns where it went. */
 const MOVED_TO_DOCS = ['apps-agents', 'apps-settings', 'apps-projection', 'apps-task-messages', 'apps-page-presentation', 'apps-page-files',
-  'apps-surface-decoration', 'apps-working-copy', 'apps-editors', 'apps-bindings', 'apps-bindings-agent', 'apps-assistant', 'apps-bindings-manage',
-  'apps-bindings-assistant', 'apps-bindings-phone', 'apps-messages', 'apps-sessions', 'apps-cloud', 'widgets']
+  'apps-surface-decoration', 'apps-working-copy', 'apps-editors', 'apps-bindings', 'apps-messages', 'apps-sessions', 'apps-cloud', 'widgets']
+/** Topics of the personal assistant App's API, retired with it. */
+const RETIRED = ['apps-bindings-agent', 'apps-assistant', 'apps-bindings-manage', 'apps-bindings-assistant', 'apps-bindings-phone']
 const GUIDE_MOVED: Readonly<Record<string, string>> = {
   ...Object.fromEntries(MOVED_TO_DOCS.map((topic) => [topic, `It is now ${APP_REFERENCE_DOCS_URL}/${topic === 'widgets' ? 'apps-widgets' : topic}.md`])),
+  ...Object.fromEntries(RETIRED.map((topic) => [topic, `It was retired with the personal assistant App; the binding is ${APP_REFERENCE_DOCS_URL}/apps-bindings.md`])),
   'apps-together': 'It is now part of apps',
   visuals: 'Its rules are in your instructions: mermaid for flows, svg for anything drawn by hand, html-render for charts and pages',
 }
