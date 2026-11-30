@@ -16,8 +16,6 @@ export const enUSCommandMessages = Object.fromEntries(
 ) as Record<CommandCopyKey, string>;
 
 export const zhCNCommandMessages: Record<CommandCopyKey, string> = {
-  'command.app.quickChat': '快速聊天',
-  'commandHelp.app.quickChat': '打开助理的浮动聊天窗口',
   'command.app.focusNextPane': '聚焦下一区域',
   'commandHelp.app.focusNextPane': '向前切换侧栏、会话和输入框的焦点',
   'command.app.focusPreviousPane': '聚焦上一区域',

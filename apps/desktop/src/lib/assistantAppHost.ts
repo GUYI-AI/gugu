@@ -17,7 +17,6 @@ import {
   type PushedAssistantStatus,
   type ShownAssistant,
 } from '@shared/extensions/assistant-binding'
-import { requestAssistantClose } from './assistantClose'
 import { assistantTintHue } from './assistantTint'
 import { readAssistantShellBridge, type AssistantShellActions, type AssistantShellBridge, type AssistantShellSnapshot } from './assistantShellBridge'
 import { UI_EVENTS } from './uiEvents'
@@ -40,14 +39,14 @@ function actionsOf(bridge: AssistantShellBridge): AssistantShellActions {
 }
 
 /**
- * 每一屏现成的入口:关闭 = 那一份唯一的确认(AssistantCloseHost);形象 = 它的 agent 设置(只有形象);模型 = App 资料页的模型那一屏;
+ * 每一屏现成的入口:关闭 = 归档它,和任何自己的 agent 同一份归档确认(lib/archiveOwnedAgent);形象 = 它的 agent 设置(只有形象);模型 = App 资料页的模型那一屏;
  * 设备 = 设置里那一格。
  */
 export function openAssistantScreen(screen: AssistantScreen, ownerId: string): void {
   const bridge = shellOf(ownerId)
   switch (screen) {
     case 'close':
-      return requestAssistantClose()
+      return void actionsOf(bridge).archive()
     case 'look':
       return actionsOf(bridge).openLook()
     case 'model':

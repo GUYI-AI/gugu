@@ -49,7 +49,7 @@ function host() {
   installPasswordBetaHost({ window: () => ({ webContents, isDestroyed: () => false }) as never,
     account: async () => currentHost.owner(), device: () => 'controlled-device', deliver: async () => {}, deliverSave: async () => {},
     readPolicy: async () => ({}) as never, verifyOwner: async () => {}, presence: () => 'active', notify() {},
-    rpc: () => currentHost.rpc() })
+    changes: async () => () => {}, rpc: () => currentHost.rpc() })
   const block = (id: string) => {
     const start = Promise.withResolvers<void>(), pending = Promise.withResolvers<unknown>(); entered.set(id, start); held.set(id, pending)
     releases.push(() => pending.resolve({ initialized: false }))

@@ -15,7 +15,6 @@ vi.mock('@gugu/core/cloud/userSettings', async (importOriginal) => ({
 }))
 vi.mock('../../../../apps/desktop/src/lib/log', async (importOriginal) => ({ ...(await importOriginal<object>()), rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: io.warn, error: vi.fn() }) }))
 const { FirstRunHints } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunHints')
-const { AssistantIntro } = await import('../../../../apps/desktop/src/components/assistant/AssistantIntro')
 const { i18n } = await import('../../../../apps/desktop/src/i18n/runtime')
 const replica = await import('../../../../apps/desktop/src/lib/replica')
 const { ownSettings } = await import('../../../../apps/desktop/src/lib/ownSettings')
@@ -79,21 +78,6 @@ async function advance(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })
   await act(async () => { await vi.advanceTimersByTimeAsync(0) })
 }
-
-describe('device-specific one-page introduction', () => {
-  it.each(['phone', 'desktop'] as const)('uses the approved %s entry names and copy', async (device) => {
-    setDevice(device)
-    const h = createReactHarness()
-    cleanup.push(h.cleanup)
-    await h.render(createNode(AssistantIntro, { primaryLabel: '开通我的咕咕', onPrimary: vi.fn(), laterLabel: '先逛逛', onLater: vi.fn() }))
-    expect([...h.container.querySelectorAll('[data-intro-row]')].map((row) => row.getAttribute('data-intro-row'))).toEqual(device === 'phone' ? ['gugu', 'messages', 'partners'] : ['gugu', 'projects', 'chats'])
-    expect(h.container.querySelector('.ta-onb-intro-gugu')?.textContent).toContain(device === 'phone' ? '咕咕位于「消息」列表第一行。' : '你的个人助理，用于记录安排、处理事务。')
-    // The desktop says nothing of where it is: it is the first App of the rail's App group, not the top of the rail.
-    if (device === 'desktop') expect(h.container.querySelector('.ta-onb-intro-gugu')?.textContent).not.toContain('左栏')
-    expect(h.container.textContent).not.toContain('每件任务')
-    expect(h.container.querySelector('.ta-onb-intro')?.children).toHaveLength(2)
-  })
-})
 
 describe('contextual hints at the entries each device draws', () => {
   it('shares completion with the corresponding entry on another device', async () => {

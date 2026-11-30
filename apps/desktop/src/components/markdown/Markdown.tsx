@@ -48,7 +48,7 @@ import { MentionPill } from './MentionPill'
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
 import { revealMarkdownAnchor } from './revealAnchor'
-import { followLink } from '../../lib/guguLinks'
+import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { rehypeSourceLines } from './sourceLines'
 import type { PluggableList } from 'unified'
@@ -58,10 +58,8 @@ export type MarkdownDensity = 'compact' | 'comfortable'
 
 export interface MarkdownProps {
   content: string
-  /** Whose words these are — decides raw HTML, images and code/table controls (see the dialect). */
+  /** Whose words these are — decides raw HTML, images and table controls (see the dialect). */
   trust: MarkdownTrust
-  /** Expose only code copying on chat surfaces; the chat dialect stays unchanged. */
-  codeCopy?: boolean
   density?: MarkdownDensity
   hardBreaks?: boolean
   frontmatter?: boolean
@@ -189,7 +187,6 @@ export const Markdown = memo(function Markdown({
   content,
   trust,
   density = 'compact',
-  codeCopy = false,
   hardBreaks = false,
   frontmatter = false,
   mentionMarker,
@@ -226,10 +223,10 @@ export const Markdown = memo(function Markdown({
   const sourcePlugins = useMemo<PluggableList>(() => sourceLines ? [...plugins.rehype, [rehypeSourceLines, { source, lineOf: normalizeMarkdownSourceWithLines(displayAgentReferences(content)).lineOf }]] : plugins.rehype, [content, plugins, source, sourceLines])
   const mobile = useMobileShell()
   const phoneTable = mobile && trust === 'document'
-  const copyCode = trust === 'document' || codeCopy
   const components = useMemo(
     () => ({
-      ...(copyCode ? { code: PlatformCodeBlock } : {}),
+      // Every code block carries its copy button, whoever wrote it: copying is the reader's, the text its own.
+      code: PlatformCodeBlock,
       ...(phoneTable ? { table: PlatformTable } : {}),
       a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) => {
         // Only this render's nonce is a mention; any other `#ggm-*` (forged, stale) renders as plain text.
@@ -252,7 +249,8 @@ export const Markdown = memo(function Markdown({
         }
         const onClick = (event: WebLinkClick & { preventDefault(): void }) => {
           // A link the host did not claim goes to the system browser only if it is a web, mail or phone link.
-          if ((href && ((messageRef.current ? followLink(href, { message: messageRef.current }) : followLink(href)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
+          const link = href && (event.metaKey || event.ctrlKey) ? besideLink(href) : href
+          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
         }
         const groupFile = href ? parseGroupFileLink(href) : null
         const classes = typeof rest.className === 'string' ? rest.className.split(/\s+/) : []
@@ -290,14 +288,14 @@ export const Markdown = memo(function Markdown({
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),
-    [mentionMarker, hasImageRenderer, copyCode, phoneTable, messageChat]
+    [mentionMarker, hasImageRenderer, phoneTable, messageChat]
   )
 
   if (!content) return null
   return (
     <DensityContext.Provider value={density}>
       <Streamdown
-        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${copyCode}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
+        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
         mode={streaming ? 'streaming' : 'static'}
         parseIncompleteMarkdown={streaming}
         isAnimating={streaming}

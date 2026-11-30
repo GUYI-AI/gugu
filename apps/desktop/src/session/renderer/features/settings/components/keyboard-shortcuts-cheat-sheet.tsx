@@ -1,5 +1,3 @@
-import { registeredQuickChatAccelerator } from '@/lib/quickChatIpc';
-import { quickChatShortcutLabel, useQuickChatState } from '@/components/assistant/useQuickChatState';
 import { effectiveAliases } from '@shared/effective-hotkey';
 import { promptEditorShortcuts } from '@gugu/session-ui/react/components';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -304,7 +302,6 @@ interface ShortcutRowProps {
   shortcutKey: CommandId;
   label: string;
   hotkeys: readonly CommandAlias[];
-  systemBinding?: string;
   emptyLabel: string;
   isActive: boolean;
   onActivate: (key: CommandId | null) => void;
@@ -314,7 +311,6 @@ const ShortcutRow: React.FC<ShortcutRowProps> = ({
   shortcutKey,
   label,
   hotkeys,
-  systemBinding,
   emptyLabel,
   isActive,
   onActivate,
@@ -336,8 +332,7 @@ const ShortcutRow: React.FC<ShortcutRowProps> = ({
         {hotkeys.map(binding => typeof binding === 'string'
           ? <Shortcut key={binding} hotkey={binding as Hotkey} variant="keycaps" />
           : <Shortcut key={binding.character} hotkey={binding.character as Hotkey} variant="keycaps" />)}
-        {systemBinding && <kbd>{systemBinding}</kbd>}
-        {!hotkeys.length && !systemBinding && emptyLabel}
+        {!hotkeys.length && emptyLabel}
       </span>
     </div>
   );
@@ -352,7 +347,6 @@ interface CategorySectionProps {
   category: string;
   categoryLabel: string;
   entries: ShortcutEntry[];
-  quickChatBinding?: string;
   keyboard: Record<string, string | null> | null;
   activeShortcut: CommandId | null;
   onActivate: (key: CommandId | null) => void;
@@ -362,7 +356,6 @@ const CategorySection: React.FC<CategorySectionProps> = ({
   category,
   categoryLabel,
   entries,
-  quickChatBinding,
   keyboard,
   activeShortcut,
   onActivate,
@@ -389,7 +382,6 @@ const CategorySection: React.FC<CategorySectionProps> = ({
               key={key}
               shortcutKey={key}
               label={commandLabel(key)}
-              systemBinding={key === 'app.quickChat' ? quickChatBinding : undefined}
               hotkeys={hotkey ? [hotkey, ...aliases] : aliases}
               emptyLabel={translate('keyboard.unassignedValue')}
               isActive={activeShortcut === key}
@@ -408,9 +400,6 @@ const CategorySection: React.FC<CategorySectionProps> = ({
 
 export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose }) => {
   const keyboard = useShortcutOverrides();
-  const { available, reading: quickChat } = useQuickChatState();
-  const showQuickChat = available && quickChat.state === 'value' && quickChat.value.supported;
-  const quickChatBinding = showQuickChat && registeredQuickChatAccelerator(quickChat.value) ? quickChatShortcutLabel(quickChat.value) : undefined;
   const [editorShortcuts] = useState(() => {
     const roots = new Set<ParentNode>([document, (getPortalContainer()?.getRootNode() ?? document) as ParentNode]);
     const editors = [...roots].flatMap(root => Array.from(root.querySelectorAll<HTMLElement>('[contenteditable][data-prompt-history]')))
@@ -431,9 +420,7 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
 
   const groups = [...SHORTCUTS_BY_CATEGORY].map(([category, entries]) => {
     const query = searchQuery.trim().toLowerCase();
-    const group: ShortcutEntry[] = showQuickChat && category === COMMANDS['app.quickChat'].category
-      ? [['app.quickChat', COMMANDS['app.quickChat']], ...entries] : entries;
-    return [category, group.filter(([id]) =>
+    return [category, entries.filter(([id]) =>
       !query || [commandLabel(id), commandDescription(id)].some(text => text.toLowerCase().includes(query)))] as const;
   });
 
@@ -481,7 +468,7 @@ export const KeyboardShortcutsCheatSheet: React.FC<BaseModalProps> = ({ onClose 
         <div className="grid items-start gap-4 sm:grid-cols-2">
           {groups.map(([category, entries]) => (
             <CategorySection key={category} category={category} categoryLabel={commandCategoryLabel(category)}
-              entries={entries} quickChatBinding={quickChatBinding} keyboard={keyboard} activeShortcut={activeShortcut} onActivate={setActiveShortcut} />
+              entries={entries} keyboard={keyboard} activeShortcut={activeShortcut} onActivate={setActiveShortcut} />
           ))}
         </div>
       </div>
