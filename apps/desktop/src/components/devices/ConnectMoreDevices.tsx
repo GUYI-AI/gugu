@@ -28,7 +28,7 @@ const PLATFORMS: readonly Platform[] = ['mac', 'windows', 'linux', 'android']
 const LINUX_FILE = 'gugu-linux-x86_64.AppImage'
 
 function openDownload(url: string) {
-  // 三端同一条路(同 appLinks.openBillingPage):Electron 交给系统浏览器,网页版开新标签,手机交给系统浏览器。
+  // 三端同一条路(同 lib/openDashboard.ts):Electron 交给系统浏览器,网页版开新标签,手机交给系统浏览器。
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 

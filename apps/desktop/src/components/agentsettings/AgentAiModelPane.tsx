@@ -19,6 +19,7 @@ import {
   type PlatformCatalogModel,
 } from '../../lib/agentModelSelection'
 import { billingLinksAvailable, GUGU_BILLING_URL } from '../../lib/appLinks'
+import { openDashboard } from '../../lib/openDashboard'
 import { AgentModelPicker } from './AgentModelPicker'
 import { Button } from '../ui/Button'
 import { agentModelSelection, platformModels, sessionCreateModels } from '../../lib/agentModelReplicas'
@@ -245,11 +246,11 @@ export function AgentAiModelPane({ agent }: AgentSettingsPaneProps) {
       {deviceError && (
         <div className={asClass.aiModelArd} data-testid="agent-model-device-error">{deviceError}</div>
       )}
-      {/* 买会员只在网页面板(GUGU_BILLING_URL 抬头写了为什么);<a target="_blank"> 交给系统浏览器,与积分面板同一条路。 */}
+      {/* 买会员只在网页面板(GUGU_BILLING_URL 抬头写了为什么);点击走 openDashboard,带着这里的登录,与积分面板同一条路。 */}
       {lockedSelection && billingLinksAvailable() && (
         <div className={asClass.aiModelArd} data-testid="agent-model-members-only">
           {t('settings.model.membersOnlyHint', { model: lockedSelection.label })}{' '}
-          <a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" className="underline">
+          <a href={GUGU_BILLING_URL} target="_blank" rel="noreferrer" className="underline" onClick={(e) => { e.preventDefault(); openDashboard() }}>
             {t('settings.model.membersOnlyAction')}
           </a>
         </div>
