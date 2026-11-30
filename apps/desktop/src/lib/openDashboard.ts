@@ -1,6 +1,8 @@
 import { billingLinksAvailable, dashboardUrl, type DashboardSection } from './appLinks'
-import { dataClient } from './supabase'
+import { rendererLogger } from './log'
 import { isWebTarget } from './target'
+
+const log = rendererLogger('billing/open-dashboard')
 
 /**
  * 把这里的登录带进面板(gugu-dev#1872):以自己的会话向 dashboard-handoff 领一个只签给本人、一次性的
@@ -8,13 +10,16 @@ import { isWebTarget } from './target'
  */
 async function dashboardHandoffToken(): Promise<string | null> {
   try {
+    // Loaded on click: supabase.ts touches window.localStorage at import, and this module is imported by
+    // menus that also run where no window exists.
+    const { dataClient } = await import('./supabase')
     const { data, error } = await dataClient.functions.invoke('dashboard-handoff', { body: {} })
     if (error) throw error
     const token = (data as { token_hash?: unknown } | null)?.token_hash
     if (typeof token !== 'string' || !token) throw new Error('dashboard-handoff answered without token_hash')
     return token
   } catch (error) {
-    console.warn('[dashboard-handoff] opening the dashboard without the app login:', error instanceof Error ? error.message : String(error))
+    log.warn({ reason: error instanceof Error ? error.message : String(error) }, 'dashboard-handoff: opening the dashboard without the app login')
     return null
   }
 }

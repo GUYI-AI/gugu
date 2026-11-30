@@ -3,16 +3,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const invoke = vi.fn()
 const target = { isWebTarget: false }
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ dataClient: { functions: { invoke: (...args: unknown[]) => invoke(...args) } } }))
+const warn = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/log', () => ({ rendererLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: (...a: unknown[]) => warn(...a), error: vi.fn() }) }))
 vi.mock('../../../../apps/desktop/src/lib/target', () => ({ get isWebTarget() { return target.isWebTarget } }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => 'web' } }))
 
 const { openDashboard } = await import('../../../../apps/desktop/src/lib/openDashboard')
 const { dashboardUrl } = await import('../../../../apps/desktop/src/lib/appLinks')
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
 let open: ReturnType<typeof vi.fn>
 beforeEach(() => {
   invoke.mockReset()
+  warn.mockReset()
   target.isWebTarget = false
   open = vi.fn()
   vi.stubGlobal('window', { open })
@@ -36,13 +39,11 @@ describe('openDashboard', () => {
   })
 
   it('without a token (signed out, network, function error) opens the plain dashboard and says why in the log', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     invoke.mockResolvedValue({ data: null, error: new Error('FunctionsHttpError 401') })
     openDashboard()
     await settle()
     expect(open).toHaveBeenCalledWith('https://gugu.nextmind.space/dashboard/', '_blank', 'noopener,noreferrer')
-    expect(String(warn.mock.calls[0])).toMatch(/dashboard-handoff.*401/)
-    warn.mockRestore()
+    expect(warn).toHaveBeenCalledWith({ reason: 'FunctionsHttpError 401' }, expect.stringMatching(/dashboard-handoff/))
   })
 
   it('on the web version reserves the tab during the click, then navigates it without an opener', async () => {
