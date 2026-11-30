@@ -25,7 +25,7 @@ import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearc
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
-import { openConversation, openPerson, useNameMatches } from '../command-palette/palette-chats'
+import { openConversation, openIdentity, useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
 
 const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: SearchHit; name: string }) {
@@ -44,10 +44,10 @@ const ResultAvatar = observer(function ResultAvatar({ hit, name }: { hit: Search
 })
 
 /** A conversation or person found by name. */
-const NameRow = observer(function NameRow({ id, userId, groupAvatar, topic, name, query, selected, onSelect, onOpen }: { id: string; userId: string; groupAvatar?: string | null; topic: boolean; name: string; query: string; selected: boolean; onSelect: () => void; onOpen: () => void }) {
+const NameRow = observer(function NameRow({ id, userId, groupAvatar, topic, name, query, selected, onSelect, onOpen }: { id: string; userId: string; groupAvatar?: string | null; topic: boolean; name: string; query: string; selected: boolean; onSelect: () => void; onOpen: (beside: boolean) => void }) {
   const identity = useAvatarIdentity(userId)
   return (
-    <button type="button" data-testid="global-search-name" data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined} onMouseMove={onSelect} onClick={onOpen} className="gg-list-row gg-row max-sm:min-h-11">
+    <button type="button" data-testid="global-search-name" data-id={id} role="option" aria-selected={selected} data-selected={selected || undefined} onMouseMove={onSelect} onClick={(event) => onOpen(event.metaKey || event.ctrlKey)} className="gg-list-row gg-row max-sm:min-h-11">
       <ListRowContent leading={topic ? <Hash size={20} /> : groupAvatar !== undefined ? <Avatar name={name} avatarUrl={groupAvatar} seed={id} size={20} variant="group" />
         : <Avatar name={identity?.display_name ?? name} avatarUrl={identity?.avatar} seed={id} size={20} isAgent={identity?.type === 'agent'} still />}
         title={<Highlighted text={name} query={query} />} />
@@ -87,11 +87,14 @@ function formatWhen(iso: string): string {
     : date.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
 }
 
-/** Go to where a hit was said: a chat message through its conversation link, a task turn through the task's reveal. */
-export function openHit(hit: SearchHit, words = ''): void {
+/**
+ * Go to where a hit was said: a chat message through its conversation link, a task turn through the task's reveal;
+ * `beside` (a Ctrl/Cmd pick) puts a task beside what the screen view shows (a message opens in its conversation).
+ */
+export function openHit(hit: SearchHit, words = '', beside = false): void {
   if (hit.kind === 'message') { askFlashWords(hit.messageId, words); followLink(conversationLink(hit.chatId, hit.messageId)); return }
   askTaskReveal(hit.taskId, messageQuoteLink({ kind: 'session', sessionId: hit.taskId, itemId: hit.itemId }))
-  followLink({ kind: 'session', sessionId: hit.taskId, projectId: hit.projectId })
+  followLink({ kind: 'session', sessionId: hit.taskId, projectId: hit.projectId, ...(beside ? { beside: true as const } : {}) })
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
 }
 
@@ -131,8 +134,8 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
   const sidebarScope = view.scopes.length === 1 && view.scopes[0]?.kind === 'in' && view.scopes[0].contentOnly === true
   const named = useNameMatches(view.query, NAMED_LIMIT, !!view.query && !view.unresolved && facet === 'all' && (!view.scopes.length || sidebarScope))
   const nameRows = [
-    ...named.chats.map(([id, chat]) => ({ id, userId: '', topic: chat.kind === 'topic', groupAvatar: chat.avatar, name: chat.alias || chat.name || '', open: () => openConversation(id) })),
-    ...named.people.map(person => ({ id: person.id, userId: person.id, topic: false, groupAvatar: undefined, name: person.name, open: () => openPerson(person.id, person.chatId) })),
+    ...named.chats.map(([id, chat]) => ({ id, userId: '', topic: chat.kind === 'topic', groupAvatar: chat.avatar, name: chat.alias || chat.name || '', open: (beside: boolean) => openConversation(id, beside) })),
+    ...named.people.map(person => ({ id: person.id, userId: person.id, topic: false, groupAvatar: undefined, name: person.name, open: (beside: boolean) => openIdentity(person.id, beside) })),
   ]
   const resultIds = [...nameRows.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = selectedId && resultIds.includes(selectedId) ? selectedId : resultIds[0]
@@ -160,15 +163,15 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
     else if (selectedId) list?.querySelector('[data-testid=global-search-name][aria-selected=true]')?.scrollIntoView?.({ block: 'nearest' })
   }, [list, selectedId, selectedLine])
 
-  const open = (hit: SearchHit) => {
+  const open = (hit: SearchHit, beside = false) => {
     if (hit.kind === 'message') updateSearchSession({ selectedId: hit.id })
     if (view.query) rememberSearch(recentScope, view.query)
-    onOpen(); openHit(hit, view.query)
+    onOpen(); openHit(hit, view.query, beside)
   }
-  const openName = (row: typeof nameRows[number]) => {
+  const openName = (row: typeof nameRows[number], beside = false) => {
     rememberSearch(recentScope, view.query)
     onOpen()
-    row.open()
+    row.open(beside)
   }
   const addKind = (type: SearchKind) => { if (!chips.some((chip) => chip.kind === 'type' && chip.type === type)) setChips([...chips, { kind: 'type', type }]) }
   // 「日期」 alone goes straight to that day's first message in this conversation.
@@ -233,8 +236,9 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
               event.preventDefault()
               const name = nameRows.find(row => row.id === selected)
               const hit = ordered.find(row => row.id === selected)
-              if (name) openName(name)
-              else if (hit) open(hit)
+              const beside = event.metaKey || event.ctrlKey
+              if (name) openName(name, beside)
+              else if (hit) open(hit, beside)
             }
             else if (event.key === 'Tab') { event.preventDefault(); cycleFacet(event.shiftKey ? -1 : 1) }
             else if (event.key === 'Backspace' && !event.currentTarget.value && chips.length) { event.preventDefault(); setChips(chips.slice(0, -1)) }
@@ -334,7 +338,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
         {!picking && nameRows.length > 0 && (
           <div data-testid="global-search-names">
             <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
-            {nameRows.map((row) => <NameRow key={row.id} {...row} query={view.query} selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={() => openName(row)} />)}
+            {nameRows.map((row) => <NameRow key={row.id} {...row} query={view.query} selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={(beside) => openName(row, beside)} />)}
           </div>
         )}
         {hasQuery && !view.unresolved && view.hits === null && !view.error && (
@@ -382,7 +386,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
             return (
               <button type="button" role="option" aria-selected={isSelected} data-selected={isSelected}
                 onMouseMove={() => { if (!isSelected) updateSearchSession({ selectedId: hit.id }) }}
-                onClick={() => open(hit)}
+                onClick={(event) => open(hit, event.metaKey || event.ctrlKey)}
                 className={cn('flex w-full items-start gap-[var(--row-gap)] rounded-lg px-2 py-2 text-left outline-none', isSelected && 'bg-foreground/[0.06]')}>
                 <ResultAvatar hit={hit} name={sender} />
                 <span className="min-w-0 flex-1">

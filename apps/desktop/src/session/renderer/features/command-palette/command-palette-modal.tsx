@@ -2,7 +2,7 @@ import { isImeComposing } from '@/lib/ime';
 import { Command } from 'cmdk';
 import { FolderOpen, MessageSquare, Search } from '@/lib/icons';
 import { useObserver } from 'mobx-react-lite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import type { AppCommand } from '@renderer/lib/commands/types';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -63,6 +63,10 @@ const GROUP_CLASS = '[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1
 export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPaletteProps & BaseModalProps) {
   // Picking a row is the palette doing its job: close it as done (focus goes where the row leads; see @@@modal-focus-return).
   const done = () => onSuccess(undefined);
+  // A pick with Ctrl/Cmd held (click or Enter) opens beside, as everywhere (cmdk's onSelect carries no event).
+  const besideRef = useRef(false);
+  const beside = () => besideRef.current;
+  const notePick = (event: { metaKey: boolean; ctrlKey: boolean }) => { besideRef.current = event.metaKey || event.ctrlKey; };
   const [query, setQuery] = useState(initialQuery);
   const commandsMode = query.startsWith('>');
   const search = commandsMode ? query.slice(1).trim() : query.trim();
@@ -128,7 +132,8 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
   const projects = ranked ? ranked.filter((item) => item.kind === 'project') : null;
 
   return (
-    <Command className="flex flex-col overflow-hidden" shouldFilter={false} loop>
+    <Command className="flex flex-col overflow-hidden" shouldFilter={false} loop
+      onPointerDownCapture={notePick} onKeyDownCapture={(event) => { if (event.key === 'Enter') notePick(event); }}>
       <div className="border-b border-foreground/10 bg-[var(--em-surface-input)] px-1">
         <Command.Input onKeyDown={event => {
           if (isImeComposing(event)) event.stopPropagation();
@@ -166,7 +171,7 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
             {tasks && tasks.length > 0 && (
               <Command.Group heading={translate(search ? 'palette.tasks' : 'palette.recentTasks')} className={readingGroupClass}>
                 {tasks.map((item) => {
-                  const open = () => { if (item.projectId) { done(); followLink({ kind: 'session', sessionId: item.id, projectId: item.projectId }); } };
+                  const open = () => { if (item.projectId) { done(); followLink({ kind: 'session', sessionId: item.id, projectId: item.projectId, ...(beside() ? { beside: true as const } : {}) }); } };
                   const store = !item.deviceId && item.projectId ? getSessionPageStore(item.projectId, item.id) : undefined;
                   return store ? <PaletteSessionItem key={item.id} value={`task:${item.id}`} sessionPageStore={store} onSelect={open} /> : (
                     <Command.Item key={item.id} value={`task:${item.id}`} onSelect={open} className={PALETTE_ITEM_CLASS}>
@@ -187,7 +192,7 @@ export function CommandPaletteModal({ initialQuery = '', onSuccess }: CommandPal
                 ))}
               </Command.Group>
             ) : <PaletteProjectsGroup currentProjectId={undefined} limit={5} onDone={done} navigate={navigate} />}
-            <PaletteChatGroups query={search} groupClassName={GROUP_CLASS} onDone={done} />
+            <PaletteChatGroups query={search} groupClassName={GROUP_CLASS} onDone={done} beside={beside} />
             {/* Switching is by name only; what was said is the search panel's: the last row hands the words over. */}
             {search && (
               <Command.Item value="search-messages" className={PALETTE_ITEM_CLASS} onSelect={() => { done(); openGlobalSearch({ text: search }); }}>

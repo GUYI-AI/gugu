@@ -27,7 +27,11 @@ import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
-vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
+vi.mock('@/lib/guguLinks', () => ({
+  followLink: (target: unknown) => { remote.opened.push(target); return true },
+  openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
+  besideLink: (raw: string) => ({ link: raw, beside: true }),
+}))
 // The group roster replica's answer (ids only, as the server sends it): fixed here. The names come from the identity
 // directory the panel reads, and the order from the @ ranking, both for real.
 const roster = vi.hoisted(() => ({ humans: [] as { id: string; type: 'human' }[], agents: [] as { id: string; type: 'agent' }[] }))
@@ -628,16 +632,26 @@ describe('names in global search', () => {
     expect(remote.opened).toEqual([conversationLink(OTHER)])
   })
 
-  it('a person opens their contact details without creating a conversation', async () => {
-    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
+  it('a person or my agent opens their 1:1 (beside on Ctrl/Cmd), as their avatar does; someone else\'s agent its profile', async () => {
+    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }, { id: 'mine-1', name: '设计助手' }, { id: 'theirs-1', name: '设计机器人' }])
+    publishIdentityDirectory({
+      'mine-1': displayIdentity('mine-1', { type: 'agent', display_name: '设计助手', owner_user_id: 'me-1' }),
+      'theirs-1': displayIdentity('theirs-1', { type: 'agent', display_name: '设计机器人', owner_user_id: 'someone-else' }),
+    }, ensureIdentity)
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
+    const row = (name: string) => nameRows().find((candidate) => candidate.textContent === name)!
     try {
-      await render('小林', false)
-      await act(async () => nameRows()[0]!.click())
-      expect((openContact.mock.calls[0]![0] as CustomEvent).detail).toBe('person-1')
-      expect(remote.opened).toEqual([])
-    } finally { window.removeEventListener(UI_EVENTS.openContact, openContact) }
+      await render('设计', false)
+      await act(async () => row('设计师小林').click())
+      await act(async () => row('设计助手').dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })))
+      expect(remote.opened).toEqual([{ kind: 'sender', userId: 'person-1' }, { kind: 'sender', userId: 'mine-1', beside: true }])
+      await act(async () => row('设计机器人').click())
+      expect((openContact.mock.calls[0]![0] as CustomEvent).detail, 'someone else\'s agent has no 1:1 of mine').toBe('theirs-1')
+      expect(remote.opened, 'its profile, no 1:1').toHaveLength(2)
+    } finally {
+      window.removeEventListener(UI_EVENTS.openContact, openContact)
+    }
   })
 
   it('a name alone is not "nothing found"; explicitly scoped searches omit names and the desktop includes them', async () => {
