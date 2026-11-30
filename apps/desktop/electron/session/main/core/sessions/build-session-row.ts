@@ -4,6 +4,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp';
 import type { sessions } from '@main/db/schema';
 import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
+import { birthGroupConfig, type BirthGroup } from '@shared/core/sessions/create-session';
 import type {
   SessionOrigin,
   SessionRuntime,
@@ -56,8 +57,8 @@ export type BuildSessionRowInput = {
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
   taskChatId?: string;
-  /** #2599 the group it was created in and joined at birth (BirthGroup.chatId): where it lives. */
-  birthChatId?: string;
+  /** #2599 the group it was created in and joins at its identity's first mint: where it lives. */
+  birthGroup?: BirthGroup;
   /** Required: the task's one name until it is bound to an identity (task-name.ts). ❌ Never derived from the first prompt. */
   agentDisplayName: string;
   parentSessionId?: string | null;
@@ -144,7 +145,7 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
           ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
           ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
           ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...(input.birthChatId && { birthChatId: input.birthChatId }),
+          ...birthGroupConfig(input.birthGroup),
           agentDisplayName,
           ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
           ...(input.parentRemote && { parentRemote: input.parentRemote }),
@@ -171,7 +172,7 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
           ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
           ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
           ...(input.taskChatId && { taskChatId: input.taskChatId }),
-          ...(input.birthChatId && { birthChatId: input.birthChatId }),
+          ...birthGroupConfig(input.birthGroup),
           agentDisplayName,
           ...(input.spawnedByRemote && { spawnedByRemote: input.spawnedByRemote }),
           ...(input.parentRemote && { parentRemote: input.parentRemote }),
