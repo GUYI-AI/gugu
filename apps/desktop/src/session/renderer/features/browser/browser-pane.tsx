@@ -1,3 +1,4 @@
+import { useChatStoreSelect } from '@/store/chatContext';
 import { openGroupApp, useGroupApps } from '@/components/chat/GroupAppsHere';
 import { Globe } from '@/lib/icons';
 import { openApp } from '@/components/appSlot/useOpenApp';
@@ -133,7 +134,8 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
   const conversation = isAnnotationConversation(pane.ctx.place) ? pane.ctx.place : undefined;
   const { translate } = useSessionMessages();
   const openFolder = () => openPanelItem(chatId, folderItem(), { from: tabId });
-  const groupApps = useGroupApps(chatId);
+  const resourceChatId = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.source_chat_id ?? chatId);
+  const groupApps = useGroupApps(resourceChatId);
   const startPageActions: WorkspacePanelAction[] = [
     { id: 'files', label: translate('workspace.files'), icon: <TabKindMark kind={WORKSPACE_APP_KIND} />, shortcutSettingsKey: 'session.sidebarFiles', onClick: openFolder },
     { id: 'browser', label: translate('workspace.browser'), icon: <Globe className="size-3.5" />, shortcutSettingsKey: 'session.openBrowser', onClick() {} },
@@ -141,7 +143,7 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
     // Not known yet: none until it is.
     ...(groupApps ? groupApps.map((app): WorkspacePanelAction => ({
       id: `group:${app.extensionId}`, label: app.name, icon: <ExtensionMark iconDataUrl={app.iconDataUrl} />, section: 'extensions',
-      onClick: () => { void openGroupApp(app, chatId, (extensionId) => openApp(extensionId, chatId, tabId)); },
+      onClick: () => { void openGroupApp(app, resourceChatId, (extensionId) => openApp(extensionId, chatId, tabId)); },
     })) : []),
     // What is installed here not read yet: only the host's own actions (the Apps appear when it is read).
     ...(peekInstalledAppsTracked()?.appsIn('page') ?? []).map((app): WorkspacePanelAction => ({
