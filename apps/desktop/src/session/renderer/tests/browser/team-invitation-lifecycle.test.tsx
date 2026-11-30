@@ -79,6 +79,18 @@ it('refuses a resend while the email is being sent, with a reason', async () => 
   await expect.element(page.getByRole('button', { name: '重发邀请', exact: true })).toBeEnabled()
 })
 
+it('answers a resend the backend refused without a receipt as refused, and sends a new one next time', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 400, error: { code: 'invalid_request' } })
+  await mount(transport, command('resend'))
+  await until('the refusal is shown', () => document.querySelector('[role=alert]')?.textContent === '操作未完成，请重试。')
+  expect(document.querySelector('.gg-team-dialog')?.textContent).not.toContain('邀请结果待确认')
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)).toEqual(['关闭', '重发邀请'])
+  expect(Object.keys(localStorage).some(key => key.startsWith(prefix))).toBe(false)
+  harness.cleanup(); await mount(transport, command('resend'))
+  await until('the reopened resend was sent again', () => transport.mock.calls.length === 2)
+  expect(transport.mock.calls[1][0].body?.idempotency_key).not.toBe(transport.mock.calls[0][0].body?.idempotency_key)
+})
+
 it('revokes after a confirmation like disabling a member', async () => {
   const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: true, data: { state: 'revoked', membership: { id: seat.id, state: 'revoked', revision: 3 } } })
   const onSaved = await mount(transport, command('revoke'))
