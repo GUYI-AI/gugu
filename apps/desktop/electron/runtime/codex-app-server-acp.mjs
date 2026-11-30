@@ -2695,7 +2695,8 @@ async function handleAcpRequest(message) {
       compactInsertion = insertion
       try {
         await appRequest('thread/compact/start', { threadId: sessionId })
-        await receipt(id, insertion)
+        // Codex records the compaction, not the line the person typed: the host journals that line, as for `/goal`.
+        await receipt(id, insertion, '', { [UNRECORDED_PROMPT]: true })
       } finally {
         if (compactInsertion === insertion) compactInsertion = null
       }
