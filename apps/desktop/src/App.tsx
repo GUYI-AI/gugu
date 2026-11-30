@@ -146,7 +146,7 @@ export default function App() {
     rendererLogger('account-closure/recovery').warn({ code: isAccountClosureV2ErrorCode(code) ? code : 'closure_unavailable' }, 'Original account closure remains pending')
   }), [])
   useEffect(startAuthCallbackRouting, [])
-  useEffect(() => watchReferralLinks(platform.watchOpenedLinks, sessionCoordinator), [])
+  useEffect(() => watchReferralLinks(platform.watchOpenedLinks), [])
   useEffect(() => teamInvitation.start(), [])
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
