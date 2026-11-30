@@ -96,7 +96,6 @@ describe('a turn its runtime ended is shown until the record holds it', () => {
 // turn before and opens no turn for it. The runtime's ended /goal turn then had no copy and stayed drawn, running, for good;
 // the journal's turn for the person's input (`journalUnrecordedInput`) is that copy.
 describe('a /goal turn the record holds no input for', () => {
-  const none = new Set<string>();
   const goalLine = { kind: 'message' as const, id: 'S:turn:2:message:goal:c1', seq: 0, role: 'user' as const, text: '/goal ship it',
     _meta: { [HOST_PROMPT_HASH]: 'f'.repeat(64), guguUnrecorded: true } };
   const runtime = { id: 'S:turn:2', seq: 2, initiator: 'user', startedAt: 20_000, outcome: { kind: 'done' },

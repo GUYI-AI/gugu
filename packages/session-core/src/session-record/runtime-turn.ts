@@ -69,9 +69,10 @@ export function endedTurnIds(turns: readonly TranscriptTurn[]): Set<string> {
 }
 
 /**
- * Whether a turn is `turn` as another source holds it: they share an id the agent numbered (a tool call, an agent
- * message, the person's message), or open with the same prompt (records that number their lines themselves share no
- * ids with the runtime).
+ * Whether a turn is `turn` as another source holds it: the same name (`@@@turn-identity`); else they share an id the
+ * agent numbered (a tool call, an agent message, the person's message) or the receipt of a prompt sent in it (records
+ * that number their lines themselves share no ids with the runtime). The words alone say nothing: the same words sent
+ * twice open two turns.
  */
 export function sameTurnAs(turn: TranscriptTurn): (other: TranscriptTurn) => boolean {
   const keys = new Set(identityKeys(turn));
