@@ -31,6 +31,7 @@ import { useLibraryHost } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AgentInstallErrorPresentation } from './agent-install';
 import { lastFailureSummary } from './install-failure-summary';
+import { InstallProgressRow } from './InstallProgressRow';
 
 export type AgentInstallationHeader = {
   version: string | null;
@@ -48,6 +49,8 @@ export type AgentInstallationHeader = {
   managedVersions?: ReactNode;
   /** The 高级设置 rows (source, extra arguments, env, registry), shown by the compact details dialog as its own view. */
   advanced: ReactNode;
+  /** The settings page's live install row (phase, source switch, measured bytes, cancel) while installing or updating. */
+  progress: ReactNode;
   /** Why the last install or update failed; null once a new attempt starts or one succeeds. */
   failure: AgentInstallErrorPresentation | null;
   /** Runs a detection again (it re-reads the current PATH first). */
@@ -342,6 +345,9 @@ export const InstallSection = observer(function InstallSection({
     install: managedInstall ? onInstall : undefined,
     managedVersions,
     advanced: advanced(true),
+    progress: vm.isInstalling || vm.isUpdating
+      ? <InstallProgressRow progress={vm.installProgress} onCancel={() => void vm.cancelInstall()} compact />
+      : null,
     failure: lastFailureSummary(vm, translate),
     check: vm.refresh,
   });

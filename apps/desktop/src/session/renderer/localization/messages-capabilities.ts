@@ -589,6 +589,7 @@ export const enUSCapabilityMessages = {
   'agentsPage.phaseVerifying': 'Verifying…',
   'agentsPage.installCancel': 'Cancel',
   'agentsPage.installEtaSeconds': 'about {seconds}s left',
+  'agentsPage.installSourceSwitched': 'Switched to a backup download source',
   'agentsPage.installEtaMinutes': 'about {minutes} min left',
   'agentsPage.errInstallCancelled':
     'Install cancelled. A partial install may remain on disk; installing again overwrites it.',
@@ -1580,6 +1581,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.phaseVerifying': '正在验证…',
   'agentsPage.installCancel': '取消',
   'agentsPage.installEtaSeconds': '约还需 {seconds} 秒',
+  'agentsPage.installSourceSwitched': '已换用备用下载源',
   'agentsPage.installEtaMinutes': '约还需 {minutes} 分钟',
   'agentsPage.errInstallCancelled': '已取消安装。磁盘上可能残留部分安装文件，重新安装会将其覆盖。',
   'agentsPage.errInstallStalled':
