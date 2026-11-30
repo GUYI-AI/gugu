@@ -27,7 +27,7 @@ export function useLinkNavigation(input: {
   contacts: () => readonly ContactUser[]
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
-  openSender?: (sender: ContactUser, sourceChatId?: string) => Promise<void> | void
+  openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, extensionId: string, tab: string) => void
   openProject: (projectId: string) => void
@@ -60,7 +60,9 @@ export function useLinkNavigation(input: {
         // Only an agent of this person's has a task here to read its path in.
         if (target.file) {
           if (!openOwnedAgentFile(target.userId, sourceChatId, target.file)) throw new Error(messages.current.t('links.fileOnSenderMachine'))
-        } else if (sourceChatId) await state.openSender!(sender!, sourceChatId)
+        // Beside: their 1:1 of its own, next to what the screen shows (❌ a participant inside the group it was clicked in).
+        } else if (target.beside) await state.openSender!(sender!, undefined, true)
+        else if (sourceChatId) await state.openSender!(sender!, sourceChatId)
         else await state.openSender!(sender!)
         return 'own' as const
       }

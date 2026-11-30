@@ -295,7 +295,7 @@ function InnerLayout({
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
   useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
-    openSender: (target, sourceChatId) => handleSwitchToChat(target, undefined, sourceChatId, true),
+    openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openAppDetail: target => {
       if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
       setAppDetail(target)
@@ -729,7 +729,7 @@ function InnerLayout({
   }, [activeChatId, mobile, shellTab])
 
   const switchingRef = useRef(false)
-  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false) => {
+  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false, beside = false) => {
     const existing = readChats().chats.find((chat) => (
       (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === target.id
     ))
@@ -737,7 +737,7 @@ function InnerLayout({
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
       if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
@@ -764,7 +764,7 @@ function InnerLayout({
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
       if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
