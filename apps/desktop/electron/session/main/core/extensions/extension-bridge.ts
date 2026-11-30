@@ -128,6 +128,8 @@ interface SurfaceBinding {
   personOpened?: true;
   /** The chat file the host handed this surface (`ctx.file`). */
   itemId: string | null;
+  /** The version of `itemId` handed, read-only (a message's attachment, a `?v=` link): `ctx.file` names it. Absent: the file as it is now. */
+  snapshot?: number;
   /**
    * The renderer that embeds this surface — a <webview>'s `hostWebContents`.
    *
@@ -666,6 +668,7 @@ export async function bindExtensionSurface(input: {
   /** The host opened `filePath` for an App (`files.openWith`, an App's link), not a person or an agent of theirs. */
   byHost?: boolean;
   itemId?: string;
+  snapshot?: number;
   /** Who works it: the person unless main binds it for an agent (`app_check`); never the renderer's to say. */
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
@@ -716,7 +719,7 @@ export async function bindExtensionSurface(input: {
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
   if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   const previous = bindings.get(input.webContentsId);
-  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null))) {
+  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   bindings.set(input.webContentsId, {
@@ -734,6 +737,7 @@ export async function bindExtensionSurface(input: {
     filePath,
     ...personOpened(filePath, input.byHost, input.operator),
     itemId: input.itemId ?? null,
+    ...(input.snapshot !== undefined ? { snapshot: input.snapshot } : {}),
     pageId: input.webContentsId,
     embedderId: contents.hostWebContents?.id ?? null,
     operator: input.operator ?? { kind: 'person' },
@@ -935,6 +939,7 @@ export async function retargetExtensionSurface(input: {
   filePath?: string;
   byHost?: boolean;
   itemId?: string;
+  snapshot?: number;
 } & Partial<AppWhere>): Promise<void> {
   const binding = bindings.get(input.webContentsId);
   if (!binding) throw new Error('That surface is not bound yet');
@@ -963,7 +968,7 @@ export async function retargetExtensionSurface(input: {
   if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
   // Another handed-over file: the one it could open without a capability was the old one, so its open files go (it is
   // told, and reopens what it may). Its other files were never the place's to give.
-  if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId) {
+  if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId || input.snapshot !== binding.snapshot) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   const was = fileOf(binding);
@@ -978,6 +983,8 @@ export async function retargetExtensionSurface(input: {
   delete binding.personOpened;
   Object.assign(binding, personOpened(filePath, input.byHost, binding.operator));
   binding.itemId = input.itemId ?? null;
+  if (input.snapshot !== undefined) binding.snapshot = input.snapshot;
+  else delete binding.snapshot;
   binding.opening = input.opening;
   if (binding.widget && input.widget) binding.widget = structuredClone(input.widget);
   if (folderChanged) {
@@ -1472,7 +1479,8 @@ async function sessionMachineOf(sessionId: string): Promise<SessionMachine | nul
 
 /** The file this page was opened for (`ctx.file`), named where it lives. */
 function handedFileOf(binding: SurfaceBinding): (AppFileRef & { id: string }) | null {
-  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId, ...(binding.opening ? { version: binding.opening.entry.version } : {}) };
+  // A version only when one was handed (a snapshot): the file as it is now names none (gugu-dev#1865).
+  if (binding.resourceChat && binding.itemId) return { chat: binding.resourceChat, id: binding.itemId, ...(binding.snapshot !== undefined ? { version: binding.snapshot } : {}) };
   if (binding.workspace && binding.filePath) return { workspace: binding.workspace, id: binding.filePath };
   return null;
 }

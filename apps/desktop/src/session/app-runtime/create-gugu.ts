@@ -132,8 +132,11 @@ export function createGugu(
       const counts = countsOf(host);
       counts?.opened();
       return withRef(file, (ref) => {
-        const entry = (file as { entry?: { version?: unknown }; version?: unknown } | null)?.entry ?? file as { version?: unknown } | null;
-        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(typeof entry?.version === 'number' ? { expectedVersion: entry.version } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
+        const entry = (file as { entry?: { version?: unknown; type?: unknown }; version?: unknown; type?: unknown } | null)?.entry ?? file as { version?: unknown; type?: unknown } | null;
+        // A version names a snapshot (gugu-dev#1865). A stored file's entry names the snapshot it is, which is its content
+        // (its local copy answers it); a live text file (`text`/`json`) is opened as it is now, so its entry names none.
+        const snapshot = typeof entry?.version === 'number' && entry.type !== 'text' && entry.type !== 'json' ? entry.version : undefined;
+        const requested = host.appFiles.open({ ref, ...(!host.program ? { deferDetails: true } : {}), ...(snapshot !== undefined ? { expectedVersion: snapshot } : {}), ...(options?.readOnly === true ? { readOnly: true } : {}) });
         void requested.then((opened) => selectionMenu.remember(opened.entry, opened.selectionMenu), () => undefined);
         const opening = loadFiles().then((m) => m.openFile(host, requested));
         // Observe a fast refusal even while the runtime is still loading.

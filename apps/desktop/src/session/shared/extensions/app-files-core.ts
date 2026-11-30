@@ -913,6 +913,8 @@ export function createAppFiles(platform: FilesPlatform) {
   const rowOf = (r: FileRevision): ItemRow => ({ path: r.file_name, parent_id: null, created_at: null, updated_at: null, created_by: null, source_message_ids: [],
     ...r.workspace, id: r.item_id!, chat_id: r.chat_id!, filename: r.file_name, content_type: r.content_type, size_bytes: r.size_bytes, version: r.version!,
     kind: 'file', epoch: 0, pointer: null, system_role: null });
+  /** A file at a version named (a message's attachment, a `?v=` link): those stored bytes, whatever the file is now (gugu-dev#1865). */
+  const snapshotRow = (row: ItemRow, r: FileRevision): ItemRow => ({ ...row, kind: 'file', version: r.version!, size_bytes: r.size_bytes, epoch: 0, pointer: null });
   const bytesOf = async (file: FileHandle) => (await fileBlob(file)).arrayBuffer();
   const storedOpen = async (surface: FileSurface, entry: AppFileEntry, access: Grant['access'], self: AppFileOpened['self'], local?: FileHandle): Promise<AppFileOpened> => {
     const text = opensAsStoredText(entry.name, entry.contentType, entry.size)
@@ -1068,6 +1070,12 @@ export function createAppFiles(platform: FilesPlatform) {
       throw new AppFileError('denied', 'Not permitted: opening a file other than the one this page was opened for needs "files:read" or "files:write"');
     }
     const self = { userId: personId(actor), name: await selfName(token, actor) };
+    // @@@named-version - A version named is that snapshot, never the file as it is now (gugu-dev#1865): a live text file's
+    // content is never a version, and a stored file's older version is not its content. Read-only, from that version's bytes.
+    if (row && args.expectedVersion !== undefined && (row.kind === 'document' || args.expectedVersion !== row.version)) {
+      const file = (await fileFor(surface, { id: row.id }, args.expectedVersion))!;
+      return storedOpen(surface, entryOf(snapshotRow(row, file.revision), platform.claimant), 'ro', self, file);
+    }
     if (stored) return storedOpen(surface, await entryOne(token, row!, actor), access, self);
     const epoch = usable ? opening.epoch : row!.epoch;
     if (typeof epoch !== 'number') throw new AppFileError('failed', `${entry.name}: the server did not say which version of the file is open`);
@@ -1295,6 +1303,19 @@ export function createAppFiles(platform: FilesPlatform) {
       if (!row || (chatId !== undefined && row.chat_id !== chatId)) {
         if (!row) await forget();
         throw new AppFileError('not-found', 'No such file in this chat');
+      }
+      // @@@snapshot-open - A version named (a message's attachment, a `?v=` link) is that snapshot, never the file as it is now
+      // (gugu-dev#1865): it opens read-only from that version's bytes. A live text file's content is never a version, so its
+      // named version always opens so; a stored file's current version is its content, which opens as the file.
+      if (!known && version !== undefined && (row.kind === 'document' || version !== row.version)) {
+        const snapshot = await platform.resolveFile?.({ id: row.id }, null, { version });
+        if (snapshot?.status !== 'ready') throw new AppFileError('not-found', `${row.filename} has no saved copy of version ${version}`);
+        const revision = snapshot.revision;
+        await snapshot.dispose();
+        const at = snapshotRow(row, revision);
+        return { chatId: row.chat_id, itemId: row.id, snapshot: version, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
+          file: { document: false, contentType: row.content_type, version, size: revision.size_bytes },
+          opening: { entry: entryOf(at, undefined), epoch: 0, actor: userId, known: revision } };
       }
       return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }), file: { document: row.kind === 'document', contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 },
         ...(known ? { opening: { entry: entryOf(row, undefined), epoch: 0, actor: userId, known } } : openingOf(row, userId)) };
