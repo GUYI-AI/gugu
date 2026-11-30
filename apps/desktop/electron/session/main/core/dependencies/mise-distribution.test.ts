@@ -362,3 +362,71 @@ describe('厂商按平台版本清单(vendor-manifest,#6335 的 agy)', () => {
     expect(a.installVersion).not.toBe(b.installVersion);
   });
 });
+
+describe('GitHub release assets (github-release)', () => {
+  const digest = 'sha256:' + 'ef'.repeat(32);
+  const ghTarget = {
+    kind: 'mise' as const,
+    package: 'mimo',
+    binary: 'mimo',
+    backend: {
+      kind: 'github-release' as const,
+      repo: 'Vendor/Agent' as const,
+      assets: {
+        'linux-x64': 'agent-linux-x64.tar.gz',
+        'linux-x64-musl': 'agent-linux-x64-musl.tar.gz',
+        'win32-x64': 'agent-windows-x64.zip',
+      },
+      archiveExecutable: 'mimo',
+    },
+  };
+  function release(assets: unknown[], tag = 'v0.1.18') {
+    const fetcher = vi.fn(async (_url: string) => Response.json({ tag_name: tag, assets }));
+    vi.stubGlobal('fetch', fetcher);
+    return fetcher;
+  }
+  const asset = (name: string, extra: Record<string, unknown> = {}) => ({
+    name, browser_download_url: 'https://github.com/Vendor/Agent/releases/download/v0.1.18/' + name, digest, ...extra,
+  });
+
+  it('reads the latest release: tag is the version, the asset digest is the checksum mise verifies', async () => {
+    const fetcher = release([asset('agent-linux-x64-musl.tar.gz'), asset('agent-linux-x64.tar.gz')]);
+    const result = await resolveMiseDistribution(ghTarget, 'official', undefined, 'linux', 'x64', false);
+    expect(fetcher.mock.calls[0]![0]).toBe('https://api.github.com/repos/Vendor/Agent/releases/latest');
+    expect(result.kind).toBe('github-release');
+    expect(result.version).toBe('0.1.18');
+    expect(result.installVersion).toMatch(/^0\.1\.18-gh-[0-9a-f]{32}$/);
+    expect(result.config).toContain('url = "https://github.com/Vendor/Agent/releases/download/v0.1.18/agent-linux-x64.tar.gz"');
+    expect(result.config).toContain('checksum = "' + digest + '"');
+    expect(result.config).toContain('strip_components = 0');
+    expect((result as { executable: string }).executable).toBe('mimo');
+  });
+
+  it('Windows archives hold `<name>.exe`; musl Linux takes the musl asset', async () => {
+    release([asset('agent-windows-x64.zip'), asset('agent-linux-x64-musl.tar.gz')]);
+    const win = await resolveMiseDistribution(ghTarget, 'official', undefined, 'win32', 'x64');
+    expect((win as { executable: string }).executable).toBe('mimo.exe');
+    const musl = await resolveMiseDistribution(ghTarget, 'official', undefined, 'linux', 'x64', true);
+    expect(musl.config).toContain('agent-linux-x64-musl.tar.gz');
+  });
+
+  it('fails loudly without a sha256 digest, and says when the release lacks this platform', async () => {
+    release([asset('agent-linux-x64.tar.gz', { digest: null })]);
+    await expect(resolveMiseDistribution(ghTarget, 'official', undefined, 'linux', 'x64', false)).rejects.toThrow('SHA-256');
+    release([asset('agent-windows-x64.zip')]);
+    await expect(resolveMiseDistribution(ghTarget, 'official', undefined, 'linux', 'x64', false)).rejects.toThrow('has no asset agent-linux-x64.tar.gz');
+    const fetcher = release([]);
+    await expect(resolveMiseDistribution(ghTarget, 'official', undefined, 'darwin', 'arm64')).rejects.toThrow('Unsupported mise target: darwin-arm64');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('keeps the vendor-manifest version directory of existing installs', async () => {
+    const sha512 = 'ab'.repeat(64);
+    const url = 'https://cdn.example/a.tar.gz';
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: '1.2.10', url, sha512 })));
+    const result = await resolveMiseDistribution({ kind: 'mise', package: 'agy', binary: 'agy', backend: {
+      kind: 'vendor-manifest', manifest: 'https://u.example/{platform}.json', platforms: { 'darwin-arm64': 'd' }, archiveExecutable: 'antigravity',
+    } }, 'official', undefined, 'darwin', 'arm64');
+    expect(result.installVersion).toBe('1.2.10-vm-' + createHash('sha256').update(url + '\n' + sha512).digest('hex').slice(0, 32));
+  });
+});
