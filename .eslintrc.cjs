@@ -137,6 +137,8 @@ module.exports = {
   ignorePatterns: [
     'apps/desktop/src/**/*.js',
     'apps/mobile/android',
+    // The iOS agent bundle (scripts/build/build-ios-agent.mjs): minified build output, gitignored like Android's assets.
+    'apps/mobile/ios/App/App/HostRuntime',
     'dist',
     'dist-phone',
     'dist-electron',
