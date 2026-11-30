@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "156fed61f85f65f475103999994ea21a5817e499",
-  "status": "Backend #465 head (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention), 133 ahead of the #428 pin on dev; the client in #4182 reads these, so it is pinned here until #465 merges."
+  "ref": "33f788048944fa0657b28134a7b2d007defe0ac2",
+  "status": "Backend #465 head 33f7880 (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention; sync_snapshot marked as an intentional overload; carries #466). 133+ ahead of the #428 pin on dev. Pinned here until #465 merges; then this moves to its merge commit on dev."
 }
