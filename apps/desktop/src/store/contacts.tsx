@@ -9,6 +9,7 @@ import { useReplica, useReplicaFetching } from '../lib/replica'
 import { useAuth } from './auth'
 import { useChatStore, useStoreValueBy } from './chatContext'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { answerOwnedAgentAvatarChanges } from '../lib/ownedAgentAvatarRequest'
 import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type ContactsLoadStatus } from './contactsContext'
 import { createSelectStore } from '../lib/selectStore'
 import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
@@ -252,16 +253,15 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await refreshChats()
   }, [applyAgentProfileUpdate, refreshChats])
 
-  // An owned agent's face changed where it was clicked (OwnedAgentAvatar, the session page's cards too): the updated row goes
-  // into the one identity cache and the chat list, as updateAgentProfile's write does.
-  useEffect(() => {
-    const changed = (event: Event) => {
-      void applyAgentProfileUpdate((event as CustomEvent<ContactUser>).detail).then(() => refreshChats())
-        .catch((error: unknown) => rendererLogger('contacts/agent-avatar').error({ error }, 'owned agent avatar not taken in'))
-    }
-    window.addEventListener(UI_EVENTS.ownedAgentAvatarChanged, changed)
-    return () => window.removeEventListener(UI_EVENTS.ownedAgentAvatarChanged, changed)
-  }, [applyAgentProfileUpdate, refreshChats])
+  // An owned agent's face, changed where it was clicked (OwnedAgentAvatar — the session page's cards too, ownedAgentAvatarRequest.ts):
+  // written here, into the one identity cache and the chat list, as updateAgentProfile's write is.
+  useEffect(() => answerOwnedAgentAvatarChanges(async ({ agentId, file }) => {
+    const updated = file
+      ? await contactsService.uploadOwnedAgentAvatar(agentId, file)
+      : await contactsService.updateOwnedAgentProfile(agentId, { avatar: null })
+    await applyAgentProfileUpdate(updated)
+    await refreshChats()
+  }), [applyAgentProfileUpdate, refreshChats])
 
   const setAssistantLook = useCallback(async (agentId: string, look: AssistantLook) => {
     await updateAgentProfile(agentId, { avatar: contactsService.assistantLookAvatarUrl(look) })

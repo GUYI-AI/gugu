@@ -1,23 +1,24 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
-import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { contactsService } from '@/lib/contacts'
 import { notify } from '@/lib/notices'
-import { UI_EVENTS } from '@/lib/uiEvents'
+import { requestOwnedAgentAvatarChange } from '@/lib/ownedAgentAvatarRequest'
 import { messageForUser } from '@/lib/userFacingError'
 import { openAssistantScreen } from '@/lib/assistantAppHost'
 import { useIsAssistantAvatar } from '@/lib/avatarIdentity'
-import { useAuth } from '@/store/auth'
+import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { Avatar } from '../Avatar'
 import { AvatarEditControl } from '../AvatarEditControl'
 import { ownsAgent } from './ownsAgent'
 
+// Who is signed in, read from the shell's self-identity bridge: the session page is another bundle, without its AuthContext.
+const subscribeSelf = (listener: () => void) => readSelfIdentityBridge()?.subscribe(listener) ?? (() => {})
+const selfUserId = () => readSelfIdentityBridge()?.getSnapshot()?.userId ?? null
+
 /**
  * An agent's face, which its owner changes by clicking it, as a group's managers change the group's (owner 11-30: 「agent 没法
- * 换头像，应该和群一样，点头像可以换」). The write is the identity's own (`contactsService`, both the shell and the session
- * page have it); the shell takes the updated row into its caches from `ownedAgentAvatarChanged`. The assistant's face is
- * its 形象: a click opens the studio instead.
+ * 换头像，应该和群一样，点头像可以换」). The change is asked of the shell (ownedAgentAvatarRequest.ts), whose contacts
+ * store writes it, from the session page's cards too. The assistant's face is its 形象: a click opens the studio instead.
  */
 export function OwnedAgentAvatar({ agentId, name, avatar, ownerUserId, removed, size, still, square, agentStatus, testId = 'agent-avatar', openLook }: {
   agentId: string
@@ -35,14 +36,14 @@ export function OwnedAgentAvatar({ agentId, name, avatar, ownerUserId, removed, 
   openLook?: () => void
 }) {
   const { t } = useTranslation('contacts')
-  const { user } = useAuth()
+  const viewerId = useSyncExternalStore(subscribeSelf, selfUserId, () => null)
   const assistant = useIsAssistantAvatar(agentId)
   const [busy, setBusy] = useState(false)
-  const canEdit = ownsAgent(user?.id, ownerUserId, removed)
-  const write = async (change: () => Promise<ContactUser>) => {
+  const canEdit = ownsAgent(viewerId, ownerUserId, removed)
+  const write = async (file: File | null) => {
     setBusy(true)
     try {
-      window.dispatchEvent(new CustomEvent(UI_EVENTS.ownedAgentAvatarChanged, { detail: await change() }))
+      await requestOwnedAgentAvatarChange({ agentId, file })
       notify({ title: t('agentAvatar.updated'), tier: 'success' })
     } catch (error) {
       notify({ title: t('agentAvatar.failed'), description: messageForUser(error), tier: 'error' })
@@ -54,7 +55,7 @@ export function OwnedAgentAvatar({ agentId, name, avatar, ownerUserId, removed, 
     label={t(assistant ? 'agentAvatar.openLook' : 'agentAvatar.change')}
     face={<Avatar name={name} avatarUrl={avatar ?? null} seed={agentId} size={size} isAgent still={still} agentStatus={agentStatus} />}
     editorFace={<Avatar name={name} avatarUrl={avatar ?? null} seed={agentId} size={96} isAgent />}
-    onOpen={assistant && user ? (openLook ?? (() => openAssistantScreen('look', user.id))) : undefined}
-    onFile={(file) => write(() => contactsService.uploadOwnedAgentAvatar(agentId, file))}
-    onReset={() => write(() => contactsService.updateOwnedAgentProfile(agentId, { avatar: null }))} />
+    onOpen={assistant && viewerId ? (openLook ?? (() => openAssistantScreen('look', viewerId))) : undefined}
+    onFile={(file) => write(file)}
+    onReset={() => write(null)} />
 }

@@ -19,9 +19,6 @@ export const UI_EVENTS = {
   // #6091 会话页「重命名」弹窗改了自有 agent 的名字后广播 { agentUserId, displayName }:通讯录据此重新拉一遍,
   // 聊天页 / 资料卡 / 分享浮层读的都是通讯录那一份,❌ 让它们挂着旧名等 realtime。
   ownedAgentRenamed: '__owned_agent_renamed',
-  // An owned agent's avatar changed where it was clicked (OwnedAgentAvatar — the session page's cards too), detail = the
-  // updated identity row: the shell puts it in the one identity cache and the chat list, as its own profile writes do.
-  ownedAgentAvatarChanged: '__owned_agent_avatar_changed',
   quoteMessage: '__chat_quote_message',
   composerAttachFiles: '__chat_composer_attach_files',
   // @@@sessionpage 分享 — 会话页头部点了分享:main 转达「分享这个 agent」,由 gugu 渲染层用自己的
