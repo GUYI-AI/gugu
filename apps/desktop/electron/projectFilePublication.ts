@@ -14,7 +14,6 @@ import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { createLogger } from './lib/logger'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
-import type { FileStorage } from '@gugu/core/shared/fileStorage'
 import type { FilesPlatform } from '../src/session/shared/extensions/app-files-core'
 
 export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
@@ -23,7 +22,7 @@ export type SelectedProjectFile = { name: string; path: string; size: number; co
 /** The file this publication is the next version of, and the version it started from (`file_device_publish`'s `p_expected`). */
 export type ProjectFileNextVersion = { itemId: string; expectedVersion: number }
 /**
- * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the account's
+ * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the device's
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
  * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
  * names its files before the agent's DM exists).
@@ -35,15 +34,15 @@ type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
 /**
  * A project chat has no host: what this device sends into it stays on this device, as a copy in its device store found by
  * device and path alone (no project, no binding), and every member's device may send the next version of any file, which
- * it then keeps. Whether a file stays here or is uploaded is this account's own setting. The ordinary uploader stays shared.
+ * it then keeps. Whether a file stays here or is uploaded is this device's own setting. The ordinary uploader stays shared.
  */
 export function createProjectFilePublisher(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
   /** This device's store (DEVICE_STORE), where every copy it sends is kept. */
   store(): Promise<string>
   rpc: Rpc; env?: NodeJS.ProcessEnv
-  /** This account's own file storage setting. */
-  storage(): Promise<FileStorage>
+  /** Whether the device uploads files by default. */
+  uploads(): Promise<boolean>
   /** This device's project bound to the chat (device_projects): such a chat keeps its files here. */
   project(chatId: string): Promise<string | undefined>
   /** Whether the chat is one of this account's projects (its project group), whatever folders its machines bind. */
@@ -54,15 +53,15 @@ export function createProjectFilePublisher(deps: {
   /** Null: not a project chat, so the ordinary upload decides. */
   const place = async (chatId: string, task = false) => {
     const identity = await deps.identity()
-    if (task) return { identity, storage: null }
+    if (task) return { identity, uploads: false }
     if (!await deps.project(chatId) && !await deps.projectChat(chatId)) return null
-    return { identity, storage: await deps.storage() }
+    return { identity, uploads: await deps.uploads() }
   }
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
     store?: Parameters<Publisher>[4], { message, next, task, itemId }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {
     const here = await place(chatId, task)
     if (!here) return null
-    if (here.storage?.proactive_upload) return store ? store() : null
+    if (here.uploads) return store ? store() : null
     const handed = file.path
     const { identity } = here
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
@@ -122,7 +121,7 @@ export function createProjectFilePublisher(deps: {
       return await publishFile(chatId, { ...selected, path }, parentId, actor, store, options)
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error
   }
-  return Object.assign(publish, { async local(chatId: string) { const here = await place(chatId); return !!here && !here.storage?.proactive_upload } })
+  return Object.assign(publish, { async local(chatId: string) { const here = await place(chatId); return !!here && !here.uploads } })
 }
 
 /**

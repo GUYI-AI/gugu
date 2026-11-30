@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProjectFilePublisher, writeTaskCopy } from '../../../../apps/desktop/electron/projectFilePublication'
 import { DEFAULT_FILE_STORAGE } from '@gugu/core/shared/fileStorage'
 import { forgetProjectGroupId, readProjectFile, rememberProjectGroupId } from '../../../../apps/desktop/electron/sessionpage/sessionpage-project-groups'
-import type { FileStorage } from '@gugu/core/shared/fileStorage'
 const logged = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: logged.warn, error: vi.fn(), debug: vi.fn() }) }))
 const copyFault = vi.hoisted(() => ({ mode: '' }))
@@ -146,7 +145,7 @@ describe('external selections become durable copies in the device store through 
 const publishedPaths = (f: ReturnType<typeof fixture>) => f.rpc.mock.calls.filter(([name]) => name === 'file_device_publish').map(([, args]) => args.p_path as string)
 afterEach(async () => { expect(home.startsWith(join(tmpdir(), 'gugu-file-publication-153-'))).toBe(true); await rm(home, { recursive: true, force: true }) })
 /** `project`: this device's project bound to the chat (here 'project' for 'group'); `projectChat`: whether the chat is one of the account's projects (here, any chat but 'ordinary'). */
-function fixture(proactive = false, identity = { accountId: 'owner', deviceId: 'device' }, storage: Partial<FileStorage> = {}) {
+function fixture(proactive = false, identity = { accountId: 'owner', deviceId: 'device' }) {
   let accountId = identity.accountId
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>): Promise<unknown> => {
     if (name === 'file_device_publish') return { item_id: 'item', ...(_args.p_message ? { message: { id: 'message', file_item_id: 'item', file_version: 1 } } : {}) }
@@ -156,7 +155,7 @@ function fixture(proactive = false, identity = { accountId: 'owner', deviceId: '
   const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
     store: async () => store, project: async chat => chat === 'group' ? 'project' : undefined, rpc, env, preview,
-    storage: async () => ({ ...DEFAULT_FILE_STORAGE, proactive_upload: proactive, ...storage }), projectChat: async chat => chat !== 'ordinary' })
+    uploads: async () => proactive, projectChat: async chat => chat !== 'ordinary' })
   return { publish, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
 }
 describe('project file publication runs before document conversion or cloud upload', () => {
@@ -312,12 +311,12 @@ describe('a published image offers its preview', () => {
 
 // Audit item 4: "is this a project chat" is the account's project list (chat.project_groups), not a count of device rows.
 describe('a project chat is one of the account\'s projects, as the backend lists them', () => {
-  it('a project group with no folder on any machine keeps its files here; a chat that is no project uploads', async () => {
+  it('an explicit device setting keeps files from a folderless project group; an ordinary chat still uploads', async () => {
     const { createDesktopFileAccess } = await import('../../../../apps/desktop/electron/desktopFileAccess')
     const { deviceFile, writeDeviceIdCache } = await import('@gugu/core/cloud/deviceRuntime')
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'device')
     const asked: string[] = []
-    const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: null, error: null }) }
+    const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: { scope: 'user', updated_at: '2026-11-30T00:00:00Z', config: { device_file_upload: { device: false } } }, error: null }) }
     const db = {
       rpc: async (fn: string, args: { p_chat_id: string }) => {
         asked.push(fn)
