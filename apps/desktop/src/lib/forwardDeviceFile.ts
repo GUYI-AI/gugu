@@ -4,7 +4,7 @@ import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { i18n } from '../i18n'
 import { attachmentBytes, attachmentMetadata } from './attachmentBytes'
-import { holderOfflineText } from './fileHost'
+import { holderText } from './fileHost'
 
 type ForwardSource = MessageItem | Extract<AppForwardFilesDetail, { files: unknown }>['files'][number]
 
@@ -23,7 +23,7 @@ export async function deviceFileCopy(source: ForwardSource): Promise<File | null
   const name = revision.file_name
   if (revision.size_bytes > FORWARD_MAX_BYTES) throw new Error(i18n.t('forward.fileTooLarge', { ns: 'messaging', name }))
   const bytes = await attachmentBytes(from).catch((error: unknown) => {
-    throw revision.host_online === false ? new Error(holderOfflineText({ machine: revision.host_label?.trim() ?? '' })) : error
+    throw revision.host_online === false ? new Error(holderText({ machine: revision.host_label?.trim() ?? '' })) : error
   })
   if (bytes.status !== 'ready') throw new Error(i18n.t('forward.fileGone', { ns: 'messaging', name }))
   return new File([bytes.blob], name, { type: revision.content_type })

@@ -895,8 +895,8 @@ export default {
     "boundAgents_one": "将同时删除这台机器上你的 {{count}} 个 Agent。",
     "boundAgents_other": "将同时删除这台机器上你的 {{count}} 个 Agent。",
     "cancel": "取消",
-    "cascadeConfirm_one": "同时永久删除这 {{count}} 个 Agent",
-    "cascadeConfirm_other": "同时永久删除这 {{count}} 个 Agent",
+    "cascadeConfirm_one": "我已了解这 {{count}} 个 Agent 会被永久删除",
+    "cascadeConfirm_other": "我已了解这 {{count}} 个 Agent 会被永久删除",
     "checkingAgents": "正在检查 Agent…",
     "copied": "已复制地址",
     "assistantPage": {

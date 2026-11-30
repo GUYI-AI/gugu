@@ -895,8 +895,8 @@ export default {
     "boundAgents_one": "Also deletes your {{count}} agent on this machine.",
     "boundAgents_other": "Also deletes your {{count}} agents on this machine.",
     "cancel": "Cancel",
-    "cascadeConfirm_one": "Permanently delete this {{count}} agent too",
-    "cascadeConfirm_other": "Permanently delete these {{count}} agents too",
+    "cascadeConfirm_one": "I understand this {{count}} agent will be permanently deleted",
+    "cascadeConfirm_other": "I understand these {{count}} agents will be permanently deleted",
     "checkingAgents": "Checking agents…",
     "copied": "Address copied",
     "assistantPage": {
