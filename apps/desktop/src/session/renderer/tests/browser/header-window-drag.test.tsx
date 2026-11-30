@@ -2,6 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { InnerSidebarFoldButton } from '@renderer/features/sidebar/inner-sidebar-parts';
+import { BlockFrame } from '@renderer/app/block-grip';
+import { screenLayout } from '@renderer/app/screen-layout';
+import { act } from 'react';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -32,6 +35,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
+  act(() => { for (const content of [...screenLayout.blocks.values()]) screenLayout.forgetContent(content); });
   delete document.documentElement.dataset.platform;
 });
 
@@ -57,6 +61,8 @@ const centre = (selector: string) => {
 };
 
 async function renderHeader(columnFolded: boolean) {
+  // Split (two blocks): the first block's frame has its ⋮⋮.
+  act(() => { screenLayout.show({ projectId: 'p', sessionId: 'a' }); screenLayout.showBeside({ projectId: 'p', sessionId: 'b' }); });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
@@ -65,13 +71,14 @@ async function renderHeader(columnFolded: boolean) {
           leftSidebar={<div>one list</div>}
           mainContent={
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
-            <TabStripShell reserveShellRestoreLane={columnFolded}
-              leadingSlot={columnFolded ? undefined : <button type="button" data-probe="grip" style={{ width: 20, height: 28 }} />}
+            <BlockFrame blockId={columnFolded ? null : screenLayout.order[0]} content={{ kind: 'session', projectId: 'p', sessionId: 'a', title: 'A' }} label="grip">
+            <TabStripShell reserveShellRestoreLane={columnFolded} frameStart
               actionsSlot={<button type="button" data-probe="action" style={{ width: 28, height: 28 }} />}>
               <div className={CONVERSATION_CAPSULE_LAYER_CLASS}>
                 <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`} data-probe="capsule">产品讨论群</div>
               </div>
             </TabStripShell>
+            </BlockFrame>
             {columnFolded ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={() => {}} /></ShellRestoreLane> : null}
             </div>
           }
@@ -95,5 +102,5 @@ it('inner column folded: the header blank drags the window; the capsule, the but
 
 it('split: the block handle at the strip start keeps its hole under the capsule layer', async () => {
   await renderHeader(false);
-  expect(regionAt(...centre('[data-probe="grip"]'))).toBe('no-drag');
+  expect(regionAt(...centre('[data-block-grip]'))).toBe('no-drag');
 });

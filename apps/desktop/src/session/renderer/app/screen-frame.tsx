@@ -29,7 +29,7 @@ import {
   blockMinExtent,
   type MentionDrop,
 } from './screen-layout-actions';
-import { BlockEdgeActions, BlockGrip } from './block-grip';
+import { BlockEdgeActions, BlockFrame } from './block-grip';
 import { ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
@@ -135,7 +135,9 @@ const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayout
  * App 块、项目块在这里画它那条页签条和它的页。
  */
 const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) {
+  const { translate } = useSessionMessages();
   const block = screenLayout.blocks.get(blockId);
+  if (!block) return null;
   return (
     <div
       className="relative flex h-full w-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background))]"
@@ -144,15 +146,14 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
       <BlockHomeColumn blockId={blockId} content={block} anchor={{ anchorName: blockAnchorName(blockId) } as CSSProperties}>
-        {block?.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
-        {block?.kind === 'project' ? (
-          <ProjectBlock blockId={blockId} projectId={block.projectId} />
-        ) : null}
-        {block?.kind === 'sample-project' ? (
-          <SampleProjectBlock blockId={blockId} />
-        ) : null}
-        {block?.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
-        {block?.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+        <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
+          menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
+          {block.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
+          {block.kind === 'project' ? <ProjectBlock blockId={blockId} projectId={block.projectId} /> : null}
+          {block.kind === 'sample-project' ? <SampleProjectBlock blockId={blockId} /> : null}
+          {block.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
+          {block.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+        </BlockFrame>
       </BlockHomeColumn>
     </div>
   );
@@ -171,9 +172,8 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      leading={<BlockGrip blockId={blockId} content={{ kind: 'chat', chatId, title: '' }} label={translate('screen.gripApp')} />}
       reserveShellRestoreLane={homeColumnAway(blockId)}
-      actionsSlot={<BlockEdgeActions blockId={blockId}>{actions}</BlockEdgeActions>}
+      actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip
           tab={tab}
@@ -209,17 +209,7 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
     <>
       <TabStripShell
         reserveShellRestoreLane={homeColumnAway(blockId)}
-        leadingSlot={
-          <BlockGrip
-            blockId={blockId}
-            content={{ kind: 'app', tabKind, title: label }}
-            label={translate('screen.gripApp')}
-            menu={<>
-              <MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
-              {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}
-            </>}
-          />
-        }
+        frameStart
         actionsSlot={
           <TabBarActionRow>
             {contribution ? (
@@ -252,6 +242,14 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
   );
 });
 
+/** An App block's ⋮⋮ menu: its own window, its settings. */
+function AppGripMenu({ blockId, tabKind }: { blockId: string; tabKind: string }) {
+  const { translate } = useSessionMessages();
+  const { contribution } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
+  return <><MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
+    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}</>;
+}
+
 /**
  * 一个对话里的一张 App 页单独占一块(存下来的摆法里有;页签不再开出新的一块):和 App 那一块一样摆,
  * 页仍是那个对话的那张(context 里还是那个群,一辈子不换群,摩擦单 F48)。× = 放回那个对话的页签条。
@@ -269,7 +267,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
     <>
       <TabStripShell
         reserveShellRestoreLane={homeColumnAway(blockId)}
-        leadingSlot={<BlockGrip blockId={blockId} content={content} label={translate('screen.gripApp')} />}
+        frameStart
         actionsSlot={<TabBarActionRow />}
       >
         <TabSlot data-chat-app-block-tab={tabKind}>
