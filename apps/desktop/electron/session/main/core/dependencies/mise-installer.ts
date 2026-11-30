@@ -12,7 +12,7 @@ import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome 
 import { err, ok, type Result } from '@gugu/session-shared';
 import { managedAgentBinDir, managedAgentNpmRoot, managedAgentPrefix, managedMiseBinDir } from './managed-agent-home';
 import { resolveMiseDistribution, type MiseTarget } from './mise-distribution';
-import { MISE_COMMAND_TIMEOUT_MS, miseProgress, runMiseProcess } from './mise-process';
+import { MISE_COMMAND_TIMEOUT_MS, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../egress/installer';
@@ -199,7 +199,9 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
    * 取清单(resolving)/ 下载(已下多少、共多少、多快)/ 解压安装(installing)/ 校验(verifying)。
    */
   let lastReport: InstallProgressReport | undefined;
+  /** The meter's latest reading. Any change in it, up or down, is activity: mise deletes and moves files too. */
   let measuredBytes = 0;
+  let measuredFiles = 0;
   let lastLoggedAt = 0;
   const progress = (report: InstallProgressReport) => {
     const phaseChanged = report.phase !== lastReport?.phase;
@@ -262,6 +264,7 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
     published = false;
     idle = false;
     measuredBytes = 0;
+    measuredFiles = 0;
     lastReport = undefined;
     env = baseEnv;
     attemptAbort = new AbortController();
@@ -292,13 +295,20 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
       if (distribution.kind === 'npm') {
         measured.push(path.join(root, 'data', 'downloads', 'node'), path.join(root, 'data', 'installs', 'node'), path.join(root, 'cache', 'npm'));
       }
-      // store 是各家共用的:量表只数这次开工之后写进来的文件(ctime),读数单调,真卡死时一个字节都不涨。
+      // store 是各家共用的:量表只数这次开工之后写进来的文件(ctime)。真卡死时读数一点不变。
+      // 看门狗问的是「这一分钟有没有动静」,❌ 不是「有没有创新高」:mise 解完 node 会删掉下载包,读数随之下降,
+      // 之后 aube store 的真实增长追不回旧高点,按新高判就会把正在装的误判成卡住(Windows 实测,gugu-dev#1838)。
       meter = startInstallProgressMeter({
         dirs: measured,
-        onSample: (sample) => { if (sample.bytesDone > measuredBytes) { measuredBytes = sample.bytesDone; touch(); } },
+        onSample: (sample) => {
+          if (sample.bytesDone === measuredBytes && sample.files === measuredFiles) return;
+          measuredBytes = sample.bytesDone;
+          measuredFiles = sample.files;
+          touch();
+        },
       });
       let lastPhase: string | undefined;
-      let lastBytes = 0;
+      let lastActivity: string | undefined;
       // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
       // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
       // 「解析中」。这里只挡回退,❌ 不加工数字。
@@ -312,10 +322,12 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
       await run(installArgs, true, (line) => {
         const report = miseProgress(line, Date.now() - started);
         if (!report) return;
+        // Any change in mise's own tool line is activity, whatever phase it names: aube's `fetching … 412/669 pkgs ·
+        // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
+        const activity = miseLineActivity(line);
+        if (activity !== lastActivity) { lastActivity = activity; touch(); }
         if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
-        if (report.phase !== lastPhase || (report.bytesDone ?? 0) > lastBytes) touch();
         lastPhase = report.phase;
-        lastBytes = report.bytesDone ?? lastBytes;
         progress(report);
       });
       clearTimeout(timer);
