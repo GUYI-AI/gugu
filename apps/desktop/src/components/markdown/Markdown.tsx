@@ -48,7 +48,7 @@ import { MentionPill } from './MentionPill'
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
 import { revealMarkdownAnchor } from './revealAnchor'
-import { followLink } from '../../lib/guguLinks'
+import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { rehypeSourceLines } from './sourceLines'
 import type { PluggableList } from 'unified'
@@ -249,7 +249,8 @@ export const Markdown = memo(function Markdown({
         }
         const onClick = (event: WebLinkClick & { preventDefault(): void }) => {
           // A link the host did not claim goes to the system browser only if it is a web, mail or phone link.
-          if ((href && ((messageRef.current ? followLink(href, { message: messageRef.current }) : followLink(href)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
+          const link = href && (event.metaKey || event.ctrlKey) ? besideLink(href) : href
+          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
         }
         const groupFile = href ? parseGroupFileLink(href) : null
         const classes = typeof rest.className === 'string' ? rest.className.split(/\s+/) : []

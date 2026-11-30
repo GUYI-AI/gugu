@@ -88,8 +88,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const [chatRestNarrow, setChatRestNarrow] = useState<boolean>();
   const tools = panes?.tools;
   // The tools on their way off (hidden): their tabs leave with their page (@@@leaving-panes), ❌ before it.
-  const leaving = mode === 'hidden' && !!tools && !layout.narrow && layout.isPaneShown(tools.paneId);
-  const divided = (mode === 'split' || leaving) && !!tools && !layout.narrow;
+  const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
+  const divided = (mode === 'split' || leaving) && !!tools;
   const toolsFirst = divided && layout.groups[0] === tools;
   // Side by side with the tools on the right, the conversation and the tools are two cards (index.css): each card gives half
   // the gutter out of its slot, and the conversation's slot ends in the divider's pixel.
@@ -145,7 +145,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     return undefined;
     // Run again when what is placed changes (the columns, the card, the side the tools are on), ❌ on every render: each run
     // reads the workspace's style, which mid-move or mid-drag restyled the page in the middle of the frame.
-  }, [edge, panes, tools, mode, layout.narrow, divided, toolsFirst, toolCard, leaving]);
+  }, [edge, panes, tools, mode, divided, toolsFirst, toolCard, leaving]);
   if (!panes || !mode) return null;
   const { chat } = panes;
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);
@@ -157,8 +157,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';
 
-  // The conversation's head and the tools' strip are always the same two parts: beside the tools, in their full view or
-  // narrow (one page at a time: stacked, index.css [data-chat-one-page]) alike. Where one page shows at a time the capsule is the conversation's
+  // The conversation's head and the tools' strip are always the same two parts: two cards side by side however narrow the
+  // block, stacked in the tools' full view (index.css). There one page shows at a time and the capsule is the conversation's
   // tab: while the conversation is away it is not active, and pressing it brings it back (GenericTabItem / ChatTabChip).
   const chatShown = layout.isPaneShown(chat.paneId);
   const chatTitle = (
@@ -168,7 +168,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       className={toolCard ? 'min-w-0 flex-none' : 'min-w-0 flex-1'} style={CAPSULE_BAR_STYLE}>
       <PaneProvider group={chat} passive isFocusedPane={layout.activePaneId === chat.paneId}>
         <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout }}>
-          <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : actions} restNarrow={divided ? chatRestNarrow : undefined}>
+          <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : <div ref={measureCapsuleActions} className="flex">{actions}</div>} restNarrow={divided ? chatRestNarrow : undefined}>
             {tab && Title ? <Title tab={{ ...tab, isActive: chatShown }} host={chat.pane} ctx={chat.pane.ctx} /> : null}
           </TabStripShell>
         </ChatWorkspaceTabContext.Provider>
@@ -184,7 +184,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const actionRow = (
     <TabBarActionRow>
       {mode === 'empty' && <PaneProvider group={chat} passive isFocusedPane>{addTab}</PaneProvider>}
-      {tabsVisible && tools && !layout.narrow && (
+      {tabsVisible && tools && (
         <Button size="icon-sm" variant="ghost" title={maximize} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
           <Maximize2 className="size-3.5" />
         </Button>
@@ -219,8 +219,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     </div>
   );
   return (
-    <div ref={header} className="relative flex min-w-0 shrink-0" data-chat-workspace-header={mode} data-chat-tool-cards={toolCard ? '' : undefined}
-      data-chat-one-page={full || layout.narrow ? '' : undefined}>
+    <div ref={header} className="relative flex min-w-0 shrink-0" data-chat-workspace-header={mode} data-chat-tool-cards={toolCard ? '' : undefined}>
       {/* Clipped (the tools' tabs ride their page in from the edge); the cards' half-pixel rings may show past it. */}
       <div className={cn('flex min-w-0 flex-1', divided && 'relative overflow-clip', toolCard && '[overflow-clip-margin:1px]')}>
         {toolsFirst && toolTabs}
@@ -231,7 +230,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           float at the top right as one row and take no width, so the capsule centres on the whole card. Beside tools or
           merged into one strip they share the row. The tools going off (hidden, still on the track) take their strip with them
           but not these buttons: they are the header's from the frame the tools are hidden, ❌ after they land. */}
-      {floating ? <div ref={measureFloatingActions} className="absolute inset-y-0 right-0 flex" data-chat-capsule-actions="">
+      {floating ? <div ref={measureCapsuleActions} className="absolute inset-y-0 right-0 flex" data-chat-capsule-actions="">
         <div className="flex [--tabbar-actions-edge-gap:0px]">{actions}</div>{actionRow}
       </div> : !toolCard && actionRow}
     </div>
@@ -239,11 +238,12 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
 });
 
 /**
- * The capsule row's floating buttons take no width, so the capsule centred on the card could run under them in a narrow
- * block. Their width is written on the header (--capsule-actions-lane); the capsule's layer keeps that much clear on its right
- * (index.css .conversation-capsule-layer): centred while there is room, never under a button.
+ * The capsule is centred on the whole card, so it could run under the block's buttons on its right in a narrow card (they
+ * float on the capsule row, or sit at the end of the card's head beside the tools). Their width is written on the header
+ * (--capsule-actions-lane); the capsule's layer keeps that much clear on its right (index.css .conversation-capsule-layer):
+ * centred while there is room, never under a button.
  */
-function measureFloatingActions(row: HTMLDivElement | null): (() => void) | undefined {
+function measureCapsuleActions(row: HTMLDivElement | null): (() => void) | undefined {
   const header = row?.closest<HTMLElement>('[data-chat-workspace-header]');
   if (!row || !header || typeof ResizeObserver === 'undefined') return undefined;
   const write = () => header.style.setProperty('--capsule-actions-lane', `${row.getBoundingClientRect().width}px`);

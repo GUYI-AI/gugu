@@ -82,6 +82,15 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
   return i18n.t(`assistant:links.${key}`)
 }
 
+/**
+ * A link Ctrl/Cmd-clicked: a chat or a session opens beside what the screen view shows, the way a Ctrl/Cmd-click on its
+ * row does (the same session-page request). A message link and anything else open as a plain click would.
+ */
+export function besideLink(raw: string): string | OpenTarget {
+  const target = parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined })
+  return (target?.kind === 'chat' && !target.messageId) || target?.kind === 'session' ? { ...target, beside: true } : raw
+}
+
 let followed = 0
 /**
  * DOM callers claim synchronously; the one promise reports a failure through the existing notice host. A link followed

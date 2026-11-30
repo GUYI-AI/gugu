@@ -169,7 +169,7 @@ import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { handOffLegacyWechat } from './wechat/handoff'
 import { LegacyWechatStore } from './wechat/store'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
-import { createDesktopOwnedAgentChangesSubscription } from './owned-agent-changes'
+import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -805,6 +805,8 @@ if (hasSingleInstanceLock) {
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
+/** The connection runtime's start of hearing this account's connection changes; set once the session host booted. */
+let watchOwnerConnections: (() => void) | null = null
 // #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
 let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
@@ -2029,7 +2031,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
   deviceRuntimeHost ??= createDeviceRuntimeHostLoop({
     env: process.env,
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
-    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint() },
+    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections?.() },
     authProvider: hostAuthProvider,
     ownerWorkAllowed: async owner => SERVER_MODE || desktopClosureBootReady && !await desktopClosureHost().isPaused(owner),
     makeIdentityClient: (accessToken) =>
@@ -5215,6 +5217,14 @@ app.whenReady().then(async () => {
           notification.once('failed', (_event, error) => { notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`) })
           notification.show()
         })
+      },
+      changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('password-vault').warn({}, message),
+        topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
+      atMachine: (listener) => {
+        const stop = appPresence.subscribe(present => { if (present) listener() })
+        powerMonitor.on('unlock-screen', listener)
+        return () => { stop(); powerMonitor.removeListener('unlock-screen', listener) }
       } })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
@@ -5274,8 +5284,12 @@ app.whenReady().then(async () => {
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
       local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
-      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry during host activity'),
+      subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('owner-connections').warn({},message),
+        topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
+      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
     })
+    watchOwnerConnections = ownerConnections.watch
     emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {

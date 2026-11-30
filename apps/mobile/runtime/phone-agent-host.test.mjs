@@ -25,7 +25,7 @@ function fakeCloud() {
   const calls = []
   const messages = []
   const notices = []
-  const inboxRows = []
+  const inboxRows = [], delivered = []
   const history = []
   const devices = []
   const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机 Agent', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
@@ -118,8 +118,9 @@ function fakeCloud() {
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
       if (name === 'complete_agent_provision') { assert.equal(provision.phase, 'ready'); provision.phase = 'completed'; return { already: false } }
       if (name === 'pull_agent_inbox_v2') return inboxRows
-      if (name === 'messages_by_id_as') return history.filter((row) => row.chat_id === args.p_chat_id && (args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id === args.p_id))
-      if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
+      // A delivered message stays readable in its chat (a reply reads its source, and its thread, as the agent).
+      if (name === 'messages_by_id_as') return [...history, ...delivered].filter((row) => row.chat_id === args.p_chat_id && (args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id === args.p_id))
+      if (name === 'mark_read_on_deliver') { delivered.push(...inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1)); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
       if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }

@@ -261,8 +261,8 @@ function InnerLayout({
   }, [mobile])
   useEffect(() => () => composerFocusCleanupRef.current?.(), [])
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
-  const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false): string | null => {
-    if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose)) return 'tasks'
+  const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false, beside = false): string | null => {
+    if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, beside)) return 'tasks'
     if (!chatsAreBlocks) return null
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error(t('shell.errors.taskBridgeUnavailable'))
@@ -274,14 +274,14 @@ function InnerLayout({
     } else if (purpose) sessionPage.openChat(chatId, false, purpose)
     // `within`: opened from inside a conversation on the screen (its profile card, a sender's name): that screen's entry keeps it.
     else if (within) sessionPage.openChat(chatId, false, undefined, true)
-    else sessionPage.openChat(chatId, false)
+    else sessionPage.openChat(chatId, beside)
     if (focus) focusComposerForUserEntry(focus, chatId)
     return chatSlotKey(chatId)
   }, [setActiveTab, chatsAreBlocks, focusComposerForUserEntry, openOwnedAgent, t])
-  const openChatTarget = useCallback((chatId: string, purpose?: 'resource'): string => {
+  const openChatTarget = useCallback((chatId: string, purpose?: 'resource', beside = false): string => {
     setOpenedPhoneApp(null)
     // A topic is a main conversation like any other (#62): it opens as itself, never beside its source.
-    const viewportKey = openChatBlock(chatId, undefined, undefined, undefined, undefined, purpose)
+    const viewportKey = openChatBlock(chatId, undefined, undefined, undefined, undefined, purpose, false, beside)
     if (!viewportKey) {
       enterChat(chatId)
       setActiveChatId(chatId)
@@ -308,7 +308,7 @@ function InnerLayout({
       setOpenedPhoneApp({ kind: page.kind, name: page.extensionName })
     },
     openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
-    openChat: openChatTarget,
+    openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
     openAssistant: () => {
       // A phone has no assistant surface of its own: its chat is any chat.
       if (mobile) return undefined

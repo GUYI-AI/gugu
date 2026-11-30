@@ -364,7 +364,7 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('one page at a time (full view, narrow), the head is still the conversation\'s capsule over a strip of only the tools; the capsule brings the conversation back', async () => {
+it('full view: one page at a time, the capsule brings the conversation back; narrow: still two cards side by side', async () => {
   const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
@@ -392,13 +392,14 @@ it('one page at a time (full view, narrow), the head is still the conversation\'
   expect(workspace.chatWorkspaceMode).toBe('full');
   await act(() => workspace.setChatToolLayout('split'));
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
-  await until('narrow, the head stacks: the strip under the capsule row', () => {
-    const strip = inside('[data-chat-tool-strip]')?.getBoundingClientRect();
-    const head = capsule()?.getBoundingClientRect();
-    return !!strip && !!head && strip.top >= head.bottom;
+  // Narrow is no special case: the two cards stay side by side, both pages live, each just narrower.
+  await until('narrow, both cards side by side', () => {
+    const chatBox = chat()?.getBoundingClientRect(), toolBox = tool()?.getBoundingClientRect();
+    return !!chatBox && !!toolBox && !chat()!.closest('[inert]') && !tool()!.closest('[inert]') && toolBox.left >= chatBox.right - 1
+      && chatBox.width > 0 && toolBox.width > 0 && toolBox.right <= 381;
   });
-  await away('narrow: the tool takes the page');
-  await back('narrow: the conversation returns');
+  expect(workspace.narrow).toBe(false);
+  expect(capsule()!.hasAttribute('data-tab-away'), 'both show: the capsule is not away').toBe(false);
   await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
   await until('showing, the capsule opens its card', () => !!card());
   expect(chat()).toBe(originalChat);

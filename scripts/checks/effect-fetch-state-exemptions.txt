@@ -33,6 +33,7 @@ components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - sta
 components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - polling the sign-in in progress until it finishes.
 components/usage/useUsageData.ts: effect-flow(command) - uploading this device's usage on open; the page shows the readings above, this only says it is syncing.
 features/team/TeamAuthPane.tsx: effect-flow(command) - Anonymous invitation verification is request-scoped authentication; its capability token stays in memory, never shared cache or persistence.
+features/team/TeamInviteDialog.tsx: effect-flow(command) - a resend chosen from the Invited menu starts its one send when its dialog opens; state holds only that send's receipt, and an unknown outcome is repeated only by the user.
 features/team/TeamTopupDialog.tsx: effect-flow(command) - settling this checkout consumes its original intent and refreshes the parent balance. Order data stays in the query; the asynchronous continuation only reports this interaction's refresh failure.
 hooks/useWakeCloudComputer.ts: effect-flow(command) - opening a page on a sleeping cloud computer wakes it once (a command); its state is read from the cloudComputer replica
 lib/sshLinkChannel.ts: reading-default(route) - routing decision of this moment (not drawn): a list not read yet routes through the cloud, as before it is read; `sshMachinesReady` is awaited first where it matters
