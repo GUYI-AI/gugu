@@ -227,7 +227,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       const result = fetch(`${local.baseUrl}/messages`, { method: 'POST', headers: { authorization: `Bearer ${local.apiKey}`, 'x-api-key': local.apiKey }, body: '{"stream":true} \n' })
       await issuing.promise
       expect(forwarded).toHaveLength(recovery === 'expired' ? 0 : 1)
-      replacement.resolve({ accessSessionId: 'fresh-session', relayUrl, token: 'raw-fresh-platform-token', model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages', expiresAt: new Date(Date.now() + 60_000).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [] })
+      replacement.resolve({ accessSessionId: 'fresh-session', relayUrl, token: 'raw-fresh-platform-token', model: 'glm-5.2-claude', modelId: 'glm-5.2', protocol: 'anthropic-messages', expiresAt: new Date(Date.now() + 900_000).toISOString(), contextWindow: null, switchableModels: [], membershipLocked: [] })
       await expect(resumed).resolves.toBe(true)
       expect(await (await result).text()).toBe('accepted')
       const accepted = { authorization: 'Bearer raw-fresh-platform-token', apiKey: 'raw-fresh-platform-token', body: '{"stream":true} \n' }
@@ -407,7 +407,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
       env: { OPENAI_BASE_URL: `${relayUrl}/v1`, OPENAI_API_KEY: 'sk-free' },
       access: {
         accessSessionId: 'sess-locked', relayUrl, token: 'sk-free', model: 'glm-5.3', modelId: 'glm-5.3',
-        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        protocol: 'openai-responses', expiresAt: new Date(Date.now() + 900_000).toISOString(),
         contextWindow: 1_000_000, reasoningEfforts: null, membershipLocked: ['glm-5.3'],
         switchableModels: [
           { id: 'glm-5.3', alias: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 1_000_000, reasoningEfforts: null },
