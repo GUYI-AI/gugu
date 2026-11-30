@@ -2184,14 +2184,35 @@ describe('AcpRuntime session manager', () => {
       await rt.dispose();
     });
 
-    it('a looser fallback than Auto still fails the start', async () => {
+    it('Auto with a model it cannot review, provider still in auto: the session moves to the read-only tier and says so', async () => {
+      const h = initialConfigProvider(() => options('auto', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: options(params.value, 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']),
+      }));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-glm-stays', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => call[0])).toEqual([
+        expect.objectContaining({ configId: 'mode', value: 'default' }),
+      ]);
+      await h.agent.called('prompt');
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-glm-stays'))).toContain('auto-review-unavailable');
+      await rt.dispose();
+    });
+
+    it('a provider fallback looser than Auto is not kept: the session moves to the read-only tier', async () => {
       const h = initialConfigProvider(() => options('bypassPermissions', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: options(params.value, 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']),
+      }));
       const rt = new AcpRuntime(h.deps);
       const started = await rt.startSession(makeStartInput({
         sessionId: 'conv-auto-loose', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
       }));
-      expect(started).toMatchObject({ success: false });
-      expect(h.agent.prompt).not.toHaveBeenCalled();
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => (call[0] as { value: string }).value)).toEqual(['default']);
       await rt.dispose();
     });
 

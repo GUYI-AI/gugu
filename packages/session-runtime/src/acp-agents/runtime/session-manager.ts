@@ -2717,18 +2717,27 @@ export class SessionManager implements InboundRouter {
         modeMap
       );
       // Auto (AI review) is declared by this provider but not offered for the model this session runs: the person chose
-      // the model, so the model stands. The provider already runs a tier of its own fallback (claude: Accept edits for
-      // an Auto request its model cannot serve); keep it when it is no looser than Auto, and say so with a way to change
-      // the permission. A looser or unknown tier still fails below.
+      // the model, so the model stands, and the session runs under the provider's own tier instead — the tier it fell
+      // back to when that is no looser than Auto, otherwise the provider's declared read-only tier (claude: `default`).
+      // The transcript says so, with a way to change the permission. No such tier ⇒ the start still fails below.
       if (wanted === 'ai-review' && modeMap?.['ai-review']) {
         const running = ladder.find((mode) => mode.id === options.selected);
-        if (running && running.rung !== 'ai-review' && running.rung !== 'full-access') {
-          this.deps.logger.warn('SessionManager: AI review is not offered for this model; the session keeps the provider tier', {
+        const kept = running && running.rung !== 'ai-review' && running.rung !== 'full-access' ? running : undefined;
+        const fallbackTier = kept ?? ladder.find((mode) => mode.id === modeMap['read-only']?.id);
+        if (fallbackTier) {
+          this.deps.logger.warn('SessionManager: AI review is not offered for this model; the session runs under a provider tier', {
             sessionId: input.sessionId,
             providerId: input.providerId,
-            running: running.id,
+            selected: options.selected,
+            applied: fallbackTier.id,
           });
-          return { code: 'auto-review-unavailable', detail: `AI review is not offered for this model; running '${running.id}'`, effectiveValue: running.rung };
+          if (fallbackTier.id !== options.selected) {
+            const applied = await record.cell.setMode(fallbackTier.id, { startupOnly: true });
+            if (!applied.success) {
+              throw new Error(`Failed to apply permission mode '${fallbackTier.id}' for a model without AI review`, { cause: applied.error });
+            }
+          }
+          return { code: 'auto-review-unavailable', detail: `AI review is not offered for this model; running '${fallbackTier.id}'`, effectiveValue: fallbackTier.rung };
         }
       }
       if (!fallback) {
