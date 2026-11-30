@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { ArrowLeft, ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
-import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb } from '@/lib/composerVerbBridge';
+import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
 import { useReplica } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
@@ -20,7 +20,7 @@ import { NewSessionComposer } from './new-session-page';
 import { sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
-import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, type GroupFolderChoice } from './group-agent-folder';
+import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, takeGroupCreationFolder, type GroupFolderChoice } from './group-agent-folder';
 
 const folderPrompts = ['groupAgent.explainFolder', 'groupAgent.fixTest', 'groupAgent.summarizeFile'] as const;
 const generalPrompts = ['groupAgent.research', 'groupAgent.releaseNotes', 'groupAgent.brainstormNames'] as const;
@@ -33,13 +33,14 @@ const pickerTrigger = 'inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-
 
 export function GroupAgentChatBody({ chatId, children }: { chatId: string; children: ReactNode }) {
   const verb = useComposerVerb(chatId);
+  const request = useComposerVerbRequest(chatId);
   const creating = verb === 'task' && readComposerVerbChat(chatId)?.joinable === true;
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div inert={creating} className={`flex min-h-0 min-w-0 flex-1 flex-col ${creating ? 'opacity-[.32]' : ''}`}>
         {children}
       </div>
-      {creating ? <GroupAgentCreation key={chatId} chatId={chatId} /> : <ComposerVerbDock chatId={chatId} />}
+      {creating ? <GroupAgentCreation key={`${chatId}:${request}`} chatId={chatId} /> : <ComposerVerbDock chatId={chatId} />}
     </div>
   );
 }
@@ -47,7 +48,10 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
   const draftKey = taskDispatchDraftKey(chatId);
-  const [selection, setSelection] = useState<Selection>();
+  const [selection, setSelection] = useState<Selection | undefined>(() => {
+    const folder = takeGroupCreationFolder(chatId);
+    return folder ? { deviceId: folder.deviceId, folder } : undefined;
+  });
   const [folderSearch, setFolderSearch] = useState('');
   const [browsing, setBrowsing] = useState(false);
   const [browseFailed, setBrowseFailed] = useState(false);
