@@ -308,6 +308,7 @@ import {
   setSessionpageAgentCardRevoker,
 } from './sessionpage/emdash-agent-provisioning'
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage/sessionpage-rename-announcement'
+import { tellAgentItWasRenamed, type AgentRenamed } from './sessionpage/agent-rename-notice'
 import {
   demoteSessionpageDeliveryOwnerFromRegistration,
   runSessionpagePtyTeardownSteps,
@@ -4406,6 +4407,23 @@ function announceSessionpageAgentRename(rename: SessionpageAgentNameTaken): void
     })
 }
 
+/** #6593 主人改了 agent 的名字 ⇒ 告诉它自己的会话(见 agent-rename-notice.ts)。递不到只记一笔:名字本身已经改好了。 */
+function tellRenamedAgentsSession(rename: AgentRenamed): void {
+  void tellAgentItWasRenamed(getSessionpageLocalDelivery(), rename)
+    .then((verdict) => {
+      createLogger('sessionpage/provision').info(
+        { agentUserId: rename.agentUserId, to: rename.displayName, verdict },
+        '#6593 agent rename told to its session',
+      )
+    })
+    .catch((error: unknown) => {
+      createLogger('sessionpage/provision').warn(
+        { agentUserId: rename.agentUserId, error: error instanceof Error ? error.message : String(error) },
+        '#6593 agent rename could not be told to its session',
+      )
+    })
+}
+
 function loadEmdashBridge(): EmdashBridgeModule | null {
   if (emdashBridge) return emdashBridge
   try {
@@ -5292,8 +5310,10 @@ app.whenReady().then(async () => {
     emdash.setTaskNamer({
       defaultName: (provider, taken) => sessionpageIdentityHost.defaultTaskName(provider, taken),
       // A task rename renames its agent: the shell's contacts re-read the published name.
-      renameBound: async (sessionId, agentUserId, name) => {
+      renameBound: async (sessionId, agentUserId, name, source) => {
         await sessionpageIdentityHost.renameBound(sessionId, agentUserId, name)
+        // A person renamed the task: its agent learns its new name (an automatic first name is not news to it).
+        if (source === 'manual') tellRenamedAgentsSession({ agentUserId, displayName: name })
         sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, { agentUserId, displayName: name })
       },
     })
