@@ -23,7 +23,7 @@ vi.mock('./installed-extensions', () => ({
   // Read inside a reaction, it is tracked as the real one is: a new value whenever the list changed.
   peekInstalledAppsTracked: () => {
     const now = Object.fromEntries(versions);
-    return { appName: (id: string) => names[id], manifestFor: (id: string) => (now[id] ? { id, version: now[id] } : undefined) };
+    return { locale: 'en', appName: (id: string) => names[id], manifestFor: (id: string) => (now[id] ? { id, version: now[id] } : undefined) };
   },
 }));
 
@@ -43,7 +43,7 @@ describe('noticeAppsAutoUpdated', () => {
     noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.4.0', version: '0.5.0' }], asks: [] });
     expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title }))).toEqual([
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Kanban","version":"2.1.0"}' },
-      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedMany {"count":2,"names":"Kanban, Radar"}' },
+      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedMany {"count":2,"names":"Kanban and Radar"}' },
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Radar","version":"0.5.0"}' },
     ]);
   });

@@ -23,7 +23,8 @@ const asksKey = (id: string) => `app-update-asks:${id}`;
  * is allowed — the App's page, where its 「更新」 asks — or closed.
  */
 export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): void {
-  const nameOf = (id: string) => peekInstalledAppsTracked(hostKey)?.appName(id) ?? id;
+  const apps = peekInstalledAppsTracked(hostKey);
+  const nameOf = (id: string) => apps?.appName(id) ?? id;
   if (pass.updated.length > 0) {
     const updated = updatedThisRun.get(hostKey) ?? new Map<string, AppAutoUpdate>();
     updatedThisRun.set(hostKey, updated);
@@ -35,7 +36,7 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       tier: 'info',
       title: all.length === 1
         ? translateSessionMessage('extensions.autoUpdatedOne', { name: nameOf(all[0]!.id), version: all[0]!.version })
-        : translateSessionMessage('extensions.autoUpdatedMany', { count: all.length, names: all.map((update) => nameOf(update.id)).join(', ') }),
+        : translateSessionMessage('extensions.autoUpdatedMany', { count: all.length, names: new Intl.ListFormat(apps?.locale, { type: 'conjunction' }).format(all.map((update) => nameOf(update.id))) }),
       onDismiss: () => updatedThisRun.delete(hostKey),
     });
   }
