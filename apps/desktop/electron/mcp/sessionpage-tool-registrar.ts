@@ -1,3 +1,4 @@
+import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 // 会话页两个工具域(session_* / app_*)共用的注册机:zod 校验交给 SDK、
 // typed id 双向编解码、test-only 审计、错误走 isError。域的定义各住各的文件
 // (gugu-session-tool.ts / gugu-extension-tool.ts),这里只有跨域一致的机制 —— 单 server 下
@@ -98,10 +99,20 @@ function decodeAction(action: SessionDispatchAction): SessionDispatchAction {
  * The chat_id boundary of the session_* / app_* domains: an action's `chat_id` reaches the host as the chat's UUID, read by
  * the message tools' own resolver (public_id, owner address); one it cannot name fails at the tool, never further down.
  */
-export function withResolvedChatId(dispatch: SessionDispatcher, resolveChatId: (chatId: string) => Promise<string>): SessionDispatcher {
+export function withResolvedChatId(
+  dispatch: SessionDispatcher,
+  resolve: { chat: (chatId: string) => Promise<string>; ownerGroup: (chatId: string) => Promise<string> },
+): SessionDispatcher {
   return async (action, signal) => {
     const chatId = (action as { chat_id?: unknown } | null)?.chat_id
-    return dispatch(typeof chatId === 'string' ? { ...(action as object), chat_id: await resolveChatId(chatId) } : action, signal)
+    const spawn = (action as { action?: unknown } | null)?.action === 'spawn'
+    if (chatId === NOT_IN_ANY_CHAT && spawn) {
+      const { chat_id: _none, ...rest } = action as { chat_id?: unknown }
+      return dispatch(rest as typeof action, signal)
+    }
+    if (typeof chatId !== 'string') return dispatch(action, signal)
+    const resolved = await (spawn ? resolve.ownerGroup : resolve.chat)(chatId)
+    return dispatch({ ...action, chat_id: resolved }, signal)
   }
 }
 

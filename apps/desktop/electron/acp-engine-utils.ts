@@ -19,7 +19,7 @@ import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolGroupOf, type GuguToolsOff } from '../src/session/shared/gugu-tool-groups'
@@ -282,11 +282,12 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // 两种固定角色工具面各自复用前缀,不是按会话的动态授权清单。
   if (getContext().runSessionAction || getContext().runExtensionAction) {
     // A chat named to session_* / app_* is resolved as message tools resolve it; without a Gugu identity there is no one to ask.
-    const resolveChatId = async (chatId: string) => {
+    const socialResolver = (resolveOf: typeof resolveChatIdOf) => async (chatId: string) => {
       const context = getContext()
       if (context.kind !== 'social') throw new Error(`chat_id ${chatId}: naming a chat needs a session with a Gugu identity`)
-      return await resolveChatIdOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
+      return await resolveOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
     }
+    const resolveChatId = { chat: socialResolver(resolveChatIdOf), ownerGroup: socialResolver(resolveOwnerGroupOf) }
     const sessionDispatcher: SessionDispatcher | undefined = getContext().runSessionAction
       ? withResolvedChatId(async (action, requestSignal) => {
           const run = getContext().runSessionAction

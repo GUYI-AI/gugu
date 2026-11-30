@@ -607,6 +607,9 @@ export const AGENT_SESSION_ACTIONS = [
   'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
 
+/** An explicit session_spawn chat_id that leaves the child outside any chat. */
+export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
+
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
 export const SESSION_DETAILS_BATCH_SIZE = 32;
 /** Previews read at the same time inside one get_many batch: bounded (never the unbounded per-row Promise.all), but enough to overlap file reads with parsing. */
