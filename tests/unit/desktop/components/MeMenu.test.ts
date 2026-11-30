@@ -74,7 +74,7 @@ describe('my menu at the foot of the sidebar', () => {
 
 describe('剩余积分 in my menu', () => {
   it('shows what can be spent (plan period plus wallet, less holds), not the wallet alone', async () => {
-    const { menuCredits } = await import('../../../../apps/desktop/src/components/me/MeMenu')
+    const { menuCredits } = await import('../../../../apps/desktop/src/components/me/menuCredits')
     const { formatCredits } = await import('../../../../apps/desktop/src/lib/billing')
     const power = { spendable: 3014.25 } as never
     expect(menuCredits({ state: 'value', balance: 14.25, power } as never)).toBe(formatCredits(3014.25))
