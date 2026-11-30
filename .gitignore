@@ -47,8 +47,6 @@ playwright-report/
 # Audit screenshots
 *.png
 !public/assets/**/*.png
-# README 主图(docs/assets);release 「assets」已到 GitHub 1000 个附件上限
-!docs/assets/*.png
 # 打包输入要入库:托盘/菜单栏图标与 macOS 三态包图层(scripts/build/gen-tray-icons.py、gen-app-icons.py 生成,打包清单直接引用)和它们的源图
 !build-resources/**/*.png
 # 安卓通知小图标,同一脚本同源生成(capacitor.config.ts 的 LocalNotifications.smallIcon 引用)
