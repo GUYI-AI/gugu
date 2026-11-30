@@ -46,6 +46,8 @@ interface Window {
     subscribeLocalDeviceIdentified: (callback: () => void) => () => void
     showNotification: (payload: { title: string; body?: string; chatId?: string | null }) => Promise<unknown>
     getLocalDeviceSelfSnapshot: () => Promise<unknown>
+    prepareAccountIdentityMigration: (ownerId: string) => Promise<void>
+    finishAccountIdentityMigration: (ownerId: string) => Promise<void>
     writeHumanAuthSession: (session: unknown) => Promise<void>
     clearHumanAuthSession: (reason: 'signed-out' | 'lost') => Promise<void>
     notifyDeviceCommandsChanged: () => void

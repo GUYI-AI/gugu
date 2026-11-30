@@ -2828,6 +2828,31 @@ ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) =>
   if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
   return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
 })
+let identityMigrationOwner: string | null = null
+ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string' || humanAuthUserId() !== ownerId || identityMigrationOwner) {
+    throw new Error('Account identity migration owner changed')
+  }
+  identityMigrationOwner = ownerId
+  try {
+    // Stop local engines through their normal lifecycle. Conversation records and
+    // task ledgers remain; no process or window belonging to another owner is reaped.
+    if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(ownerId)
+    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
+    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
+  } catch (error) {
+    identityMigrationOwner = null
+    if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(ownerId)
+    throw error
+  }
+})
+ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || ownerId !== identityMigrationOwner) return
+  identityMigrationOwner = null
+  if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(String(ownerId))
+})
 ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
   return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
