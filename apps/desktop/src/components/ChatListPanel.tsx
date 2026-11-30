@@ -677,7 +677,7 @@ export function ChatListPanel({
   }, [chats, listQuery, selectedChatId, drafts, projectGroupChats, shownAsLead, mobile, agentHomes, inSidebar])
   const isTopLevel = (c: ChatItem) => isTopLevelChatRow(c, topicNesting, isListed, matchesSearch)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
-  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats.filter((chat) => !isDuplicateAssistantChat(chat, assistantShell)), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
+  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats.filter((chat) => chat.id !== shownAsLead), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
   // B3: while the pointer is over the list a row does not move out from under it; the newest-first order returns on leaving.
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)

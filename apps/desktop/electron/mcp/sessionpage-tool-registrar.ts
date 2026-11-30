@@ -112,7 +112,7 @@ export function withResolvedChatId(
     }
     if (typeof chatId !== 'string') return dispatch(action, signal)
     const resolved = await (spawn ? resolve.ownerGroup : resolve.chat)(chatId)
-    return dispatch({ ...action, chat_id: resolved }, signal)
+    return dispatch({ ...(action as object), chat_id: resolved } as typeof action, signal)
   }
 }
 
