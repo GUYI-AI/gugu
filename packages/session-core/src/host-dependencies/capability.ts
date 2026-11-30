@@ -272,6 +272,12 @@ const hostDependencyBaseSchema = z.object({
   /** Skip executing the CLI after resolving its path.
    *  Use for CLIs whose version command has project-local side effects. */
   skipVersionProbe: z.boolean().optional(),
+  /**
+   * `node-script`: the program is a Node script the plugin runs with its own Node (zcode's `zcode.cjs`).
+   * Discovery accepts only `.js`/`.cjs`/`.mjs` files or files with a `node` shebang; a native executable of
+   * the same name (the ZCode desktop app the .deb links as `/usr/bin/zcode`) is skipped. Absent = any file.
+   */
+  programKind: z.literal('node-script').optional(),
   /** Vendor locations tried after PATH. Windows installers can declare an InstallLocation key under Software. */
   knownPaths: z.object({
     macos: knownPathList.optional(),
