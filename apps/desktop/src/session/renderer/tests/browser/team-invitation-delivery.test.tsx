@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { i18n } from '@/i18n'
 import { TeamProvider, TeamAccessGate } from '@/features/team/context'
