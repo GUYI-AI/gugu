@@ -13,7 +13,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { agentSettings } from '@renderer/lib/stores/agent-replicas';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 
-const f = vi.hoisted(() => ({ install: vi.fn(), update: vi.fn(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
+const f = vi.hoisted(() => ({ install: vi.fn(), update: vi.fn(), cancelInstall: vi.fn(async () => true), progress: new Set<(progress: unknown) => void>(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
 const codex = { id: 'codex', name: 'Codex', status: 'missing', reading: 'not-detected', command: 'codex',
   installOptions: [{ method: 'mise', command: 'mise install http:gugu-codex', target: { kind: 'mise' } }],
   capabilities: { hostDependency: { updates: { kind: 'none' }, uninstall: { kind: 'none' } } },
@@ -24,6 +24,7 @@ const current = () => f.override ?? ({ ...codex, ...installState() });
 // Only transport replies are fixtures; the dialog, InstallSection and the install store are real.
 vi.mock('@renderer/lib/ipc', async original => {
   const actual = await original<typeof import('@renderer/lib/ipc')>();
+  const { agentInstallProgressChannel } = await import('@shared/events/appEvents');
   const agents = {
     listManagement: async () => [current()],
     getManagement: async () => current(),
@@ -32,9 +33,12 @@ vi.mock('@renderer/lib/ipc', async original => {
     listAgentInstallationStatus: async () => [f.override ?? { id: 'codex', ...installState(), used: { kind: 'auto' }, installations: [] } as unknown as AgentInstallationStatus],
     getSettings: async () => ({ value: f.config, defaults: {}, overrides: {} }),
     getInstallSourceVersions: async () => ({ sources: [] }),
-    install: f.install, update: f.update, getManagedVersions: async () => ({ currentVersion: '', versions: [] }),
+    install: f.install, update: f.update, cancelInstall: f.cancelInstall, getManagedVersions: async () => ({ currentVersion: '', versions: [] }),
   };
-  return { ...actual, rpc: { ...actual.rpc, agents }, rpcOn: () => ({ agents }), events: { on: () => () => {} } };
+  return { ...actual, rpc: { ...actual.rpc, agents }, rpcOn: () => ({ agents }), events: { on: (channel: unknown, listener: (progress: unknown) => void) => {
+    if (channel !== agentInstallProgressChannel) return () => {};
+    f.progress.add(listener); return () => f.progress.delete(listener);
+  } } };
 });
 vi.mock('@renderer/lib/hooks/use-toast', async original => ({ ...await original<typeof import('@renderer/lib/hooks/use-toast')>(), toast: vi.fn() }));
 vi.mock('./market-detail-agent-devices', () => ({ MarketAgentDevices: () => null }));
@@ -161,4 +165,34 @@ it.each([true, false])('keeps the update action consistent with the refreshed de
   await act(async () => open());
   await until('the device version is rendered after reopening', () => document.querySelector('[data-testid=market-detail-dialog]')?.textContent?.includes(remaining ? 'v2.1.278' : 'v2.1.332') === true);
   expect(!!button()).toBe(remaining);
+});
+
+// The market detail used to spin a bare 'Downloading…' through every stage and every source switch.
+it('shows the settings install row while installing: stage, source switch, measured bytes, cancel', async () => {
+  f.install.mockReturnValue(new Promise(() => {}));
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider>
+    <AgentAppDetailDialog agentId='codex' onClose={() => {}} onCreate={() => {}} />
+  </SessionLocalizationProvider></QueryClientProvider>));
+  const install = () => [...document.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('extensions.installAction'));
+  await until('the Install button is offered', () => !!install());
+  await act(async () => install()!.click());
+  const row = () => document.querySelector<HTMLElement>('[data-testid=market-detail-install-progress]');
+  await until('the progress row replaces the Install button', () => !!row() && !install());
+  const emit = (progress: object) => act(async () => { for (const listener of f.progress) listener({ providerId: 'codex', elapsedMs: 1, ...progress }); });
+
+  await emit({ phase: 'resolving', sourceSwitched: true });
+  expect(row()!.textContent).toContain(translateSessionMessage('agentsPage.phaseResolving'));
+  expect(row()!.textContent).toContain(translateSessionMessage('agentsPage.installSourceSwitched'));
+
+  await emit({ phase: 'downloading', bytesDone: 4_000_000, sourceSwitched: true });
+  expect(row()!.textContent).not.toContain('%');
+  expect(row()!.querySelector('[data-testid=install-progress-track]')).toBeNull();
+
+  await emit({ phase: 'downloading', bytesDone: 5_000_000, bytesTotal: 20_000_000, sourceSwitched: true });
+  expect(row()!.textContent).toContain('25%');
+  expect(row()!.querySelector('[data-testid=install-progress-determinate]')).not.toBeNull();
+
+  const cancel = [...row()!.querySelectorAll('button')].find(b => b.textContent === translateSessionMessage('agentsPage.installCancel'));
+  await act(async () => cancel!.click());
+  expect(f.cancelInstall).toHaveBeenCalledExactlyOnceWith('codex');
 });

@@ -12,8 +12,17 @@
 //
 // 片数:可用核数(槽位机按 GUGU_CI_SLOT_COUNT 平分),最多 MAX_SHARDS。
 // 只给全量用:除 `--project <名>` 之外还带了别的位置参数(文件过滤)就不分片,原样跑一个进程。
+//
+// @@@shard-ports (GUYI-AI/gugu-dev#1834) — 每一片的每个浏览器 project 都起一个 vite 服务。从前它们都从 vitest 的
+// 默认端口 63315 往上「占了就换下一个」,同一端口号在 `::1` 与 `127.0.0.1` 上可以各被一个进程占着,页面按
+// "localhost" 连过去就可能落到别的分片(或别的车道留下的孤儿)的服务上:`Failed to fetch dynamically imported
+// module` / `Cannot connect to the iframe`,连接一断 vitest 就再也不退出,整片挂到闸的上限。
+// 现在由这里一次性向系统要好每片每个 project 的空闲端口(先全部占住再一起放开,片与片之间不会重号),经
+// GUGU_BROWSER_API_PORTS 交给分片;vitest.config.ts 用它固定 `browser.api.port` 并开 strictPort ——
+// 端口被抢走就在启动时响亮失败,❌ 不再悄悄换一个。
 import { spawn } from 'node:child_process'
 import { availableParallelism } from 'node:os'
+import { createServer } from 'node:net'
 import { createInterface } from 'node:readline'
 import { browserShardPlan } from './vitest-browser-shard-plan.mjs'
 
@@ -23,11 +32,33 @@ const cores = Math.floor(availableParallelism() / (process.env.GUGU_CI_SLOT_ID &
 // Fixing the denominator is required even if hosted runners report different CPU counts.
 const { args, total, shards } = browserShardPlan(process.argv.slice(2), cores)
 
+const projects = args.flatMap((arg, i) => args[i - 1] === '--project' ? [arg] : arg.startsWith('--project=') ? [arg.slice(10)] : [])
+
+/** One free loopback port per shard and project, all held until every one is known, so no two of them coincide. */
+async function reservePorts(count) {
+  const servers = []
+  try {
+    for (let i = 0; i < count; i += 1) {
+      const server = createServer()
+      servers.push(server)
+      await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+    }
+    return servers.map(server => server.address().port)
+  } finally {
+    await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))))
+  }
+}
+const ports = await reservePorts(shards.length * projects.length)
+const portsOf = shardIndex => JSON.stringify(Object.fromEntries(
+  projects.map((project, p) => [project, ports[shardIndex * projects.length + p]]),
+))
+
 const children = []
-const run = ({ index, total: globalTotal }) => new Promise(resolve => {
+const run = ({ index, total: globalTotal }, shardIndex) => new Promise(resolve => {
   const shardArgs = globalTotal > 1 ? [`--shard=${index}/${globalTotal}`] : []
   const child = spawn(process.execPath, ['node_modules/vitest/vitest.mjs', 'run', ...args, ...shardArgs], {
     stdio: total > 1 ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+    env: { ...process.env, GUGU_BROWSER_API_PORTS: portsOf(shardIndex) },
   })
   children.push(child)
   if (total > 1) {
@@ -40,7 +71,7 @@ const run = ({ index, total: globalTotal }) => new Promise(resolve => {
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => children.forEach(child => child.kill(signal)))
 
-const results = await Promise.all(shards.map(run))
+const results = await Promise.all(shards.map((shard, i) => run(shard, i)))
 const failed = results.filter(r => r.code !== 0)
 if (total > 1) {
   console.log(`\nbrowser shards: ${total - failed.length}/${total} passed` +
