@@ -1561,6 +1561,13 @@ describe('#2503 平台凭据随会话续期（含存量 helper 兼容）', () =>
     await releasePlatformModelForSession(SESSION)
     await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
   })
+  it('a stop whose revoke fails still releases the session; only closure reports the ticket unconfirmed', async () => {
+    await startClaudeHelperSession()
+    revokePlatformModelAccess.mockRejectedValue(new Error('controlled egress outage'))
+    await expect(releasePlatformModelForSession(SESSION)).resolves.toBeUndefined()
+    expect(heldPlatformModelForSession(SESSION)).toBeNull()
+    await expect(releasePlatformModelForClosure(SESSION, 'sess-1')).rejects.toThrow('unconfirmed')
+  })
   it('closure for old G1 cannot release the next native lifetime on the same session', async () => {
     await startClaudeHelperSession(); await releasePlatformModelForSession(SESSION)
     platformLaunch('glm-5.2-claude', TTL_MS, undefined, [], 'new-lifetime')
