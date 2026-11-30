@@ -51,9 +51,11 @@ function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const known = ended.get(turn);
   if (known?.by === by) return known.turn;
   const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
-  // The runtime says how the turn ended (turn-identity C6); the record may say why, when the runtime could not.
-  const said = by.outcome?.kind === 'error' && by.outcome.detail === undefined && turn.outcome?.kind === 'error' ? turn.outcome.detail : undefined;
-  const outcome = by.outcome ? (said !== undefined ? { ...by.outcome, detail: said } : by.outcome) : turn.outcome;
+  // The runtime says that and how the turn ended (turn-identity C6). An error it can name only by a generic code takes
+  // the record's account of why, as the record wrote it (its detail and what it said), when the record has one.
+  const bare = by.outcome?.kind === 'error' && Object.keys(by.outcome).every(key => key === 'kind' || key === 'reason');
+  const why = turn.outcome?.kind === 'error' && (turn.outcome.detail !== undefined || turn.outcome.said !== undefined) ? turn.outcome : undefined;
+  const outcome = by.outcome ? (bare && why ? why : by.outcome) : turn.outcome;
   const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;

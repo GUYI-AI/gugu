@@ -36,11 +36,20 @@ describe('a recorded turn that ended abnormally', () => {
   });
 
   it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
-    const recordFailed = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' } as const;
+    // CodeBuddy's empty model stream as its record reads back (`turn_failed` with its sentence): detail and what it said.
+    const sentence = 'Empty stream: upstream gateway sent only placeholder chunks without any model output (chunks=0, bytes=0, elapsed=0ms)';
+    const recordFailed = { kind: 'error', reason: 'prompt_failed', detail: sentence, said: sentence } as const;
     const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: recordFailed })];
-    // The runtime failed it without a word (CodeBuddy's `cancelled` that nobody asked for): the record says why.
+    // The runtime failed it with only a generic code (CodeBuddy's `cancelled` that nobody asked for): the turn ends as the
+    // parent build showed it, the record's account whole, so its row says the same words (parent = branch).
     const failed = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [], [failed])[0]!.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' });
+    expect(withJournalTurns(record, [], [failed])[0]!.outcome).toEqual(recordFailed);
+    // A record that says no more than the runtime: the runtime's.
+    const bareRecord = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' } })];
+    expect(withJournalTurns(bareRecord, [], [failed])[0]!.outcome).toEqual(failed.outcome);
+    // A runtime error that names more than a code (a Gugu refusal) keeps its own account.
+    const refused = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [refused])[0]!.outcome).toEqual(refused.outcome);
     // The runtime's word stands over the record's, error or not (turn-identity C6).
     const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
     expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
