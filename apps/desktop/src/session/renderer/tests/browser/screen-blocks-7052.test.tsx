@@ -241,6 +241,12 @@ describe('一屏几块的骨架 (#7052)', () => {
     const keep = blockId(closed === 'topic' ? 'group' : 'topic');
     await until('a close action on each side', () => screenLayout.order.every(id => !!button(id)));
     const closing = button(blockId(closed))!;
+    const grip = (id: string) => document.querySelector<HTMLElement>(`[data-screen-block="${id}"] [data-block-grip]`)!;
+    // The × and the ⋮⋮ are one frame: pointing at the × shows the grip too.
+    await page.elementLocator(button(keep)!).hover();
+    await until('the hovered close action reveals its own grip', () =>
+      getComputedStyle(grip(keep)).opacity === '1' && getComputedStyle(grip(blockId(closed))).opacity === '0'
+    );
     const title = closing.closest('[data-screen-block]')!.querySelector<HTMLElement>('[data-chat-workspace-title]')!;
     await page.elementLocator(title).hover();
     await until('only the hovered header reveals its close action', () =>
