@@ -109,13 +109,15 @@ export function sameTurnKeys(turn: TranscriptTurn): readonly string[] {
 }
 
 /**
- * What an agent itself numbered in a turn: tool calls, its messages, the person's native message; and the receipt of
- * the native prompt the person's message was sent as (`host-prompts.ts`), which the runtime and the record both carry.
+ * What an agent itself numbered in a turn: tool calls, its messages, its context compactions (a `/compact` turn holds
+ * nothing else), the person's native message; and the receipt of the native prompt the person's message was sent as
+ * (`host-prompts.ts`), which the runtime and the record both carry.
  */
 export function identityKeys(turn: Pick<TranscriptTurn, 'items'>): Set<string> {
   const keys = new Set<string>();
-  const visit = (item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown>; toolCallId?: string; children?: unknown[] }) => {
+  const visit = (item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown>; toolCallId?: string; compactionId?: string; children?: unknown[] }) => {
     if (item.toolCallId) keys.add(`tool:${item.toolCallId}`);
+    if (item.kind === 'compaction' && item.compactionId) keys.add(`compaction:${item.compactionId}`);
     if ((item.kind === 'message' || item.kind === 'thinking') && item.id) {
       const native = item.role === 'user' ? item._meta?.guguNativeMessageId : undefined;
       // An item id is `${turn id}:message:${message id}`; the turn id differs between the runtime and a record.
