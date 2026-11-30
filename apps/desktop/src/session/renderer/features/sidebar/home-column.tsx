@@ -195,7 +195,7 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
     <div ref={hostRef} className="relative flex min-h-0 min-w-0 flex-1" data-block-home={homeKey ?? undefined}>
       {home ? (
         <PanelSlot track={track} id="inner">
-          <HomeColumnBody home={home} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
+          <HomeColumnBody home={home} place={blockId} active={home !== 'sample' && (content?.kind === 'project' || (content?.kind === 'chat' && content.chatId === home.chatId))} />
         </PanelSlot>
       ) : null}
       <div ref={contentCell} className="relative flex min-h-0 min-w-0 flex-1 flex-col" style={anchor} data-block-content="">

@@ -85,7 +85,7 @@ export const innerSidebarShownFor = observable.box<string | null>(null);
  * One block's column (@@@block-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
  * while the block shows that group itself (`active`), ❌ a topic or a task of it.
  */
-export const HomeColumnBody = observer(function HomeColumnBody({ home, active }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean }) {
+export const HomeColumnBody = observer(function HomeColumnBody({ home, active, place }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean; place: string }) {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
   // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
@@ -105,6 +105,7 @@ export const HomeColumnBody = observer(function HomeColumnBody({ home, active }:
       anchor={home}
       summary={summaries.get(home.chatId) ?? null}
       headActive={active}
+      place={place}
       agents={columnAgents(home, families, summaries, null, chatScope)}
     />
   );
@@ -114,11 +115,13 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
   anchor,
   summary,
   headActive,
+  place,
   agents,
 }: {
   anchor: InnerSidebarRoomAnchor;
   summary: ChatSummary | null;
   headActive: boolean;
+  place: string;
   agents: readonly ChatAgentEntry[];
 }) {
   const levelTwo = useInnerSidebarTopicsAll() === anchor.chatId;
@@ -129,7 +132,7 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
       {/* 群、项目同一个次序(第 16 版稿):「话题」在上、「智能体」在下。搜索图标在这一列里原地摊开全部话题(带搜索),
           收走下面的「智能体」,「搜索 / ‹ 返回」因此永远在同一个位置;主区照旧是当前会话。 */}
       <InnerModuleStack open={levelTwo ? 'topics' : null} modules={[
-        { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} levelTwo={levelTwo} view={topicsView} /> },
+        { id: 'topics', node: <InnerTopicsSection chatId={anchor.chatId} place={place} levelTwo={levelTwo} view={topicsView} /> },
         { id: 'agents', node: <InnerAgentsSection anchor={anchor} agents={agents} /> },
       ]} />
     </InnerSidebarFrame>
@@ -209,12 +212,12 @@ const InnerHeadRow = observer(function InnerHeadRow({
   );
 });
 
-const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, levelTwo, view }: { chatId: string; levelTwo: boolean; view: InnerSidebarTopicsView | null }) {
+const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place, levelTwo, view }: { chatId: string; place: string; levelTwo: boolean; view: InnerSidebarTopicsView | null }) {
   const { translate } = useSessionMessages();
   const collapsed = sidebarFolds.has('inner:topics');
   const slot = useCallback(
-    (element: HTMLDivElement | null) => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey(chatId), element),
-    [chatId]
+    (element: HTMLDivElement | null) => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey(chatId, place), element),
+    [chatId, place]
   );
   return (
     <SidebarGroup className="mb-2 flex shrink-0 flex-col" data-inner-sidebar-section="topics">

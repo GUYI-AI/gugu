@@ -270,7 +270,7 @@ describe('inner sidebar', () => {
     expect(host.querySelector('[data-inner-sidebar-section="agents"]')?.textContent).toContain('sidebar.agents');
     expect(sessionRows()).toEqual(['mine-in-group']);
     expect(agentsCount(), 'v16: no count beside Agents').toBeUndefined();
-    expect(readShellSlots()!.getSlots().has('inner-topics:group')).toBe(true);
+    expect(readShellSlots()!.getSlots().has(`inner-topics:group#${screenLayout.focusedBlockId}`), 'one topics slot per column').toBe(true);
   });
 
   it('a project: Topics above Agents, as a group (v16) — its own sessions plus agents created in its group with no project; members living elsewhere are not listed (#2599)', async () => {
