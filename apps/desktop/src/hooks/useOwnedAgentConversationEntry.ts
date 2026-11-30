@@ -40,7 +40,6 @@ export function useOwnedAgentConversationEntry(input: {
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
   // entry must not depend on the network-only contact relationship refresh.
-  // The account's assistant (its binding, the same read on desktop and phone): its chat is a chat, not an owned agent's task.
   const mine = useMyAssistant()
   const assistantId = mine.state === 'value' ? mine.value.agentId : null
   const current = useRef({ ...input, readChats, assistantId })
@@ -56,6 +55,7 @@ export function useOwnedAgentConversationEntry(input: {
     const store = state.readChats()
     const peer = state.chats().find(chat => chat.id === chatId && (chat.kind === 'dm' || chat.kind === 'ai'))?.peer_user_id ?? peerId
     const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
+    // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
     if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft
