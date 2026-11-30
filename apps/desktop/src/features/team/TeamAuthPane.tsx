@@ -126,7 +126,7 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
   return <div className={`gugu-auth-login gg-team-auth${step === 'choice' ? ' gg-team-auth-choosing' : ''}`}><header className="gugu-auth-heading">
     <img className="gugu-auth-logo" src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt="" draggable={false} />
     <h1 id="gugu-auth-title">{t(step === 'choice' ? 'chooseTeam' : 'loginTitle')}</h1>
-    <p>{step === 'choice' ? email ? <><strong>{email}</strong> {t('choiceTeamCount', { count: choices.length })}</> : t('chooseTeamHint') : invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
+    <p>{step === 'choice' ? email && !googleChoice.current ? <><strong>{email}</strong> {t('choiceTeamCount', { count: choices.length })}</> : t('chooseTeamHint') : invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
     {invitationLoading ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <form className="gugu-auth-form" onSubmit={event => { event.preventDefault(); if (!busy) void (step === 'email' ? send() : verify()) }}>
       {step === 'email' && <>
         {!invitationToken && mode === 'sign_in' && googleEnabled && <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{t('google')}</Button>}
