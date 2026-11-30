@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
-import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
+import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE, PREVIEW_SELECTION_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
 import { isFileZoomCommand } from '@/session/shared/preview/file-zoom';
 import { DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM, pinchZoom, clampZoom } from '@/session/shared/preview/pinch-zoom';
 import { useFileZoom, zoomForCommand } from './file-content-zoom';
@@ -61,6 +62,16 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
       const [source, frame] = [...frames.current].find(([, frame]) => frame.contentWindow === event.source) ?? [];
       if (!source || !frame) return;
       const data = event.data as { type?: string; href?: string; x?: number; y?: number; deltaY?: number; command?: unknown } | null;
+      if (data?.type === PREVIEW_SELECTION_MESSAGE_TYPE && source === visible) {
+        const pick = event.data as { text?: unknown; rect?: Partial<DOMRect> | null };
+        const { x, y, width, height } = pick.rect ?? {};
+        if (typeof pick.text === 'string' && pick.text.length > 0 && pick.text.length <= 16384
+          && typeof x === 'number' && Number.isFinite(x) && typeof y === 'number' && Number.isFinite(y)
+          && typeof width === 'number' && Number.isFinite(width) && width >= 0
+          && typeof height === 'number' && Number.isFinite(height) && height >= 0) {
+          htmlSelections.set(frame, { text: pick.text, rect: { x, y, width, height } });
+        } else htmlSelections.delete(frame);
+      }
       if (data?.type === PREVIEW_RESTORED_MESSAGE_TYPE || data?.type === PREVIEW_SCROLL_MESSAGE_TYPE || data?.type === PREVIEW_ZOOM_MESSAGE_TYPE) scripted.current.add(frame);
       // @@@link-gesture - the page is anyone's HTML and can post this itself; only a person's input in it opens a link.
       // The browser tells this window of input in its frames, so a click or key inside counts and a script on its own does
@@ -96,6 +107,7 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
           key={source}
           ref={frame => { if (frame) frames.current.set(source, frame); else frames.current.delete(source); }}
           title={fileName}
+          data-html-preview-frame=""
           name={`gugu-preview-${id}-${source}`}
           {...(pageDocument ? { srcDoc: pageDocument(source) } : { src: source })}
           // Keep the existing opaque sandbox; scroll/link messages never grant same-origin access.
@@ -104,6 +116,7 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
           onLoad={(event) => {
             if (source !== url) return;
             scripted.current.delete(event.currentTarget);
+            htmlSelections.delete(event.currentTarget);
             frames.current.get(source)?.contentWindow?.postMessage({ type: PREVIEW_SET_ZOOM_MESSAGE_TYPE, zoom }, '*');
             frames.current.get(source)?.contentWindow?.postMessage({ type: PREVIEW_RESTORE_MESSAGE_TYPE, ...(pendingAnchor.current === undefined ? scroll : { anchor: pendingAnchor.current }) }, '*');
             pendingAnchor.current = undefined;

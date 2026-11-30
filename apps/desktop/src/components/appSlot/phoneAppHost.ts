@@ -884,7 +884,7 @@ export function hostAppFrame(
         const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
           hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
             copy: (text) => platform.writeClipboardText(text),
-            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask),
+            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask, { guest: frame, container: null, x: menu.x, y: menu.y }),
           }, appItems) : appItems
         const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
         const item = picked === null ? undefined : findContentMenuItem(items, picked)

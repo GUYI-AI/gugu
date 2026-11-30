@@ -491,7 +491,9 @@ export const extensionHostActionHandlers: RendererRpcHandlers = {
   /** API 68 an App's file menu: the rows the window runs. */
   [APP_FILE_MENU_METHOD]: async (params: unknown) => {
     const { runAppFileMenu } = await import('../sessions/annotations/file-selection-overlay');
-    await runAppFileMenu(params as AppFileMenuAsk);
+    const ask = params as AppFileMenuAsk & { pageId: number; x: number; y: number };
+    const guest = ask.action === 'comment-selection' ? pageElement(ask.pageId) : undefined;
+    await runAppFileMenu(ask, guest ? { guest, container: auxWindows.layerOf(guest.ownerDocument), x: ask.x, y: ask.y } : undefined);
   },
   /** #50 An App's managing calls: the assistant page's own question, 开始转写 and 导出 Markdown, in this window. */
   [EXTENSION_CONFIRM_RESOURCE_REMOVAL_METHOD]: async (params: unknown) => {
