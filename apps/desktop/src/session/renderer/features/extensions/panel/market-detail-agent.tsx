@@ -74,10 +74,11 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const { installed, runnable, install, update, uninstall, busy, installing, updating, uninstalling, version, source, failure, check } = installation;
 
-  const actions = installing || updating || uninstalling ? (
+  // Installing and updating show the settings page's progress row below (installation.progress), with its own cancel.
+  const actions = installing || updating ? undefined : uninstalling ? (
     <Button disabled aria-busy>
       <Spinner size="sm" />
-      {translate(uninstalling ? 'extensions.uninstalling' : updating ? 'marketDetail.updating' : 'agentsPage.installingToGuguHome')}
+      {translate('extensions.uninstalling')}
     </Button>
   ) : installed ? (
     <>
@@ -125,7 +126,7 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpe
           { label: translate('extensions.infoCategory'), value: translate(agentMarketCategoryOf(agent.id) === 'general' ? 'agentsPage.detailGeneral' : 'agentsPage.detailCoding') },
         ]}
         subtitle={marketAgentDescription(agent, locale)}
-        notice={<>{notice}{failureNote}{!failure && !busy && !runnable && agent.lookup && <AgentLookupLine lookup={agent.lookup} onCheck={check} />}</>}
+        notice={<>{notice}{installation.progress && <div data-testid="market-detail-install-progress">{installation.progress}</div>}{failureNote}{!failure && !busy && !runnable && agent.lookup && <AgentLookupLine lookup={agent.lookup} onCheck={check} />}</>}
         onUninstall={uninstall && !busy ? () => requestUninstall(agent.name, uninstall) : undefined}
         alternate={installed ? { shown: advancedOpen, view: installation.advanced } : undefined}
       >
