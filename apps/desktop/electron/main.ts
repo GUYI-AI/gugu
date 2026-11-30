@@ -5285,7 +5285,10 @@ app.whenReady().then(async () => {
           notification.once('failed', (_event, error) => { notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`) })
           notification.show()
         })
-      } })
+      },
+      changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('password-vault').warn({}, message),
+        topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }) })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
     sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
