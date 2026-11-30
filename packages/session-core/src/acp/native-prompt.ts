@@ -66,6 +66,34 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
   return index;
 }
 
+/**
+ * Which turn a prompt the host sent opened, or joined while that turn ran (`@@@turn-identity` in the reducer): the
+ * runtime's name for the turn, kept with the prompt's receipt so the record's copy of the turn takes that name.
+ */
+export type PromptTurn = { turn: string; referenceId: string; opened: boolean };
+
+/**
+ * The prompts a runtime turn holds, each with the turn it belongs to: by its receipt (the digest of the native text),
+ * and by the id the agent gave the message when it said so (`guguNativeMessageId`), which its record keeps too. Only a
+ * turn the runtime named (`referenceId`) has any; its first user message opened it, the others joined it.
+ */
+export function indexPromptTurns(turn: { id: string; referenceId?: string; items: readonly { kind: string; role?: string; _meta?: Record<string, unknown> }[] }):
+  { digest: string; native?: string; link: PromptTurn }[] {
+  if (!turn.referenceId) return [];
+  const out: { digest: string; native?: string; link: PromptTurn }[] = [];
+  let opened = true;
+  for (const item of turn.items) {
+    if (item.kind !== 'message' || item.role !== 'user') continue;
+    const digest = item._meta?.[HOST_PROMPT_HASH];
+    const native = item._meta?.guguNativeMessageId;
+    if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) {
+      out.push({ digest, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+    }
+    opened = false;
+  }
+  return out;
+}
+
 export function sameHostPrompt(a: HostPrompt | null | undefined, b: HostPrompt | null | undefined): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
