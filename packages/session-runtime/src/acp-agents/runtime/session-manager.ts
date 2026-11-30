@@ -2363,6 +2363,11 @@ export class SessionManager implements InboundRouter {
   }
 
   private pushSessionNotice(record: SessionRecord, notice: StartupNotice): void {
+    this.deps.logger.info('SessionManager: session notice', {
+      sessionId: record.input.sessionId,
+      code: notice.code,
+      phase: record.cell.sessionState.lifecycle,
+    });
     record.cell.push({
       kind: 'session_notice',
       code: notice.code,
