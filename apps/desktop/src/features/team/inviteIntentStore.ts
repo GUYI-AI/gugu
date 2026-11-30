@@ -1,5 +1,5 @@
 import { TeamApiError } from './errors'
-import { readInvitationReceipt } from './invitation-receipt'
+import { invitationSettled, readInvitationReceipt } from './invitation-receipt'
 import type { TeamInvitationReceipt } from './types'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -15,7 +15,7 @@ const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 /**
  * Original commands and safe receipts only. Capability links never enter this store.
  * A command is kept only while its outcome is unknown, so a retry repeats it with the same key and creates nothing twice.
- * Once a receipt settles it (created, or refused without creating), the command is dropped: the next send is a new one.
+ * Once an answer settles it (`invitationSettled`: a receipt that says whether it was created, or a refusal without one), the command is dropped: the next send is a new one.
  */
 export function createTeamInviteIntentStore(storage: Storage, teamId: string, actorId: string, newKey: () => string = () => crypto.randomUUID()) {
   const scope = `gugu:team-invite:v1:${encodeURIComponent(teamId)}:${encodeURIComponent(actorId)}`
@@ -45,6 +45,14 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
     try { storage.setItem(recordKey(command.email), value) } catch { throw new TeamApiError('invitation_storage_unavailable') }
     publish()
   }
+  /** Nothing left to repeat with this command's key. */
+  function settle(email: string) {
+    try {
+      storage.removeItem(recordKey(email))
+      if (storage.getItem(activeKey) === canonical(email)) storage.removeItem(activeKey)
+    } catch { throw new TeamApiError('invitation_storage_unavailable') }
+    publish()
+  }
   return {
     raw, decode,
     active() {
@@ -65,17 +73,16 @@ export function createTeamInviteIntentStore(storage: Storage, teamId: string, ac
       try { storage.setItem(activeKey, canonical(command.email)) } catch { throw new TeamApiError('invitation_storage_unavailable') }
       return command
     },
+    /** A refusal that came without a receipt and settles the command (see `invitationSettled`). */
+    noteRefusal(email: string, key: string, error: unknown) {
+      const command = decode(raw(email), email)
+      if (!command || command.idempotency_key !== key) throw new TeamApiError('version_conflict')
+      if (invitationSettled(null, error)) settle(email)
+    },
     noteReceipt(email: string, key: string, value: TeamInvitationReceipt) {
       const command = decode(raw(email), email), next = readInvitationReceipt(value)
       if (!command || command.idempotency_key !== key) throw new TeamApiError('version_conflict')
-      if (next.invitation_created !== null) {
-        // Settled: nothing left to repeat with this key.
-        try {
-          storage.removeItem(recordKey(email))
-          if (storage.getItem(activeKey) === canonical(email)) storage.removeItem(activeKey)
-        } catch { throw new TeamApiError('invitation_storage_unavailable') }
-        publish(); return
-      }
+      if (invitationSettled(next)) { settle(email); return }
       const previous = command.receipt
       if (previous?.operation_id && next.operation_id && previous.operation_id !== next.operation_id
         || previous?.delivery.operation_id && next.delivery.operation_id && previous.delivery.operation_id !== next.delivery.operation_id) throw new TeamApiError('invalid_response')

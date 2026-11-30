@@ -8,7 +8,7 @@ import { useTeamApi, useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
 import { TeamApiError } from './errors'
 import { TeamDialog } from './TeamPrimitives'
-import { invitationFailure } from './invitation-receipt'
+import { invitationFailure, invitationSettled } from './invitation-receipt'
 import { createTeamInviteIntentStore, subscribeInviteIntents } from './inviteIntentStore'
 import type { TeamInvitation, TeamInvitationReceipt, TeamMember } from './types'
 
@@ -70,10 +70,14 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
       setSettled(response); setResult(response); await onSaved()
     } catch (cause) {
       const failure = invitationFailure(cause)
+      if (command) {
+        try {
+          if (failure) store.noteReceipt(command.email, command.idempotency_key, failure.receipt)
+          else store.noteRefusal(command.email, command.idempotency_key, cause)
+        } catch { setError(t('inviteStorageUnavailable')); return }
+      }
       if (command && failure) {
-        try { store.noteReceipt(command.email, command.idempotency_key, failure.receipt) }
-        catch { setError(t('inviteStorageUnavailable')); return }
-        if (failure.receipt.invitation_created !== null) { setSettled(failure.receipt); setResult(failure.invitation) }
+        if (invitationSettled(failure.receipt)) { setSettled(failure.receipt); setResult(failure.invitation) }
         // A receipt is the result: its status line says what happened. The refusal code only explains an invitation that was not created.
         if (failure.receipt.invitation_created === true) { await onSaved(); return }
         if (failure.receipt.invitation_created === null) return
