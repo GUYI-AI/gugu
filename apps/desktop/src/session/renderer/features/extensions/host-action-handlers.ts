@@ -2,8 +2,7 @@ import type { AppCredentialChooseAsk } from '@shared/extensions/app-credentials'
 import { openFolderInTab } from '@renderer/features/sessions/file-view/file-view-kinds';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
 import { composeChatDraft } from '@/lib/composeDraft';
-import { chatShowingFile, followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
-import { readChatSummary } from '@/lib/chatSummariesBridge';
+import { followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
 import { readAppHostLayerBridge } from '@/lib/appHostLayerBridge';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -145,12 +144,6 @@ async function askedFrom(slot: string | undefined, chatId: string | null | undef
   const { chatPageOrigin } = await import('@renderer/features/chats/chat-tabs/chat-layouts');
   const origin = slot ? chatPageOrigin(slot) : null;
   return { origin, from: origin ? { chatId: origin.chatId, tabId: origin.tabId } : chatId ? { chatId } : undefined };
-}
-
-/** The chat whose folder a chat shows (a topic's source; a chat itself), as the chat list says; null when it is not known. */
-function folderOf(chatId: string): string | null {
-  const summary = readChatSummary(chatId);
-  return summary?.kind === 'topic' ? summary.sourceChatId : summary?.kind ? chatId : null;
 }
 
 function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
@@ -362,11 +355,9 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
       });
       return askedFrom(tabId, chatId).then(({ origin, from: asked }) => {
         const detail = action.detail;
-        // Authorized against the file's own chat; shown where the page is when that chat shows its folder.
-        const shownIn = chatShowingFile(asked?.chatId, detail.chatId, folderOf);
-        const from = origin?.chatId === shownIn ? origin.tabId : undefined;
-        if (from && detail.viewState) origin?.pane.setPageViewState(from, detail.viewState);
-        window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail: { ...detail, chatId: shownIn, from } }));
+        // Authorized against the file's own chat; the shell shows it where the page asked (`askedIn`, MainLayout).
+        if (origin && detail.viewState) origin.pane.setPageViewState(origin.tabId, detail.viewState);
+        window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail: { ...detail, ...(asked ? { askedIn: asked.chatId } : {}), from: origin?.tabId } }));
       });
     // An App's 「用 X 打开」 on a session's working-copy file: in that session's pane, by the resolver a click there goes
     // through (`openFileInSessionEditor`) — the same for a session on this computer and one on another.

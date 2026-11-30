@@ -43,6 +43,12 @@ export function chatShowingFile(askedIn: string | null | undefined, fileChat: st
   return askedIn && folderOf(askedIn) === fileChat ? askedIn : fileChat
 }
 
+/** Where a page's `files.openWith` answer shows (`chatShowingFile`), with the asking tab when it shows in the page's chat. */
+export function openWithPlace(detail: { askedIn?: string; chatId: string; from?: string }, folderOf: (chatId: string) => string | null): { chatId: string; from?: string } {
+  const chatId = chatShowingFile(detail.askedIn, detail.chatId, folderOf)
+  return detail.from && (detail.askedIn === undefined || detail.askedIn === chatId) ? { chatId, from: detail.from } : { chatId }
+}
+
 /** The person asked for something else before this open arrived: nothing failed, and no notice is owed for it. */
 export class OpenSuperseded extends Error { constructor() { super('The file opening was superseded') } }
 

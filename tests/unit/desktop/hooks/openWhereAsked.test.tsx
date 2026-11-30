@@ -27,7 +27,8 @@ vi.mock('@/components/appSlot/appsHere', () => ({
 }));
 
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
-const { chatShowingFile, openLinkTarget, OPEN_LINK_TARGET } = await import('@/lib/guguLinks');
+const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET } = await import('@/lib/guguLinks');
+const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
 const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
 
 const chats = [
@@ -44,6 +45,28 @@ describe('chatShowingFile', () => {
     // Another chat's file (a forwarded one), or asked nowhere: its own chat comes up.
     expect(chatShowingFile(OTHER, GROUP, folderOf)).toBe(GROUP);
     expect(chatShowingFile(undefined, GROUP, folderOf)).toBe(GROUP);
+  });
+});
+
+describe("a page's files.openWith answer", () => {
+  it('shows in the chat the page is drawn in when that chat shows the folder, with the asking tab', () => {
+    expect(openWithPlace({ askedIn: TOPIC, chatId: GROUP, from: 'tab-1' }, folderOf)).toEqual({ chatId: TOPIC, from: 'tab-1' });
+    // Another chat's file: that chat comes up, and the asking tab (a tab of the topic) does not go with it.
+    expect(openWithPlace({ askedIn: TOPIC, chatId: OTHER, from: 'tab-1' }, folderOf)).toEqual({ chatId: OTHER });
+    // A page in no chat (an App's own page, a session's tab): the file's chat.
+    expect(openWithPlace({ chatId: GROUP }, folderOf)).toEqual({ chatId: GROUP });
+  });
+
+  it("names the chat of a message's card that asked (no panel tab: its origin's chat)", async () => {
+    const seen: unknown[] = [];
+    const listener = (event: Event) => { seen.push((event as CustomEvent).detail); };
+    window.addEventListener(APP_OPEN_WITH_EVENT, listener);
+    try {
+      const detail = { chatId: GROUP, itemId: ITEM, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } };
+      await applyExtensionHostAction({ origin: { pageId: null, extensionId: 'cards', sessionId: null, tabId: 'widget:w1', chatId: TOPIC }, action: { kind: 'openWith', detail } as never });
+    } finally { window.removeEventListener(APP_OPEN_WITH_EVENT, listener); }
+    expect(seen).toEqual([expect.objectContaining({ chatId: GROUP, askedIn: TOPIC })]);
+    expect(openWithPlace(seen[0] as { askedIn?: string; chatId: string }, folderOf).chatId).toBe(TOPIC);
   });
 });
 
