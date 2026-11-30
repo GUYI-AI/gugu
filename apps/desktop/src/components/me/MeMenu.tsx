@@ -28,7 +28,8 @@ import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@rende
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
-import { formatCredits, useSpendingPower } from '../../lib/billing'
+import { useSpendingPower } from '../../lib/billing'
+import { menuCredits } from './menuCredits'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { readShellSlots } from '../../lib/shellSlots'
 import { ME_SLOT_PREFIX } from './MeSlot'
@@ -225,7 +226,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
   const [open, setOpen] = useState(false)
   const team = useTeamMenuCredits(open)
   const spending = useSpendingPower(team ? null : user)
-  const balance = team ? team.balance : spending.state === 'unknown' ? undefined : spending.balance === null ? null : formatCredits(spending.balance)
+  const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const keyboard = useShortcutOverrides()
   const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
