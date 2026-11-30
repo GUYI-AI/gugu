@@ -7,7 +7,8 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 
 const SETTINGS_KEY = 'group_agent_folders';
 
-export type GroupFolderChoice = { deviceId: string; projectId: string; workspaceId: string } | null;
+export type GroupFolderChoice = { deviceId: string; projectId: string; workspaceId: string };
+type GroupFolderPreference = GroupFolderChoice | { deviceId: string; projectId?: never; workspaceId?: never } | null;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -15,18 +16,18 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 export function useGroupFolderMemory(chatId: string) {
   const userId = useSyncExternalStore(onAccountChange, () => replicaAccount().id);
-  const memory = useOwnUserSetting(userId, (settings): GroupFolderChoice | undefined => {
+  const memory = useOwnUserSetting(userId, (settings): GroupFolderPreference | undefined => {
     const value = asRecord(settings[SETTINGS_KEY])[chatId];
     if (value === null) return null;
     const { deviceId, projectId, workspaceId } = asRecord(value);
-    return typeof deviceId === 'string' && typeof projectId === 'string' && typeof workspaceId === 'string'
-      ? { deviceId, projectId, workspaceId }
-      : undefined;
+    if (typeof deviceId !== 'string') return undefined;
+    if (typeof projectId === 'string' && typeof workspaceId === 'string') return { deviceId, projectId, workspaceId };
+    return projectId === undefined && workspaceId === undefined ? { deviceId } : undefined;
   });
   return { userId, memory };
 }
 
-export function rememberGroupFolder(userId: string, chatId: string, choice: GroupFolderChoice) {
+export function rememberGroupFolder(userId: string, chatId: string, choice: GroupFolderPreference) {
   return updateOwnSettingsKey(userId, 'user', SETTINGS_KEY, (current) => ({
     ...asRecord(current), [chatId]: choice,
   }));

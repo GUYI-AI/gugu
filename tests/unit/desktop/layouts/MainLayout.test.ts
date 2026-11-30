@@ -232,15 +232,14 @@ vi.mock('../../../../apps/desktop/src/components/ContactsPanel', async () => {
     )
   }
 })
-// #446 手机「伙伴」:替身记下外壳给它的几样(在不在屏上、新项目请求),并能报「推进了一页」。
+// #446 手机「伙伴」:替身记录是否在屏上,并能报「推进了一页」。
 vi.mock('../../../../apps/desktop/src/mobile/partners/PhonePartnersPage', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
   return {
-    PhonePartnersPage: ({ active, newProjectRequest, onPushedChange, onOpenProjectGroup }: { active: boolean; newProjectRequest?: number; onPushedChange: (pushed: boolean) => void; onOpenProjectGroup: (chatId: string) => void }) => (
-      React.createElement('div', { 'data-testid': 'mock-phone-partners', 'data-active': String(active), 'data-new-project-request': String(newProjectRequest ?? 0) },
+    PhonePartnersPage: ({ active, onPushedChange }: { active: boolean; onPushedChange: (pushed: boolean) => void }) => (
+      React.createElement('div', { 'data-testid': 'mock-phone-partners', 'data-active': String(active) },
         React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-push', onClick: () => onPushedChange(true) }, 'push'),
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-pop', onClick: () => onPushedChange(false) }, 'pop'),
-        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-group', onClick: () => onOpenProjectGroup('project-chat') }, 'group'))
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-phone-partners-pop', onClick: () => onPushedChange(false) }, 'pop'))
     )
   }
 })
@@ -523,7 +522,7 @@ describe('MainLayout', () => {
     await ask()
     expect(panel()?.getAttribute('data-section')).toBe('about')
   })
-  it('#446 mobile: 伙伴 replaces the contacts panel, and 新项目 from 消息 opens it with a new-project request', async () => {
+  it('#446 mobile: 伙伴 replaces the contacts panel and 消息 has no 新项目 entry', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, {
@@ -532,10 +531,9 @@ describe('MainLayout', () => {
     const partners = () => harness.container.querySelector('[data-testid="mock-phone-partners"]') as HTMLElement
     expect(harness.container.querySelector('[data-testid="mock-contacts-panel"]'), 'the desktop contacts panel is not the phone page').toBeNull()
     expect(partners().getAttribute('data-active')).toBe('false')
-    expect(partners().getAttribute('data-new-project-request')).toBe('0')
-    await clickElement(harness.container.querySelector('[data-testid="mock-chat-new-project"]') as HTMLElement)
-    expect(partners().getAttribute('data-active'), 'lands on 伙伴').toBe('true')
-    expect(partners().getAttribute('data-new-project-request'), 'and asks it to open 新项目').toBe('1')
+    expect(harness.container.querySelector('[data-testid="mock-chat-new-project"]')).toBeNull()
+    await clickElement(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileContactsNav}"]`) as HTMLElement)
+    expect(partners().getAttribute('data-active')).toBe('true')
     const pager = harness.container.querySelector('[data-mobile-tab-pager]') as HTMLElement
     expect(harness.container.querySelector('nav')).not.toBeNull()
     await clickElement(harness.container.querySelector('[data-testid="mock-phone-partners-push"]') as HTMLElement)
@@ -638,19 +636,17 @@ describe('MainLayout', () => {
       expect(Boolean(harness.container.querySelector('nav'))).toBe(source === 'messages' || source === 'contacts')
     }
   })
-  // 伙伴里只有项目群聊那一行(话题不成行,owner 10-28):进去落在群聊页签。
-  it('returns from a project group opened in Partners to the retained project directory without showing the root tab bar', async () => {
+  it('opens a legacy project group from Messages and returns to the same list', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: 'project-chat', kind: 'group' }] as never
+    chatStoreMock.activeChatId = 'project-chat'
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
-    await clickElement(harness.container.querySelector('[data-testid="mock-chat-new-project"]') as HTMLElement)
-    await clickElement(harness.container.querySelector('[data-testid="mock-phone-partners-push"]') as HTMLElement)
-    await clickElement(harness.container.querySelector('[data-testid="mock-phone-partners-group"]') as HTMLElement)
-    expect(harness.container.querySelector('[data-testid="mock-phone-partners"]')?.getAttribute('data-active')).toBe('true')
+    await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
     expect(harness.container.querySelector('nav')).toBeNull()
     await clickElement(harness.container.querySelector('[data-testid="mock-chat-area-back"]') as HTMLElement)
-    expect(harness.container.querySelector('[data-testid="mock-chat-area"]')?.getAttribute('data-active-tab')).toBe('contacts')
-    expect(harness.container.querySelector('nav')).toBeNull()
+    expect(harness.container.querySelector('[data-testid="mock-chat-area"]')?.getAttribute('data-active-tab')).toBe('chats')
+    expect(harness.container.querySelector('nav')).not.toBeNull()
   })
   it('handles Android back from the mobile chat pane by returning to the chat list', async () => {
     platformMock.kind = 'capacitor'
@@ -688,11 +684,11 @@ describe('MainLayout', () => {
     const chatPageShown = () => chatSurfaceOf(harness.container)?.style.contentVisibility !== 'hidden'
     const tabBarShown = () => harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileMessagesNav}"]`) !== null
     const pageActive = (tab: string) => harness.container.querySelector(`[data-mobile-tab-page="${tab}"]`)?.hasAttribute('inert') === false
-    async function openFromList() {
+    async function openFromList(chatId = 'chat-1') {
       platformMock.kind = 'capacitor'
       platformMock.capabilities.sessionHost = false
-      chatStoreMock.chats = [{ id: 'chat-1' }]
-      chatStoreMock.activeChatId = 'chat-1'
+      chatStoreMock.chats = [{ id: chatId }]
+      chatStoreMock.activeChatId = chatId
       await harness.render(createNode(MainLayout, { user }))
       await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
       expect(chatPageShown(), 'positive control: inside the chat page').toBe(true)
@@ -721,19 +717,11 @@ describe('MainLayout', () => {
       expect(chatPageShown()).toBe(false)
       expect(tabBarShown()).toBe(true)
     })
-    it('returns to Partners when a project group opened there goes away', async () => {
-      platformMock.kind = 'capacitor'
-      platformMock.capabilities.sessionHost = false
-      chatStoreMock.chats = [{ id: 'project-chat' }]
-      chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id; for (const listener of [...chatListListeners]) listener() })
-      await harness.render(createNode(MainLayout, { user }))
-      await clickElement(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileContactsNav}"]`) as HTMLElement)
-      await clickElement(harness.container.querySelector('[data-testid="mock-phone-partners-group"]') as HTMLElement)
-      expect(chatPageShown(), 'positive control: the project group is open').toBe(true)
+    it('returns to Messages when a legacy project group disappears', async () => {
+      await openFromList('project-chat')
       await publishChats({ chats: [], activeChatId: null })
       expect(chatPageShown()).toBe(false)
-      expect(pageActive('contacts')).toBe(true)
-      expect(harness.container.querySelector('[data-testid="mock-phone-partners"]')?.getAttribute('data-active')).toBe('true')
+      expect(pageActive('chats')).toBe(true)
       expect(tabBarShown()).toBe(true)
     })
     it('goes back to the tab it was opened from after a notification opened it', async () => {
