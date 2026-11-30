@@ -1498,6 +1498,8 @@ export function createAppFiles(platform: FilesPlatform) {
       if (!version) throw new AppFileError('not-found', `${row.filename} has no version ${args.n}`);
       if (version.inline_text !== null) return { n: version.n, text: version.inline_text };
       const bytes = await bytesOf((await fileFor(surface, { id: row.id }, version.n))!);
+      // A text file's version held in storage (gugu-dev#1865): its bytes are its text's, given as text as ever.
+      if (row.kind === 'document') return { n: version.n, text: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) };
       return { n: version.n, bytes, contentType: version.content_type };
     },
 
