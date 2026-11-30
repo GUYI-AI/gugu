@@ -18,9 +18,9 @@ export function lineNumberSelection(cm) {
 }
 
 /**
- * The source lines a preview selection's words were written on. Each run of the file's text says its own lines
- * (`data-file-source-start` / `-end`, set by the renderer's `sourceLines`); the page's text between blocks says none and is
- * never a line. Within a run, its own newlines (a paragraph's soft breaks, a code block's lines) are the source's.
+ * The source lines a selection's words were written on, in any preview that marks its text with them (this App's
+ * `gugu.markdown` with `sourceLines`, the desktop's file preview). Each run of the file's text says its own lines
+ * (`data-file-source-start` / `-end`); text between blocks says none and is never a line.
  */
 export function previewSelectionLines(range) {
   if (!range || range.collapsed) return null
@@ -28,24 +28,40 @@ export function previewSelectionLines(range) {
   const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
   let first = null, last = null
   for (let node = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
-    const source = node.parentElement?.closest('[data-file-source-start]')
-    if (!source || !range.intersectsNode(node)) continue
+    if (!range.intersectsNode(node)) continue
     const start = node === range.startContainer ? range.startOffset : 0
     const end = node === range.endContainer ? range.endOffset : node.length
     // A selection ending before a run's first character (Chromium's paragraph selection) has picked nothing of it.
     if (start >= end) continue
-    first ??= lineAt(source, node, start)
-    last = [source, node, end - 1]
+    const from = sourceLineAt(node, start)
+    if (from === null) continue
+    first ??= from
+    last = [node, end - 1]
   }
-  return first && last ? [first, lineAt(...last)] : null
+  return first === null ? null : [first, sourceLineAt(...last)]
 }
 
-function lineAt(source, node, offset) {
+/**
+ * A text position's source line: its run's first line plus the run's own newlines before it (a paragraph's soft breaks,
+ * a code block's lines). A code block drawn one element per line, without newline text between them
+ * (`data-file-source-code`), counts those rows instead. Null outside any marked run.
+ */
+function sourceLineAt(node, offset) {
+  const source = node.parentElement?.closest('[data-file-source-start]')
+  if (!source) return null
+  const first = Number(source.dataset.fileSourceStart)
+  const last = Number(source.dataset.fileSourceEnd ?? first)
+  if (!Number.isInteger(first) || first < 1 || !Number.isInteger(last) || last < first) return null
+  if (source.hasAttribute('data-file-source-code')) {
+    const code = node.parentElement.closest('code')
+    let row = node.parentElement
+    while (row && row.parentElement !== code) row = row.parentElement
+    if (code && row && source.contains(code)) return Math.min(last, first + [...code.children].indexOf(row))
+  }
   const before = source.ownerDocument.createRange()
   before.selectNodeContents(source)
   before.setEnd(node, offset)
-  const first = Number(source.dataset.fileSourceStart)
-  return Math.min(Number(source.dataset.fileSourceEnd ?? first), first + (before.toString().match(/\n/g)?.length ?? 0))
+  return Math.min(last, first + (before.toString().match(/\n/g)?.length ?? 0))
 }
 
 /** The words of a preview selection: a formula once, as its TeX (`$…$`), not its drawing and its hidden source both. */

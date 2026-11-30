@@ -4,7 +4,6 @@ import * as cmView from '@codemirror/view';
 import { EditorView } from '@codemirror/view';
 import { documentToHtml } from '@gugu/session-chat-ui/markdown-html';
 import katex from 'katex';
-// @ts-expect-error The preinstalled App is an unbundled ES module.
 import { lineNumberSelection, previewSelectionLines, previewSelectionText } from '../../../../../preinstalled-apps/workspace/selection-lines.js';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
