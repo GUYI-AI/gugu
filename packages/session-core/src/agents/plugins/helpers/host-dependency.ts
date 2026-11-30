@@ -323,10 +323,13 @@ export function recognisedDependency(opts: {
   skipVersionProbe?: boolean;
   /** 厂商安装位置(CLI 不上 PATH 的家),见 `HostDependencyDescriptor.knownPaths`。 */
   knownPaths?: HostDependencyDescriptor['knownPaths'];
+  /** See `HostDependencyDescriptor.programKind`. */
+  programKind?: HostDependencyDescriptor['programKind'];
 }): HostDependencyDescriptor {
   return {
     binaryNames: opts.binaryNames,
     ...(opts.knownPaths ? { knownPaths: opts.knownPaths } : {}),
+    ...(opts.programKind ? { programKind: opts.programKind } : {}),
     ...(opts.versionArgs ? { versionArgs: opts.versionArgs } : {}),
     ...(opts.skipVersionProbe ? { skipVersionProbe: true } : {}),
     ...(opts.installDocs ? { installDocs: opts.installDocs } : {}),
