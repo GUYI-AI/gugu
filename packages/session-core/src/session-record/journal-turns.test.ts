@@ -35,12 +35,17 @@ describe('a recorded turn that ended abnormally', () => {
     expect(texts(withJournalTurns(record, [], [runtime]))).toEqual([['write', 'the streamed half']]);
   });
 
-  it('keeps an error the agent recorded over a runtime that saw the turn cancelled', () => {
-    const failed = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' } as const;
-    const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: failed })];
+  it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
+    const recordFailed = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' } as const;
+    const record = [turn('rec-3', [prompt('rec-3', 'write')], { outcome: recordFailed })];
+    // The runtime failed it without a word (CodeBuddy's `cancelled` that nobody asked for): the record says why.
+    const failed = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'prompt_failed' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [failed])[0]!.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: 'Empty stream' });
+    // The runtime's word stands over the record's, error or not (turn-identity C6).
     const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
-    expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(failed);
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')])], [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+    expect(withJournalTurns(record, [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
+    const saidOwn = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'error', reason: 'process_closed', detail: 'exit code=1' }, endedAt: 9_000 });
+    expect(withJournalTurns(record, [], [saidOwn])[0]!.outcome).toEqual(saidOwn.outcome);
   });
 
   it('is the same object on every read', () => {

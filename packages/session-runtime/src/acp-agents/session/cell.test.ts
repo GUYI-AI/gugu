@@ -1347,6 +1347,25 @@ describe('SessionCell prompts', () => {
     expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
   });
 
+  it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
+    const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
+    agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
+    await cell.prompt({ text: 'say hi' });
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'error', reason: 'prompt_failed' });
+  });
+
+  it('still records a cancel the host sent as cancelled for such a harness', async () => {
+    const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
+    let resolveFirst!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await cell.cancel();
+    resolveFirst({ stopReason: 'cancelled' });
+    await first;
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
+  });
+
   // #6448 park 照收投递(owner 定):只剩后台子代理在跑时没有回合在飞,新来的一句当场开一轮,
   // ❌ 排到后台跑完(从前这里断言的正是那条排队)。后台子代理照跑,不被这一轮打断。
   it('starts a new turn for a prompt that arrives while only background agents run', async () => {

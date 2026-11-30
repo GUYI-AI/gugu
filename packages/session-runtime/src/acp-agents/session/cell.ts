@@ -1955,6 +1955,11 @@ export class SessionCell {
   private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
     // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
     // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
+    // A harness that reports a turn it gave up on as cancelled (`turnFailure.cancelledWithoutCancel`): when the host
+    // sent no cancel, nobody stopped it; it failed.
+    if (stopReason === 'cancelled' && this.machine.phase.kind !== 'cancelling' && this.deps.turnFailure?.cancelledWithoutCancel) {
+      return { kind: 'error', reason: 'prompt_failed' };
+    }
     if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
       return this.interruptedForMessage ? { kind: 'cancelled', reason: 'interrupted_for_message' } : { kind: 'cancelled', reason: 'cancelled' };
     }
