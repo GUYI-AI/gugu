@@ -172,6 +172,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.openReader(path, events);
       this.resetTree();
       this.held = [];
+      // A whole read starts with nothing held (fullRead itself is frozen legacy-read debt).
+      this.compaction = null;
       await this.fullRead(path);
       if (!this.tree.fresh || this.stopped) return;
     }
@@ -351,7 +353,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.consumedFiles.clear();
     this.consumedBytes = 0;
     this.launches = {};
-    this.compaction = null;
     this.backgroundTasks = new Set();
     this.childRoots = {};
     this.seenUuids = new Set();
