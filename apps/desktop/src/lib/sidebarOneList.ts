@@ -4,7 +4,7 @@
 import { reaction } from 'mobx'
 import { useMemo, useSyncExternalStore } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { chatActivityAt, chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { AccountProject } from '@gugu/core/cloud/deviceProjects'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { deviceSessionsOf, useDirectoryDevices, useLiveDeviceSessions, type DeviceSessions } from '@/session/shared/remote-sessions/session-directory'
@@ -186,6 +186,25 @@ export function oneListAgentRows(
     agents.set(peer, { chatId: chat.id, name: chatDisplayName(chat, identity?.display_name), avatar: identity?.avatar ?? null, createdAt: identity?.created_at ?? null })
   }
   return agents
+}
+
+/**
+ * The newest activity of what lives under each conversation row, by that row's chat id: its topics (sub-rows of their
+ * source line) and my agents living in it (`roomAgents`, the task page's reading of each group's and project's inner
+ * column, sidebarChatsBridge). A message in a topic or a turn with such an agent happens under that row, so the list
+ * sorts the row by it too.
+ */
+export function livingActivity(
+  chats: readonly Pick<ChatItem, 'kind' | 'source_chat_id' | 'last_message_at' | 'created_at'>[],
+  roomAgents: Readonly<Record<string, number>>,
+): Map<string, number> {
+  const newest = new Map(Object.entries(roomAgents))
+  for (const chat of chats) {
+    if (chat.kind !== 'topic' || !chat.source_chat_id) continue
+    const at = Date.parse(chatActivityAt(chat))
+    if (at > (newest.get(chat.source_chat_id) ?? Number.NEGATIVE_INFINITY)) newest.set(chat.source_chat_id, at)
+  }
+  return newest
 }
 
 /** The account project list is on its first read with nothing in hand (ProjectReading.firstRead). */

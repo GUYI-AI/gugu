@@ -37,11 +37,11 @@ import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestB
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
-import { isOneListProjectLine, ONE_LIST_AVATAR_PX, oneListAgentRows, oneListShows, placeProjectLines, sidebarPinnedRows, useAgentHomes, useOneListProjectLines, type OneListProjectLine } from '../lib/sidebarOneList'
+import { isOneListProjectLine, ONE_LIST_AVATAR_PX, oneListAgentRows, oneListShows, placeProjectLines, livingActivity, sidebarPinnedRows, useAgentHomes, useOneListProjectLines, type OneListProjectLine } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { readShellSlots } from '../lib/shellSlots'
-import { installOneListNeighbour, oneListProjectSlotKey, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, oneListProjectSlotKey, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -624,7 +624,10 @@ export function ChatListPanel({
     const threshold = activity + TOPIC_SINK_AFTER_DAYS * 24 * 60 * 60 * 1000
     return { activity, sinkAt: isSunkTopic(chat, threshold) ? threshold : Number.POSITIVE_INFINITY }
   }), [])
-  const activityOf = (chat: ChatItem) => timesOf(chat, undefined).activity
+  // A row's time is also that of what lives under it (its topics, my agents living in it): a message there moves the row.
+  const roomAgentActivity = useSidebarRoomAgentActivity()
+  const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
+  const activityOf = (chat: ChatItem) => Math.max(timesOf(chat, undefined).activity, living.get(chat.id) ?? Number.NEGATIVE_INFINITY)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
   const listQuery = searchQuery
