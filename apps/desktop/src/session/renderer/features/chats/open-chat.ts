@@ -13,7 +13,7 @@ import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';
 export function openChatOnScreen(chatId: string, beside: boolean, purpose?: 'resource', within = false): void {
   // `within`: opened from inside the screen (a profile card's 「发消息」): it stays that screen's entry's (screen-layout `entry`).
   if (within) return screenLayout.withinEntry(() => openChatOnScreen(chatId, beside, purpose));
-  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose)) return;
+  if (openOwnedAgentEntry(chatId, undefined, undefined, undefined, purpose, beside)) return;
   const projectId = projectGroupsStore.rowProjectOfChat(chatId);
   const content: ScreenBlockContent = projectId
     ? { kind: 'project', projectId }
