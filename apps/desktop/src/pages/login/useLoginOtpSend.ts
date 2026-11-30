@@ -3,8 +3,14 @@ import { authService } from '../../lib/auth'
 import { userVisibleAuthError } from '../../lib/authErrors'
 import { loginOtpRequestKey, type LoginOtpIntent } from '../../lib/loginOtpTransport'
 
-type SendingState = { phase: 'idle' | 'sending' | 'sent' | 'failed'; email: string; error?: string; retryAt: number }
-const idle: SendingState = { phase: 'idle', email: '', retryAt: 0 }
+// sentAt: when the newest successful send was accepted. Each send replaces the previous code, so only that
+// email's code still works; the code step names its time so people can find it among same-titled emails.
+type SendingState = { phase: 'idle' | 'sending' | 'sent' | 'failed'; email: string; error?: string; retryAt: number; sentAt: number }
+const idle: SendingState = { phase: 'idle', email: '', retryAt: 0, sentAt: 0 }
+
+export function formatOtpSentTime(sentAt: number): string {
+  return new Date(sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+}
 
 export function useLoginOtpSend() {
   const [state, setState] = useState(idle)
@@ -39,13 +45,14 @@ export function useLoginOtpSend() {
     }
     const id = ++attempt.current
     setNow(started)
-    setState({ phase: 'sending', email, retryAt: 0 })
+    setState({ phase: 'sending', email, retryAt: 0, sentAt: previous?.sentAt ?? 0 })
     const request = Promise.resolve().then(() => intent ? authService.requestLoginOtp(email, intent) : authService.requestLoginOtp(email)).catch((error: unknown) => ({ success: false, error: userVisibleAuthError(error, 'sendOtp'), retryAfterSeconds: undefined })).then(result => {
       const finished = Date.now()
       // Keep the established 60-second successful-send cooldown, also across email edits.
       const next = result.success ? finished + 60_000
         : Math.max(cooldowns.current.get(requestKey)?.retryAt ?? 0, finished + (result.retryAfterSeconds ?? 0) * 1000)
-      const settled: SendingState = { phase: result.success ? 'sent' : 'failed', email, error: result.error, retryAt: next }
+      const settled: SendingState = { phase: result.success ? 'sent' : 'failed', email, error: result.error, retryAt: next,
+        sentAt: result.success ? finished : cooldowns.current.get(requestKey)?.sentAt ?? 0 }
       cooldowns.current.set(requestKey, settled)
       if (id !== attempt.current) return
       setNow(finished)

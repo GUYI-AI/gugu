@@ -11,9 +11,10 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMainCatalog';
+import { formatOtpSentTime } from '@/pages/login/useLoginOtpSend';
 import '@/styles/tokens.css';
 
-type AuthResult = { success: boolean; error?: string; session?: unknown };
+type AuthResult = { success: boolean; error?: string; session?: unknown; otpRejected?: boolean };
 const auth = vi.hoisted(() => ({
   requestLoginOtp: vi.fn<(email: string) => Promise<AuthResult>>(),
   verifyLoginOtp: vi.fn<(email: string, token: string) => Promise<AuthResult>>(),
@@ -250,6 +251,21 @@ describe('the login page keeps its real flow (母版补页 05: eight states)', (
     await userEvent.click(submit());
     await until('the session reaches the coordinator', () => coordinator.acceptInteractiveSession.mock.calls.length === 1);
     expect(coordinator.acceptInteractiveSession).toHaveBeenCalledWith(7, session);
+  });
+
+  it('a rejected code names the newest email by its send time; earlier codes are void after every send', async () => {
+    const before = Date.now();
+    await toCodeStep();
+    const after = Date.now();
+    // The send is stamped when it is accepted; either minute boundary around the test is a valid reading.
+    const times = new Set([before, after].map(formatOtpSentTime));
+    const sentLine = [...times].map(time => t('auth.otpNewestOnly', { time }));
+    expect(sentLine.some(line => host.textContent?.includes(line)), 'the code step names the newest email').toBe(true);
+    await userEvent.fill(otp(), '964551');
+    auth.verifyLoginOtp.mockResolvedValueOnce({ success: false, error: t('auth.otpInvalid'), otpRejected: true });
+    await userEvent.click(submit());
+    await until('the rejection names the newest email', () => [...times].some(time => alertText() === t('auth.otpRejectedNewest', { time })));
+    expect(alertText()).not.toMatch(/Token|expired|invalid/);
   });
 
   it('重发等待: 60 seconds after a successful send, no resend while waiting; a failed resend starts no countdown', async () => {

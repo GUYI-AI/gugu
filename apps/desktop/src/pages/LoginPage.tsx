@@ -14,7 +14,7 @@ import { AuthBrandMotion } from './login/AuthBrandMotion'
 import { GoogleMark } from './login/GoogleMark'
 import { retainStartupMotion } from '../lib/startup-motion'
 import { loginOtpRequestPending, subscribeLoginOtpRequests } from '../lib/loginOtpTransport'
-import { useLoginOtpSend } from './login/useLoginOtpSend'
+import { formatOtpSentTime, useLoginOtpSend } from './login/useLoginOtpSend'
 import { LoginError } from './login/LoginError'
 import { SignupConsentStep } from './login/SignupConsentStep'
 import { signupConsentAdapter } from './login/signupConsentRuntime'
@@ -97,7 +97,7 @@ export function LoginPage() {
     if (!result.success) {
       // Within the resend wait the code cannot have expired yet, and the resend button is still greyed out:
       // asking for a new code there points at a control that does not work.
-      setError(result.otpRejected && otpSend.countdown > 0 ? t('auth.otpCheckDigits') : result.error ?? t('auth.verifyFailed'))
+      setError(result.otpRejected && otpSend.sentAt ? t('auth.otpRejectedNewest', { time: formatOtpSentTime(otpSend.sentAt) }) : result.error ?? t('auth.verifyFailed'))
       setSubmitFailed(true)
     }
   }
@@ -158,6 +158,7 @@ export function LoginPage() {
           {step === 'otp' && <motion.form key="otp" {...stepMotion(reduceMotion, 10)} onSubmit={handleVerifyOtp} className="gugu-auth-form">
             <p role="status" aria-live="polite" className="gugu-auth-instructions">
               {t(otpSend.phase === 'sending' ? 'auth.otpSending' : otpSend.phase === 'sent' ? 'auth.otpSent' : 'auth.otpNotSent', { email: otpSend.email })}
+              {otpSend.phase === 'sent' && otpSend.sentAt ? ` ${t('auth.otpNewestOnly', { time: formatOtpSentTime(otpSend.sentAt) })}` : null}
             </p>
             <label htmlFor="gugu-auth-otp" className="gugu-auth-label">{t('auth.otpLabel')}</label>
             <input id="gugu-auth-otp" className="gugu-auth-input gugu-auth-otp" type="text" inputMode="numeric" maxLength={6}
