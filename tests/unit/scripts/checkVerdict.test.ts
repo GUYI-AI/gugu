@@ -887,7 +887,7 @@ if (args[0] === 'pr') {
         [ANDROID]: { decider: DECIDER, output: 'android' },
         ...Object.fromEntries([
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
-          'Session browser project (1/3)', 'Session browser project (2/3)', 'Session browser project (3/3)', 'Projection native media',
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media',
           'Client and community database contracts',
         ].map(name => [name, { decider: DECIDER, output: 'tests' }]))
       })
