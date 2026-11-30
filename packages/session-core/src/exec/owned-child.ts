@@ -144,11 +144,25 @@ export function spawnOwnedChild(
 function taskkillTree(pid: number): Promise<void> {
   const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {
-    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 }, (error, _stdout, stderr) => {
-      if (error) reject(new Error(`taskkill /T /F ${pid} failed: ${error.message} ${String(stderr).trim()}`));
+    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 }, (error, stdout, stderr) => {
+      if (error) reject(new Error(`taskkill /T /F ${pid} failed: ${taskkillFailure(error, stdout, stderr)}`));
       else resolve();
     });
   });
+}
+
+/**
+ * Why taskkill failed, in its own words: its exit code (or that our 5 s timeout killed it) and what it printed.
+ * `execFile`'s message alone ("Command failed: …") reads the same for a refusal and for a timeout.
+ */
+export function taskkillFailure(
+  error: { code?: unknown; killed?: boolean; signal?: unknown; status?: unknown },
+  stdout: unknown,
+  stderr: unknown,
+): string {
+  const exit = error.killed ? `timed out and was killed (${String(error.signal)})` : `exit ${String(error.code ?? error.status)}`;
+  const printed = [String(stdout ?? '').trim(), String(stderr ?? '').trim()].filter(Boolean).join(' | ');
+  return `${exit}; ${printed || 'printed nothing'}`;
 }
 
 /** 信号 0 只问存在与否(负 pid = 整组);EPERM = 存在但不归我们发信号。 */
