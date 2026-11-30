@@ -1,9 +1,7 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
-import { projectMessageSearchText } from '@gugu/core/shared/ui/messageSearchText'
 import type { ImMessageBatch, ImMessagePage } from '@shared/core/im-messages'
 import { messageStoreOperations, requireId, type ChatAccessRow, type MessageStoreAdapter } from '@shared/core/im-message-store'
-import { dropMessages, encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
-import { searchMessages } from './search'
+import { encodeRest, restore, reusingStatements, type MessageSqlDatabase, type StoredMessage } from './message-row'
 
 type AccessRecord = { chat_id: string; source_chat_id: string | null; own_member: number | null; membership_revoked: number;
   archived: number; membership_revision: string | null; chat_revision: string | null; history_cleared_at: string | null }
@@ -26,10 +24,6 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
       return row && { message: restore(row), claimedRevision: row.claimed_revision }
     },
     putRow(message, claimedRevision) {
-      // Compute before mutating; either the original row and index both change, or neither does.
-      const text = projectMessageSearchText(message)
-      const old = get('SELECT rowid FROM im_messages WHERE account_id=? AND id=?', message.id) as { rowid: number } | undefined
-      if (old) connection.prepare('DELETE FROM im_messages_text WHERE rowid = ?').run(old.rowid)
       const row = connection.prepare(`INSERT INTO im_messages
         (account_id, id, chat_id, thread_root_id, seq, sender_user_id, created_at, content_type, content,
          is_whisper, to_user_ids, file_item_id, rest, claimed_revision)
@@ -43,12 +37,11 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
         message.seq, message.sender_user_id, message.created_at, message.content_type, message.content,
         Number(message.is_whisper === true), JSON.stringify(message.to_user_ids), message.file_item_id ?? null,
         encodeRest(message), claimedRevision) as { rowid: number }
-      if (text) connection.prepare('INSERT INTO im_messages_text(rowid, text) VALUES (?, ?)').run(row.rowid, text)
       return restore(connection.prepare('SELECT * FROM im_messages WHERE rowid=?').get(row.rowid) as StoredMessage)
     },
     deleteRows(chatId, ids) {
-      if (!ids) dropMessages(connection, 'account_id = ? AND chat_id = ?', accountId, chatId)
-      else for (const id of ids) dropMessages(connection, 'account_id = ? AND chat_id = ? AND id = ?', accountId, chatId, id)
+      if (!ids) run('DELETE FROM im_messages WHERE account_id = ? AND chat_id = ?', chatId)
+      else for (const id of ids) run('DELETE FROM im_messages WHERE account_id = ? AND chat_id = ? AND id = ?', chatId, id)
     },
     stream(chatId, root, after, before, limit, newer) {
       const stream = root ? '(thread_root_id=? OR id=?)' : 'thread_root_id IS NULL'
@@ -99,8 +92,7 @@ function sqliteAdapter(connection: MessageSqlDatabase, accountId: string): Messa
         ON CONFLICT(account_id) DO UPDATE SET through_revision=excluded.through_revision`, revision)
     },
     clear() {
-      dropMessages(connection, 'account_id = ?', accountId)
-      for (const table of ['im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges']) {
+      for (const table of ['im_messages', 'im_message_tombstones', 'im_message_accounts', 'im_message_chats', 'im_message_ranges']) {
         run(`DELETE FROM ${table} WHERE account_id = ?`)
       }
     },
@@ -134,8 +126,6 @@ export function createImMessageStore(database: MessageSqlDatabase) {
     page: (accountId: string, options: ImMessagePage) => account(accountId).page(options),
     throughRevision: (accountId: string) => account(accountId).throughRevision(),
     clearAccount: (accountId: string) => account(accountId).clear(),
-    search: (accountId: string, chatId: string, query: string, limit: number, fromUserId?: string) =>
-      searchMessages(connection, accountId, chatId, query, limit, fromUserId),
     /** Native trusted-deletion receiver only; never included in the RPC controller. */
     retireAccount,
   }
