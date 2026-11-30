@@ -57,7 +57,9 @@ private final class Fixture {
 @main struct HostMessageBridgeTests {
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]), f = try Fixture(root.appendingPathComponent("outbox")), bridge = f.bridge()
-        let args: [String: Any] = ["chat_id": f.chat, "text": "Synthetic original reply", "to_user_ids": ["user:\(f.recipient)"], "reply_to_message_id": "msg:\(UUID().uuidString.lowercased())"]
+        // The reply source is a message in the turn's thread: the reply lands there because the source is there.
+        let replySource = UUID().uuidString.lowercased(); f.visible = [["id": replySource, "seq": 7, "thread_root_id": f.thread]]
+        let args: [String: Any] = ["chat_id": f.chat, "text": "Synthetic original reply", "to_user_ids": ["user:\(f.recipient)"], "reply_to_message_id": "msg:\(replySource)"]
         let beforeRules = try f.invoke(bridge, "message_send", args)
         try require(beforeRules["code"] as? String == "not_granted" && f.writes == 0, "Unread group rules did not block write")
         var cases = ["current_group_rules_required_before_outbox_admission"]
@@ -117,14 +119,22 @@ private final class Fixture {
         let inThread = UUID().uuidString.lowercased(), onMain = UUID().uuidString.lowercased()
         refs.visible = [["id": onMain, "seq": 19], ["id": inThread, "seq": 21, "thread_root_id": refs.thread]]
         let refsBridge = refs.bridge(); _ = try refs.invoke(refsBridge, "message_rules", ["chat_id": refs.chat])
-        func replied(_ reference: String, _ text: String) throws -> Any? {
+        func sent(_ reference: String, _ text: String) throws -> [String: Any] {
             let sent = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": text, "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": reference])
             try require(sent["ok"] as? Bool == true, "Reply by \(reference) was refused: \(sent)")
-            return refs.requestBodies.last { $0["p_message_id"] != nil }?["p_reply_to_message_id"]
+            return refs.requestBodies.last { $0["p_message_id"] != nil } ?? [:]
         }
+        func replied(_ reference: String, _ text: String) throws -> Any? { try sent(reference, text)["p_reply_to_message_id"] }
         try require(try replied("#21", "seq of a thread reply") as? String == inThread, "#<seq> did not find a thread reply")
         try require(try replied("#19", "seq on the main timeline") as? String == onMain, "#<seq> did not find a main-timeline message")
         try require(try replied("msg:\(onMain.prefix(8))", "id prefix") as? String == onMain, "An 8-character prefix did not resolve")
+        // @@@reply-thread: the turn came from refs.thread, yet a reply to a main-timeline message goes to the main timeline,
+        // and a reply to a message in a thread goes to that thread, as on desktop.
+        try require(try sent("msg:\(onMain)", "reply to the main timeline from a thread turn")["p_thread_root_id"] is NSNull, "A reply to a main-timeline message followed the turn's thread")
+        try require(try sent("msg:\(inThread)", "reply to a thread message")["p_thread_root_id"] as? String == refs.thread, "A reply to a thread message left its thread")
+        let whisperInThread = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "whisper", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "msg:\(inThread)", "whisper": true])
+        try require(whisperInThread["code"] as? String == "invalid_args", "A whisper went into a thread")
+        cases.append("reply_thread_comes_from_the_replied_message_not_the_turn")
         let bare = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "bare digits", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "19"])
         try require(bare["code"] as? String == "invalid_args", "Bare digits were taken as a message reference")
         let missing = try refs.invoke(refsBridge, "message_send", ["chat_id": refs.chat, "text": "missing seq", "to_user_ids": ["user:\(refs.recipient)"], "reply_to_message_id": "#20"])

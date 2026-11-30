@@ -491,8 +491,10 @@ export const enUSCapabilityMessages = {
   'agentsPage.failureCancelled': '{operation} cancelled.',
 
   'agentsPage.installOptions': 'Installation options',
-  'agentsPage.connectionGroup': 'Connections',
-  'agentsPage.currentConnection': 'Current connection',
+  'agentsPage.connectionGroup': 'Accounts',
+  'agentsPage.accountGroup': 'Account',
+  'agentsPage.accountRow': '{name} account',
+  'agentsPage.currentConnection': 'Current account',
   'agentsPage.connectionAddHint': 'Account sign-in or API Key',
   'agentsPage.connectionAddHintApiKey': 'API Key',
   'agentsPage.connectionAddHintAccount': 'Account sign-in',
@@ -978,6 +980,12 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.probeFailedDetail':
     "Could not read {name}'s model catalog. Select a Gugu gateway model in this agent, or check your {name} sign-in and retry.",
   'harnessCatalog.retry': 'Retry',
+  'harnessCatalog.cause.stalled': '{name} started but stopped responding.',
+  'harnessCatalog.cause.exited': '{name} exited before it answered.',
+  'harnessCatalog.cause.spawn': 'Could not start {name}.',
+  'harnessCatalog.cause.protocol': '{name} answered with an error.',
+  'harnessCatalog.cause.runtime-version': "{name}'s version check failed.",
+  'harnessCatalog.causeDetail': 'Details',
   // 咕咕那一组为什么不在(宿主报原因码,见 session-core `GuguCatalogReason`)。说出了什么事 + 接下来能做什么;
   // 服务端原文只在日志里。
   'guguCatalog.reason.not-routable': 'Gugu models are not available for this agent yet',
@@ -1011,8 +1019,8 @@ export const enUSCapabilityMessages = {
   // ⚠️ ❌ 不写成「自定义模型」:Codex 里那些就是官方 GPT,一点也不自定义 —— 用户自定义的是
   //    账号不是模型,而且那个词要留给将来真跑在本机的模型(Ollama 一类)。
   'harnessCatalog.ownModelsGroup': 'Your {name} models',
-  'harnessCatalog.unlockModels': 'Add a personal {name} connection',
-  'harnessCatalog.unlockModelsHint': 'Add a {name} connection to see your models here',
+  'harnessCatalog.unlockModels': 'Sign in to {name}',
+  'harnessCatalog.unlockModelsHint': 'Sign in to {name} to see your models here',
   'harnessCatalog.access.account': 'Account sign-in',
   'harnessCatalog.access.api-key': 'API Key',
   'harnessCatalog.access.endpoint': 'Custom API address',
@@ -1494,8 +1502,10 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'agentsPage.failureCancelled': '已取消{operation}',
 
   'agentsPage.installOptions': '安装选项',
-  'agentsPage.connectionGroup': '连接',
-  'agentsPage.currentConnection': '当前连接',
+  'agentsPage.connectionGroup': '账号',
+  'agentsPage.accountGroup': '账号',
+  'agentsPage.accountRow': '{name} 账号',
+  'agentsPage.currentConnection': '当前账号',
   'agentsPage.connectionAddHint': '账号登录或 API Key',
   'agentsPage.connectionAddHintApiKey': 'API Key',
   'agentsPage.connectionAddHintAccount': '账号登录',
@@ -1946,6 +1956,12 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.probeFailedDetail':
     '无法读取 {name} 的模型目录。可在 Agent 里直接选择咕咕网关的模型，或检查 {name} 的登录状态后重试。',
   'harnessCatalog.retry': '重试',
+  'harnessCatalog.cause.stalled': '{name} 启动后停止了响应。',
+  'harnessCatalog.cause.exited': '{name} 还没应答就退出了。',
+  'harnessCatalog.cause.spawn': '无法启动 {name}。',
+  'harnessCatalog.cause.protocol': '{name} 返回了错误。',
+  'harnessCatalog.cause.runtime-version': '{name} 的版本检查没有通过。',
+  'harnessCatalog.causeDetail': '详情',
   'guguCatalog.reason.not-routable': '咕咕模型尚未对此 Agent 开放',
   'guguCatalog.reason.no-identity-chat': '咕咕模型暂不支持 Chat UI 形态的 Agent',
   'guguCatalog.reason.no-identity-terminal': '咕咕模型暂不支持终端形态的 Agent',
@@ -1968,8 +1984,8 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'guguCatalog.namedReason.membership-required-readonly': '当前账号无法使用 {model}，请选择其他可用模型。',
   'guguCatalog.namedReason.model-unavailable': '{model} 当前不可用。请切换到其他模型后重新发送。',
   'harnessCatalog.ownModelsGroup': '你的 {name} 模型',
-  'harnessCatalog.unlockModels': '添加个人 {name} 连接',
-  'harnessCatalog.unlockModelsHint': '添加 {name} 连接后这里显示你的模型',
+  'harnessCatalog.unlockModels': '登录 {name}',
+  'harnessCatalog.unlockModelsHint': '登录 {name} 后这里显示你的模型',
   'harnessCatalog.access.account': '账号登录',
   'harnessCatalog.access.api-key': 'API Key',
   'harnessCatalog.access.endpoint': '自定义 API 地址',

@@ -60,6 +60,9 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
     directory: async input => ({ members: people.filter(person => person.state === 'active' && (!input?.query || person.name.includes(input.query))).map(person => ({ identity_id: person.identity_id!, name: person.name, avatar: null, role: person.role })), next_cursor: null }),
     members: async input => ({ members: people.filter(person => person.state === input.state).map(person => ({ ...person })), next_cursor: null }),
     invite: async () => teamInvitationFixture(),
+    resendInvitation: async () => teamInvitationFixture(),
+    revokeInvitation: async id => { const person = people.find(person => person.id === id)!; person.state = 'revoked' as never; person.revision++
+      return { membership: { state: 'revoked', revision: person.revision } } },
     invitationInfo: async () => ({ invitation_id: 'invitation-fixture', team_id: 'team-ming', team_name: '明川研究院', region: 'cn', email_hint: 'l***@example.test', expires_at: '2099-11-01T00:05:00Z', state: 'invited' }),
     acceptInvitation: async () => teamSignIn(role),
     setRole: async (id, next, revision) => { const person = people.find(person => person.id === id)!; person.role = next; person.revision = revision + 1

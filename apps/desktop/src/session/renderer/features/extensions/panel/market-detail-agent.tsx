@@ -14,7 +14,6 @@ import { InstallSection, type AgentInstallationHeader } from '@renderer/features
 import { useAgentUninstallConfirmation } from '@renderer/features/settings/agents-page/agent-uninstall-confirmation';
 import { AgentLookupLine } from '@renderer/features/settings/agents-page/agent-lookup-line';
 import { SettingsGroup } from '@/components/settings/SettingsPrimitives';
-import { AgentHomeRow } from '@renderer/features/settings/subscriptions/AgentHomeRow';
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
@@ -59,24 +58,21 @@ export function MarketAgentDetail({ agentId, titleId, onCreate, ...advanced }: {
       agentId={agentId}
       agentPayload={agent}
       installOptions={agent.installOptions}
-      renderPage={(installation) => <AgentCard {...advanced} titleId={titleId} agent={agent} installation={installation} onCreate={onCreate} notice={noticeLine} readOnly={readOnly} />}
+      renderPage={(installation) => <AgentCard {...advanced} titleId={titleId} agent={agent} installation={installation} onCreate={onCreate} notice={noticeLine} />}
     /></fieldset>
   );
 }
 
-function AgentCard({ titleId, agent, installation, onCreate, notice, readOnly, advancedOpen, onToggleAdvanced }: {
+function AgentCard({ titleId, agent, installation, onCreate, notice, advancedOpen, onToggleAdvanced }: {
   titleId: string;
   agent: AgentPayload;
   installation: AgentInstallationHeader;
   onCreate: () => void;
   notice: ReactNode;
-  readOnly: boolean;
 } & AdvancedSettings) {
   const { translate, locale } = useSessionMessages();
-  const host = useLibraryHost();
   const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
   const { installed, runnable, install, update, uninstall, busy, installing, updating, uninstalling, version, source, failure, check } = installation;
-  const terminalConfiguration = agent.id === 'claude' || agent.id === 'codex';
 
   // Installing and updating show the settings page's progress row below (installation.progress), with its own cancel.
   const actions = installing || updating ? undefined : uninstalling ? (
@@ -134,10 +130,10 @@ function AgentCard({ titleId, agent, installation, onCreate, notice, readOnly, a
         onUninstall={uninstall && !busy ? () => requestUninstall(agent.name, uninstall) : undefined}
         alternate={installed ? { shown: advancedOpen, view: installation.advanced } : undefined}
       >
-        {installed && (terminalConfiguration || installation.managedVersions) && <SettingsGroup>
-          {terminalConfiguration && <AgentHomeRow providerId={agent.id} machine={host.remote?.deviceId ?? null} disabled={readOnly || busy} />}
-          {installation.managedVersions}
-        </SettingsGroup>}
+        {installed && installation.managedVersions && <SettingsGroup>{installation.managedVersions}</SettingsGroup>}
+        {/* Right after a download this is where a person signs the engine in (or adds a key); Claude's and Codex's
+            terminal configuration row is in that block too. */}
+        {installation.connections}
       </MarketDetailCard>
       {confirmation}
     </>

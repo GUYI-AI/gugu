@@ -8,13 +8,14 @@ import { app, BrowserWindow } from 'electron'
  * an app started in the background (at login, after an update, switched away during start) would otherwise take its
  * first return for no change, and nothing would be read.
  */
-export function followAppPresence(send: (present: boolean) => void): { present: () => boolean } {
+export function followAppPresence(send: (present: boolean) => void): { present: () => boolean; subscribe: (listener: (present: boolean) => void) => () => void } {
   const focused = (): boolean => BrowserWindow.getFocusedWindow() !== null
+  const listeners = new Set<(present: boolean) => void>([send])
   let present = focused()
   const set = (next: boolean): void => {
     if (next === present) return
     present = next
-    send(next)
+    for (const listener of listeners) listener(next)
   }
   // A Gugu window focused: in Gugu, whatever the platform (a launch in the foreground says so this way too).
   app.on('browser-window-focus', () => set(true))
@@ -29,5 +30,5 @@ export function followAppPresence(send: (present: boolean) => void): { present: 
     })
     app.on('browser-window-focus', () => clearTimeout(leaving))
   }
-  return { present: () => present }
+  return { present: () => present, subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } } }
 }

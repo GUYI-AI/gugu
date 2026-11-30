@@ -72,27 +72,41 @@ describe('invitation delivery HTTP receipt', () => {
 })
 
 describe('durable identity-scoped invitation commands', () => {
-  it('recovers the exact key, original email case and separate receipts after closing or restarting', () => {
+  it('recovers the exact key, original email case and receipt of an unknown outcome after closing or restarting', () => {
     const storage = memory(), newKey = vi.fn(() => key)
     const store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)
     const original = store.prepare(' Member@example.test ')
-    store.noteReceipt(original.email, key, teamInvitationFixture())
+    store.noteReceipt(original.email, key, { ...unknown, delivery: { ...unknown.delivery, operation_id: 'mail-operation-fixture' } })
     const reopened = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)
     expect(reopened.active()).toMatchObject({ email: 'Member@example.test', idempotency_key: key,
-      receipt: { operation_id: 'identity-operation-fixture', delivery: { operation_id: 'mail-operation-fixture' } } })
+      receipt: { invitation_created: null, delivery: { operation_id: 'mail-operation-fixture' } } })
     expect(reopened.prepare('member@EXAMPLE.test').email).toBe('Member@example.test')
     expect(reopened.prepare('member@EXAMPLE.test').idempotency_key).toBe(key)
     expect(newKey).toHaveBeenCalledOnce()
     expect(JSON.stringify([...storage.values])).not.toContain(teamInvitationCapability)
     expect(JSON.stringify([...storage.values])).not.toContain('invitation_url')
   })
-  it.each([true, false, null])('retains the original key for created=%s and never acknowledges an uncertain delivery', invitation_created => {
+  it.each([true, false])('drops the command once a receipt settles it (created=%s), so the next send has a new key', invitation_created => {
+    const storage = memory(), keys = [key, '00000000-0000-4000-8000-000000000002'], newKey = vi.fn(() => keys.shift()!)
+    const store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)
+    store.prepare('member@example.test')
+    store.noteReceipt('member@example.test', key, invitation_created ? teamInvitationFixture()
+      : { ...unknown, invitation_created, delivery: { ...unknown.delivery, state: 'pending', reason_code: 'rate_limited' } })
+    expect(store.active()).toBeNull(); expect(storage.values.size).toBe(0)
+    expect(store.prepare('member@example.test').idempotency_key).not.toBe(key)
+  })
+  it('keeps the original key while the outcome is unknown', () => {
     const storage = memory(), newKey = vi.fn(() => key), store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey)
-    store.prepare('member@example.test'); store.noteReceipt('member@example.test', key, { ...unknown, invitation_created })
-    store.acknowledge('member@example.test', key)
+    store.prepare('member@example.test'); store.noteReceipt('member@example.test', key, unknown)
     expect(createTeamInviteIntentStore(storage, 'team-a', 'actor-a', newKey).active()?.idempotency_key).toBe(key)
     expect(store.prepare('member@example.test').idempotency_key).toBe(key)
     expect(newKey).toHaveBeenCalledOnce()
+  })
+  it('keeps a resend\'s seat with its unknown command, so Continue repeats the resend', () => {
+    const storage = memory(), store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', () => key)
+    store.prepare('member@example.test', { member_id: 'seat-a', expected_revision: 3 }); store.noteReceipt('member@example.test', key, unknown)
+    expect(createTeamInviteIntentStore(storage, 'team-a', 'actor-a').prepare('member@example.test'))
+      .toMatchObject({ idempotency_key: key, resend: { member_id: 'seat-a', expected_revision: 3 } })
   })
   it('keeps another address as a separate command without replacing the uncertain original', () => {
     const storage = memory(), keys = [key, '00000000-0000-4000-8000-000000000002'], next = vi.fn(() => keys.shift()!)
@@ -119,19 +133,11 @@ describe('durable identity-scoped invitation commands', () => {
     const blocked = createTeamInviteIntentStore({ ...storage, setItem() { throw new Error('quota') } }, 'team-b', 'actor-b', () => key)
     expect(() => blocked.prepare('member@example.test')).toThrow(expect.objectContaining({ code: 'invitation_storage_unavailable' }))
   })
-  it('does not exchange either operation ID or erase a confirmed creation on a later refusal', () => {
+  it('does not exchange the mail operation ID of an unknown outcome', () => {
     const storage = memory(), store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', () => key)
-    store.prepare('member@example.test'); const receipt = teamInvitationFixture(); store.noteReceipt('member@example.test', key, receipt)
-    expect(() => store.noteReceipt('member@example.test', key, { ...receipt, operation_id: 'other-operation' })).toThrow()
-    expect(() => store.noteReceipt('member@example.test', key, { ...receipt, delivery: { ...receipt.delivery, operation_id: 'other-mail' } })).toThrow()
-    store.noteReceipt('member@example.test', key, { ...unknown, invitation_created: false, delivery: { ...unknown.delivery, state: 'pending' } })
-    expect(store.active()?.receipt).toMatchObject({ invitation_created: true, operation_id: receipt.operation_id, delivery: receipt.delivery })
-  })
-  it('clears only the active pointer after accepted, retaining the per-email replay command', () => {
-    const storage = memory(), store = createTeamInviteIntentStore(storage, 'team-a', 'actor-a', () => key)
-    store.prepare('member@example.test'); store.noteReceipt('member@example.test', key, teamInvitationFixture())
-    store.acknowledge('member@example.test', key)
-    expect(store.active()).toBeNull()
-    expect(store.prepare('member@example.test').idempotency_key).toBe(key)
+    store.prepare('member@example.test')
+    store.noteReceipt('member@example.test', key, { ...unknown, delivery: { ...unknown.delivery, operation_id: 'mail-a' } })
+    expect(() => store.noteReceipt('member@example.test', key, { ...unknown, delivery: { ...unknown.delivery, operation_id: 'mail-b' } })).toThrow()
+    expect(store.active()?.receipt?.delivery.operation_id).toBe('mail-a')
   })
 })

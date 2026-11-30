@@ -511,7 +511,6 @@ const enUSCoreMessages = {
   'extensions.unpinFromRail': 'Remove from the left rail',
   'extensions.dockFailed': 'Could not change the left rail',
   'extensions.turnOnInSettings': 'Turned off. Turn it on in Apps',
-  'extensions.assistantPreparing': 'Preparing your Gugu…',
   // ── extensions: cloud market versioning (#5410) ─────────────────────────
   'extensions.groupUpdate': 'Update available',
   'extensions.marketShown': '{shown} of {total} shown',
@@ -1877,7 +1876,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'extensions.unpinFromRail': '从左栏移除',
   'extensions.dockFailed': '无法更改左栏',
   'extensions.turnOnInSettings': '已停用：请在「市场」中启用',
-  'extensions.assistantPreparing': '正在准备你的咕咕…',
   // ── extensions: 云端市场的版本(#5410) ───────────────────────────────────
   'extensions.groupUpdate': '有更新',
   'extensions.marketShown': '已显示 {shown} / {total}',
