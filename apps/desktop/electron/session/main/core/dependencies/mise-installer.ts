@@ -14,6 +14,7 @@ import { managedAgentBinDir, managedAgentNpmRoot, managedAgentPrefix, managedMis
 import { resolveMiseDistribution, type MiseTarget } from './mise-distribution';
 import { MISE_COMMAND_TIMEOUT_MS, miseLineActivity, miseProgress, runMiseProcess } from './mise-process';
 import { startInstallProgressMeter } from './install-progress-meter';
+import { waitForDirectoryReleased } from './release-wait';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
@@ -242,7 +243,10 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
     let output = error instanceof Error ? error.message : String(error);
     let recoveryFailed = false;
     if (candidate && !candidateExisted && !published) {
-      try { await run(['uninstall', tool + '@' + candidate], false); }
+      try {
+        await waitForDirectoryReleased(path.join(root, 'data', 'installs', miseToolSlug(tool), candidate));
+        await run(['uninstall', tool + '@' + candidate], false);
+      }
       catch (cleanupError) { recoveryFailed = true; output += '\nCleanup: ' + String(cleanupError); }
     }
     if (!published && previousConfig !== undefined) {

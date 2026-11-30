@@ -2909,7 +2909,8 @@ autoUpdater.autoDownload = false
 // The Windows ZIP installer ships without blockmaps; download the full verified installer.
 if (process.platform === 'win32') autoUpdater.disableDifferentialDownload = true
 autoUpdater.autoInstallOnAppQuit = false
-// @@@5747 装完必须自己起来 —— 这是「按一次就完事」的后半截。库的默认值就是 true,但原来有**第二套**
+// @@@5747 装完必须自己起来。mac 上按一次「重启更新」就装完重开;Windows 上按下之后要走完安装向导(不加 /S,这是设计),
+// 装完同样自己起来。库的默认值就是 true,但原来有**第二套**
 // 更新子系统(会话页那套,#5747 已删)也在设它,两处同时拨同一个单例的开关,谁最后跑谁说了算。
 // 显式写在这里:这一条属于产品承诺,不能靠默认值、更不能靠另一个模块的副作用。
 autoUpdater.autoRunAppAfterInstall = true
@@ -3302,7 +3303,8 @@ const squirrelHandoff = createSquirrelHandoff({
 // 顺序、看门狗、重复按下这三件事在 ./update-quit 里,连同 #5793 的根因一起写在那个文件的头注释。
 const updateQuit = createUpdateQuit({
   markQuitIntent: noteQuitIntent,
-  // NSIS shows installation progress and relaunches the app when installation finishes.
+  // Windows: the NSIS installer opens its full wizard (no /S, by design); the user completes it, and the app
+  // relaunches when installation finishes (--force-run).
   handOff: () => {
     emitUpdateStatus({ success: true, status: 'installing', updateInfo: updaterState.current.updateInfo })
     autoUpdater.quitAndInstall(false, true)

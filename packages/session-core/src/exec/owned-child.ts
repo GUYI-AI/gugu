@@ -92,8 +92,11 @@ export function spawnOwnedChild(
   const killTree = (): Promise<void> => {
     const pid = child.pid;
     if (pid === undefined || hasExited()) return Promise.resolve();
-    treeKill ??= taskkillTree(pid).catch((error: unknown) => {
-      if (!hasExited() && processAlive(pid)) throw error;
+    // A failed taskkill only counts when the root has not exited. Exited = Node's 'exit' (the process handle signalled);
+    // ❌ process.kill(pid, 0): on Windows it already says "gone" once the exit code is set, while the process may
+    // still hold its files (@@@wdfilter-rundown in mise release-wait.ts).
+    treeKill ??= taskkillTree(pid).catch(async (error: unknown) => {
+      if (!(await settled(POLL_MS * 10))) throw error;
     });
     return treeKill;
   };

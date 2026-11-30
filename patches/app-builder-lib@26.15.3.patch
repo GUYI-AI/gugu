@@ -2,8 +2,9 @@
 # queries Win32_Process (three cold starts, ~13 s before every install, gugu-dev#1598); its own fallback
 # finds and closes the app with tasklist/taskkill by image name for the current user. Each tier has its
 # own executable (gugu.exe, gugu-beta.exe, gugu-acceptance-*.exe), so that match never closes a sibling
-# install. taskkill /F returns before Electron's processes are gone, so the fallback loop retries for
-# about 10 s (four rounds instead of two) before asking the user to close the app.
+# install. After closing the app it no longer re-polls tasklist: a killed process stays listed until it has
+# finished exiting, which Defender's scan-on-close can stretch to tens of seconds. It waits up to 60 s for the
+# executable to open for exclusive writing (@@@wdfilter-rundown, appWaitingExit), then asks as before.
 #
 # The installSection hooks below are Gugu-specific: retain or replace them during an upgrade;
 # build-resources/nsis/zip-transaction.nsh supplies the same-volume ZIP installation transaction.
@@ -50,15 +51,104 @@ diff --git a/templates/nsis/include/allowOnlyOneInstallerInstance.nsh b/template
  
    ${if} $0 != 0
      StrCpy $0 1
-@@ -152,7 +145,7 @@
+@@ -102,6 +95,41 @@
+   Pop $0
+ !macroend 
  
-         # App likely running with elevated permissions.
-         # Ask user to close it manually
++# gugu: _RETURN = 0 once $INSTDIR\<exe> is absent or opens for exclusive writing; 1 after 60 s of sharing violations.
++# Any other open error is not an exiting process, so it does not wait (the payload transaction reports it).
++!macro WAIT_APP_EXE_RELEASED _RETURN
++  Push $R7
++  Push $R8
++  Push $R9
++  StrCpy ${_RETURN} 1
++  StrCpy $R9 0
++  ${Do}
++    ${IfNot} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
++      StrCpy ${_RETURN} 0
++      ${Break}
++    ${EndIf}
++    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 0x40000000, i 0, p 0, i 3, i 0x80, i 0) i .R8 ?e'
++    Pop $R7 # GetLastError
++    ${If} $R8 <> -1
++      System::Call 'kernel32::CloseHandle(i R8)'
++      StrCpy ${_RETURN} 0
++      ${Break}
++    ${EndIf}
++    ${If} $R7 <> 32 # ERROR_SHARING_VIOLATION
++      StrCpy ${_RETURN} 0
++      ${Break}
++    ${EndIf}
++    ${If} $R9 >= 120
++      ${Break}
++    ${EndIf}
++    IntOp $R9 $R9 + 1
++    Sleep 500
++  ${Loop}
++  Pop $R9
++  Pop $R8
++  Pop $R7
++!macroend
++
+ !macro _CHECK_APP_RUNNING
+   ${GetProcessInfo} 0 $pid $1 $2 $3 $4
+   ${if} $3 != "${APP_EXECUTABLE_FILENAME}"
+@@ -125,40 +153,21 @@
+       DetailPrint "$(appClosing)"
+ 
+       !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 0
+-      # to ensure that files are not "in-use"
+-      Sleep 300
+-
+-      # Retry counter
+-      StrCpy $R1 0
+-
+-      loop:
+-        IntOp $R1 $R1 + 1
+-
+-        !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+-        ${if} $R0 == 0
+-          # wait to give a chance to exit gracefully
+-          Sleep 1000
+-          !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1 # 1 = force kill
+-          !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
+-          ${if} $R0 == 0
+-            DetailPrint `Waiting for "${PRODUCT_NAME}" to close.`
+-            Sleep 2000
+-          ${else}
+-            Goto not_running
+-          ${endIf}
+-        ${else}
+-          Goto not_running
+-        ${endIf}
+-
+-        # App likely running with elevated permissions.
+-        # Ask user to close it manually
 -        ${if} $R1 > 1
-+        ${if} $R1 > 3
-           MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY loop
-           Quit
-         ${else}
+-          MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY loop
+-          Quit
+-        ${else}
+-          Goto loop
+-        ${endIf}
+-      not_running:
++      # give it a chance to exit gracefully, then force
++      Sleep 1000
++      !insertmacro KILL_PROCESS "${APP_EXECUTABLE_FILENAME}" 1 # 1 = force kill
++
++      # gugu @@@wdfilter-rundown: a killed process keeps its executable mapped until it has finished exiting, and
++      # exiting closes every file it held. Defender's WdFilter scans written files on close and waits for MsMpEng,
++      # which is busy with the installer that has just started: 8-50 s on a test VM, while tasklist still lists the
++      # process. Wait for what the install needs, the executable opening for exclusive writing, for up to 60 s.
++      # Other holders under the install directory are reported by the payload transaction at commit.
++      DetailPrint "$(appWaitingExit)"
++      !insertmacro WAIT_APP_EXE_RELEASED $R0
++      ${if} $R0 != 0
++        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(appCannotBeClosed)" /SD IDCANCEL IDRETRY doStopProcess
++        Quit
++      ${endIf}
+     ${endIf}
+   ${endIf}
+ !macroend
 diff --git a/templates/nsis/installSection.nsh b/templates/nsis/installSection.nsh
 index 053772f55ca6ece52f0a34c4fa0f05c9a5f07bd2..405e4b483a98045bd8b36044515e802e889f551c 100644
 --- a/templates/nsis/installSection.nsh
@@ -129,3 +219,14 @@ diff --git a/templates/nsis/include/installUtil.nsh b/templates/nsis/include/ins
    Call uninstallOldVersion
  !macroend
 +!endif
+diff --git a/templates/nsis/messages.yml b/templates/nsis/messages.yml
+--- a/templates/nsis/messages.yml
++++ b/templates/nsis/messages.yml
+@@ -238,3 +238,7 @@ uninstallFailed:
+ appClosing:
+   en: "Closing running ${PRODUCT_NAME}..."
+   cs: "Ukončuji aplikaci ${PRODUCT_NAME}..."
++appWaitingExit:
++  en: "Waiting for ${PRODUCT_NAME} to exit completely..."
++  zh_CN: "正在等待 ${PRODUCT_NAME} 完全退出..."
++  zh_TW: "正在等待 ${PRODUCT_NAME} 完全結束..."
