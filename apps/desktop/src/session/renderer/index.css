@@ -940,8 +940,6 @@
   --chat-mention-issue-fg: var(--chat-mention-chip-fg);
   --chat-mention-symbol-bg: var(--chat-mention-chip-bg);
   --chat-mention-symbol-fg: var(--chat-mention-chip-fg);
-  --chat-mention-custom-bg: var(--background-2);
-  --chat-mention-custom-fg: var(--foreground);
   --chat-diff-added: var(--foreground-diff-added);
   --chat-diff-deleted: var(--foreground-diff-deleted);
   --chat-diff-modified: var(--foreground-diff-modified);
@@ -1002,8 +1000,6 @@
   --chat-mention-issue-fg: var(--chat-mention-chip-fg);
   --chat-mention-symbol-bg: var(--chat-mention-chip-bg);
   --chat-mention-symbol-fg: var(--chat-mention-chip-fg);
-  --chat-mention-custom-bg: var(--neutral-5);
-  --chat-mention-custom-fg: var(--foreground);
   --chat-diff-added: var(--foreground-diff-added);
   --chat-diff-deleted: var(--foreground-diff-deleted);
   --chat-diff-modified: var(--foreground-diff-modified);
