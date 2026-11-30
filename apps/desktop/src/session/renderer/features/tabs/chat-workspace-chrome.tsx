@@ -152,19 +152,16 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const Title = tab && chat.pane.registry.has(tab.kind) ? chat.pane.registry.get(tab.kind).TabBarItem : null;
   const full = mode === 'full';
   const toolsShown = full || mode === 'split' || leaving;
-  const sharedStrip = full || mode === 'split' && layout.narrow;
-  const chatActive = layout.activePaneId === chat.paneId;
   const leadingProps = { leadingSlot: leading, reserveShellRestoreLane, leadingReservePx };
   // The capsule row (no tools shown beside it, also while they go off; nothing merged): every button floats at its top right,
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';
 
-  const conversationTab = tab && Title ? <PaneProvider group={chat} passive isFocusedPane={chatActive}>
-    <ChatWorkspaceTabContext.Provider value={{ role: 'conversation', layout }}>
-      <Title tab={{ ...tab, pairRole: undefined, isActive: sharedStrip ? chatActive : tab.isActive }} host={chat.pane} ctx={chat.pane.ctx} />
-    </ChatWorkspaceTabContext.Provider>
-  </PaneProvider> : null;
-  const chatTitle = !sharedStrip && (
+  // The conversation's head and the tools' strip are always the same two parts: beside the tools, in their full view or
+  // narrow (one page at a time: stacked, index.css [data-chat-one-page]) alike. Where one page shows at a time the capsule is the conversation's
+  // tab: while the conversation is away it is not active, and pressing it brings it back (GenericTabItem / ChatTabChip).
+  const chatShown = layout.isPaneShown(chat.paneId);
+  const chatTitle = (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
     // Beside the tools as a card its width is placed on the cut's edge (place, above); else it fills the row.
     <div ref={chatColumn} data-chat-workspace-chat-header="" data-chat-card-head={toolCard ? '' : undefined}
@@ -172,7 +169,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       <PaneProvider group={chat} passive isFocusedPane={layout.activePaneId === chat.paneId}>
         <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout }}>
           <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : actions} restNarrow={divided ? chatRestNarrow : undefined}>
-            {tab && Title ? <Title tab={tab} host={chat.pane} ctx={chat.pane.ctx} /> : null}
+            {tab && Title ? <Title tab={{ ...tab, isActive: chatShown }} host={chat.pane} ctx={chat.pane.ctx} /> : null}
           </TabStripShell>
         </ChatWorkspaceTabContext.Provider>
       </PaneProvider>
@@ -187,7 +184,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const actionRow = (
     <TabBarActionRow>
       {mode === 'empty' && <PaneProvider group={chat} passive isFocusedPane>{addTab}</PaneProvider>}
-      {tabsVisible && tools && !sharedStrip && (
+      {tabsVisible && tools && !layout.narrow && (
         <Button size="icon-sm" variant="ghost" title={maximize} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
           <Maximize2 className="size-3.5" />
         </Button>
@@ -207,14 +204,13 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     </TabBarActionRow>
   );
   const toolTabs = toolsShown && tools && (
-    <div ref={toolColumn} className={divided ? 'absolute inset-y-0 flex' : 'flex min-w-0 flex-1'} data-chat-tool-strip={divided ? '' : undefined}>
+    <div ref={toolColumn} className={divided ? 'absolute inset-y-0 flex' : 'flex min-w-0 flex-1'} data-chat-tool-strip="">
       <div className="min-w-0 flex-1">
-        <PaneProvider group={tools} passive isFocusedPane={!sharedStrip || !chatActive}>
+        <PaneProvider group={tools} passive isFocusedPane={layout.isPaneShown(tools.paneId)}>
           <ChatWorkspaceTabContext.Provider value={{ role: 'tool', layout }}>
-            <TabBar toolsOnly tabTrailingSlot={addTab}
-              leadingTabsSlot={sharedStrip ? conversationTab : undefined}
-              selectedTabId={sharedStrip ? chatActive ? tab?.tabId : tools.pane.resolvedActiveTabId : undefined}
-              {...(toolsFirst || sharedStrip ? leadingProps : {})} />
+            {/* While the conversation shows in their place, none of the tools' tabs is the selected one. */}
+            <TabBar toolsOnly tabTrailingSlot={addTab} selectedTabId={layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
+              {...(toolsFirst ? leadingProps : {})} />
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
@@ -223,8 +219,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     </div>
   );
   return (
-    <div ref={header} className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'} data-chat-workspace-header={mode}
-      data-chat-tool-cards={toolCard ? '' : undefined} data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}>
+    <div ref={header} className="relative flex min-w-0 shrink-0" data-chat-workspace-header={mode} data-chat-tool-cards={toolCard ? '' : undefined}
+      data-chat-one-page={full || layout.narrow ? '' : undefined}>
       {/* Clipped (the tools' tabs ride their page in from the edge); the cards' half-pixel rings may show past it. */}
       <div className={cn('flex min-w-0 flex-1', divided && 'relative overflow-clip', toolCard && '[overflow-clip-margin:1px]')}>
         {toolsFirst && toolTabs}
