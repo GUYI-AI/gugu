@@ -29,6 +29,7 @@ import { enqueueSessionInput, releaseQueuedSessionInput, queuedSessionInputs, us
 import { sessionInputBaseline } from '@/lib/pendingSessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
 import { SessionAvatar } from './StatusGlyph'
+import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { connectionStateOf } from '@/components/connection/connectionState'
 import { useCloudComputerWake } from '../../hooks/useWakeCloudComputer'
@@ -293,6 +294,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       bodyFill
       panelLayer={appPanel}
     >
+      {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}

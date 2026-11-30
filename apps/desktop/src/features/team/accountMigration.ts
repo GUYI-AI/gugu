@@ -4,6 +4,14 @@ import { dataClient } from '@/lib/supabase'
 export interface MigrationStatus { kind: string; can_migrate_back: boolean; previous_teams: { round_id: string; team_name: string }[] }
 export interface MigrationQuote { quote_id: string; direction: 'enter' | 'leave'; personal_credits: string; team_cny: string;
   refundable_cny?: string; membership?: { subscription_expires_at?: string | null } | null }
+export interface MigrationBlocker {
+  ticket_id: string; state: 'active' | 'settling'; agent_id: string | null; agent_name: string | null;
+  device_id: string | null; device_name: string | null;
+}
+export interface MigrationBlockers {
+  actor_id: string; generation: string; tickets: MigrationBlocker[];
+  devices: { device_id: string; device_name: string }[];
+}
 export interface MigrationResult { receipt: { kind: 'team' | 'personal'; generation: number }; session: Session }
 
 export class AccountMigrationError extends Error {
@@ -29,6 +37,21 @@ const object = (value: unknown): Record<string, unknown> => {
 }
 const decimal = (value: unknown): value is string => typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value)
 export const accountMigration = {
+  async blockers(actor: string): Promise<MigrationBlockers> {
+    // Keep the RPC and argument keys literal for the installed-interface contract scan.
+    const { data, error } = await dataClient.rpc('account_migration_blockers', {})
+    if (error) throw new AccountMigrationError('unavailable')
+    const value = object(data)
+    const nullableText = (x: unknown) => x === null || typeof x === 'string'
+    if (value.actor_id !== actor || typeof value.generation !== 'string' || !/^\d+$/.test(value.generation)
+      || !Array.isArray(value.tickets) || value.tickets.some(row => !row || typeof row.ticket_id !== 'string'
+        || !['active', 'settling'].includes(row.state) || !nullableText(row.agent_id) || !nullableText(row.agent_name)
+        || !nullableText(row.device_id) || !nullableText(row.device_name))
+      || !Array.isArray(value.devices) || value.devices.some(row => !row || typeof row.device_id !== 'string' || typeof row.device_name !== 'string')) {
+      throw new AccountMigrationError('invalidResponse')
+    }
+    return value as unknown as MigrationBlockers
+  },
   async status(): Promise<MigrationStatus> {
     const data = object(await call({ action: 'status' }))
     if (typeof data.kind !== 'string' || typeof data.can_migrate_back !== 'boolean' || !Array.isArray(data.previous_teams)
