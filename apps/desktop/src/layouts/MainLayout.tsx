@@ -84,7 +84,6 @@ import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
 import { AssistantTaskChatOpener } from '../components/assistant/AssistantTaskChatOpener'
 import { FeedbackHost } from '../components/FeedbackHost'
-import { AssistantCloseHost } from '../components/assistant/AssistantCloseHost'
 import { MobileAssistantTab } from '../mobile/assistant/MobileAssistantTab'
 import { PhoneAssistantRow } from '../mobile/assistant/PhoneAssistantRow'
 import { usePhoneAssistant } from '../mobile/assistant/usePhoneAssistant'
@@ -1307,8 +1306,6 @@ function InnerLayout({
       {/* #7199 「助理」App 在壳这一侧的那一半:发布云电脑 / 个人助理,把壳的组件画进 App 留的格子(lib/assistantShellBridge.ts)。 */}
       <AssistantTaskChatOpener visible={mobile ? activeTab === 'assistant' : screenTab === 'tasks'} desktop={!mobile} />
       <FeedbackHost />
-      {/* #7350 关闭咕咕只有一份确认:设置、通讯录、agent 设置都只发一声(lib/assistantClose),这里按它住哪画。 */}
-      <AssistantCloseHost />
       {!mobile && sessionHostAvailable && (
         <AssistantShellHost />
       )}

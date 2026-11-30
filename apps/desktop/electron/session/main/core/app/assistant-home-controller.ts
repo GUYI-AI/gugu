@@ -24,7 +24,6 @@ const binding = z.object({ ownerUserId: z.uuid(), deviceId: z.uuid() }).strict()
 const operation = binding.extend({ operationId: z.uuid() })
 const cancellation = operation.extend({ state: z.object({ operationId: z.uuid(), phase: z.literal('cancelled'), installationStarted: z.boolean(), cancellable: z.literal(false) }) })
 const start = operation.extend({ ownerProfile: z.string().max(8000) })
-const wipe = binding.extend({ assistantId: z.uuid() })
 let deviceId: (() => Promise<string | null>) | null = null
 export function setAssistantHomeDeviceResolver(resolver: () => Promise<string | null>): void { deviceId = resolver }
 const fail = (code: Parameters<typeof assistantServerFailure>[0]): never => { throw new AssistantServerSetupError(assistantServerFailure(code)) }
@@ -113,18 +112,6 @@ async function reply<T>(run: () => Promise<T>): Promise<AssistantServerReply<T>>
 }
 
 export const assistantHomeController = createRPCController({
-  checkClose: (input: z.infer<typeof wipe>) => reply(async () => {
-    const parsed = wipe.parse(input)
-    const { client } = await account(parsed)
-    const { data, error } = await client.from('agent_provisions').select(closeSelect)
-      .eq('owner_user_id', parsed.ownerUserId).eq('device_id', parsed.deviceId).eq('member_key', 'assistant')
-    if (error) throw error
-    const matched = data?.find(row => row.provisioned_agent_user_id === parsed.assistantId)
-    if (!matched) return fail('target_not_owned')
-    if (data.some(row => row.agent_user_id && row.agent_user_id !== parsed.assistantId && !retiredProvision(row))) return fail('assistant_exists')
-    await preparation().assertProvision(matched.operation_id)
-    return { ready: true as const }
-  }),
   preflight: (input: AssistantServerBinding) => reply(async (): Promise<AssistantServerPreflight> => {
     const parsed = binding.parse(input)
     await validate(parsed, true)
@@ -137,20 +124,4 @@ export const assistantHomeController = createRPCController({
   start: (input: z.infer<typeof start>) => reply(() => preparation().start(start.parse(input))),
   status: (input: z.infer<typeof operation>) => reply(() => preparation().status(operation.parse(input))),
   cancel: (input: z.infer<typeof operation>) => reply(() => preparation().cancel(operation.parse(input))),
-  wipe: (input: z.infer<typeof wipe>) => reply(async () => {
-    const parsed = wipe.parse(input)
-    const { client } = await account(parsed)
-    // Governed archival retains the identity. Its removed_at receipt, or the
-    // older hard-deleted identity, must be visible before wiping the home.
-    const { data, error } = await client.from('agent_provisions').select(closeSelect)
-      .eq('owner_user_id', parsed.ownerUserId).eq('device_id', parsed.deviceId)
-      .eq('member_key', 'assistant')
-    if (error) throw error
-    const matched = data?.find(row => row.provisioned_agent_user_id === parsed.assistantId)
-    if (!matched) return fail('target_not_owned')
-    if (!retiredProvision(matched) || data.some(row => row.agent_user_id && !retiredProvision(row))) return fail('preparation_busy')
-    await preparation().assertProvision(matched.operation_id)
-    await account(parsed)
-    return preparation().closeHome(matched.operation_id)
-  }),
 })

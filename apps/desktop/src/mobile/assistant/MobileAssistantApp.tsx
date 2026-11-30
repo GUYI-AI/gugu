@@ -30,7 +30,10 @@ import { useAssistantPanelPage } from '@/lib/assistantPanelPage'
 import { PhoneHomeContext } from './phoneHome'
 import { PhoneAppFrame } from '@/components/appSlot/PhoneAppFrame'
 import { phoneAssistantLayer } from '@/components/appSlot/phoneAssistantLayer'
-import { requestAssistantClose } from '@/lib/assistantClose'
+import { confirmOwnedAgentArchive } from '@/lib/archiveOwnedAgent'
+import { notify } from '@/lib/notices'
+import { messageForUser } from '@/lib/userFacingError'
+import { i18n } from '@/i18n'
 import { ASSISTANT_APP_ID, type AssistantLayerEntry } from '@/session/shared/extensions/assistant-entry'
 import type { PhoneAssistantScreen, PhoneSurfaceSection } from '@/session/shared/extensions/phone-binding'
 import type { AppSurfaceIntent } from '@/session/shared/extensions/unread-binding'
@@ -399,9 +402,14 @@ function useLayerForApp(app: Extract<AssistantLayerEntry, { entry: 'app' }> | nu
   useEffect(() => () => phoneAssistantLayer.report(null), [])
   const openRef = useRef(open)
   openRef.current = open
-  const { updateAgentProfile } = useContactsStore()
+  const { contacts, updateAgentProfile, removeOwnedAgent } = useContactsStore()
   const renameRef = useRef(updateAgentProfile)
   renameRef.current = updateAgentProfile
+  // The App's 「关闭」 archives it like any owned agent (lib/archiveOwnedAgent), through the one agent archive confirmation.
+  const archiveRef = useRef<(() => Promise<void>) | null>(null)
+  archiveRef.current = () => confirmOwnedAgentArchive(assistantId, contacts.find((c) => c.id === assistantId)?.display_name ?? '', removeOwnedAgent)
+    .then((archived) => { if (archived) notify({ title: i18n.t('toast.deletedAgent', { ns: 'contacts' }), tier: 'success' }) },
+      (error: unknown) => { notify({ title: i18n.t('toast.deleteAgentFailed', { ns: 'contacts' }), description: messageForUser(error), tier: 'error' }) })
   const confirmRef = useRef(confirmRemoval)
   confirmRef.current = confirmRemoval
   useEffect(() => {
@@ -413,7 +421,7 @@ function useLayerForApp(app: Extract<AssistantLayerEntry, { entry: 'app' }> | nu
       },
       move: (next) => { showAssistantTaskChat(null); openRef.current({ tab: next }) },
       open: (screen: PhoneAssistantScreen) => {
-        if ('confirm' in screen) requestAssistantClose()
+        if ('confirm' in screen) void archiveRef.current?.()
         else if ('connectors' in screen) window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'connectors' } }))
         else openRef.current({ tab: screen.section, sub: screen.page })
       },

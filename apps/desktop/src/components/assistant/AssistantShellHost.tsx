@@ -24,7 +24,10 @@ import { readSetupStep, subscribeSetupStep, writeSetupStep } from '../../lib/ass
 import { assistantResumeStore } from '../../lib/assistantSetup'
 import { ASSISTANT_HOME_CHANNELS } from '../../lib/assistantHomeIpc'
 import { desktopIpc } from '../../platform/desktopIpc'
-import { requestAssistantClose } from '../../lib/assistantClose'
+import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
+import { notify } from '../../lib/notices'
+import { messageForUser } from '../../lib/userFacingError'
+import { i18n } from '../../i18n'
 import { isMember, useSpendingPower } from '../../lib/billing/useSpendingPower'
 import { membershipSettingsSection } from '../../lib/billing/settingsDestination'
 import { rendererLogger } from '../../lib/log'
@@ -115,19 +118,6 @@ export function AssistantStatusGroups({
       </SettingsGroup>
       {move ? <AssistantMoveGroup {...move} /> : null}
       <QuickChatSettingsGroup assistantName={assistantName} />
-      {device && (
-        <SettingsGroup title={t('settings.danger')}>
-          <SettingsRow
-            title={t('settings.close')}
-            description={t('settings.closeNote')}
-            control={
-              <Button size="sm" variant="danger" onClick={requestAssistantClose} data-testid="assistant-settings-close">
-                {t('settings.closeAction')}
-              </Button>
-            }
-          />
-        </SettingsGroup>
-      )}
     </>
   )
 }
@@ -140,7 +130,7 @@ export function AssistantStatusGroups({
 export function AssistantShellHost() {
   const { user } = useAuth()
   const teamAccount = hasTeamAccountMarker(user)
-  const { contacts, contactsStatus, updateAgentProfile } = useContactsStore()
+  const { contacts, contactsStatus, updateAgentProfile, removeOwnedAgent } = useContactsStore()
   const { devices, phones } = useDevicesStore()
   const cloud = useCloudComputer()
   const snapshot = cloudSnapshotOf(cloud)
@@ -168,6 +158,15 @@ export function AssistantShellHost() {
         await updateAgentProfile(contact.id, { name })
       },
       openLook: () => setSettingsTab('look'),
+      archive: async () => {
+        if (!contact) throw new Error('personal assistant is not in contacts')
+        try {
+          if (await confirmOwnedAgentArchive(contact.id, contact.display_name, removeOwnedAgent)) notify({ title: i18n.t('toast.deletedAgent', { ns: 'contacts' }), tier: 'success' })
+        } catch (error) {
+          log.error({ error: String(error) }, 'archive assistant failed')
+          notify({ title: i18n.t('toast.deleteAgentFailed', { ns: 'contacts' }), description: messageForUser(error), tier: 'error' })
+        }
+      },
       // #1925 App 打开的「模型」:它在 App 资料页(画在 App 面板上),直接开到模型那一屏。
       openModel: () => {
         openAssistantPageInApp('settings', 'aimodel')
@@ -178,7 +177,7 @@ export function AssistantShellHost() {
       },
     })
     return () => bridge.setActions(null)
-  }, [contact, updateAgentProfile, ownerUserId])
+  }, [contact, updateAgentProfile, removeOwnedAgent, ownerUserId])
   // 这台电脑能不能当它的家:桌面版(有本机运行时)才行,网页 / 手机装不了它。
   const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
   const home = useMemo(() => (contact ? assistantHomePlace(mine.homeDeviceId, devices, cloudDeviceId) : null), [contact, mine.homeDeviceId, devices, cloudDeviceId])

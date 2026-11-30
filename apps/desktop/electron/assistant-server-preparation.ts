@@ -88,27 +88,6 @@ export function createAssistantServerPreparation(deps: {
     }
   }
   return {
-    assertProvision(operationId: string) {
-      return serial(async () => {
-        await load()
-        if (!journal || journal.operationId !== operationId) return fail('input_mismatch')
-        if (active || !['prepared', 'cancelled'].includes(journal.state.phase)) return fail('preparation_busy')
-      })
-    },
-    closeHome(operationId: string) {
-      return serial(async () => {
-        await load()
-        if (!journal || journal.operationId !== operationId) return fail('input_mismatch')
-        if (active) return fail('preparation_busy')
-        // One serial transaction with start: a late close cannot wipe a newly
-        // prepared home after an earlier close already completed.
-        const result = await deps.wipe()
-        const state: AssistantServerPreparation = { ...journal.state, phase: 'cancelled', cancellable: false }
-        await deps.writeCancellation(journal, state)
-        await save(journal, state)
-        return result
-      })
-    },
     start(input: AssistantServerStart) {
       return serial(async () => {
         await deps.validate(input, false)

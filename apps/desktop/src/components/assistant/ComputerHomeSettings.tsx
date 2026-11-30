@@ -1,10 +1,8 @@
 import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
 import { useTranslation } from 'react-i18next'
 import type { AssistantHomePlace } from '../../lib/assistantHome'
-import { Button } from '../ui/Button'
 import { Switch } from '../ui/Switch'
 import { Unknown } from '../ui/Unknown'
-import { requestAssistantClose } from '../../lib/assistantClose'
 import { SettingsGroup, SettingsPage, SettingsRow } from '../settings/SettingsPrimitives'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { quickChatShortcutLabel, useQuickChatState } from './useQuickChatState'
@@ -70,18 +68,6 @@ export function ComputerHomeGroups({
       </SettingsGroup>
       {move && home.hostKind !== 'server' ? <AssistantMoveGroup {...move} /> : null}
       <QuickChatSettingsGroup assistantName={assistantName} />
-      {/* #7350 住电脑上也有「关闭咕咕」,和住云上同一个入口、同一份确认(AssistantCloseHost);住别的电脑上时那份确认会说去那台关。 */}
-      <SettingsGroup title={t('settings.danger')}>
-        <SettingsRow
-          title={t('settings.close')}
-          description={t('settings.closeNoteComputer')}
-          control={
-            <Button size="sm" variant="danger" onClick={requestAssistantClose} data-testid="assistant-settings-close">
-              {t('settings.closeAction')}
-            </Button>
-          }
-        />
-      </SettingsGroup>
     </>
   )
 }

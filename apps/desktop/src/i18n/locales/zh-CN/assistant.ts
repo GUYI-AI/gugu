@@ -809,39 +809,9 @@ export default {
     "cloudName": "{{name}}",
     "billing": "{{name}}的积分用量",
     "billingNote": "按用量扣除积分，积分用完后暂停处理消息；Plus 及以上会员可用。",
-    "usage": "查看用量",
-    "danger": "关闭",
-    "close": "关闭咕咕",
-    "closeNote": "清除它的记忆、性格、文件和定时任务。可选择是否删除它创建的 Agent。",
-    "closeNoteComputer": "清除它的记忆、性格和定时任务，与它的聊天将不再显示；可选择保留它创建的 Agent。",
-    "closeAction": "关闭"
+    "usage": "查看用量"
   },
   "launched": "助理发起",
-  "closeDialog": {
-    "title": "关闭{{name}}？",
-    "body": "它的记忆、性格、你提供的文件和定时任务将被清除，与它的聊天将不再显示。此操作无法撤销。",
-    "checking": "正在检查它创建的 Agent…",
-    "deleteStarted_one": "同时删除它创建的 Agent（{{count}} 个）",
-    "deleteStarted_other": "同时删除它创建的 Agent（{{count}} 个）",
-    "keepStartedNote": "不勾选则归档这些 Agent，可从「Agent 历史」中恢复。",
-    "unreadable": "无法读取它创建的 Agent，暂时无法关闭。请稍后重试。",
-    "confirm": "关闭并清除",
-    "closing": "正在关闭…",
-    "closed": "已关闭咕咕",
-    "cancel": "取消",
-    "scheduleStarting": "它的一个定时任务正在启动，请稍后再关闭。未删除任何数据。",
-    "failedAt": {
-      "check": "无法确认当前能否关闭，未删除任何数据。请稍后重试。",
-      "schedules": "撤销定时任务失败，未删除任何数据。请重试。",
-      "started": "删除它创建的 Agent 失败，助理本身未删除。请重试。",
-      "identity": "删除助理失败，助理仍保留。请重试。",
-      "session": "助理已删除，但其余 Agent 归档失败。",
-      "home": "助理已删除，但其运行环境未完全清理；开通新助理时将再次清理。"
-    },
-    "elsewhereTitle": "请在运行设备上关闭",
-    "elsewhereBody": "{{name}} 运行在「{{device}}」上，其运行环境和定时任务都在该设备上。请在该设备上的助理设置中关闭。",
-    "elsewhereOk": "知道了"
-  },
   "ideas": {
     "title": "灵感",
     "get": "获取灵感",

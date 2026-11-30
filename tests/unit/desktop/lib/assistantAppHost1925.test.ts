@@ -32,13 +32,12 @@ const snapshot = (over: Partial<AssistantShellSnapshot> = {}): AssistantShellSna
 
 installAssistantShellBridge()
 const bridge = readAssistantShellBridge()!
-const actions = { renameAssistant: vi.fn(async () => undefined), openLook: vi.fn(), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
+const actions = { renameAssistant: vi.fn(async () => undefined), openLook: vi.fn(), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
 
-/** Every entry a screen could be opened by: the settings sections, the one close confirmation, the agent settings tabs. */
+/** Every entry a screen could be opened by: the settings sections, the agent archive, the agent settings tabs. */
 const opened: string[] = []
 window.addEventListener(UI_EVENTS.openSettings, (event) => opened.push(`settings:${(event as CustomEvent<{ section: string }>).detail.section}`))
-window.addEventListener(UI_EVENTS.closeAssistant, () => opened.push('close'))
-const entries = () => [...opened, ...actions.openLook.mock.calls.map(() => 'look'), ...actions.openModel.mock.calls.map(() => 'model'),
+const entries = () => [...opened, ...actions.archive.mock.calls.map(() => 'close'), ...actions.openLook.mock.calls.map(() => 'look'), ...actions.openModel.mock.calls.map(() => 'model'),
   ...actions.advanceSetup.mock.calls.map(([next]) => `advance:${next}`), ...actions.renameAssistant.mock.calls.map(() => 'rename'), ...actions.refreshCloud.mock.calls.map(() => 'refresh')]
 
 beforeEach(() => {

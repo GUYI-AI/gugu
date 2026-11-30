@@ -792,39 +792,9 @@ export default {
     "cloudName": "{{name}}",
     "billing": "Credits used by {{name}}",
     "billingNote": "Credits are deducted by usage; message handling pauses when they run out. Available with Plus and above.",
-    "usage": "View usage",
-    "danger": "Close",
-    "close": "Close Gugu",
-    "closeNote": "Clear its memories, personality, files and scheduled tasks. You choose whether to delete the agents it started.",
-    "closeNoteComputer": "Its memories, personality and scheduled tasks are cleared and your chat with it is no longer shown; you choose whether to keep the agents it started.",
-    "closeAction": "Close"
+    "usage": "View usage"
   },
   "launched": "By assistant",
-  "closeDialog": {
-    "title": "Close {{name}}?",
-    "body": "Its memories, personality, the files you gave it and its scheduled tasks are cleared, and your chat with it is no longer shown. This cannot be undone.",
-    "checking": "Checking which agents it started…",
-    "deleteStarted_one": "Also delete the agent it started ({{count}})",
-    "deleteStarted_other": "Also delete the agents it started ({{count}})",
-    "keepStartedNote": "Leave this unticked to archive them. You can restore them from Agent history.",
-    "unreadable": "Could not read which agents it started, so it cannot be closed now. Try again later.",
-    "confirm": "Close and clear",
-    "closing": "Closing…",
-    "closed": "Gugu closed",
-    "cancel": "Cancel",
-    "scheduleStarting": "One of its scheduled tasks is starting. Try again later. No data has been deleted.",
-    "failedAt": {
-      "check": "Could not confirm whether it can be closed. No data has been deleted. Try again later.",
-      "schedules": "Could not remove its scheduled tasks. No data has been deleted. Try again.",
-      "started": "Could not delete the agents it started. The assistant itself was not deleted. Try again.",
-      "identity": "Could not delete the assistant. It has not been removed. Try again.",
-      "session": "The assistant has been deleted, but its remaining agents could not be archived.",
-      "home": "The assistant has been deleted, but its environment was not fully cleared. It will be cleared again when you set up a new one."
-    },
-    "elsewhereTitle": "Close it on its runtime device",
-    "elsewhereBody": "{{name}} runs on “{{device}}”, and its environment and scheduled tasks are there. Close it from its settings on that device.",
-    "elsewhereOk": "OK"
-  },
   "ideas": {
     "title": "Ideas",
     "get": "Get ideas",
