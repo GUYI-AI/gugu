@@ -28,11 +28,12 @@ import { rankMentionCandidates } from '@/lib/mentionRanking'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
 vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
-// The chat's roster is the group roster replica's (the composer's @ reads the same): fixed here, ranked for real.
-const roster = vi.hoisted(() => ({ members: [] as { id: string; name: string; type: 'human' | 'agent' }[] }))
-vi.mock('@/components/chat/useGroupMentionProvider', async (original) => ({
-  ...await original<typeof import('@/components/chat/useGroupMentionProvider')>(),
-  useChatRoster: (chatId: string | null | undefined) => ({ snapshot: null, members: chatId ? roster.members : [] }),
+// The group roster replica's answer (ids only, as the server sends it): fixed here. The names come from the identity
+// directory the panel reads, and the order from the @ ranking, both for real.
+const roster = vi.hoisted(() => ({ humans: [] as { id: string; type: 'human' }[], agents: [] as { id: string; type: 'agent' }[] }))
+vi.mock('@/hooks/useRoomCollab', async (original) => ({
+  ...await original<typeof import('@/hooks/useRoomCollab')>(),
+  useRoomCollab: (chatId: string | null) => ({ snapshot: chatId ? roster : null, error: null, reload: async () => {}, authorityRevision: 0 }),
 }))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
@@ -754,8 +755,10 @@ describe('picking a sender or a conversation', () => {
   const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
   const names = () => candidates().map((row) => row.textContent)
   beforeEach(() => {
-    roster.members = [...people, { id: 'me-1', name: '我自己', type: 'human' }]
-    publishIdentityDirectory({ 'me-1': displayIdentity('me-1', { display_name: '我自己' }), u1: displayIdentity('u1', { display_name: '阿威' }), u2: displayIdentity('u2', { display_name: '小林' }) }, ensureIdentity)
+    roster.humans = [{ id: 'u2', type: 'human' }, { id: 'u1', type: 'human' }, { id: 'me-1', type: 'human' }]
+    roster.agents = [{ id: 'a1', type: 'agent' }]
+    publishIdentityDirectory({ 'me-1': displayIdentity('me-1', { display_name: '我自己' }), u1: displayIdentity('u1', { display_name: '阿威' }), u2: displayIdentity('u2', { display_name: '小林' }),
+      a1: displayIdentity('a1', { display_name: 'Codex 1', type: 'agent' }) }, ensureIdentity)
   })
   const input = () => host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
   const key = (k: string) => act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })

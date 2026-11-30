@@ -4,7 +4,6 @@ import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { matchText } from '@/lib/mentionMatch'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 import { useChatRoster } from '@/components/chat/useGroupMentionProvider'
-import { useChatStore } from '@/store/chatContext'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
 import type { SearchChip } from './search-session'
 import { useIdentities, useSelfId } from './use-global-search'
@@ -33,11 +32,12 @@ export function useScopeCandidates(token: ScopeToken | null, inChatId: string | 
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
-  const { identitiesById } = useChatStore('identitiesById')
   const summary = inChatId ? summaries.get(inChatId) : undefined
-  const { members: roster } = useChatRoster(token?.key === 'from' ? inChatId : null, summary?.kind)
+  // The panel is a session-page root: the identity cache reaches it through the directory bridge (❌ the chat store's
+  // context, which is not mounted above it and would read as no one).
+  const { members: roster } = useChatRoster(token?.key === 'from' ? inChatId : null, summary?.kind, identities)
   const agentIds = useMemo(() => roster.filter((member) => member.type === 'agent').map((member) => member.id), [roster])
-  const activityMs = useAgentActivityMs(agentIds, identitiesById)
+  const activityMs = useAgentActivityMs(agentIds, identities)
   return useMemo(() => {
     if (!token) return []
     const { partial } = token
