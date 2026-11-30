@@ -878,12 +878,18 @@ it('offers the models the address lists as candidates for the name, and saves a 
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models.map(({ id }) => id)).toEqual(['my-own-model']);
 });
-it('an address that lists no models says so under the name, and the name is typed by hand', async () => {
-  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+it('an address that lists no models says so under the name, offers no other address’s list, and the name is typed by hand', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://listing.test/v1' }], models: ['model-a'], failures: [] };
   render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
-  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://listing.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  await expect.element(page.getByRole('option', { name: 'model-a', exact: true })).toBeVisible();
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await expect.element(page.getByTestId('custom-model-name-note')).toHaveTextContent('This address does not list its models. Type the model name.');
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  expect(document.querySelector('[role=option]')).toBeNull();
   await userEvent.fill(page.getByTestId('custom-model-name'), 'typed-model');
   await expect.element(page.getByTestId('custom-model-name')).toHaveValue('typed-model');
   expect(document.querySelector('[role=option]')).toBeNull();

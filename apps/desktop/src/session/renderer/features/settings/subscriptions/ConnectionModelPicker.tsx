@@ -45,22 +45,20 @@ export function probeModelList(probe: CustomModelProtocolProbe): ModelList {
   return { kind: 'unlisted', reason: reason && reason !== 'no-model' && reason !== 'refused' && reason !== 'model-not-found' ? reason : 'unreachable', endpoints, ...(undecided.length ? { undecided } : {}) }
 }
 
-/** key / 地址一变就重读(表单里打字时等 400ms 停下再读);已存的连接立刻读。 */
+/**
+ * key / 地址一变就重读(表单里打字时等 400ms 停下再读);已存的连接立刻读。A list read for another source is never returned:
+ * from the render the source changes in, the answer is `reading` until the new read lands.
+ */
 export function useConnectionModelList(
   machine: string | null,
   source: ConnectionModelSource | null,
-  refresh = 0,
 ): ModelList {
   const sourceKey = source ? JSON.stringify(source) : ''
-  const [list, setList] = useState<ModelList>({ kind: 'waiting' })
+  const [read, setRead] = useState<{ key: string; list: ModelList }>({ key: '', list: { kind: 'waiting' } })
   useEffect(() => {
-    if (!sourceKey) {
-      setList({ kind: 'waiting' })
-      return
-    }
+    if (!sourceKey) return
     const input = JSON.parse(sourceKey) as ConnectionModelSource
     let cancelled = false
-    setList({ kind: 'reading' })
     const timer = setTimeout(
       async () => {
         try {
@@ -68,17 +66,17 @@ export function useConnectionModelList(
           if ('baseUrl' in input) {
             const result = await client.detectCustomModelProtocols(input)
             if (cancelled) return
-            setList(result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) })
+            setRead({ key: sourceKey, list: result.success ? probeModelList(result.data) : { kind: 'failed', message: errorText(result.error) } })
             return
           }
           const result = await client.testCustomModel(input)
           if (cancelled) return
-          if (!result.success) setList({ kind: 'failed', message: errorText(result.error) })
+          if (!result.success) setRead({ key: sourceKey, list: { kind: 'failed', message: errorText(result.error) } })
           else if (result.data.kind === 'listed' && result.data.models.length > 0)
-            setList({ kind: 'listed', models: result.data.models })
-          else setList({ kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' })
+            setRead({ key: sourceKey, list: { kind: 'listed', models: result.data.models } })
+          else setRead({ key: sourceKey, list: { kind: 'unlisted', reason: result.data.kind === 'unlisted' ? result.data.reason : 'no-list' } })
         } catch (error) {
-          if (!cancelled) setList({ kind: 'failed', message: errorText(error) })
+          if (!cancelled) setRead({ key: sourceKey, list: { kind: 'failed', message: errorText(error) } })
         }
       },
       'connectionId' in input && !('baseUrl' in input) ? 0 : 400
@@ -87,8 +85,9 @@ export function useConnectionModelList(
       cancelled = true
       clearTimeout(timer)
     }
-  }, [machine, sourceKey, refresh])
-  return list
+  }, [machine, sourceKey])
+  if (!sourceKey) return { kind: 'waiting' }
+  return read.key === sourceKey ? read.list : { kind: 'reading' }
 }
 
 /**
