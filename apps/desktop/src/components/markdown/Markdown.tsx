@@ -58,10 +58,8 @@ export type MarkdownDensity = 'compact' | 'comfortable'
 
 export interface MarkdownProps {
   content: string
-  /** Whose words these are — decides raw HTML, images and code/table controls (see the dialect). */
+  /** Whose words these are — decides raw HTML, images and table controls (see the dialect). */
   trust: MarkdownTrust
-  /** Expose only code copying on chat surfaces; the chat dialect stays unchanged. */
-  codeCopy?: boolean
   density?: MarkdownDensity
   hardBreaks?: boolean
   frontmatter?: boolean
@@ -189,7 +187,6 @@ export const Markdown = memo(function Markdown({
   content,
   trust,
   density = 'compact',
-  codeCopy = false,
   hardBreaks = false,
   frontmatter = false,
   mentionMarker,
@@ -226,10 +223,10 @@ export const Markdown = memo(function Markdown({
   const sourcePlugins = useMemo<PluggableList>(() => sourceLines ? [...plugins.rehype, [rehypeSourceLines, { source, lineOf: normalizeMarkdownSourceWithLines(displayAgentReferences(content)).lineOf }]] : plugins.rehype, [content, plugins, source, sourceLines])
   const mobile = useMobileShell()
   const phoneTable = mobile && trust === 'document'
-  const copyCode = trust === 'document' || codeCopy
   const components = useMemo(
     () => ({
-      ...(copyCode ? { code: PlatformCodeBlock } : {}),
+      // Every code block carries its copy button, whoever wrote it: copying is the reader's, the text its own.
+      code: PlatformCodeBlock,
       ...(phoneTable ? { table: PlatformTable } : {}),
       a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) => {
         // Only this render's nonce is a mention; any other `#ggm-*` (forged, stale) renders as plain text.
@@ -290,14 +287,14 @@ export const Markdown = memo(function Markdown({
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),
-    [mentionMarker, hasImageRenderer, copyCode, phoneTable, messageChat]
+    [mentionMarker, hasImageRenderer, phoneTable, messageChat]
   )
 
   if (!content) return null
   return (
     <DensityContext.Provider value={density}>
       <Streamdown
-        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${copyCode}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
+        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
         mode={streaming ? 'streaming' : 'static'}
         parseIncompleteMarkdown={streaming}
         isAnimating={streaming}
