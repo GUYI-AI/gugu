@@ -27,7 +27,8 @@ export interface OwnedChild<C extends ChildProcess = ChildProcess> {
   kill(signal?: NodeJS.Signals): void;
   /**
    * 停整树并等到它停下:POSIX 先 SIGTERM,`graceMs` 内没停就 SIGKILL;Windows 活根上 taskkill /T /F,
-   * 再等根退出。到期没停下、或 taskkill 在根仍存活时失败 ⇒ reject。同一个 handle 只停一次。
+   * 再等整棵树的进程句柄都 signaled(`WINDOWS_TREE_EXIT_MS`,不看 graceMs/killMs)。到期没停下 ⇒ reject。
+   * 同一个 handle 只停一次。
    */
   stop(options?: { graceMs?: number; killMs?: number }): Promise<void>;
 }
@@ -42,6 +43,17 @@ export type OwnedChildOptions = SpawnOptions & {
 };
 
 const POLL_MS = 50;
+
+/**
+ * @@@wdfilter-rundown — on Windows a killed process is not gone when its exit code is set: its last thread still has
+ * to close every handle it held, and closing a file it wrote waits for Defender (WdFilter scan-on-close, answered by
+ * MsMpEng). Kernel stack of such a thread: PspExitThread -> ObKillProcess -> IopCloseFile -> WdFilter!MpPreCleanup ->
+ * MpScanFile -> FltSendMessage; it took 8-50 s on a test VM. Meanwhile `process.kill(pid, 0)` already says the process
+ * is gone while its files are still in use, which is how the next install attempt hit "in use" (gugu-dev#1838). So a
+ * tree stop opens every member's handle before the kill and waits until all of them are signalled, against this one
+ * budget. The installer's app check waits for the same thing (patches/app-builder-lib, WAIT_APP_EXE_RELEASED).
+ */
+export const WINDOWS_TREE_EXIT_MS = 60_000;
 
 export function spawnOwnedChild(
   command: string,
@@ -92,9 +104,7 @@ export function spawnOwnedChild(
   const killTree = (): Promise<void> => {
     const pid = child.pid;
     if (pid === undefined || hasExited()) return Promise.resolve();
-    treeKill ??= taskkillTree(pid).catch((error: unknown) => {
-      if (!hasExited() && processAlive(pid)) throw error;
-    });
+    treeKill ??= stopWindowsTree(pid, WINDOWS_TREE_EXIT_MS);
     return treeKill;
   };
 
@@ -112,9 +122,10 @@ export function spawnOwnedChild(
   const stop = async ({ graceMs = 2_000, killMs = 2_000 } = {}): Promise<void> => {
     if (child.pid === undefined) return;
     if (windows) {
+      // stopWindowsTree resolved only after the root's handle was signalled; Node's 'exit' follows it.
       await killTree();
-      if (!(await settled(graceMs + killMs))) {
-        throw new Error(`process tree ${child.pid} still running ${graceMs + killMs}ms after taskkill`);
+      if (!(await settled(WINDOWS_TREE_EXIT_MS))) {
+        throw new Error(`process tree ${child.pid} still running ${WINDOWS_TREE_EXIT_MS}ms after taskkill`);
       }
       return;
     }
@@ -141,18 +152,73 @@ export function spawnOwnedChild(
   };
 }
 
-function taskkillTree(pid: number): Promise<void> {
-  const taskkill = windowsSystemProgram('taskkill.exe');
+/**
+ * One PowerShell step, so the tree is pinned before anything dies: list the root's descendants (parent link plus
+ * creation order, so a reused pid is not mistaken for a child), open a handle on every member, run taskkill /T /F, then
+ * wait on those handles (@@@wdfilter-rundown). Resolves when all of them are signalled; rejects naming the ones still
+ * running at the deadline and what taskkill said.
+ */
+function stopWindowsTree(pid: number, budgetMs: number): Promise<void> {
+  const powershell = windowsSystemProgram('WindowsPowerShell\\v1.0\\powershell.exe');
+  const encoded = Buffer.from(windowsTreeStopScript(pid, budgetMs), 'utf16le').toString('base64');
   return new Promise((resolve, reject) => {
-    execFile(taskkill, ['/PID', String(pid), '/T', '/F'], { timeout: 5_000 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`taskkill /T /F ${pid} failed: ${taskkillFailure(error, stdout, stderr)}`));
-      else resolve();
-    });
+    execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { timeout: budgetMs + 30_000, windowsHide: true }, (error, stdout, stderr) => {
+        if (error) {
+          reject(new Error(`stopping process tree ${pid} failed: ${taskkillFailure(error, stdout, stderr)}`));
+          return;
+        }
+        let result: WindowsTreeStop;
+        try {
+          result = parseWindowsTreeStop(String(stdout));
+        } catch (parseError) {
+          reject(new Error(`stopping process tree ${pid} returned no result: ${(parseError as Error).message}`));
+          return;
+        }
+        if (result.stillRunning.length === 0) resolve();
+        else reject(new Error(`process tree ${pid} still running ${budgetMs}ms after taskkill: ` +
+          `${result.stillRunning.join(', ')} of ${result.tree.join(', ')}; taskkill exit ${result.taskkillExit}: ${result.taskkill || 'printed nothing'}`));
+      });
   });
 }
 
+export function windowsTreeStopScript(pid: number, budgetMs: number): string {
+  if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(budgetMs) || budgetMs < 0) throw new Error(`invalid tree stop ${pid} ${budgetMs}`);
+  return [
+    "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8",
+    `$root = ${pid}; $budget = ${budgetMs}`,
+    '$all = @(Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate)',
+    '$byId = @{}; foreach ($p in $all) { $byId[[int]$p.ProcessId] = $p }',
+    '$tree = New-Object System.Collections.Generic.List[int]; $tree.Add($root)',
+    'for ($i = 0; $i -lt $tree.Count; $i++) { $parent = $byId[$tree[$i]]',
+    '  foreach ($p in $all) { $id = [int]$p.ProcessId',
+    '    if ([int]$p.ParentProcessId -eq $tree[$i] -and -not $tree.Contains($id) -and (-not $parent -or $p.CreationDate -ge $parent.CreationDate)) { $tree.Add($id) } } }',
+    '$held = @(foreach ($id in $tree) { try { $h = [Diagnostics.Process]::GetProcessById($id); $null = $h.Handle; $h } catch {} })',
+    // taskkill reports members that already exited on stderr; that must not end the script before the wait.
+    "$ErrorActionPreference = 'Continue'",
+    '$out = & "$env:SystemRoot\\System32\\taskkill.exe" /PID $root /T /F 2>&1; $code = $LASTEXITCODE',
+    '$deadline = [DateTime]::UtcNow.AddMilliseconds($budget)',
+    '$left = @(foreach ($h in $held) { $ms = [int][Math]::Max(0, ($deadline - [DateTime]::UtcNow).TotalMilliseconds); if (-not $h.WaitForExit($ms)) { $h.Id } })',
+    "[pscustomobject]@{ tree = @($tree.ToArray()); taskkillExit = $code; taskkill = (@($out | ForEach-Object { \"$_\".Trim() } | Where-Object { $_ }) -join ' | '); stillRunning = $left } | ConvertTo-Json -Compress",
+  ].join('\n');
+}
+
+export interface WindowsTreeStop { tree: number[]; taskkillExit: number; taskkill: string; stillRunning: number[] }
+
+/** ConvertTo-Json collapses a one-element array to a scalar, so both shapes are accepted. */
+export function parseWindowsTreeStop(stdout: string): WindowsTreeStop {
+  const line = stdout.trim().split(/\r?\n/).filter(Boolean).at(-1);
+  if (!line) throw new Error('empty output');
+  const raw = JSON.parse(line) as Record<string, unknown>;
+  const ids = (value: unknown): number[] => (value == null ? [] : Array.isArray(value) ? value : [value]).map((id) => {
+    if (!Number.isInteger(id)) throw new Error(`not a pid: ${JSON.stringify(id)}`);
+    return id as number;
+  });
+  return { tree: ids(raw.tree), taskkillExit: Number(raw.taskkillExit), taskkill: String(raw.taskkill ?? ''), stillRunning: ids(raw.stillRunning) };
+}
+
 /**
- * Why taskkill failed, in its own words: its exit code (or that our 5 s timeout killed it) and what it printed.
+ * Why taskkill failed, in its own words: its exit code (or that our timeout killed it) and what it printed.
  * `execFile`'s message alone ("Command failed: …") reads the same for a refusal and for a timeout.
  */
 export function taskkillFailure(
