@@ -99,16 +99,27 @@ export function useGroupMentionProvider({ chatId, isGroupChat, groupMembers, cur
 }
 
 /**
+ * Who is in a chat, read from the group roster replica (the one the open chat's @ reads): every member a room has, as
+ * mention candidates. Not a room (a DM, an agent chat): no one; the caller knows the peer. One roster for every place
+ * that offers a chat's people: a note's @ into another chat, the search panel's `from:`.
+ */
+export function useChatRoster(chatId: string | null | undefined, kind: string | null | undefined) {
+  const { identitiesById } = useChatStore('identitiesById')
+  const room = !!chatId && !!kind && isRoomChat(kind as ChatItem['kind'])
+  const { snapshot } = useRoomCollab(room ? chatId : null, kind === 'topic' ? 'topic' : 'group')
+  const members = useMemo(() => snapshot ? buildGroupRosterCandidates(snapshot, identitiesById) : [], [snapshot, identitiesById])
+  return { snapshot, members }
+}
+
+/**
  * A note into a chat that is not the one on screen (a forward's, a selection's Send): the group composer's @ over that
  * chat's members (the same roster replica the open chat reads), and whom its words address. Not a room: no one.
  */
 export function useChatNote(chat: ChatItem | null) {
-  const { identitiesById } = useChatStore('identitiesById')
   const { user } = useAuth()
   const [picks, setPicks] = useState<MentionTarget[]>([])
   const room = !!chat && isRoomChat(chat.kind)
-  const { snapshot } = useRoomCollab(room ? chat.id : null, chat?.kind === 'topic' ? 'topic' : 'group')
-  const groupMembers = useMemo(() => snapshot ? buildGroupRosterCandidates(snapshot, identitiesById) : [], [snapshot, identitiesById])
+  const { snapshot, members: groupMembers } = useChatRoster(chat?.id, chat?.kind)
   const agentStatuses = useAgentDisplayStatuses(useMemo(() => snapshot?.agents.map((agent) => agent.id) ?? [], [snapshot?.agents]))
   const { members, mentionProvider, renderMentionIcon, pickOf } = useGroupMentionProvider({ chatId: room ? chat.id : null, isGroupChat: room, groupMembers, currentUserId: user?.id ?? null, agentStatuses })
   const onMentionInsert = useCallback((item: MentionItem) => {

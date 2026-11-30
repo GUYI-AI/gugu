@@ -24,9 +24,16 @@ import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
+import { rankMentionCandidates } from '@/lib/mentionRanking'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
 vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
+// The chat's roster is the group roster replica's (the composer's @ reads the same): fixed here, ranked for real.
+const roster = vi.hoisted(() => ({ members: [] as { id: string; name: string; type: 'human' | 'agent' }[] }))
+vi.mock('@/components/chat/useGroupMentionProvider', async (original) => ({
+  ...await original<typeof import('@/components/chat/useGroupMentionProvider')>(),
+  useChatRoster: (chatId: string | null | undefined) => ({ snapshot: null, members: chatId ? roster.members : [] }),
+}))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
@@ -738,5 +745,66 @@ describe('quick-filter kinds', () => {
     expect(kinds({ content_type: 'text', content: '@[小明](user:me-1) 你看下', file_item_id: null })).toEqual(['mention'])
     expect(kinds({ content_type: 'text', content: '@user:me-1 在吗', file_item_id: null })).toEqual(['mention'])
     expect(kinds({ content_type: 'text', content: '@[别人](user:other) 普通一句', file_item_id: null })).toEqual([])
+  })
+})
+
+
+describe('picking a sender or a conversation', () => {
+  const people = [{ id: 'u2', name: '小林', type: 'human' as const }, { id: 'u1', name: '阿威', type: 'human' as const }, { id: 'a1', name: 'Codex 1', type: 'agent' as const }]
+  const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
+  const names = () => candidates().map((row) => row.textContent)
+  beforeEach(() => {
+    roster.members = [...people, { id: 'me-1', name: '我自己', type: 'human' }]
+    publishIdentityDirectory({ 'me-1': displayIdentity('me-1', { display_name: '我自己' }), u1: displayIdentity('u1', { display_name: '阿威' }), u2: displayIdentity('u2', { display_name: '小林' }) }, ensureIdentity)
+  })
+  const input = () => host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+  const key = (k: string) => act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
+
+  it('Member lists the conversation’s people in the @ order, me last, and searches for nothing meanwhile', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('')
+    remote.messages.mockClear()
+    await act(async () => host.querySelector<HTMLElement>('[data-quick=member]')!.click())
+    await settle()
+    const order = rankMentionCandidates(people, '', { chatId: GROUP, currentUserId: 'me-1', messages: [], now: Date.now() }).map((member) => member.name)
+    expect(names()).toEqual([...order, '我自己'])
+    expect(host.querySelector('[data-testid=global-search-quick]')).toBeNull()
+    expect(remote.messages).not.toHaveBeenCalled()
+  })
+
+  it('typing after from: narrows the list; picking a person makes a sender chip that filters the results', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('from:阿')
+    expect(names()).toEqual(['阿威'])
+    await act(async () => candidates()[0]!.click())
+    await settle()
+    expect(sessionSnapshot()?.text).toBe('')
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP }, { kind: 'from', userId: 'u1', name: '阿威' }])
+    expect(host.querySelector('[data-testid=global-search-scope-candidates]')).toBeNull()
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining(rows[0].content)])
+  })
+
+  it('arrow keys move through the list and Enter picks, keeping the words typed before it', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('回滚 from:')
+    const expected = rankMentionCandidates(people, '', { chatId: GROUP, currentUserId: 'me-1', messages: [], now: Date.now() })[1]!
+    await key('ArrowDown')
+    await key('Enter')
+    await settle()
+    expect(sessionSnapshot()?.text).toBe('回滚')
+    expect(sessionSnapshot()?.chips).toContainEqual({ kind: 'from', userId: expected.id, name: expected.name })
+  })
+
+  it('outside a conversation from: offers everyone known, as from:<name> resolves', async () => {
+    await render('from:小')
+    expect(names()).toEqual(['小林'])
+  })
+
+  it('in: lists conversations by name and picking one scopes the search to it', async () => {
+    await render('in:设')
+    expect(names()).toEqual(['设计组'])
+    await act(async () => candidates()[0]!.click())
+    await settle()
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: OTHER }])
   })
 })
