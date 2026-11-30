@@ -59,9 +59,8 @@ describe('CI cache sharing from dev (#1840)', () => {
       expect(runs(cache, 'push', 'refs/heads/dev')).toBe(true)
       expect(runs(cache, 'pull_request', 'refs/pull/123/merge')).toBe(false)
     }
-    expect(warm.jobs.mac['runs-on']).toBe('macos-15')
-    expect(warm.jobs.mac.steps.filter((step: Step) => step.with?.['save-cache'] === 'true').map((step: Step) => step.uses))
-      .toEqual(['./.github/actions/setup-community', './.github/actions/setup-playwright'])
+    // PR Mac jobs run self-hosted on checkout-local caches and restore nothing from GitHub's: no macOS seed fills the quota.
+    expect(Object.values(warm.jobs).map(job => (job as { 'runs-on': string })['runs-on'])).not.toContain('macos-15')
   })
 
   it('splits the dependency store from Electron downloads and includes runtime compatibility in the store key', () => {

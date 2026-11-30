@@ -118,9 +118,7 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
-  expect(warm.jobs.mac.needs).toBe('eslint')
-  expect(warm.jobs.mac.if).toBe('always()')
-  expect(warm.jobs.unit.needs).toBe('mac')
+  expect(warm.jobs.unit.needs).toBe('eslint')
   expect(warm.jobs.unit.if).toBe('always()')
   expect(warm.jobs.unit.strategy['max-parallel']).toBe(1)
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
