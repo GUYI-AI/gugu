@@ -93,4 +93,7 @@ it.each([
   await userEvent.click(page.getByRole('button', { name: '撤销邀请', exact: true }))
   await until('the refusal is shown', () => (document.querySelector('[role=alert]')?.textContent ?? '') !== '')
   expect(document.querySelector('[role=alert]')?.textContent).toBe(copy)
+  // A seat that joined meanwhile cannot be revoked by retrying; any other refusal can be retried.
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent))
+    .toEqual(code === 'invitation_used' ? ['关闭'] : ['取消', '撤销邀请'])
 })
