@@ -170,7 +170,7 @@ import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { handOffLegacyWechat } from './wechat/handoff'
 import { LegacyWechatStore } from './wechat/store'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
-import { createDesktopOwnedAgentChangesSubscription } from './owned-agent-changes'
+import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -222,7 +222,6 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { installQuickChat, type QuickChat } from './quick-chat-window'
 import { installAssistantHome } from './assistant-home'
 import { installProcessAssistantRules } from './assistant-rules-root'
 import { receivePhoneDeviceFile } from './phone-device-file'
@@ -556,7 +555,6 @@ import {
 import { setAccountAccessTokenReader, setAccountFileResolver } from '@main/core/extensions/account-token'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
-import { setAssistantHomeDeviceResolver } from '@main/core/app/assistant-home-controller'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
 import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
@@ -819,6 +817,8 @@ if (hasSingleInstanceLock) {
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
+/** The connection runtime's start of hearing this account's connection changes; set once the session host booted. */
+let watchOwnerConnections: (() => void) | null = null
 // #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
 let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
@@ -1296,9 +1296,6 @@ type AppNotification = {
   displayed: boolean
 }
 
-// #7199 快速聊天(全局快捷键叫出和个人助理聊天的小窗):第一次建主窗时装上,一个进程一份。
-let quickChat: QuickChat | null = null
-
 function focusMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
@@ -1770,9 +1767,8 @@ function createWindow(loadContents = true): void {
   // 上面关了 backgroundThrottling,最小化、收进托盘时页面照样「看得见」、rAF 照跑:由这里告诉界面,小鸟据此停画。
   // macOS 实测遮挡不触发 windowSeen，最小化才触发；不能拿 show / hide 当遮挡检测。
 
-  // window.open:咕咕子窗口(一块会话 / 一个 App 单独成窗、快速聊天小窗)放行,其余交给系统浏览器。
-  quickChat ??= installQuickChat({ mainWindow: () => mainWindow, focusMain: focusMainWindow, supported: !SERVER_MODE })
-  attachAuxWindows(mainWindow, () => WINDOW_TONE_BG[readWindowTone()], [quickChat.auxWindow, resourceMonitorWindow])
+  // window.open:咕咕子窗口(一块会话 / 一个 App 单独成窗)放行,其余交给系统浏览器。
+  attachAuxWindows(mainWindow, () => WINDOW_TONE_BG[readWindowTone()], [resourceMonitorWindow])
 
   setMainWindow(mainWindow)
   // A real sleep emits powerMonitor.resume, while a stopped process resumed by the OS/test
@@ -2047,7 +2043,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
   deviceRuntimeHost ??= createDeviceRuntimeHostLoop({
     env: process.env,
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
-    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint() },
+    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections?.() },
     authProvider: hostAuthProvider,
     ownerWorkAllowed: async owner => SERVER_MODE || desktopClosureBootReady && !await desktopClosureHost().isPaused(owner),
     makeIdentityClient: (accessToken) =>
@@ -2174,7 +2170,6 @@ const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceI
     if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
   }
 })
-setAssistantHomeDeviceResolver(localDeviceId)
 
 async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | null> {
   if (!deviceRuntimeHost) return null
@@ -5283,6 +5278,14 @@ app.whenReady().then(async () => {
           notification.once('failed', (_event, error) => { notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`) })
           notification.show()
         })
+      },
+      changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('password-vault').warn({}, message),
+        topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
+      atMachine: (listener) => {
+        const stop = appPresence.subscribe(present => { if (present) listener() })
+        powerMonitor.on('unlock-screen', listener)
+        return () => { stop(); powerMonitor.removeListener('unlock-screen', listener) }
       } })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
@@ -5342,8 +5345,12 @@ app.whenReady().then(async () => {
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
       local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
-      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry during host activity'),
+      subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('owner-connections').warn({},message),
+        topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
+      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
     })
+    watchOwnerConnections = ownerConnections.watch
     emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {

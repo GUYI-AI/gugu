@@ -60,20 +60,36 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
   // A msg id written as its first 8+ characters (idPrefix.ts, the desktop's matcher): matched in this chat, among what this
   // agent may read; only the full id goes on. `#N` is the message at seq N of this chat, on any of its timelines: the same read.
   const messageId = async (value, id, label) => {
+    const written = messageSeqOf(value) === null ? bare(value, 'msg') : null
+    if (written !== null && (typeof written !== 'string' || !uuidPrefixRange(written))) return uuid(written, label)
+    return (await message(value, id, label)).id
+  }
+  // The message a reference names, as messages_by_id_as gives it (id, thread_root_id, ...): always read.
+  const message = async (value, id, label) => {
     const seq = messageSeqOf(value)
     if (seq !== null) {
       const [found] = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: `#${seq}`, p_chat_id: id }) ?? []
       if (typeof found?.id !== 'string') throw new Error(`No message #${seq} you can read in this chat; message_history lists messages with their seq`)
-      return found.id
+      return found
     }
     const written = bare(value, 'msg')
-    if (typeof written !== 'string' || !uuidPrefixRange(written)) return uuid(written, label)
-    const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: written, p_chat_id: id }) ?? []
-    return matchIdPrefix({
-      kind: 'msg', id: written, rows, keyOf: (message) => message.id, noun: 'messages',
-      describe: (message) => `${JSON.stringify(String(message.content ?? '').slice(0, 40))}, ${message.created_at}`,
+    const full = typeof written === 'string' && !uuidPrefixRange(written) ? uuid(written, label) : written
+    const rows = await cloud.rpc('chat', 'messages_by_id_as', { p_as: agent.agentUserId, p_id: full, p_chat_id: id }) ?? []
+    const found = matchIdPrefix({
+      kind: 'msg', id: full, rows, keyOf: (row) => row.id, noun: 'messages',
+      describe: (row) => `${JSON.stringify(String(row.content ?? '').slice(0, 40))}, ${row.created_at}`,
       notFound: (address) => `No message matches ${address} in this chat; message_history lists message ids`,
     })
+    return rows.find((row) => row.id === found)
+  }
+  // @@@reply-thread — a message lands in the thread of the message it replies to, else on the main timeline; the turn
+  // that woke the agent does not choose it (the desktop's gugu-im-server.mjs rule). A whisper never goes into a thread.
+  const replyTarget = async (value, id, whisper = false) => {
+    if (!value) return { replyToMessageId: null, threadRootId: null }
+    const source = await message(value, id, 'reply source')
+    const threadRootId = source.thread_root_id ?? null
+    if (whisper && threadRootId) throw new Error(`A whisper can only go to the main timeline, and msg:${source.id} is in thread=msg:${threadRootId}; to say it in that thread, set whisper:false`)
+    return { replyToMessageId: source.id, threadRootId }
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
@@ -86,7 +102,7 @@ export function createPhoneChatAccess({ agent, cloud, store, env }) {
     const current = await rules(id)
     if (current.trim() && (await ledger.read(agent.agentUserId, id))?.version !== groupRulesVersion(current)) throw new Error('Call message_rules to read the current group rules before sending')
   }
-  return { chats, chatId, userId, messageId, members, facts, rules, ledger, beforeWrite }
+  return { chats, chatId, userId, messageId, replyTarget, members, facts, rules, ledger, beforeWrite }
 }
 
 /** Reads always use the agent-as RPCs; the owner JWT never broadens the agent's history. */

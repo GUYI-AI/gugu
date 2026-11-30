@@ -35,12 +35,11 @@ async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConver
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
 export function useOwnedAgentConversationEntry(input: {
   ownerId: string; chats: () => readonly ChatItem[]; contacts: () => readonly ContactUser[]; mobile: boolean; onOpen: () => void
-}): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource') => boolean {
+}): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, beside?: boolean) => boolean {
   // Read at open time: subscribing here re-rendered the whole shell on every draft write and identity update.
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
   // entry must not depend on the network-only contact relationship refresh.
-  // The account's assistant (its binding, the same read on desktop and phone): its chat is a chat, not an owned agent's task.
   const mine = useMyAssistant()
   const assistantId = mine.state === 'value' ? mine.value.agentId : null
   const current = useRef({ ...input, readChats, assistantId })
@@ -48,13 +47,15 @@ export function useOwnedAgentConversationEntry(input: {
   const generation = useRef(0)
   const cancelGroupRequest = useRef<GroupParticipantRequest | undefined>(undefined)
   useEffect(() => () => { ++generation.current; cancelGroupRequest.current?.() }, [input.ownerId])
-  const open = useCallback((chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile) => {
+  // `beside`: a Ctrl/Cmd-click on its link: the agent's task opens beside what the screen view shows (the session's beside path).
+  const open = useCallback((chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, beside = false) => {
     const state = current.current
     const asked = ++generation.current
     cancelGroupRequest.current?.()
     const store = state.readChats()
     const peer = state.chats().find(chat => chat.id === chatId && chat.kind === 'dm')?.peer_user_id ?? peerId
     const contact = state.contacts().find(one => one.id === peer) ?? (peer ? store.identitiesById[peer] : undefined)
+    // A retired assistant's DM is an archive read as a chat (its conversation and files stay), not a 1:1 with an agent.
     if (!contact || !isOwnedAgent(contact, state.ownerId) || contact.id === state.assistantId) return false
     if (purpose && chatId) suspendOwnedAgentResources(state.ownerId, chatId)
     const incoming: NativeComposerDraft | undefined = typeof draft === 'string' ? { text: draft } : draft
@@ -75,7 +76,7 @@ export function useOwnedAgentConversationEntry(input: {
       // The phone task is a pushed layer. Keep its IM opener selected underneath
       // so Back returns there instead of exposing an empty agent DM.
       if (!sourceChatId && !state.mobile) {
-        if (chatId) store.setActiveChatId(chatId)
+        if (chatId && !beside) store.setActiveChatId(chatId)
         state.onOpen()
       }
       let groupParticipantRequestId: string | undefined
@@ -99,9 +100,9 @@ export function useOwnedAgentConversationEntry(input: {
       } else if (state.mobile && target.kind === 'remote') {
         window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { deviceId: target.deviceId, session: target.session } }))
       } else {
-        await openTarget(target.kind === 'local'
+        await openTarget({ ...(target.kind === 'local'
           ? { kind: 'session', sessionId: target.sessionId, projectId: target.projectId }
-          : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }, ...requestArgs)
+          : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }), ...(beside ? { beside: true } : {}) }, ...requestArgs)
         if (file) await openFileInTask(target, file, !!sourceChatId)
       }
       if (!state.mobile && asked === generation.current && current.current.ownerId === state.ownerId) {

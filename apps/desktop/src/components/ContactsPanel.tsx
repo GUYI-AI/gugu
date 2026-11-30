@@ -44,7 +44,6 @@ import { useToast } from './toastContext'
 import type { ContactGroup, ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { chatService } from '../lib/chat'
-import { closeIfMyAssistant } from '../lib/assistantClose'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { QrScanRoute } from '../lib/qrScanRoute'
 import { AgentContactProfileCard, PersonContactProfileCard } from './contacts/ContactProfileCard'
@@ -801,7 +800,6 @@ export const ContactsPanel = memo(function ContactsPanel({
   const handleRemoveContact = async (contact: ContactUser) => {
     const name = displayName(contact)
     const isOwnedAgent = contact.type === 'agent' && contact.owner_user_id === user?.id
-    if (isOwnedAgent && closeIfMyAssistant(user?.id, contact.id)) return // #7350 删的是咕咕:换成关闭咕咕那份确认
     if (!isOwnedAgent && !(await confirmConversationAction('remove-contact', 'dm', name))) return
     try {
       if (isOwnedAgent) { if (!(await confirmOwnedAgentArchive(contact.id, name, removeOwnedAgent))) return }

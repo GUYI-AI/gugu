@@ -10,7 +10,7 @@ import { customModelAcceptsImages, customModelDefaultEffort, customModelEfforts,
 import { useReplica } from '@/lib/replica';
 import { customModels } from './custom-models';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
-import { agentAccessMethods, agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
+import { agentAccessMethods, agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
 import { DEFAULT_FREE_PLATFORM_MODEL, DEFAULT_PLATFORM_MODEL_BY_PROVIDER } from '@shared/core/sessions/new-session-defaults';
 import {
@@ -955,8 +955,9 @@ export function useInitialSessionState(
   const openAgentAccount = useCallback((anchor?: HTMLElement) => {
     if (!providerId || !cliLoginMethod) return;
     const selectedAgent = agents?.find(item => item.id === providerId);
-    if (selectedAgent && agentOffersConnections(selectedAgent)) connections.show(selectedAgent, machine, anchor);
-  }, [providerId, cliLoginMethod, connections.show, agents, machine]);
+    if (agentSignsInOnly(selectedAgent)) connections.signIn(selectedAgent!, machine);
+    else if (selectedAgent && agentOffersConnections(selectedAgent)) connections.show(selectedAgent, machine, anchor);
+  }, [providerId, cliLoginMethod, connections.show, connections.signIn, agents, machine]);
   // 上一家 —— 取消时回到它。用 ref 而不是 state:它只在切换发生时被读,不该驱动重渲染。
   const previousProviderRef = useRef<AgentProviderId | null>(null);
   // 同一家只提示一次,别在 catalog 每次刷新时重弹。
@@ -1028,7 +1029,9 @@ export function useInitialSessionState(
   // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
   const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
   // 同一个判据算两次没有意义:能去登录才给入口,不能去就一个字都不画(控件要么真生效要么不渲染)。
-  const accessMethodsLine = agentAccessMethods(agents?.find((agent) => agent.id === providerId))
+  const selectedAgentPayload = agents?.find((agent) => agent.id === providerId);
+  // The second line lists the ways in; an engine that only signs in its own CLI has one way, which the label says.
+  const accessMethodsLine = agentSignsInOnly(selectedAgentPayload) ? undefined : agentAccessMethods(selectedAgentPayload)
     .map((method) => translate(`harnessCatalog.access.${method}`))
     .join(' / ');
   const harnessModelUnlock = harnessSignIn
@@ -1047,8 +1050,8 @@ export function useInitialSessionState(
               label: translate('harnessCatalog.unlockModels', { name: agentDisplayName }),
               title: translate('harnessCatalog.unlockModelsHint', { name: agentDisplayName }),
             }),
-        // Second line: the connection panel's own ways in.
-        detail: accessMethodsLine,
+        // Second line: the connection panel's own ways in (none for an engine with a single one).
+        ...(accessMethodsLine ? { detail: accessMethodsLine } : {}),
       }
     : null;
   // 一行说明,不是弹窗也不是阻断:分组为什么不在,用户有权知道 —— 主进程给原因码,这里翻成人话。
@@ -1087,6 +1090,8 @@ export function useInitialSessionState(
     : !harnessNoticeMessage ? null
     : harnessCatalogState.kind === 'unknown' ? undefined : {
       title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
+      ...(harnessNoticeMessage.cause ? { description: harnessNoticeMessage.cause } : {}),
+      ...(harnessNoticeDetail ? { detail: { label: translate('harnessCatalog.causeDetail'), text: harnessNoticeDetail } } : {}),
       tier: 'error', action: harnessAction,
       diagnostic: harnessNoticeDetail ?? undefined,
     });

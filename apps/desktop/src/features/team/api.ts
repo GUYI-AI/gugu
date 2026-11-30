@@ -109,6 +109,16 @@ export function createTeamApi(transport: TeamTransport): TeamApi {
     async invite(email, idempotency_key) {
       return readInvitation(await call({ endpoint: 'team-accounts', action: 'invite', method: 'POST', body: { email, role: 'member', idempotency_key } }, captureInvitationFailure))
     },
+    async resendInvitation(member_id, expected_revision, idempotency_key) {
+      return readInvitation(await call({ endpoint: 'team-accounts', action: 'resend_invitation', method: 'POST',
+        body: { member_id, expected_revision, idempotency_key } }, captureInvitationFailure))
+    },
+    async revokeInvitation(member_id, expected_revision, idempotency_key) {
+      const row = read.object(await accounts('revoke_invitation', { member_id, expected_revision, idempotency_key }), 'revoke invitation')
+      const changed = read.object(row.membership, 'membership')
+      if (changed.state !== 'revoked') throw new TeamApiError('invalid_response')
+      return { membership: { state: 'revoked', revision: read.revision(changed.revision, 'revision') } }
+    },
     async invitationInfo(invitation_token) {
       const row = read.object(await accounts('invitation_info', { invitation_token }), 'invitation_info')
       if (row.state !== 'invited' || (row.region !== 'cn' && row.region !== 'hk')) throw new TeamApiError('invalid_response')

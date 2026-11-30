@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TranscriptFileRef } from './models/turn-files';
 import type { TurnAnnotation } from './models/turn-annotations';
-import { HOST_PROMPT_HASH, UNRECORDED_PROMPT } from './native-prompt-key.ts';
+import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
 
 /**
  * The text an agent records for a prompt: its text blocks (resources as their text) joined by line, as Hermes submits it
@@ -20,8 +21,15 @@ export function nativePromptText(blocks: unknown): { text: string; images: { dat
   return { text: texts.join('\n'), images };
 }
 
-export { HOST_PROMPT_HASH, UNRECORDED_PROMPT };
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent };
+
+/**
+ * A recorded user message's `_meta` key: the digest of its text as the record holds it, taken before the session context
+ * Gugu sent in front of it was taken out (`markTurn`). Its receipt is that of the whole prompt sent, context included.
+ */
+export const RECORDED_PROMPT_DIGEST = 'guguRecordedPromptSha256';
+// Not node:crypto: the iOS agent bundle runs this in JavaScriptCore (scripts/build/build-ios-agent.mjs, platform browser).
+const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
 /**
  * The receipt a host prompt carries for the native text its agent recorded for it. The host keeps the person's words;
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
@@ -33,7 +41,9 @@ export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ 
  * The receipt of a user message as an agent's record holds it: its text blocks joined by line, as `nativePromptText`
  * joins the blocks sent. Codex records one joined text, Claude one block per block sent; both read back the same.
  */
-export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[] }): string {
+export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[]; _meta?: Record<string, unknown> }): string {
+  const native = message._meta?.[RECORDED_PROMPT_DIGEST];
+  if (typeof native === 'string') return native;
   const texts = message.content?.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []);
   return hash(texts ? texts.join('\n') : message.text);
 }

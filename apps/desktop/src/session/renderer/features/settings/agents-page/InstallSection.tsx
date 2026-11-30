@@ -48,6 +48,8 @@ export type AgentInstallationHeader = {
   managedVersions?: ReactNode;
   /** The 高级设置 rows (source, extra arguments, env, registry), shown by the compact details dialog as its own view. */
   advanced: ReactNode;
+  /** The connections block (sign in / API key) once the engine can run; the settings view shows the same one. */
+  connections: ReactNode;
   /** Why the last install or update failed; null once a new attempt starts or one succeeds. */
   failure: AgentInstallErrorPresentation | null;
   /** Runs a detection again (it re-reads the current PATH first). */
@@ -311,6 +313,7 @@ export const InstallSection = observer(function InstallSection({
   const runnable = vm.status === 'available' && state !== 'broken';
   const busy = vm.isInstalling || vm.isUpdating || vm.isUninstalling;
   const ready = runnable && state !== 'installing' && !vm.isUninstalling && !vm.lastInstallError && !vm.lastUpdateError;
+  const connections = ready && agentPayload ? <AgentAccountSection agent={agentPayload} /> : null;
   const advanced = (panel: boolean) => (
     <AgentAdvancedSection key={`${host.key}:${agentId}`} compact panel={panel} agentId={agentId} registries={registries} registry={selectedSource.registry} onRegistryChange={onRegistryChange}>
       {panel && sources}
@@ -323,7 +326,7 @@ export const InstallSection = observer(function InstallSection({
       {sources}
       {/* The installation read before (or the library row standing in), its re-read failed: said with a retry. */}
       <RefreshFailed error={vm.statusFailure} onRetry={vm.refresh} />
-      {ready && agentPayload && <AgentAccountSection agent={agentPayload} />}
+      {connections}
       {advanced(false)}
     </>
   );
@@ -342,6 +345,7 @@ export const InstallSection = observer(function InstallSection({
     install: managedInstall ? onInstall : undefined,
     managedVersions,
     advanced: advanced(true),
+    connections,
     failure: lastFailureSummary(vm, translate),
     check: vm.refresh,
   });
