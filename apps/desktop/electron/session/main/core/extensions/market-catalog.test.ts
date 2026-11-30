@@ -501,6 +501,23 @@ describe('CloudExtensionMarket.history / listing / updatesFor', () => {
     expect(summary.deprecated).toEqual({ 'ext-c': { note: null, replacedBy: 'ext-a' } });
   });
 
+  it('an installed App that does not load (no version) hears only what is said of the App: deprecated, gone — no update, no withdrawal', async () => {
+    const bytes = await zipOf({ 'manifest.json': '{}' });
+    const site = siteOf([
+      appOf('old', [versionFor(bytes, 'old', '1.0.0', { yanked: { reason: 'retired' } }), versionFor(bytes, 'old', '2.0.0')], { deprecated: { note: 'Retired; remove it.', replacedBy: null } }),
+      appOf('newer', [versionFor(bytes, 'newer', '2.0.0')]),
+    ]);
+    const summary = await marketOf(site).updatesFor([
+      { id: 'old', version: null },
+      { id: 'newer', version: null },
+      { id: 'left-market', version: null, fromMarket: true },
+    ]);
+    expect(summary.deprecated).toEqual({ old: { note: 'Retired; remove it.', replacedBy: null } });
+    expect(summary.updates).toEqual({});
+    expect(summary.yanked).toEqual({});
+    expect(summary.gone).toEqual(['left-market']);
+  });
+
   it('更新检查读和市场页同一份目录:❌ 自己再去取一份(两份可能不是同一刻)', async () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([appOf('ext', [versionFor(bytes, 'ext')])]);

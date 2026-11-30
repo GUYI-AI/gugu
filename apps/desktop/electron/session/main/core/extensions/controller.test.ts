@@ -141,7 +141,7 @@ import { extensionsController } from './controller';
 import { extensionSurfaceBindingForTests, registerExtensionBridge } from './extension-bridge';
 import { EXTENSION_BRIDGE_CHANNEL } from '@shared/extensions/bridge-protocol';
 import { packExtensionArchive } from './extension-archive';
-import { extensionsService } from './extensions-root';
+import { extensionsRoot, extensionsService } from './extensions-root';
 import { clearExtensionStorage } from './extension-session';
 import { EXTENSION_DATA_DIR_NAME } from './extension-data';
 import { cloudExtensionMarket } from './market-catalog-root';
@@ -873,6 +873,22 @@ describe('what the market has to say about the Apps here (marketUpdates)', () =>
       updatesFor.mockRestore();
       // The next case's cleanup uninstalls what is here, and a preinstalled App cannot be uninstalled.
       if (extensionsService().origins()[EXTENSION_ID] === 'preinstalled') extensionsService().releasePreinstalled(EXTENSION_ID);
+    }
+  });
+
+  it('asks about one that no longer loads too, by its id and with no version: the market may still have word on the App', async () => {
+    await installViaController([]);
+    // What this build no longer reads (a capability it dropped, a broken bundle): the same folder, unreadable now.
+    const dir = join(extensionsRoot(), EXTENSION_ID);
+    writeFileSync(join(dir, 'manifest.json'), '{}');
+    expect(extensionsService().list().invalid.map((entry) => entry.dirName)).toEqual([EXTENSION_ID]);
+    const updatesFor = vi.spyOn(cloudExtensionMarket(), 'updatesFor').mockResolvedValue({ checkedAt: '2026-10-16T00:00:00.000Z', updates: {}, yanked: {}, deprecated: {} });
+    try {
+      await extensionsController.marketUpdates();
+      expect(updatesFor).toHaveBeenLastCalledWith([{ id: EXTENSION_ID, version: null, fromMarket: false }]);
+    } finally {
+      updatesFor.mockRestore();
+      await extensionsController.uninstall({ extensionId: EXTENSION_ID });
     }
   });
 });

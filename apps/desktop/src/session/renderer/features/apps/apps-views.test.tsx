@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   saidFor: [] as [string | null, string][],
   toggle: null as null | (() => void),
   loaded: true,
+  updates: { state: 'unknown' } as { state: 'unknown' } | { state: 'value'; value: { summary?: Record<string, unknown> } },
 }));
 
 vi.mock('@renderer/features/extensions/extension-surface-store', async (original) => ({
@@ -41,18 +42,14 @@ vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
     return null;
   },
 }));
-// #1925 (44) The App's main page stands in its host layer frame: with no layer open, that is the same shared slot.
-vi.mock('./app-host-layer', () => ({
-  AppHostLayerFrame: ({ tabKind }: { tabKind: string }) => {
-    mocks.claims.push({ tabKind, tabId: 'dock' });
-    return null;
-  },
-}));
+// What the market says of the installed Apps (`marketUpdates`), as the replica reads it.
+vi.mock('@/lib/replica', async (original) => ({ ...(await original<object>()), useReplica: () => mocks.updates }));
 // What is installed here, as the replica reads it (`loaded` false: not read yet).
 vi.mock('@renderer/features/extensions/installed-extensions', () => {
   const apps = { mainTabOf: () => mocks.main, manifestFor: () => mocks.manifest, get allTabContributions() { return mocks.tabs; } };
   return {
     LOCAL_HOST: 'local',
+    marketUpdates: {},
     installedExtensions: { refresh: async () => undefined },
     useInstalledApps: () => (mocks.loaded ? { state: 'value', value: apps, stale: false, error: null } : { state: 'unknown' }),
   };
@@ -131,6 +128,7 @@ describe('an App opened from the far-left rail', () => {
     mocks.main = { kind: 'clock.main', enabled: true, extensionName: 'Clock' };
     mocks.lastSession = { projectId: 'project-1', sessionId: 'task-1' };
     mocks.loaded = true;
+    mocks.updates = { state: 'unknown' };
   });
 
   it('uses the same live page title as its task tab and keeps the App name as the initial title', () => {
@@ -199,13 +197,18 @@ describe('an App opened from the far-left rail', () => {
     expect(renderToStaticMarkup(<appView.TitlebarSlot />)).toContain('data-unknown');
   });
 
-  // The assistant is retired: its App not here is told it is switched off, as any App is.
-  it('any App not here, the assistant App too, keeps the switched-off line', () => {
+  // Removed, or installed and not loading: nothing to switch on — it says the App does not run, and what the market says of it.
+  it('an App not here or not loading is not told to be switched on: it does not run, with the market\'s word on it', () => {
     mocks.main = null;
-    for (const appId of ['clock', 'gugu-assistant']) {
-      mocks.params = { appId };
-      expect(renderToStaticMarkup(<appView.MainPanel />)).toContain('extensions.turnOnInSettings');
-    }
+    let page = renderToStaticMarkup(<appView.MainPanel />);
+    expect(page).toContain('data-testid="app-page-not-running"');
+    expect(page).toContain('extensions.activationFailed');
+    expect(page).not.toContain('extensions.turnOnInSettings');
+    expect(mocks.claims).toEqual([]);
+    mocks.updates = { state: 'value', value: { summary: { checkedAt: '', updates: {}, yanked: {}, deprecated: { clock: { note: 'Retired; remove it.', replacedBy: null } }, gone: [] } } };
+    page = renderToStaticMarkup(<appView.MainPanel />);
+    expect(page).toContain('extensions.activationFailed');
+    expect(page).toContain('Retired; remove it.');
   });
 
   // #1925 Only an App placing its main page beside its binding gets the conversation's frame; every other page is as before.

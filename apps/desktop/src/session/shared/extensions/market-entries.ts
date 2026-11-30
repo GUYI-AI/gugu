@@ -125,7 +125,8 @@ function placeholderManifest(id: string, version: MarketIndexVersion): Extension
 export function marketUpdatesFrom(
   index: MarketIndex,
   host: MarketHost,
-  installed: readonly { id: string; version: string; fromMarket?: boolean; forkBase?: string }[],
+  /** `version: null`: installed but not loading — only what the market says of the App (deprecated, gone) applies. */
+  installed: readonly { id: string; version: string | null; fromMarket?: boolean; forkBase?: string }[],
   checkedAt: string
 ): MarketUpdatesSummary {
   const summary: MarketUpdatesSummary & { gone: string[] } = { checkedAt, updates: {}, yanked: {}, deprecated: {}, gone: [] };
@@ -141,6 +142,7 @@ export function marketUpdatesFrom(
       continue;
     }
     if (app.deprecated) summary.deprecated[id] = app.deprecated;
+    if (version === null) continue;
     if (forkBase !== undefined) {
       const behind = forkBehind(forkBase, app.versions);
       if (behind) (summary.forkBehind ??= {})[id] = behind;

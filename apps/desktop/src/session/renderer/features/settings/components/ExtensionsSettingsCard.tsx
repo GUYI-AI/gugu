@@ -60,7 +60,7 @@ import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifec
 import { AppManagePage } from '@renderer/features/extensions/panel/app-manage-page';
 import { AppProductPage, type ExtensionDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
 import { AppPromptsSection } from '@renderer/features/library/prompts/prompt-library-view';
-import type { InstalledRowNotice } from '@renderer/features/extensions/panel/installed-extension-row';
+import { marketNoticeOf, rowNoticeText } from '@renderer/features/extensions/panel/installed-extension-row';
 import { createExtensionOperations, ExtensionOperationsContext, pendingLabel, type ExtensionPendingAction } from '@renderer/features/extensions/panel/extension-pending';
 import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram';
 import { ShelfSkeleton } from '@renderer/features/extensions/panel/extension-skeletons';
@@ -81,7 +81,7 @@ import type {
 } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
-import { compareExtensionVersions, declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
+import { declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
 import { readCachedDevices } from '@/store/devicesCache';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 
@@ -779,22 +779,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   // ── derived views ───────────────────────────────────────────────────────
   const installedById = useMemo(() => (apps ? new Map(apps.manifests.map((manifest) => [manifest.id, manifest])) : null), [apps]);
 
-  const noticeOf = (manifest: ExtensionManifest): InstalledRowNotice | undefined => {
-    if (!updates) return undefined;
-    const yanked = updates.yanked[manifest.id];
-    if (yanked) return { kind: 'yanked', reason: yanked.reason, installable: yanked.installable };
-    const deprecated = updates.deprecated[manifest.id];
-    if (deprecated) {
-      return { kind: 'deprecated', note: deprecated.note, replacedBy: deprecated.replacedBy };
-    }
-    const behind = updates.forkBehind?.[manifest.id];
-    if (behind) return { kind: 'forkBehind', ...behind };
-    const update = updates.updates[manifest.id];
-    if (update && compareExtensionVersions(update.version, manifest.version) > 0) return { kind: 'update', version: update.version, releaseNotes: update.releaseNotes };
-    // No longer in the market: said on its row, not counted as something to do (there is nothing to do).
-    if (updates.gone?.includes(manifest.id)) return { kind: 'gone' };
-    return undefined;
-  };
+  const noticeOf = (app: { id: string; version: string | null }) => marketNoticeOf(updates, app);
 
   /**
    * 这一个 App 此刻那颗按钮(一个按钮走完一生):没装 = 安装(装不了就说为什么);装着停用了 = 启用;
@@ -962,6 +947,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         version: currentVersion,
         updateVersion: target,
         updateError: target && active?.result?.version === target ? active.result.error : undefined,
+        note: rowNoticeText(noticeOf(manifest), translate),
         busyLabel: active?.phase ? pendingLabel(active.phase, translate, active.percent) : undefined,
         icon: (size) => icon
           ? <img aria-hidden="true" alt="" src={icon} width={size} height={size} />
@@ -987,6 +973,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
         id,
         name: id,
         icon: () => <ExtensionMonogram name={id} broken />,
+        note: rowNoticeText(noticeOf({ id, version: null }), translate) ?? translate('extensions.activationFailed'),
         busy: !!operation(id)?.phase,
         remove: async () => {
           await uninstall({ id, name: id });

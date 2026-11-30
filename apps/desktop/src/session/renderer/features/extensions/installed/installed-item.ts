@@ -13,6 +13,8 @@ export type InstalledItem = {
   remove?: () => void | Promise<void>
   updateVersion?: string
   updateError?: string
+  /** What the market says of it (withdrawn, no longer maintained, gone), or why it does not run. */
+  note?: string
   busyLabel?: string
   busy?: boolean
 }

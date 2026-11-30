@@ -1,5 +1,6 @@
 import type { ExtensionProgramFailure } from '@shared/extensions/agent-status';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
+import type { MarketUpdatesSummary } from '@shared/extensions/market';
 import type { SessionTranslate } from '../extension-consent';
 
 /**
@@ -27,6 +28,36 @@ export type InstalledRowNotice =
   | { kind: 'deprecated'; note: string | null; replacedBy: string | null }
   | { kind: 'forkBehind'; upstream: string; behind: number; commit: string }
   | { kind: 'gone' };
+
+/**
+ * What the market says of one installed App (`MarketUpdatesSummary`), as the row and the App's page tell it.
+ * `version: null`: installed but not loading — only what the market says of the App (withdrawn, deprecated, gone) applies.
+ */
+export function marketNoticeOf(updates: MarketUpdatesSummary | null, { id, version }: { id: string; version: string | null }): InstalledRowNotice | undefined {
+  if (!updates) return undefined;
+  const yanked = updates.yanked[id];
+  if (yanked) return { kind: 'yanked', reason: yanked.reason, installable: yanked.installable };
+  const deprecated = updates.deprecated[id];
+  if (deprecated) return { kind: 'deprecated', note: deprecated.note, replacedBy: deprecated.replacedBy };
+  const behind = updates.forkBehind?.[id];
+  if (behind) return { kind: 'forkBehind', ...behind };
+  const update = updates.updates[id];
+  if (update && version !== null && compareExtensionVersions(update.version, version) > 0) return { kind: 'update', version: update.version, releaseNotes: update.releaseNotes };
+  // No longer in the market: said on its row, not counted as something to do (there is nothing to do).
+  if (updates.gone?.includes(id)) return { kind: 'gone' };
+  return undefined;
+}
+
+/**
+ * The notice as one line of text, where a row cannot hold its buttons (the installed list): what the market says of the
+ * App. An update is not said here — the row shows it on its own.
+ */
+export function rowNoticeText(notice: InstalledRowNotice | undefined, translate: SessionTranslate): string | undefined {
+  if (notice?.kind === 'yanked') return translate('extensions.rowYanked', { note: notice.reason });
+  if (notice?.kind === 'deprecated') return notice.note ?? translate('extensions.deprecated');
+  if (notice?.kind === 'gone') return translate('extensions.rowGone');
+  return undefined;
+}
 
 /** 更新说明的第一行,去掉 Markdown 的列表点 / 标题井号 —— 一行里只放得下一句话。 */
 function firstLine(markdown: string): string {

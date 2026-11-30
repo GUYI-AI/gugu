@@ -52,6 +52,7 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
             {item.updateVersion ? `v${item.version} → v${item.updateVersion}` : item.version}
           </span>}
           {item.updateError && <span className="gg-installed-error">{item.updateError}</span>}
+          {!grid && item.note && <span className="gg-installed-version" data-testid="installed-item-note">{item.note}</span>}
         </span>
         {!grid && managing && <span className="gg-installed-selection" data-selected={selected || undefined} aria-hidden>{selected && <Check size={12} />}</span>}
       </Button>

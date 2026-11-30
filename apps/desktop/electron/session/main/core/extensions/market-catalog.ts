@@ -315,7 +315,7 @@ export class CloudExtensionMarket {
    * 只读、只比对;❌ 不下载、❌ 不安装 —— 与 app 更新的 spec 同构。读的是和市场页同一份目录(手上那份):
    * 后台取回来变了,界面让市场页和这里一起重读,两边永远是同一刻。
    */
-  async updatesFor(installed: readonly { id: string; version: string; fromMarket?: boolean; forkBase?: string }[]): Promise<MarketUpdatesSummary> {
+  async updatesFor(installed: readonly { id: string; version: string | null; fromMarket?: boolean; forkBase?: string }[]): Promise<MarketUpdatesSummary> {
     const summary: MarketUpdatesSummary = {
       checkedAt: new Date(this.now()).toISOString(),
       updates: {},

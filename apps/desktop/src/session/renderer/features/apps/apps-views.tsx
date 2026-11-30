@@ -1,5 +1,5 @@
 import type { AgentAppDetailLink } from '@gugu/core/shared/ui/guguLink';
-import { retryOf } from '@/lib/replica';
+import { retryOf, useReplica } from '@/lib/replica';
 import { action, observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
 import { AppErrorDetails, AppErrorMark } from '@/components/appSlot/AppErrorMark';
@@ -12,7 +12,8 @@ import { openAppInWindow } from '@renderer/features/extensions/app-dock';
 import { AppConversationFrame } from './app-conversation-frame';
 import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
 import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
-import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { LOCAL_HOST, marketUpdates, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
+import { marketNoticeOf, rowNoticeText } from '@renderer/features/extensions/panel/installed-extension-row';
 import { Unknown } from '@/components/ui/Unknown';
 import { reloadAppPage } from '@renderer/features/extensions/app-page-unsaved';
 import { ExtensionsLibraryPage } from '@renderer/features/library/extensions-library-page';
@@ -226,6 +227,11 @@ const AppMainPanel = observer(function AppMainPanel() {
   const installed = useInstalledApps(LOCAL_HOST);
   const main = installed.state === 'value' ? pageOf(installed.value, params.appId, params.tab) : null;
   const error = main?.enabled ? pageError() : null;
+  // Installed and switched off: the person can switch it on. Not there, or not loading: say that, and what the market says
+  // of it (withdrawn, no longer maintained) — ❌ 「switch it on」 for an App there is nothing to switch on.
+  const off = !!main && !main.enabled;
+  const updates = useReplica(marketUpdates, [LOCAL_HOST], { read: installed.state === 'value' && !main });
+  const marketNote = !main && params.appId && updates.state === 'value' ? rowNoticeText(marketNoticeOf(updates.value.summary ?? null, { id: params.appId, version: null }), translate) : undefined;
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
   // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
@@ -242,13 +248,18 @@ const AppMainPanel = observer(function AppMainPanel() {
           <p>{translate('extensions.loadFailed')}</p>
           <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
         </div>
-      ) : !main?.enabled ? (
+      ) : off ? (
         <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('extensions.turnOnInSettings')}</p>
+      ) : !main ? (
+        <div className="flex flex-col gap-1 text-sm text-foreground-muted" style={{ padding: 24 }} data-testid="app-page-not-running">
+          <p>{translate('extensions.activationFailed')}</p>
+          {marketNote ? <p>{marketNote}</p> : null}
+        </div>
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}
           {/* #1925 Its main page placed beside its bound conversation: the conversation's frame, while the host may draw it. */}
-          {/* #1925 (44, 46) Elsewhere its page stands alone; a host page over it (a task, the assistant's own pages) in its place. */}
+          {/* Elsewhere its page stands alone. */}
           {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} /> : <ExtensionSharedSlot tabKind={main.kind} tabId="dock" />}
         </>
       )}

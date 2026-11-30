@@ -691,9 +691,9 @@ export const extensionsController = createRPCController({
    */
   marketUpdates: async () => {
     try {
-      const { extensions } = extensionsService().list();
+      const { extensions, invalid } = extensionsService().list();
       const origins = extensionsService().origins();
-      const installed = extensions
+      const installed: { id: string; version: string | null; fromMarket: boolean; forkBase?: string }[] = extensions
         // 预装的跟着咕咕更新,市场的版本也装不进来(installFromDirectory 拒别的包顶替预装的 id):不问。问了,一个比它新的版本
         // 就会在它身上挂出一个按了只会报错的「更新」(10-16 实测,office 0.1.1 对预装 0.1.0)。
         .filter((entry) => origins[entry.manifest.id] !== 'preinstalled')
@@ -703,6 +703,11 @@ export const extensionsController = createRPCController({
           fromMarket: origins[entry.manifest.id] === 'market',
           ...(origins[entry.manifest.id] === 'fork' ? { forkBase: extensionsService().variants(entry.manifest.id).variants.find((variant) => variant.name === extensionsService().variants(entry.manifest.id).active)?.base } : {}),
         }));
+      // One that no longer loads is asked about too, by its id: what the market says of the App (no longer maintained,
+      // gone from it) is what its row and page can tell the person. It has no version to update from.
+      for (const { dirName } of invalid) {
+        if (origins[dirName] !== 'preinstalled') installed.push({ id: dirName, version: null, fromMarket: origins[dirName] === 'market' });
+      }
       // 定点问装着的这几个,读和市场页同一份目录;「现在的」那份由打开页面时的 marketRefresh 去取。
       const summary = await cloudExtensionMarket().updatesFor(installed);
       return { success: true, data: summary };
