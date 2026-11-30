@@ -47,6 +47,9 @@ export const teamMembersPage = replica({
   tags: [TEAM],
   read: (_owner, _teamId: string, state: Exclude<TeamMemberState, 'provisioning'>, cursor: string | null) =>
     teamApi.members({ state, cursor: cursor ?? undefined, limit: 50 }),
+  // The same roster as the directory, so the same cadence: a seat another session accepts, or another administrator
+  // revokes or restores, must leave or enter these lists without a change made here.
+  refreshEvery: 30_000,
 })
 
 /** One page of the member's own usage this period; page by cursor (null = the first). */

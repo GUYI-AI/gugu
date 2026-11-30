@@ -70,40 +70,16 @@ it.each(['lost-response', 'database-unknown'])('restores the original command af
 })
 
 it.each([
-  ['pending', '邮件没有发出去'], ['sending', '邮件正在发送'],
-] as const)('shows %s from partial failed data and never resends on a render, close or reopen', async (state, copy) => {
-  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
-    operation_id: 'identity-operation-fixture', invitation_created: true,
-    delivery: { operation_id: 'mail-operation-fixture', state, reason_code: 'synthetic_mail_result' } } })
-  await mount(transport); await submit()
-  await until('the safe failed delivery receipt is shown', () => document.body.textContent?.includes(copy) === true)
-  expect(document.querySelector('[role=alert]')).toBeNull()
-  expect([...document.querySelectorAll('button')].some(button => /复制.*链接/.test(button.textContent ?? ''))).toBe(false)
-  await act(async () => { window.dispatchEvent(new Event('storage')) })
-  expect(transport).toHaveBeenCalledOnce()
-  harness.cleanup(); await mount(transport)
-  expect(document.body.textContent).toContain(copy)
-  expect(transport).toHaveBeenCalledOnce()
-  await click('继续原邀请')
-  await until('the explicit replay has completed', () => transport.mock.calls.length === 2 && !document.querySelector('.gg-team-dialog input:disabled'))
-  expect(transport.mock.calls[1][0]).toEqual(transport.mock.calls[0][0])
-  expect(JSON.stringify(Object.entries(localStorage))).toContain('identity-operation-fixture')
-  expect(JSON.stringify(Object.entries(localStorage))).toContain('mail-operation-fixture')
-  assertNoCapabilityOutsideMemory()
-})
-
-// Every receipt branch: the status line comes from the receipt, never a red service error, and Continue is only offered
-// where replaying the same request can still change the result.
-it.each([
-  ['pending', 'mail_not_configured', false, '邀请已创建，但邮件没有发出去。稍后点「继续原邀请」再试一次。', true],
-  ['pending', 'rate_limited', false, '邀请已创建，但邮件发送过于频繁，暂时没有发出。稍后点「继续原邀请」重试。', true],
-  ['failed', 'recipient_not_allowed', false, '邀请已创建，但当前环境不能向这个邮箱发邮件。', false],
-  ['failed', 'identity_unavailable', false, '邀请已创建，但暂时无法为这位成员准备账号，邮件没有发出。', false],
-  ['failed', 'smtp_rejected', true, '邀请已创建，但邮件被拒收。可以复制邀请链接，直接发给成员。', false],
-  ['failed', 'synthetic_mail_result', false, '邀请已创建，邮件发送失败。', false],
-  ['unknown', 'smtp_result_unknown', true, '邀请已创建，邮件可能没有送到。可以复制邀请链接，直接发给成员。', false],
-  ['unknown', 'smtp_result_unknown', false, '邀请已创建，邮件发送结果待确认。', false],
-] as const)('shows a created invitation whose email is %s (%s, link %s) as its receipt says', async (state, reason, link, copy, replay) => {
+  ['pending', 'mail_not_configured', false, '邀请已创建，但邮件没有发出去。可以稍后在「待加入」里重发邀请。'],
+  ['pending', 'rate_limited', false, '邀请已创建，但邮件发送过于频繁，暂时没有发出。可以稍后在「待加入」里重发邀请。'],
+  ['sending', 'synthetic_mail_result', false, '邀请已创建，邮件正在发送。'],
+  ['failed', 'recipient_not_allowed', false, '邀请已创建，但当前环境不能向这个邮箱发邮件。'],
+  ['failed', 'identity_unavailable', false, '邀请已创建，但暂时无法为这位成员准备账号，邮件没有发出。可以稍后在「待加入」里重发邀请。'],
+  ['failed', 'smtp_rejected', true, '邀请已创建，但邮件被拒收。可以复制邀请链接，直接发给成员。'],
+  ['failed', 'synthetic_mail_result', false, '邀请已创建，邮件发送失败。'],
+  ['unknown', 'smtp_result_unknown', true, '邀请已创建，邮件可能没有送到。可以复制邀请链接，直接发给成员。'],
+  ['unknown', 'smtp_result_unknown', false, '邀请已创建，邮件发送结果待确认。'],
+] as const)('shows a created invitation whose email is %s (%s, link %s) as its receipt says, and keeps no command', async (state, reason, link, copy) => {
   const delivery = { operation_id: 'mail-operation-fixture', state, reason_code: reason }
   const data = link ? { ...teamInvitationFixture(), delivery } : { operation_id: 'identity-operation-fixture', invitation_created: true, delivery }
   const code = reason === 'rate_limited' ? 'rate_limited' : 'dependency_unavailable'
@@ -112,21 +88,34 @@ it.each([
   await until('the receipt status is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === copy)
   expect(document.querySelector('[role=alert]')).toBeNull()
   const labels = [...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)
-  expect(labels.includes('继续原邀请')).toBe(replay)
-  expect(labels.includes('复制邀请链接')).toBe(link)
+  expect(labels).toEqual(link ? ['关闭', '复制邀请链接'] : ['关闭'])
   if (link) await expect.element(page.getByRole('button', { name: '复制邀请链接', exact: true })).toBeEnabled()
+  // Settled: nothing is kept to repeat, so reopening starts a new invitation.
+  expect(Object.keys(localStorage).some(key => key.startsWith(prefix))).toBe(false)
+  harness.cleanup(); await mount(transport)
+  expect((document.querySelector('.gg-team-dialog input[type="email"]') as HTMLInputElement).value).toBe('')
   if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ element: document.querySelector<HTMLElement>('.gg-team-dialog')!, path: `__screenshots__/team-invite-${state}-${reason}-${link ? 'link' : 'nolink'}.png` })
   assertNoCapabilityOutsideMemory()
   expect(transport).toHaveBeenCalledOnce()
 })
 
-it('keeps the refusal as the reason when no invitation was created', async () => {
-  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 429, error: { code: 'rate_limited' }, data: {
+it('keeps the refusal as the reason when no invitation was created, and sends anew', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValueOnce({ ok: false, status: 429, error: { code: 'rate_limited' }, data: {
     operation_id: null, invitation_created: false, delivery: { operation_id: null, state: 'pending', reason_code: 'rate_limited' } } })
+    .mockResolvedValue({ ok: true, data: teamInvitationFixture() })
   await mount(transport); await submit()
   await until('the refusal is shown', () => document.querySelector('[role=alert]')?.textContent === '操作太频繁，请稍后重试。')
   expect(document.querySelector('.gg-team-dialog [role=status]')?.textContent).toBe('尚未创建邀请。')
-  await expect.element(page.getByRole('button', { name: '继续原邀请', exact: true })).toBeEnabled()
+  await click('发送邀请')
+  await until('the new send settled', () => document.body.textContent?.includes('邮件服务器已接收') === true)
+  expect(transport.mock.calls[1][0].body!.idempotency_key).not.toBe(transport.mock.calls[0][0].body!.idempotency_key)
+})
+
+it('says an address that is already invited can be resent or revoked from Invited', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 409, error: { code: 'version_conflict' }, data: {
+    operation_id: null, invitation_created: false, delivery: { operation_id: null, state: 'pending', reason_code: 'version_conflict' } } })
+  await mount(transport); await submit()
+  await until('the conflict is explained', () => document.querySelector('[role=alert]')?.textContent === '这个邮箱已经邀请过，可以在「待加入」里重发或撤销邀请。')
 })
 
 it('only offers returned, verified failure links and never presents an unknown SMTP result as delivered', async () => {

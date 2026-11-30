@@ -7,14 +7,14 @@ import { teamMembersPage } from './replicas'
 import { useTeamApi, useTeamSession } from './context'
 import { teamErrorCopy } from './copy'
 import { TeamDialog, TeamReadingState } from './TeamPrimitives'
-import { TeamDisableDialog, TeamEmailDialog } from './TeamMemberCommands'
+import { TeamDisableDialog, TeamEmailDialog, TeamInviteDialog, TeamRevokeInvitationDialog } from './TeamMemberCommands'
 import { useTeamCommandKey } from './operations'
 import { useTeamDisableIntent } from './disableIntents'
 import type { TeamMember } from './types'
 
-export type TeamMemberCommand = 'email' | 'disable'
+export type TeamMemberCommand = 'email' | 'disable' | 'resend' | 'revoke'
 
-/** A member row's ⋯: what this administrator may do to this member, as one menu. Email and disable open their dialogs. */
+/** A member row's ⋯: what this administrator may do to this member, as one menu. Email, disable, resend and revoke open their dialogs. */
 export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }: {
   member: TeamMember; onCap?: () => void; onCommand: (action: TeamMemberCommand) => void
   onChanged: () => Promise<void>; onError: (message: string) => void
@@ -24,7 +24,8 @@ export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }:
   const canManage = member.role !== 'superadmin' && (role === 'superadmin' || (role === 'admin' && member.role === 'member'))
   const canRole = active && role === 'superadmin' && member.role !== 'superadmin' && !intent.pending
   const canEmail = active && canManage && !intent.pending, canRestore = canManage && member.state === 'disabled' && !intent.pending
-  const canDisable = canManage && (intent.pending || active), above = Boolean(onCap) || canRole || canEmail || canRestore
+  const canDisable = canManage && (intent.pending || active), invited = canManage && member.state === 'invited'
+  const above = Boolean(onCap) || canRole || canEmail || canRestore || invited
   async function update(action: 'role' | 'restore') {
     onError('')
     const command = { action, id: member.id, revision: member.revision, role: member.role === 'admin' ? 'member' as const : 'admin' as const }
@@ -42,6 +43,8 @@ export function TeamMemberMenu({ member, onCap, onCommand, onChanged, onError }:
       {canRole && <MenuItem onClick={() => { void update('role') }}>{t(member.role === 'admin' ? 'revokeAdmin' : 'appointAdmin')}</MenuItem>}
       {canEmail && <MenuItem onClick={() => onCommand('email')}>{t('changeLoginEmail')}</MenuItem>}
       {canRestore && <MenuItem onClick={() => { void update('restore') }}>{t('restore')}</MenuItem>}
+      {invited && <MenuItem onClick={() => onCommand('resend')}>{t('resendInvitation')}</MenuItem>}
+      {invited && <MenuItem danger onClick={() => onCommand('revoke')}>{t('revokeInvitation')}</MenuItem>}
       {canDisable && <>{above && <MenuSeparator />}<MenuItem danger onClick={() => onCommand('disable')}>{t(intent.pending ? 'checkDisable' : 'disable')}</MenuItem></>}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
@@ -55,6 +58,8 @@ export function TeamMemberCommandDialog({ member, action, onClose, onChanged }: 
   const candidates = useReplicaPages(teamMembersPage,
     action === 'disable' && session.context ? [session.context.team_id, 'active' as const] : null, page => page.next_cursor)
   if (action === 'email') return <TeamEmailDialog member={member} onClose={onClose} onSaved={onChanged} />
+  if (action === 'resend') return <TeamInviteDialog resend={member} onClose={onClose} onSaved={onChanged} />
+  if (action === 'revoke') return <TeamRevokeInvitationDialog member={member} onClose={onClose} onSaved={onChanged} />
   if (candidates.first.state !== 'value') return <TeamDialog title={t('disable')} onClose={onClose}>
     <TeamReadingState reading={candidates.first} />
   </TeamDialog>
