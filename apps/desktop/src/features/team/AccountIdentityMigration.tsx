@@ -9,6 +9,7 @@ import { hasTeamAccountMarker } from './accountKind'
 import { TeamDialog } from './TeamPrimitives'
 import { AccountMigrationError, accountMigration, type MigrationQuote, type MigrationStatus } from './accountMigration'
 import type { AuthUser } from '@/store/auth'
+import { formatDate } from '@/i18n'
 
 export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   const { t } = useTranslation('accountMigration')
@@ -84,7 +85,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     {team && status && !status.can_migrate_back && <p role="status">{t('noOriginal')}</p>}
     {quote && <div role="status">
       <p>{t(quote.direction === 'enter' ? 'enterAmount' : 'leaveAmount', { credits: quote.personal_credits, amount: quote.direction === 'enter' ? quote.team_cny : quote.refundable_cny })}</p>
-      <p>{quote.membership?.subscription_expires_at ? t('expiry', { date: new Date(quote.membership.subscription_expires_at).toLocaleString() }) : t('noMembership')}</p>
+      <p>{quote.membership?.subscription_expires_at ? t('expiry', { date: formatDate(quote.membership.subscription_expires_at, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) }) : t('noMembership')}</p>
     </div>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>}</>

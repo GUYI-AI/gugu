@@ -1,6 +1,6 @@
 import type zh from '../zh-CN/accountMigration'
 const en: Record<keyof typeof zh, string> = {
-  enter: 'Move into an organization', leave: 'Return to personal', summary: 'Keep the same account, friends, chats, assistants and files.',
+  enter: 'Move into an organization', leave: 'Return to personal', summary: 'Keep the same account, credits, membership, friends, chats, assistants and files.',
   retained: 'Your personal account is retained. Friends, private chats, assistants, groups, devices and files keep the same owner.',
   membership: 'Membership follows your account. It does not become team balance, and its expiry keeps running.',
   credits: 'Credits move into the team pool. Returning refunds your contribution minus your usage, capped by available team balance, at the original exchange rate.',
