@@ -1,5 +1,5 @@
 /**
- * #2548 固定到左侧栏: the session row menu offers it for a top-level session only, and clicking it writes through the
+ * #2548 固定到左侧栏: the session row menu offers it for both top-level and child sessions, and clicking it writes through the
  * row's own session store. It is set once per agent, so by the shared order (session/shared/menu-table.ts
  * @@@menu-order) it is the first row of 更多.
  */
@@ -135,8 +135,12 @@ it('already pinned: offers 取消固定到左侧栏, which unpins', async () => 
   expect(state.setSessionPinnedToSidebar.mock.calls).toEqual([['conv-1', false]])
 })
 
-it('a child session never offers it', async () => {
+it('a child session can also be pinned to the sidebar', async () => {
   state.parentSessionId = 'parent-1'
   const items = await openMenu()
-  expect(sidebarItem(items), `menu: ${labels(items).join(' | ')}`).toBeUndefined()
+  expect(labels(items)).toContainEqual(expect.stringMatching(/^(固定到左侧栏|Pin to sidebar)$/))
+
+  await userEvent.click(sidebarItem(items)!)
+  await until('child pin written', () => state.setSessionPinnedToSidebar.mock.calls.length > 0)
+  expect(state.setSessionPinnedToSidebar.mock.calls).toEqual([['conv-1', true]])
 })

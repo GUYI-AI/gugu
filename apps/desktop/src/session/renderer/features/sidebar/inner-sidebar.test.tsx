@@ -61,7 +61,6 @@ const state = vi.hoisted(() => ({
   closeInfoTab: vi.fn(),
   infoShown: false,
   openSessionWhenReady: vi.fn(),
-  prepareProjectTask: vi.fn(),
   toggleIdleExpanded: vi.fn(),
   moveSessionUnder: vi.fn(),
   showDropHighlight: vi.fn(),
@@ -76,7 +75,7 @@ vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
 const localOfChat = (chatId: string) => [...state.projectChats].find(([, chat]) => chat === chatId)?.[0];
 vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
   accountProjectsStore: {
-    get projects() { return [...state.projectChats].map(([, chatId]) => ({ chatId, archived: false })); },
+    get projects() { return [...state.projectChats].map(([localProjectId, chatId]) => ({ chatId, archived: false, bindings: [{ localProjectId, folderCount: 1 }] })); },
     projectOfLocal: (projectId: string) => (state.projectChats.has(projectId) ? { chatId: state.projectChats.get(projectId) } : undefined),
     membersOf: (chatId: string) => { const local = localOfChat(chatId); return local ? [local] : []; },
     representativeOf: (chatId: string) => localOfChat(chatId),
@@ -93,7 +92,6 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
   closeInfoTab: (...args: unknown[]) => state.closeInfoTab(...args),
   infoTabOf: () => (state.infoShown ? { shown: true } : null),
 }));
-vi.mock('@renderer/features/projects/project-task-entry', () => ({ prepareProjectTask: (...args: unknown[]) => state.prepareProjectTask(...args) }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
 vi.mock('@renderer/features/sample-project/use-sample-project', () => ({ useSampleProject: () => ({ shown: false, settled: true, owner: null }) }));
 vi.mock('./sample-inner-sidebar', () => ({ SampleInnerSidebar: () => null }));
@@ -204,7 +202,6 @@ beforeEach(() => {
   state.openInfoTab.mockClear();
   state.closeInfoTab.mockClear();
   state.infoShown = false;
-  state.prepareProjectTask.mockClear();
   // #2599 where each lives: `mine-in-group` was created in Planning; `mine-elsewhere` in a DM; `member-only` in a DM too, though
   // it is a member of both groups; `shop-chat-agent` in the shop project's group with no project chosen (so in the project).
   state.items = [
@@ -281,6 +278,16 @@ describe('inner sidebar', () => {
     expect(sessionRows()).toEqual(['shop-chat-agent', 'shop-idle', 'shop-task']);
   });
 
+  it('lists an Agent in its birth group when it works in another group’s folder', async () => {
+    state.items = [...state.items, item('borrowed-folder', 'p-shop', idle, 0, null, 'group')];
+    openChat('group');
+    await render();
+    expect(sessionRows()).toContain('borrowed-folder');
+    openProject('p-shop');
+    await render();
+    expect(sessionRows()).not.toContain('borrowed-folder');
+  });
+
   it('#3367 a sub-session dragged onto the Agents header goes back to the top level; a top-level one is not taken', async () => {
     state.items = [...state.items, item('shop-sub', 'p-shop', idle, 0, 'shop-task')];
     openProject('p-shop');
@@ -350,7 +357,7 @@ describe('inner sidebar', () => {
     openProject('p-shop');
     await render();
     await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
-    expect(state.prepareProjectTask).toHaveBeenCalledWith('p-shop');
+    expect(readComposerVerb('shop-chat')).toBe('task');
     expect(state.navigateToGroupRoot).toHaveBeenLastCalledWith('shop-chat');
   });
 
@@ -525,6 +532,14 @@ describe('inner sidebar', () => {
     await render();
     expect(host.querySelector('[data-region="inner-sidebar"]')).toBeNull();
     act(() => shell.unmount());
+  });
+
+  it('opens a group-born agent in its own group when it works in another group’s folder', async () => {
+    state.items = state.items.map((entry) => entry.id === 'mine-in-group' ? { ...entry, projectId: 'p-shop' } : entry);
+    openSession('mine-in-group');
+    await render();
+    expect(host.querySelector('[data-inner-sidebar-chat="group"]')).not.toBeNull();
+    expect(innerSidebarChat.get()).toEqual({ kind: 'group', chatId: 'group' });
   });
 
   it("a project's task opened from anywhere (a rail avatar, not the column) keeps the project's column, and folded its restore button", async () => {

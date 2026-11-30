@@ -20,7 +20,7 @@ import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { ModelNameField, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
 import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey } from '@renderer/features/settings/subscriptions/connection-probe-messages';
@@ -199,6 +199,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
     : address ? { ...keySource, baseUrl: address, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
   const list = useConnectionModelList(machine, source);
+  // The address and key the list is read for; naming a model asks again, and the list read so far stays offered meanwhile.
+  const listFrom = JSON.stringify(source && { ...source, modelId: undefined });
   // What the background read found wrong with the key or address, until the person's own test replaces it. A preset has no
   // address field, so an address reason is said as what is known rather than "check this address" (B7-F03).
   const keyProblem = list.kind !== 'unlisted' || list.reason === 'no-list' ? ''
@@ -498,7 +500,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
             {test.kind === 'idle' && keyProblem && <p className="subscription-error" role="alert" data-testid="custom-model-key-problem">{keyProblem}</p>}
           </div>
           <label className="gg-model-field gg-model-field-spaced"><span className="gg-model-field-label">{translate('customModels.modelName')}</span>
-            <Input data-testid="custom-model-name" required spellCheck={false} maxLength={200} placeholder={translate('customModels.modelNamePlaceholder')} value={modelName} onChange={(event) => { setModelName(event.target.value); setTest({ kind: 'idle' }); }} />
+            <ModelNameField list={reading} from={listFrom} value={modelName} placeholder={translate('customModels.modelNamePlaceholder')} onChange={(name) => { setModelName(name); setTest({ kind: 'idle' }); }} />
           </label>
           <div className="gg-model-advanced" data-testid="custom-model-advanced">
             <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>

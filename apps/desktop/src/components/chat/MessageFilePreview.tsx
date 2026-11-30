@@ -14,7 +14,7 @@ import { attachmentBytes, attachmentPreview, downloadAttachment, localAttachment
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, isFileIntegrityError, isFileReadRefusal, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
-import { holderOfflineText, offlineHolder, useHolderBack } from '../../lib/fileHost'
+import { holderText, unreadableHolder, useHolderBack } from '../../lib/fileHost'
 import { messageForUser } from '../../lib/userFacingError'
 import { useToast } from '../toastContext'
 import { MessageFilePreviewPanel } from './MessageFilePreviewPanel'
@@ -93,7 +93,7 @@ async function previewBytes(file: PreviewFile | HostedPreviewFile, options: { sh
  */
 type PreviewRead = { content: string | ArrayBuffer | null; binary?: boolean; text?: true; acknowledged?: Promise<void>; videoUrl?: string; expiresAt?: number; renew?: () => Promise<{ videoUrl: string; expiresAt: number }>; release?: () => Promise<void>; error?: string; retryable?: boolean; errorStatus?: 'gone' | 'expired' | 'missing' | 'failed' }
 class OfflinePreviewRead extends Error {
-  constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof offlineHolder>>>, cause: unknown) { super(holderOfflineText(holder), { cause }) }
+  constructor(readonly holder: NonNullable<Awaited<ReturnType<typeof unreadableHolder>>>, cause: unknown) { super(holderText(holder), { cause }) }
 }
 function previewFailure(error: unknown, t: TFunction<'messaging'>): PreviewRead {
   if (error instanceof FileReadRevokedError && (error.reason === 'access' || error.reason === 'revision')) return { content: null, errorStatus: 'failed', error: t(error.reason === 'access' ? 'attachmentView.fileNoAccess' : 'attachmentView.fileUpdated') }
@@ -207,7 +207,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
       try { return await readPreview(file, kind, (done, total, stuck) => { if (!live) return; setStalled(stuck === true); if (total > 0) setFraction(done / total) }) }
       catch (error) {
         if (!live) throw error
-        const holder = source.kind === 'item' ? await offlineHolder(source.itemId, source.version) : null
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
         if (holder) throw new OfflinePreviewRead(holder, error)
         throw error
       }
@@ -231,7 +231,7 @@ export function MessageFilePreview({ file, mobile = false, fill = false, tabbed 
         // The read already checked the holder afresh. A closed preview must not start another metadata read after sign-out.
         const offline = error instanceof OfflinePreviewRead ? error.holder : null
         setWaitingFor(offline)
-        setRead(offline !== null ? { content: null, errorStatus: 'failed', error: holderOfflineText(offline) } : previewFailure(error, t))
+        setRead(offline !== null ? { content: null, errorStatus: 'failed', error: holderText(offline) } : previewFailure(error, t))
       },
     )
     return () => { live = false; clearTimeout(saying); void release?.() }

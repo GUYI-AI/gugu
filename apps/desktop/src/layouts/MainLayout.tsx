@@ -295,7 +295,7 @@ function InnerLayout({
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
   useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
-    openSender: (target, sourceChatId) => handleSwitchToChat(target, undefined, sourceChatId, true),
+    openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openAppDetail: target => {
       if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
       setAppDetail(target)
@@ -348,11 +348,6 @@ function InnerLayout({
   const backFromPhoneChat = useCallback(() => {
     if (!phoneChatPage.current?.back()) navigateMobile(leavePhoneChat, 'pop')
   }, [leavePhoneChat])
-  const [newProjectRequest, setNewProjectRequest] = useState(0)
-  const openNewProject = useCallback(() => navigateMobile(() => {
-    setActiveTab('contacts')
-    setNewProjectRequest((n) => n + 1)
-  }, 'push'), [setActiveTab])
   const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) ? activeChatId : null
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
@@ -729,7 +724,7 @@ function InnerLayout({
   }, [activeChatId, mobile, shellTab])
 
   const switchingRef = useRef(false)
-  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false) => {
+  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false, beside = false) => {
     const existing = readChats().chats.find((chat) => (
       (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === target.id
     ))
@@ -737,7 +732,7 @@ function InnerLayout({
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
       if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
@@ -764,7 +759,7 @@ function InnerLayout({
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
       if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
@@ -1035,7 +1030,6 @@ function InnerLayout({
                       }, 'push')}
                       onScan={handleScan}
                       onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
-                      onNewProject={mobile ? openNewProject : undefined}
                     />
                   </div>
                   {mobile && showSessionCreate && (
@@ -1058,15 +1052,10 @@ function InnerLayout({
                     active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
                     externalContactId={externalContactId}
                     scanSeed={scanSeed}
-                    newProjectRequest={newProjectRequest}
                     onOpenMe={() => selectTab('settings')}
                     onPushedChange={setPartnersPushed}
-                    onLeave={() => navigateMobile(() => setActiveTab('chats'), 'pop')}
                     onSwitchToChat={handleSwitchToChat}
                     onOpenGroupChat={handleOpenGroupChat}
-                    onOpenProjectGroup={(chatId) => navigateMobile(() => {
-                      openChatTarget(chatId)
-                    }, 'push')}
                   />
                 </div>
               </div>
