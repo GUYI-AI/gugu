@@ -221,15 +221,26 @@
   border-radius: 8px;
   background: var(--md-fill);
 }
+/* The copy button sits in the header row beside the language, never over the code: a chat bubble is as wide as its
+   longest line, so a button floating over the body covered that line's end. The row keeps the button's height (28)
+   and, on the right, its width, so even a one-word block leaves the language readable. */
 .gg-md [data-streamdown='code-block-header'] {
   height: auto;
-  padding: 6px 8px 0 12px;
+  min-height: 32px;
+  padding: 0 36px 0 12px;
   border: 0;
   background: transparent;
   color: var(--md-faint);
   /* 代码头(语言标签):代码头专用档 12/16(#7333),❌ 当通用标注 12/18 用。 */
   font-size: calc(12px * var(--text-scale, 1));
   line-height: calc(16px * var(--text-scale, 1));
+}
+.gg-md [data-streamdown='code-block-header'] + :not([data-streamdown='code-block-body']) { top: 2px; right: 4px; }
+.gg-md [data-streamdown='code-block-actions'] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
 }
 .gg-md [data-streamdown='code-block-body'] {
   padding: var(--md-code-pad);

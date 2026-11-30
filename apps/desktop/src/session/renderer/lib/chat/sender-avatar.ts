@@ -1,4 +1,3 @@
-import { subscribePhoneAssistantIdentity } from '@/mobile/assistant/phoneAssistantIdentity';
 import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
 import { observe } from 'mobx';
 import type { Readable } from '@/lib/selectStore';
@@ -67,9 +66,7 @@ export function subscribeSenderAvatars(listener: () => void): () => void {
   const offPosters = subscribeAssistantPosters(listener);
   const offTheme = subscribeToHostTheme(listener);
   const offAssistant = readAssistantShellBridge()?.subscribe(listener) ?? (() => {});
-  const offPhoneAssistant = subscribePhoneAssistantIdentity(listener);
   return () => {
-    offPhoneAssistant();
     offIdentities();
     offOwners();
     offPosters();

@@ -629,6 +629,8 @@ describe('claude jsonl 记录源', () => {
           said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)' },
         { kind: 'done', reason: 'end_turn' }
       ]);
+      // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.
+      expect(collectItems(timeline.getSnapshot().turns.slice(1, 3)).map((item) => (item as { text?: string }).text)).toEqual(['接着写', '接着写']);
     });
 
     it('a resume after a failed turn: the meta line Claude Code sends itself and its synthetic answer are not conversation', async () => {

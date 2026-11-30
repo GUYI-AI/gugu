@@ -1,6 +1,6 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 // All user-facing failures share the reason catalog and redacted first-line exit below.
-import { guguReasonInText, guguReasonOf, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
+import { guguReasonInText, type GuguCatalogReason } from '@gugu/session-core/session-record/contract';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { assistantFileFailure, type AssistantFileOperation } from '@gugu/core/shared/assistantFileError';
 import { billingLinksAvailable } from '@/lib/appLinks';
@@ -70,11 +70,6 @@ export function guguReasonText(kind: GuguCatalogReason, translate: Translate, mo
     : translate(entry.copy);
 }
 
-/** 「回合失败」那一行带的原因(`outcome.guguReason`)→ 那一句。 */
-export function refusalText(guguReason: string, translate: Translate, modelName?: string | null): string {
-  return guguReasonText(guguReasonOf(guguReason), translate, modelName);
-}
-
 /** 各个界面手上真接得上的动作;没给的就不摆那颗按钮(控件要么真生效,要么不渲染)。 */
 export type GuguReasonHandlers = {
   /** 人点的再试一次(调用方先清这条会话的取票退避,真去问一次)。 */
@@ -131,6 +126,8 @@ export function safeFailureLine(message: string): string {
     .split(/\r?\n/, 1)[0]!
     .replace(/(?:\/Users\/|\/home\/|[A-Za-z]:\\)[^\s,)]+/g, '[path]')
     .replace(/(?:eyJ[A-Za-z0-9._-]+|(?<![A-Za-z0-9])(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+)/g, '[redacted token]')
+    // 宿主的错误多以「session <uuid>」开头(说的是哪一条):读的人就在这条会话里,id 对他是噪音。
+    .replace(/^session [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:?(?=\s)/i, 'This session')
     .trim();
   if (firstLine === 'Wire transport disconnected') return translateSessionMessage('taskError.connectionLost');
   return firstLine.slice(0, MAX_FAILURE_LINE_LENGTH);

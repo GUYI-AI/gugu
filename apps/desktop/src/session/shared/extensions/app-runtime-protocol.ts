@@ -1,6 +1,7 @@
 import type { TabOpenIntent } from '@shared/view-state';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { FileOpenerCandidate } from './file-openers';
+import type { FileRevision } from '@gugu/core/shared/fileResolver';
 import { extensionFromMimeType, mimeTypeFromName, normalizeMimeType } from '@gugu/core/shared/imageMime.mjs';
 /**
  * The App runtime's wire: what the platform script, the preload and main agree on
@@ -47,8 +48,6 @@ export const APP_RUNTIME_GLUE_MODULE = `${APP_RUNTIME_BASE}glue.js`;
  */
 export const APP_RUNTIME_UI_CSS = `${APP_RUNTIME_BASE}ui.css`;
 export const APP_RUNTIME_UI_JS = `${APP_RUNTIME_BASE}ui.js`;
-/** Every element and class of the look on one page (app-runtime/ui/gallery.html): the picture guide apps-ui shows. */
-export const APP_RUNTIME_UI_GALLERY = `${APP_RUNTIME_BASE}gallery.html`;
 /**
  * The phone's page that forgets an App's storage in its origin when the App is uninstalled (forget-entry.ts,
  * built by the phone's bundle only — vite.config.mts phoneAppsPlugin; the desktop clears its partition instead).
@@ -665,6 +664,12 @@ export interface AppOpenWithDetail {
    */
   among?: ViewedImage[];
   origin?: ViewBox;
+  /**
+   * Window-only: the conversation the asking page is drawn in. The file shows there when that conversation shows its
+   * folder (`chatShowingFile`); `from` names a tab of it.
+   */
+  askedIn?: string;
+  /** The file's own chat, where it is authorized. */
   chatId: string;
   itemId: string;
   name: string;
@@ -817,13 +822,12 @@ export interface AppFileOpened {
   selectionMenu?: { id: 'copy' | 'cite' | 'send'; label: string }[];
 }
 
-/** The click's authorized document metadata, consumed by exactly one bound file open. */
-export interface PreparedChatFile {
-  entry: AppFileEntry;
-  epoch: number;
-  actor: string;
-  expiresAt: number;
-}
+/**
+ * What a click prepared for exactly one bound file open: a document's authorized metadata, used until `expiresAt`; or
+ * (`known`) the version its message names, the server not reachable, read from this machine's bytes. No authorization
+ * rides on that one, so it has no expiry: the page takes it once.
+ */
+export type PreparedChatFile = { entry: AppFileEntry; epoch: number; actor: string } & ({ expiresAt: number } | { known: FileRevision });
 
 /** The suffix a content type stands for (摩擦单 F41), `''` for a type that names none (bytes: `application/octet-stream`). */
 const SUFFIX_OF_CONTENT_TYPE: Readonly<Record<string, string>> = {

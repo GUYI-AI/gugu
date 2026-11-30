@@ -88,6 +88,11 @@ person's choice wins, and you are offered only where you declared. A page belong
 session or one chat — for its whole life; the host keeps it alive, and \`onContextChanged\` brings what
 changed. Opened for a file, its context's \`file\` is that file for good.
 
+A right click on a file you show is gugu's file menu (API 68): pass \`showContextMenu\` also \`file\` (its entry),
+\`selection\` (the person's real one, as \`files.showSelection\` takes it; never one made for the press) and \`place\`
+(the \`{ at }\` under the pointer, where its gugu URL points). gugu draws Copy, Quote, the URL and an
+editor's Cut/Paste, then your \`items\`, and hides the selection menu meanwhile. Never draw a file's menu of your own.
+
 ## Permissions: you may write them, you may not approve them
 
 Capabilities: \`files:read[:all-machines]\`, \`files:write\`, \`chat:relay\`, \`chat:read\`, \`agents:read\`,
@@ -265,11 +270,11 @@ export const follow = {
 - Another language, or an existing MCP server: \`{ "name", "command", "args"? }\`, MCP over stdio.
   \`command\` \`node\` runs on gugu's own runtime; \`./x\` is a program in your bundle; anything else
   is found on PATH (\`npx\`, \`uvx\`, \`python3\`). An argument naming a file in your bundle is passed
-  as an absolute path; installation shows the command verbatim. Every reply, including errors, needs its request's
-  \`id\`; omitting it fails all in-flight calls. Host-stamped \`_meta\`: \`gugu/agent\`, \`gugu/sessionId\`,
+  as an absolute path; install shows it verbatim. Every reply, errors too, needs its request's
+  \`id\`, or all in-flight calls fail. Host-stamped \`_meta\`: \`gugu/agent\`, \`gugu/sessionId\`,
   \`gugu/conversation\` (its private chat), \`gugu/workspaceRoot\`, \`gugu/model\`, \`gugu/modelLabel\`,
-  optional \`gugu/agentName\` / \`gugu/taskTitle\` (same task name). Task stop cancels that task's calls;
-  honor the signal and finish input cleanup. Report progress on \`progressToken\` every 60 seconds or Claude aborts at 300.
+  optional \`gugu/agentName\` / \`gugu/taskTitle\` (same task name), \`gugu/agentFace\` (its face, an image URL). Task stop cancels that task's calls;
+  honor the signal and finish input cleanup. Report progress on \`progressToken\` every 60 s or Claude aborts at 300 s.
 - Either way the working directory is your bundle, with \`GUGU_EXTENSION_ID\` and
   \`GUGU_EXTENSION_DATA_DIR\` — the folder pages use via \`readData\`/\`writeData\`. One process serves all sessions;
   starts on use; open files and host resources prevent idle reclaim.

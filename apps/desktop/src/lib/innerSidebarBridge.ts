@@ -1,7 +1,7 @@
 // #2548 桌面内层侧栏(打开一个群 / 项目时列表右边那一列)要两棵树一起画:话题行是壳的(聊天列表那一行),
 // 智能体行是会话页的(任务区那一行)。两棵树之间剩下的几样东西各一个 window 对象 + 一个 window 事件
 // (谁先起来都接得上,形制同 sidebarChatsBridge):
-//   · 「全部话题」:哪个对话的话题此刻全部摊开。会话页的分区头「全部 › / ‹ 返回」写,壳那一格读。
+//   · 「全部话题」:哪个对话的话题此刻全部摊开。会话页的分区头「搜索 / ‹ 返回」写,壳那一格读。
 //   · 话题读数:壳 → 会话页。分区头上的总数,以及收起时显示的提醒数。
 //   · 我的智能体读数:会话页 → 壳。每个项目群 / 用户群里住着的我的智能体有几个、几个在跑 —— 项目行、群行头像角上那个数(#2599)。
 //   · 这一列在不在:会话页 → 壳。在的话群页头上与它重复的话题钮收起来 —— 按到哪一块,这一列就挂到哪一块,不聚焦那块的钮按下去只会换焦点。
@@ -11,7 +11,10 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 /** 内层侧栏「话题」那一格在 lib/shellSlots 里的键前缀:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
-export const innerSidebarTopicsSlotKey = (chatId: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}`
+/** One slot per column (`place`: its block): the same group can be the home of two blocks on one screen. */
+export const innerSidebarTopicsSlotKey = (chatId: string, place: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}#${place}`
+/** The chat a topics slot key is for. */
+export const innerSidebarTopicsSlotChat = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[0]
 
 export type InnerSidebarTopicsView = {
   readonly chatId: string
@@ -50,37 +53,32 @@ const subscribeTo = (event: string) => (listener: () => void) => {
 const subscribeTopicsAll = subscribeTo(TOPICS_ALL_EVENT)
 const subscribeTopicsView = subscribeTo(TOPICS_VIEW_EVENT)
 const subscribeColumn = subscribeTo(COLUMN_EVENT)
-const subscribeAgentRows = subscribeTo(AGENT_ROWS_EVENT)
 
-/** 这个对话的话题在内层侧栏里全部摊开(「全部 ›」:搜索框 + 全部话题,原地展开);null = 收回第一级。没变不通知。 */
+/** 这个对话的话题在内层侧栏里全部摊开(搜索图标:搜索框 + 全部话题,原地展开);null = 收回第一级。没变不通知。 */
 export function setInnerSidebarTopicsAll(chatId: string | null): void {
   if (read<string>(TOPICS_ALL_KEY) === chatId) return
   write(TOPICS_ALL_KEY, TOPICS_ALL_EVENT, chatId)
 }
+
+/** 此刻话题全部摊开的那个对话(不订阅)。 */
+export const readInnerSidebarTopicsAll = (): string | null => read<string>(TOPICS_ALL_KEY)
 
 /** 此刻话题全部摊开的那个对话;没有 = null。 */
 export function useInnerSidebarTopicsAll(): string | null {
   return useSyncExternalStore(subscribeTopicsAll, () => read<string>(TOPICS_ALL_KEY), () => null)
 }
 
-/** 壳:话题读数(整份替换;没变不通知)。 */
+/** 壳:一个对话的话题读数(每个对话一份,几列同时在屏上各读各的;没变不通知)。 */
 export function publishInnerSidebarTopicsView(next: InnerSidebarTopicsView): void {
-  const current = read<InnerSidebarTopicsView>(TOPICS_VIEW_KEY)
-  if (
-    current &&
-    current.chatId === next.chatId &&
-    current.total === next.total &&
-    current.calling === next.calling
-  ) return
-  write(TOPICS_VIEW_KEY, TOPICS_VIEW_EVENT, next)
+  const views = read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY) ?? {}
+  const current = views[next.chatId]
+  if (current && current.total === next.total && current.calling === next.calling) return
+  write(TOPICS_VIEW_KEY, TOPICS_VIEW_EVENT, { ...views, [next.chatId]: next })
 }
 
 /** 会话页:这个对话的话题读数;壳还没说过(那一格还没画上)= null。 */
 export function useInnerSidebarTopicsView(chatId: string): InnerSidebarTopicsView | null {
-  return useSyncExternalStore(subscribeTopicsView, () => {
-    const view = read<InnerSidebarTopicsView>(TOPICS_VIEW_KEY)
-    return view?.chatId === chatId ? view : null
-  }, () => null)
+  return useSyncExternalStore(subscribeTopicsView, () => read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY)?.[chatId] ?? null, () => null)
 }
 
 /** 会话页:这一列在这个窗口里有没有(收起着也算有:展开钮就在)。没变不通知。 */
@@ -130,9 +128,4 @@ export function usePublishOneListAgentRows(rows: OneListAgentRows | null): void 
   }, [key])
   const on = rows !== null
   useEffect(() => (on ? () => publishOneListAgentRows(null) : undefined), [on])
-}
-
-/** 会话页:一个列表画成自己一行的我的智能体;一个列表还没说过 = null。 */
-export function useOneListAgentRows(): OneListAgentRows | null {
-  return useSyncExternalStore(subscribeAgentRows, () => read<OneListAgentRows>(AGENT_ROWS_KEY), () => null)
 }

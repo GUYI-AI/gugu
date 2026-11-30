@@ -12,7 +12,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
+import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
 import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
@@ -81,6 +81,7 @@ import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
+import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
 import {
   agentGroupLabel,
   sortAgentsByAvailability,
@@ -250,7 +251,12 @@ const ComposerForStore = observer(function ComposerForStore({
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);
   useSessionInputNotice(`session-settings:${store.sessionId}`, inputFailure && { ...inputFailure, attempt: inputFailure });
   const reportInputFailure = useCallback((title: string, diagnostic?: unknown, description?: string) => {
-    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic) ? sessionStartupFailureCopy(diagnostic, translate) : translate('taskError.settingFailedRetry')), diagnostic });
+    // 宿主 / harness 回了原话就说原话(与起会话失败那一页同一个 failureText),❌ 换成一句「没能完成」—— 那等于什么都没说。
+    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic)
+      ? sessionStartupFailureCopy(diagnostic, translate)
+      : typeof diagnostic === 'string' && diagnostic.trim()
+        ? failureText(diagnostic, translate)
+        : translate('taskError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
@@ -624,7 +630,7 @@ const ComposerForStore = observer(function ComposerForStore({
     ? {
         groupLabel: composerTierLabel('own', composerOwnTierAgentName(agents ?? null, providerId), translate),
         label: translate(ownCatalogFailure.key, ownCatalogFailure.values),
-        title: ownCatalogFailure.detail ?? '',
+        title: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
         detail: translate('harnessCatalog.retry'),
       }
     : null;
@@ -1458,8 +1464,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const machine = store ? machineRegistry.machineOf(store.projectId) : null;
   const openAgentAccount = useCallback((anchor?: HTMLElement) => {
     if (!providerId || !cliAuthMethod) return;
-    if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
-  }, [cliAuthMethod, providerId, agent, machine, connections.show]);
+    if (agentSignsInOnly(agent)) connections.signIn(agent!, machine);
+    else if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
+  }, [cliAuthMethod, providerId, agent, machine, connections.show, connections.signIn]);
 
   /**
    * #6264「登录已失效」:最近一轮因这家的登录不能用了而失败,且这台电脑上它此刻仍标着失效。
@@ -1850,6 +1857,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
       },
       onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
+      // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
+      onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
       canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),

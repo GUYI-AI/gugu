@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as engineTree from '@gugu/session-core/acp/node'
 import { pluginRegistry } from '@gugu/session-plugins/agents'
+import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins'
 import { awaitFact, awaitPending } from '../../../support/awaitFact'
 // 包一层,不替换:spawn 仍是真的(见下面 fakeAgent 的说明),只是让「慢但一直在推进」那条拿得到子进程的输出流。
 vi.mock('node:child_process', async (importOriginal) => {
@@ -413,6 +414,15 @@ function handle(msg) {
       expect(reader).toHaveBeenCalledTimes(1)
     })
 
+    it('signed out with the levels already read ⇒ no second cold start (gugu-dev#1859)', async () => {
+      let spawns = 0
+      const entry = await fakeAgent(LISTS_SIGNED_OUT)
+      setAcpSpawnResolver(async () => { spawns += 1; return { command: process.execPath, args: [entry], env: {}, readSignIn: async () => ({ kind: 'unauthenticated' as const }) } })
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state).toMatchObject({ kind: 'auth-required', efforts: [{ id: 'high', name: 'High' }] })
+      expect(spawns).toBe(1)
+    })
+
     it.each([
       ['unknown', { kind: 'unknown' as const }],
       ['authenticated', { kind: 'authenticated' as const }],
@@ -658,6 +668,21 @@ function handle(msg) {
     expect(state.kind).toBe('unavailable')
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('internal boom')
+    expect(state.reasonCode).toBe('protocol')
+  })
+  it('exits before answering → unavailable with the exited category', async () => {
+    await useAgent(`function handle() {}\nprocess.exit(3);`)
+    expect(await probeHarnessModelCatalog('quitter', 'acp')).toMatchObject({ kind: 'unavailable', reasonCode: 'exited' })
+  })
+  it('a failed version check before spawning → unavailable with the runtime-version category', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-probe-failed', providerId: 'opencode', surface: 'acp', installedVersion: null, supportedFloor: '1.18.0',
+      })
+    })
+    const state = await probeHarnessModelCatalog('opencode', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
+    if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -1186,7 +1211,7 @@ function handle(msg) {}
 setInterval(() => {}, 1000);
 `)
     const state = await probeHarnessModelCatalog('mute', 'acp')
-    expect(state.kind).toBe('unavailable')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'stalled' })
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('停摆')
   })

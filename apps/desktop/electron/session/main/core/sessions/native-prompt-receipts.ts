@@ -1,5 +1,5 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import { indexNativePrompts, nativePromptDigest, sameHostPrompt, type HostPrompt } from '@gugu/session-core/acp/native-prompt';
+import { indexNativePrompts, nativePromptDigest, sameHostPrompt, SESSION_CONTEXT_SENT, type HostPrompt, type SessionContextSent } from '@gugu/session-core/acp/native-prompt';
 import { db, type AppDb } from '@main/db/client';
 import { kv } from '@main/db/schema';
 import { eq } from 'drizzle-orm';
@@ -24,6 +24,20 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
     const value = JSON.stringify(kept && !sameHostPrompt(read(kept.value), prompt) ? null : prompt);
     tx.insert(kv).values({ key: id, value }).onConflictDoUpdate({ target: kv.key, set: { value } }).run();
   }
+  // The session context a prompt carried, to the agent session it was sent to: that session is not sent it again.
+  for (const item of turn.items) {
+    const sent = item.kind === 'message' && item.role === 'user' ? item._meta?.[SESSION_CONTEXT_SENT] as SessionContextSent | undefined : undefined;
+    if (!sent?.digest || !sent.providerSessionId) continue;
+    const id = contextKey(sessionId, sent.providerSessionId);
+    tx.insert(kv).values({ key: id, value: sent.digest }).onConflictDoUpdate({ target: kv.key, set: { value: sent.digest } }).run();
+  }
+}
+
+const contextKey = (sessionId: string, providerSessionId: string) => `session-context-sent:${sessionId}:${providerSessionId}`;
+
+/** The digest of the session context this agent session was last sent; undefined = none recorded. */
+export function sessionContextSent(sessionId: string, providerSessionId: string): string | undefined {
+  return db.select({ value: kv.value }).from(kv).where(eq(kv.key, contextKey(sessionId, providerSessionId))).get()?.value;
 }
 
 /** The host original of a recorded prompt, by its receipt: undefined = no receipt, null = cannot be told. */

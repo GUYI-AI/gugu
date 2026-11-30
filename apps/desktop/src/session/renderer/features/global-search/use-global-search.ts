@@ -18,6 +18,8 @@ import { rankPaletteMatches } from '../command-palette/palette-rank'
 import type { SearchChip, SearchFacet, SearchKind } from './search-session'
 import { localMessageQueries } from '@/lib/messageIngest'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
+import { composerCardLine } from '@/lib/composerCardCopy'
+import { markdownPlainText } from '@/lib/markdownPlainText'
 
 /** One page per source: the counts beside the filters are these rows, shown as "100+" when a source returns a full page. */
 export const SEARCH_LIMIT = 100
@@ -119,12 +121,12 @@ export async function firstMessageOn(chatId: string, day: string): Promise<strin
 export const instant = (at: string) => Date.parse(/[TZ+]/.test(at.slice(10)) ? at : `${at.replace(' ', 'T')}Z`)
 
 /** Who is signed in, as the task workspace learns it (the same bridge its chats read): for the @me filter. */
-function useSelfId(): string | null {
+export function useSelfId(): string | null {
   const bridge = readSelfIdentityBridge()
   return useSyncExternalStore((listener) => bridge?.subscribe(listener) ?? (() => {}), () => bridge?.getSnapshot()?.userId ?? null)
 }
 
-function useIdentities() {
+export function useIdentities() {
   const bridge = readIdentityDirectoryBridge()
   const [snapshot, setSnapshot] = useState(() => bridge?.getSnapshot() ?? null)
   useEffect(() => bridge?.subscribe(() => setSnapshot(bridge.getSnapshot())), [bridge])
@@ -147,6 +149,8 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   let unresolved: string | null = null
   const words: string[] = []
   for (const word of typed.trim().split(/\s+/).filter(Boolean)) {
+    // A bare `from:` / `in:` is a scope still being picked (the panel lists the candidates): not words to search for.
+    if (/^(in|from):$/i.test(word)) continue
     const [, key, value] = /^(in|from):(.+)$/i.exec(word) ?? []
     if (key?.toLowerCase() === 'in') {
       const chat = rankPaletteMatches([...summaries], value!, ([, summary]) => [summary.name, summary.alias])[0]
@@ -207,7 +211,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     .filter(shownRow)
     .map((row) => { const fileName = parseAttachmentContent(row.content)?.fileName ?? null; return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
       sender: row.sender_user_id === null ? null : localScope ? identities[row.sender_user_id]?.display_name ?? row.sender_name : row.sender_name,
-      text: excerpt(fileName ?? renderMentionTokens(row.content ?? ''), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
+      text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
   const taskHits: SearchHit[] = turnHits
     .filter((hit) => !inTask || hit.sessionId === inTask.taskId)
     .map((hit) => {

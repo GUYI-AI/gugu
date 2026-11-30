@@ -27,9 +27,6 @@ import { startServerUsageSync } from './server/usage-sync'
 import { createSelfGuguNumber } from './self-gugu-number'
 import { readStateFile, writeStateFile } from './app-state'
 import { noteExitReason } from './lib/exit-reason'
-import {assistantWorkHistoryPosition} from './assistant-work-history-position'
-import { createDesktopWorkReportIds } from './assistant-work-report-ids'
-import { createAssistantWorkAvailabilityNotifier } from '@gugu/core/cloud/assistantWorkAvailability'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './content-context-menu'
 import { registerHostLayer } from './host-layer'
@@ -92,10 +89,11 @@ import {
   initLogging,
   installConsoleBridge,
   switchLogFileForOwner,
-  readLogTailForFeedback,
   RENDERER_LOG_CHANNEL,
 } from './lib/logger'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
+import { collectFeedbackAttachments } from './lib/feedback-bundle'
+import type { FeedbackContext } from '../shared/feedback-attachments'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
@@ -172,7 +170,7 @@ import { runDueScheduledTasksForOwner } from './scheduled-tasks-runner'
 import { handOffLegacyWechat } from './wechat/handoff'
 import { LegacyWechatStore } from './wechat/store'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
-import { createDesktopOwnedAgentChangesSubscription } from './owned-agent-changes'
+import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
@@ -224,7 +222,6 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { installQuickChat, type QuickChat } from './quick-chat-window'
 import { installAssistantHome } from './assistant-home'
 import { installProcessAssistantRules } from './assistant-rules-root'
 import { receivePhoneDeviceFile } from './phone-device-file'
@@ -264,17 +261,8 @@ import {
   type GuguIdentity,
 } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import {createDesktopAssistantWorkHistory} from './assistant-work-history'
-import { installAssistantWorkLedgerHost, enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
-import { createAssistantWorkNoticeWakePump } from '@gugu/core/cloud/assistantWorkNoticeWake'
-import { isSubscribeFailure, subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol'
-import { isOwnerReceiptEvent } from '@gugu/core/cloud/assistantWorkReconciliation'
-import { assistantWorkCoordinator } from '@gugu/core/cloud/assistantWorkRouting'
-import { createDesktopAssistantWorkReconciler } from './assistant-work-reconciliation'
-import { enqueueAssistantWorkReport } from '@gugu/core/cloud/assistantWorkReports'
+import { enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
 import {withAssistantWorkReply} from '@gugu/core/shared/assistantWorkReply'
-import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/assistantProvision'
-import { assistantHomeKind } from '@gugu/core/shared/assistantPolicy'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -453,11 +441,11 @@ import { platformCredentials } from './session/main/core/integrations/platform-c
 import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
-import { assistantHomeTaskContext, preparePersonalAssistantContext } from './sessionpage/assistant-context'
+import { assistantHomeTaskContext } from './sessionpage/assistant-context'
 import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
-import { isPersonalAssistantAgent, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
-import { assistantWorkBinding, assistantWorkForAgent } from './sessionpage/assistant-work'
+import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
+import { assistantWorkForAgent } from './sessionpage/assistant-work'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
@@ -473,7 +461,6 @@ import {
 import { GUGU_PLATFORM_BLOCK, buildSessionpageProjectContextBlock } from './product-platform-prompt'
 import {
   guguAgentUserIdForSession,
-  localAgentForSession,
   resolveRuntimeForkSource,
 } from './sessionpage/sessionpage-session-agent'
 import { writeCapabilityLoadReport } from './capability-report-store'
@@ -546,10 +533,7 @@ import { registerSshLinkIpc } from './server/ssh-link-ipc'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import type { AssistantWorkRpcClient } from '@gugu/core/cloud/assistantWorkOutbox'
-import type { SessionAttachmentRef, SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
-import { createAssistantWorkOutboxHost, type AssistantWorkOutboxHost } from './assistant-work-outbox'
-import { subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
+import type { SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
 import { CrossMachineError, createCrossMachineSessions, type CrossMachineSessions } from './cross-machine-sessions'
 import { createActivitySummaryQuery } from './activity-summary-query'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
@@ -571,7 +555,6 @@ import {
 import { setAccountAccessTokenReader, setAccountFileResolver } from '@main/core/extensions/account-token'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
-import { setAssistantHomeDeviceResolver } from '@main/core/app/assistant-home-controller'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
 import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
@@ -834,6 +817,8 @@ if (hasSingleInstanceLock) {
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let deviceRuntimeHost: DeviceRuntimeHost | null = null
+/** The connection runtime's start of hearing this account's connection changes; set once the session host booted. */
+let watchOwnerConnections: (() => void) | null = null
 // #113 这台机器的项目记到账号上(会话页后端 boot 之后才有)。
 let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
@@ -1047,6 +1032,15 @@ function createDeviceSessionpageBridge() {
     retireAgent: retireSessionpageAgent,
     ensureSessionReady: ensureSessionpageSessionReady,
     providerSessionIdForSession,
+    // A failed read delivers as before; the database refuses the assistant's replies either way.
+    runtimeRetired: async (agentUserId) => {
+      const auth = await desktopAuthProvider().getAuth()
+      if (!auth?.accessToken) return false
+      return isRetiredAssistant({ userId: auth.userId, accessToken: auth.accessToken }, agentUserId).catch((error: unknown) => {
+        createLogger('assistant/retired').warn({ agentUserId, error: String(error) }, 'Retired assistant check failed; delivering')
+        return false
+      })
+    },
     claimedSessionSources: (sessionId, messageIds) => {
       const emdash = loadEmdashBridge()
       if (!emdash) throw new Error('session-life: the session page module is not loaded')
@@ -1081,7 +1075,8 @@ function createDeviceSessionpageBridge() {
       if (!emdash) throw new Error('session-page agent session runtime is unavailable')
       bmark('sessionpage-loaded')
       const existingSessionId = await sessionpageAgentSessionForStart(input.agentUserId, auth.userId)
-      const assistant = await isPersonalAssistantAgent(auth, input.agentUserId)
+      // gugu-dev#1708 The personal assistant is retired: it is not started here, nor moved here.
+      if (await isPersonalAssistantAgent(auth, input.agentUserId)) throw new Error('assistant_retired')
       if ((await authProvider?.getAuth())?.userId !== auth.userId) throw new Error('Agent creation account changed')
       return emdash.startSessionpageAgentSession({
         agentUserId: input.agentUserId,
@@ -1089,7 +1084,6 @@ function createDeviceSessionpageBridge() {
         displayName: input.displayName,
         agentType: input.agentType,
         projectPath: input.projectPath,
-        assistant: assistant ? { deviceId, ownerId: auth.userId } : undefined,
         chatId: input.chatId,
         initialText: input.initialText,
         initialPrompt: input.initialPrompt,
@@ -1121,7 +1115,7 @@ function createDeviceSessionpageBridge() {
           }),
           resolveDeviceId: async () => deviceId,
           resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-          takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+          birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
           env: process.env,
         })
@@ -1301,9 +1295,6 @@ type AppNotification = {
   createdAt: string
   displayed: boolean
 }
-
-// #7199 快速聊天(全局快捷键叫出和个人助理聊天的小窗):第一次建主窗时装上,一个进程一份。
-let quickChat: QuickChat | null = null
 
 function focusMainWindow(): void {
   if (!mainWindow || mainWindow.isDestroyed()) return
@@ -1776,9 +1767,8 @@ function createWindow(loadContents = true): void {
   // 上面关了 backgroundThrottling,最小化、收进托盘时页面照样「看得见」、rAF 照跑:由这里告诉界面,小鸟据此停画。
   // macOS 实测遮挡不触发 windowSeen，最小化才触发；不能拿 show / hide 当遮挡检测。
 
-  // window.open:咕咕子窗口(一块会话 / 一个 App 单独成窗、快速聊天小窗)放行,其余交给系统浏览器。
-  quickChat ??= installQuickChat({ mainWindow: () => mainWindow, focusMain: focusMainWindow, supported: !SERVER_MODE })
-  attachAuxWindows(mainWindow, () => WINDOW_TONE_BG[readWindowTone()], [quickChat.auxWindow, resourceMonitorWindow])
+  // window.open:咕咕子窗口(一块会话 / 一个 App 单独成窗)放行,其余交给系统浏览器。
+  attachAuxWindows(mainWindow, () => WINDOW_TONE_BG[readWindowTone()], [resourceMonitorWindow])
 
   setMainWindow(mainWindow)
   // A real sleep emits powerMonitor.resume, while a stopped process resumed by the OS/test
@@ -1826,187 +1816,9 @@ function createPrimaryDeviceRpcHandlers(io?: { openTopicPublisher: OpenTopicPubl
   // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
   // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
   const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
-  return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...assistantWorkDeliveryHost().rpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...passwords } }
+  return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...passwords } }
 }
 
-let assistantWorkOutbox: AssistantWorkOutboxHost | null = null
-function assistantWorkDeliveryHost(): AssistantWorkOutboxHost {
-  if (assistantWorkOutbox) return assistantWorkOutbox
-  const context = async () => {
-    const lease = deviceRuntimeHost?.getRuntimeLease()
-    const auth = await desktopAuthProvider().getAuth()
-    if (!lease || !auth?.accessToken || lease.ownerId !== auth.userId) return null
-    return { ...lease, client: makeIdentityClient(auth.accessToken) as unknown as AssistantWorkRpcClient }
-  }
-  let assistantCache: {ownerId:string;until:number;value:ReturnType<typeof pickAssistant>} | null = null
-  const resolveAssistant = async (current:import('./assistant-work-outbox').AssistantWorkHostContext) => {
-      if (assistantCache?.ownerId === current.ownerId && assistantCache.until > Date.now()) return assistantCache.value
-      const auth = await desktopAuthProvider().getAuth()
-      if (!auth?.accessToken || auth.userId !== current.ownerId) return null
-      const {data,error} = await makeIdentityClient(auth.accessToken).rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
-      if (error) throw error
-      const value = pickAssistant(data)
-      assistantCache = {ownerId:current.ownerId,until:Date.now()+60000,value}
-      return value
-  }
-  const reconciler = createDesktopAssistantWorkReconciler({
-    context,assistant:async current=>{
-      const value=await resolveAssistant(current)
-      if(!value||value.deviceId!==current.deviceId) return null
-      const target=await readSessionpageOpenTarget(value.agentId)
-      return target?.sessionId ? {...value,sessionId:target.sessionId} : null
-    },
-    inspect: async (current, work, target) => {
-      const bridge = loadEmdashBridge()
-      if (!bridge) return null
-      const coordinator=assistantWorkCoordinator(work)
-      if (!coordinator) return null
-      const caller: RemoteSessionCaller = {deviceId:current.deviceId,deviceLabel:null,sessionId:coordinator.session_id,
-        agentUserId:current.assistantId,name:'个人助理',harness:null,transport:'acp',model:null,platformModel:null}
-      const signal = AbortSignal.timeout(5000)
-      if (target.device_id === current.deviceId) return bridge.runRemoteSessionAction(caller,{action:'get',session_id:target.session_id},signal) as Promise<import('@gugu/core/cloud/assistantWorkReconciliation').ExecutorDeliveryProof>
-      const devices = await crossMachine().listDeviceRows()
-      if (!devices.find(row => row.device_id === target.device_id)?.online) return null
-      return crossMachine().runOnDevice(target.device_id,caller,{action:'get',session_id:target.session_id},signal) as Promise<import('@gugu/core/cloud/assistantWorkReconciliation').ExecutorDeliveryProof>
-    },
-    ownerReceipts: async (current,work,events) => {
-      const pending=events.filter(event=>isOwnerReceiptEvent(event)&&event.assistant_admitted_at&&!event.owner_delivered_at)
-      if(!pending.length) return []
-      const bridge=loadEmdashBridge()
-      const auth=await desktopAuthProvider().getAuth()
-      if(!bridge||!auth?.accessToken||auth.userId!==current.ownerId) return []
-      const coordinator=assistantWorkCoordinator(work)
-      if(!coordinator) return []
-      const chatId=await openOwnerDirectChatForAgent(current.assistantId,auth.accessToken,process.env)
-      return bridge.readAssistantWorkOwnerReceipts(coordinator.session_id,pending,{chatId,ownerId:current.ownerId})
-    },
-    notify: async (current,key,text) => {
-      const auth = await desktopAuthProvider().getAuth()
-      if (!auth?.accessToken || auth.userId !== current.ownerId) throw new Error('Account changed')
-      const chatId = await openOwnerDirectChatForAgent(current.assistantId,auth.accessToken,process.env)
-      const {error} = await makeChatClient(auth.accessToken).rpc('send_message_idempotent',{
-        p_message_id:key,p_chat_id:chatId,p_sender_user_id:current.assistantId,p_to_user_ids:[current.ownerId],p_content:text,p_content_type:'text',
-        p_reply_to_message_id:null,p_thread_root_id:null,p_is_thread_root:false,p_is_whisper:false,
-      })
-      if (error) throw error
-      return {chatId,messageId:key}
-    },
-    verifyOwnerPost: async (current,posted) => {
-      const auth=await desktopAuthProvider().getAuth()
-      if(!auth?.accessToken||auth.userId!==current.ownerId) return false
-      const {data,error}=await makeChatClient(auth.accessToken).from('messages_view').select('id')
-        .eq('id',posted.messageId).eq('chat_id',posted.chatId).eq('sender_user_id',current.assistantId)
-        .is('deleted_at',null).is('retracted_at',null).not('deleted_for_user_ids','cs',JSON.stringify([current.ownerId])).maybeSingle()
-      if(error) throw error
-      return data?.id===posted.messageId
-    },
-    clean: work => assistantWorkForAgent(work.assistant_user_id)?.remove(work.work_id),
-    warn: detail => createLogger('assistant-work/reconcile').warn(detail,'Task handoff reconciliation will retry'),
-  })
-  const history=createDesktopAssistantWorkHistory({context,
-    checkpoint:assistantWorkHistoryPosition(resolveGuguHome(process.env)),
-    receipts:async (after,retry)=>loadEmdashBridge()?.readAssistantWorkReceipts(after,retry)??{entries:[],cursor:after,hasMore:false},
-    identity:async(session,owner)=>{
-      const record=await localAgentForSession(session,process.env,owner)
-      return record?.gugu_user_id ? {id:record.gugu_user_id,createdAt:record.created_at*1000} : null
-    },
-    assistant:async current=>(await resolveAssistant(current))?.agentId??null,
-    warn:detail=>createLogger('assistant-work/history').warn(detail,'Historical work will be checked on the next host cycle'),
-  })
-  const noticeWake=createAssistantWorkNoticeWakePump({
-    context,
-    rpc: async (name,args,claimed) => {
-      const live=await context()
-      if(!live||live.ownerId!==claimed.ownerId||live.runtimeInstanceId!==claimed.runtimeInstanceId) throw new Error('Notice account changed')
-      return live.client.rpc(name,args)
-    },
-    wake: (home,signal) => crossMachine().ensureReachable(home,signal),
-    request: async (home,signal) => {
-      const response=await crossMachineRequester!.call(home,'assistantWork.reconcile',{}, {timeoutMs:5000,signal})
-      if(response.error) throw response.error
-    },
-    warn: detail => createLogger('assistant-work/notice').warn(detail,'Task notice home could not be reached'),
-    retryIn: ms => assistantWorkOutbox?.kickAfter(ms),
-
-  })
-  const host = createAssistantWorkOutboxHost({
-    context,
-    unavailable: createAssistantWorkAvailabilityNotifier({
-      context,
-      assistant: async claimed => {
-        const current = await context()
-        if (!current || current.ownerId !== claimed.ownerId || current.runtimeInstanceId !== claimed.runtimeInstanceId) throw new Error('Task notice account changed')
-        return (await resolveAssistant(current))?.agentId ?? null
-      },
-      rpc: async (current, name, args, signal) => {
-        const auth = await desktopAuthProvider().getAuth()
-        if (!auth?.accessToken || auth.userId !== current.ownerId) throw new Error('Task notice account changed')
-        return makeChatClient(auth.accessToken).rpc(name, args).abortSignal(signal)
-      },
-      visible: async (current, post, signal) => {
-        const auth = await desktopAuthProvider().getAuth()
-        if (!auth?.accessToken || auth.userId !== current.ownerId) return false
-        const {data, error} = await makeChatClient(auth.accessToken).from('messages_view').select('id')
-          .eq('id', post.messageId).eq('chat_id', post.chatId).eq('sender_user_id', post.assistantId)
-          .is('deleted_at', null).is('retracted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([current.ownerId]))
-          .abortSignal(signal).maybeSingle()
-        if (error) throw error
-        return data?.id === post.messageId
-      },
-    }),
-    active: async () => {
-      const current = await context()
-      return !current || !!(await resolveAssistant(current))
-    },
-    afterDrain: async () => {
-      void history.kick()
-      await reconciler.kick()
-      await noticeWake.kick()
-    },
-    prepareRemote: (deviceId, signal) => crossMachine().ensureReachable(deviceId, signal),
-    requestRemote: (deviceId, type, payload, signal) => crossMachineRequester!.call(deviceId, type, payload, { timeoutMs: 45_000, signal }),
-    deliverLocal: async (event, signal) => {
-      const bridge = loadEmdashBridge()
-      if (!bridge) throw Object.assign(new Error('Session host is not ready'), { code: 'SESSION_HOST_NOT_READY' })
-      const status = event.kind === 'dispatch' ? undefined
-        : ['completed', 'cancelled', 'question'].includes(event.kind) ? event.kind : 'progress'
-      const caller: RemoteSessionCaller = {
-        deviceId: event.from_device_id, deviceLabel: null, sessionId: event.from_session_id,
-        agentUserId: null, name: event.kind === 'dispatch' ? '个人助理' : '任务',
-        harness: null, transport: 'acp', model: null, platformModel: null,
-      }
-      const result = await bridge.runRemoteSessionAction(caller, {
-        action: 'message', session_ids: [event.to_session_id], text: event.content!,
-        client_message_id: event.message_id, client_message_at: event.platform_received_at,
-        attachments: event.attachment_refs as SessionAttachmentRef[] | undefined,
-        ...(status ? { work_result: { work_id: event.work_id, status } } : {}),
-      } as SessionAction, signal) as { recipients: UnifiedRecipientResult[] }
-      const receipt = result.recipients.find(row => row.message_id === event.message_id)
-      const agentId = receipt?.status === 'delivered' ? await guguAgentUserIdForSession(event.to_session_id, process.env) : null
-      return { admitted: receipt?.status === 'delivered', messageId: event.message_id, ...(agentId ? {receipt: {agent_user_id: agentId}} : {}) }
-    },
-    subscribe: async (ownerId, changed, live) => {
-      const createChannel = () => supabase.channel(`gugu:user:${ownerId}:events`, { config: { private: true } })
-        .on('broadcast', { event: 'assistant_work_changed' }, changed)
-      const off = await subscribeAuthenticatedElectronRealtimeChannel({
-        realtime: supabase.realtime, removeChannel: channel => supabase.removeChannel(channel as ReturnType<typeof createChannel>),
-      }, createChannel(), {
-        label: `assistant-work:${ownerId}`, createChannel,
-        onStatus: status => {
-          if (subscribeStatusName(status).endsWith('SUBSCRIBED')) { live(true); changed() }
-          else if (isSubscribeFailure(status)) live(false)
-        },
-        // Like the command wake: a dropped channel reconnects by itself; until then every heartbeat claims.
-        reconnectOnStatus: status => isSubscribeFailure(status),
-      })
-      return () => { void off() }
-    },
-    warn: detail => createLogger('assistant-work/outbox').warn(detail, 'Task delivery will reconcile from the cloud queue'),
-  })
-  const offLedger = installAssistantWorkLedgerHost({ context, kick: () => host.kick() })
-  app.once('will-quit', () => { offLedger(); history.stop(); reconciler.stop(); noticeWake.stop(); host.stop() })
-  return (assistantWorkOutbox = host)
-}
 
 /**
  * 远程隧道 · 这台 server 这一头(server/tunnel-endpoint.ts):账号进程起来后起一次。没起成(这个构建没配中转、
@@ -2231,7 +2043,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
   deviceRuntimeHost ??= createDeviceRuntimeHostLoop({
     env: process.env,
     // 续上租约 = 这一轮认出了设备 id、写上了心跳:开机时没起成的远程隧道(那时还没有设备 id)在这里起。
-    onRuntimeLeaseRenewed: () => { void assistantWorkDeliveryHost().tick(); ensureServerTunnelEndpoint() },
+    onRuntimeLeaseRenewed: () => { ensureServerTunnelEndpoint(); watchOwnerConnections?.() },
     authProvider: hostAuthProvider,
     ownerWorkAllowed: async owner => SERVER_MODE || desktopClosureBootReady && !await desktopClosureHost().isPaused(owner),
     makeIdentityClient: (accessToken) =>
@@ -2358,7 +2170,6 @@ const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceI
     if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
   }
 })
-setAssistantHomeDeviceResolver(localDeviceId)
 
 async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | null> {
   if (!deviceRuntimeHost) return null
@@ -2476,9 +2287,12 @@ ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotat
 })
 ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
 
-// @@@4899 用户在反馈里勾了「附带日志」才走这条。读不到就让它抛到 renderer —— 界面当场取消
-// 勾选并说明,❌ 不许悄悄附一个空的(用户以为给了线索,排查方以为用户没日志)。
-ipcMain.handle('feedback:log-tail', () => readLogTailForFeedback())
+// What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
+ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
+  // The bundle carries session transcripts: only the main window's own page may ask, not an App's webview or a subframe.
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
+  return collectFeedbackAttachments(event.sender, context ?? {})
+})
 // #1931 The assistant's product rules: the trusted assistant App's, its last good copy, or the built-in copy.
 installProcessAssistantRules()
 // #7199 个人助理住在这台电脑上时,它的家在本机准备(工作目录、说明、禁用的工具、开通时主人留的那条记忆)。
@@ -2556,8 +2370,7 @@ const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider()
   rpc: signedInFileRpc(() => desktopAuthProvider().getAuth(), makeChatClient),
   fetch: egress.fetch, links: () => sshLinks,
   root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
-  project: async chatId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectOfGroup(chatId) },
-  deviceStore: join(resolveGuguHome(process.env), 'project-files'), identityDb: makeIdentityClient, home: resolveGuguHome(process.env),
+  deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
 })
 // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
 setMachineFileStreams(remoteFileStreams(() => sshLinks ?? null, async () => (await requireAuth()).userId, linkReaches))
@@ -2590,9 +2403,10 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
   alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
   local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
+  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
+  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
     const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
     const { url, previewId } = createBytesPreview(sha256, contentType, file)
@@ -2619,7 +2433,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
       const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
       return readDocumentText({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
-    publishFile: (chat, file, actor, message, next) => desktopFiles.publish(chat, file, null, actor, undefined, { message, next }),
+    publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
     attachments: attachmentUploads,
     grantKey: sessionpageSurfaceKey(sessionId),
     nativeSessionId: sessionId,
@@ -2679,7 +2493,7 @@ setAccountAccessTokenReader(async () => {
   const auth = await provider.getAuth()
   return auth?.accessToken ?? null
 })
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish)
+setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })
 
 // #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
 ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
@@ -3013,13 +2827,42 @@ ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) =>
   if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
   return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
 })
+let identityMigrationOwner: string | null = null
+ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string' || humanAuthUserId() !== ownerId || identityMigrationOwner) {
+    throw new Error('Account identity migration owner changed')
+  }
+  identityMigrationOwner = ownerId
+  try {
+    // Stop local engines through their normal lifecycle. Conversation records and
+    // task ledgers remain; no process or window belonging to another owner is reaped.
+    if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(ownerId)
+    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
+    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
+  } catch (error) {
+    identityMigrationOwner = null
+    if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(ownerId)
+    throw error
+  }
+})
+ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || ownerId !== identityMigrationOwner) return
+  identityMigrationOwner = null
+  if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(String(ownerId))
+})
 ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
   return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
 })
-ipcMain.handle('human-auth-session:clear', (event, reason: unknown) => {
+ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  return humanAuthSessionIpc.clear(reason)
+  const leaving = humanAuthUserId()
+  const cleared = await humanAuthSessionIpc.clear(reason)
+  // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
+  if (reason === 'signed-out' && leaving) await desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
+  return cleared
 })
 // #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
 // 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
@@ -4329,10 +4172,10 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unkn
   return true
 })
 
-// 会话页里的「报障」入口(命令面板 / 应用菜单 / GitHub 登录弹窗的 Having trouble)。会话页侧不自建
-// 反馈通路,main 只转达,由渲染层打开侧栏那一个问题反馈(product spec:落库 + 判重转 issue)。
-ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async () => {
-  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback)
+// 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
+// 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
+ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
+  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
   return true
 })
 
@@ -5150,23 +4993,8 @@ app.whenReady().then(async () => {
             return intent.title
           })
         },
-        enqueueReport: async report => {
-          const current = await assistantWorkDeliveryHost().context()
-          if (!current || current.ownerId !== auth.userId) throw new Error('Work account changed')
-          const identity = makeIdentityClient(auth.accessToken!)
-          const { data, error } = await identity.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
-          if (error) throw error
-          const assistant = pickAssistant(data)
-          if (!assistant) throw new Error('Personal assistant is not available')
-          const receipt = await enqueueAssistantWorkReport({
-            rpc: (name, args) => current.client.rpc(name, args),
-            prepare: (files, target) => prepareFiles(files, [target]),
-            resolveNumbers: async numbers => (await crossMachine().messageDeps(() => remoteCaller(auth, context), signal).locateAgents({userIds: [],numbers})).numberToUserId,
-            id: createDesktopWorkReportIds(context.sessionId),
-          }, {assistantId:assistant.agentId,runtimeInstanceId:current.runtimeInstanceId,deviceId:current.deviceId,sessionId:context.sessionId,record:report})
-          void assistantWorkDeliveryHost().kick()
-          return receipt
-        },
+        // gugu-dev#1708 The personal assistant is retired: a task it started has no one to report its work to.
+        enqueueReport: async () => { throw new Error('assistant_retired') },
         graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
           context,
           { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,
@@ -5293,6 +5121,15 @@ app.whenReady().then(async () => {
           device && !(await crossMachine().isThisDevice(device))
             ? crossMachine().runOnDevice(device, caller, step as { action: string }, signal)
             : emdash.runSessionAction(context, step as SessionAction, signal)
+        if (typeof record.project_id === 'string' && typeof record.target_device === 'string' && typeof record.path === 'string') {
+          return projectResult(await onDevice(record.target_device, {
+            action: 'project_bind_folder',
+            chat_id: record.project_id,
+            name: record.path.split(/[\\/]/).filter(Boolean).at(-1) ?? record.project_id,
+            path: record.path,
+            merge_existing: record.merge_existing,
+          }))
+        }
         return projectResult(await linkProjectDevice(record as unknown as Parameters<typeof linkProjectDevice>[0], onDevice))
       }
       // A session named by a prefix is its full id before anything routes on it (a full id returns at once, unlisted).
@@ -5474,6 +5311,14 @@ app.whenReady().then(async () => {
           notification.once('failed', (_event, error) => { notificationLogger.warn({ error: String(error) }, `[notification] 密码设备提示被系统拒绝: ${error}`) })
           notification.show()
         })
+      },
+      changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('password-vault').warn({}, message),
+        topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
+      atMachine: (listener) => {
+        const stop = appPresence.subscribe(present => { if (present) listener() })
+        powerMonitor.on('unlock-screen', listener)
+        return () => { stop(); powerMonitor.removeListener('unlock-screen', listener) }
       } })
     bindPasswordBetaAgent(emdash.passwordBetaAgent)
     }
@@ -5492,7 +5337,7 @@ app.whenReady().then(async () => {
       // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
       resolveDeviceId: localDeviceId,
       resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-      takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+      birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
       sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
       listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
     })
@@ -5533,8 +5378,12 @@ app.whenReady().then(async () => {
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
       local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
-      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry during host activity'),
+      subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
+        warn: message => createLogger('owner-connections').warn({},message),
+        topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
+      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
     })
+    watchOwnerConnections = ownerConnections.watch
     emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {
@@ -6098,7 +5947,6 @@ app.whenReady().then(async () => {
           const at = Date.now()
           try { return await work } finally { inputMs[name] = Date.now() - at }
         }
-        const assistantResourceOwner = (await getSessionpageAuth())?.userId ?? null
         const [processConfigPlatform, configuredMcp, identityBlock, assistantRole] = await Promise.all([
           // ⚠️ 走 hooks 的 `acpPlatformModel`,**❌ 不直接调 `platformModelForSession`**:
           //    后者开头就无条件「先撤旧、再签新」,而这一步跑在 worker 的幂等判断**之前** ——
@@ -6118,39 +5966,13 @@ app.whenReady().then(async () => {
           timed('assistant-role', isPersonalAssistant({ authProvider, env: process.env }, provisioned.guguAgentUserId)),
         ])
         injectMark('platform-model+mcp-list+identity-block')
-        const assistantChannelDiscovery = assistantRole && assistantResourceOwner
-          ? await import('./sessionpage/assistant-chat-channel-index') : undefined
-        const assistantChannelItems = assistantChannelDiscovery && assistantResourceOwner
-          ? assistantChannelDiscovery.createAssistantChatChannelReader({
-            accountId: async () => (await getSessionpageAuth())?.userId ?? null,
-            expectedOwner: assistantResourceOwner, assistantAgentId: provisioned.guguAgentUserId,
-            list: async signal => {
-              const baseUrl = cloudComputerBaseUrl({ enabled: cloudComputerEnabled(),
-                override: process.env.GUGU_CLOUD_COMPUTER_URL ?? null, supabaseUrl: getSupabaseUrl() })
-              if (!baseUrl) throw new Error('Chat channel metadata source is unavailable')
-              const client = createChatChannelsClient({ baseUrl, anonKey: getSupabaseAnonKey(), requestTimeoutMs: assistantChannelDiscovery.ASSISTANT_CHAT_CHANNEL_TIMEOUT_MS,
-                accessToken: async () => {
-                  const current = await getSessionpageAuth()
-                  if (!current || current.userId !== assistantResourceOwner) throw new Error('Assistant resource owner changed')
-                  return current.accessToken
-                } })
-              return client.list(signal)
-            },
-          }) : undefined
-        const readAssistantResources = assistantRole ? async () => {
-          if (!assistantResourceOwner || (await getSessionpageAuth())?.userId !== assistantResourceOwner) throw new Error('Assistant resource owner changed')
-          const { assistantLocalIndex } = await import('./sessionpage/assistant-local-index')
-          const resources = await assistantLocalIndex(info.cwd, assistantHomeKind(process.env), undefined,
-            () => emdash.assistantPanelLocal.integrationIndex(), assistantChannelItems)
-          if ((await getSessionpageAuth())?.userId !== assistantResourceOwner) throw new Error('Assistant resource owner changed')
-          return resources
-        } : undefined
+        // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.
+        if (assistantRole) throw Object.assign(new Error('assistant_retired: the personal assistant is retired and is not started'), { awaitsPerson: true })
         const projectContextBlock = buildSessionpageProjectContextBlock(provisioned.projectContext)
         const bundle = await buildSessionBundle({
           runtime: { authProvider, env: process.env },
           agentUserId: provisioned.guguAgentUserId,
           sessionKey: info.sessionId,
-          ...(assistantRole ? { extensionTools: 'catalog' as const } : {}),
           // spec `mcp-session-toggle`:用户为这条会话关掉的那几台。
           // ⚠️ 原样递,`[]` 也递 —— 归一成 undefined 会让「决定过但一台没关」
           //    与「从没碰过」同形,而这条会话的适配器独占正是按前者判的。
@@ -6183,11 +6005,6 @@ app.whenReady().then(async () => {
           model: sessionBundleModelFor(info.providerId, 'acp', processConfigPlatform, info.fastMode),
           socialBridgeDeps: {
             ...sessionSocialBridge(primaryGuguMcpHost, info.sessionId, runAction, 'session'),
-            ...(assistantRole ? { personalAssistant: true as const, assistantWork: {
-              ...assistantWorkBinding(persistedSessionId, info.cwd, assistantHomeKind(process.env), provisioned.guguAgentUserId),
-              currentInput: () => emdashBridge?.readCurrentActivityInput(persistedSessionId) ?? Promise.resolve(undefined),
-            } } : {}),
-            ...(readAssistantResources ? { readAssistantResources } : {}),
           },
         })
         injectMark('session-bundle-built')
@@ -6196,20 +6013,7 @@ app.whenReady().then(async () => {
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        const capabilities = assistantRole && (info.providerId === 'claude' || info.providerId === 'codex') ? await preparePersonalAssistantContext(
-          loaded, info.cwd, resolveGuguHome(process.env), assistantHomeKind(process.env), {
-            accountId: async () => {
-              const owner = (await getSessionpageAuth())?.userId
-              return owner && owner === assistantResourceOwner ? owner : null
-            },
-            localSources: readAssistantResources,
-            run: async (action, signal) => {
-              const auth = await getSessionpageAuth()
-              if (!auth) throw new Error('Assistant startup index: owner not authenticated')
-              return runAction(action, auth, signal)
-            },
-          }, undefined, info.providerId === 'codex' ? 'codex' : 'claude',
-        ) : info.providerId === 'claude'
+        const capabilities = info.providerId === 'claude'
           ? await assistantHomeTaskContext(loaded, info.cwd, resolveGuguHome(process.env)) : loaded
         injectMark('capabilities-loaded')
         await applySessionMaterialization({

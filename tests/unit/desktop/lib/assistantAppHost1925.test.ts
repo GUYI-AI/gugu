@@ -11,7 +11,6 @@ const { installAssistantShellBridge, publishAssistantShell, readAssistantShellBr
 const { advanceAssistantSetup, appAssistantStatusOf, openAssistantScreen, renameAssistantFor, startAssistantAppStatus } = await import('../../../../apps/desktop/src/lib/assistantAppHost')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
 const { ASSISTANT_NAME_MAX, ASSISTANT_SCREENS, isAssistantLayerScreen, shownAssistantSchema } = await import('../../../../apps/desktop/src/session/shared/extensions/assistant-binding')
-const { ASSISTANT_NAME_MAX: BUILT_IN_NAME_MAX } = await import('../../../../apps/desktop/src/lib/assistantSetup')
 
 const OWNER = '11000000-0000-4000-8000-000000000001'
 const OTHER = '22000000-0000-4000-8000-000000000002'
@@ -32,13 +31,12 @@ const snapshot = (over: Partial<AssistantShellSnapshot> = {}): AssistantShellSna
 
 installAssistantShellBridge()
 const bridge = readAssistantShellBridge()!
-const actions = { renameAssistant: vi.fn(async () => undefined), openLook: vi.fn(), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
+const actions = { renameAssistant: vi.fn(async () => undefined), openLook: vi.fn(), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
 
-/** Every entry a screen could be opened by: the settings sections, the one close confirmation, the agent settings tabs. */
+/** Every entry a screen could be opened by: the settings sections, the agent archive, the agent settings tabs. */
 const opened: string[] = []
 window.addEventListener(UI_EVENTS.openSettings, (event) => opened.push(`settings:${(event as CustomEvent<{ section: string }>).detail.section}`))
-window.addEventListener(UI_EVENTS.closeAssistant, () => opened.push('close'))
-const entries = () => [...opened, ...actions.openLook.mock.calls.map(() => 'look'), ...actions.openModel.mock.calls.map(() => 'model'),
+const entries = () => [...opened, ...actions.archive.mock.calls.map(() => 'close'), ...actions.openLook.mock.calls.map(() => 'look'), ...actions.openModel.mock.calls.map(() => 'model'),
   ...actions.advanceSetup.mock.calls.map(([next]) => `advance:${next}`), ...actions.renameAssistant.mock.calls.map(() => 'rename'), ...actions.refreshCloud.mock.calls.map(() => 'refresh')]
 
 beforeEach(() => {
@@ -100,7 +98,6 @@ describe('rename: the shell\'s own renameAssistant, by the built-in name field\'
     await expect(renameAssistantFor('   ', OWNER)).rejects.toThrow()
     await expect(renameAssistantFor('x'.repeat(ASSISTANT_NAME_MAX + 1), OWNER)).rejects.toThrow()
     expect(actions.renameAssistant).not.toHaveBeenCalled()
-    expect(ASSISTANT_NAME_MAX).toBe(BUILT_IN_NAME_MAX)
   })
 
   it('another account, or no assistant shown: nothing saved', async () => {

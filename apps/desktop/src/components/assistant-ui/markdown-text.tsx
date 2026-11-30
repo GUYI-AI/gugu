@@ -19,6 +19,6 @@ export function MarkdownText() {
   // 段落里的单个换行就是换行。不开的话,agent 一行一句写的诗/清单在手机上并成一整段(2026-10-02 真机)。
   // 正在写的这一段:字落下时逐字淡入(Markdown 的流式动效);写完的段落再画一次不动。
   return <MarkdownStreamingContext.Provider value={status.type === 'running'}>
-    <Markdown trust="chat" codeCopy hardBreaks content={text} />
+    <Markdown trust="chat" hardBreaks content={text} />
   </MarkdownStreamingContext.Provider>
 }

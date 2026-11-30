@@ -24,9 +24,17 @@ import { displayIdentity } from '../../../../../../../tests/support/testHarness'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
+import { rankMentionCandidates } from '@/lib/mentionRanking'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
 vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
+// The group roster replica's answer (ids only, as the server sends it): fixed here. The names come from the identity
+// directory the panel reads, and the order from the @ ranking, both for real.
+const roster = vi.hoisted(() => ({ humans: [] as { id: string; type: 'human' }[], agents: [] as { id: string; type: 'agent' }[] }))
+vi.mock('@/hooks/useRoomCollab', async (original) => ({
+  ...await original<typeof import('@/hooks/useRoomCollab')>(),
+  useRoomCollab: (chatId: string | null) => ({ snapshot: chatId ? roster : null, error: null, reload: async () => {}, authorityRevision: 0 }),
+}))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
@@ -115,8 +123,8 @@ afterEach(async () => {
 
 // The typed text settles after the panel's debounce; the two queries answer on the next turns.
 const settle = async () => { for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(120) }) }
-async function render(text: string, tasks = true, names = false) {
-  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} names={names} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
+async function render(text: string, tasks = true) {
+  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
   await act(async () => updateSearchSession({ text }))
   await settle()
 }
@@ -672,17 +680,31 @@ describe('global search panel', () => {
   })
 })
 
-describe('names on the phone (no quick switcher beside the panel)', () => {
+describe('names in global search', () => {
   afterEach(() => publishContactSummaries([]))
   const nameRows = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-name]')]
 
   it('lists the groups and people the words name above the messages; a group opens its conversation', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
-    await render('设计', false, true)
+    await render('设计', false)
     expect(nameRows().map((row) => row.textContent)).toEqual(['设计组', '设计师小林'])
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
+  })
+
+  it('finds a topic outside the sidebar message scope and opens it from the input', async () => {
+    publishChatSummaries([
+      { id: GROUP, kind: 'group', unread_count: 0, name: '当前群' },
+      { id: OTHER, kind: 'topic', unread_count: 0, name: '设计定稿' },
+    ])
+    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
+    await render('设计')
+    expect(nameRows().map(row => row.textContent)).toEqual(['设计定稿'])
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
+    const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    expect(remote.opened).toEqual([conversationLink(OTHER)])
   })
 
   it('a person opens their contact details without creating a conversation', async () => {
@@ -690,24 +712,24 @@ describe('names on the phone (no quick switcher beside the panel)', () => {
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
     try {
-      await render('小林', false, true)
+      await render('小林', false)
       await act(async () => nameRows()[0]!.click())
       expect((openContact.mock.calls[0]![0] as CustomEvent).detail).toBe('person-1')
       expect(remote.opened).toEqual([])
     } finally { window.removeEventListener(UI_EVENTS.openContact, openContact) }
   })
 
-  it('a name alone is not "nothing found"; scoped searches and the desktop panel list no names', async () => {
+  it('a name alone is not "nothing found"; explicitly scoped searches omit names and the desktop includes them', async () => {
     remote.messages.mockResolvedValue({ data: [], error: null })
-    await render('设计组', false, true)
+    await render('设计组', false)
     expect(nameRows()).toHaveLength(1)
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
     await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
     await settle()
     expect(nameRows()).toHaveLength(0)
     resetSearchSession()
-    await render('设计组', false, false)
-    expect(nameRows()).toHaveLength(0)
+    await render('设计组')
+    expect(nameRows()).toHaveLength(1)
   })
 })
 
@@ -724,5 +746,68 @@ describe('quick-filter kinds', () => {
     expect(kinds({ content_type: 'text', content: '@[小明](user:me-1) 你看下', file_item_id: null })).toEqual(['mention'])
     expect(kinds({ content_type: 'text', content: '@user:me-1 在吗', file_item_id: null })).toEqual(['mention'])
     expect(kinds({ content_type: 'text', content: '@[别人](user:other) 普通一句', file_item_id: null })).toEqual([])
+  })
+})
+
+
+describe('picking a sender or a conversation', () => {
+  const people = [{ id: 'u2', name: '小林', type: 'human' as const }, { id: 'u1', name: '阿威', type: 'human' as const }, { id: 'a1', name: 'Codex 1', type: 'agent' as const }]
+  const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
+  const names = () => candidates().map((row) => row.textContent)
+  beforeEach(() => {
+    roster.humans = [{ id: 'u2', type: 'human' }, { id: 'u1', type: 'human' }, { id: 'me-1', type: 'human' }]
+    roster.agents = [{ id: 'a1', type: 'agent' }]
+    publishIdentityDirectory({ 'me-1': displayIdentity('me-1', { display_name: '我自己' }), u1: displayIdentity('u1', { display_name: '阿威' }), u2: displayIdentity('u2', { display_name: '小林' }),
+      a1: displayIdentity('a1', { display_name: 'Codex 1', type: 'agent' }) }, ensureIdentity)
+  })
+  const input = () => host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
+  const key = (k: string) => act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
+
+  it('Member lists the conversation’s people in the @ order, me last, and searches for nothing meanwhile', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('')
+    remote.messages.mockClear()
+    await act(async () => host.querySelector<HTMLElement>('[data-quick=member]')!.click())
+    await settle()
+    const order = rankMentionCandidates(people, '', { chatId: GROUP, currentUserId: 'me-1', messages: [], now: Date.now() }).map((member) => member.name)
+    expect(names()).toEqual([...order, '我自己'])
+    expect(host.querySelector('[data-testid=global-search-quick]')).toBeNull()
+    expect(remote.messages).not.toHaveBeenCalled()
+  })
+
+  it('typing after from: narrows the list; picking a person makes a sender chip that filters the results', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('from:阿')
+    expect(names()).toEqual(['阿威'])
+    await act(async () => candidates()[0]!.click())
+    await settle()
+    expect(sessionSnapshot()?.text).toBe('')
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP }, { kind: 'from', userId: 'u1', name: '阿威' }])
+    expect(host.querySelector('[data-testid=global-search-scope-candidates]')).toBeNull()
+    expect(options().map((option) => option.textContent)).toEqual([expect.stringContaining(rows[0].content)])
+  })
+
+  it('arrow keys move through the list and Enter picks, keeping the words typed before it', async () => {
+    await act(async () => updateSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] }))
+    await render('回滚 from:')
+    const expected = rankMentionCandidates(people, '', { chatId: GROUP, currentUserId: 'me-1', messages: [], now: Date.now() })[1]!
+    await key('ArrowDown')
+    await key('Enter')
+    await settle()
+    expect(sessionSnapshot()?.text).toBe('回滚')
+    expect(sessionSnapshot()?.chips).toContainEqual({ kind: 'from', userId: expected.id, name: expected.name })
+  })
+
+  it('outside a conversation from: offers everyone known, as from:<name> resolves', async () => {
+    await render('from:小')
+    expect(names()).toEqual(['小林'])
+  })
+
+  it('in: lists conversations by name and picking one scopes the search to it', async () => {
+    await render('in:设')
+    expect(names()).toEqual(['设计组'])
+    await act(async () => candidates()[0]!.click())
+    await settle()
+    expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: OTHER }])
   })
 })

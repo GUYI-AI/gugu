@@ -23,7 +23,7 @@ type PaneContentProps = {
    */
   part?: 'all' | 'bar' | 'body';
   emptyState?: ReactNode;
-  tabLeadingSlot?: ReactNode;
+  tabFrameStart?: boolean;
   tabTrailingSlot?: ReactNode;
   actionsSlot?: ReactNode;
   hideTabBar?: boolean;
@@ -37,12 +37,12 @@ type PaneContentProps = {
 /** One actual pane: its page, with the session's strip over it unless the strip is drawn above a pair. */
 export const PaneContent = observer(function PaneContent({ part = 'all', ...props }: PaneContentProps) {
   return part === 'bar'
-    ? <TabBar leadingSlot={props.tabLeadingSlot} tabTrailingSlot={props.tabTrailingSlot} actionsSlot={props.actionsSlot} reserveShellRestoreLane={props.reserveShellRestoreLane} leadingReservePx={props.leadingReservePx} />
+    ? <TabBar frameStart={props.tabFrameStart} tabTrailingSlot={props.tabTrailingSlot} actionsSlot={props.actionsSlot} reserveShellRestoreLane={props.reserveShellRestoreLane} leadingReservePx={props.leadingReservePx} />
     : <PaneBody {...props} hideTabBar={props.hideTabBar || part === 'body'} underStrip={part === 'body'} />;
 });
 
 const PaneBody = observer(function PaneBody({
-  emptyState, tabLeadingSlot, tabTrailingSlot, actionsSlot, hideTabBar,
+  emptyState, tabFrameStart, tabTrailingSlot, actionsSlot, hideTabBar,
   reserveShellRestoreLane, leadingReservePx, contentOverlay, underStrip, conversationsOnly = false,
 }: Omit<PaneContentProps, 'part'> & { underStrip: boolean }) {
   const { paneId, pane, isFocusedPane } = usePaneContext();
@@ -109,7 +109,7 @@ const PaneBody = observer(function PaneBody({
         event.preventDefault();
         void pane.go(id, event.button === 3 ? -1 : 1);
       }}>
-      {pane.resolvedTabs.length > 0 && !hideTabBar && <TabBar leadingSlot={tabLeadingSlot} tabTrailingSlot={tabTrailingSlot} actionsSlot={actionsSlot} reserveShellRestoreLane={reserveShellRestoreLane} leadingReservePx={leadingReservePx} />}
+      {pane.resolvedTabs.length > 0 && !hideTabBar && <TabBar frameStart={tabFrameStart} tabTrailingSlot={tabTrailingSlot} actionsSlot={actionsSlot} reserveShellRestoreLane={reserveShellRestoreLane} leadingReservePx={leadingReservePx} />}
       <div ref={setContentRef} data-pane-content="" tabIndex={-1} className="relative min-h-0 min-w-0 flex-1 bg-tab-face">
         <PaneDimensionProvider sink={pane}>
           {isOver && <div data-pane-content-drop-preview="" className="pointer-events-none absolute inset-0 z-20 bg-foreground/10" />}

@@ -17,7 +17,7 @@ vi.hoisted(() => {
 import { callTool as callToolImpl, restGet as restGetImpl, RpcHttpError } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
 const SESSION_CONTEXT = {
-  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', threadRootId: null,
+  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1',
   guguHome: '/tmp/gugu-im-token-test',
 }
 function callTool(name: string, args: Record<string, unknown>, deps: Record<string, unknown>) {
@@ -257,7 +257,7 @@ describe('#2051 command message token refresh', () => {
         anonKey: 'public-test-key',
         guguHome: home,
         agentId,
-        threadRootId: null,
+       
         getAccessToken: async () => {
           const raw = await readFile(join(home, 'runtime-sessions', `${agentId}.json`), 'utf8')
           return JSON.parse(raw).access_token as string

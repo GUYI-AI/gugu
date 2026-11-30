@@ -2359,8 +2359,6 @@ export class SessionManager implements InboundRouter {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
     const assistant = input.sessionMeta?.guguAssistant;
-    const assistantOwnerId = isRecord(assistant)
-      && typeof assistant.ownerId === 'string' && assistant.ownerId.trim() ? assistant.ownerId : null;
     const callbacks: SessionCellCallbacks = {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
       onSessionStateChanged: () => this.syncRecord(record),
@@ -2419,17 +2417,13 @@ export class SessionManager implements InboundRouter {
         : {}),
       resolveAttachment: this.deps.resolveAttachment,
       acceptsImagePrompts: false,
-      ...(assistantOwnerId && this.deps.promptQueueStore ? {
-        assistantOwnerId,
-        queuedPromptsPersisted: () => record.queuePersistenceError === null,
-      } : {}),
       ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
       ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
       logger: this.deps.logger,
       // ③:没有系统位的家,会话级系统提示词以用户级载体随首轮进去(见 cell-deps 抬头)。
       // ⚠️ 与上面 `sessionOpenMeta` 互斥 —— 路由位决定去哪一边,不会两边都去。
       ...(input.sessionPromptCarrier === 'session-context' && input.sessionPrompt
-        ? { sessionContext: input.sessionPrompt }
+        ? { sessionContext: input.sessionPrompt, ...(input.sessionContextSent ? { sessionContextSent: input.sessionContextSent } : {}) }
         : {}),
       callbacks,
     });

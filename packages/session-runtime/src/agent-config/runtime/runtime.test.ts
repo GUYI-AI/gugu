@@ -696,7 +696,7 @@ describe('AgentConfigRuntime', () => {
     await runtime.dispose();
   });
 
-  it('reuses a signed-in reading for five minutes, but asks again once the sign-in changed or when it was not signed in', async () => {
+  it('reuses a signed-in reading for five minutes, but asks again once the sign-in changed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'authenticated' }));
@@ -721,8 +721,21 @@ describe('AgentConfigRuntime', () => {
     }
   });
 
-  it('does not reuse a reading that was not "signed in"', async () => {
+  it('reuses a signed-out reading too (gugu-dev#1859), until the sign-in changes', async () => {
     const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unauthenticated' }));
+    const { runtime } = makeRuntime({ authCheckStatus });
+    await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+    await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+    expect(authCheckStatus).toHaveBeenCalledTimes(1);
+    // A sign-in started here invalidates it: the next reading is asked again.
+    await runtime.startLogin('claude', 'login', SELECTED_CLI);
+    await runtime.refreshAuthStatus('claude', SELECTED_CLI);
+    expect(authCheckStatus).toHaveBeenCalledTimes(2);
+    await runtime.dispose();
+  });
+
+  it('does not reuse "unknown": it is not a reading', async () => {
+    const authCheckStatus = vi.fn(async (_ctx: AgentAuthContext): Promise<AgentAuthStatus> => ({ kind: 'unknown' }));
     const { runtime } = makeRuntime({ authCheckStatus });
     await runtime.refreshAuthStatus('claude', SELECTED_CLI);
     await runtime.refreshAuthStatus('claude', SELECTED_CLI);

@@ -59,6 +59,8 @@ export type InstallProgressReport = {
   bytesPerSecond?: number;
   etaSeconds?: number;
   elapsedMs: number;
+  /** The installer gave up on the first download source and is now on the next one. */
+  sourceSwitched?: boolean;
 };
 
 /**

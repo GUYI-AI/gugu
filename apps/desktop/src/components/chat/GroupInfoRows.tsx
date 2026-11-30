@@ -52,7 +52,7 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
             ))}
           </span>
           <span style={inviteSlotStyle} onClick={contain} onKeyDown={contain}>
-            <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess(chatId, 'group', settings).showInvite} size="sm" />
+            <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} size="sm" />
           </span>
           {total ?? <Unknown className="w-[2ch]" />}
         </>
@@ -102,8 +102,8 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
         : people !== null && agents !== null ? `${t('groupDetails.people', { count: people })} · ${t('groupDetails.agents', { count: agents })}`
         : total === null ? <Unknown className="w-[2ch]" /> : t('group.settings.memberCount', { count: total })}</span>
       <span className="ms-auto flex shrink-0 items-center" onClick={contain} onKeyDown={contain}>
-        {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess(chatId, 'topic', settings).showInvite} labeled />
-          : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess(chatId, 'group', settings).showInvite} labeled />}
+        {topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && groupInviteAccess('topic', settings).showInvite} labeled />
+          : <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} labeled />}
       </span>
       <ChevronRight className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
     </div>

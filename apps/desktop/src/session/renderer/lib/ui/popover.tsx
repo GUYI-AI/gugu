@@ -2,7 +2,7 @@
 
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import * as React from 'react';
-import { useUiPopupZIndex, useUiPortalContainer, OpenLayer } from '@gugu/session-ui/react/primitives';
+import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer, OpenLayer } from '@gugu/session-ui/react/primitives';
 import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
 import { useProbedRef } from '@/lib/overlayOcclusion';
@@ -25,16 +25,18 @@ function PopoverContent({
   sideOffset = 4,
   anchor,
   ref,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
     'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'
   >) {
+  const zIndex = useUiPopupZIndex();
   return (
     <PopoverPrimitive.Portal container={useUiPortalContainer()}>
       <PopoverPrimitive.Positioner
-        style={{ zIndex: useUiPopupZIndex() }}
+        style={{ zIndex }}
         align={align}
         alignOffset={alignOffset}
         side={side}
@@ -51,7 +53,10 @@ function PopoverContent({
             className
           )}
           {...props}
-        />
+        >
+          {/* The popover is a layer: what opens from it (a menu, a select) stacks above it, as from a sheet. */}
+          <UiPortalContainerProvider zIndex={zIndex ?? 'var(--z-popover)'}>{children}</UiPortalContainerProvider>
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   );

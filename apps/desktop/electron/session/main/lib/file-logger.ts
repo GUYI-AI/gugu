@@ -1,20 +1,17 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { redactAll } from '@gugu/session-shared/logger';
-import { createFileTransport, trimToLineBoundary } from '@gugu/session-shared/logger/transport';
+import { createFileTransport } from '@gugu/session-shared/logger/transport';
 import { app } from 'electron';
 import type pinoLib from 'pino';
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
-const DIAGNOSTIC_LOG_BYTES = 500 * 1024;
 const RETAINED_LOG_FILES = 5;
 // 会话页那半边的日志。宿主那半边是 `gugu-main.log`,两份并排放在同一个 logs 目录里,
 // 用户翻日志时看得见文件名 —— 所以它也得姓 gugu。
 const LOG_FILE_NAME = 'gugu-task.log';
 // 改名前的文件名,见 adoptLegacyLogFiles。
 const LEGACY_LOG_FILE_NAME = 'emdash.log';
-const DIAGNOSTIC_ATTACHMENT_FILENAME = 'gugu-task-diagnostics.log';
 
 let logFilePath: string | undefined;
 /** 根日志目录;#4277 按账号分文件时用户目录挂在它下面(GUGU_SESSION_LOG_FILE 显式覆盖时不分)。 */
@@ -105,29 +102,10 @@ export function flushLogWrites(): Promise<void> {
   return sharedTransport.flush();
 }
 
-export async function getDiagnosticLogAttachment() {
-  const path = resolveLogPath();
-
-  const fallback = {
-    filename: DIAGNOSTIC_ATTACHMENT_FILENAME,
-    mimeType: 'text/plain' as const,
-    content: 'No application logs were available.',
-  };
-
-  if (!path) return fallback;
-
-  const raw = await readFile(path, 'utf8').catch(() => '');
-  const tail = trimToLineBoundary(raw, DIAGNOSTIC_LOG_BYTES);
-  const redacted = redactAll(tail);
-
-  return {
-    filename: DIAGNOSTIC_ATTACHMENT_FILENAME,
-    mimeType: 'text/plain' as const,
-    content: redacted || fallback.content,
-  };
-}
-
-/** Exported for diagnostic attachment (used in the diagnostics controller). */
+/** Exported for lifecycle-script output tails. */
 export function redactDiagnosticLog(value: string): string {
   return redactAll(value);
 }
+
+/** The session half's log file, for a feedback report. */
+export const currentTaskLogFile = resolveLogPath;

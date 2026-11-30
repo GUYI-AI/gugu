@@ -75,17 +75,6 @@ function parseWear(raw: string): WearItem[] {
 
 const LOOK_TAIL = /\/agent-look\/v1\/([a-z]+)\.webp(?:\?([^#]*))?(?:#.*)?$/
 
-/** All built-in v1 looks, including older URLs without expression parameters. Custom images stay custom. */
-export function isLookAvatarUrl(avatar: string | null | undefined): boolean {
-  if (!avatar) return false
-  try {
-    const url = new URL(avatar)
-    return (url.protocol === 'https:' || url.protocol === 'http:') && /\/agent-look\/v1\/[^/]+$/.test(url.pathname)
-  } catch {
-    return false
-  }
-}
-
 /** 头像地址 → 形象;不是形象地址(照片 / null / 认不出的颜色或表情)= null。 */
 export function parseAssistantLook(avatar: string | null | undefined): AssistantLook | null {
   if (!avatar) return null

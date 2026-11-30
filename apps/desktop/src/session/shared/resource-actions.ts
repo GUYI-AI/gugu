@@ -3,11 +3,9 @@ import type { GuguLinkTarget } from '@gugu/core/shared/ui/guguLink'
 /** Resource hosts supply the kind and facts; these declarations never infer intent from text.
  *  Every menu places these as one trailing group behind a separator, only ahead of a destructive item (uninstall,
  *  delete); a resource's own right-click menu (ResourceMenu) is just them. ❌ A message's menu: the file or App has its
- *  own (its card, its preview), and the bubble's menu stays short (owner, #560). */
-export const RESOURCE_ACTIONS = [
-  { id: 'copy-resource-url', labelKey: 'resources.copyUrl' },
-  { id: 'send-resource-url', labelKey: 'resources.sendTo' },
-] as const
+ *  own (its card, its preview), and the bubble's menu stays short (owner, #560). Their names are the host catalog's
+ *  (host-localization.ts `resourceActions`): main draws them in an App's file menu too. */
+export const RESOURCE_ACTIONS = [{ id: 'copy-resource-url' }, { id: 'send-resource-url' }] as const
 export type ResourceRequirement = 'fork' | 'behind'
 export interface ResourceTemplate { id: string; labelKey: string; textKey: string; requires?: readonly ResourceRequirement[] }
 export const RESOURCE_TEMPLATES = {

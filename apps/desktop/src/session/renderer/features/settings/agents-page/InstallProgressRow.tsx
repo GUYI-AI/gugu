@@ -42,7 +42,8 @@ export function InstallProgressRow({
   return (
     <>
       <div className="flex min-h-9 items-center gap-3">
-        {/* 实测读数优先；这一拍还没有读数时才退回那句「装到咕咕自己的目录」。
+        {/* 调用方给了 label（首装说明为什么要装咕咕自己那份）就显示 label；否则实测读数优先，
+            这一拍还没有读数时才退回「正在下载…」。
             ❌ 不给一个「正在安装…」了事 —— 那正是 owner 说的「提心吊胆，等半天」。 */}
         <div className="min-w-0 text-xs/5 text-foreground-muted">
           <p className="m-0" data-testid="install-progress-heading">

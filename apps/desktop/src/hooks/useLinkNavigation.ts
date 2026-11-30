@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { chatShowingFile, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
 import { askedSince, asksSoFar, beginWait, endWait, revealChatWorkspaceMessage } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { ExtensionAppDetailLink, GuguLinkTarget } from '@gugu/core/shared/ui/guguLink'
 import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -10,20 +10,14 @@ import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { readAssistantShellBridge } from '../lib/assistantShellBridge'
-import { assistantAppUsable } from '../lib/assistantEntry'
-import { OPEN_ASSISTANT_TASK_CHAT, readAssistantTaskChat, type AssistantTaskChat } from '../lib/assistantTaskChat'
+import { OPEN_ASSISTANT_TASK_CHAT } from '../lib/assistantTaskChat'
 import { UI_EVENTS } from '../lib/uiEvents'
+import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
 import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '../lib/identityDirectoryBridge'
 import { openOwnedAgentFile } from '../lib/ownedAgentConversation'
-
-/**
- * Whether the assistant's tasks have their place here: the phone's own layer, or on a computer the assistant App (the one
- * decision, lib/assistantEntry.ts). Not: the task is an ordinary one, opened as any chat or session is.
- */
-const assistantTasksHavePlace = () => readMobileShell() || assistantAppUsable()
 
 /** The navigation belongs to the chat shell, not a Markdown renderer or an agent. */
 export function useLinkNavigation(input: {
@@ -31,7 +25,8 @@ export function useLinkNavigation(input: {
   /** Read when a link opens: the shell does not subscribe to the chat list or contacts for this. */
   chats: () => readonly ChatItem[]
   contacts: () => readonly ContactUser[]
-  openChat: (chatId: string) => string | void
+  /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
+  openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, extensionId: string, tab: string) => void
@@ -76,33 +71,35 @@ export function useLinkNavigation(input: {
           const row = rowOf(id)
           return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null
         }
-        // A file opened from a topic (its message, or an App page beside it) opens in that topic, on the desktop and the phone.
-        const openingTopic = (id: string | null | undefined) => rowOf(id)?.kind === 'topic' ? id : undefined
-        // Asked in a chat (a message's, or an App page's beside it): the file's waiting page there at once — not an image's,
-        // which opens over the chat in the image viewer (useChatOpener), the page left as it is.
+        // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in.
         const { from, intent } = request
         const messageChat = request.message?.chat_id
-        const here = from?.chatId ?? openingTopic(messageChat) ?? panelChat(messageChat)
-        const wait = here && !(request.fileName && opensInImageViewer(request.fileName, null, intent)) ? beginWait(here, { itemId: target.itemId, ...(request.fileName ? { fileName: request.fileName } : {}), ...(request.message ? { message: request.message } : {}), ...(from ? { from: from.tabId } : {}), ...(intent ? { intent } : {}) }) : null
+        const here = from?.chatId ?? (rowOf(messageChat) ? messageChat : undefined)
+        // Asked in a chat: the file's waiting page there at once — not an image's, which opens over the chat in the image
+        // viewer (useChatOpener), the page left as it is.
+        const wait = here && !(request.fileName && opensInImageViewer(request.fileName, null, intent)) ? beginWait(here, { itemId: target.itemId, ...(request.fileName ? { fileName: request.fileName } : {}), ...(request.message ? { message: request.message } : {}), ...(from?.tabId ? { from: from.tabId } : {}), ...(intent ? { intent } : {}) }) : null
         const mark = asksSoFar()
         try {
           // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
           const { appsHere } = await import('../components/appSlot/appsHere')
           if (!appsHere) throw new Error('The file opener is unavailable')
-          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(request.chatId ? { chatId: request.chatId } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}) })
+          // The version its message names: what opens from this machine's bytes if the server cannot be asked.
+          const version = request.message?.file_item_id === target.itemId ? request.message.file_version ?? undefined : undefined
+          // A topic's files are its source's: asked from a topic, the file is looked up in the chat it is in.
+          const fileChat = request.chatId ? panelChat(request.chatId) ?? request.chatId : undefined
+          const found = await appsHere.groupFileOpener({ itemId: target.itemId, ...(fileChat ? { chatId: fileChat } : {}), ...(target.at ? { at: target.at } : {}), ...(request.among ? { among: request.among } : {}), ...(version ? { version } : {}) })
           if (asked !== generation || current.current.ownerId !== state.ownerId) throw new OpenSuperseded()
           if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
           const resourceChat = panelChat(found.data.chatId)
           if (!resourceChat) throw new Error('File reference is unavailable')
-          // Resolve access against the file's own chat. An open from its topic shows it in that topic's tool group.
-          const topic = openingTopic(here)
-          const chatId = topic && panelChat(topic) === resourceChat ? topic : resourceChat
+          // Access is resolved against the file's own chat; it shows where it was asked when that chat shows its folder.
+          const chatId = chatShowingFile(here, resourceChat, panelChat)
           // Something else was asked of that chat while the host answered (a file from an App's list, another link): it is
           // the one the chat opens.
           if (askedSince(chatId, mark)) throw new OpenSuperseded()
           // Another chat's file (a forwarded one): nothing waits here; that chat comes up with it.
           if (wait && chatId !== here) endWait(here!, wait)
-          await state.openFile(chatId, target, request, { ...found.data, ...(chatId !== resourceChat ? { chatId } : {}), ...(wait && chatId === here ? { wait } : {}), ...(intent ? { intent } : {}), ...(from?.chatId === chatId ? { from: from.tabId } : {}), ...(request.origin ? { origin: request.origin } : {}) })
+          await state.openFile(chatId, target, request, { ...found.data, ...(chatId !== resourceChat ? { chatId } : {}), ...(wait && chatId === here ? { wait } : {}), ...(intent ? { intent } : {}), ...(from?.tabId && from.chatId === chatId ? { from: from.tabId } : {}), ...(request.origin ? { origin: request.origin } : {}) })
           window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }))
           return
         } finally {
@@ -132,15 +129,7 @@ export function useLinkNavigation(input: {
         return
       }
       if (target.kind === 'session') {
-        const assistant=readAssistantShellBridge()?.getSnapshot()
-        // A task of the assistant's has its place over the App's panel; without one, it is an ordinary task, brought up as any session is.
-        if(assistant?.assistant&&assistantTasksHavePlace()){
-          const {resolveAssistantWorkTarget}=await import('../lib/assistantWorkTarget')
-          const task=await resolveAssistantWorkTarget(assistant.assistant.id,{sessionId:target.sessionId})
-          if(asked!==generation||current.current.ownerId!==state.ownerId)return
-          if(task){window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT,{detail:task}));return 'own' as const}
-        }
-        // Any other session: the host's task list brings it up (openLinkWith → its sessionProject / bringUp).
+        // A session: the host's task list brings it up (openLinkWith → its sessionProject / bringUp).
         return
       }
       if (target.kind === 'project') {
@@ -160,7 +149,7 @@ export function useLinkNavigation(input: {
       }
       if (target.kind !== 'chat') throw new Error('This target is not available in the chat shell')
       const chatId = resolveChatId(target.chatId) ?? target.chatId
-      const chat = state.chats().find((row) => row.id === chatId)
+      const chat = state.chats().find((row) => row.id === chatId) ?? await readableTopic.reread(chatId)
       if (!chat) throw new Error('Conversation reference is unavailable')
       if (target.messageId) {
         const message = await chatService.getMessageById(target.messageId, state.ownerId)
@@ -168,25 +157,7 @@ export function useLinkNavigation(input: {
       }
       if (asked !== generation || current.current.ownerId !== state.ownerId) return
       const assistant = readAssistantShellBridge()?.getSnapshot()
-      let task: AssistantTaskChat | null = null
-      const contact = state.contacts().find((row) => row.id === chat.peer_user_id)
-      if (assistant?.assistant && contact?.type === 'agent' && contact.owner_user_id === state.ownerId
-        && contact.id !== assistant.assistant.id && assistantTasksHavePlace()) {
-        // Choosing the known task viewport must not wait for its cloud reader to be ready.
-        const known=readAssistantTaskChat(state.ownerId,contact.id)
-        if(known?.assistantId===assistant.assistant.id)task=known
-        else {
-          const {resolveAssistantWorkTarget}=await import('../lib/assistantWorkTarget')
-          task=await resolveAssistantWorkTarget(assistant.assistant.id,{agentId:contact.id})
-        }
-      }
-      if (asked !== generation || current.current.ownerId !== state.ownerId) return
-      let viewportKey: string | void
-      if (chat.id === assistant?.chatId) viewportKey = state.openAssistant(false)
-      else if (task) {
-        viewportKey = state.openAssistant(true)
-        window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT, { detail: task }))
-      } else viewportKey = state.openChat(chat.id)
+      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id, target.beside === true)
       if (target.messageId) {
         revealChatWorkspaceMessage(chat.id)
         askReveal(chat.id, target.messageId, viewportKey || undefined)
