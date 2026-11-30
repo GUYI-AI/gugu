@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { presentAgentStatus } from '@gugu/core/shared/agentStatusPresentation';
 import { observable, runInAction } from 'mobx';
+import { observer } from 'mobx-react-lite';
 import { InitialResizeObserver } from '../../../../../../../tests/support/initialResizeObserver';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -64,13 +65,6 @@ const state = vi.hoisted(() => ({
   toggleIdleExpanded: vi.fn(),
   moveSessionUnder: vi.fn(),
   showDropHighlight: vi.fn(),
-}));
-// What the column reports to its slot in the workspace (folded: the slot closes to 0, the column stays mounted).
-const innerFrame = vi.hoisted(() => ({ folded: null as boolean | null }));
-vi.mock('@renderer/lib/layout/layout-provider', () => ({
-  useInnerSidebarFrame: (folded: boolean) => { innerFrame.folded = folded; },
-  useInnerSidebarCrowded: () => false,
-  useInnerColumnMoving: () => false,
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${Object.values(params).join(',')}` : key) }),
@@ -163,8 +157,10 @@ const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, publishOneListA
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
-const { InnerSidebar, InnerSidebarRestore, innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
-const { innerSidebarFolded, innerSidebarFoldedAway, setInnerSidebarFolded, shellRestoreLaneTaken } = await import('./inner-sidebar-fold');
+const { innerSidebarChat, innerSidebarShownFor } = await import('./inner-sidebar');
+const { BlockHomeColumn, homeColumnAway, useHomeColumnSwitch } = await import('./home-column');
+const { isScreenView } = await import('@renderer/app/screen-views');
+const { innerSidebarFolded, setInnerSidebarFolded } = await import('./inner-sidebar-fold');
 const { sidebarFolds } = await import('./sidebar-folds');
 const { readPanelToggle } = await import('@/lib/panelToggles');
 const { sidebarStore } = await import('@renderer/lib/stores/app-state');
@@ -177,7 +173,17 @@ let root: Root;
 const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sidebar-section]')].map((section) => section.dataset.innerSidebarSection);
 const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].map((row) => row.dataset.sessionRow);
 const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')].map((row) => row.textContent);
-const render = () => act(async () => root.render(<InnerSidebar />));
+// The block being looked at, with its home's column (@@@block-home): what navigation put on the screen.
+const FocusedBlock = observer(function FocusedBlock() {
+  useHomeColumnSwitch(isScreenView(state.live.pageViewId));
+  const id = screenLayout.focusedBlockId;
+  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)} anchor={{}}>{null}</BlockHomeColumn> : null;
+});
+const render = () => act(async () => root.render(<FocusedBlock />));
+// Folded = the block's column is away (its slot goes to 0 on the track, its expand button is up).
+const folded = () => homeColumnAway(screenLayout.focusedBlockId);
+const away = () => homeColumnAway(screenLayout.focusedBlockId);
+const expandButton = () => host.querySelector<HTMLElement>('[data-shell-restore-lane] button');
 const agentsCount = () => host.querySelector('[data-inner-sidebar-section="agents"] [data-inner-agents-count]')?.textContent;
 const topicsView = (chatId: string, fields: { total: number; calling?: number }) =>
   act(() => publishInnerSidebarTopicsView({ chatId, calling: 0, ...fields }));
@@ -264,7 +270,7 @@ describe('inner sidebar', () => {
     expect(host.querySelector('[data-inner-sidebar-section="agents"]')?.textContent).toContain('sidebar.agents');
     expect(sessionRows()).toEqual(['mine-in-group']);
     expect(agentsCount(), 'v16: no count beside Agents').toBeUndefined();
-    expect(readShellSlots()!.getSlots().has('inner-topics:group')).toBe(true);
+    expect(readShellSlots()!.getSlots().has(`inner-topics:group#${screenLayout.focusedBlockId}`), 'one topics slot per column').toBe(true);
   });
 
   it('a project: Topics above Agents, as a group (v16) — its own sessions plus agents created in its group with no project; members living elsewhere are not listed (#2599)', async () => {
@@ -446,54 +452,46 @@ describe('inner sidebar', () => {
   });
 
   it('folds from its head row, for every group alike, until expanded from the restore lane', async () => {
-    const restore = document.body.appendChild(document.createElement('div'));
-    const restoreRoot = createRoot(restore);
-    await act(async () => restoreRoot.render(<InnerSidebarRestore />));
     openChat('group');
     await render();
-    expect(shellRestoreLaneTaken()).toBe(false);
-    expect(restore.querySelector('button')).toBeNull();
+    expect(away()).toBe(false);
+    expect(expandButton()).toBeNull();
     const fold = host.querySelector<HTMLElement>('[data-inner-head="group"] [data-inner-head-fold]')!;
     expect(fold.getAttribute('aria-label')).toBe('sidebar.collapseInner');
     // The fold button sits at the row's far end.
     expect([...fold.parentElement!.children].at(-1)).toBe(fold);
 
     await act(async () => fold.click());
-    expect(innerFrame.folded, 'folded: its slot closes, the content is the card alone').toBe(true);
+    expect(folded(), 'folded: its slot closes, the content is the card alone').toBe(true);
     expect(innerSidebarFolded.get()).toBe(true);
-    expect(innerSidebarFoldedAway.get()).toBe(true);
     expect(innerSidebarShownFor.get()).toBeNull();
-    // Still attached: the list keeps the group lit.
+    // Still the group's block: the list keeps the group lit.
     expect(innerSidebarChat.get()).toEqual({ kind: 'group', chatId: 'group' });
-    // The leftmost strip leaves the expand button its lane even with the list open beside it.
-    expect(shellRestoreLaneTaken()).toBe(true);
-    const expand = restore.querySelector<HTMLElement>('button[aria-label="sidebar.expandInner"]')!;
-    expect(expand, 'the list column toggle, in the restore lane').not.toBeNull();
-    expect(expand.closest('[data-shell-restore-lane]')).not.toBeNull();
+    // The block's leftmost strip leaves the expand button its lane.
+    expect(away()).toBe(true);
+    const expand = expandButton()!;
+    expect(expand.getAttribute('aria-label')).toBe('sidebar.expandInner');
     expect(expand.textContent, 'no number on it').toBe('');
 
     // Remembered globally: another group (and a project) opens folded too.
     openProject('p-shop');
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="shop-chat"]'), 'mounted, its slot closed').not.toBeNull();
-    expect(innerFrame.folded).toBe(true);
-    expect(restore.querySelector('button')).not.toBeNull();
+    expect(folded()).toBe(true);
+    expect(expandButton()).not.toBeNull();
     // Nothing to fold over (a direct message): no expand button, no lane.
     openChat('dm');
     await render();
-    expect(innerSidebarFoldedAway.get()).toBe(false);
-    expect(restore.querySelector('button')).toBeNull();
-    expect(shellRestoreLaneTaken()).toBe(false);
+    expect(away()).toBe(false);
+    expect(expandButton()).toBeNull();
 
     openChat('group');
     await render();
     expect(readPanelToggle('column:inner')).toMatchObject({ open: false, label: 'sidebar.expandInner' });
-    await act(async () => restore.querySelector<HTMLElement>('button')!.click());
-    expect(host.querySelector('[data-inner-sidebar-chat="group"]')).not.toBeNull();
-    expect(restore.querySelector('button')).toBeNull();
+    await act(async () => expandButton()!.click());
+    expect(folded()).toBe(false);
+    expect(expandButton()).toBeNull();
     expect(innerSidebarShownFor.get()).toBe('group');
-    act(() => restoreRoot.unmount());
-    restore.remove();
   });
 
   it('a modal view over the group (the market) keeps the column: it does not change the page behind it', async () => {
@@ -530,27 +528,19 @@ describe('inner sidebar', () => {
   });
 
   it("a project's task opened from anywhere (a rail avatar, not the column) keeps the project's column, and folded its restore button", async () => {
-    const restore = document.body.appendChild(document.createElement('div'));
-    const restoreRoot = createRoot(restore);
-    await act(async () => restoreRoot.render(<InnerSidebarRestore />));
     go('session', { session: { sessionId: 'shop-idle', projectId: 'p-shop' } });
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="shop-chat"]'), 'a project task lost its column').not.toBeNull();
     expect(innerSidebarChat.get()).toEqual({ kind: 'project', chatId: 'shop-chat' });
     act(() => setInnerSidebarFolded(true));
     await render();
-    expect(restore.querySelector('button[aria-label="sidebar.expandInner"]'), 'folded, the column had no way back').not.toBeNull();
+    expect(expandButton(), 'folded, the column had no way back').not.toBeNull();
     act(() => setInnerSidebarFolded(false));
-    act(() => restoreRoot.unmount());
-    restore.remove();
   });
 
   it('back to a project after another group: its agent screen comes back with the project, lit and with its fold button; contacts in between change nothing', async () => {
-    const restore = document.body.appendChild(document.createElement('div'));
-    const restoreRoot = createRoot(restore);
-    await act(async () => restoreRoot.render(<InnerSidebarRestore />));
     const project = { kind: 'project', chatId: 'shop-chat' };
-    const foldButton = () => restore.querySelector('button[aria-label="sidebar.expandInner"]');
+    const foldButton = expandButton;
     // In the project, one of its agents opened from the column, the column folded.
     openProject('p-shop');
     await render();
@@ -579,8 +569,6 @@ describe('inner sidebar', () => {
     act(() => setInnerSidebarFolded(false));
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="shop-chat"]')).not.toBeNull();
-    act(() => restoreRoot.unmount());
-    restore.remove();
   });
 });
 

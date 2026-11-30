@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite';
-import type { DragEvent, ReactNode } from 'react';
+import { useContext, type DragEvent, type ReactNode } from 'react';
+import { BlockFrameContext } from './block-frame-context';
 import { ContextMenu } from '@/components/ui/Menu';
 import { clearDraggedScreenContent, setDraggedScreenContent, type DraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { dropShapeOf, hideDropHighlight, showDropHighlight } from '@renderer/lib/drop-highlight';
@@ -10,12 +11,15 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { closeScreenBlock, openInWindow, screenBlockElement, setBlockDropPreview } from './screen-layout-actions';
 import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 
-/**
- * 一块右上那排自己的控制(对话块、项目块、会话块的页签条右端):每一种块的这一排都以「取消并排」的 × 收尾,只在这里收尾 ——
- * × 和左上的 ⋮⋮ 是同一个框(index.css)。不在这屏上的块(单独成窗,blockId 为 null)没有 ×。
- */
-export function BlockEdgeActions({ blockId, children }: { blockId: string | null; children?: ReactNode }) {
-  return <TabBarActionRow>{children}{blockId ? <CloseSplitBlock blockId={blockId} /> : null}</TabBarActionRow>;
+/** The block's frame (@@@block-frame, block-frame-context.ts): its ⋮⋮ and ×, for what it shows. */
+export function BlockFrame({ children, ...grip }: Parameters<typeof BlockGrip>[0] & { children: ReactNode }) {
+  const close = grip.blockId ? <CloseSplitBlock blockId={grip.blockId} /> : null;
+  return <BlockFrameContext.Provider value={{ grip: <BlockGrip {...grip} />, close }}>{children}</BlockFrameContext.Provider>;
+}
+
+/** 一块右上那排自己的控制,以这一块的 × 收尾(@@@block-frame)。 */
+export function BlockEdgeActions({ children }: { children?: ReactNode }) {
+  return <TabBarActionRow>{children}{useContext(BlockFrameContext).close}</TabBarActionRow>;
 }
 
 const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
@@ -31,9 +35,9 @@ const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId
  * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App);
  * 拖回内层侧栏(blockReturnDropTarget),或离开自己那块、松在哪儿都不收的地方 = 这一块从这屏拿走(取消并排);
  * 按 Esc 取消拖拽 = 什么都不变(@@@grip-drop-vs-cancel)。
- * 右键菜单由调用点给。不在这屏上的块(单独成窗的会话页)没有它。
+ * 右键菜单由框给。不在这屏上的块(单独成窗的会话页)没有它。
  */
-export const BlockGrip = observer(function BlockGrip({
+const BlockGrip = observer(function BlockGrip({
   blockId,
   content,
   label,
@@ -142,7 +146,8 @@ function blockDragImage(blockId: string, title: string): HTMLElement | null {
     Object.assign(cell.style, { width: `${card.width * GHOST_SCALE}px`, height: `${rect.height * GHOST_SCALE}px` });
     ghost.appendChild(cell);
   }
-  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim() || '';
+  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim()
+    || block.querySelector('[data-tab-active][data-tab-label]')?.getAttribute('data-tab-label') || '';
   block.ownerDocument.body.appendChild(ghost);
   return ghost;
 }

@@ -37,7 +37,6 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
   body,
   actionsSlot,
   reserveShellRestoreLane,
-  leading,
   embedded = false,
 }: Pick<ChatTabHost, 'chip' | 'body'> & {
   chatId: string;
@@ -46,8 +45,6 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
   /** The strip's far end: the chat's icons (search, folder, members). */
   actionsSlot: ReactNode;
   reserveShellRestoreLane?: boolean;
-  /** The strip's first point: the block's ⋮⋮ (BlockGrip) while the screen is split. */
-  leading?: ReactNode;
 }) {
   const layout = chatLayoutOf(chatId);
   const host = useMemo<ChatTabHost>(() => ({ chip, body }), [chip, body]);
@@ -76,13 +73,12 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
           <PaneTreeView layout={layout} chatChrome={{
             actions: actionsSlot,
             addTab: <ChatWorkspaceNewTab layout={layout} />,
-            leading,
             reserveShellRestoreLane,
             embedded,
           }} renderPane={(paneId, first, last, part) => {
             const group = layout.groups.find((candidate) => candidate.paneId === paneId)!;
             const focused = !embedded && screenLayout.focusedBlockId === blockId && layout.activePaneId === paneId;
-            const strip = { tabLeadingSlot: first ? leading : undefined, tabTrailingSlot: addTab, actionsSlot: last ? actionsSlot : undefined, reserveShellRestoreLane: first && reserveShellRestoreLane };
+            const strip = { tabFrameStart: first, tabTrailingSlot: addTab, actionsSlot: last ? actionsSlot : undefined, reserveShellRestoreLane: first && reserveShellRestoreLane };
             if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;
             const edges = dragging === null ? [] : PANE_EDGES.filter((edge) => layout.allowsTabEdgeDrop(paneId, dragging, edge));
             // This React tree owns the pane shell and its blank space; portaled content owns its input in ChatPaneContent.
