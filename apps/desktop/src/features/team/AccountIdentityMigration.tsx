@@ -14,6 +14,11 @@ import { platform } from '@/platform'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { migrationRemainingBlockers, migrationStopTargets, stopMigrationAgents, type MigrationStopResult } from './stopMigrationAgents'
 import type { MigrationBlockers } from './accountMigration'
+import { useDevicesStore } from '@/store/devicesContext'
+
+// Do not animate readiness: a hidden window can pause an opacity transition at
+// its disabled value. Keep the shared primary colors and other transitions.
+const primaryTransition = '!transition-[background-color,background-image,border-color,color,box-shadow]'
 
 function shownCredits(value: string): string {
   // Presentation only: do not round a refund up beyond the exact server amount.
@@ -23,6 +28,11 @@ function shownCredits(value: string): string {
 
 export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   const { t } = useTranslation('accountMigration')
+  const { devices, phones } = useDevicesStore()
+  // Match Settings → Devices, including a rename while this dialog is open.
+  // The server-provided name remains useful for a device no longer in that list.
+  const deviceName = (id: string | null, fallback: string | null) =>
+    [...devices, ...(phones ?? [])].find(device => device.device_id === id)?.label ?? fallback ?? t('unknownDevice')
   const team = hasTeamAccountMarker(user)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [status, setStatus] = useState<MigrationStatus | null>(null), [quote, setQuote] = useState<MigrationQuote | null>(null)
@@ -162,10 +172,10 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     control={<Button onClick={() => { void start() }} disabled={busy}>{title}</Button>} />
   </SettingsGroup>{open && <TeamDialog title={title} initialFocus={cancel} onClose={() => { if (!stopping && !migrating) close() }} actions={<>
     <Button ref={cancel} disabled={stopping || migrating} onClick={close}>{t('cancel')}</Button>
-    {team ? <Button variant="primary" disabled={busy || !quote || !blockers || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t('confirmLeave')}</Button>
+    {team ? <Button variant="primary" className={primaryTransition} disabled={busy || !quote || !blockers || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t('confirmLeave')}</Button>
       : quote ? <><Button disabled={busy} onClick={() => { setQuote(null); setError('') }}>{t('back')}</Button>
-      <Button variant="primary" disabled={busy || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t(team ? 'confirmLeave' : 'confirmEnter')}</Button></>
-      : <Button variant="primary" disabled={busy || !canContinue || (!team && destination === 'new' && !name.trim()) || (!team && destination === 'invite' && !invitation.trim())}
+      <Button variant="primary" className={primaryTransition} disabled={busy || remaining.length > 0} onClick={() => { void commit() }}>{busy ? t(stopping ? 'stopping' : migrating ? 'committing' : 'loading') : t(team ? 'confirmLeave' : 'confirmEnter')}</Button></>
+      : <Button variant="primary" className={primaryTransition} disabled={busy || !canContinue || (!team && destination === 'new' && !name.trim()) || (!team && destination === 'invite' && !invitation.trim())}
         onClick={() => { void preview() }}>{t(busy ? 'loading' : 'preview')}</Button>}
   </>}>
     {team ? <>
@@ -178,17 +188,21 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     <p>{t('membership')}</p>
     <p>{t('credits')}</p>
     <p>{t('sessions')}</p></>}
-    {otherDevices.length > 0 && <p>{t('reloginDevices', { devices: otherDevices.map(device => device.device_name).join('、') })}</p>}
-    {(remaining.length > 0 || blocked) && <div role="status" aria-live="polite">
+    {otherDevices.length > 0 && <p>{t('reloginDevices', { devices: otherDevices.map(device => deviceName(device.device_id, device.device_name)).join('、') })}</p>}
+    {(remaining.length > 0 || blocked) && <div role="status" aria-live="polite" className="gg-team-migration-blockers">
       <p>{remaining.some(ticket => ticket.state === 'active' && !stopRequested(ticket)) ? t('activeElsewhere')
         : remaining.some(ticket => ticket.state === 'active') ? t('stopPending') : remaining.length ? t('settling') : t('readyAgain')}</p>
-      {remaining.length > 0 && <ul>{remaining.map(ticket => <li key={ticket.ticket_id}>
-        {ticket.device_name ?? t('unknownDevice')}：{ticket.agent_name ?? t('unknownAgent')}，{t(ticket.state === 'active' ? stopRequested(ticket) ? 'stopRequested' : 'notStopped' : 'awaitingSettlement')}
+      {remaining.length > 0 && <ul className="gg-team-migration-agents">{remaining.map(ticket => <li key={ticket.ticket_id}>
+        <strong>{ticket.agent_name ?? t('unknownAgent')}</strong>
+        <span>{deviceName(ticket.device_id, ticket.device_name)}，{t(ticket.state === 'active' ? stopRequested(ticket) ? 'stopRequested' : 'notStopped' : 'awaitingSettlement')}</span>
       </li>)}</ul>}
-      {targets.length > 0 && <><p>{t('stopWarning')}</p><Button disabled={busy} onClick={() => { void stopOthers() }}>{t(stopping ? 'stopping' : 'stopOthers')}</Button></>}
+      {targets.length > 0 && <p>{t('stopWarning')}</p>}
       {!localDevice && remaining.length > 0 && <p>{t('identifyLocal')}</p>}
-      {stopFailed.map(({ target }) => <p key={`${target.device_id}/${target.agent_id}`} role="alert" className="gg-team-error">{t('stopFailed', { device: target.device_name ?? target.device_id, agent: target.agent_name ?? target.agent_id })}</p>)}
-      <Button disabled={busy} onClick={() => { void check() }}>{t('checkSettlement')}</Button>
+      {stopFailed.map(({ target }) => <p key={`${target.device_id}/${target.agent_id}`} role="alert" className="gg-team-error">{t('stopFailed', { device: deviceName(target.device_id, target.device_name), agent: target.agent_name ?? target.agent_id })}</p>)}
+      <div className="gg-team-migration-blocker-actions">
+        {targets.length > 0 && <Button disabled={busy} onClick={() => { void stopOthers() }}>{t(stopping ? 'stopping' : 'stopOthers')}</Button>}
+        <Button disabled={busy} onClick={() => { void check() }}>{t('checkSettlement')}</Button>
+      </div>
     </div>}
     {!team && !quote && status && <>
       <Field.Root><Field.Label>{t('destination')}</Field.Label><select aria-label={t('destination')} className="gg-team-native-select" value={destination} disabled={busy}

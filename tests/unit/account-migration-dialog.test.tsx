@@ -5,12 +5,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mock = vi.hoisted(() => ({
   status: vi.fn(), blockers: vi.fn(), quote: vi.fn(), commit: vi.fn(), stop: vi.fn(), resolve: vi.fn(), migrate: vi.fn(),
+  devices: [{ device_id: 'remote', label: 'Work Mac' }],
   session: { user: { id: 'human', app_metadata: { gugu_identity_generation: 2, gugu_account_kind: 'team_member' } } },
 }))
 vi.mock('react-i18next', async importOriginal => ({ ...await importOriginal<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string, args?: Record<string, unknown>) => key + (args?.credits ? ':' + args.credits : '') }) }))
 vi.mock('@/i18n', () => ({ formatDate: () => 'December 30' }))
 vi.mock('../../apps/desktop/src/features/team/accountMigrationCatalog', () => ({}))
 vi.mock('@/platform', () => ({ platform: { getLocalDeviceSelfSnapshot: async () => ({ device_id: 'local' }) } }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: mock.devices }) }))
 vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { getSnapshot: () => ({ session: mock.session }), migrateIdentity: mock.migrate } }))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ machineRpc: () => ({ sessionTimeline: { sessionOfAgent: mock.resolve }, sessions: { lifeStop: mock.stop } }) }))
 vi.mock('../../apps/desktop/src/features/team/accountMigration', () => ({
@@ -30,6 +32,7 @@ let container: HTMLDivElement, root: Root
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 beforeEach(() => {
   vi.clearAllMocks()
+  mock.devices = [{ device_id: 'remote', label: 'Work Mac' }]
   container = document.body.appendChild(document.createElement('div')); root = createRoot(container)
   mock.status.mockResolvedValue({ kind: 'team', can_migrate_back: true, previous_teams: [] })
   mock.quote.mockResolvedValue({ quote_id: 'first', direction: 'leave', personal_credits: '10', refundable_cny: '10' })
@@ -54,7 +57,8 @@ it('keeps confirmation blocked after a stop receipt until settlement clears, the
     .mockResolvedValueOnce(reading([local]))
   await open()
   expect(confirm().disabled).toBe(true)
-  expect(container.textContent).toContain('Lab Mac')
+  expect(container.textContent).toContain('Work Mac')
+  expect(container.textContent).not.toContain('Lab Mac')
   await click('stopOthers')
   expect(mock.resolve).toHaveBeenCalledExactlyOnceWith('remote-agent')
   expect(mock.stop).toHaveBeenCalledExactlyOnceWith('original')
@@ -114,4 +118,15 @@ it('allows cancelling a pending read and ignores its reply after reopening', asy
   await act(async () => finish(reading([remote])))
   expect(confirm().disabled).toBe(false)
   expect(container.textContent).not.toContain('activeElsewhere')
+})
+
+it('uses current device-list names in instructions and stop errors, with the server name only when the device is gone', async () => {
+  mock.blockers.mockResolvedValue(reading([remote]))
+  mock.stop.mockRejectedValueOnce(Error('offline'))
+  await open(); await click('stopOthers')
+  expect(container.querySelector('.gg-team-migration-agents')?.textContent).toContain('Work Mac')
+  expect(container.textContent).not.toContain('Lab Mac')
+  mock.devices = []
+  await click('checkSettlement')
+  expect(container.querySelector('.gg-team-migration-agents')?.textContent).toContain('Lab Mac')
 })
