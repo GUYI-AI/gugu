@@ -837,6 +837,13 @@ async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
   return pass
 }
 
+/** Who is told what each pass did (appsHere.ts: the window's notices; this store draws nothing). */
+const autoUpdatedListeners = new Set<(pass: AppsAutoUpdated) => void>()
+function onAutoUpdated(listener: (pass: AppsAutoUpdated) => void): () => void {
+  autoUpdatedListeners.add(listener)
+  return () => autoUpdatedListeners.delete(listener)
+}
+
 let autoUpdating: Promise<void> | null = null
 let autoUpdateAgain = false
 
@@ -853,10 +860,7 @@ function autoUpdate(): Promise<void> {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
         return null
       })
-      // The notices' module is the window's (it draws): loaded when there is something to say.
-      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) {
-        void import('../../session/renderer/features/extensions/app-update-notices').then(({ noticeAppsAutoUpdated }) => noticeAppsAutoUpdated(PHONE_HOST, pass))
-      }
+      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) for (const listener of autoUpdatedListeners) listener(pass)
     } while (autoUpdateAgain)
   })().finally(() => {
     autoUpdating = null
@@ -1055,6 +1059,7 @@ export const phoneApps = {
   uninstall,
   setEnabled,
   setAutoUpdate,
+  onAutoUpdated,
   setOpenWithDefault,
   remembered: (key: string): string | null => rememberedAll()[key] ?? null,
   pageUrl,
