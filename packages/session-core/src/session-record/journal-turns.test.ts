@@ -43,25 +43,6 @@ describe('a recorded turn that ended abnormally', () => {
     expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')])], [], [cancelled])[0]!.outcome).toEqual(cancelled.outcome);
   });
 
-  it('ends a turn the agent answered through a send that went out, when the model then came back empty', () => {
-    const sent = { kind: 'mcp-tool-call', id: 'rec-3:send', seq: 1, toolCallId: 'send-1', server: 'gugu', tool: 'message_send', title: 'message_send',
-      status: 'done', rawInput: JSON.stringify({ chat_id: 'c1', text: 'WH-ACK-2' }), outputText: 'replied (id=msg:8cd46df2-c573-43bc-a48a-e45f59d71ecb)' } as unknown as TranscriptTurn['items'][number];
-    // In the owner's private chat the host puts the message in the session: no send row, still an answer.
-    const toOwner = { ...sent, outputText: JSON.stringify({ status: 'sent', message_id: 'msg:89241bb6-ee6e-4a6e-aff1-e5d70109d7d5', session_id: 's1', delivery: 'owner-native' }) } as TranscriptTurn['items'][number];
-    const empty = { kind: 'error', reason: 'prompt_failed', detail: 'Empty stream: upstream gateway sent only placeholder chunks without any model output', emptyResponse: true } as const;
-    const cancelled = turn('S:turn:3', [prompt('S:turn:3', 'write')], { outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual({ kind: 'done' });
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), toOwner], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual({ kind: 'done' });
-    // The record alone says so too: after a restart no runtime journaled the turn.
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: empty })], [])[0]!.outcome).toEqual({ kind: 'done' });
-    const alone = [turn('rec-3', [prompt('rec-3', 'write'), toOwner], { outcome: empty })];
-    expect(withJournalTurns(alone, [])[0]).toBe(withJournalTurns(alone, [])[0]);
-    // Without a send that went out, or with another error, the error is the turn's end.
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write')], { outcome: empty })], [], [cancelled])[0]!.outcome).toEqual(empty);
-    const other = { kind: 'error', reason: 'prompt_failed', detail: '401 Invalid token' } as const;
-    expect(withJournalTurns([turn('rec-3', [prompt('rec-3', 'write'), sent], { outcome: other })], [], [cancelled])[0]!.outcome).toEqual(other);
-  });
-
   it('is the same object on every read', () => {
     const record = [turn('rec-3', [prompt('rec-3', 'write')])];
     expect(withJournalTurns(record, [], [runtime])[0]).toBe(withJournalTurns(record, [], [runtime])[0]);

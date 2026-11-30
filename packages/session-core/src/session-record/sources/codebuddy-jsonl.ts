@@ -84,10 +84,9 @@ function decode(node: TreeNode): RecordEntry[] {
     // (an empty model stream, a 401). It is the turn's end, not the agent's words; an error keeps its text as detail.
     const data = asRecord(record.providerData);
     if (data?.skipRun === true) {
-      const error = asRecord(data.error);
-      const failure = error?.message;
+      const failure = asRecord(data.error)?.message;
       return [boundaryEntry(`codebuddy:${node.id}`, at, typeof failure === 'string' && failure && failure !== INTERRUPTED
-        ? { kind: 'turn_failed', detail: failure, ...(error?.category === 'empty_model_response' ? { emptyResponse: true as const } : {}) }
+        ? { kind: 'turn_failed', detail: failure }
         : { kind: 'turn_aborted' })];
     }
     const out = entries(texts(record.content, 'output_text')

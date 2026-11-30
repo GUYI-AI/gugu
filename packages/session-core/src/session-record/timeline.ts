@@ -1333,7 +1333,7 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
       ? '{"error":{"code":"credits_exhausted","message":"Gugu credits"}}'
       : boundary.detail && redactSecrets(boundary.detail);
     const said = boundary.detail ? upstreamSaid(boundary.detail) : undefined;
-    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(boundary.emptyResponse ? { emptyResponse: true as const } : {}) };
+    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}) };
   }
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
 }

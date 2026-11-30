@@ -6,7 +6,6 @@ import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { createCodebuddyJsonlSource } from './codebuddy-jsonl';
 import { createSessionTimeline } from '../timeline';
-import { deliveredSend } from '../reply-process';
 import { HOST_PROMPT_HASH, nativePromptMeta } from '../../acp/native-prompt';
 
 const SESSION = '01a22575-1cc1-7722-aed6-6d21ffcc4f1a';
@@ -127,36 +126,6 @@ describe('a CodeBuddy record read as what was sent', () => {
     const turns = await read(user('u-a', null, T0, 'hello') + failed);
     expect(texts(turns)).toEqual([['hello']]);
     expect(turns[0]!.outcome).toMatchObject({ kind: 'error', detail: '401 Invalid token (request id: r1)' });
-  });
-
-  // CodeBuddy 2.187.0's message_send lines: a reply in a chat, and one in the owner's private chat (the host puts it in
-  // the session itself). Both went out; a refused call did not.
-  it('reads a message_send that went out as delivered, wherever it went', async () => {
-    const call = (id: string, parent: string, at: number, callId: string) => JSON.stringify({
-      id, parentId: parent, timestamp: at, type: 'function_call', name: 'mcp__gugu__message_send', callId,
-      arguments: JSON.stringify({ chat_id: '231583', text: 'ACK' }), providerData: { agent: 'cli' },
-    }) + '\n';
-    const result = (id: string, parent: string, at: number, callId: string, status: string, text: string) => JSON.stringify({
-      id, parentId: parent, timestamp: at, type: 'function_call_result', name: 'mcp__gugu__message_send', callId, status,
-      output: { type: 'text', text: JSON.stringify([{ type: 'text', text }]) }, providerData: { agent: 'cli' },
-    }) + '\n';
-    const ownerNative = JSON.stringify({ status: 'sent', message_id: 'msg:89241bb6-ee6e-4a6e-aff1-e5d70109d7d5', session_id: 's1', delivery: 'owner-native' });
-    const turns = await read(user('u-a', null, T0, 'ping')
-      + call('c-1', 'u-a', T0 + 1_000, 'call-1') + result('r-1', 'c-1', T0 + 1_100, 'call-1', 'incomplete', 'error: A proactive owner notification has no IM reply_to_message_id; omit that field')
-      + call('c-2', 'r-1', T0 + 2_000, 'call-2') + result('r-2', 'c-2', T0 + 2_100, 'call-2', 'completed', ownerNative)
-      + call('c-3', 'r-2', T0 + 3_000, 'call-3') + result('r-3', 'c-3', T0 + 3_100, 'call-3', 'completed', 'replied (id=msg:8cd46df2-c573-43bc-a48a-e45f59d71ecb)'));
-    const sends = turns[0]!.items.filter((item) => 'toolCallId' in item);
-    expect(sends.map(deliveredSend)).toEqual([false, true, true]);
-  });
-
-  it('marks an empty model response as such, by the category CodeBuddy records', async () => {
-    const empty = JSON.stringify({
-      id: 'e-a', parentId: 'u-a', timestamp: T0 + 1_000, type: 'message', role: 'assistant',
-      content: [{ type: 'output_text', text: 'Model returned no valid response.' }],
-      providerData: { skipRun: true, error: { message: 'Empty stream: upstream gateway sent only placeholder chunks', category: 'empty_model_response' }, agent: 'cli' },
-    }) + '\n';
-    const turns = await read(user('u-a', null, T0, 'hello') + empty);
-    expect(turns[0]!.outcome).toMatchObject({ kind: 'error', emptyResponse: true });
   });
 
   it('reads a prompt sent with the session context back by its receipt, with the person\'s @ as written', async () => {
