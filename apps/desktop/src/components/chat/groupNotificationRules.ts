@@ -3,8 +3,6 @@ import type { NotificationLevel } from '@gugu/core/shared/types/chat'
 import type { GroupNotificationRules } from './groupNotificationRuleModel'
 import { chatDb } from '@/lib/supabase'
 import { replica, useReplica } from '@/lib/replica'
-import { useChatStore } from '@/store/chatContext'
-import { useRoomAuthorityRevision } from '@/hooks/useRoomAuthorityRevision'
 
 export type { GroupNotificationRules } from './groupNotificationRuleModel'
 
@@ -28,10 +26,8 @@ export async function readGroupNotificationRules(chatId: string): Promise<GroupN
 const groupNotificationRules = replica({ name: 'groupNotificationRules', scope: 'account',
   read: (_owner: string, chatId: string) => readGroupNotificationRules(chatId), refreshOnFocus: true })
 
-export function useGroupNotificationRules(chatId: string | null, sourceChatId: string | null, userId: string | null) {
+export function useGroupNotificationRules(chatId: string | null) {
   const reading = useReplica(groupNotificationRules, chatId ? [chatId] : null)
-  const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const reload = useCallback(() => chatId ? groupNotificationRules.refresh(chatId) : Promise.resolve(), [chatId])
-  useRoomAuthorityRevision({ chatId, sourceChatId, userId, isRoom: !!chatId, loadGroupCollab: reload, subscribeAccountRevision })
-  return reading.state === 'value' && !reading.error ? reading.value : null
+  return { rules: reading.state === 'value' && !reading.error ? reading.value : null, reload }
 }
