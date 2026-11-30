@@ -1272,6 +1272,7 @@ function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<
       sessionId: sessionOfBinding(binding),
       tabId: binding.tabId,
       pageId: binding.pageId,
+      chatId: binding.conversation,
       embedderId: binding.embedderId,
     },
     action
@@ -2750,7 +2751,9 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'openLink': {
       const { openLink } = await import('./gugu-links');
-      const outcome = await openLink(typeof args.url === 'string' ? args.url : '');
+      // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
+      const page = caller.binding;
+      const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
       if (outcome.kind !== 'opened') {
         throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
       }
