@@ -136,6 +136,13 @@ jobs:
           node scripts/checks/frozen-file-statements.mts "${args[@]}"
       - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
       - run: pnpm typecheck
+      # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
+      # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
+      # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
+      - name: Bundle the phone agent runtimes
+        run: |
+          node scripts/build/build-ios-agent.mjs
+          node scripts/build/build-mobile-agent.mjs
       - run: pnpm lint:source
       - name: Verify e2e and integration spec execution coverage
         run: |
