@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { attachPhoneProjectFolder } from '../../../../apps/desktop/src/mobile/chat/attachPhoneProjectFolder'
+import { attachPhoneProjectFolder } from '../../../apps/desktop/src/mobile/chat/attachPhoneProjectFolder'
 const host = vi.hoisted(() => ({ projects: { inspectProjectPath: vi.fn(), createProject: vi.fn(), bindProjectToGroup: vi.fn(), listProjectFolders: vi.fn(), ensureProjectGroup: vi.fn(), unbindProjectGroup: vi.fn(), deleteProject: vi.fn() }, sessions: { getSessionsForProject: vi.fn() } }))
 vi.mock('@/mobile/partners/projectRpc', () => ({ projectRpcOn: () => host }))
 const device = { device_id: 'target' } as Device

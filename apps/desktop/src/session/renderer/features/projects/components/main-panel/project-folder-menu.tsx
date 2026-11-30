@@ -35,7 +35,7 @@ export function ProjectFolderMenu({ folder, projectName, state, disabled, childr
   const restore = async (detached: ProjectFolder) => {
     try {
       const result = await state.attach(detached.projectId, detached.path);
-      if (!result.ok) throw new Error('message' in result.error ? result.error.message : result.error.type);
+      if (!result.ok) throw new Error(result.error.message);
     } catch (error) { rendererLogger('actions/project-folder-menu').error({ error: error }, 'action failed');
       toast({ tier: 'error', title: translate('projects.folders.errorAttach'), description: messageForUser(error) });
     }
