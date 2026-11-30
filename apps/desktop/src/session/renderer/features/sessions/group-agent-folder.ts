@@ -8,6 +8,11 @@ import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-s
 const SETTINGS_KEY = 'group_agent_folders';
 
 export type GroupFolderChoice = { deviceId: string; projectId: string; workspaceId: string };
+export type GroupCreationFolder = GroupFolderChoice & { path: string };
+const creationFolders = new Map<string, GroupCreationFolder>();
+const creationKey = (chatId: string) => `${replicaAccount().id}:${chatId}`;
+export function selectGroupCreationFolder(chatId: string, folder: GroupCreationFolder) { creationFolders.set(creationKey(chatId), folder); }
+export function takeGroupCreationFolder(chatId: string) { const key = creationKey(chatId); const folder = creationFolders.get(key); creationFolders.delete(key); return folder; }
 type GroupFolderPreference = GroupFolderChoice | { deviceId: string; projectId?: never; workspaceId?: never } | null;
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -37,7 +42,7 @@ export function retryGroupFolderMemory() {
   return ownSettings.refresh('user');
 }
 
-/** A directory already used elsewhere keeps its project and workspace. Only a new project may be bound to this group. */
+/** Existing directories keep their workspace, but must pass the same group binding check as new projects. */
 export async function openGroupFolder(chatId: string, machine: string | null, path: string) {
   const host = rpcOn(machine);
   const inspection = await host.projects.inspectProjectPath({ type: 'local', path });
@@ -53,10 +58,9 @@ export async function openGroupFolder(chatId: string, machine: string | null, pa
     ? result.data.find(({ kind }) => kind === 'root')
     : result.data.find((item) => item.path === path);
   if (!folder) throw new Error(path);
-  if (opened.created) {
-    const binding = await host.projects.bindProjectToGroup(opened.projectId, chatId, null);
-    if (!binding.success) throw new Error(binding.error.message);
-    if (machine) void remoteHostsStore.syncProjects(machine);
-  }
+  // The null checkpoint refuses a project already bound to another group; never silently use or move it.
+  const binding = await host.projects.bindProjectToGroup(opened.projectId, chatId, null);
+  if (!binding.success) throw new Error(binding.error.message);
+  if (machine) void remoteHostsStore.syncProjects(machine);
   return folder;
 }
