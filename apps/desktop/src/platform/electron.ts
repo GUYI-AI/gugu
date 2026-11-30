@@ -232,6 +232,16 @@ export const electronPlatform: AppPlatform = {
   async shareToApps() {
     throw unavailable('Share to other apps')
   },
+  async prepareAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.prepareAccountIdentityMigration(ownerId)
+  },
+  async finishAccountIdentityMigration(ownerId: string) {
+    const api = electronApi()
+    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
+    await api.finishAccountIdentityMigration(ownerId)
+  },
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')

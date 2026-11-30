@@ -21,6 +21,8 @@ export interface SessionCoordinatorDeps {
   restoreSession: (session: { access_token: string; refresh_token: string }) => Promise<{ data: { session: Session | null }; error: unknown }>
   onAuthStateChange: (listener: (event: string, session: Session | null) => void) => { data: { subscription: { unsubscribe: () => void } } }
   prepareSignOut?: () => Promise<void>
+  prepareIdentityMigration?: (ownerId: string) => Promise<void>
+  finishIdentityMigration?: (ownerId: string) => Promise<void>
   signOut: () => Promise<{ error: unknown; signedOutSession?: Session }>
   hydrateUser: (user: User, signal: AbortSignal) => Promise<AuthUser | null>
   publishSession: (event: string, session: Session | null) => void
@@ -202,6 +204,22 @@ export class SessionCoordinator {
     if (!this.active || attempt !== this.interactiveAttempt) return Promise.resolve()
     this.interactiveAttempt += 1
     return this.acceptSession('SIGNED_IN', session, true)
+  }
+
+  /** An in-place identity switch keeps the human owner while changing every
+   * server capability. Hold 401 recovery until the fresh official session lands. */
+  async migrateIdentity(run: (actorId: string) => Promise<Session>): Promise<void> {
+    const original = this.snapshot.session
+    if (!this.active || !original) throw new Error('Identity migration requires a signed-in owner')
+    const attempt = this.beginInteractiveLogin(), release = this.beginAuthHandoff()
+    try {
+      await this.deps.prepareIdentityMigration?.(original.user.id)
+      const session = await run(original.user.id)
+      if (session.user.id !== original.user.id) throw new Error('Identity migration owner changed')
+      await this.acceptInteractiveSession(attempt, session)
+    } finally {
+      try { await this.deps.finishIdentityMigration?.(original.user.id) } finally { release() }
+    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -444,7 +462,10 @@ export class SessionCoordinator {
       try { await this.deps.commitPersistedSession(session, this.generationAbort.signal) }
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
-      const previous = this.snapshot.user?.id === session.user.id ? this.snapshot.user : null
+      const sameIdentity = this.snapshot.user?.id === session.user.id
+        && (this.snapshot.session?.user.app_metadata.gugu_identity_generation ?? 0) === (session.user.app_metadata.gugu_identity_generation ?? 0)
+        && (this.snapshot.session?.user.app_metadata.gugu_account_kind ?? 'personal') === (session.user.app_metadata.gugu_account_kind ?? 'personal')
+      const previous = sameIdentity ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
       else resetAuthSessionBoundary()
@@ -686,6 +707,8 @@ export const sessionCoordinator = new SessionCoordinator({
     const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
     await prepareAndroidPushSignOut()
   },
+  prepareIdentityMigration: owner => platform.prepareAccountIdentityMigration?.(owner) ?? Promise.resolve(),
+  finishIdentityMigration: owner => platform.finishAccountIdentityMigration?.(owner) ?? Promise.resolve(),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
