@@ -13,7 +13,7 @@ import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import type { PaneLayoutNode } from '@renderer/features/tabs/pane-layout-tree';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { BlockHomeColumn, homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { MenuItem } from '@/components/ui/Menu';
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -29,12 +29,12 @@ import {
   blockMinExtent,
   type MentionDrop,
 } from './screen-layout-actions';
-import { BlockGrip, CloseSplitBlock } from './block-grip';
+import { BlockEdgeActions, BlockFrame } from './block-grip';
 import { ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
-import { ComposerVerbDock } from '@renderer/features/sessions/task-dispatch-composer';
+import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-creation';
 import { ProjectBlock } from './project-block';
 import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
@@ -70,7 +70,7 @@ const soleBlock = (pane: Extract<PaneLayoutNode, { type: 'pane' }>): Extract<Pan
   sizes: [100],
 });
 
-/** 一块的占位贴到哪个锚点名上:会话页按这个名字找到自己那块。 */
+/** 一块的内容那一格贴到哪个锚点名上:会话页按这个名字找到自己那块(在那块的家那一列旁边)。 */
 export const blockAnchorName = (blockId: string) => `--${blockId}`;
 
 /** 一个会话页贴到它那块上:四条边对齐那块的四条边(CSS 锚点定位,跟着分界逐帧走,不用量)。 */
@@ -130,26 +130,31 @@ const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayout
   );
 });
 
-/** 一块的占位。会话块是空的(会话页贴在它上面);App 块、项目块在这里画它那条页签条和它的页。 */
+/**
+ * 一块的占位:它的家那一列(@@@block-home)和它的内容。会话块的内容是空的(会话页贴在内容那一格上,所以它在那一列旁边);
+ * App 块、项目块在这里画它那条页签条和它的页。
+ */
 const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) {
+  const { translate } = useSessionMessages();
   const block = screenLayout.blocks.get(blockId);
+  if (!block) return null;
   return (
     <div
-      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--screen-ground,var(--color-background))]"
-      style={{ anchorName: blockAnchorName(blockId) } as CSSProperties}
+      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background))]"
       tabIndex={-1}
       data-screen-block={blockId}
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
-      {block?.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
-      {block?.kind === 'project' ? (
-        <ProjectBlock blockId={blockId} projectId={block.projectId} />
-      ) : null}
-      {block?.kind === 'sample-project' ? (
-        <SampleProjectBlock blockId={blockId} />
-      ) : null}
-      {block?.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
-      {block?.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+      <BlockHomeColumn blockId={blockId} content={block} anchor={{ anchorName: blockAnchorName(blockId) } as CSSProperties}>
+        <BlockFrame blockId={blockId} content={{ ...block, title: '' }} label={translate('screen.gripApp')}
+          menu={block.kind === 'app' ? <AppGripMenu blockId={blockId} tabKind={block.tabKind} /> : undefined}>
+          {block.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
+          {block.kind === 'project' ? <ProjectBlock blockId={blockId} projectId={block.projectId} /> : null}
+          {block.kind === 'sample-project' ? <SampleProjectBlock blockId={blockId} /> : null}
+          {block.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
+          {block.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+        </BlockFrame>
+      </BlockHomeColumn>
     </div>
   );
 });
@@ -161,16 +166,14 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
  */
 const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: string; chatId: string }) {
   const { translate } = useSessionMessages();
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const actions = <ChatPartSlot chatId={chatId} part="actions" className="flex items-center" />;
   return (
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      leading={<BlockGrip blockId={blockId} content={{ kind: 'chat', chatId, title: '' }} label={translate('screen.gripApp')} />}
-      reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-      actionsSlot={<TabBarActionRow>{actions}<CloseSplitBlock blockId={blockId} /></TabBarActionRow>}
+      reserveShellRestoreLane={homeColumnAway(blockId)}
+      actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip
           tab={tab}
@@ -183,11 +186,9 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
         />
       )}
       body={
-        <>
+        <GroupAgentChatBody chatId={chatId}>
           <ChatSlot chatId={chatId} className="flex min-h-0 min-w-0 flex-1 flex-col" />
-          {/* 对话的输入框选了「新任务 / 定时任务」:那个框收起,这里换上对应的框(结果回这个对话)。 */}
-          <ComposerVerbDock chatId={chatId} />
-        </>
+        </GroupAgentChatBody>
       }
     />
   );
@@ -200,24 +201,13 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
 const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: string; tabKind: string }) {
   const { translate } = useSessionMessages();
   const { contribution, label, tooltip, unknown, failed } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const takeAway = () => takeAppOffScreen(tabKind);
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-        leadingSlot={
-          <BlockGrip
-            blockId={blockId}
-            content={{ kind: 'app', tabKind, title: label }}
-            label={translate('screen.gripApp')}
-            menu={<>
-              <MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
-              {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}
-            </>}
-          />
-        }
+        reserveShellRestoreLane={homeColumnAway(blockId)}
+        frameStart
         actionsSlot={
           <TabBarActionRow>
             {contribution ? (
@@ -250,6 +240,14 @@ const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: str
   );
 });
 
+/** An App block's ⋮⋮ menu: its own window, its settings. */
+function AppGripMenu({ blockId, tabKind }: { blockId: string; tabKind: string }) {
+  const { translate } = useSessionMessages();
+  const { contribution } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
+  return <><MenuItem onClick={() => openInWindow({ kind: 'app', tabKind })}>{translate('screen.openInWindow')}</MenuItem>
+    {contribution ? <MenuItem onClick={() => void followLink({ kind: 'app-detail', extensionId: contribution.extensionId })}>{translate('extensions.appSettings')}</MenuItem> : null}</>;
+}
+
 /**
  * 一个对话里的一张 App 页单独占一块(存下来的摆法里有;页签不再开出新的一块):和 App 那一块一样摆,
  * 页仍是那个对话的那张(context 里还是那个群,一辈子不换群,摩擦单 F48)。× = 放回那个对话的页签条。
@@ -259,7 +257,6 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   const { chatId, tabKind, itemId, title } = content;
   const slot = `screen:${blockId}`;
   const { label, tooltip, unknown } = useAppPageTab(extensionSurfaceStore.said(null, slot), tabKind, itemId ? title : undefined, title);
-  const corners = screenLayout.corners(blockId);
   const putBack = () => {
     closeScreenBlock(blockId);
     openPanelItem(chatId, { kind: tabKind, title, ...(itemId ? { itemId, fileName: title } : {}) });
@@ -267,8 +264,8 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-        leadingSlot={<BlockGrip blockId={blockId} content={content} label={translate('screen.gripApp')} />}
+        reserveShellRestoreLane={homeColumnAway(blockId)}
+        frameStart
         actionsSlot={<TabBarActionRow />}
       >
         <TabSlot data-chat-app-block-tab={tabKind}>

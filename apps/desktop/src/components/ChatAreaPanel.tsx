@@ -1,7 +1,7 @@
 import { PhoneConversationHeading } from '../mobile/chat/PhoneConversationHeading'
 import { PhoneGroupAgentCreation } from '../mobile/chat/PhoneNewTask'
 import { viewAnchor } from '@renderer/features/sidebar/inner-sidebar-anchor'
-import { isProjectChat } from '@renderer/features/sidebar/inner-sidebar-scope'
+import { hasOwnMountedFolders } from '@renderer/features/sidebar/inner-sidebar-scope'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useMessageQuote } from '@/hooks/useMessageQuote'
 import { GroupRenameContext, useChatCommands } from './chat/use-chat-commands'
@@ -450,7 +450,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   // 手机输入框上的话题条:群里是群的话题,话题里是来源线的话题(当前这条选中;选「群」= 回到群)。
   const roomId = isTopic ? activeChat.source_chat_id : activeChat.id
-  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind, projectGroup: isProjectChat(activeChat.id) })) && !chrome && !blockHost ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
+  const phoneRoomControls = mobile && roomId && (isTopic || viewAnchor({ kind: 'chat', chatId: activeChat.id, chatKind: activeChat.kind, projectGroup: hasOwnMountedFolders(activeChat.id) })) && !chrome && !blockHost ? <PhoneRoomComposerControls key={roomId} chatId={roomId} topics={topicSurface.topics} topicsReady={topicSurface.topicsReady} current={isTopic ? { chatId: activeChat.id, name: activeChat.name ?? '' } : null} onPick={topic => openTopicChat(topic?.chat_id ?? roomId)} members={drawerMemberProfiles} roster={{ ready: groupCollabSnapshot !== null, failed: groupCollabError !== null, retry: () => { void loadGroupCollab() } }} userId={user?.id ?? null} profileOpener={messageProfile.mainOpener} onOpenAgent={onOpenUserChat} /> : null
 
   return (
     <div ref={surfaceElement} data-chat-surface={activeChatId}

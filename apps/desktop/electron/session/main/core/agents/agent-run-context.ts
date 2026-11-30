@@ -45,8 +45,8 @@ export async function resolveLocalAgentRunContext(
     cwd?: string;
     forLogin?: boolean;
     /**
-     * 只有真会话启动传(#6394):这一家配对的 ACP 桥接还在下载就等它,并经回调把这一步报进启动进度。
-     * 不传 = 不等 —— 模型目录探针这类调用先用随包的桥接,下载在后台接着跑。
+     * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
+     * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
      */
     bridgeWait?: BridgeWait;
   }

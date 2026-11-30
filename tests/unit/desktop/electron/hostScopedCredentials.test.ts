@@ -82,7 +82,7 @@ const deepConsumers = [
   {
     name: 'new MCP bridge',
     run: async (context: AcpEngineRuntimeContext) => {
-      await buildSocialBridge(context, 'agent-b', null, {
+      await buildSocialBridge(context, 'agent-b', {
         host: recordingMcpHost, attachments: testAttachmentUploads(),
         grantKey: 'native:b',
       })
@@ -108,7 +108,7 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
   })
 
   it('rejects a bridge without its attachment host before granting tools', async () => {
-    await expect(buildSocialBridge(fixedContext('A'), 'agent-a', null, {
+    await expect(buildSocialBridge(fixedContext('A'), 'agent-a', {
       host: recordingMcpHost, grantKey: 'missing-uploads',
       // @ts-expect-error Exercise a malformed runtime dependency as well as the required type.
       attachments: undefined,
@@ -122,8 +122,8 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
 
     await buildAgentIdentityBootstrap(A, 'agent-a')
     await buildAgentIdentityBootstrap(B, 'agent-b')
-    await buildSocialBridge(A, 'agent-a', null, { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
-    await buildSocialBridge(B, 'agent-b', null, { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
+    await buildSocialBridge(A, 'agent-a', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:a' })
+    await buildSocialBridge(B, 'agent-b', { host: recordingMcpHost, attachments: testAttachmentUploads(), grantKey: 'native:b' })
 
     expect(mocks.identityTokens).toEqual(['A_TOKEN', 'B_TOKEN'])
     await expect(Promise.all(mocks.mcpContexts.map((context) => {

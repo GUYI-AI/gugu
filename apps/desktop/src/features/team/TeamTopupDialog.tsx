@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { teamCnyCents, teamTopupAmount, type TeamCheckoutIntent, type TeamPayType } from '../../../shared/team-topup'
 import { useTeamSession } from './context'
-import { teamErrorCopy } from './copy'
+import { teamErrorCopy, teamMoney } from './copy'
 import { TeamDialog } from './TeamPrimitives'
 import { createTeamTopupCheckout, openTeamPayment, type OpenTeamPayment } from './topup-checkout'
 
@@ -20,6 +20,8 @@ function moveRadio<T extends number | string>(event: KeyboardEvent<HTMLDivElemen
   choose(values[index]); event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]')[index]?.focus()
 }
 
+const PRESETS = [100, 500, 1000]
+
 export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPayment }: {
   onClose(): void; onSettled(): Promise<void>; openPayment?: OpenTeamPayment
 }) {
@@ -27,6 +29,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
   const teamId = session.context?.team_id ?? '', actorId = user?.id ?? ''
   const checkout = useMemo(() => createTeamTopupCheckout(actorId, teamId, localStorage, openPayment), [actorId, teamId, openPayment])
   const [amountText, setAmountText] = useState('500'), [couponText, setCouponText] = useState(''), [couponCode, setCouponCode] = useState('')
+  const [custom, setCustom] = useState(false), [couponOpen, setCouponOpen] = useState(false)
   const [method, setMethod] = useState<TeamPayType>('alipay'), [intent, setIntent] = useState<TeamCheckoutIntent | null>(null)
   const [initialized, setInitialized] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const [, tick] = useState(0), alive = useRef(true), settled = useRef<string | null>(null)
@@ -64,8 +67,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
       void onSettled().catch(cause => { if (alive.current) setError(teamErrorCopy(cause, t)) })
     } catch (cause) { setError(teamErrorCopy(cause, t)) }
   }, [settledOrder, checkout, onSettled, t, busy, intent, openPayment])
-  const money = (value: string) => new Intl.NumberFormat(i18n.language, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2,
-    minimumFractionDigits: 0 }).format(teamCnyCents(value) / 100)
+  const money = (value: string) => teamMoney(value, i18n.language)
   async function pay() {
     if (!admin || !initialized || busy || (!intent && !current)) return
     setBusy(true); setError(''); setNotice('')
@@ -85,7 +87,7 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     try {
       const original = intent, checked = await checkout.restart()
       if (!alive.current) return
-      setIntent(null); setAmountText(String(original.quote.credits)); setMethod(original.payType)
+      setIntent(null); setAmountText(String(original.quote.credits)); setCustom(!PRESETS.includes(original.quote.credits)); setMethod(original.payType)
       setCouponText(original.quote.couponCode ?? ''); setCouponCode(original.quote.couponCode ?? '')
       setNotice(t(checked.status === 'paid' ? 'paymentPaid' : checked.status === 'pending' ? 'replacementReady' : 'paymentFinished'))
       await onSettled()
@@ -97,43 +99,42 @@ export function TeamTopupDialog({ onClose, onSettled, openPayment = openTeamPaym
     } finally { if (alive.current) setBusy(false) }
   }
   if (!admin) return null
-  const displayed = intent?.quote ?? current
-  return <TeamDialog title={t('recharge')} onClose={() => { if (!busy) onClose() }} actions={<>
-    <Button onClick={onClose} disabled={busy}>{t('close')}</Button>
-    <Button variant="primary" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void (entryExpired ? restart() : pay()) }}>
+  const displayed = intent?.quote ?? current, tile = custom ? 'custom' : amount
+  const choose = (value: number | 'custom') => { setCustom(value === 'custom'); if (value !== 'custom') setAmountText(String(value)) }
+  return <TeamDialog title={t('topUp')} onClose={() => { if (!busy) onClose() }} actions={
+    <Button variant="primary" className="gg-team-topup-pay" disabled={busy || !initialized || (!intent && !current)} onClick={() => { void (entryExpired ? restart() : pay()) }}>
       {busy ? t('creatingPayment') : entryExpired ? t('replacePayment') : intent ? t('continuePayment') : displayed ? t('payAmount', { amount: money(displayed.amountCny) }) : t('pay')}
-    </Button>
-  </>}>
+    </Button>}>
     {notice && <p role="status">{notice}</p>}
     {!intent && <>
       <div className="gg-team-topup-presets" role="radiogroup" aria-label={t('topupPresets')}
-        onKeyDown={event => moveRadio(event, [100, 500, 1000], amount, value => setAmountText(String(value)))}>
-        {[100, 500, 1000].map(value => <Button key={value} variant="option" disabled={busy} role="radio" tabIndex={amount === value || (![100, 500, 1000].includes(amount ?? 0) && value === 100) ? 0 : -1}
-          aria-checked={amount === value} onClick={() => setAmountText(String(value))}>
-          <span>{t('topupCredits', { count: value })}</span>{value >= 500 && <small className="gg-team-topup-rate">{t(value >= 1000 ? 'rate90' : 'rate95')}</small>}
+        onKeyDown={event => moveRadio(event, [...PRESETS, 'custom' as const], tile, choose)}>
+        {[...PRESETS, 'custom' as const].map(value => <Button key={value} variant="option" disabled={busy} role="radio"
+          tabIndex={tile === value ? 0 : -1} aria-checked={tile === value} onClick={() => choose(value)}>
+          <b>{value === 'custom' ? t('topupCustom') : value}</b>
+          <small>{t(value === 'custom' ? 'topupFrom' : value >= 1000 ? 'rate90' : value >= 500 ? 'rate95' : 'creditsUnit')}</small>
         </Button>)}
       </div>
-      <Field.Root disabled={busy}><Field.Label>{t('topupAmount')}</Field.Label>
+      {custom && <Field.Root disabled={busy}><Field.Label>{t('topupAmount')}</Field.Label>
         <Field.Input value={amountText} inputMode="numeric" onChange={event => setAmountText(event.target.value)} />
-        <Field.Description>{t('topupHint')}</Field.Description></Field.Root>
-      <Field.Root disabled={busy}><Field.Label>{t('coupon')}</Field.Label><div className="gg-team-topup-coupon">
+        <Field.Description>{t('topupHint')}</Field.Description></Field.Root>}
+      <div className="gg-team-topup-methods">
+        <div role="radiogroup" aria-label={t('paymentMethod')} onKeyDown={event => moveRadio(event, ['alipay', 'wxpay'] as const, method, setMethod)}>
+          {(['alipay', 'wxpay'] as const).map(value => <Button key={value} role="radio" aria-checked={method === value} tabIndex={method === value ? 0 : -1} disabled={busy}
+            size="sm" variant="ghost" onClick={() => setMethod(value)}>{t(value === 'alipay' ? 'alipay' : 'wxpay')}</Button>)}
+        </div>
+        {!couponOpen && !couponCode && <Button variant="ghost" size="sm" className="gg-team-topup-link" disabled={busy} onClick={() => setCouponOpen(true)}>{t('couponLink')}</Button>}
+      </div>
+      {(couponOpen || couponCode) && <Field.Root disabled={busy}><Field.Label>{t('coupon')}</Field.Label><div className="gg-team-topup-coupon">
         <Field.Input value={couponText} maxLength={64} autoComplete="off" onChange={event => setCouponText(event.target.value)} />
         <Button disabled={busy || !couponText.trim()} onClick={() => { setCouponCode(couponText.trim().toUpperCase()); setError('') }}>{t('applyCoupon')}</Button>
         {(couponText || couponCode) && <Button variant="ghost" disabled={busy} onClick={() => { setCouponText(''); setCouponCode(''); setError('') }}>{t('removeCoupon')}</Button>}
-      </div></Field.Root>
-      <div role="radiogroup" aria-label={t('paymentMethod')} className="gg-team-topup-methods"
-        onKeyDown={event => moveRadio(event, ['alipay', 'wxpay'] as const, method, setMethod)}>
-        {(['alipay', 'wxpay'] as const).map(value => <Button key={value} role="radio" aria-checked={method === value} tabIndex={method === value ? 0 : -1} disabled={busy}
-          variant="option" onClick={() => setMethod(value)}>{t(value === 'alipay' ? 'alipay' : 'wxpay')}</Button>)}
-      </div>
+      </div></Field.Root>}
     </>}
-    {!intent && initialized && amount !== null && quote.state === 'unknown' && <p role="status">{t('quoteLoading')}</p>}
-    {displayed && <div className="gg-team-topup-total" aria-live="polite">
-      <strong>{money(displayed.amountCny)}</strong>
-      <span>{t('topupCredits', { count: displayed.credits })}</span>
-      {displayed.couponCode && <small>{t('couponAccepted', { code: displayed.couponCode, amount: money(displayed.couponDiscountCny) })}</small>}
-      {displayed.credits * 100 > teamCnyCents(displayed.amountCny) && <small>{t('topupSaved', { amount: money(((displayed.credits * 100 - teamCnyCents(displayed.amountCny)) / 100).toFixed(2)) })}</small>}
-    </div>}
+    {!intent && initialized && amount !== null && quote.state === 'unknown' && <p role="status" className="gg-team-muted">{t('quoteLoading')}</p>}
+    {displayed?.couponCode && <p className="gg-team-muted">{t('couponAccepted', { code: displayed.couponCode, amount: money(displayed.couponDiscountCny) })}</p>}
+    {displayed && displayed.credits * 100 > teamCnyCents(displayed.amountCny) && <p className="gg-team-muted" aria-live="polite">
+      {t('topupSaved', { amount: money(((displayed.credits * 100 - teamCnyCents(displayed.amountCny)) / 100).toFixed(2)) })}</p>}
     {!intent && (amount === null || expired || quoteFailure) && <p role="alert" className="gg-team-error">
       {amount === null ? t('topupInvalid') : expired ? t('quoteExpired') : teamErrorCopy(quoteFailure, t)}
       {amount !== null && quote.state !== 'unknown' && <Button variant="ghost" onClick={() => { void quote.retry?.() }}>{t('retry')}</Button>}

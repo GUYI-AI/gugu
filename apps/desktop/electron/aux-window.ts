@@ -51,7 +51,7 @@ function auxWindowOptions(backgroundColor: string): BrowserWindowConstructorOpti
 }
 
 /**
- * 有自己外观与显隐的那几扇子窗(快速聊天小窗:quick-chat-window.ts):按名字认,外观用它自己的,建好交给它管。
+ * 有自己外观与显隐的那几扇子窗(资源监视器):按名字认,外观用它自己的,建好交给它管。
  * 关它们的窗是「收起」,真关(主窗重载)用 destroy。
  */
 export type SpecialAuxWindow = {

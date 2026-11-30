@@ -146,3 +146,38 @@ export function ConnectionSettingsRows({
     </SettingsGroup>
   )
 }
+
+/**
+ * An engine whose only account is its CLI's own sign-in (`agentSignsInOnly`): one row, its status and one button.
+ * The button opens that engine's sign-in (where it asks which of its sign-ins, CodeBuddy's two for instance).
+ */
+export function AccountSignInRow({ agentId, name, description, signedIn, canSignIn, onSignIn, embedded = false }: {
+  agentId: string
+  name: string
+  /** The engine's status line: not signed in, the account, or why it could not be read. */
+  description: ReactNode
+  signedIn: boolean
+  /** Not installed (or not yet read): the button is there but cannot run. */
+  canSignIn: boolean
+  onSignIn: () => void
+  embedded?: boolean
+}) {
+  const { translate } = useSessionMessages()
+  const row = (
+    <SettingsRow
+      title={translate('agentsPage.accountRow', { name })}
+      description={description}
+      control={
+        <Button size="sm" variant="outline" disabled={!canSignIn} onClick={onSignIn} data-testid={`subscription-sign-in-${agentId}`}>
+          {translate(signedIn ? 'subscriptions.connections.signInAgain' : 'subscriptions.connections.signIn')}
+        </Button>
+      }
+    />
+  )
+  if (embedded) return <div className="agent-connection-rows" data-testid={`connection-block-${agentId}`}>{row}</div>
+  return (
+    <SettingsGroup title={translate('agentsPage.accountGroup')} className="agent-connection-settings" data-testid={`connection-block-${agentId}`}>
+      {row}
+    </SettingsGroup>
+  )
+}

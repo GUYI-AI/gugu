@@ -303,6 +303,141 @@ export default {
     "usageWindows": "Usage windows"
   },
   "devices": {
+    "facts": {
+      "attention": "Needs attention",
+      "connection": "Connection",
+      "lastOnline": "Last online",
+      "runsAs": "Runs as",
+      "notices": "Notices",
+      "actions": "What this device can do",
+      "trustRecord": "Previous trust record",
+      "manualTrust": "Verify the fingerprint independently, then follow the instructions below to update the trust record.",
+      "failed": "The device has not reconnected. Check its connection details below and retry."
+    },
+    "recovery": {
+      "notRunning": {
+        "status": "Service stopped",
+        "title": "Start Gugu",
+        "body": "SSH is connected. Start Gugu on this machine to reach your agents again.",
+        "action": "Start and reconnect"
+      },
+      "connected": {
+        "status": "Connected",
+        "title": "Device connected",
+        "body": "Your agents are available on this device."
+      },
+      "unreachable": {
+        "status": "Reconnecting",
+        "title": "Reconnecting to the workstation",
+        "body": "Your agent will sync here when the connection returns.",
+        "action": "Retry now"
+      },
+      "signInRequired": {
+        "status": "Sign-in needed",
+        "title": "Sign in to SSH",
+        "body": "The workstation needs you to sign in again before your agent can reconnect.",
+        "action": "Sign in"
+      },
+      "hostKeyChanged": {
+        "status": "Verify identity",
+        "title": "The device identity changed",
+        "body": "Connection is paused. Verify the new fingerprint independently with your administrator.",
+        "action": "View fingerprint"
+      },
+      "disconnected": {
+        "status": "Disconnected here",
+        "title": "Disconnected on this computer",
+        "body": "Connect again when you need this device.",
+        "action": "Connect"
+      },
+      "refused": {
+        "status": "Connection refused",
+        "title": "The service refused the connection",
+        "body": "SSH is connected. Check the remote service, then try again.",
+        "action": "Reconnect"
+      },
+      "notInstalled": {
+        "status": "Install required",
+        "title": "Install Gugu on this device",
+        "body": "The installer will show the target device and ask before starting.",
+        "action": "Open installer"
+      },
+      "unmapped": {
+        "status": "SSH not configured",
+        "title": "Set up SSH on this computer",
+        "body": "Choose a local SSH connection for this registered device.",
+        "action": "Set up connection"
+      },
+      "notSignedIn": {
+        "status": "Signed out of Gugu",
+        "title": "Sign the device in to Gugu",
+        "body": "SSH is available. The remote service needs a new account authorization.",
+        "action": "Authorize device"
+      },
+      "outdated": {
+        "status": "Update required",
+        "title": "Update the remote service",
+        "body": "Update the service on the device to reconnect.",
+        "action": "Update service"
+      },
+      "updating": {
+        "status": "Updating",
+        "title": "Updating the remote service",
+        "body": "The device will reconnect when its update finishes."
+      },
+      "updateFailed": {
+        "status": "Update failed",
+        "title": "The update did not finish",
+        "body": "You can retry this update.",
+        "action": "Retry update"
+      },
+      "waitingIdle": {
+        "status": "Waiting for agents",
+        "title": "The update is ready",
+        "body": "The device will switch versions once its running agents finish."
+      },
+      "confirmationRequired": {
+        "status": "Restart needed",
+        "title": "The update is ready",
+        "body": "Restarting will temporarily disconnect the device.",
+        "action": "Review restart"
+      },
+      "offline": {
+        "status": "Unreachable",
+        "title": "Cannot reach the workstation",
+        "body": "Check the network or power on the remote device. Your agent stays here.",
+        "action": "Reconnect"
+      },
+      "checking": {
+        "status": "Connecting",
+        "title": "Checking the connection",
+        "body": "Waiting for the device to respond."
+      },
+      "details": "Connection details",
+      "address": "SSH address",
+      "version": "Version",
+      "lastSync": "Agents last synced",
+      "manual": "Run on the device",
+      "verified": "I verified this fingerprint independently",
+      "trust": "Update trust and connect",
+      "promptTitle": "SSH sign-in · {{name}}",
+      "backToTask": "Back to agent",
+      "heartbeat": "Heartbeat",
+      "reportedUpdate": "Last reported update",
+      "manualTrust": "This record needs a manual update. Verify the fingerprint, then follow the instructions under Connection details.",
+      "busy": "Working…",
+      "failed": "The device has not reconnected. Try again or open Connection details.",
+      "startFailed": "The service has not started. Check the service on the device, then retry.",
+      "close": "Done",
+      "fingerprint": "New fingerprint",
+      "title": "Device connection",
+      "dismiss": "Close connection details",
+      "seeUpdate": "Review update",
+      "restartHint": "Restarting may interrupt running agents on this device.",
+      "noVersion": "Not reported",
+      "manualReconnect": "Reconnect after updating the record",
+      "pause": "Disconnect here"
+    },
     "bootTaskFailed": "Agent {{task}} could not resume ({{operation}}): {{message}}. Other agents remain available.",
     "longOffline": "Offline for a long time",
     "configurations": "Versions",
@@ -539,6 +674,12 @@ export default {
       }
     },
     "link": {
+      "afterVerify": "After verifying the fingerprint independently, remove the old entry on this computer and reconnect.",
+      "startService": "Run gugu-server start on the device, then reconnect.",
+      "deviceGone": "This device is no longer in your devices list.",
+      "connectFailed": "Could not reconnect to this device.",
+      "disconnectFailed": "Could not disconnect the device.",
+      "outdated": "Gugu on {{name}} needs an update.",
       "connecting": "Connecting to {{name}} over SSH…",
       "signIn": "Sign in",
       "hostKeyChanged": "{{name}}’s SSH host key changed. Verify the new fingerprint with the device administrator, then update this device’s entry in your SSH known hosts file and retry.",
@@ -554,6 +695,7 @@ export default {
       "reinstall": "Gugu server on {{name}} is too old to update automatically. Run the install command on the device again:",
       "refused": "Gugu server on {{name}} refused the connection.",
       "notSignedIn": "{{name}} is not signed in. Re-add it in Settings → Devices.",
+      "notRunning": "SSH connected. The Gugu service is stopped; open Device settings to reconnect it.",
       "notInstalled": "Gugu server is not installed on {{name}}. Re-add it in Settings → Devices.",
     },
     "approveServer": {
@@ -647,7 +789,7 @@ export default {
       },
       "prompt": {
         "hostKeyTitle": "First connection to this machine",
-        "hostKeyHint": "Continue only if the fingerprint is correct.",
+        "hostKeyHint": "Compare this fingerprint with the one from your administrator or the machine’s console before trusting it.",
         "host": "Host",
         "keyType": "Key type",
         "fingerprint": "Fingerprint",
@@ -748,13 +890,13 @@ export default {
       "back": "Change address",
       "close": "Done"
     },
-    "actions": "More actions",
+    "actions": "Device options",
     "appVersion": "Gugu {{version}}",
     "boundAgents_one": "Also deletes your {{count}} agent on this machine.",
     "boundAgents_other": "Also deletes your {{count}} agents on this machine.",
     "cancel": "Cancel",
-    "cascadeConfirm_one": "Permanently delete this {{count}} agent too",
-    "cascadeConfirm_other": "Permanently delete these {{count}} agents too",
+    "cascadeConfirm_one": "I understand this {{count}} agent will be permanently deleted",
+    "cascadeConfirm_other": "I understand these {{count}} agents will be permanently deleted",
     "checkingAgents": "Checking agents…",
     "copied": "Address copied",
     "assistantPage": {
@@ -994,6 +1136,8 @@ export default {
       "record": "The agent's own record (same time span)",
       "logs": "Local logs (from 10 minutes before, secrets removed)",
       "environment": "Version {{version}}",
+      "device": "Device and window info, recent errors",
+      "notSent": "Not sent",
       "off": "Don't attach diagnostics",
       "failed": "Could not gather diagnostics; this report will carry only your text and images"
     },
@@ -1027,24 +1171,20 @@ export default {
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "Project files stay on the machine. When someone opens one, a copy is uploaded to the cloud for a while. This is how long that copy stays.",
+    "temporaryRetentionHint": "Files sent from this device stay on it. When someone opens one, a copy is uploaded to the cloud for a while. This is how long that copy stays.",
     "settingsTitle": "Settings",
     "kept": "Files marked “Temporary”",
     "keptHint": "How long files marked “Temporary” stay in the cloud before they are deleted. Files marked “Keep” are not deleted on a schedule; when a large unopened one is removed is shown beside “Kept” above. Applies to files sent from now on.",
-    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} project files totaling {{size}}; {{copies}} uploaded to the cloud while others open them.", "machineHintNone": "{{count}} project files totaling {{size}}, with none uploaded to the cloud."},
+    "dashboard": {"title": "Cloud usage", "total": "You uploaded {{count}} files to the cloud", "files_one": "{{count}} file", "files_other": "{{count}} files", "classes": {"temporary": "Temporary", "kept": "Kept"}, "keptRuleLabel": "How kept files are kept", "keptRule": "Kept files are not deleted on a schedule. A file over {{size}} that nobody has opened for {{days}} days is deleted from the cloud; copies on your machines are not affected, and an image keeps its preview. Files marked “Temporary” are deleted after the period set below.", "keptRuleNoExpiry": "Kept files are not deleted from the cloud. Files marked “Temporary” are deleted after the period set below.", "clean": "Delete from cloud…", "cleanTitle": "Delete these files from the cloud?", "cleanNote": "Only the cloud copy is deleted. Files on your machines stay. People in the group will no longer be able to open these files. This cannot be undone.", "confirmClean": "Delete {{size}}", "cancel": "Cancel", "soonTitle": "Expiring soon", "columns": {"name": "Name", "group": "Group", "size": "Size", "expires": "Deleted in"}, "daysLeft_one": "{{count}} day", "daysLeft_other": "{{count}} days", "today": "Today", "showAll": "Show all {{count}}", "showLess": "Show fewer", "machinesTitle": "On your machines", "machinesNote": "Stored on your machines, not in the cloud", "machineHint": "{{count}} files totaling {{size}}; {{copies}} uploaded to the cloud while others open them.", "machineHintNone": "{{count}} files totaling {{size}}, with none uploaded to the cloud."},
     "title": "File storage",
-    "entryHint": "How project groups on your machines keep images and other files, and for how long; next to ordinary groups.",
-    "projectTitle": "Project groups",
-    "machines": "Applies to the files you send into project groups from your computers. Files others send follow their own settings.",
-    "files": "Where project group files are stored",
-    "filesMachine": "On the machine",
+    "entryHint": "Where the files you send are kept, and for how long.",
+    "files": "Files sent from this device",
+    "filesFrom": "Files sent from {{name}}",
+    "filesMachine": "Keep on this device",
     "filesCloud": "Upload to the cloud",
-    "filesMachineHint": "Files stay on the computer you sent them from. When someone opens one, a copy is uploaded to the cloud for a while. While that computer is offline, the file cannot be opened.",
-    "filesCloudHint": "Every file sent is stored in the cloud, as in ordinary groups.",
+    "filesMachineHint": "Files stay on the device they were sent from. When someone opens one, a copy is uploaded to the cloud for a while. While that device is offline, the file cannot be opened.",
+    "filesCloudHint": "Every file sent from this device is stored in the cloud.",
     "temporaryRetention": "Cloud copy when others open a file",
-    "ordinaryTitle": "Ordinary groups",
-    "ordinary": "Files and images are uploaded to the cloud when sent and kept as shown beside “Kept” above. Nothing to adjust here.",
-    "noMachine": "You have no machine bound to a project yet, so only the ordinary group rules apply to you.",
     "retry": "Retry",
     "retentions": {
       "read-once": "Delete after reading",

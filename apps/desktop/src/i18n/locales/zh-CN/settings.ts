@@ -303,6 +303,141 @@ export default {
     "usageWindows": "用量窗口"
   },
   "devices": {
+    "facts": {
+      "attention": "需要处理",
+      "connection": "连接",
+      "lastOnline": "上次在线",
+      "runsAs": "运行身份",
+      "notices": "提醒",
+      "actions": "这台设备能做的事",
+      "trustRecord": "原信任记录",
+      "manualTrust": "请独立核对指纹，再按下方说明更新信任记录。",
+      "failed": "设备尚未重连。请检查下方连接信息后重试。"
+    },
+    "recovery": {
+      "notRunning": {
+        "status": "服务已停止",
+        "title": "启动咕咕服务",
+        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用 Agent。",
+        "action": "启动并重连"
+      },
+      "connected": {
+        "status": "已连接",
+        "title": "设备已连接",
+        "body": "可以在这台设备上继续使用 Agent。"
+      },
+      "unreachable": {
+        "status": "正在重连",
+        "title": "正在重新连接工作站",
+        "body": "连接恢复后，Agent 会在这里继续同步。",
+        "action": "立即重试"
+      },
+      "signInRequired": {
+        "status": "需要登录",
+        "title": "重新登录 SSH",
+        "body": "工作站要求重新验证身份。验证成功后会回到当前 Agent。",
+        "action": "登录 SSH"
+      },
+      "hostKeyChanged": {
+        "status": "待核对指纹",
+        "title": "工作站的身份已变化",
+        "body": "已暂停连接。请找管理员独立核对新指纹。",
+        "action": "查看指纹"
+      },
+      "disconnected": {
+        "status": "本机已断开",
+        "title": "已在这台电脑上断开连接",
+        "body": "需要此设备时，可在这里重新连接。",
+        "action": "连接"
+      },
+      "refused": {
+        "status": "服务拒绝连接",
+        "title": "服务还没有接受连接",
+        "body": "SSH 已连通。检查远端服务后，可以重新连接。",
+        "action": "重新连接"
+      },
+      "notInstalled": {
+        "status": "需要安装",
+        "title": "设备需要安装咕咕服务",
+        "body": "安装向导会展示目标设备，并在开始前请你确认。",
+        "action": "打开安装向导"
+      },
+      "unmapped": {
+        "status": "未配置 SSH",
+        "title": "补全这台电脑的 SSH 配置",
+        "body": "为这台已登记的设备选择本机的 SSH 连接。",
+        "action": "设置连接"
+      },
+      "notSignedIn": {
+        "status": "咕咕已登出",
+        "title": "在远端重新登录咕咕",
+        "body": "SSH 可以使用，远端服务需要重新获得账号授权。",
+        "action": "授权设备"
+      },
+      "outdated": {
+        "status": "需要更新",
+        "title": "服务版本需要更新",
+        "body": "更新设备上的服务后可以恢复连接。",
+        "action": "更新服务"
+      },
+      "updating": {
+        "status": "正在更新",
+        "title": "设备正在更新服务",
+        "body": "更新完成后会自动重连。"
+      },
+      "updateFailed": {
+        "status": "更新未完成",
+        "title": "本次更新没有完成",
+        "body": "可以重试这次更新。",
+        "action": "重试更新"
+      },
+      "waitingIdle": {
+        "status": "等待 Agent 结束",
+        "title": "更新已准备好",
+        "body": "设备会等正在运行的 Agent 结束，再切换版本。"
+      },
+      "confirmationRequired": {
+        "status": "等待重启",
+        "title": "更新已准备好",
+        "body": "重启将暂时中断与设备的连接。",
+        "action": "查看重启影响"
+      },
+      "offline": {
+        "status": "暂时连不上",
+        "title": "还没有连到工作站",
+        "body": "请检查设备的网络或电源。原 Agent 保留在这里。",
+        "action": "重新连接"
+      },
+      "checking": {
+        "status": "正在连接",
+        "title": "正在检查连接",
+        "body": "正在等待设备响应。"
+      },
+      "details": "连接信息",
+      "address": "SSH 地址",
+      "version": "版本",
+      "lastSync": "Agent 上次同步",
+      "manual": "在设备上手动运行",
+      "verified": "我已通过独立渠道核对，指纹一致",
+      "trust": "更新信任并连接",
+      "promptTitle": "SSH 登录 · {{name}}",
+      "backToTask": "返回 Agent",
+      "heartbeat": "设备心跳",
+      "reportedUpdate": "上次上报的更新",
+      "manualTrust": "无法安全地自动更新此记录。请核对指纹后按连接信息里的说明处理。",
+      "busy": "正在处理…",
+      "failed": "设备尚未恢复连接，可以重试或查看连接信息。",
+      "startFailed": "服务尚未启动。请检查设备上的服务，然后重试。",
+      "close": "完成",
+      "fingerprint": "新指纹",
+      "title": "设备连接",
+      "dismiss": "收起连接信息",
+      "seeUpdate": "查看更新",
+      "restartHint": "重启可能中断这台设备上正在运行的 Agent。",
+      "noVersion": "未报告",
+      "manualReconnect": "处理后重新连接",
+      "pause": "在本机断开"
+    },
     "bootTaskFailed": "Agent {{task}} 恢复失败（{{operation}}）：{{message}}。其他 Agent 仍可使用。",
     "longOffline": "长期离线",
     "configurations": "版本",
@@ -539,6 +674,12 @@ export default {
       }
     },
     "link": {
+      "afterVerify": "独立核对指纹后，在本机移除这台设备的旧记录，再重新连接。",
+      "startService": "请在设备上运行 gugu-server start，然后重新连接。",
+      "deviceGone": "这台设备已从你的设备列表移除。",
+      "connectFailed": "未能重新连接这台设备。",
+      "disconnectFailed": "未能断开设备连接。",
+      "outdated": "{{name}} 上的咕咕需要更新。",
       "connecting": "正在经 SSH 连接「{{name}}」…",
       "signIn": "登录",
       "hostKeyChanged": "「{{name}}」的 SSH 主机指纹已变更。请先向设备管理员核实新指纹，确认后更新 SSH 已知主机文件中这台设备的记录，再重试。",
@@ -554,6 +695,7 @@ export default {
       "reinstall": "「{{name}}」上的咕咕 server 版本过旧，无法自动更新。请在该设备上重新运行安装命令：",
       "refused": "「{{name}}」上的咕咕 server 拒绝了连接。",
       "notSignedIn": "「{{name}}」未登录，请在「设置 → 设备」中重新添加。",
+      "notRunning": "SSH 已接通，咕咕服务未运行。可在设备设置中重新连接。",
       "notInstalled": "「{{name}}」上未安装咕咕 server，请在「设置 → 设备」中重新添加。",
     },
     "approveServer": {
@@ -647,7 +789,7 @@ export default {
       },
       "prompt": {
         "hostKeyTitle": "第一次连接这台机器",
-        "hostKeyHint": "请确认指纹无误后再继续。",
+        "hostKeyHint": "请先通过管理员或机器控制台独立核对指纹，再选择信任。",
         "host": "主机",
         "keyType": "密钥类型",
         "fingerprint": "指纹",
@@ -748,13 +890,13 @@ export default {
       "back": "改地址",
       "close": "完成"
     },
-    "actions": "更多操作",
+    "actions": "设备操作",
     "appVersion": "咕咕 {{version}}",
     "boundAgents_one": "将同时删除这台机器上你的 {{count}} 个 Agent。",
     "boundAgents_other": "将同时删除这台机器上你的 {{count}} 个 Agent。",
     "cancel": "取消",
-    "cascadeConfirm_one": "同时永久删除这 {{count}} 个 Agent",
-    "cascadeConfirm_other": "同时永久删除这 {{count}} 个 Agent",
+    "cascadeConfirm_one": "我已了解这 {{count}} 个 Agent 会被永久删除",
+    "cascadeConfirm_other": "我已了解这 {{count}} 个 Agent 会被永久删除",
     "checkingAgents": "正在检查 Agent…",
     "copied": "已复制地址",
     "assistantPage": {
@@ -994,6 +1136,8 @@ export default {
       "record": "Agent 自己的记录（同一时间段）",
       "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
       "environment": "版本 {{version}}",
+      "device": "设备与窗口信息、最近的报错",
+      "notSent": "不发送",
       "off": "不附带诊断信息",
       "failed": "诊断信息没收集到，这次只发送文字和截图"
     },
@@ -1027,24 +1171,20 @@ export default {
     }
   },
   "fileStorage": {
-    "temporaryRetentionHint": "项目文件留在机器上；有人打开时会临时传一份到云端，这份保留多久。",
+    "temporaryRetentionHint": "从这台设备发的文件留在设备上；有人打开时会临时传一份到云端，这份保留多久。",
     "settingsTitle": "设置",
     "kept": "标了「临时」的文件",
     "keptHint": "标了「临时」的文件在云端保存多久，到期自动删除。标了「持续保存」的不按时间删除；没人打开的大文件什么时候从云端删除，见上方「持续保存」旁的说明。只影响之后发的。",
-    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "项目文件 {{count}} 个，共 {{size}}；别人打开时上传到云端的有 {{copies}}。", "machineHintNone": "项目文件 {{count}} 个，共 {{size}}，没有上传到云端的文件。"},
+    "dashboard": {"title": "云端占用", "total": "你上传到云端的文件共有 {{count}} 个", "files": "{{count}} 个", "classes": {"temporary": "临时文件", "kept": "持续保存"}, "keptRuleLabel": "持续保存的规则", "keptRule": "持续保存的文件不按时间删除。{{size}} 以上、{{days}} 天没人打开的文件会从云端删除，机器上的不受影响，图片的缩略图也留着。标了「临时」的文件按下面设置的天数到期删除。", "keptRuleNoExpiry": "持续保存的文件不会从云端删除。标了「临时」的文件按下面设置的天数到期删除。", "clean": "从云端删除…", "cleanTitle": "从云端删除这些文件？", "cleanNote": "仅删除云端副本，你机器上的文件不受影响。群成员将无法打开这些文件。删除后无法恢复。", "confirmClean": "删除 {{size}}", "cancel": "取消", "soonTitle": "即将过期", "columns": {"name": "名称", "group": "群", "size": "大小", "expires": "多久后删除"}, "daysLeft": "还剩 {{count}} 天", "today": "今天", "showAll": "查看全部 {{count}} 个", "showLess": "收起", "machinesTitle": "在你的机器上", "machinesNote": "存在你的机器上，不占云端空间", "machineHint": "文件 {{count}} 个，共 {{size}}；别人打开时上传到云端的有 {{copies}}。", "machineHintNone": "文件 {{count}} 个，共 {{size}}，没有上传到云端的文件。"},
     "title": "文件存储",
-    "entryHint": "你名下机器上的项目群：图片、其他文件怎么存，留多久；和普通群对照。",
-    "projectTitle": "项目群",
-    "machines": "对你从自己的电脑发进项目群的文件生效。别人发的文件，按他自己的设置。",
-    "files": "项目群的文件存在哪",
-    "filesMachine": "留在机器上",
+    "entryHint": "你发的文件存在哪，留多久。",
+    "files": "从这台设备发的文件",
+    "filesFrom": "从「{{name}}」发的文件",
+    "filesMachine": "留在这台设备上",
     "filesCloud": "上传到云端",
-    "filesMachineHint": "文件保存在发送它的电脑上，有人打开时才临时上传一份到云端；该电脑离线时无法打开。",
-    "filesCloudHint": "发出的文件都存到云端，和普通群一样。",
+    "filesMachineHint": "文件保存在发送它的设备上，有人打开时才临时上传一份到云端；该设备离线时无法打开。",
+    "filesCloudHint": "从这台设备发出的文件都存到云端。",
     "temporaryRetention": "别人打开时的云端副本",
-    "ordinaryTitle": "普通群",
-    "ordinary": "文件和图片在发送时上传到云端，按上方「持续保存」旁说明的规则保留。此处无可调整项。",
-    "noMachine": "你尚未绑定项目机器，此处仅适用普通群的规则。",
     "retry": "重试",
     "retentions": {
       "read-once": "读完即删",

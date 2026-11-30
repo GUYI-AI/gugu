@@ -32,21 +32,13 @@ export function MobileFileContextMenu() {
     const selectionRoot = root.querySelector('[data-file-selection]') ?? root
     const selection = root.ownerDocument.getSelection()
     const text = selection?.anchorNode && selection.focusNode && selectionRoot.contains(selection.anchorNode) && selectionRoot.contains(selection.focusNode) ? selection.toString() : ''
-    const context: FileViewerMenuRequest = { action: 'snapshot', requestId: crypto.randomUUID(), selection: { text }, canSelectAll: true }
+    const context: FileViewerMenuRequest = { action: 'snapshot', requestId: crypto.randomUUID(), selection: { text } }
     root.dispatchEvent(new CustomEvent(FILE_VIEWER_MENU_EVENT, { detail: context }))
     const labels = hostCatalog(matchSupportedLocale(i18n.resolvedLanguage) ?? FALLBACK_LOCALE).fileViewerMenu
     const run = async (action: Parameters<Parameters<typeof fileViewerMenuItems>[2]>[0]) => {
       // A different file may have replaced this viewer while the menu was open.
       if (!root.isConnected || root.getAttribute(FILE_VIEWER_ATTRIBUTE) !== id) return
       if (action === 'copy') return platform.writeClipboardText(context.selection.text)
-      if (action === 'select-all' && !context.customSelectAll) {
-        const range = root.ownerDocument.createRange()
-        range.selectNodeContents(selectionRoot)
-        const selected = root.ownerDocument.getSelection()
-        selected?.removeAllRanges()
-        selected?.addRange(range)
-        return
-      }
       root.dispatchEvent(new CustomEvent(FILE_VIEWER_MENU_EVENT, { detail: { ...context, action } }))
     }
     setMenu({ ...at, requestId: context.requestId, items: fileViewerMenuItems(context, labels, run) })

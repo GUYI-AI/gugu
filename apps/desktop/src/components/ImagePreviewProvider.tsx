@@ -22,7 +22,7 @@ import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { fetchBlob, downloadBlob } from '../lib/download'
 import { canWriteImageToClipboard, writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { rendererLogger } from '../lib/log'
-import { holderOfflineText, offlineHolder } from '../lib/fileHost'
+import { holderText, unreadableHolder } from '../lib/fileHost'
 import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reason'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { commandRegistry } from '@renderer/lib/commands/registry'
@@ -90,7 +90,7 @@ async function fetchImageAsPngBlob(url: string): Promise<Blob> {
   })
 }
 
-type ViewerSlide = SlideData & { item: ImageViewerItem; sizeKnown: boolean; warmed?: boolean; upgraded?: boolean; original?: string; fraction?: number; stalled?: boolean; retry?: () => void }
+type ViewerSlide = SlideData & { item: ImageViewerItem; sizeKnown: boolean; warmed?: boolean; upgraded?: boolean; original?: string; fraction?: number; stalled?: boolean; retry?: () => void; why?: string }
 
 function slideFor(item: ImageViewerItem, view: ViewerWindow): ViewerSlide {
   // 另有原图可取时,缩略图的 natural 尺寸不是原图的:不拿它排版
@@ -163,7 +163,7 @@ function viewerOptions(request: ImageViewerRequest, view: ViewerWindow, mobile: 
   }
 }
 
-function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, redraw: () => void, onFileError: (item: ImageViewerItem, error: unknown) => void): void {
+function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, redraw: () => void, onFileError: (item: ImageViewerItem, error: unknown) => Promise<string | null>): void {
   // Every image opens whole: no ratio carries over to the next one (documents still keep theirs). A zoom to read by shows
   // its ratio for a moment (zoom B); the opening and a double click's peek do not.
   pswp.on('beforeZoomTo', ({ destZoomLevel }) => {
@@ -228,6 +228,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
       }
       data.retry = () => {
         data.retry = undefined
+        data.why = undefined
         data.upgraded = false
         data.fraction = undefined
         data.stalled = false
@@ -235,7 +236,10 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, dialogLabel: string, r
         upgrade(index)
         redraw()
       }
-      if (index === pswp.currIndex) { redraw(); onFileError(data.item, error) }
+      if (index !== pswp.currIndex) return
+      redraw()
+      // Why it cannot read (the machine that keeps it is off, or needs an update) stays beside "Read again", not only a toast.
+      void onFileError(data.item, error).then((why) => { if (why && data.retry) { data.why = why; redraw() } })
     })
   }
   const upgradeAround = () => {
@@ -467,7 +471,7 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
         {mobile ? null : close}
       </div>
       {data?.retry || reading ? <div key={index} className="gg-image-viewer__read" data-preview={data?.msrc && !data.fraction && !data.retry ? true : undefined} role="status">
-        {data?.retry ? <Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button> : <>
+        {data?.retry ? <>{data.why}<Button size="sm" onClick={data.retry}>{fileText('chatArea.filePreview.readAgain')}</Button></> : <>
           {fileText(data?.stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')}
           {data?.fraction !== undefined ? <progress className="gg-progress" max={1} value={data.fraction} /> : null}
         </>}
@@ -525,11 +529,13 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
             setViewer(open => open?.pswp === pswp ? { ...open } : open)
           }, (item, error) => {
             const target = item.resource?.target
-            void (async () => {
-              const offline = target?.kind === 'file' ? await offlineHolder(target.itemId, target.version) : null
-              if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return
+            return (async () => {
+              const holder = target?.kind === 'file' ? await unreadableHolder(target.itemId, target.version) : null
+              if (pswp.isDestroying || !pswp.isOpen || request.items[pswp.currIndex] !== item) return null
+              if (holder) return holderText(holder)
               const { t, toast } = latest.current
-              toast(offline ? holderOfflineText(offline) : t('shell.imagePreview.loadFailed'), 'error', offline ? undefined : messageForUser(error))
+              toast(t('shell.imagePreview.loadFailed'), 'error', messageForUser(error))
+              return null
             })()
           })
           let unbindMenu: (() => void) | undefined
@@ -541,7 +547,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
               if (quote) return quote()
               if (resource?.target.kind === 'file' && resource.target.version !== undefined) return quoteChatFile(resource.target.itemId, resource.target.version, null)
               throw new Error('This image has no file reference to quote')
-            }, canSelectAll: false }), (error) => {
+            } }), (error) => {
               log.error({ error: String(error) }, 'image citation failed')
               latest.current.toast(String(error), 'error')
             }) : undefined

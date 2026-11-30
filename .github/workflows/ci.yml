@@ -21,7 +21,7 @@ env:
 jobs:
   # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test.
   # ci-spec-coverage accepts only this exact tests output guard, not arbitrary test conditions.
-  # Manual diagnostic runs always build everything; ci-dev-mac.yml compiles merged dev changes.
+  # Manual diagnostic runs always build everything.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04
@@ -136,6 +136,13 @@ jobs:
           node scripts/checks/frozen-file-statements.mts "${args[@]}"
       - run: node scripts/checks/ui-state-debt-check.mjs --root apps/desktop/src
       - run: pnpm typecheck
+      # The phone agents bundle shared packages: iOS for JavaScriptCore (platform browser, no Node built-ins), Android for
+      # the phone's Node. Their Xcode and Gradle builds do not run on every change, so a shared-package import that breaks
+      # a phone bundle was caught by nothing (40e10ff broke the iOS bundle for a week). esbuild only, seconds.
+      - name: Bundle the phone agent runtimes
+        run: |
+          node scripts/build/build-ios-agent.mjs
+          node scripts/build/build-mobile-agent.mjs
       - run: pnpm lint:source
       - name: Verify e2e and integration spec execution coverage
         run: |
@@ -328,7 +335,7 @@ jobs:
           GUGU_PROJECTION_FFMPEG=$(command -v ffmpeg)
           node --test node/*.node-test.mjs
   session-browser:
-    name: Session browser project (${{ matrix.shard }}/3)
+    name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.tests == 'true'
     # On GitHub-hosted macOS (macos-14 and macos-15 alike) a full session-browser run turns animation,
@@ -339,14 +346,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
+      # Start downloading the browser image while the toolchain installs; setup-playwright's own pull joins this one
+      # (the daemon shares an in-flight pull) and still fails the job if the image cannot be fetched.
+      - run: docker pull --quiet "$PLAYWRIGHT_IMAGE" > "$RUNNER_TEMP/playwright-image-pull.log" 2>&1 &
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-community
       - uses: ./.github/actions/setup-playwright
         with:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
-      - run: node scripts/test-infra/vitest-browser-shards.mjs --project session-browser --shard-group=${{ matrix.shard }}/3 --shards-per-group=4
+      - run: node scripts/test-infra/vitest-browser-shards.mjs --project session-browser --shard-group=${{ matrix.shard }}/4 --shards-per-group=4
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       - name: Upload Chinese migration regression screenshot
         if: ${{ always() && hashFiles('test-results/agent-home-migration-zh.png') != '' }}

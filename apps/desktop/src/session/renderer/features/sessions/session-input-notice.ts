@@ -1,16 +1,26 @@
-import { useEffect, useRef } from 'react';
+import { createElement, Fragment, useEffect, useRef } from 'react';
 import { dismissNotice, notify, type Notice } from '@/lib/notices';
 import { log } from '@renderer/utils/logger';
 
 export type SessionInputNotice = Pick<Notice, 'title' | 'description' | 'tier' | 'action'> & {
   /** Diagnostic only: never forwarded to NoticeHost. */
   diagnostic?: unknown;
+  /** The raw reason, shown folded under `description` for a person who wants it (gugu-dev#1822). */
+  detail?: { label: string; text: string };
   /** A concrete creation result can be more precise than a cached catalog warning. */
   priority?: number;
   inheritAction?: boolean;
   /** The failure being reported. A dismissal holds only for it: a different one after a retry shows again. */
   attempt?: unknown;
 };
+
+function describe(spec: SessionInputNotice): Notice['description'] {
+  if (!spec.detail) return spec.description;
+  return createElement(Fragment, null, spec.description,
+    createElement('details', { className: 'gugu-notice-card-detail' },
+      createElement('summary', null, spec.detail.label),
+      createElement('pre', null, spec.detail.text)));
+}
 
 /** Lifetime bookkeeping for the existing outlet, shared by composers reading the same resource. */
 export function createSessionInputNotices(outlet: {
@@ -35,11 +45,11 @@ export function createSessionInputNotices(outlet: {
   function show(key: string, value: Entry): void {
     const { spec, action } = presentation(value);
     if (!spec || value.closed) return;
-    const signature = JSON.stringify([spec.title, spec.description, spec.tier, action?.label]);
+    const signature = JSON.stringify([spec.title, spec.description, spec.detail?.text, spec.tier, action?.label]);
     if (value.shown === signature) return;
     value.shown = signature;
     outlet.notify({
-      key, title: spec.title, description: spec.description, tier: spec.tier ?? 'error',
+      key, title: spec.title, description: describe(spec), tier: spec.tier ?? 'error',
       action: action && { label: action.label, onClick: () => presentation(value).action?.onClick() },
       ongoing: true,
       onDismiss: () => { value.closed = true; value.shown = undefined; },

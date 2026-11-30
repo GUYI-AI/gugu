@@ -84,6 +84,15 @@ push close and existing local lifecycle stop. The additional dedicated Host
 retirement runner and its four-operation authorization are a separate integration
 step; this change does not register GuguAgent/Push or claim cloud-host withdrawal.
 
+An ordinary publication stop is settled before the next credential write. Its cleanup
+verifies and authorizes with the stored token, so once that token has expired it can
+never succeed. When the next write is the same owner's same Auth session (a refresh)
+and the stored token has expired, the stop is local only: native execution stops and
+the publication-only record is released without remote cleanup, because the owner
+stays on this device and will verify the refreshed token on publication. A different
+Auth session, another owner, sign-out, or a still-valid stored token keeps the verified
+cleanup. `OwnerRefreshAfterStopTests` covers the expired refresh and the other session.
+
 Validation: `OwnerColdRetirementTests` uses private APFS files, an actual fresh
 exec, and an injected identity verifier. It covers persisted blocking, cold
 capability verification, deadline/token/install mismatch, unknown cleanup,

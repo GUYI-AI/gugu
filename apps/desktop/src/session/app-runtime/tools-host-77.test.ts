@@ -168,6 +168,17 @@ describe('an App\'s tools module, served as MCP by gugu (F77)', () => {
     ]);
   });
 
+  it('the agent\'s face address comes from the same stamp (gugu/agentFace, 69); an older host stamps none, none passed', async () => {
+    const seen: unknown[] = [];
+    const client = await served({
+      who: { description: 'Whose face', inputSchema: { type: 'object', properties: {} }, run: (_args: unknown, call: unknown) => (seen.push(call), 'ok') },
+    });
+    const face = 'https://backend.test/functions/v1/face/agent.png';
+    await client.callTool({ name: 'who', arguments: { agentFace: 'forged' }, _meta: { 'gugu/agent': AGENT, 'gugu/agentFace': face } });
+    await client.callTool({ name: 'who', arguments: {}, _meta: { 'gugu/agent': AGENT } });
+    expect(seen.map(callerStamp)).toStrictEqual([{ agent: AGENT, agentFace: face }, { agent: AGENT }]);
+  });
+
   it('a throw is an error answer with its message; no agent, no identity; an unknown tool is said', async () => {
     const client = await served(module);
     expect(await client.callTool({ name: 'follow', arguments: { card: '3' } })).toEqual({

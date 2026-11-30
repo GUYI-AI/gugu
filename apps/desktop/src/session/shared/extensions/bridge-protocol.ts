@@ -185,7 +185,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 67 (app-files-core): `files.replace(file, content, { expectedVersion })` takes a text or JSON document too — its next
 // version, refused (`content-changed`) when the text changed since that version, nothing written; and `files.create` takes
 // no `contentType`: a file's name is its format. An older host refuses a document (`live-text-file`).
-export const EXTENSION_API_VERSION = 67;
+// 68 (app-context-menu.ts): `showContextMenu` with `file`, `selection?` and `place?` is the host's file menu, the App's `items`
+// after it (@@@file-content-menu). An older host draws the App's rows alone.
+// 69 (extension-programs.ts): an agent's tool call to a program carries `_meta['gugu/agentFace']`, that agent's face at a public
+// address (the backend's `face` function). An older host sends no such key.
+export const EXTENSION_API_VERSION = 69;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

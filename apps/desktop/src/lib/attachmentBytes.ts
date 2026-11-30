@@ -3,7 +3,7 @@ import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, show
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
 import { onAccountChange, replica } from './replica'
-import { offlineHolder, type OfflineHolder } from './fileHost'
+import { unreadableHolder, type UnreadableHolder } from './fileHost'
 import { platform } from '../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from './imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
@@ -257,7 +257,7 @@ export type AttachmentView =
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
   | { status: 'missing' }
-  | { status: 'failed'; holder: OfflineHolder | null }
+  | { status: 'failed'; holder: UnreadableHolder | null }
   /** Its sender's upload is still on its way (the bubble keeps looking); unsent: it did not complete. */
   | { status: 'pending' }
   | { status: 'unsent' }
@@ -376,7 +376,7 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
     ;(variant === 'thumb' ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink, metadata)).then(
       bytes => showBytes(bytes, replacing),
       async () => {
-        const holder = source.kind === 'item' ? await offlineHolder(source.itemId, source.version) : null
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
         if (alive) show({ status: 'failed', holder })
       },
     )

@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { page } from 'vitest/browser';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { ScreenFrame, screenDropHandlers } from '@renderer/app/screen-frame';
-import { BlockGrip, blockReturnDropTarget } from '@renderer/app/block-grip';
+import { BlockFrame, blockReturnDropTarget } from '@renderer/app/block-grip';
+import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
 import { blockDropPreview, navigateToGroupRoot, resolveBlockDrop, setBlockDropPreview } from '@renderer/app/screen-layout-actions';
 import { clearDraggedScreenContent, hasDraggedScreenContent, setDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
@@ -14,6 +15,14 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+
+/** A block's ⋮⋮ as its frame gives it (@@@block-frame). */
+function FrameGrip() {
+  return <>{useBlockFrameGrip()}</>;
+}
+function Grip(props: Omit<Parameters<typeof BlockFrame>[0], 'children'>) {
+  return <BlockFrame {...props}><FrameGrip /></BlockFrame>;
+}
 
 // #7052 一屏几块:真组件(ScreenFrame 的 TrackCut)、真几何。判据钉的是 2026-10-09 实机撞过的几件:
 //  · 块与块之间一根 1px 线,和会话列表右边那根同色(owner「怎么会没有任何分割线」→「这么粗的线…不能统一吗」);
@@ -240,6 +249,12 @@ describe('一屏几块的骨架 (#7052)', () => {
     const keep = blockId(closed === 'topic' ? 'group' : 'topic');
     await until('a close action on each side', () => screenLayout.order.every(id => !!button(id)));
     const closing = button(blockId(closed))!;
+    const grip = (id: string) => document.querySelector<HTMLElement>(`[data-screen-block="${id}"] [data-block-grip]`)!;
+    // The × and the ⋮⋮ are one frame: pointing at the × shows the grip too.
+    await page.elementLocator(button(keep)!).hover();
+    await until('the hovered close action reveals its own grip', () =>
+      getComputedStyle(grip(keep)).opacity === '1' && getComputedStyle(grip(blockId(closed))).opacity === '0'
+    );
     const title = closing.closest('[data-screen-block]')!.querySelector<HTMLElement>('[data-chat-workspace-title]')!;
     await page.elementLocator(title).hover();
     await until('only the hovered header reveals its close action', () =>
@@ -460,7 +475,7 @@ describe('一屏几块的骨架 (#7052)', () => {
     const blockId = screenLayout.blockOfSession('g')!;
     const stop = shieldNativeDrags(document, hasDraggedScreenContent, () => {});
     try {
-      root!.render(<BlockGrip blockId={blockId} content={{ kind: 'session', ...s('g'), title: 'G' }} label="grip" />);
+      root!.render(<Grip blockId={blockId} content={{ kind: 'session', ...s('g'), title: 'G' }} label="grip" />);
       await nextFrames(2);
       const grip = host!.querySelector<HTMLElement>('[data-block-grip]')!;
       const dataTransfer = new DataTransfer();
@@ -481,7 +496,7 @@ describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
     root!.render(<>
       <WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>
       {sidebar ? <div data-test-inner-sidebar="" style={{ position: 'fixed', left: 0, top: 600, width: 200, height: 80 }} {...blockReturnDropTarget()} /> : null}
-      <div style={{ position: 'fixed', left: 0, top: 690 }}><BlockGrip blockId={blockId() ?? null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" /></div>
+      <div style={{ position: 'fixed', left: 0, top: 690 }}><Grip blockId={blockId() ?? null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" /></div>
     </>);
     await nextFrames(2);
   };
@@ -500,7 +515,7 @@ describe('⋮⋮ 只在并排时有;拖走 = 取消并排', () => {
     screenLayout.showBeside(s('b'));
     await until('the grip appears once the screen is split', () => grip() !== null);
     // 不在这屏上的(单独成窗的会话页 blockId null)也没有。
-    root!.render(<BlockGrip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
+    root!.render(<Grip blockId={null} content={{ kind: 'session', ...s('a'), title: 'A' }} label="grip" />);
     await nextFrames(2);
     expect(grip()).toBeNull();
   });

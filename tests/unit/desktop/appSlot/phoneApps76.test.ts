@@ -45,6 +45,8 @@ const shell = vi.hoisted(() => ({
   marketCaps: [] as (number | undefined)[],
   /** Each time the store asked the market replica to read again (`marketUpdates.refresh`), by host. */
   marketAsked: [] as string[],
+  /** What each auto-update pass told its listeners (`onAutoUpdated`; appsHere.ts hands it to the window's notices). */
+  noticed: [] as unknown[],
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -204,6 +206,7 @@ beforeEach(() => {
   shell.forgotten = []
   shell.forgetAnswers = true
   shell.dataRemoved = []
+  shell.noticed = []
   shell.token = jwt(ALICE)
   shell.shipped = [manifest('workspace', '1.0.0')]
   shell.packages.clear()
@@ -738,6 +741,7 @@ describe('the phone installs Apps from the market', () => {
     shell.versions.get(record.dir)!.set('manifest.json', new TextEncoder().encode(oldManifest))
     shell.index = JSON.stringify(kept)
     apps = await start()
+    apps.onAutoUpdated((pass) => shell.noticed.push(pass))
     await apps.ready()
     expect(lastList().extensions.find((entry) => entry.id === 'notes')).toBeUndefined()
 
@@ -745,12 +749,15 @@ describe('the phone installs Apps from the market', () => {
     expect(await apps.market.refresh()).toMatchObject({ outcome: 'changed' })
     expect(await settle(() => installedDir('notes') === 'notes@1.1.0')).toBe(true)
     expect(shell.asked).toEqual([])
+    expect(await settle(() => shell.noticed.length > 0)).toBe(true)
+    expect(shell.noticed.at(-1)).toEqual({ updated: [{ id: 'notes', from: '1.0.0', version: '1.1.0' }], asks: [] })
 
     await listAll('notes', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', capabilities: ['files:read'] }])
     await apps.market.refresh()
     await settle(() => false)
     expect(installedDir('notes')).toBe('notes@1.1.0')
     expect(bundleReads()).not.toContain('bundles/notes/1.2.0.zip')
+    expect(shell.noticed.at(-1)).toEqual({ updated: [], asks: [{ id: 'notes', from: '1.1.0', version: '1.2.0' }] })
   })
 
   it('an older version installed stays: 「自动更新」 off, not updated; switched back on, updated at once', async () => {

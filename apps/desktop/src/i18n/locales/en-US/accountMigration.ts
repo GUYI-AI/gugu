@@ -1,0 +1,16 @@
+import type zh from '../zh-CN/accountMigration'
+const en: Record<keyof typeof zh, string> = {
+  enter: 'Move into an organization', leave: 'Return to personal', summary: 'Keep the same account, credits, membership, friends, chats, assistants and files.',
+  retained: 'Your personal account is retained. Friends, private chats, assistants, groups, devices and files keep the same owner.',
+  membership: 'Membership follows your account. It does not become team balance, and its expiry keeps running.',
+  credits: 'Credits move into the team pool. Returning refunds your contribution minus your usage, capped by available team balance, at the original exchange rate.',
+  sessions: 'Confirming settles this computer’s old assistant connections and keeps the conversations. All devices sign in again; this computer switches automatically, and other devices use your original email.',
+  destination: 'Destination', newTeam: 'Create an organization and move in', resume: 'Return to {{name}}', invitation: 'Use a valid invitation', name: 'Organization name', link: 'Invitation link',
+  noOriginal: 'This separate team seat has no original personal account to restore. Sign out and sign in to your personal account.',
+  preview: 'Review migration', loading: 'Reading', committing: 'Moving', confirmEnter: 'Confirm move', confirmLeave: 'Confirm return', back: 'Edit', cancel: 'Cancel',
+  enterAmount: '{{credits}} personal credits become ¥{{amount}} in team balance.', leaveAmount: 'Return ¥{{amount}} from the team, restoring {{credits}} personal credits.',
+  expiry: 'Membership expires {{date}}, unchanged.', noMembership: 'No active personal membership.',
+  unavailable: 'The migration status is unavailable. Try again later.', invalidResponse: 'The migration result is incomplete. Sign in again with your original email to check your identity.',
+}
+
+export default en

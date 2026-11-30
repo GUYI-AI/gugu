@@ -1,3 +1,4 @@
+import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary';
@@ -46,7 +47,6 @@ import { messages, sessions } from '@main/db/schema';
 import type { RemoteSessionCaller, AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { log } from '@main/lib/logger';
-import { rememberBirthGroup } from '@main/core/sessions/birth-groups';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { rememberedProviderOf, resolveSessionProviderSelection, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -175,7 +175,7 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (birth-groups.ts). */
+      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row). */
       chat_id?: string;
     }
   | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
@@ -1140,8 +1140,6 @@ async function createChildSession(input: {
   // own channel.
   //
   // 落行放在所有校验之后:任何一道校验抛了都不该留下一条会话。行落下之后当场挂载(挂不上就撤掉这一行再抛)。
-  // Born in a chat: its identity joins it when first minted (birth-groups.ts).
-  if (input.birthGroup) rememberBirthGroup(sessionId, input.birthGroup);
   const attach = () => attachAgentToSession({
     id: sessionId,
     projectId,
@@ -1158,7 +1156,7 @@ async function createChildSession(input: {
     initialPrompt,
     initialQueue,
     ...(initialQueue ? { startupOrigin: 'session-page' as const, initialMessageId: messageId } : {}),
-    ...(input.birthGroup ? { birthChatId: input.birthGroup.chatId } : {}),
+    ...(input.birthGroup ? { birthGroup: input.birthGroup } : {}),
     runtime: transport,
     deferStart: true,
   }, db, input.relations);
@@ -1854,6 +1852,7 @@ export type SessionDirectRecipientResult = {
    * `queued`: durably in the target's queue (its session takes it when it runs); it is not resent, so do not resend it.
    */
   status: 'delivered' | 'queued' | 'deferred' | 'failed';
+  recipient_note?: string;
   message_id?: string;
   error?: { code: string; message: string };
 };
@@ -1951,13 +1950,14 @@ async function sendSessionMessage(
       if (action.source_link) await rememberActivitySource(target.id, action.source_link);
       // Another recipient or source bookkeeping may have yielded since preflight.
       // Check the committed row immediately before storing even a deferred message.
-      const current = db.select({ archivedAt: sessions.archivedAt }).from(sessions).where(eq(sessions.id, target.id)).get();
+      const current = db.select({ archivedAt: sessions.archivedAt, agentStatus: sessions.agentStatus }).from(sessions).where(eq(sessions.id, target.id)).get();
       if (!current) throw new Error(`Session not found: ${target.id}`);
       if (current.archivedAt) throw new SessionArchivedError();
+      const note = agentReceiptNote(sessionStatus({ ...target, ...current }));
       // 附带:目标已经在运行中就当场按普通发送投出;否则存下来(不叫醒),等它进入运行中那一刻再投(session-deferred-messages.ts)。
       if (plan && 'defer' in plan && !sessionIsWorking(target.id)) {
         storeDeferredMessage({ sessionId: target.id, id: messageId, text: envelope(messageId, text), ...plan.defer });
-        recipients.push({ to: encodeTypedId('session', target.id), status: 'deferred', message_id: messageId });
+        recipients.push({ to: encodeTypedId('session', target.id), status: 'deferred', message_id: messageId, ...(note ? { recipient_note: note } : {}) });
         // 存下之前那一瞬刚进入运行中的,边沿已经过去了:再看一次,在跑就当场冲。
         if (sessionIsWorking(target.id)) void flushDeferredMessages(target.id);
         continue;
@@ -1981,7 +1981,7 @@ async function sendSessionMessage(
         status: admitted ? 'delivered' : queued ? 'queued' : 'failed',
         message_id: result.id,
         ...(admitted || queued
-          ? {}
+          ? (note ? { recipient_note: note } : {})
           : {
               error: result.status === 'outcome-unknown'
                 // 耐久收据停在 dispatching = **仍在飞**,不是失败。塌成 failed 会诱发重发,

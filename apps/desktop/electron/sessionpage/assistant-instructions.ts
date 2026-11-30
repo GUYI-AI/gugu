@@ -7,9 +7,11 @@ import {
   assistantHomePaths, upsertAssistantGuide, withoutAssistantGuide, withDeniedTools, type AssistantHomeKind,
 } from '@gugu/core/shared/assistantPolicy'
 import type { AssistantProductRules } from '@gugu/core/shared/assistantRulesFormat'
-import type { AssistantEngine } from '../../src/lib/assistantHomeIpc'
 import { assistantRules } from '../assistant-rules-resolver'
 import { preserveDamagedAssistantSettings, readAssistantFile, writeAssistantFile } from './assistant-files'
+
+/** Which CLI runs the assistant. */
+export type AssistantEngine = 'claude' | 'codex'
 
 const refreshes = new Map<string, Promise<void>>()
 

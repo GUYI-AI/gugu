@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react'
-import { requestAssistantSetupAfterIntro } from '../../lib/firstRun'
-import { useAuth } from '../../store/auth'
 import { useTranslation } from 'react-i18next'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { AgentAiModelPane } from '../agentsettings/AgentAiModelPane'
@@ -20,26 +18,16 @@ import { onAssistantSettingsSection, takeAssistantSettingsSection } from '../../
 const SECTIONS: readonly ActiveSection[] = ['connectors', 'devices', 'channels']
 
 /**
- * The guide over the App's page starts at the name (D5): the App's own intro, under it, is the first screen the person saw
- * (its 开通, or any route the shell sends there). The one-shot hand-off is left before the guide mounts and takes it.
- */
-function SetupAfterAppIntro({ ownerId }: { ownerId: string }) {
-  useState(() => requestAssistantSetupAfterIntro(ownerId))
-  return <OnboardingSlot />
-}
-
-/**
  * Setting the assistant up, drawn over its App's panel (the App's host layer `assistant-setup`): the setup guide while there
  * is none (name and figure → home → …; the App draws the steps after it). Who it is still being read, or unreadable: said as
  * it is, ❌ taken for none. The layer closes once it is there.
  */
 export function AssistantSetupPage() {
   const { t } = useTranslation('assistant')
-  const { user } = useAuth()
   const { mine, contact } = useAssistantHome()
   // "None" kept from a read whose read again failed is not known now (another device may have made one): unreadable, ❌ the guide.
   const unreadable = !contact && refreshFailure(mine.reading) !== null
-  if (!contact && !unreadable && mine.reading.state === 'value' && !mine.reading.value.agentId) return user?.id ? <SetupAfterAppIntro key={user.id} ownerId={user.id} /> : null
+  if (!contact && !unreadable && mine.reading.state === 'value' && !mine.reading.value.agentId) return <OnboardingSlot />
   return (
     <div data-testid="assistant-setup-page">
       <SettingsNote tone={unreadable ? 'danger' : undefined}>{t(unreadable ? 'identity.unreadable' : 'identity.loading')}</SettingsNote>

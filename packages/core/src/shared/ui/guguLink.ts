@@ -289,7 +289,8 @@ function validAppDetail(target: ExtensionAppDetailLink): boolean {
     && (target.variant === undefined || (target.deviceId !== undefined && APP_VARIANT_NAME_PATTERN.test(target.variant)))
 }
 export type GuguLinkTarget =
-  | ({ kind: 'chat' } & ConversationLink)
+  /** A chat. `beside`, never in the URL: a Ctrl/Cmd-click opens it beside what the screen view shows, as on its row. */
+  | ({ kind: 'chat'; beside?: true } & ConversationLink)
   | ({ kind: 'widget' } & WidgetLink)
   | ({ kind: 'file' } & GroupFileLink)
   | ({ kind: 'app' } & ParsedExtensionLink)
