@@ -28,7 +28,7 @@ import { getEffectiveHotkey, useShortcutOverrides, type CommandId } from '@rende
 import { formatHotkeyText } from '@renderer/lib/ui/shortcut-format'
 import { useToast } from '../toastContext'
 import { useAuth } from '../../store/auth'
-import { formatCredits, useSpendingPower } from '../../lib/billing'
+import { formatCredits, useSpendingPower, type SpendingSnapshot } from '../../lib/billing'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { readShellSlots } from '../../lib/shellSlots'
 import { ME_SLOT_PREFIX } from './MeSlot'
@@ -219,13 +219,25 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
  * the far-left rail had; a dot on my avatar says a contact request waits.
  */
+/**
+ * 「剩余积分」 = what can still be spent (the plan period's remaining credits plus the wallet, less in-flight holds),
+ * the same figure the usage page derives — not the wallet alone, which left out the plan's credits.
+ * undefined = not read yet; null = the read failed. With no period window read (no plan row), the wallet is what is
+ * known, as before.
+ */
+export function menuCredits(spending: Pick<SpendingSnapshot, 'state' | 'balance' | 'power'>): string | null | undefined {
+  if (spending.state === 'unknown') return undefined
+  if (spending.power) return formatCredits(spending.power.spendable)
+  return spending.balance === null ? null : formatCredits(spending.balance)
+}
+
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
   const [open, setOpen] = useState(false)
   const team = useTeamMenuCredits(open)
   const spending = useSpendingPower(team ? null : user)
-  const balance = team ? team.balance : spending.state === 'unknown' ? undefined : spending.balance === null ? null : formatCredits(spending.balance)
+  const balance = team ? team.balance : menuCredits(spending)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const keyboard = useShortcutOverrides()
   const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
