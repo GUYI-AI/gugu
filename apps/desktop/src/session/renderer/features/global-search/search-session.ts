@@ -7,7 +7,7 @@ export type SearchKind = 'media' | 'file' | 'link' | 'mention'
 
 /** A scope that narrows the search: one conversation, one local task, one sender, or one kind of message. */
 export type SearchChip =
-  | { kind: 'in'; chatId: string }
+  | { kind: 'in'; chatId: string; contentOnly?: true }
   | { kind: 'in-task'; taskId: string; title: string }
   | { kind: 'from'; userId: string; name: string }
   | { kind: 'type'; type: SearchKind }

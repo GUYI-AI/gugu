@@ -200,7 +200,6 @@ export type GuguMcpContext = GuguMcpContextBase & (
       supabaseUrl: string
       anonKey: string
       agentId: string
-      threadRootId: string | null
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
@@ -395,7 +394,7 @@ const registeredTools = (server: McpServer) => (server as unknown as { _register
 export async function guguMcpTools(): Promise<Tool[]> {
   const unavailable = async (): Promise<never> => { throw new Error('listing only') }
   const context: GuguMcpContext = {
-    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', threadRootId: null, guguHome: '',
+    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
     getAccessToken: unavailable, runSessionAction: unavailable, runExtensionAction: unavailable,
     webSearch: { available: () => true, run: unavailable },
   }
@@ -421,9 +420,12 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
 }
 
 /** chat, file on this machine, acting agent, its message → the sent message; null when the chat does not keep files here. */
-/** `next`: the folder file this is the next version of, from the version named (message_send with file and file_path). */
+/**
+ * `next`: the folder file this is the next version of, from the version named (message_send with file and file_path).
+ * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
+ */
 export type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
-  next?: ProjectFileNextVersion) => Promise<{ message?: Record<string, unknown> } | null>
+  next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {
   webSearch?: SessionWebSearch
@@ -453,7 +455,6 @@ export interface BuildSocialBridgeDeps {
 export async function buildSocialBridge(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
-  threadRootId: string | null | undefined,
   deps: BuildSocialBridgeDeps,
 ): Promise<AcpMcpServer[]> {
   try {
@@ -481,7 +482,6 @@ export async function buildSocialBridge(
       supabaseUrl,
       anonKey,
       agentId: agentUserId,
-      threadRootId: threadRootId ?? null,
       guguHome: resolveGuguHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,

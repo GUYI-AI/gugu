@@ -299,15 +299,17 @@ export type ProjectFileVersionLookup = (ref: { item_id: string; version?: number
  * Does this device hold this version of a file: the database's version record says so (this account, this device, a
  * project of this device's that is still bound to the file's chat, or its device store). A named version the cache has is
  * answered from it (a version record never changes); anything else is asked of the database, and its answer is cached.
+ * Without `lookup` only the cache answers, with no network: a named version it has, or with none named the newest version
+ * this device keeps, which another device may have moved past. The cache is capped, so its miss is no proof of absence.
  */
-export async function readProjectFile(ref: FileRef, ownerId: string, deviceId: string, env: NodeJS.ProcessEnv = process.env, lookup: ProjectFileVersionLookup): Promise<FileRevision | null> {
+export async function readProjectFile(ref: FileRef, ownerId: string, deviceId: string, env: NodeJS.ProcessEnv = process.env, lookup?: ProjectFileVersionLookup): Promise<FileRevision | null> {
   fileRefKey(ref)
   if (!('item_id' in ref) || !ownerId || !deviceId) return null
   const mapping = await readMapping(env)
   const mine = mapping.files?.[ownerId]
   const cached = mine && Object.hasOwn(mine, ref.item_id) ? mine[ref.item_id] : undefined
-  const answer = ref.version !== undefined && cached?.version === ref.version ? cached
-    : await lookup(ref.version === undefined ? { item_id: ref.item_id } : { item_id: ref.item_id, version: ref.version })
+  const answer = (ref.version === undefined ? !lookup : cached?.version === ref.version) ? cached
+    : await lookup?.(ref.version === undefined ? { item_id: ref.item_id } : { item_id: ref.item_id, version: ref.version })
   if (!answer || answer.item_id !== ref.item_id || ref.version !== undefined && answer.version !== ref.version) return null
   // The cached record of the same version is the same record, with where publication put it in the folder (`workspace`).
   const record = cached && cached.version === answer.version ? cached : answer

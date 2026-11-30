@@ -23,7 +23,6 @@ vi.mock('@/components/settings/FileStorageSection', () => ({ FileStorageSection:
 vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null }));
 vi.mock('@/components/usage/UsageSection', () => ({ UsageSection: () => null }));
 vi.mock('@/components/settings/PermissionsSection', () => ({ PermissionsSection: () => null }));
-vi.mock('@/features/team/TeamSettingsUsage', () => ({ TeamSettingsUsage: () => null }));
 vi.mock('@/features/team/TeamPage', () => ({ TeamPage: () => null }));
 vi.mock('@/mobile/phone-device/PhoneDeviceActionsPage', () => ({ PhoneDeviceActionsPage: () => null }));
 

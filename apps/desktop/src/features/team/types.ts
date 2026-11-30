@@ -35,7 +35,6 @@ export interface CurrentTeamContext extends TeamContext {
 }
 export type CurrentAccountContext = { kind: 'personal' } | CurrentTeamContext
 export interface TeamProfile {
-  realtime_namespace: string
   membership_revision: number
   team: TeamDescriptor
   membership: TeamMembership
@@ -122,6 +121,13 @@ export interface TeamDirectorySummary extends TeamPageResult<TeamDirectoryUsageM
   scope: TeamMonthScope
   unit: { version: 2; currency: 'CNY'; face_value: 1 }
 }
+export interface TeamTopupRecord {
+  out_trade_no: string
+  created_at: string
+  credits: CreditDecimal
+  amount_cny: string
+  status: 'paid' | 'refunded' | 'partially_refunded'
+}
 export interface TeamCapChange { member_id: string; cap_credits: CreditDecimal | null; expected_revision: number }
 export interface TeamCapResult {
   member_id: string
@@ -168,4 +174,6 @@ export interface TeamApi {
   summary(signal?: AbortSignal): Promise<TeamBillingSummary>
   directorySummary(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamDirectorySummary>
   setCaps(members: TeamCapChange[], idempotency_key: string): Promise<{ members: TeamCapResult[] }>
+  /** Administrators' top-up history: orders whose money arrived, newest first. */
+  topupOrders(input?: { cursor?: string; limit?: number }, signal?: AbortSignal): Promise<{ orders: TeamTopupRecord[]; next_cursor: string | null }>
 }

@@ -1,7 +1,10 @@
 import { composeChatDraft } from '@/lib/composeDraft'
 import { widgetContext } from '../../session/shared/extensions/widget-context'
 import { showRendererContentMenu } from '../../lib/contentContextMenu'
-import { appContextMenuOf } from '../../session/shared/extensions/app-context-menu'
+import { appContextMenuOf, appFileMenuItems, appMenuEntries, type AppFileMenu } from '../../session/shared/extensions/app-context-menu'
+import { findContentMenuItem } from '../../session/shared/content-context-menu'
+import { hostCatalog } from '../../../shared/host-localization'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '../../i18n/locale'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
 import { guguLink, guguLinkScheme, linkTargetOf, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
 import { openLinkWith } from '../../session/shared/extensions/open-link'
@@ -585,6 +588,19 @@ export function hostAppFrame(
       (binding) => event({ type: 'schedulesChanged', binding }))
     if (bound) return bound
     if (method === 'dispatch' && args.to && typeof args.to === 'object' && Object.hasOwn(args.to, 'binding')) return phoneBindings.draft(hosted.binding.extensionId, args)
+    // A chat folder's file of this frame as its pill names it, read once per file; a computer's file is not this phone's.
+    const chatFileName = async (ref: AppFileMenu['ref'], version?: number): Promise<FileReference | null> => {
+      const filesChat = 'workspace' in ref ? null : ref.chat ?? chat?.id
+      if (!filesChat) return null
+      const named = selectionNames.get(hosted) ?? new Map<string, FileReference | null>()
+      selectionNames.set(hosted, named)
+      const key = JSON.stringify([ref, version ?? null])
+      if (!named.has(key)) {
+        const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(version === undefined ? {} : { version }) }])
+        named.set(key, pill ? { name: pill.label, target: pill.target } : null)
+      }
+      return named.get(key) ?? null
+    }
     switch (method) {
       // 64 A phone keeps no picture of a widget: its placeholder gives way at the page's first paint (`painted`), as before.
       case 'ready':
@@ -703,17 +719,8 @@ export function hostAppFrame(
         // another machine, is not this phone's to reach — its menu has no Cite or Send (`selectionMenuHere`).
         const pressed = parseSelectionAction(args)
         const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
-        const ref = pressed.file
-        const filesChat = 'workspace' in ref ? null : ref.chat ?? chat?.id
-        if (conversation?.kind !== 'chat' || !filesChat) refused('denied', 'This page\'s selection has no chat to go to')
-        const named = selectionNames.get(hosted) ?? new Map<string, FileReference | null>()
-        selectionNames.set(hosted, named)
-        const key = JSON.stringify([ref, pressed.version ?? null])
-        if (!named.has(key)) {
-          const [pill] = await chatSelectionPills(sendPlatform, filesChat, [{ file: ref, ...(pressed.version === undefined ? {} : { version: pressed.version }) }])
-          named.set(key, pill ? { name: pill.label, target: pill.target } : null)
-        }
-        const file = named.get(key)
+        if (conversation?.kind !== 'chat' || !('workspace' in pressed.file ? null : pressed.file.chat ?? chat?.id)) refused('denied', 'This page\'s selection has no chat to go to')
+        const file = await chatFileName(pressed.file, pressed.version)
         if (!file) refused('not-found', 'This file is not in this chat')
         const { runFileSelection } = await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')
         runFileSelection(hosted.frame, null, { webContentsId: 0, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport })
@@ -866,10 +873,21 @@ export function hostAppFrame(
       case 'showContextMenu': {
         const menu = appContextMenuOf(args)
         const rect = frame.getBoundingClientRect()
-        const picked = await showRendererContentMenu(menu.items, { x: rect.x + menu.x, y: rect.y + menu.y })
+        let answer: string | null = null
+        const appItems = appMenuEntries(menu.items, (id) => { answer = id })
+        // API 68 (@@@file-content-menu): the host's file menu for the frame's file, the App's rows after it, as on a computer.
+        const conversation = selectionConversationOf({ session: session?.id, chat: hosted.binding.chatId })
+        const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
+          hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
+            copy: (text) => platform.writeClipboardText(text),
+            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask),
+          }, appItems) : appItems
+        const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
+        const item = picked === null ? undefined : findContentMenuItem(items, picked)
+        if (item?.enabled !== false) await item?.click?.()
         // A pick is the person's input in this App, as a tap on one of its commands is (@@@command-gesture).
-        if (picked !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
-        return picked
+        if (answer !== null) commandGestureUntil = performance.now() + ACTIVATION_LIFETIME_MS
+        return answer
       }
       case 'filesViewPreferences':
         return files.viewPreferences(chatPlace(args.place), args.showAppData as boolean | undefined)

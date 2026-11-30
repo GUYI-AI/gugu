@@ -12,7 +12,8 @@ export type ConversationSnapshot = {
   threadMessages: MessageItem[]
   loadingThread: boolean
 }
-export type ConversationViewport = { chatId?: string | null; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
+/** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
+export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
@@ -133,11 +134,12 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   readonly subscribe = (chatId: string, listener: Listener, start?: () => () => void, viewport: ConversationViewport = {}): (() => void) => {
     let listeners = this.listeners.get(chatId)
     if (!listeners) this.listeners.set(chatId, listeners = new Map())
-    const first = listeners.size === 0
     const window = this.history(chatId, viewport)
     listeners.set(listener, viewport)
     const stopWindow = window.subscribe(() => listener(window.getSnapshot().messages))
-    if (first && start) this.histories.get(chatId)!.stopReading = start()
+    // One read owner per observed chat: the first viewport that reads starts it, a passive one only on an empty window.
+    const entry = this.histories.get(chatId)!
+    if (start && !entry.stopReading && (!viewport.passive || window.getSnapshot().messages.length === 0)) entry.stopReading = start()
     listener(window.getSnapshot().messages)
     return () => {
       stopWindow(); window.invalidate(); listeners.delete(listener)

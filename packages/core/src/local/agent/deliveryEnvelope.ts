@@ -120,8 +120,8 @@ export type DeliveryMode = 'notice' | 'task'
 type CommonEnvelopeFacts = {
   /** 人读的发信方；`null` = 可展示内容只剩 `fromId` 本身，那一格已经把事实带到了。 */
   from: string | null
-  /** Platform-resolved actor kind; absent when the identity directory did not report it. */
-  fromType?: 'human' | 'agent'
+  /** Platform-resolved actor kind; absent when the identity directory did not report it. `webhook` = a group webhook (#3934). */
+  fromType?: 'human' | 'agent' | 'webhook'
   /** 人读的送达时刻。 */
   at: string
   /** chat 路由的群号锚（服务端认它）；其余渠道缺席。 */
@@ -161,8 +161,6 @@ type CommonEnvelopeFacts = {
   groupRules?: { version: string; text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */
   mode?: DeliveryMode | null
-  /** A system notice intended only for the receiving agent. */
-  agentOnly?: true
   /** session-direct:发信方自己声明的发完以后去向(owner 10-17「相当于一种协议」),不是程序推出的状态。 */
   then?: SessionMessageThen | null
   /** session-direct:发信方说这条回的是哪条(`msg:<uuid>`,它收到的那条信封的 `msg`)。 */
@@ -189,6 +187,12 @@ export type DeliveryEnvelopeFacts = CommonEnvelopeFacts & {
   fromId: string
   /** typed 稳定来源消息 id（`msg:<uuid>`）。retry 幂等归 ledger/receipt/dedup，不归这一格。 */
   messageId: string
+  /**
+   * 这条消息在它的 chat 里的序号(`chat.messages.seq`:插入时由群计数器分配,`UNIQUE (chat_id, seq)`,之后不变;
+   * topic 是单独的 chat,有自己的号)。只有聊天里的一行才有;取自投递手上那一行,❌ 为它另发请求。
+   * 工具里写 `#N` 就指本 chat 的这一条(idPrefix.ts `messageSeqOf`)。
+   */
+  seq?: number | null
 }
 
 /**
@@ -205,8 +209,8 @@ export type DeliveryEnvelopeFacts = CommonEnvelopeFacts & {
  *   （信封就在收件人的 prompt 里）、`cardinality`/`peer_scope`（信封不规定发几条、发给谁）
  *   与 `suggested_peer_session_id`（= `from_id`）都是重复或行为脚本，删。
  *
- * ⚠️ `msg` 是 UUID 不是 seq：`reply_to_message_id` 走 `messages?id=eq.…` 查行，seq 传过去查不到，
- *    砍掉它等于砍掉「带因果回复」这个能力。
+ * `msg` 是 UUID,跨 chat、链接(`source_link`)和存储都认它;`seq` 是它在本 chat 里的短号,工具按
+ * `chat_id + #seq` 换回 UUID —— 两格都留,❌ 拿 seq 顶替 `msg`。
  */
 export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   const attr = (name: string, value: string | null | undefined) =>
@@ -224,13 +228,13 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     attr('whisper_to', facts.whisperTo),
     attr('thread', facts.thread),
     attr('msg', facts.messageId),
+    attr('seq', facts.seq == null ? null : String(facts.seq)),
     attr('widget_id', facts.widgetId),
     attr('source_link', facts.sourceLink),
     attr('at', facts.at),
     attr('listen_mode', facts.listenMode),
     attr('rules', facts.groupRules?.version),
     attr('mode', facts.mode),
-    attr('agent_only', facts.agentOnly ? 'true' : null),
     attr('then', facts.then),
     attr('in_reply_to', facts.inReplyTo),
   ].filter((entry): entry is string => entry !== null)
@@ -304,10 +308,10 @@ export type DeliveryReadFacts = {
   ref: string | null
   thread: string | null
   messageId: string | null
+  seq?: number
   at: string | null
   listenMode: string | null
   mode: string | null
-  agentOnly?: true
   then: string | null
   inReplyTo: string | null
   replyTo: { messageId: string; fromId: string; from: string | null; preview: string } | null
@@ -375,16 +379,6 @@ function parseDeliveryEnvelope(text: string): DeliveryReading | null {
     : source.startsWith('[') ? readRetiredSessionDirect(source) ?? readRetiredBatch(source) : null
   if (!segments) return null
   return { body: segments.map((segment) => segment.body).join('\n\n'), segments }
-}
-
-/** The viewer's copy of a delivery. Keep the original envelope in provider input and records. */
-export function visibleDeliveryText(text: string): string | null {
-  const segments = readDeliveryEnvelope(text)?.segments
-  if (!segments?.some(segment => segment.facts?.agentOnly)) return text
-  if (segments.every(segment => segment.facts?.agentOnly)) return null
-  // Only the XML reader produces agentOnly, in the same order as the individual envelopes.
-  const envelopes = envelopesOf(parseXml(text.trim()))!
-  return mergeDeliveryEnvelopes(envelopes.flatMap((envelope, index) => segments[index]?.facts?.agentOnly ? [] : [envelope.source]))
 }
 
 /**
@@ -538,12 +532,12 @@ function readSegment(envelope: XmlElement): DeliverySegment | null {
       ref: attr('ref'),
       thread: attr('thread'),
       messageId: attr('msg'),
+      ...(/^\d+$/.test(attr('seq') ?? '') ? { seq: Number(attr('seq')) } : {}),
       ...(attr('source_link') ? { sourceLink: attr('source_link')! } : {}),
       ...(attr('widget_id') ? { widgetId: attr('widget_id')! } : {}),
       at: attr('at'),
       listenMode: attr('listen_mode'),
       mode: attr('mode'),
-      ...(attr('route') === 'system' && attr('from_id') === 'system:gugu' && attr('agent_only') === 'true' ? { agentOnly: true } : {}),
       then: attr('then'),
       inReplyTo: attr('in_reply_to'),
       replyTo: reply && replyMsg && replyFromId
@@ -700,6 +694,8 @@ export interface AgentDeliveryEnvelopeInput {
   guguUserId: string
   chatId: string | null
   messageId: string
+  /** The row's own `seq` in its chat, when the row the delivery holds has one. */
+  seq?: number | null
   senderUserId: string | null
   /** Only a system message may have no user sender. */
   contentType?: string | null
@@ -712,6 +708,8 @@ export interface AgentDeliveryEnvelopeInput {
   whisperTo?: readonly string[] | null
   /** App 代发（`gugu.dispatch`）的 App id；不是 = null。 */
   viaApp?: string | null
+  /** 群 Webhook 送来的（#3934）：这一行没有发送者，发信方是这个 Webhook；不是 = null。 */
+  viaWebhook?: { id: string; name: string } | null
 }
 
 export type AgentDeliveryToolNames = {
@@ -802,9 +800,11 @@ export function buildAgentDeliveryEnvelope(
   const messageTool = toolNames.message.trim()
   if (!messageTool) throw new Error('delivery tool names must be non-empty')
   const isSessionDirect = delivery?.kind === 'session-direct'
-  const systemSender = input.senderUserId === null && input.contentType === 'system' && !isSessionDirect
-  if (input.senderUserId === null && !systemSender) {
-    throw new Error('only a system chat message may omit its sender identity')
+  // #3934 a group webhook's message has no identity.users sender either: the webhook itself is the sender.
+  const webhookSender = !isSessionDirect && input.senderUserId === null ? input.viaWebhook ?? null : null
+  const systemSender = input.senderUserId === null && !webhookSender && input.contentType === 'system' && !isSessionDirect
+  if (input.senderUserId === null && !systemSender && !webhookSender) {
+    throw new Error('only a system or webhook chat message may omit its sender identity')
   }
   const chatId = isSessionDirect ? null : input.chatId?.trim() || null
   if (!isSessionDirect && !chatId) throw new Error('chat delivery envelope requires a real chat id')
@@ -816,12 +816,15 @@ export function buildAgentDeliveryEnvelope(
   return renderDeliveryEnvelope({
     route: isSessionDirect ? 'session-direct' : 'chat',
     // @@@envelope-names (#952 回港 #4282) - lead with the human name; keep gugu:N / 群号 as copy-paste CLI anchors.
-    from: systemSender ? 'Gugu' : identityShown(guguIds, input.senderUserId!),
-    // A system event has no addressable identity.users row. Never fabricate user:null.
-    fromId: systemSender ? 'system:gugu' : encodeTypedId('user', input.senderUserId!),
-    ...(!systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
-      ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
+    from: webhookSender ? webhookSender.name : systemSender ? 'Gugu' : identityShown(guguIds, input.senderUserId!),
+    // A system event or a webhook has no addressable identity.users row. Never fabricate user:null.
+    // `webhook:` names the sender and is not an address: nobody can message a webhook (not a TYPED_ID_KINDS entry).
+    fromId: webhookSender ? `webhook:${webhookSender.id}` : systemSender ? 'system:gugu' : encodeTypedId('user', input.senderUserId!),
+    ...(webhookSender ? { fromType: 'webhook' as const }
+      : !systemSender && guguIds.get(input.senderUserId!)?.isAgent !== undefined
+        ? { fromType: guguIds.get(input.senderUserId!)!.isAgent ? 'agent' as const : 'human' as const } : {}),
     messageId: encodeTypedId('msg', input.messageId),
+    seq: isSessionDirect ? null : input.seq ?? null,
     ...(!isSessionDirect && input.contentType === 'widget' && input.widgetId
       ? { widgetId: input.widgetId } : {}),
     at: timestamp,
@@ -930,14 +933,13 @@ export function buildExtensionEnvelope(input: {
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
  * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
-export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string; agentOnly?: true }): string {
+export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string }): string {
   return renderDeliveryEnvelope({
     route: 'system',
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
-    agentOnly: input.agentOnly,
     content: input.content,
   })
 }

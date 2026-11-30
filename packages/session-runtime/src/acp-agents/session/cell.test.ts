@@ -2,6 +2,7 @@ import type { PermissionOptionKind } from '@agentclientprotocol/sdk';
 import { guguBridgeRevert, guguBridgeRevertSince, type AcpAgentApi, type LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { isOk } from '@gugu/session-shared';
 import { noopLogger } from '@gugu/session-shared/logger';
+import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
 import { FakeAcpAgent } from '../acp-test-support';
@@ -974,17 +975,76 @@ describe('SessionCell prompts', () => {
     expect(texts).toContain('hello PROBE-FIRST');
   });
 
-  it('does not re-send an unchanged session context after a replay, but does send a changed one (#6335)', async () => {
+  it('does not send a context the agent session was already sent, and sends a changed one', async () => {
     const context = '<gugu_platform>platform</gugu_platform>';
-    for (const [replayed, expectSent] of [[context, false], ['<gugu_platform>old</gugu_platform>', true]] as const) {
+    for (const [sent, expectSent] of [[nativePromptDigest(context), false], [nativePromptDigest('<gugu_platform>old</gugu_platform>'), true], [undefined, true]] as const) {
       const agent = new FakeAcpAgent();
-      const { cell } = makeCell(agent, { sessionContext: context });
-      cell.beginReplay();
-      cell.push({ kind: 'message', role: 'user', messageId: null, text: replayed });
-      cell.endReplay();
+      const { cell } = makeCell(agent, { sessionContext: context, ...(sent ? { sessionContextSent: sent } : {}) });
       await cell.prompt({ text: 'next' });
-      expect(JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('platform</gugu_platform>') && JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('>platform<')).toBe(expectSent);
+      expect(JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('>platform<')).toBe(expectSent);
+      const user = cell.history().committed.at(-1)!.items.find((item) => item.kind === 'message' && item.role === 'user');
+      expect(user?.kind === 'message' ? user._meta?.[SESSION_CONTEXT_SENT] : null).toEqual(expectSent ? { digest: nativePromptDigest(context), providerSessionId: 'session-1' } : undefined);
     }
+  });
+
+  // @@@replay-is-history
+  describe('a replay is history, never a turn in progress', () => {
+    const replayTurn = (cell: SessionCell, prompt: string, reply: string, messageId: string) => {
+      cell.push({ kind: 'message', role: 'user', messageId: `${messageId}-u`, text: prompt });
+      cell.push({ kind: 'message', role: 'assistant', messageId: `${messageId}-a`, text: reply });
+    };
+
+    it('shows no replayed turn as the active one and tells no change until it ends', () => {
+      const changed = vi.fn();
+      const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onTranscriptChanged: changed } });
+      changed.mockClear();
+      cell.beginReplay();
+      replayTurn(cell, 'first', 'one', 'm1');
+      replayTurn(cell, 'second', 'two', 'm2');
+      expect(cell.history().active).toBeNull();
+      expect(cell.history().committed).toEqual([]);
+      expect(changed).not.toHaveBeenCalled();
+      cell.endReplay();
+      expect(cell.history().active).toBeNull();
+      expect(cell.history().committed.map((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind))).toEqual([['first', 'one'], ['second', 'two']]);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps nothing of the past when the host reads the agent\'s own record', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      cell.beginReplay();
+      cell.useRecordedDeliveries([]);
+      replayTurn(cell, 'first', 'one', 'm1');
+      cell.endReplay();
+      expect(cell.history().committed).toEqual([]);
+      expect(cell.history().active).toBeNull();
+    });
+
+    it('takes the context out of a replayed message whole, however the agent cut it', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      const context = '<gugu_platform>\n- An @-mention or a reply is a request. @all wakes everyone.\n</gugu_platform>';
+      cell.beginReplay();
+      // CodeBuddy 2.187.0: cut at every `@word` into a text piece and a link, the person's words joined onto the last piece.
+      const pieces = (context + 'ask @alice please').split(/@([^\s.,]+)/);
+      pieces.forEach((piece, index) => cell.push(index % 2 === 0
+        ? { kind: 'message', role: 'user', messageId: 'm1-u', text: piece, content: [{ type: 'text', text: piece }], contentMode: 'append' }
+        : { kind: 'message', role: 'user', messageId: 'm1-u', text: '', content: [{ type: 'resource_link', uri: `file://${piece}`, name: piece }], contentMode: 'append' } as never));
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'm1-a', text: 'sure' });
+      cell.endReplay();
+      const [turn] = cell.history().committed;
+      const users = turn!.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []);
+      expect(users.join('')).not.toContain('gugu_platform');
+      expect(users.join('')).not.toContain('or a reply');
+      expect(cell.history().committed).toHaveLength(1);
+    });
+
+    it('drops what an abandoned replay brought', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      cell.beginReplay();
+      replayTurn(cell, 'first', 'one', 'm1');
+      cell.abandonReplay();
+      expect(cell.history().committed).toEqual([]);
+    });
   });
 
   it('interrupt-at-tool-boundary: waits for the running tool, cancels, then sends the message as the next turn (#6335)', async () => {

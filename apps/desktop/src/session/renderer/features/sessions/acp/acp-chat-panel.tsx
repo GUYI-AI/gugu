@@ -1,3 +1,4 @@
+import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
 import { usePermissionMenu } from '@renderer/features/sessions/session-config/use-permission-menu';
@@ -80,6 +81,7 @@ import { useSessionChatLayout } from '@renderer/lib/chat/use-session-chat-layout
 import type { ChatCommands, ChatView } from '@renderer/lib/chat/chat-transcript';
 import { AgentIcon } from '@renderer/lib/components/agent-icon';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
+import { openShellFeedback } from '@renderer/lib/open-shell-feedback';
 import {
   agentGroupLabel,
   sortAgentsByAvailability,
@@ -249,7 +251,12 @@ const ComposerForStore = observer(function ComposerForStore({
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);
   useSessionInputNotice(`session-settings:${store.sessionId}`, inputFailure && { ...inputFailure, attempt: inputFailure });
   const reportInputFailure = useCallback((title: string, diagnostic?: unknown, description?: string) => {
-    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic) ? sessionStartupFailureCopy(diagnostic, translate) : translate('taskError.settingFailedRetry')), diagnostic });
+    // 宿主 / harness 回了原话就说原话(与起会话失败那一页同一个 failureText),❌ 换成一句「没能完成」—— 那等于什么都没说。
+    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic)
+      ? sessionStartupFailureCopy(diagnostic, translate)
+      : typeof diagnostic === 'string' && diagnostic.trim()
+        ? failureText(diagnostic, translate)
+        : translate('taskError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
@@ -1213,6 +1220,7 @@ const ComposerForStore = observer(function ComposerForStore({
         selectedModel={selectedModelOption}
         onModelChange={handleModelChange}
         effortOptionsForModel={effortOptionsForModel}
+        registerModelMenuCommand={registerComposerModelCommand}
         modelMenuOpenRequest={modelMenuRequest}
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
@@ -1747,7 +1755,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     isActive: (element) => !!store && !!element && !!rootRef.current?.contains(element),
     getCommands: () => (['chat.scrollToTop', 'chat.scrollToBottom'] as const).map((id) => ({
       id,
-      execute: () => !isEditableElement(deepActiveElement()) && executeChatViewCommand(viewRef.current, id),
+      execute: () => (id === 'chat.scrollToBottom' || !isEditableElement(deepActiveElement())) && executeChatViewCommand(viewRef.current, id),
     })),
   });
 
@@ -1848,6 +1856,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
       },
       onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
+      // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
+      onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
       canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),

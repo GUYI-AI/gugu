@@ -29,7 +29,7 @@ import {
   blockMinExtent,
   type MentionDrop,
 } from './screen-layout-actions';
-import { BlockGrip, CloseSplitBlock } from './block-grip';
+import { BlockEdgeActions, BlockGrip } from './block-grip';
 import { ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
@@ -137,6 +137,7 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
     <div
       className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--screen-ground,var(--color-background))]"
       style={{ anchorName: blockAnchorName(blockId) } as CSSProperties}
+      tabIndex={-1}
       data-screen-block={blockId}
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
@@ -169,7 +170,7 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
       blockId={blockId}
       leading={<BlockGrip blockId={blockId} content={{ kind: 'chat', chatId, title: '' }} label={translate('screen.gripApp')} />}
       reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-      actionsSlot={<TabBarActionRow>{actions}<CloseSplitBlock blockId={blockId} /></TabBarActionRow>}
+      actionsSlot={<BlockEdgeActions blockId={blockId}>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip
           tab={tab}

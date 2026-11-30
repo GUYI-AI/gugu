@@ -1,6 +1,7 @@
 # Findings of scripts/checks/effect-fetch-state.mts that are not a read put into component state, one line each:
 # `<path under apps/desktop/src>: <kind>(<category>) - <reason>`. Per file and kind there are as many lines as findings.
 # The categories are EXEMPTIONS in effect-fetch-state.mts. Generated from the old markers by convert-markers.py; edit by hand.
+components/FeedbackHost.tsx: effect-flow(command) - each feedback event gathers that report's attachments on this machine once (main: screenshot, records, logs) and opens the form with that result; nothing is polled or re-read
 components/FeedbackModal.tsx: effect-flow(view-state) - restores the unsent draft into the editable form (③ draft: the form owns it afterwards)
 components/ImagePreviewProvider.tsx: effect-flow(lifecycle) - registers the image viewer host; each request opens a modal viewer, and state holds that open viewer's handle (the PhotoSwipe instance and the items it was opened with) until it closes; its offline explanation is asked afresh on purpose (lib/fileHost.ts)
 components/SharePosterDialog.tsx: effect-flow(render) - composites the poster canvas from the QR and avatars in hand (render of content in hand)
@@ -32,7 +33,6 @@ components/session-watch/useSessionRestart.ts: effect-flow(command) - waits for 
 components/settings/AddServerPanel.tsx: effect-flow(command) - a re-login starts the install run once when the panel opens
 components/settings/DevicesSection.tsx: effect-flow(command) - renaming the machine just added once its row appears.
 components/settings/ServerUninstallDialog.tsx: effect-flow(command) - following the uninstall run this dialog started (its progress events).
-components/settings/ServerUninstallDialog.tsx: effect-flow(command) - removing the machine once its uninstall finished.
 components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - starting the WeChat sign-in this dialog is for.
 components/settings/channels/WechatConnectDialog.tsx: effect-flow(command) - polling the sign-in in progress until it finishes.
 components/usage/useUsageData.ts: effect-flow(command) - uploading this device's usage on open; the page shows the readings above, this only says it is syncing.

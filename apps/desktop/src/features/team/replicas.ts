@@ -1,6 +1,5 @@
 import { replica } from '@/lib/replica'
 import { TeamCheckoutError, type TeamTopupOrder } from '../../../shared/team-topup'
-import { TEAM_REALTIME_CONTEXT_CHANGED } from '../../../shared/team-realtime'
 import { TeamApiError } from './errors'
 import { teamApi } from './runtime'
 import type { CurrentTeamContext, TeamMemberState, TeamProfile } from './types'
@@ -26,11 +25,6 @@ export const teamSession = replica({
   },
   refreshOnFocus: true,
   refreshEvery: 30_000,
-  watch: { start: () => {
-    const refresh = () => { void teamSession.refresh() }
-    window.addEventListener(TEAM_REALTIME_CONTEXT_CHANGED, refresh)
-    return () => window.removeEventListener(TEAM_REALTIME_CONTEXT_CHANGED, refresh)
-  } },
 })
 
 /** One page of the team directory with its usage (the settings page), for a search; page by cursor (null = the first). */
@@ -62,6 +56,14 @@ export const teamUsagePage = replica({
   tags: [TEAM],
   read: (_owner, _teamId: string, _scope: string, cursor: string | null) =>
     teamApi.myUsage({ cursor: cursor ?? undefined, limit: 50 }),
+})
+
+/** One page of the team's top-up history (administrators), newest first; page by cursor (null = the first). */
+export const teamTopupOrdersPage = replica({
+  name: 'teamTopupOrdersPage',
+  scope: 'account',
+  tags: [TEAM],
+  read: (_owner, _teamId: string, limit: number, cursor: string | null) => teamApi.topupOrders({ cursor: cursor ?? undefined, limit }),
 })
 
 /** The price of a top-up of this many credits (with a coupon). */

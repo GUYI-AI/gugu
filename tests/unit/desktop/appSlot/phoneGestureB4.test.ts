@@ -232,7 +232,8 @@ describe('the phone refuses a verb outside the gesture it needs, in the same sen
   it.each([['picked', 'copy-link', true], ['dismissed', undefined, false]] as const)('a %s menu of the App lends its gesture: %s', async (_, actionId, lends) => {
     vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
     activation.isActive = false
-    const opened = (event: Event) => finishRendererContentMenu((event as CustomEvent<{ requestId: string }>).detail.requestId, actionId)
+    // The host menu keeps an App's rows apart from its own (`app:` ids); the App is answered its own id.
+    const opened = (event: Event) => finishRendererContentMenu((event as CustomEvent<{ requestId: string }>).detail.requestId, actionId && `app:${actionId}`)
     window.addEventListener(RENDERER_CONTENT_MENU_OPEN, opened)
     try {
       expect(await call('showContextMenu', { x: 1, y: 1, items: [{ id: 'copy-link', label: 'Copy link' }] })).toMatchObject({ ok: true, value: actionId ?? null })

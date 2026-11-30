@@ -31,7 +31,6 @@ import {
   identityShown,
   mergeDeliveryEnvelopes,
   type AgentDeliveryToolNames,
-  type ChatEnvelopeInfo,
   type GuguIdentity,
 } from './deliveryEnvelope'
 import { markAgentDeliveredMessageRead, type AgentDeliveredMessageRead } from './deliveredReadMarkers'
@@ -79,6 +78,8 @@ export interface AgentInboxUnreadRow {
   isWhisper: boolean
   /** App 以人的名义送来的那一行(`gugu.dispatch`,#6835):App 的 extension id。 */
   viaApp?: string | null
+  /** 群 Webhook 送来的那一行(#3934,没有发送者):Webhook 的 id 与它此刻的名字。 */
+  viaWebhook?: { id: string; name: string } | null
   /**
    * #7290 附件消息指向群文件夹的条目与版本(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
    * (fileRefOf 要求库回这两列);本机会话直投的行不是附件,没有。
@@ -162,7 +163,7 @@ export interface AgentInboxReaderDeps {
   /** Host-owned durable refusal intervals; suppressed rows are never marked read. */
   sessionArchival?: (agentUserId: string) => SessionArchivalState | null | Promise<SessionArchivalState | null>
   /** Host persists refused message IDs separately from read receipts. */
-  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string) => boolean | Promise<boolean>
+  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string, cloudRevision?: number) => boolean | Promise<boolean>
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   /** conversation 键控注入口(host 提供)。抛异常只拒收本项，保持未读、记录失败并披露，后续项继续；三态见类型。 */
@@ -305,6 +306,15 @@ function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; f
   }
 }
 
+/** pull_agent_inbox_v2 returns the webhook's name beside its id; an id without a name is a broken row. */
+function webhookOf(raw: Record<string, unknown>): AgentInboxUnreadRow['viaWebhook'] {
+  if (raw.via_webhook === null || raw.via_webhook === undefined) return null
+  if (typeof raw.via_webhook !== 'string' || typeof raw.via_webhook_name !== 'string' || !raw.via_webhook_name) {
+    throw new Error('pull_agent_inbox_v2 returned a webhook message without its webhook name')
+  }
+  return { id: raw.via_webhook, name: raw.via_webhook_name }
+}
+
 export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnreadRow {
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
@@ -331,6 +341,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
       : null,
     isWhisper: raw.is_whisper === true,
     viaApp: text(raw.via_app) || null,
+    viaWebhook: webhookOf(raw),
     ...fileRefOf(raw),
     sendGroupId: text(raw.send_group_id),
     sendGroupSize: num(raw.send_group_size),
@@ -561,12 +572,13 @@ export function __pullOnceUnguardedForTests(
   return pullOnce(agentUserId, deps)
 }
 
-async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<boolean> {
-  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt)) || sessionArchiveRefusesMessage(state, row.createdAt)
+async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<boolean> {
+  const revision = row.localSessionDirect || row.app ? undefined : cloudRevision
+  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt, revision)) || sessionArchiveRefusesMessage(state, row.createdAt, revision)
 }
 
-async function filterArchivedRows(agentUserId: string, rows: AgentInboxUnreadRow[], state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<AgentInboxUnreadRow[]> {
-  const refused = await Promise.all(rows.map((row) => refusesArchivedRow(agentUserId, row, state, deps)))
+async function filterArchivedRows(agentUserId: string, rows: AgentInboxUnreadRow[], state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<AgentInboxUnreadRow[]> {
+  const refused = await Promise.all(rows.map((row) => refusesArchivedRow(agentUserId, row, state, deps, cloudRevision)))
   return rows.filter((_, index) => !refused[index])
 }
 
@@ -578,7 +590,8 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
 
 async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInboxPullResult> {
   if (deps.recipientIsRegistered && !(await deps.recipientIsRegistered(agentUserId))) return { pulled: 0, injected: 0, verdict: 'not-now' }
-  if ((await deps.sessionArchival?.(agentUserId))?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
+  const beforeFetch = await deps.sessionArchival?.(agentUserId)
+  if (beforeFetch?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const fetchUnread = deps.fetchUnread ?? ((input: AgentInboxFetchInput) =>
     fetchUnreadViaRpc(input, deps.accessToken))
   const localRows = deps.fetchLocalUnread ? await deps.fetchLocalUnread(agentUserId) : []
@@ -602,8 +615,8 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     if (rawRows.length === 0) break
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
     if (archival?.archivedAt) { verdict = 'not-now'; break }
-    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps), deps)
-    const batchResult = await injectBatch(agentUserId, unclaimed, deps)
+    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps, beforeFetch?.cloudRevision), deps)
+    const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
     if (batchResult.completion) completions.push(batchResult.completion)
@@ -715,6 +728,7 @@ async function injectBatch(
   agentUserId: string,
   pulledRows: AgentInboxUnreadRow[],
   deps: AgentInboxReaderDeps,
+  cloudRevision?: number,
 ): Promise<{ injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }> {
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
@@ -822,7 +836,7 @@ async function injectBatch(
       unit = sendUnit(entries)
     }
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
-    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps)))).some(Boolean)) {
+    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
       return { injected, verdict: 'not-now', ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
     }
     if ('preparationError' in unit) { await reject(unit.members, unit.text, unit.preparationError); continue }
@@ -972,7 +986,7 @@ async function prepareMessage(
       const seed = threadSeedCache.get(key) ?? (async () => {
         try {
           const threadRows = await fetchThreadMessages(row.chatId, effectiveThreadRoot)
-          const senders = [...new Set(threadRows.map((entry) => entry.senderUserId))]
+          const senders = [...new Set(threadRows.flatMap((entry) => entry.senderUserId ?? []))]
           const labels = deps.resolveGuguIds
             ? await deps.resolveGuguIds(senders, deps.accessToken).catch((error: unknown) => {
                 log.warn({ err: error instanceof Error ? error.message : String(error) }, 'thread-bootstrap identity resolve failed')
@@ -1017,6 +1031,7 @@ async function prepareMessage(
       guguUserId: agentUserId,
       chatId: row.chatId,
       messageId: row.id,
+      seq: row.seq,
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
@@ -1027,49 +1042,7 @@ async function prepareMessage(
       threadRootId: effectiveThreadRoot,
       whisperTo: row.isWhisper ? row.toUserIds : null,
       viaApp: row.viaApp ?? null,
-    },
-    identities,
-    chat,
-    formatDeliveryTimestamp(row.createdAt),
-    null,
-    toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), messageContext, groupRules },
-  )
-  return {
-    row,
-    envelope: threadContext
-      ? rebuildEnvelopeWithThreadContext(agentUserId, row, content, identities, chat, toolNames, threadContext, messageContext, groupRules)
-      : envelope,
-    ...(bootstrapKey ? { bootstrapKey } : {}),
-  }
-}
-
-function rebuildEnvelopeWithThreadContext(
-  agentUserId: string,
-  row: AgentInboxUnreadRow,
-  content: string,
-  identities: Map<string, GuguIdentity>,
-  chat: ChatEnvelopeInfo,
-  toolNames: AgentDeliveryToolNames | undefined,
-  threadContext: string,
-  messageContext: string | undefined,
-  groupRules: { version: string; text: string | null } | null,
-): string {
-  return buildAgentDeliveryEnvelope(
-    {
-      guguUserId: agentUserId,
-      chatId: row.chatId,
-      messageId: row.id,
-      senderUserId: row.senderUserId,
-      contentType: row.contentType,
-      widgetId: row.widgetId,
-      content,
-      replyTo: row.replyToMessageId && row.replyToSenderUserId
-        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
-        : null,
-      threadRootId: row.threadRootId ?? (row.isThreadRoot ? row.id : null),
-      whisperTo: row.isWhisper ? row.toUserIds : null,
-      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
     },
     identities,
     chat,
@@ -1078,6 +1051,7 @@ function rebuildEnvelopeWithThreadContext(
     toolNames,
     { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
   )
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
 }
 
 /**

@@ -15,10 +15,10 @@ export default {
   },
   "needsYou": {
     "title": "需要你处理",
-    "waitingTasks": "等待你处理的任务",
+    "waitingTasks": "等待你处理的 Agent",
     "count": "需要你处理 · {{count}}",
     "loading": "正在读取请求…",
-    "sourceTask": "来自任务 · {{title}}"
+    "sourceTask": "来自 Agent · {{title}}"
   },
   "actions": {
     "copiedAgentId": "已复制 Agent ID",

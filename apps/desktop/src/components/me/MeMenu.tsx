@@ -14,7 +14,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
-import { ChevronDown, ChevronRight, Settings, UserRound } from '@/lib/icons'
+import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
 import { ASSISTANT_APP_ID, assistantEntryUnread, openAssistantEntry, useAssistantEntryTarget } from '../../lib/assistantEntry'
 import { ASSISTANT_PROMOTED } from '@shared/extensions/assistant-entry'
 import { useChatStore } from '../../store/chatContext'
@@ -36,6 +36,7 @@ import { formatCredits, useSpendingPower } from '../../lib/billing'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { readShellSlots } from '../../lib/shellSlots'
 import { ME_SLOT_PREFIX } from './MeSlot'
+import { useTeamMenuCredits } from '@/features/team/menuCredits'
 import '../Sidebar.css'
 import './MeMenu.css'
 import '../../i18n/registerVoiceNotesCatalog'
@@ -252,8 +253,10 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
-  const spending = useSpendingPower(user)
   const [open, setOpen] = useState(false)
+  const team = useTeamMenuCredits(open)
+  const spending = useSpendingPower(team ? null : user)
+  const balance = team ? team.balance : spending.state === 'unknown' ? undefined : spending.balance === null ? null : formatCredits(spending.balance)
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const keyboard = useShortcutOverrides()
   const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
@@ -280,16 +283,16 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
         <Popover.Popup className="gg-me-pop" data-testid="me-menu">
           <div className="gg-me-blk gg-me-who">{face(52)}<b>{name}</b></div>
           <div className="gg-me-blk">
-            <div className="gg-me-credits-label">{t('usagePopover.credits')}</div>
+            <div className="gg-me-credits-label">{team?.label ?? t('usagePopover.credits')}</div>
             <div className="gg-me-credits">
               {!user ? t('usagePopover.signedOut')
-                : spending.state === 'unknown' ? <Unknown className="h-6 w-24" />
-                  : spending.balance === null ? <span role="status">{t('usagePopover.readFailed')}</span>
-                    : formatCredits(spending.balance)}
+                : balance === undefined ? <Unknown className="h-6 w-24" />
+                  : balance === null ? <span role="status">{t('usagePopover.readFailed')}</span> : balance}
             </div>
+            {team?.note && <div className="gg-me-credits-label">{team.note}</div>}
             <Button variant="secondary" className="mt-2 w-full" data-testid="sidebar-usage"
-              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }}>
-              {t('usagePopover.fullUsage')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: team?.section ?? 'usage' } })) }}>
+              {team?.action ?? t('usagePopover.fullUsage')}
             </Button>
           </div>
           <div className="gg-me-blk">
@@ -299,6 +302,8 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
               testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
             <MeApps showSessions={showSessions} close={close} />
             <div className="gg-me-sep" />
+            <MeRow icon={<MessageSquare size={19} />} label={t('shell.feedback')}
+              onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />
             <MeRow icon={<Settings size={19} />} label={t('shell.settings')} keyHint={hotkeyText('app.settings')}
               testId={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
           </div>

@@ -38,7 +38,7 @@ import { advanceReadWatermark, advanceSeenReadWatermark, chatReadsWhole, wholeRe
 import { subscribeChatLineRevisions } from '../lib/accountRevisionListeners'
 import { chatOnScreen, isChatOnScreen, isChatShown, isAppActive, useWatchAppActive } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
-import { useChatConversation, type ChatConversationAccess } from './useChatConversation'
+import { useChatLine, type ChatConversationAccess } from './useChatConversation'
 import { useActiveChatTransitionState } from './activeChatTransition'
 import { fetchChatHistoryPage, restoreChatHistoryAnchor, fetchThreadMessages, openCachedChatWindow, useChatWindowCache, type WindowObserver } from './chatWindowPublication'
 import {
@@ -82,7 +82,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const cancelChatOpenRef = useRef<(chatId: string, error: Error) => void>(() => undefined)
   const unreadNavigationRef = useRef<ReturnType<typeof useChatUnreadStreamNavigation> | null>(null)
   const activeThreadRootIdRef = useRef<string | null>(null)
-
   // Account facts/read ownership are shared; history and navigation belong to each presenter.
   const { cache } = useChatWindowCache(userId)
   const startConversationRef = useRef<(chatId: string) => () => void>(() => () => undefined)
@@ -852,8 +851,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     else await revalidateWindowOverlays(id)
   }, [cache, refreshMessages, revalidateWindowOverlays])
   useChatCatchupResume(catchupPriority, loadChats, refreshOnResume, { get current() { return chatOnScreen() } }, getImRepository)
-  const line = useChatConversation(activeChatId, conversations)
-  const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null
+  const line = useChatLine(activeChatId, conversations, chats, subscribeAccountRevision)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages
   hasMoreOlderRef.current = line.hasMoreOlder
@@ -868,7 +866,6 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         identitiesById,
         chats,
         activeChatId,
-        activeChat,
         ...line,
         loadingChats: chatsLoad === 'loading', chatsLoadFailed: chatsLoad === 'failed', chatsRead: chatsLoad === 'idle',
         setActiveChatId,

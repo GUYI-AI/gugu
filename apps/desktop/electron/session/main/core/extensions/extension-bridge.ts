@@ -52,6 +52,7 @@ import {
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/extensions/file-sync';
@@ -62,7 +63,7 @@ import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-ho
 import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type FileOpenerCandidate } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
-import { rosterMoved, type MemberChange } from '@shared/extensions/app-files-core';
+import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
 import { agentReport } from '@shared/extensions/agent-view';
 import { stopResourceWatches } from './app-resource-watches';
@@ -1979,21 +1980,25 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
 }
 
 /**
- * A press on a page's selection menu: the conversation it goes to, and the file named for its readers (`fileReferenceOf`,
- * once per file; a chat file checked against the chat as its pill is read). A file of another place is refused.
+ * A file of this page's own places (another place's is refused): the conversation its quotes go to, and the file named for
+ * its readers (`fileReferenceOf`, once per file; a chat file checked against the chat as its pill is read). Null where none.
  */
-async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+async function pageFile(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
   const { conversation, folders, own } = selectionPlace(page, ref);
   if (!own) throw Object.assign(new Error('A selection is in a file of this page\'s own places'), { code: 'denied' });
-  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
-  const key = JSON.stringify([ref, version ?? null, conversation]);
+  const key = JSON.stringify([ref, version ?? null]);
   const named = selectionNames.get(page) ?? new Map<string, FileReference | null>();
   selectionNames.set(page, named);
   if (!named.has(key)) {
     const { fileReferenceOf } = await import('./file-selection-reference');
     named.set(key, await fileReferenceOf(ref, version, { chat: page.resourceChat, folders }));
   }
-  const file = named.get(key);
+  return { conversation, file: named.get(key) ?? null };
+}
+
+async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+  const { conversation, file } = await pageFile(page, ref, version);
+  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
   if (!file) throw Object.assign(new Error('Where this file is cannot be named from this computer'), { code: 'not-found' });
   return { conversation, file };
 }
@@ -2094,7 +2099,12 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       if (!binding) return contextOutside(extensionId);
       // Through API 26, the members come with the first answer. Newer Apps ask for them explicitly. An unread chat is said (the
       // files API's own error), never left out: no `chat` would tell the App it is not in one.
-      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding));
+      // @@@offline-handed-file - a page handed a file opens it though the server cannot be asked (offline): its chat is
+      // then not given, as the file does not need it. A refusal, or a page with no file of its own, still fails.
+      if (binding.resourceChat && !chatIsRead(binding)) await chatRead(binding.resourceChat, contextHasMembers(binding)).catch((error: unknown) => {
+        if (!handedFileOf(binding) || !unanswered(error)) throw error;
+        log.warn('The chat could not be read; the page opens its file without it', { chatId: binding.resourceChat });
+      });
       return contextFor(binding, await workspaceOf(binding));
 
     case 'getAppState':
@@ -2482,7 +2492,11 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'showContextMenu': {
       const { showAppContextMenu } = await import('./app-context-menu');
-      return showAppContextMenu(caller.pageId, args);
+      const menu = appContextMenuOf(args);
+      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+      const page = thePage(caller);
+      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
     }
 
     case 'filesOpen':
