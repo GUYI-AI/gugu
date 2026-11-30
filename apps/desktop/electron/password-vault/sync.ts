@@ -86,21 +86,12 @@ export class VaultSync {
   /** Per requesting device: the nonce this device posted as approver, and the key and commitment it saw before posting.
    * Lost on restart: the request then shows as elsewhere, and opening it again starts a new round. */
   readonly #challenges = new Map<string, { nonce: string; publicKey: string; commitment: string }>()
-  /** The head revision of the last pull: polling compares against it and pulls only when something was written. */
-  #seen?: string
   constructor(options: VaultSyncOptions) { this.#o = options }
   view(): SyncView { return this.#view }
-  /** Cheap check: has anything been written for this account since the last pull? */
-  poll(): Promise<boolean> {
-    return this.track(async () => {
-      const file = await this.load()
-      return String(await this.call('password_vault_revision', { p_device_id: file.deviceId })) !== this.#seen
-    })
-  }
   sealAdmission(): void { this.#closed = true }
   dispose() { this.sealAdmission(); this.#secret?.fill(0); this.#secret = undefined; this.#vaultKey?.key.fill(0); this.#vaultKey = undefined; this.#file = undefined; this.#challenges.clear(); this.#view = { state: 'off' } }
 
-  /** Seal admission before waiting for independent poll/publish operations,
+  /** Seal admission before waiting for independent publish operations,
    * serialized UI work and atomic device-file writes. Erasure waits for this. */
   close(): Promise<void> {
     if (this.#closing) return this.#closing
@@ -225,7 +216,6 @@ export class VaultSync {
   private async fetch(file: DeviceFile, since: string, logSince = this.trusted(file)?.seq ?? 0) {
     const parsed = remoteState.safeParse(await this.call('password_vault_state', { p_device_id: file.deviceId, p_since: Number(since), p_log_since: logSince }))
     if (!parsed.success) throw new SyncError('INVALID')
-    this.#seen = parsed.data.initialized ? parsed.data.revision : '0'
     if (parsed.data.initialized) await this.verify(file, parsed.data)
     return parsed.data
   }
@@ -561,7 +551,6 @@ export class VaultSync {
   /** Our own write may skip the revision only when nothing else was written in between. */
   private advance(file: DeviceFile, revision: string) {
     if (BigInt(revision) === BigInt(file.revision) + 1n) file.revision = revision
-    if (this.#seen !== undefined && BigInt(revision) === BigInt(this.#seen) + 1n) this.#seen = revision
   }
 }
 const maxRevision = (a: string, b: string) => BigInt(a) > BigInt(b) ? a : b

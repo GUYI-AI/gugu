@@ -42,7 +42,9 @@ interface NativeHost { window(): BrowserWindow | null; account(): Promise<string
   /** A system notification that brings the window forward when clicked; nothing when the window already has focus. */
   notify(title: string, body: string): void
   /** The owner's vault change hint (`vault` on the owner's events topic): `changed` on each hint and (re)subscription. */
-  changes(ownerId: string, changed: () => void): Promise<() => void> }
+  changes(ownerId: string, changed: () => void): Promise<() => void>
+  /** The person may be at this machine now (Gugu came to the front, the screen was unlocked). Returns its stop. */
+  atMachine(listener: () => void): () => void }
 type Account = Awaited<ReturnType<typeof createAccount>>
 let native: NativeHost | undefined
 const unavailable = () => new VaultError('UNAVAILABLE')
@@ -127,6 +129,7 @@ async function createAccount(ownerId: string, host: NativeHost) {
     vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes) } })
   return { ownerId, vault, login, saves, remote, controller, assertCurrent, sync, pull: createVaultPulling(sync, {
     presence: () => host.presence(), notify: (title, body) => host.notify(title, body), changes: changed => host.changes(ownerId, changed),
+    atMachine: listener => host.atMachine(listener),
   }, controller.signal) }
 }
 async function account(): Promise<Account> {
