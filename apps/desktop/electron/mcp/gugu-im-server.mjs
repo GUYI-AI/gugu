@@ -30,6 +30,7 @@ import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packa
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
+import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { attachmentFolderLine, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { fileSha256 } from '../../../../packages/core/src/local/agent/sessionFileHandoff'
@@ -684,6 +685,26 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   // The resolver keeps an opaque non-numeric id for injected callers; a host action can only use a real chat's UUID.
   if (!UUID_RE.test(String(resolved))) {
     throw new Error(`chat_id ${chatId} names no conversation; give its UUID (message_conversations id) or its public_id number, nothing around it`)
+  }
+  return resolved
+}
+
+export async function ownerGroupIdsOf(context, injected = {}) {
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
+  return new Set(groups.map((group) => group.chat_id))
+}
+
+/**
+ * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
+ * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.
+ */
+export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
+  const resolved = await resolveChatIdOf(context, chatId, injected)
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'session_spawn')
+  if (!groups.some((group) => group.chat_id === resolved)) {
+    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or pass "${NOT_IN_ANY_CHAT}"`)
   }
   return resolved
 }
@@ -2431,6 +2452,11 @@ async function handleProfile(args, deps) {
 
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
+/** An uploaded file's bytes when it goes up as a document: a next version of one, or a new text file the classifier makes one. */
+async function uploadedDocumentBytes(local, label, args) {
+  return local.documentBytes ?? (local.folderFile ? null : await documentUploadBytes(label, args))
+}
+
 async function documentUploadBytes(label, args) {
   // Only a file within the live text size can be a document: anything larger is never read here.
   const { size } = await uploadTarget(label, args)
@@ -2455,10 +2481,10 @@ async function uploadForSend(args, deps, requestId, send) {
 }
 
 /**
- * A project chat: a file other than an image stays on this machine, through the one publisher the composer uses — with
- * `message`, the message pins it; without, it only goes in the folder. `next` (a folder file and the version it started
- * from) makes it that file's next version, kept here too, an image included. Null when this is not a project chat, the
- * account uploads its files, or for a new image (uploaded when sent): the ordinary upload then decides.
+ * A file kept on this device (its own file storage setting): it stays here, through the one publisher the composer uses —
+ * with `message`, the message pins it; without, it only goes in the folder. `next` (a folder file and the version it
+ * started from) makes it that file's next version, kept here too, an image included. Null when this device uploads what
+ * it sends, or for a new image (uploaded when sent): the ordinary upload then decides.
  */
 async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
@@ -2505,11 +2531,9 @@ async function localFileIntoFolder(label, args, deps, chatId) {
     throw new Error(`${label}: file_path as the next version of ${args.file} needs the link message_download_file gave (gugu-file://${folderFile.itemId}?stamp=…): it says which content you changed. Nothing was written.`)
   }
   const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile) : null
-  // A text file the shared classifier makes a document goes up through the attachments service, where the server makes
-  // it one (as a person's upload does); only stored bytes are published from a project.
-  const documentBytes = replacement?.kind === 'document'
-    ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-    : !folderFile ? await documentUploadBytes(label, args) : null
+  // The next version of a live text file goes up as a document. A new file is kept on this device when it keeps what it
+  // sends (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
+  const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
   const { target, size } = await uploadTarget(label, args)
   return {
     folderFile, documentBytes, target, size,
@@ -2526,12 +2550,13 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
-  // A project chat publishes by the folder's id, made all the way down when it is not there; an upload names its path.
-  const parentId = folder && !local.documentBytes ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
+  // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
+  const parentId = folder && !local.documentBytes && deps.context.publishFile ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
   const published = local.documentBytes ? null : await publishHere(local, deps, chatId, null, parentId)
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
-  const bytes = local.documentBytes ? new Uint8Array(local.documentBytes) : await uploadBlob(label, args, local.contentType)
+  const documentBytes = await uploadedDocumentBytes(local, label, args)
+  const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
@@ -2795,7 +2820,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
     fileName = local.fileName
   } else {
     // The message goes with the file's index; its bytes follow it (owner 11-15: one path for every sender).
-    const { target, size, contentType, documentBytes } = local
+    const { target, size, contentType } = local
+    const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
     const endpoint = await deps.attachmentsEndpoint()
     fileName = local.fileName
     if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')

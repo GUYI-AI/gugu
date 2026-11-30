@@ -30,8 +30,8 @@ export type ChatAgentEntry = {
 
 /**
  * 一个对话里哪些会话算「我的智能体」(#2599 住在这里的),按顶层会话定:
- *  · 它在这个项目(绑在这个项目群上的各台机器上的本地项目)里;
- *  · 或者它不在任何项目里,是在这里建的(`bornInChatId` 是这个群 / 项目群,或它们的一个话题)。
+ *  · 在群或话题里创建的会话住在创建它的群。
+ *  · 其余会话按本地项目所属的群归类。
  * 只是这个群成员的 ❌ 算(它住在别处,在这里只是成员)。子会话跟着父会话走(#2548「forks stay under their parent」),
  * ❌ 按它自己的项目或来源另算一处。
  */
@@ -41,13 +41,14 @@ export type ChatAgentScope = {
   projectIds: readonly string[];
   /** 这个对话或它的一个话题(建在这里的 agent 住这里)。 */
   bornHere: (chatId: string) => boolean;
-  /** 这个本地项目属于侧栏列着的某个项目(住在那个项目里,不在这里)。 */
-  inProject: (projectId: string) => boolean;
+  /** 房间出生优先于工作目录。私聊派发的旧会话仍按项目归类。 */
+  isRoom: (chatId: string) => boolean;
 };
 
 function livesIn(entry: ChatAgentEntry, scope: ChatAgentScope, projects: ReadonlySet<string>): boolean {
-  if (projects.has(entry.projectId)) return true;
-  return !!entry.bornInChatId && scope.bornHere(entry.bornInChatId) && !scope.inProject(entry.projectId);
+  const birth = entry.bornInChatId;
+  if (birth && scope.bornHere(birth)) return true;
+  return !(birth && scope.isRoom(birth)) && projects.has(entry.projectId);
 }
 
 /**

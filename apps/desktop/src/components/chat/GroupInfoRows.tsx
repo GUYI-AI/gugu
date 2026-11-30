@@ -51,7 +51,7 @@ export function GroupMembersRow({ chatId, settings, memberIds, total, onOpen }: 
             ))}
           </span>
           <span style={inviteSlotStyle} onClick={contain} onKeyDown={contain}>
-            <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess(chatId, 'group', settings).showInvite} size="sm" />
+            <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} size="sm" />
           </span>
           {total ?? <Unknown className="w-[2ch]" />}
         </>
@@ -102,7 +102,7 @@ export function GroupMembersBlock({ chatId, settings, memberIds, total, people, 
         : total === null ? <Unknown className="w-[2ch]" /> : t('group.settings.memberCount', { count: total })}</span>
       {/* A topic has no add entry in the product today (its member list only searches): no chip for it. */}
       {topic ? <span className="ms-auto" /> : <span className="ms-auto flex shrink-0 items-center" onClick={contain} onKeyDown={contain}>
-        <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess(chatId, 'group', settings).showInvite} labeled />
+        <GroupAddMenu chatId={chatId} canAddMembers={groupInviteAccess('group', settings).showInvite} labeled />
       </span>}
       <ChevronRight className="size-3.5 shrink-0 text-[var(--faint-fg)]" />
     </div>

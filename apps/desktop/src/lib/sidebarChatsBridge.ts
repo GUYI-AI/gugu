@@ -48,7 +48,8 @@ export type SidebarPinnedAgent = {
   /** The pinned session: 取消固定到左侧栏 writes it. */
   readonly sessionId: string
   /** Where the agent lives (the group, or the project's project group): its row says so, and clicking it opens that. */
-  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string }
+  readonly projectId: string
+  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string } | null
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'

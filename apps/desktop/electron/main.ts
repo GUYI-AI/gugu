@@ -1115,7 +1115,7 @@ function createDeviceSessionpageBridge() {
           }),
           resolveDeviceId: async () => deviceId,
           resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-          takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+          birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
           provisionOneTrip: (input) => provisionSessionpageAgentOneTrip({ ...input, fetchImpl: egress.fetch }),
           env: process.env,
         })
@@ -2370,8 +2370,7 @@ const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider()
   rpc: signedInFileRpc(() => desktopAuthProvider().getAuth(), makeChatClient),
   fetch: egress.fetch, links: () => sshLinks,
   root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
-  project: async chatId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectOfGroup(chatId) },
-  deviceStore: join(resolveGuguHome(process.env), 'project-files'), identityDb: makeIdentityClient, home: resolveGuguHome(process.env),
+  deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
 })
 // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
 setMachineFileStreams(remoteFileStreams(() => sshLinks ?? null, async () => (await requireAuth()).userId, linkReaches))
@@ -2404,7 +2403,7 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
   alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
   local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: desktopFiles.publish.local,
+  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
   versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
@@ -5122,6 +5121,15 @@ app.whenReady().then(async () => {
           device && !(await crossMachine().isThisDevice(device))
             ? crossMachine().runOnDevice(device, caller, step as { action: string }, signal)
             : emdash.runSessionAction(context, step as SessionAction, signal)
+        if (typeof record.project_id === 'string' && typeof record.target_device === 'string' && typeof record.path === 'string') {
+          return projectResult(await onDevice(record.target_device, {
+            action: 'project_bind_folder',
+            chat_id: record.project_id,
+            name: record.path.split(/[\\/]/).filter(Boolean).at(-1) ?? record.project_id,
+            path: record.path,
+            merge_existing: record.merge_existing,
+          }))
+        }
         return projectResult(await linkProjectDevice(record as unknown as Parameters<typeof linkProjectDevice>[0], onDevice))
       }
       // A session named by a prefix is its full id before anything routes on it (a full id returns at once, unlisted).
@@ -5329,7 +5337,7 @@ app.whenReady().then(async () => {
       // #4320② 锁内解析:localDeviceId 不起 tick,不会派发要同一把锁的设备命令。
       resolveDeviceId: localDeviceId,
       resolveProjectName: (projectId: string) => emdash.emdashProjectName(projectId),
-      takeBirthGroup: (sessionId: string) => emdash.emdashTakeBirthGroup(sessionId),
+      birthGroupOf: (sessionId: string) => emdash.emdashBirthGroup(sessionId),
       sessionFacts: (target, options) => emdash.emdashSessionProvisionInput(target, options),
       listSessionFacts: () => emdash.emdashSessionpageSessionFacts(),
     })

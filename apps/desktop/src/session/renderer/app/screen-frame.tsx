@@ -34,7 +34,7 @@ import { ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
-import { ComposerVerbDock } from '@renderer/features/sessions/task-dispatch-composer';
+import { GroupAgentChatBody } from '@renderer/features/sessions/group-agent-creation';
 import { ProjectBlock } from './project-block';
 import { SampleProjectBlock } from '@renderer/features/sample-project/sample-project-block';
 import { screenLayout, type ScreenBlockContent } from './screen-layout';
@@ -186,11 +186,9 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
         />
       )}
       body={
-        <>
+        <GroupAgentChatBody chatId={chatId}>
           <ChatSlot chatId={chatId} className="flex min-h-0 min-w-0 flex-1 flex-col" />
-          {/* 对话的输入框选了「新任务 / 定时任务」:那个框收起,这里换上对应的框(结果回这个对话)。 */}
-          <ComposerVerbDock chatId={chatId} />
-        </>
+        </GroupAgentChatBody>
       }
     />
   );

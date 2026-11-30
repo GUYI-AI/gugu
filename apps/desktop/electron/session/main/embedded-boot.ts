@@ -22,7 +22,6 @@ import { hasAgentInstallsInProgress } from './core/agents/install-progress-ledge
 import { takeLastExit } from '../../lib/exit-reason'
 import { setGuguToolsOffReader } from '../../acp-engine-utils'
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
-import type { BirthGroup } from '@shared/core/sessions/create-session';
 export { readCurrentActivityInput,readCurrentAssistantWorkInput } from './core/sessions/session-activity-source'
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
@@ -2146,10 +2145,7 @@ export async function emdashProjectName(projectId: string): Promise<string | nul
 export async function emdashProjectRoot(projectId: string): Promise<string | null> { return (await getProjectById(projectId))?.path ?? null }
 /** This device's project for a chat, as the account records it (device_projects): the same pick an agent's project:<chat> gets. */
 export async function emdashProjectOfGroup(chatId: string): Promise<string | undefined> { return (await machineLocalProjectsOf(chatId))[0] }
-/** The chat a conversation's agent was born in, taken at its first mint (birth-groups.ts). */
-export async function emdashTakeBirthGroup(sessionId: string): Promise<BirthGroup | null> {
-  return (await import('@main/core/sessions/birth-groups')).takeBirthGroup(sessionId)
-}
+export { sessionBirthGroup as emdashBirthGroup } from '@main/core/sessions/session-birth-group';
 
 export type EmdashSessionProvisionInput = {
   sessionId: string

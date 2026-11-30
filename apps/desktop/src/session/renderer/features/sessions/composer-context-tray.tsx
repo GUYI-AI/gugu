@@ -9,12 +9,10 @@
 // 设备维度的数据与 per-user 记忆都在 gugu 侧（identity.gugu_devices + identity.user_settings）；
 // 这里只负责渲染与回调。
 import { nameTwinIds } from '@renderer/features/projects/name-twins';
-import { ChevronDown, Folder, Plus, Users, X } from '@/lib/icons'
+import { ChevronDown, Folder, Users, X } from '@/lib/icons'
 import { MenuSearch } from '@/components/ui/Menu'
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
-import { ProjectCreationMenuItems } from '@renderer/features/projects/components/project-creation-menu-items';
-import { RemoteProjectMenuItems } from '@renderer/features/sidebar/remote-project-menu-items';
 import { ProjectPickerItem } from '@renderer/features/projects/components/project-picker-item';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { AccountProjectsError } from '@renderer/features/projects/components/account-projects-error';
@@ -27,9 +25,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from '@renderer/lib/ui/dropdown-menu';
 import { sessionComposerTrayTriggerClassName } from './session-composer-styles';
@@ -126,29 +121,9 @@ export const ComposerProjectPicker = observer(function ComposerProjectPicker({
                 <ProjectPickerItem key={p.chatId} project={p} twin={twins.has(p.chatId)} onSelect={onSelect} />
               ))}
             </div>
-            <NewProjectSubmenu onProjectReady={onSelect} />
           </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 });
-
-/** 菜单底部「新建项目 ›」:新建空白项目 / 使用现有文件夹(本机,或其他机器上的文件夹 ›)。 */
-function NewProjectSubmenu({ onProjectReady }: { onProjectReady: (projectId: string) => void }) {
-  const { translate } = useSessionMessages();
-  return (
-    <div className="border-t border-border py-1">
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger data-testid="project-create-menu">
-          <Plus className="size-3.5" />
-          <span>{translate('task.projectNew')}</span>
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="min-w-52">
-          <ProjectCreationMenuItems onProjectReady={onProjectReady} />
-          <RemoteProjectMenuItems />
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-    </div>
-  );
-}

@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
-import { setComposerVerb } from '@/lib/composerVerbBridge';
+import { setComposerVerb, useComposerVerb } from '@/lib/composerVerbBridge';
 import {
   innerSidebarTopicsSlotKey,
   readInnerSidebarTopicsAll,
@@ -17,8 +17,6 @@ import {
 import { readShellSlots } from '@/lib/shellSlots';
 import { navigateToGroupRoot } from '@renderer/app/screen-layout-actions';
 import { blockReturnDropTarget } from '@renderer/app/block-grip';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -72,7 +70,7 @@ function openSessionId(): string | null {
 
 // 它住在 inner-sidebar-anchor(轻,列表顶上的搜索也读它);从这里照旧拿得到。
 export { innerSidebarChat };
-export { chatScope, isProjectChat, listedProjectIds, mySidebarAgents } from './inner-sidebar-scope';
+export { chatScope, hasOwnMountedFolders, mySidebarAgents } from './inner-sidebar-scope';
 
 /**
  * What the inner sidebar is drawn for: a chat's id, `'sample'` for the sample project, null while it is not drawn (none, or
@@ -194,19 +192,16 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const { translate } = useSessionMessages();
   const { chatId } = anchor;
   const name = summary?.name ?? '';
-  // 项目的代表本地项目(与侧栏那一行同一个);一个文件夹都没有的项目没有 —— 新智能体走群那一条,封面按群取色(同 partnerProjects)。
-  const rowProjectId = anchor.kind === 'project' ? accountProjectsStore.representativeOf(chatId) : undefined;
-  // 同输入框「+」右边那个「新任务」:项目走项目行「+」那一条(prepareProjectTask),群把这个群的框换成新任务;都回到群本身(navigateToGroupRoot)。
+  const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
-    if (rowProjectId) prepareProjectTask(rowProjectId);
-    else setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
+    setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
     navigateToGroupRoot(chatId);
   };
   // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside); }} trailingButtons={1}
-      createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent }}>
+      createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent, active: creating }}>
       <InnerSidebarFoldButton />
     </InnerHeadRowLayout>
   );
