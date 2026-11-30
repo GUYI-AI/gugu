@@ -96,7 +96,7 @@ export function AssistantStatusGroups({
 export function AssistantShellHost() {
   const { user } = useAuth()
   const teamAccount = hasTeamAccountMarker(user)
-  const { contacts, contactsStatus, updateAgentProfile, removeOwnedAgent } = useContactsStore()
+  const { contacts, contactsStatus, updateAgentProfile, changeAgentAvatar, removeOwnedAgent } = useContactsStore()
   const { devices, phones } = useDevicesStore()
   const cloud = useCloudComputer()
   const snapshot = cloudSnapshotOf(cloud)
@@ -124,6 +124,7 @@ export function AssistantShellHost() {
         await updateAgentProfile(contact.id, { name })
       },
       openLook: () => setSettingsTab('look'),
+      changeAgentAvatar,
       archive: async () => {
         if (!contact) throw new Error('personal assistant is not in contacts')
         try {
@@ -142,7 +143,7 @@ export function AssistantShellHost() {
       },
     })
     return () => bridge.setActions(null)
-  }, [contact, updateAgentProfile, removeOwnedAgent, ownerUserId])
+  }, [contact, updateAgentProfile, changeAgentAvatar, removeOwnedAgent, ownerUserId])
   // 这台电脑能不能当它的家:桌面版(有本机运行时)才行,网页 / 手机装不了它。
   const localDeviceId = platform.capabilities.agentRuntime ? devices.find((d) => d.is_current_device)?.device_id ?? null : null
   const home = useMemo(() => (contact ? assistantHomePlace(mine.homeDeviceId, devices, cloudDeviceId) : null), [contact, mine.homeDeviceId, devices, cloudDeviceId])

@@ -44,6 +44,8 @@ export interface ContactsContextValue {
   setAgentPublic: (agentId: string, agentPublic: boolean) => Promise<void>
   setAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
   updateAgentProfile: (agentId: string, fields: { name?: string; bio?: string; avatar?: string | null }) => Promise<void>
+  /** An owned agent's face: a picture uploaded, or `null` back to the default one. */
+  changeAgentAvatar: (agentId: string, file: File | null) => Promise<void>
   /** 存这只 agent 的形象(颜色 + 休息表情):写进它的头像字段,换掉之前的形象或照片。 */
   setAssistantLook: (agentId: string, look: AssistantLook) => Promise<void>
   removeOwnedAgent: (agentId: string, options?: { removeSocialIdentity?: boolean }) => Promise<void>
@@ -81,6 +83,7 @@ const EMPTY_CONTACTS: ContactsContextValue = {
   setAgentPublic: async () => {},
   setAgentDesiredStatus: async () => {},
   updateAgentProfile: async () => {},
+  changeAgentAvatar: async () => { throw new Error('Contacts are not available here') },
   setAssistantLook: async () => {},
   removeOwnedAgent: async () => {},
   removeContact: async () => {},

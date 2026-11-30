@@ -75,6 +75,8 @@ export type AssistantShellActions = {
   renameAssistant(name: string): Promise<void>
   /** 打开它的形象工坊(它的 agent 设置只有这一页)。 */
   openLook(): void
+  /** 换一只自有 agent 的头像(上传一张 / `null` 回到默认脸):通讯录那份写入(OwnedAgentAvatar,会话页的名片也点得到)。 */
+  changeAgentAvatar(agentId: string, file: File | null): Promise<void>
   /** Archive it the way any owned agent is archived (lib/archiveOwnedAgent: the one agent archive confirmation). */
   archive(): Promise<void>
   /** #1925 打开它用哪个模型:App 资料页(画在 App 面板上)的模型那一屏,与资料页「模型」那一行同一份。 */

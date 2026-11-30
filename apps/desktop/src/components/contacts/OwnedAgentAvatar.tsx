@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { notify } from '@/lib/notices'
-import { requestOwnedAgentAvatarChange } from '@/lib/ownedAgentAvatarRequest'
+import { readAssistantShellBridge } from '@/lib/assistantShellBridge'
 import { messageForUser } from '@/lib/userFacingError'
 import { openAssistantScreen } from '@/lib/assistantAppHost'
 import { useIsAssistantAvatar } from '@/lib/avatarIdentity'
@@ -17,8 +17,9 @@ const selfUserId = () => readSelfIdentityBridge()?.getSnapshot()?.userId ?? null
 
 /**
  * An agent's face, which its owner changes by clicking it, as a group's managers change the group's (owner 11-30: 「agent 没法
- * 换头像，应该和群一样，点头像可以换」). The change is asked of the shell (ownedAgentAvatarRequest.ts), whose contacts
- * store writes it, from the session page's cards too. The assistant's face is its 形象: a click opens the studio instead.
+ * 换头像，应该和群一样，点头像可以换」). The shell's contacts store writes it, reached through the actions the shell lends the
+ * session page (assistantShellBridge, the same object both trees read): so the session page's cards change it too. The
+ * assistant's face is its 形象: a click opens the studio instead.
  */
 export function OwnedAgentAvatar({ agentId, name, avatar, ownerUserId, removed, size, still, square, agentStatus, testId = 'agent-avatar', openLook }: {
   agentId: string
@@ -43,7 +44,9 @@ export function OwnedAgentAvatar({ agentId, name, avatar, ownerUserId, removed, 
   const write = async (file: File | null) => {
     setBusy(true)
     try {
-      await requestOwnedAgentAvatarChange({ agentId, file })
+      const actions = readAssistantShellBridge()?.getActions()
+      if (!actions) throw new Error('Changing an agent avatar is not available here')
+      await actions.changeAgentAvatar(agentId, file)
       notify({ title: t('agentAvatar.updated'), tier: 'success' })
     } catch (error) {
       notify({ title: t('agentAvatar.failed'), description: messageForUser(error), tier: 'error' })

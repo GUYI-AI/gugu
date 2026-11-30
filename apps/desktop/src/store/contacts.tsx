@@ -9,7 +9,6 @@ import { useReplica, useReplicaFetching } from '../lib/replica'
 import { useAuth } from './auth'
 import { useChatStore, useStoreValueBy } from './chatContext'
 import { UI_EVENTS } from '../lib/uiEvents'
-import { answerOwnedAgentAvatarChanges } from '../lib/ownedAgentAvatarRequest'
 import { ContactsContext, ContactsHandleContext, type ContactsContextValue, type ContactsLoadStatus } from './contactsContext'
 import { createSelectStore } from '../lib/selectStore'
 import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
@@ -253,15 +252,16 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await refreshChats()
   }, [applyAgentProfileUpdate, refreshChats])
 
-  // An owned agent's face, changed where it was clicked (OwnedAgentAvatar — the session page's cards too, ownedAgentAvatarRequest.ts):
-  // written here, into the one identity cache and the chat list, as updateAgentProfile's write is.
-  useEffect(() => answerOwnedAgentAvatarChanges(async ({ agentId, file }) => {
+  // An owned agent's face: a picture uploaded, or (`null`) back to the default one; into the one identity cache and the chat
+  // list, as updateAgentProfile's write is. Clicked anywhere (OwnedAgentAvatar), the session page's cards too through the shell's
+  // actions (AssistantShellHost).
+  const changeAgentAvatar = useCallback(async (agentId: string, file: File | null) => {
     const updated = file
       ? await contactsService.uploadOwnedAgentAvatar(agentId, file)
       : await contactsService.updateOwnedAgentProfile(agentId, { avatar: null })
     await applyAgentProfileUpdate(updated)
     await refreshChats()
-  }), [applyAgentProfileUpdate, refreshChats])
+  }, [applyAgentProfileUpdate, refreshChats])
 
   const setAssistantLook = useCallback(async (agentId: string, look: AssistantLook) => {
     await updateAgentProfile(agentId, { avatar: contactsService.assistantLookAvatarUrl(look) })
@@ -345,6 +345,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
       setAgentPublic,
       setAgentDesiredStatus,
       updateAgentProfile,
+      changeAgentAvatar,
       setAssistantLook,
       removeOwnedAgent,
       removeContact,
@@ -355,7 +356,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
-    updateAgentProfile, setAssistantLook, removeOwnedAgent, removeContact,
+    updateAgentProfile, changeAgentAvatar, setAssistantLook, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)
