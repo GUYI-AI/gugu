@@ -6,6 +6,7 @@ import { releaseConversionRouters } from './session/main/core/agents/conversion-
 import { inspectHtmlPreviewAnnotation } from './session/main/core/browser/html-preview-annotation'
 import { HTML_PREVIEW_ANNOTATION_CHANNEL, type HtmlPreviewAnnotationRequest } from '../src/session/shared/preview/html-preview-annotation'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
+import { registerBackendRestHost } from './backendRestHost'
 import { egress } from '@gugu/core/shared/egress'
 import { localFileResponse } from './lib/file-response'
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
@@ -2381,6 +2382,7 @@ function drainProjectFiles() { void desktopFiles.drain().catch(error => createLo
 // thread); the headless server is plain Node with no window and draws with sharp. sharp is never loaded into Electron:
 // its libvips clashes with the glib Electron loads on Linux.
 drawImagePreviews({ draw: process.versions.electron ? rendererImagePreview : nodeImagePreview, warn: error => createLogger('files/image-preview').warn({ error: String(error) }, 'Image preview offer failed') })
+registerBackendRestHost()
 const attachmentUploads = createAttachmentUploadHost({
   account: async () => {
     const auth = await desktopAuthProvider().getAuth()
