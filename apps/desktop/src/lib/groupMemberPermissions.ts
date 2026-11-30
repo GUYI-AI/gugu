@@ -29,10 +29,13 @@ export function canInviteHumansToGroup(settings: {
   return settings.can_manage || settings.allow_member_invite
 }
 
-/** A group member can invite owned agents; human invites use the group's current policy. */
+/**
+ * A group member can invite owned agents; human invites use the group's current policy. A topic's 「+」 names
+ * source-line members in the topic (TopicInviteSheet): anyone seated there may.
+ */
 export function groupInviteAccess(kind: 'group' | 'topic', settings: Parameters<typeof canInviteHumansToGroup>[0]) {
   return {
-    showInvite: kind === 'group' && Boolean(settings?.my_role),
+    showInvite: Boolean(settings?.my_role),
     canInviteHumans: kind === 'group' && canInviteHumansToGroup(settings),
   }
 }
