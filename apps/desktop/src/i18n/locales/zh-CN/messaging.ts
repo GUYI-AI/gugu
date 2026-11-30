@@ -68,7 +68,6 @@ export default {
         "network": "无法连接模型服务",
         "timeout": "响应超时",
         "rateLimited": "请求过于频繁",
-        "nextMessage": "发送下一条消息时将自动重试",
         "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
         "settings": "打开设置"
       },
