@@ -318,24 +318,24 @@ export default {
       "notRunning": {
         "status": "Service stopped",
         "title": "Start Gugu",
-        "body": "SSH is connected. Start Gugu on this machine to reach your tasks again.",
+        "body": "SSH is connected. Start Gugu on this machine to reach your agents again.",
         "action": "Start and reconnect"
       },
       "connected": {
         "status": "Connected",
         "title": "Device connected",
-        "body": "Your tasks are available on this device."
+        "body": "Your agents are available on this device."
       },
       "unreachable": {
         "status": "Reconnecting",
         "title": "Reconnecting to the workstation",
-        "body": "Your task will sync here when the connection returns.",
+        "body": "Your agent will sync here when the connection returns.",
         "action": "Retry now"
       },
       "signInRequired": {
         "status": "Sign-in needed",
         "title": "Sign in to SSH",
-        "body": "The workstation needs you to sign in again before your task can reconnect.",
+        "body": "The workstation needs you to sign in again before your agent can reconnect.",
         "action": "Sign in"
       },
       "hostKeyChanged": {
@@ -392,9 +392,9 @@ export default {
         "action": "Retry update"
       },
       "waitingIdle": {
-        "status": "Waiting for tasks",
+        "status": "Waiting for agents",
         "title": "The update is ready",
-        "body": "The device will switch versions once its running tasks finish."
+        "body": "The device will switch versions once its running agents finish."
       },
       "confirmationRequired": {
         "status": "Restart needed",
@@ -405,7 +405,7 @@ export default {
       "offline": {
         "status": "Unreachable",
         "title": "Cannot reach the workstation",
-        "body": "Check the network or power on the remote device. Your task stays here.",
+        "body": "Check the network or power on the remote device. Your agent stays here.",
         "action": "Reconnect"
       },
       "checking": {
@@ -416,12 +416,12 @@ export default {
       "details": "Connection details",
       "address": "SSH address",
       "version": "Version",
-      "lastSync": "Tasks last synced",
+      "lastSync": "Agents last synced",
       "manual": "Run on the device",
       "verified": "I verified this fingerprint independently",
       "trust": "Update trust and connect",
       "promptTitle": "SSH sign-in · {{name}}",
-      "backToTask": "Back to task",
+      "backToTask": "Back to agent",
       "heartbeat": "Heartbeat",
       "reportedUpdate": "Last reported update",
       "manualTrust": "This record needs a manual update. Verify the fingerprint, then follow the instructions under Connection details.",
@@ -433,7 +433,7 @@ export default {
       "title": "Device connection",
       "dismiss": "Close connection details",
       "seeUpdate": "Review update",
-      "restartHint": "Restarting may interrupt active tasks on this device.",
+      "restartHint": "Restarting may interrupt running agents on this device.",
       "noVersion": "Not reported",
       "manualReconnect": "Reconnect after updating the record",
       "pause": "Disconnect here"

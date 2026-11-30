@@ -318,24 +318,24 @@ export default {
       "notRunning": {
         "status": "服务已停止",
         "title": "启动咕咕服务",
-        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续查看任务。",
+        "body": "SSH 已连通。启动工作站上的咕咕服务后，即可继续使用 Agent。",
         "action": "启动并重连"
       },
       "connected": {
         "status": "已连接",
         "title": "设备已连接",
-        "body": "可以在这台设备上继续任务。"
+        "body": "可以在这台设备上继续使用 Agent。"
       },
       "unreachable": {
         "status": "正在重连",
         "title": "正在重新连接工作站",
-        "body": "连接恢复后，任务会在这里继续同步。",
+        "body": "连接恢复后，Agent 会在这里继续同步。",
         "action": "立即重试"
       },
       "signInRequired": {
         "status": "需要登录",
         "title": "重新登录 SSH",
-        "body": "工作站要求重新验证身份。验证成功后会回到当前任务。",
+        "body": "工作站要求重新验证身份。验证成功后会回到当前 Agent。",
         "action": "登录 SSH"
       },
       "hostKeyChanged": {
@@ -392,9 +392,9 @@ export default {
         "action": "重试更新"
       },
       "waitingIdle": {
-        "status": "等待任务结束",
+        "status": "等待 Agent 结束",
         "title": "更新已准备好",
-        "body": "设备会等正在运行的任务结束，再切换版本。"
+        "body": "设备会等正在运行的 Agent 结束，再切换版本。"
       },
       "confirmationRequired": {
         "status": "等待重启",
@@ -405,7 +405,7 @@ export default {
       "offline": {
         "status": "暂时连不上",
         "title": "还没有连到工作站",
-        "body": "请检查设备的网络或电源。原任务保留在这里。",
+        "body": "请检查设备的网络或电源。原 Agent 保留在这里。",
         "action": "重新连接"
       },
       "checking": {
@@ -416,12 +416,12 @@ export default {
       "details": "连接信息",
       "address": "SSH 地址",
       "version": "版本",
-      "lastSync": "任务上次同步",
+      "lastSync": "Agent 上次同步",
       "manual": "在设备上手动运行",
       "verified": "我已通过独立渠道核对，指纹一致",
       "trust": "更新信任并连接",
       "promptTitle": "SSH 登录 · {{name}}",
-      "backToTask": "返回任务",
+      "backToTask": "返回 Agent",
       "heartbeat": "设备心跳",
       "reportedUpdate": "上次上报的更新",
       "manualTrust": "无法安全地自动更新此记录。请核对指纹后按连接信息里的说明处理。",
@@ -433,7 +433,7 @@ export default {
       "title": "设备连接",
       "dismiss": "收起连接信息",
       "seeUpdate": "查看更新",
-      "restartHint": "重启可能中断这台设备上正在运行的任务。",
+      "restartHint": "重启可能中断这台设备上正在运行的 Agent。",
       "noVersion": "未报告",
       "manualReconnect": "处理后重新连接",
       "pause": "在本机断开"
