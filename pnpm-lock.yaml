@@ -840,6 +840,9 @@ importers:
       '@gugu/session-wire':
         specifier: workspace:*
         version: link:../session-wire
+      '@noble/hashes':
+        specifier: 2.2.0
+        version: 2.2.0
       '@parcel/watcher':
         specifier: ^2.5.6
         version: 2.5.6
