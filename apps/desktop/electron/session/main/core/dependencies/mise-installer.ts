@@ -201,7 +201,9 @@ export async function runMiseOperation(context: InstallCommandContext, preparati
   let lastReport: InstallProgressReport | undefined;
   let measuredBytes = 0;
   let lastLoggedAt = 0;
-  const progress = (report: InstallProgressReport) => {
+  const progress = (measured: InstallProgressReport) => {
+    // Every reading after the first source was abandoned says so; the new attempt starts its numbers from zero.
+    const report = attemptedSources.length > 1 ? { ...measured, sourceSwitched: true } : measured;
     const phaseChanged = report.phase !== lastReport?.phase;
     lastReport = report;
     if (phaseChanged || Date.now() - lastLoggedAt >= PROGRESS_LOG_EVERY_MS) {

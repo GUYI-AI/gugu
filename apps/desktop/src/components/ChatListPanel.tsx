@@ -182,7 +182,8 @@ const ADD_FRIEND_TITLE_STYLE: React.CSSProperties = { flex: 1, fontSize: 'var(--
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
-  activate: (chat: ChatItem) => void
+  /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
+  activate: (chat: ChatItem, beside?: boolean) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
   unpinFromSidebar: (sessionId: string) => void
@@ -250,7 +251,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         role="option"
         aria-selected={isActive}
         tabIndex={tabIndex}
-        onClick={() => actions.activate(chat)}
+        onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
@@ -575,7 +576,7 @@ export function ChatListPanel({
   // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
-  const activate = useStableHandler((chat: ChatItem) => activateChatRow(chat))
+  const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
   // The session is the task page's to write (session-view-requests); a pinned row exists only because that page published it.
   const unpinFromSidebar = useStableHandler((sessionId: string) => {
@@ -656,13 +657,15 @@ export function ChatListPanel({
     })
   })
 
-  const selectChat = useCallback((chat: ChatItem, focusTarget: 'composer' | 'sidebar' = 'composer') => {
-    if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id])) return
+  const selectChat = useCallback((chat: ChatItem, focusTarget: 'composer' | 'sidebar' = 'composer', beside = false) => {
+    // Beside exists only on the desktop screen the sidebar list opens into; elsewhere (the phone) a modified tap is a tap.
+    const aside = beside && inSidebar
+    if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id], undefined, undefined, aside)) return
     // gugu-dev#181 侧栏那一份:对话是会话页这屏的一块,请会话页摆出来(话题和群一样是一条主会话,#62)。
     if (inSidebar) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
-      sessionPage.openChat(chat.id, false)
+      sessionPage.openChat(chat.id, aside)
       if (chat.first_unread) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })
@@ -680,7 +683,7 @@ export function ChatListPanel({
     onChatSelected?.(focusTarget)
   }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId])
 
-  const activateChatRow = (chat: ChatItem) => {
+  const activateChatRow = (chat: ChatItem, beside = false) => {
     // #2548 a pinned agent's row opens the group / project it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
     if (pin) {
@@ -689,7 +692,7 @@ export function ChatListPanel({
       sessionPage.openSidebarPin(pin.sessionId, pin.home.chatId)
       return
     }
-    selectChat(chat, 'composer')
+    selectChat(chat, 'composer', beside)
   }
 
   // ⌘↑/⌘↓ walk the list that is on screen: the IM page's on 消息; with the desktop sidebar as one list (#2548) the task
