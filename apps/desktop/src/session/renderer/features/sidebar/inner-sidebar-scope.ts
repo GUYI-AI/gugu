@@ -72,6 +72,27 @@ export function roomOfEntry(entry: string | null, summaries: ReadonlyMap<string,
   return null;
 }
 
+/**
+ * The group (or project) a task lives in: the column that lists it (myAgentsInChat, #2599) read the other way. Decided by
+ * its top-level session (a fork stays with its parent): in a listed project → that project's group; else born in a group,
+ * a project's group or one of their topics → that one. A task that lives nowhere (born in a DM, never in a group) = null.
+ */
+export function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
+  const { byId } = sidebarFamilies.get();
+  let entry = byId.get(sessionId);
+  const seen = new Set<string>();
+  while (entry?.parentSessionId && byId.has(entry.parentSessionId) && !seen.has(entry.id)) {
+    seen.add(entry.id);
+    entry = byId.get(entry.parentSessionId);
+  }
+  if (!entry) return null;
+  if (listedProjectIds().has(entry.projectId)) {
+    const chatId = accountProjectsStore.projectOfLocal(entry.projectId)?.chatId;
+    return chatId ? { kind: 'project', chatId } : null;
+  }
+  return entry.bornInChatId ? viewAnchor(chatViewOf(entry.bornInChatId, summaries)) : null;
+}
+
 /** 这条会话住在这个群 / 项目里:列在它那一列的「智能体」里。 */
 export function roomListsSession(room: InnerSidebarRoomAnchor, sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): boolean {
   return myAgentsInChat(sidebarFamilies.get().entries, chatScope(room, summaries)).some((entry) => entry.id === sessionId);

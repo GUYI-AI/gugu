@@ -57,6 +57,9 @@ export function setInnerSidebarTopicsAll(chatId: string | null): void {
   write(TOPICS_ALL_KEY, TOPICS_ALL_EVENT, chatId)
 }
 
+/** 此刻话题全部摊开的那个对话(不订阅)。 */
+export const readInnerSidebarTopicsAll = (): string | null => read<string>(TOPICS_ALL_KEY)
+
 /** 此刻话题全部摊开的那个对话;没有 = null。 */
 export function useInnerSidebarTopicsAll(): string | null {
   return useSyncExternalStore(subscribeTopicsAll, () => read<string>(TOPICS_ALL_KEY), () => null)

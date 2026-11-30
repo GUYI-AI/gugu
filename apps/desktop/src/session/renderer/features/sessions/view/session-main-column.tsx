@@ -20,7 +20,7 @@ import { edgeFirst, PANE_EDGES, PaneEdgeDropZones } from '@renderer/features/tab
 import { useTabDrag } from '@renderer/features/tabs/use-tab-drag';
 import { PaneTreeView } from '@renderer/features/tabs/pane-tree-view';
 import { TabDragOverlay } from '@renderer/features/tabs/tab-bar/tab-drag-preview';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
@@ -147,7 +147,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
             actions: <SessionBlockActions />,
             addTab: <ChatWorkspaceNewTab layout={paneLayout} />,
             leading: <SessionGrip />,
-            reserveShellRestoreLane: place.topLeft && !windowId && shellRestoreLaneTaken(),
+            reserveShellRestoreLane: homeColumnAway(place.blockId),
             leadingReservePx: windowId ? auxLeadingReserve() : undefined,
           }} renderPane={(paneId, first, last, part) => <PaneCell paneId={paneId} part={part} atLeftEdge={first} atBlockEdge={last} draggingTabId={drag.dragging} />} />
         </div>
@@ -187,7 +187,7 @@ const PaneCell = observer(function PaneCell({
     tabLeadingSlot: atLeftEdge ? <SessionGrip /> : undefined,
     tabTrailingSlot: <TabBarAddMenu />,
     actionsSlot: atBlockEdge ? <SessionBlockActions /> : undefined,
-    reserveShellRestoreLane: atLeftEdge && block.topLeft && !block.windowId && shellRestoreLaneTaken(),
+    reserveShellRestoreLane: atLeftEdge && homeColumnAway(block.blockId),
     leadingReservePx: atLeftEdge && block.windowId ? auxLeadingReserve() : undefined,
   };
   if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;

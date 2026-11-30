@@ -13,7 +13,7 @@ import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import type { PaneLayoutNode } from '@renderer/features/tabs/pane-layout-tree';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { BlockHomeColumn, homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { MenuItem } from '@/components/ui/Menu';
 import { TrackCut } from '@renderer/features/tabs/pane-track-cut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -70,7 +70,7 @@ const soleBlock = (pane: Extract<PaneLayoutNode, { type: 'pane' }>): Extract<Pan
   sizes: [100],
 });
 
-/** 一块的占位贴到哪个锚点名上:会话页按这个名字找到自己那块。 */
+/** 一块的内容那一格贴到哪个锚点名上:会话页按这个名字找到自己那块(在那块的家那一列旁边)。 */
 export const blockAnchorName = (blockId: string) => `--${blockId}`;
 
 /** 一个会话页贴到它那块上:四条边对齐那块的四条边(CSS 锚点定位,跟着分界逐帧走,不用量)。 */
@@ -130,26 +130,30 @@ const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayout
   );
 });
 
-/** 一块的占位。会话块是空的(会话页贴在它上面);App 块、项目块在这里画它那条页签条和它的页。 */
+/**
+ * 一块的占位:它的家那一列(@@@block-home)和它的内容。会话块的内容是空的(会话页贴在内容那一格上,所以它在那一列旁边);
+ * App 块、项目块在这里画它那条页签条和它的页。
+ */
 const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) {
   const block = screenLayout.blocks.get(blockId);
   return (
     <div
-      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--screen-ground,var(--color-background))]"
-      style={{ anchorName: blockAnchorName(blockId) } as CSSProperties}
+      className="relative flex h-full w-full min-h-0 min-w-0 flex-1 bg-[var(--screen-ground,var(--color-background))]"
       tabIndex={-1}
       data-screen-block={blockId}
       onPointerDownCapture={() => focusScreenBlock(blockId)}
     >
-      {block?.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
-      {block?.kind === 'project' ? (
-        <ProjectBlock blockId={blockId} projectId={block.projectId} />
-      ) : null}
-      {block?.kind === 'sample-project' ? (
-        <SampleProjectBlock blockId={blockId} />
-      ) : null}
-      {block?.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
-      {block?.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+      <BlockHomeColumn blockId={blockId} content={block} anchor={{ anchorName: blockAnchorName(blockId) } as CSSProperties}>
+        {block?.kind === 'app' ? <AppBlock blockId={blockId} tabKind={block.tabKind} /> : null}
+        {block?.kind === 'project' ? (
+          <ProjectBlock blockId={blockId} projectId={block.projectId} />
+        ) : null}
+        {block?.kind === 'sample-project' ? (
+          <SampleProjectBlock blockId={blockId} />
+        ) : null}
+        {block?.kind === 'chat' ? <ChatBlock blockId={blockId} chatId={block.chatId} /> : null}
+        {block?.kind === 'chat-app' ? <ChatAppBlock blockId={blockId} content={block} /> : null}
+      </BlockHomeColumn>
     </div>
   );
 });
@@ -161,7 +165,6 @@ const BlockSlot = observer(function BlockSlot({ blockId }: { blockId: string }) 
  */
 const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: string; chatId: string }) {
   const { translate } = useSessionMessages();
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const actions = <ChatPartSlot chatId={chatId} part="actions" className="flex items-center" />;
   return (
@@ -169,7 +172,7 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
       chatId={chatId}
       blockId={blockId}
       leading={<BlockGrip blockId={blockId} content={{ kind: 'chat', chatId, title: '' }} label={translate('screen.gripApp')} />}
-      reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
+      reserveShellRestoreLane={homeColumnAway(blockId)}
       actionsSlot={<BlockEdgeActions blockId={blockId}>{actions}</BlockEdgeActions>}
       chip={({ tab, host }) => (
         <ChatTabChip
@@ -200,13 +203,12 @@ const ChatBlock = observer(function ChatBlock({ blockId, chatId }: { blockId: st
 const AppBlock = observer(function AppBlock({ blockId, tabKind }: { blockId: string; tabKind: string }) {
   const { translate } = useSessionMessages();
   const { contribution, label, tooltip, unknown, failed } = useAppPageTab(extensionSurfaceStore.said(null, `screen:${blockId}`), tabKind);
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const takeAway = () => takeAppOffScreen(tabKind);
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
+        reserveShellRestoreLane={homeColumnAway(blockId)}
         leadingSlot={
           <BlockGrip
             blockId={blockId}
@@ -259,7 +261,6 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   const { chatId, tabKind, itemId, title } = content;
   const slot = `screen:${blockId}`;
   const { label, tooltip, unknown } = useAppPageTab(extensionSurfaceStore.said(null, slot), tabKind, itemId ? title : undefined, title);
-  const corners = screenLayout.corners(blockId);
   const putBack = () => {
     closeScreenBlock(blockId);
     openPanelItem(chatId, { kind: tabKind, title, ...(itemId ? { itemId, fileName: title } : {}) });
@@ -267,7 +268,7 @@ const ChatAppBlock = observer(function ChatAppBlock({ blockId, content }: { bloc
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
+        reserveShellRestoreLane={homeColumnAway(blockId)}
         leadingSlot={<BlockGrip blockId={blockId} content={content} label={translate('screen.gripApp')} />}
         actionsSlot={<TabBarActionRow />}
       >

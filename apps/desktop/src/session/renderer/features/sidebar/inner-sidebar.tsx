@@ -1,34 +1,24 @@
 import { columnAgents } from './inner-sidebar-column';
 import { ChevronLeft, Search } from '@/lib/icons';
-import { observable, runInAction } from 'mobx';
+import { observable } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useLayoutEffect, type ReactNode } from 'react';
-import { readableTopic } from '@/lib/readableTopic';
-import { useReplica } from '@/lib/replica';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
 import { setComposerVerb } from '@/lib/composerVerbBridge';
 import {
   innerSidebarTopicsSlotKey,
-  publishInnerSidebarPresent,
+  readInnerSidebarTopicsAll,
   setInnerSidebarTopicsAll,
   useInnerSidebarTopicsAll,
   useInnerSidebarTopicsView,
   type InnerSidebarTopicsView,
 } from '@/lib/innerSidebarBridge';
-import { publishPanelToggle } from '@/lib/panelToggles';
 import { readShellSlots } from '@/lib/shellSlots';
-import { chatBlockOnScreen } from '@renderer/features/chats/group-participant-actions';
-import { screenLayout } from '@renderer/app/screen-layout';
 import { navigateToGroupRoot } from '@renderer/app/screen-layout-actions';
 import { blockReturnDropTarget } from '@renderer/app/block-grip';
 import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { sampleProjectInView } from '@renderer/features/sample-project/sample-project-view';
-import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
-import { useInnerColumnMoving, useInnerSidebarCrowded, useInnerSidebarFrame } from '@renderer/lib/layout/layout-provider';
-import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -39,14 +29,8 @@ import {
   openSessionAncestors,
   type ChatAgentEntry,
 } from './chat-agents';
-import {
-  followInnerSidebar,
-  innerSidebarChat,
-  type InnerSidebarRoomAnchor,
-  type InnerSidebarView,
-} from './inner-sidebar-anchor';
-import { innerSidebarFolded, innerSidebarFoldedAway, setInnerSidebarCrowded, setInnerSidebarFolded } from './inner-sidebar-fold';
-import { chatScope, chatViewOf, roomOfEntry, sidebarFamilies } from './inner-sidebar-scope';
+import { innerSidebarChat, type InnerSidebarRoomAnchor } from './inner-sidebar-anchor';
+import { chatScope, sidebarFamilies } from './inner-sidebar-scope';
 import { setSidebarFold, sidebarFolds } from './sidebar-folds';
 import {
   InnerHeadRowLayout,
@@ -77,32 +61,7 @@ import { SidebarSessionItem } from './sidebar-session-item';
 // 这一列只重排现有的组件:头一行是侧栏顶上那几行动作行(SidebarMenuButton)画这个群 / 项目自己,分区头是侧栏分区头,
 // 智能体行是任务区那一行(SidebarSessionItem,行首换成 agent 自己的头像:agentAvatar),话题行由壳画进「话题」那一格(components/ChatListSlotHost.tsx →
 // InnerSidebarTopics,同一个动作行的样子)。这一列里 ❌ 找的框:找东西用列表顶上那个搜索(开着群时先搜这个群,sidebar-search-trigger)。
-// 这一列可以收起(inner-sidebar-fold):收起是全局的,正文左上角浮出展开钮(InnerSidebarRestore)。
-
-/**
- * 导航此刻在哪一页(读成内层侧栏要的样子)。认的是铺着的那一页(pageViewId),❌ currentViewId:市场、App 页这种浮在页上的
- * 视图(@@@page-modal)不换背后那一页,这一列也就照旧挂着。
- */
-function currentView(summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarView {
-  const { pageViewId: currentViewId, viewParamsStore } = appState.navigation;
-  if (currentViewId === 'chat') {
-    const chatId = (viewParamsStore.chat as { chatId?: string } | undefined)?.chatId;
-    if (!chatId) return { kind: 'other' };
-    return chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
-  }
-  if (currentViewId === 'project') {
-    const projectId = (viewParamsStore.project as { projectId?: string } | undefined)?.projectId;
-    return projectId ? { kind: 'project', chatId: accountProjectsStore.projectOfLocal(projectId)?.chatId } : { kind: 'other' };
-  }
-  if (currentViewId === 'session') {
-    const sessionId = openSessionId();
-    if (!sessionId) return { kind: 'other' };
-    const projectId = (viewParamsStore.session as { projectId?: string } | undefined)?.projectId;
-    const projectChatId = projectId ? accountProjectsStore.projectOfLocal(projectId)?.chatId : undefined;
-    return { kind: 'session', sessionId, ...(projectChatId ? { projectChatId } : {}) };
-  }
-  return { kind: 'other' };
-}
+// 这一列是一块的家那一列(@@@block-home,home-column.tsx),画在那一块里;可以收起(inner-sidebar-fold):收起是全局的,那一块正文左上角浮出展开钮。
 
 /** 主区此刻打开着的会话(不在会话页 = null)。 */
 function openSessionId(): string | null {
@@ -122,92 +81,32 @@ export { chatScope, isProjectChat, listedProjectIds, mySidebarAgents } from './i
  */
 export const innerSidebarShownFor = observable.box<string | null>(null);
 
-/** 挂在工作区里,列表与对话之间(WorkspaceLayout 的 innerSidebar)。不该出现时什么都不画。 */
-export const InnerSidebar = observer(function InnerSidebar() {
-  const { translate } = useSessionMessages();
+/**
+ * One block's column (@@@block-home, home-column.tsx): its home group's or project's, or the sample's. The head row is lit
+ * while the block shows that group itself (`active`), ❌ a topic or a task of it.
+ */
+export const HomeColumnBody = observer(function HomeColumnBody({ home, active }: { home: InnerSidebarRoomAnchor | 'sample'; active: boolean }) {
   const summaries = useChatSummaries();
   const families = sidebarFamilies.get();
-  const view = currentView(summaries);
-  // An unjoined topic finds its group through this read (chatViewOf): draw again when it lands.
-  useReplica(readableTopic, view.kind === 'chat' && !summaries.has(view.chatId) ? [view.chatId] : null);
-  // 这一屏挂在哪,只认这一屏自己记着的入口(screen-layout `entry`):从群 / 项目里点开的智能体、切走再回来摆回的那一屏,都挂回那个群。
-  const next = followInnerSidebar(
-    roomOfEntry(screenLayout.currentEntry, summaries),
-    view,
-    (anchor, sessionId) => columnAgents(anchor, families, summaries, null, chatScope).some((agent) => agent.id === sessionId),
-    () => null,
-    (anchor) => chatBlockOnScreen(anchor.chatId) !== undefined
-  );
-  // 换了对话就回到第一级(「全部」只对那一个对话)。
-  useEffect(() => setInnerSidebarTopicsAll(null), [next?.chatId]);
-  useEffect(() => runInAction(() => innerSidebarChat.set(next)), [next?.chatId, next?.kind]);
-  // 壳据此收起群页头上与这一列重复的话题钮(每一块都收:按到哪一块,这一列就挂过去)。
-  useEffect(() => {
-    publishInnerSidebarPresent(true);
-    return () => publishInnerSidebarPresent(false);
-  }, []);
-  // 头一行是这一列自己:群 / 项目开着它的对话时。
-  const headActive = (view.kind === 'chat' || view.kind === 'project') && view.chatId === next?.chatId;
-  // 示例项目(#709)那一块正看着:这一列画示例自己(打包在 app 里的内容,❌ 群、❌ 网络)。它不是哪一个对话,所以 ❌ 进 innerSidebarChat;
-  // 账号上的键说它不在了(刚移除),这一列跟那一行同时收。
-  const sample = useSampleProject();
-  const sampleOwnerId = next === null && sample.shown && sampleProjectInView() ? sample.owner?.id : undefined;
-  const attachedTo = next?.chatId ?? (sampleOwnerId ? 'sample' : null);
-  // 收起着:这一列照旧挂着(收起是它的格子合到 0,@@@panel-track),挂在哪照旧跟着(左边那一行照旧亮着、壳照旧收起页头上与它重复的钮),正文左上角浮出展开钮。
-  const crowded = useInnerSidebarCrowded();
-  useLayoutEffect(() => setInnerSidebarCrowded(crowded), [crowded]);
-  const folded = innerSidebarFolded.get();
-  const shownFor = folded ? null : attachedTo;
-  // The expand button stays through the whole move, folding or unfolding: it fades in over a fold's second half and out over an
-  // unfold's first half (desktop-shell.css @@@inner-fold-motion), so it is there until the column's edge has landed.
-  const moving = useInnerColumnMoving();
-  const foldedAway = (folded || moving) && attachedTo !== null;
-  useEffect(() => {
-    runInAction(() => innerSidebarShownFor.set(shownFor));
-    return () => runInAction(() => innerSidebarShownFor.set(null));
-  }, [shownFor]);
-  // 展开钮是列表栏开关那一颗(ListColumnToggle),经同一张开关表下命令(@@@panel-toggles)。
-  // 两件都赶在这一帧画出来之前、按这个次序:这一列让开的同一帧,展开钮(已是「展开」那一态)与页签条让出的车道就在,❌ 中间空一帧。
-  const foldLabel = translate(folded ? 'sidebar.expandInner' : 'sidebar.collapseInner');
-  useLayoutEffect(
-    () => publishPanelToggle('column:inner', { open: !folded, label: foldLabel, toggle: () => setInnerSidebarFolded(!folded) }),
-    [folded, foldLabel]
-  );
-  useLayoutEffect(() => {
-    runInAction(() => innerSidebarFoldedAway.set(foldedAway));
-    return () => runInAction(() => innerSidebarFoldedAway.set(false));
-  }, [foldedAway]);
-
+  // 「全部」只对那一个对话:这一列走了,它的「全部」也收回。
+  const chatId = home === 'sample' ? null : home.chatId;
+  useEffect(() => () => { if (chatId && readInnerSidebarTopicsAll() === chatId) setInnerSidebarTopicsAll(null); }, [chatId]);
+  if (home === 'sample') {
+    return (
+      <InnerSidebarFrame kind="sample">
+        <SampleInnerSidebar />
+      </InnerSidebarFrame>
+    );
+  }
+  // 换一个对话 = 新的一列(分区收起都是这一个对话的);同一个对话里切「全部 / 返回」不重建,滚动位置留着。
   return (
-    <>
-      {next ? (
-        // 换一个对话 = 新的一列(分区收起都是这一个对话的);同一个对话里切「全部 / 返回」不重建,滚动位置留着。
-        <InnerSidebarColumn
-          key={next.chatId}
-          anchor={next}
-          summary={summaries.get(next.chatId) ?? null}
-          headActive={headActive}
-          agents={columnAgents(next, families, summaries, null, chatScope)}
-        />
-      ) : sampleOwnerId ? (
-        <InnerSidebarFrame kind="sample">
-          <SampleInnerSidebar />
-        </InnerSidebarFrame>
-      ) : null}
-    </>
-  );
-});
-
-/**
- * 内层栏收起时正文左上角那枚展开钮(#2548 ⑤):列表栏开关那一颗,浮在左边列表那枚「展开侧栏」的车道上,最左那条页签条给它让位
- * (shellRestoreLaneTaken)。❌ 挂数:话题里叫到你的记在左边群那一行的红数上。
- */
-export const InnerSidebarRestore = observer(function InnerSidebarRestore() {
-  if (!innerSidebarFoldedAway.get()) return null;
-  return (
-    <ShellRestoreLane>
-      <ListColumnToggle slot="column:inner" />
-    </ShellRestoreLane>
+    <InnerSidebarColumn
+      key={home.chatId}
+      anchor={home}
+      summary={summaries.get(home.chatId) ?? null}
+      headActive={active}
+      agents={columnAgents(home, families, summaries, null, chatScope)}
+    />
   );
 });
 
@@ -238,8 +137,8 @@ const InnerSidebarColumn = observer(function InnerSidebarColumn({
 });
 
 /**
- * 这一列本身(群 / 项目 / 示例都是它):列表与正文之间的一列;里面是头一行(这一列顶上那条带)与分区。
- * 宽度由工作区的那一格给(PanelSlot「inner」,拖它右边缘调 #2642),这一列只铺满它;收起时它照旧挂着,只报给那一格。
+ * 这一列本身(群 / 项目 / 示例都是它):一块里正文左边那一列(home-column);里面是头一行(这一列顶上那条带)与分区。
+ * 宽度由那一块的那一格给(拖它右边缘调 #2642),这一列只铺满它;收起时它照旧挂着,那一格收到 0 宽。
  */
 const InnerSidebarFrame = observer(function InnerSidebarFrame({
   kind,
@@ -250,11 +149,10 @@ const InnerSidebarFrame = observer(function InnerSidebarFrame({
   chatId?: string;
   children: ReactNode;
 }) {
-  useInnerSidebarFrame(innerSidebarFolded.get());
   return (
     // isolate:分区头、行里那几层 z 序关在这一列里,❌ 压过左边列表那根拖动分隔条。
     // 这一列是这个群 / 项目那张卡片的左半边(owner 11-26 方向 A,GUYI-AI/gugu-dev#1515,desktop-shell.css @@@inner-on-card):卡片的底、左缘圆角与细线,
-    // 和消息之间不画线;和零级栏之间的分界就是卡片边。收起时(布局摘掉正文上的 data-inner-column)卡片收回自己的左角。
+    // 和消息之间不画线;和零级栏之间的分界就是卡片边。收起时(那一块摘掉正文上的 data-inner-column)卡片收回自己的左角。
     // 屏上一块的 ⋮⋮ 拖回这一列 = 那块从这屏拿走(取消并排,block-grip)。
     <div
       data-region="inner-sidebar"

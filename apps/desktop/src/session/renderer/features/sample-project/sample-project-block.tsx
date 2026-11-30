@@ -7,7 +7,7 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { BlockEdgeActions, BlockGrip } from '@renderer/app/block-grip';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { SampleComposer } from './sample-composer';
 import { SampleProjectTranscript, sampleFileBytes } from './sample-project-transcript';
@@ -26,7 +26,6 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
   const { translate, locale } = useSessionMessages();
   const sample = useSampleProject();
   const pane = samplePane();
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const content = sampleProjectContent(locale);
   useEffect(() => {
@@ -39,7 +38,7 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
   return (
     <>
       <TabStripShell
-        reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
+        reserveShellRestoreLane={homeColumnAway(blockId)}
         leadingSlot={<BlockGrip blockId={blockId} content={{ kind: 'sample-project', title: translate('projects.sample.name') }} label={translate('screen.gripApp')} />}
         actionsSlot={<BlockEdgeActions blockId={blockId} />}
       >

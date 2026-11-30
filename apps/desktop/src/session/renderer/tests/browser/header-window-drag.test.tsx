@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
-import { publishPanelToggle } from '@/lib/panelToggles';
+import { InnerSidebarFoldButton } from '@renderer/features/sidebar/inner-sidebar-parts';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -26,7 +25,6 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;
-let unpublish: () => void = () => {};
 beforeEach(async () => {
   await page.viewport(1100, 700);
   writeInterface('gugu.taskpage.sidebarWidth', undefined);
@@ -34,7 +32,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
-  unpublish();
   delete document.documentElement.dataset.platform;
 });
 
@@ -60,15 +57,14 @@ const centre = (selector: string) => {
 };
 
 async function renderHeader(columnFolded: boolean) {
-  if (columnFolded) unpublish = publishPanelToggle('column:inner', { open: false, label: '展开内层栏', toggle: () => {} });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
         <WorkspaceLayout
           leftSidebar={<div>one list</div>}
-          innerSidebarRestore={columnFolded ? <ShellRestoreLane><ListColumnToggle slot="column:inner" /></ShellRestoreLane> : null}
           mainContent={
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
             <TabStripShell reserveShellRestoreLane={columnFolded}
               leadingSlot={columnFolded ? undefined : <button type="button" data-probe="grip" style={{ width: 20, height: 28 }} />}
               actionsSlot={<button type="button" data-probe="action" style={{ width: 28, height: 28 }} />}>
@@ -76,6 +72,8 @@ async function renderHeader(columnFolded: boolean) {
                 <div className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`} data-probe="capsule">产品讨论群</div>
               </div>
             </TabStripShell>
+            {columnFolded ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={() => {}} /></ShellRestoreLane> : null}
+            </div>
           }
         />
       </WorkspaceLayoutContextProvider></SessionLocalizationProvider>

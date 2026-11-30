@@ -199,8 +199,8 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
  *    页签和它装的内容切断,那正是改版前「像分段控件、不像页签」的根。
  *  · 左内缩 12px 不是随手取的:活动页签的左耳朵要往外探 9px(见 index.css .session-tab-ears),
  *    而滚动区是 overflow-x-auto 的裁剪盒 —— 小于 9px,首个页签的耳朵会被切掉。
- *  · 这条带的左端可能贴着另一层 chrome:侧栏收起时,主内容区左上角浮着那枚
- *    「展开侧栏」按钮(零高度浮层里的 absolute 元素,**不占版面**)。所以最左那条页签条要
+ *  · 这条带的左端可能贴着另一层 chrome:一块的内层栏收起时,那一块正文左上角浮着那枚
+ *    「展开内层栏」按钮(absolute 元素,**不占版面**)。所以那一块最左那条页签条要
  *    `reserveShellRestoreLane` —— ❌ 别所有分栏都留,中间那些左边是聊天栏或拖拽把手,留了就在版面中间开一道洞。
  */
 export const TAB_STRIP_LEADING_PX = 12;
@@ -237,7 +237,7 @@ export function TabStripShell({
   leadingReservePx?: number;
   /**
    * 页签条最左那一点(⋮⋮):摆在第一枚页签左边的留白里,❌ 不挤动页签 —— 那 12px 留白本来就在
-   * (首个页签的耳朵要它),拖柄就住在它里面;侧栏收起、让位那枚钮时,它贴着让出来的那一截的右端。
+   * (首个页签的耳朵要它),拖柄就住在它里面;那一块的内层栏收起、让位那枚钮时,它贴着让出来的那一截的右端。
    */
   leadingSlot?: ReactNode;
   /** 放不下时的「全部页签」菜单;在滚动区外面,不跟着滚。 */
@@ -257,7 +257,7 @@ export function TabStripShell({
   testId?: string;
 }) {
   // The strip's leading room. The restore lane's share comes and goes with its button (--shell-restore-lane-shown, written on this
-  // strip, workspace-layout.tsx @@@inner-fold-motion): through the inner column's fold the first tab slides over, ❌ jumps.
+  // strip, home-column.tsx @@@inner-fold-motion): through its block's column fold the first tab slides over, ❌ jumps.
   const base = Math.max(TAB_STRIP_LEADING_PX, leadingReservePx);
   const lane = reserveShellRestoreLane ? shellRestoreLane(readRendererPlatform()) : 0;
   const baseCss = base === TAB_STRIP_LEADING_PX ? `var(--tab-strip-edge, ${TAB_STRIP_LEADING_PX}px)` : `${base}px`;
