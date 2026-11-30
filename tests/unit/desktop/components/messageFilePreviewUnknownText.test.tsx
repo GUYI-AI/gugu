@@ -11,7 +11,7 @@ const t = vi.hoisted(() => (key: string) => key) // one function: the preview's 
 vi.mock('react-i18next', async original => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t }) }))
 const attachmentBytes = vi.hoisted(() => vi.fn(async () => ({ status: 'ready', blob: bytes.blob, link: {}, acknowledged: Promise.resolve() })))
 vi.mock('@/lib/attachmentBytes', async (original) => ({ ...await original<object>(), attachmentBytes }))
-vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, offlineHolder: async () => null }))
+vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder: async () => null }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')
