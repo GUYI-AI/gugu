@@ -122,6 +122,8 @@ const control = vi.hoisted(() => ({
   detectedPlan: false,
   antigravity: false,
   nativePayer: undefined as 'api-key' | 'custom-endpoint' | undefined,
+  /** Signed in with no account name and no plan reader (CodeBuddy, Kimi): the plan reading is a bare `unknown`. */
+  bareLogin: false,
 }));
 
 function connectionsOf(providerId: string | undefined): HarnessConnection[] {
@@ -139,8 +141,8 @@ vi.mock('@/lib/billing', async importOriginal => ({
   refreshSpendingPower: () => {},
 }));
 vi.mock('@renderer/lib/stores/use-agent-auth-status', () => ({
-  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
-  useAgentAuthStatuses: () => ({ auths: [], refresh: async () => {} }),
+  useAgentAuthStatus: () => ({ auth: { status: control.signedOut ? { kind: 'unauthenticated', ...(control.expired ? { reason: 'expired' } : {}) } : control.bareLogin ? { kind: 'authenticated' } : { kind: 'authenticated', account: 'me@example.test' }, login: null }, refresh: async () => {} }),
+  useAgentAuthStatuses: (_id: string | null, programs: unknown[]) => ({ auths: control.bareLogin ? programs.map(() => ({ status: { kind: 'authenticated' }, login: null })) : [], refresh: async () => {} }),
   useExpiredAgentIds: () => new Set(),
 }));
 
@@ -198,6 +200,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
       if (providerId === 'copilot') return { success: true, data: { payer: 'subscription', plan: 'Copilot Pro' } };
       if (connectionId === 'native' && control.nativePayer) return { success: true, data: { payer: control.nativePayer } };
       if (control.hold) await control.hold;
+      if (control.bareLogin) return { success: true, data: { payer: 'unknown' } };
       return { success: true, data: control.signedOut ? { payer: 'not-signed-in' } : { payer: 'subscription', plan: providerId === 'antigravity' ? 'Google AI Pro' : 'Claude Max 20x' } };
     },
     readSubscriptionUsage: async ({ connectionId, force }: { connectionId?: string; force?: boolean }) => {
@@ -259,6 +262,7 @@ beforeEach(() => {
   control.agentHomes = [];
   control.others = false;
   control.signedOut = false;
+  control.bareLogin = false;
   control.expired = false;
   control.rejectSelect = false;
   control.selectMessage = 'Switch failed';
@@ -408,6 +412,17 @@ it('another agent that is not signed in signs in from its one Sign in button, op
   await until('the sign-in window opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'kimi', steps: [{ methodId: 'kimi-login', transport: 'terminal' }] });
   expect(control.created).toBeNull();
+  expect(thrown).toEqual([]);
+});
+
+// A signed-in login with nothing more to read says so; ❌ "Could not read" beside a working login.
+it('a signed-in agent with no plan reader reads Signed in and offers Sign in again', async () => {
+  control.others = true;
+  control.bareLogin = true;
+  root.render(<ConnectionDetailsFixture />);
+  await until('the Kimi row offers Sign in again', () => host.querySelector('[data-testid="subscription-sign-in-kimi"]')?.textContent === 'Sign in again');
+  await until('the Kimi row says it is signed in', () => host.querySelector('[data-testid="connection-status-kimi"]')?.textContent === 'Signed in');
+  expect(host.textContent).not.toContain('Could not read');
   expect(thrown).toEqual([]);
 });
 
