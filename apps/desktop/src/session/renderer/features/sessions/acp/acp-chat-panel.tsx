@@ -630,7 +630,7 @@ const ComposerForStore = observer(function ComposerForStore({
     ? {
         groupLabel: composerTierLabel('own', composerOwnTierAgentName(agents ?? null, providerId), translate),
         label: translate(ownCatalogFailure.key, ownCatalogFailure.values),
-        title: ownCatalogFailure.detail ?? '',
+        title: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
         detail: translate('harnessCatalog.retry'),
       }
     : null;
