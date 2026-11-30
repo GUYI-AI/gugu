@@ -2,7 +2,7 @@ import type { AppCredentialChooseAsk } from '@shared/extensions/app-credentials'
 import { openFolderInTab } from '@renderer/features/sessions/file-view/file-view-kinds';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
 import { composeChatDraft } from '@/lib/composeDraft';
-import { followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
+import { chatShowingFile, followLink, openLinkTarget, OpenSuperseded } from '@/lib/guguLinks';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
 import { readAppHostLayerBridge } from '@/lib/appHostLayerBridge';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -134,10 +134,26 @@ export function applyExtensionHostAction(command: ExtensionHostActionCommand): E
   const { origin, action } = command;
   // A link's or a banner's click has no page behind it: only what names its own target is done for it.
   if (!origin) return runInAction(() => openForClick(action));
-  return runInAction(() => perform(origin.sessionId, origin.tabId, action, origin.extensionId, origin.pageId));
+  return runInAction(() => perform(origin.sessionId, origin.tabId, action, origin.extensionId, origin.pageId, origin.chatId));
 }
 
-function openForClick(action: ExtensionHostAction, fromTab?: string): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+/**
+ * Where a page asked from: the conversation it is drawn in (`chatId`, as main knows it — a message's card names its chat
+ * there too), and its tab when it is a chat's panel page (`slot`), whose state the way back keeps. Nothing for a page in no chat.
+ */
+async function askedFrom(slot: string | undefined, chatId: string | null | undefined) {
+  const { chatPageOrigin } = await import('@renderer/features/chats/chat-tabs/chat-layouts');
+  const origin = slot ? chatPageOrigin(slot) : null;
+  return { origin, from: origin ? { chatId: origin.chatId, tabId: origin.tabId } : chatId ? { chatId } : undefined };
+}
+
+/** The chat whose folder a chat shows (a topic's source; a chat itself), as the chat list says; null when it is not known. */
+function folderOf(chatId: string): string | null {
+  const summary = readChatSummary(chatId);
+  return summary?.kind === 'topic' ? summary.sourceChatId : summary?.kind ? chatId : null;
+}
+
+function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   switch (action.kind) {
     case 'openApp':
       if (action.chatId) {
@@ -158,19 +174,20 @@ function openForClick(action: ExtensionHostAction, fromTab?: string): ExtensionH
         // The body is already there. The original metadata validation starts after presenting it.
         return new Promise<{ chat: string }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ chat: action.chatId }))));
       });
-      // A page's own open (`fromTab`): its tab waits beside that page, the page's state kept on it for the way back.
-      return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ chatPageOrigin, chatPaneOf }) => {
-        const origin = fromTab ? chatPageOrigin(fromTab) : null;
-        if (origin && action.viewState) chatPaneOf(origin.chatId, origin.tabId)?.setPageViewState(origin.tabId, action.viewState);
+      // A page's own open: shown where the page is; a chat panel's page has its tab wait beside it, the page's state kept on it for the way back.
+      return askedFrom(fromTab, fromChat).then(({ origin, from }) => {
+        if (origin && action.viewState) origin.pane.setPageViewState(origin.tabId, action.viewState);
         return openLinkTarget({ kind: 'file', itemId: action.itemId, ...(action.at ? { at: action.at } : {}) }, {
           ...(action.chatId ? { chatId: action.chatId } : {}), ...(action.fileName ? { fileName: action.fileName } : {}),
           ...(action.among ? { among: action.among } : {}), ...(action.origin ? { origin: action.origin } : {}),
-          ...(origin ? { from: { chatId: origin.chatId, tabId: origin.tabId } } : {}), ...(action.intent ? { intent: action.intent } : {}),
+          ...(from ? { from } : {}), ...(action.intent ? { intent: action.intent } : {}),
         // Superseded (the person moved on) is no failure; one is told as the host said it (its code, its words).
         }).catch((error: unknown) => { if (!(error instanceof OpenSuperseded)) throw (error as { cause?: unknown }).cause ?? error; });
       });
     case 'openLinkTarget':
-      return openLinkTarget(action.target, action.source);
+      // A page's link opens where the page is (`askedFrom`); a banner's or the OS's names its own place.
+      if (fromTab === undefined) return openLinkTarget(action.target, action.source);
+      return askedFrom(fromTab, fromChat).then(({ from }) => openLinkTarget(action.target, { ...action.source, ...(from ? { from } : {}) }));
     case 'notGivenAt': {
       // The App's page in 「App」 is where a chat is added, one at a time (`changeAppPlaces`).
       const app = peekInstalledApps()?.manifestFor(action.extensionId)?.name ?? action.extensionId;
@@ -187,7 +204,7 @@ function openForClick(action: ExtensionHostAction, fromTab?: string): ExtensionH
   }
 }
 
-function perform(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+function perform(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   // What a page says about itself: a task's tab or a group's slot (sessionId null), kept by page (extensionSurfaceStore.say).
   switch (action.kind) {
     case 'taskMessage': {
@@ -343,15 +360,13 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
         const detail = action.detail;
         updateFileNames([{ id: detail.itemId, filename: detail.name, content_type: detail.file.contentType }], apps.manifests);
       });
-      return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ chatPageOrigin }) => {
-        const origin = chatPageOrigin(tabId);
+      return askedFrom(tabId, chatId).then(({ origin, from: asked }) => {
         const detail = action.detail;
-        const source = origin && readChatSummary(origin.chatId);
-        // The authorized result can stay in the topic of the asking page when it belongs to that topic's source.
-        const chatId = origin && source?.kind === 'topic' && source.sourceChatId === detail.chatId ? origin.chatId : detail.chatId;
-        const from = origin?.chatId === chatId ? origin.tabId : undefined;
+        // Authorized against the file's own chat; shown where the page is when that chat shows its folder.
+        const shownIn = chatShowingFile(asked?.chatId, detail.chatId, folderOf);
+        const from = origin?.chatId === shownIn ? origin.tabId : undefined;
         if (from && detail.viewState) origin?.pane.setPageViewState(from, detail.viewState);
-        window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail: { ...detail, chatId, from } }));
+        window.dispatchEvent(new CustomEvent(APP_OPEN_WITH_EVENT, { detail: { ...detail, chatId: shownIn, from } }));
       });
     // An App's 「用 X 打开」 on a session's working-copy file: in that session's pane, by the resolver a click there goes
     // through (`openFileInSessionEditor`) — the same for a session on this computer and one on another.
@@ -395,10 +410,10 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
       return;
     }
     case 'openChatFile':
-      return openForClick('origin' in action && action.origin ? { ...action, origin: boxOnPage(action.origin, pageId) } : action, tabId);
+      return openForClick('origin' in action && action.origin ? { ...action, origin: boxOnPage(action.origin, pageId) } : action, tabId, chatId);
     case 'openApp':
     case 'openLinkTarget':
-      return openForClick(action, tabId);
+      return openForClick(action, tabId, chatId);
     // #1925 The assistant's own screens, each by its existing entry; and the setup steps an App draws, moved on.
     case 'openAssistantScreen':
       // The panel's own pages go over this App's panel (its host layer); the rest are the shell's screens.

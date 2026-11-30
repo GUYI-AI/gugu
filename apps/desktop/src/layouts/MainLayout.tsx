@@ -112,7 +112,7 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { followLink, openLink } from '../lib/guguLinks'
+import { chatShowingFile, followLink, openLink } from '../lib/guguLinks'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
@@ -642,8 +642,8 @@ function InnerLayout({
   }, [mobile, openChatBlock, readChats, t])
   useEffect(() => {
     const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
-      const addressed = readChats().chats.find((candidate) => candidate.id === chatId)
-      const chat = resource && mobile && addressed?.kind === 'topic' ? readChats().chats.find((candidate) => candidate.id === addressed.source_chat_id) : addressed
+      // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
+      const chat = readChats().chats.find((candidate) => candidate.id === chatId)
       if (!chat) {
         toast(t('groupFile.notInGroup'), 'error')
         return false
@@ -695,9 +695,8 @@ function InnerLayout({
       if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
       void resourceChatIdOf(token, named, user.id)
         .then((chatId) => {
-          const from = readChats().chats.find((row) => row.id === named)
-          const topic = !mobile && from?.kind === 'topic' && from.source_chat_id === chatId
-          return bringUp(topic ? named : chatId, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+          const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
+          return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
         })
         .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
     }
