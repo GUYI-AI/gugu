@@ -3,6 +3,7 @@ import { ReplicaState } from '@gugu/session-wire';
 import type { ContractClient } from '@gugu/session-wire/api';
 import { z } from 'zod';
 import { dropRunningTurn, journalLineId, keepRunningTurn } from '@main/core/sessions/session-journal';
+import { keepNativePromptReceipts } from '@main/core/sessions/native-prompt-receipts';
 import { log } from '@main/lib/logger';
 
 const sessionSummaryListSchema = z.record(z.string(), sessionSummarySchema);
@@ -27,6 +28,9 @@ export async function watchRunningTurns(client: Client): Promise<{ committed(ses
     one.timer = null;
     const turn = one.latest;
     if (!turn || turn.outcome || turn.endedAt !== undefined || committed.has(journalLineId(turn))) return;
+    // A prompt's receipt, and the turn it opened, are kept once the runtime has it, not when the turn ends: the record
+    // gets the prompt before then, and a turn that never ends is never committed (`@@@turn-identity`).
+    try { keepNativePromptReceipts(sessionId, turn); } catch (error) { log.warn('runningTurns: a running turn\'s receipts were not kept', { sessionId, error: String(error) }); }
     void keepRunningTurn(sessionId, one.providerId, turn).catch((error: unknown) => log.warn('runningTurns: a running turn was not copied', { sessionId, error: String(error) }));
   };
   const watch = (sessionId: string, providerId: string) => {

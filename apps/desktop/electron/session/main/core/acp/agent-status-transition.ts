@@ -55,8 +55,6 @@ function stopKind(previous: SessionSummary, next: SessionSummary): StopKind {
   if (agentWorking(previous)) {
     if (next.lastTurnOutcome === 'errored') return 'error';
     if (next.lastTurnOutcome === 'stopped' && next.lastStopReason === 'cancelled') return 'reset';
-    // 宿主发过取消的一轮一律是被打断:有的 harness(MiMo)对取消回 `end_turn`。
-    if (previous.lifecycle === 'cancelling' && next.lastTurnOutcome === 'stopped') return 'reset';
     if (
       next.lastTurnOutcome === 'stopped'
       && next.lastStopReason !== null

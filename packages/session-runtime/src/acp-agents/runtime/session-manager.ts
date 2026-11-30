@@ -2405,6 +2405,7 @@ export class SessionManager implements InboundRouter {
               turnFailure: {
                 ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
                 watchesStderr: Boolean(turnFailure.fromStderrLine),
+                ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
               },
             }
           : {};
