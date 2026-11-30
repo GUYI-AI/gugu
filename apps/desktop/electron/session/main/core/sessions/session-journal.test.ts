@@ -40,6 +40,24 @@ it('journals the input the agent keeps no record of as a turn of its own, withou
   expect(input!.id).not.toBe('S:turn:7');
 });
 
+// #1878 A startup notice (the session opened under another permission than the one picked) is the runtime's own event:
+// a recorded agent's record never has it, so without the journal the agent conversation drew nothing.
+it('journals the runtime\'s own session notices of a recorded agent, not the provider\'s', async () => {
+  const turn = {
+    id: 'S:turn:3', seq: 3, initiator: 'agent', startedAt: 900, endedAt: 900, outcome: { kind: 'done' },
+    items: [
+      { kind: 'session-notice', id: 'S:turn:3:notice:auto-review-unavailable', seq: 0, code: 'auto-review-unavailable', detail: 'x', effectiveValue: 'read-only' },
+      { kind: 'session-notice', id: 'S:turn:3:notice:provider-notice:1', seq: 1, code: 'provider-notice', detail: 'from the hook' },
+    ],
+  } as TranscriptTurn;
+  journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
+  journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
+  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(1));
+  const [notices] = await journalTurns('S');
+  expect(notices!.items).toEqual([expect.objectContaining({ code: 'auto-review-unavailable' })]);
+  expect(notices!.startedAt).toBe(900);
+});
+
 it('leaves a recorded agent\'s ordinary input to its record', async () => {
   journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
   await new Promise((resolve) => setTimeout(resolve, 50));
