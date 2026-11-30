@@ -35,7 +35,6 @@ export interface CurrentTeamContext extends TeamContext {
 }
 export type CurrentAccountContext = { kind: 'personal' } | CurrentTeamContext
 export interface TeamProfile {
-  realtime_namespace: string
   membership_revision: number
   team: TeamDescriptor
   membership: TeamMembership
