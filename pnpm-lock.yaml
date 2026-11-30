@@ -71,8 +71,8 @@ importers:
         specifier: 6.12.3
         version: 6.12.3
       '@gugu-acp/compat':
-        specifier: 1.0.18
-        version: 1.0.18
+        specifier: 1.0.20
+        version: 1.0.20
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(zod@4.4.3)
@@ -2913,8 +2913,8 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  '@gugu-acp/compat@1.0.18':
-    resolution: {integrity: sha512-oGoDJgTy5IHKjkrZirW2FJ6SS02l6APPhbRlSi2EAj5/rYewQkVFFwhAyiU0TqXgpGV5zbjttgINFVdi7t5A+g==}
+  '@gugu-acp/compat@1.0.20':
+    resolution: {integrity: sha512-edW+8O5RKnJXKVTxvSaB0EQe8BhX/ZAQlUCgc1J6RFnR445Ff4sCvK9D1UsrhCH2TQhzKlNaEWaPNPP371YHpA==}
 
   '@gugu-acp/files-core@0.1.0':
     resolution: {integrity: sha512-5V7KGpdhYospds8VLq50zNrppfkqFGg5xl20jEx4KwtsHC7MPcWVDzJwDZg8xOmQm9xb6eGQJnx2vzfJ0T/ScQ==}
@@ -14147,7 +14147,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@gugu-acp/compat@1.0.18': {}
+  '@gugu-acp/compat@1.0.20': {}
 
   '@gugu-acp/files-core@0.1.0(yjs@13.6.33)':
     dependencies:

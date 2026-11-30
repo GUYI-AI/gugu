@@ -11,7 +11,8 @@ import { sameTurnKeys } from './runtime-turn';
  * engine that died mid-turn: the runtime's verdict, its exit code and stderr tail). Each gives its outcome to the
  * record turn that is the same turn (`sameTurnAs`) and started nearest to it, the last of equals: a prompt sent again
  * after it failed opens two turns alike, and the retry must not take the failure. One the record does not have (yet)
- * is shown whole.
+ * is shown whole. Such a turn ended abnormally, and the agent may have written less of it than the runtime streamed
+ * (a killed agent writes nothing past the prompt): then the turn shows what the runtime saw (`endedAs`).
  */
 export function withJournalTurns(turns: readonly TranscriptTurn[], journal: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[] = []): TranscriptTurn[] {
   if (recorded.length > 0) {
@@ -41,13 +42,34 @@ export function withJournalTurns(turns: readonly TranscriptTurn[], journal: read
 
 const ended = new WeakMap<TranscriptTurn, { by: TranscriptTurn; turn: TranscriptTurn }>();
 
-/** `turn` with the end `by` journaled for it; the same object on every read, so the timeline sees it unchanged. */
+/**
+ * `turn` with the end `by` journaled for it; the same object on every read, so the timeline sees it unchanged. When
+ * the record holds less of the agent's side than the runtime saw, the agent's side is the runtime's; the person's
+ * message stays the record's.
+ */
 function endedAs(turn: TranscriptTurn, by: TranscriptTurn): TranscriptTurn {
   const known = ended.get(turn);
   if (known?.by === by) return known.turn;
-  const next = { ...turn, ...(by.outcome ? { outcome: by.outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
+  const items = holdsLess(turn, by) ? [...turn.items.filter(isPrompt), ...by.items.filter(item => !isPrompt(item))] : turn.items;
+  // An error the agent recorded is its own account of how the turn ended (CodeBuddy answers an empty model stream
+  // with `cancelled`, yet records the error): the runtime's verdict fills in only where the record has none.
+  const outcome = turn.outcome?.kind === 'error' ? turn.outcome : by.outcome ?? turn.outcome;
+  const next = { ...turn, items, ...(outcome ? { outcome } : {}), ...(by.endedAt === undefined ? {} : { endedAt: by.endedAt }) };
   ended.set(turn, { by, turn: next });
   return next;
+}
+
+const isPrompt = (item: TranscriptTurn['items'][number]) => item.kind === 'message' && item.role === 'user';
+
+/** The record's copy has fewer of the agent's items than the runtime's, or as many with less text. */
+function holdsLess(record: TranscriptTurn, runtime: TranscriptTurn): boolean {
+  const size = (turn: TranscriptTurn) => {
+    const agent = turn.items.filter(item => !isPrompt(item));
+    return { items: agent.length, text: agent.reduce((sum, item) => sum + ('text' in item && typeof item.text === 'string' ? item.text.length : 0), 0) };
+  };
+  const a = size(record);
+  const b = size(runtime);
+  return a.items < b.items || (a.items === b.items && a.text < b.text);
 }
 
 const NONE: readonly number[] = [];

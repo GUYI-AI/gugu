@@ -1510,22 +1510,16 @@ html[data-gugu-dragging] :is(webview, iframe) {
   color: var(--faint-fg);
   cursor: grab;
   -webkit-app-region: no-drag;
-  /* 平时藏着,指着这一块的页头(或键盘聚焦进来)才显出来(yangchichi 11-24);藏着也留着位置和热区。 */
-  opacity: 0;
   transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
 }
-[data-grip-shown] .screen-block-grip,
-.session-tab-bar:focus-within .screen-block-grip,
-.screen-block-grip:active {
-  opacity: 1;
-}
+/* 一块的「框」:⋮⋮ 和 × 一起出、一起收,只认页头上那一个状态(block-grip.tsx stickyReveal)。平时藏着,指着这一块的页头
+   (或键盘聚焦进来)才显出来(yangchichi 11-24);藏着也留着位置和热区。触屏没有悬浮,框常显。 */
 @media (hover: hover) {
-  .screen-block-close {
+  :is(.screen-block-grip, .screen-block-close) {
     opacity: 0;
   }
-  :is(.session-tab-bar, [data-chat-workspace-header]):hover .screen-block-close,
-  [data-grip-shown] .screen-block-close,
-  .screen-block-close:focus-visible:not([data-pointer-focus]) {
+  :is([data-grip-shown], .session-tab-bar:focus-within, [data-chat-workspace-header]:focus-within) :is(.screen-block-grip, .screen-block-close),
+  .screen-block-grip:active {
     opacity: 1;
   }
 }
@@ -1571,8 +1565,8 @@ html[data-gugu-dragging] :is(webview, iframe) {
   font-weight: 600;
   color: var(--fg);
 }
-[data-screen-page]:has([data-block-grip]:hover)::after,
-[data-screen-block]:has([data-block-grip]:hover)::after {
+/* 指着这一块的「框」(⋮⋮ 或 ×)时整块描一圈:这两颗管的都是整块。 */
+:is([data-screen-page], [data-screen-block]):has(:is([data-block-grip], .screen-block-close):hover)::after {
   content: '';
   position: absolute;
   inset: 0;

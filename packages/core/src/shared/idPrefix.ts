@@ -65,3 +65,17 @@ export function matchIdPrefix<R>({ kind, id, rows, keyOf, describe, noun, notFou
   }
   throw new Error(notFound(address))
 }
+
+// A message may also be named by its seq in the chat the tool names: `#19207`, the number its delivery envelope shows as
+// `seq="19207"`. seq is assigned once per chat when the row is inserted and never changes (a topic is its own chat with its
+// own numbers), so `chat_id + #N` names one message on any of its timelines; `messages_by_id_as` takes `#<seq>` with a
+// chat. Bare digits are not accepted: eight of them already read as an id prefix.
+const SEQ_REF = /^#(\d{1,15})$/
+
+/** `#N` → N; anything else (an id, a prefix, a bare number) → null, judged by the id paths. */
+export function messageSeqOf(written: unknown): number | null {
+  if (typeof written !== 'string') return null
+  const match = SEQ_REF.exec(written.trim())
+  const seq = match ? Number(match[1]) : NaN
+  return Number.isSafeInteger(seq) && seq > 0 ? seq : null
+}

@@ -126,6 +126,8 @@ export function safeFailureLine(message: string): string {
     .split(/\r?\n/, 1)[0]!
     .replace(/(?:\/Users\/|\/home\/|[A-Za-z]:\\)[^\s,)]+/g, '[path]')
     .replace(/(?:eyJ[A-Za-z0-9._-]+|(?<![A-Za-z0-9])(?:sk-|ghp_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]+)/g, '[redacted token]')
+    // 宿主的错误多以「session <uuid>」开头(说的是哪一条):读的人就在这条会话里,id 对他是噪音。
+    .replace(/^session [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:?(?=\s)/i, 'This session')
     .trim();
   if (firstLine === 'Wire transport disconnected') return translateSessionMessage('taskError.connectionLost');
   return firstLine.slice(0, MAX_FAILURE_LINE_LENGTH);
