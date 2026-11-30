@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "38f13321dbd0dfa656695bdcc7f04370a7c8d798",
-  "status": "Backend #428 merged on dev (webhook agent delivery fix, #420): contains #425 (group webhooks), #426, #421 and every earlier dev commit; the same commit staging runs."
+  "ref": "156fed61f85f65f475103999994ea21a5817e499",
+  "status": "Backend #465 head (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention), 133 ahead of the #428 pin on dev; the client in #4182 reads these, so it is pinned here until #465 merges."
 }
