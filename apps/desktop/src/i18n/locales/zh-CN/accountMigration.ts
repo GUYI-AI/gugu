@@ -10,7 +10,7 @@ const zh = {
   returnSummary: '退回 {{credits}} 积分到你的个人账户，会员照常到 {{date}}。',
   returnWithoutMembership: '退回 {{credits}} 积分到你的个人账户，当前没有未到期会员。',
   retainedShort: '好友、私聊、助手和文件都还在。',
-  sessionsShort: '正在干活的 agent 会先停下，迁完可以接着用；所有设备会重新登录。',
+  sessionsShort: 'agent 会先停下，迁完接着用；所有设备要重新登录。',
   enterAmount: '个人积分 {{credits}}，转入组织余额 ¥{{amount}}。', leaveAmount: '从组织退回 ¥{{amount}}，个人到账 {{credits}} 积分。',
   expiry: '会员到期时间：{{date}}，保持不变。', noMembership: '当前没有未到期的个人会员。',
   settling: '刚用过的 agent 还在结算，通常约 3 分钟后可继续迁移。请稍后重试。',

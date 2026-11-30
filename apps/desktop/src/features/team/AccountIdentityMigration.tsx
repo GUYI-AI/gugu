@@ -23,7 +23,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [status, setStatus] = useState<MigrationStatus | null>(null), [quote, setQuote] = useState<MigrationQuote | null>(null)
   const [destination, setDestination] = useState('new'), [name, setName] = useState(''), [invitation, setInvitation] = useState('')
-  const key = useRef(''), alive = useRef(true)
+  const key = useRef(''), alive = useRef(true), cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const title = t(team ? 'leave' : 'enter')
   const failure = (cause: unknown) => cause instanceof AccountMigrationError
@@ -77,8 +77,8 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   return <><SettingsGroup presentation="summary"><SettingsRow title={title}
     description={t('summary')}
     control={<Button onClick={() => { void start() }} disabled={busy}>{title}</Button>} />
-  </SettingsGroup>{open && <TeamDialog title={title} onClose={() => { if (!busy) setOpen(false) }} actions={<>
-    <Button disabled={busy} onClick={() => setOpen(false)}>{t('cancel')}</Button>
+  </SettingsGroup>{open && <TeamDialog title={title} initialFocus={cancel} onClose={() => { if (!busy || !quote) setOpen(false) }} actions={<>
+    <Button ref={cancel} disabled={busy && Boolean(quote)} onClick={() => setOpen(false)}>{t('cancel')}</Button>
     {team ? <Button variant="primary" disabled={busy || !quote} onClick={() => { void commit() }}>{busy ? t('committing') : t('confirmLeave')}</Button>
       : quote ? <><Button disabled={busy} onClick={() => { setQuote(null); setError('') }}>{t('back')}</Button>
       <Button variant="primary" disabled={busy} onClick={() => { void commit() }}>{busy ? t('committing') : t(team ? 'confirmLeave' : 'confirmEnter')}</Button></>
