@@ -54,8 +54,10 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
   const unavailable = initial.unavailable || stored.unavailable, created = settled?.invitation_created === true
   // A kept command is one whose outcome is still unknown.
   // An address that already has a seat is guidance, not a failed send: its one line is the reason, without "not created".
+  // A command is stored before it is sent; while that request runs its outcome is pending, not unconfirmed.
+  const unsettled = busy ? null : stored.intent
   const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
-    : settled ? inviteOutcome(settled, Boolean(result)) : stored.intent ? 'inviteOutcomeUnknown' : null
+    : settled ? inviteOutcome(settled, Boolean(result)) : unsettled ? 'inviteOutcomeUnknown' : null
   async function send() {
     if (busy || unavailable) return
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError(t('emailRequired')); return }
@@ -92,7 +94,7 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
   return <TeamDialog title={t(resend ? 'resendInvitation' : 'invite')} onClose={close} actions={<>
     <Button disabled={busy} onClick={close}>{t('close')}</Button>
     {!created && <Button variant="primary" disabled={busy || unavailable} onClick={() => { void send() }}>
-      {t(stored.intent ? 'checkOriginalInvite' : resend ? 'resendInvitation' : 'inviteAction')}</Button>}
+      {t(unsettled ? 'checkOriginalInvite' : resend ? 'resendInvitation' : 'inviteAction')}</Button>}
     {result && <Button variant="primary" disabled={busy} onClick={() => { void copyTextWithFeedback(result.invitation_url) }}>{t('copyInvitation')}</Button>}
   </>}>
     {resend ? <p>{resend.email}</p> : !result && <Field.Root><Field.Label>{t('memberEmail')}</Field.Label><Field.Input type="email" autoComplete="off" value={email} disabled={busy || unavailable}
