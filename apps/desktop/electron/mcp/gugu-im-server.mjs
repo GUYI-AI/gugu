@@ -2497,8 +2497,9 @@ async function publishHere(local, deps, chatId, message, parentId = null) {
  * A next version whose file changed after the agent read it: nothing was written, and what to do. `now`: the file's stamp
  * now, as the server said it (gugu-dev#1865).
  */
-function changedSinceRead(label, file, now) {
-  return `${label}: ${file} changed after you read it${now ? ` (it is at ${now} now)` : ''}, and nothing was written. Download it again (message_download_file), make your change on that copy, and put it back with the link that gives.`
+function changedSinceRead(label, file, now, said) {
+  // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
+  return `${label}: ${file} changed after you read it${now ? ` (it is at ${now} now)` : ''}, and nothing was written. Download it again (message_download_file), make your change on that copy, and put it back with the link that gives.${said ? ` (The server said: ${said})` : ''}`
 }
 
 /**
@@ -2564,7 +2565,7 @@ async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }
       : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
         ...keep }))
     .catch(async (error) => {
-      if (local.folderFile && error instanceof AttachmentsError && error.code === 'version_conflict') throw new Error(changedSinceRead(label, args.file, error.currentUpdatedAt))
+      if (local.folderFile && error instanceof AttachmentsError && error.code === 'version_conflict') throw new Error(changedSinceRead(label, args.file, error.currentUpdatedAt, error.reason))
       throw error
     })
 }
@@ -2850,7 +2851,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
           note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
       }
       await deps.attachments.drop(messageId)
-      if (folderFile && error.code === 'version_conflict') throw new Error(changedSinceRead('message_send', args.file, error.currentUpdatedAt))
+      if (folderFile && error.code === 'version_conflict') throw new Error(changedSinceRead('message_send', args.file, error.currentUpdatedAt, error.reason))
       await refused(error)
     }
     if (message?.id) await uploaded.catch((error) => {

@@ -289,8 +289,9 @@ export function replacedContentOf(options: { expectedUpdatedAt?: unknown; expect
 }
 
 /** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
-export function replacedSinceError(name: string, now?: string | number): AppFileError {
-  return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
+export function replacedSinceError(name: string, now?: string | number, said?: string): AppFileError {
+  // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
+  return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that${said ? ` (the server said: ${said})` : ''}`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
 
 /** The files a tap opens with this App (their `claimedBy`), newest first: one opens straight away, several are listed. */
@@ -1547,7 +1548,7 @@ export function createAppFiles(platform: FilesPlatform) {
             ...(expected.version !== undefined ? { expected_version: expected.version } : {}), as_user_id: surface.asAgent ?? userId, content_type: contentType,
           })) as unknown as ItemRow & { version: number; pruned_pointers: string[] | null };
       } catch (error) {
-        if (error instanceof AttachmentsError && error.code === 'version_conflict') throw replacedSinceError(row.filename, error.currentUpdatedAt);
+        if (error instanceof AttachmentsError && error.code === 'version_conflict') throw replacedSinceError(row.filename, error.currentUpdatedAt, error.reason);
         throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
       }
       // Versions older than the 50 kept, from before the switch, still have their bytes in the workspace bucket.

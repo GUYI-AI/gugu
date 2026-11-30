@@ -2301,7 +2301,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     h.failPlace({ status: 409, error: 'version_conflict', message: 'workspace item changed' })
     const stamp = '2026-11-30T14:11:20.503016+00:00'
     await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?stamp=${encodeURIComponent(stamp)}` }, h.deps))
-      .rejects.toThrow(/^file_put: .* changed after you read it, and nothing was written/)
+      .rejects.toThrow(/^file_put: .* changed after you read it, and nothing was written.*\(The server said: workspace item changed\)$/)
     expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_DOC, expected_updated_at: stamp })])
     expect(h.placeBodies[0]).not.toHaveProperty('expected_version')
   })
