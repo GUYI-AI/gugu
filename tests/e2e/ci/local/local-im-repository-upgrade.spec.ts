@@ -709,7 +709,9 @@ function accountSnapshot() {
       chat_id: 'chat-1', id: 'message-rebuilt', created_at: at, preview: 'Rebuilt', seq: 1, content_type: 'text',
       sender_user_id: 'identity-1', client_message_id: null,
     }],
-    attention: [], overrides: [], presence: {},
+    // One attention row per conversation in my list (chat.list_attention): a chat without one is not listed.
+    attention: [{ chat_id: 'chat-1', first_unread: { message_id: 'message-rebuilt', seq: 1 }, calls: 0, first_call: null, latest_seq: 1, head_seq: 1 }],
+    overrides: [], presence: {},
   }
 }
 
