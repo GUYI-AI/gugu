@@ -24,7 +24,7 @@ const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
 // The built-in assistant's chat face (AssistantChatSlot), without its typing line. The 「+」 holds what the App declares for
 // the person's own assistant chat (API 48, appComposerActions.tsx), run by the host. Over that chat (46's `header`, main's
 // word) the composer says what the built-in's did, 「和<its name>聊天」, the name read as the host's row reads it, and the row
-// above it has the built-in's 「自定义<name>」 hint and the App's capsule (AppComposerRow).
+// above it has the App's capsule (AppComposerRow).
 const noop = () => () => undefined
 
 /**
@@ -135,8 +135,8 @@ const AppConversationColumn = memo(function AppConversationColumn({ chatId, view
     attachGlyph: <Plus />, attachMenu,
     ...(assistantId && name ? {
       placeholder: t('chat.placeholder', { name }),
-      composerHeader: <AppComposerRow ownerId={ownerId} extensionId={extensionId} assistant={{ id: assistantId, name }} chip={chip} />,
+      composerHeader: <AppComposerRow assistant={{ id: assistantId, name }} chip={chip} />,
     } : {}),
-  }), [attachMenu, assistantId, name, t, ownerId, extensionId, chip])
+  }), [attachMenu, assistantId, name, t, chip])
   return <ChatAreaPanel chatId={chatId} viewportKey={viewportKey} hidden={!visible} chrome={chrome} {...handlers} />
 })

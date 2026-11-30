@@ -15,9 +15,6 @@ import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS, type AutomationTestId } from '../../lib/automationDom'
 import { ChevronDown, ChevronRight, MessageSquare, Settings, UserRound } from '@/lib/icons'
-import { ASSISTANT_APP_ID, assistantEntryUnread, openAssistantEntry, useAssistantEntryTarget } from '../../lib/assistantEntry'
-import { ASSISTANT_PROMOTED } from '@shared/extensions/assistant-entry'
-import { useChatStore } from '../../store/chatContext'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuSeparator } from '../ui/Menu'
 import { Popover } from '../ui/Popover'
@@ -40,7 +37,6 @@ import { useTeamMenuCredits } from '@/features/team/menuCredits'
 import '../Sidebar.css'
 import './MeMenu.css'
 import '../../i18n/registerVoiceNotesCatalog'
-import { useVoiceNoteHandler } from '../assistant/useVoiceNoteHandler'
 
 // ─── Icons ────────────────────────────────────────────────────────────────────
 
@@ -166,26 +162,6 @@ const DockItem = observer(function DockItem({ apps, app, active, onOpen, onOpenI
   )
 })
 
-/**
- * The assistant App among the Apps (owner 11-06: the assistant is an App, its entry is with the Apps; 11-12: 「放在 App 那块，
- * 哪怕是内置的也要放到下面」): the first App of the group, its own icon, the siblings' look. A click goes where the entry
- * decision says (lib/assistantEntry.ts); its dot is the assistant chat's unread (#1930, read from the chat itself) or a
- * voice note being recorded in it. There only while the App is where the assistant lives — installed, on, trusted
- * (`target.kind === 'app'`); otherwise nothing of it is in the row and its chat is a chat in the message list.
- */
-const AssistantAppItem = observer(function AssistantAppItem({ apps, app, chatId, active, onOpen }: { apps: InstalledApps; app: RailApp; chatId: string | null; active: boolean; onOpen: () => void }) {
-  const { chats } = useChatStore('chats')
-  const unread = !!chatId && assistantEntryUnread(chats, chatId) === true
-  const { t: tVoice } = useTranslation('voiceNotes')
-  const { recording } = useVoiceNoteHandler()
-  return (
-    <RailItem icon={<RailAppIcon app={app} />} active={active} onClick={onOpen} title={recording ? tVoice('bar.recording') : app.name}
-      testId={AUTOMATION_TEST_IDS.sidebarAssistantNav} rail="assistant" running={appIsRunning(apps, app.extensionId)}
-      badge={recording || unread || extensionSurfaceStore.badgedAnywhere(app.kind) ? 1 : 0} />
-  )
-})
-
-
 // ─── My menu ──────────────────────────────────────────────────────────────────
 
 interface MeMenuProps {
@@ -193,18 +169,16 @@ interface MeMenuProps {
   pendingContactsCount: number
 }
 
-/** The dock's Apps as a row of icons (the assistant first), under a line that folds them away. */
+/** The dock's Apps as a row of icons, under a line that folds them away. */
 const MeApps = observer(function MeApps({ showSessions, close }: { showSessions: () => void; close: () => void }) {
   const { t } = useTranslation('main')
   const { toast } = useToast()
   const [folded, setFolded] = useState(false)
   const place = sessionPagePlace()
-  const target = useAssistantEntryTarget()
   const installed = useInstalledApps(LOCAL_HOST)
   const apps = installed.state === 'value' ? installed.value : null
-  const assistantApp = ASSISTANT_PROMOTED && apps && target.kind === 'app' ? apps.appsIn('page').find((app) => app.extensionId === ASSISTANT_APP_ID) ?? null : null
-  const docked = apps ? apps.dockedApps.filter((app) => !(assistantApp && app.extensionId === ASSISTANT_APP_ID)) : []
-  if (!apps || (!assistantApp && docked.length === 0)) return null
+  const docked = apps ? apps.dockedApps : []
+  if (!apps || docked.length === 0) return null
   const open = (appId: string) => { showSessions(); openApp(appId); close() }
   const dockFailed = (error: unknown) => { rendererLogger('actions/MeMenu').error({ error }, 'action failed'); toast(t('shell.appDockFailed'), 'error', messageForUser(error)) }
   return (
@@ -215,10 +189,6 @@ const MeApps = observer(function MeApps({ showSessions, close }: { showSessions:
       </ButtonPrimitive>
       {!folded && (
         <div className="gg-me-apps">
-          {assistantApp && target.kind === 'app' && (
-            <AssistantAppItem apps={apps} app={assistantApp} chatId={target.chatId} active={typeof place === 'object' && place.app === ASSISTANT_APP_ID}
-              onOpen={() => { showSessions(); openAssistantEntry(); close() }} />
-          )}
           {docked.map((app) => (
             <DockItem key={app.extensionId} apps={apps} app={app}
               active={typeof place === 'object' && place.app === app.extensionId}

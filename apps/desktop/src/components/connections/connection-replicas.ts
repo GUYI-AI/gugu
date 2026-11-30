@@ -1,6 +1,6 @@
 import { isAssistantPanelReadRetryable, retryAssistantPanelRead } from '@gugu/core/cloud/assistantPanelRead'
 import { isCloudComputerNotOpen } from '@gugu/core/cloud/cloudComputer'
-import type { ChatChannelList } from '@gugu/core/cloud/chatChannels'
+import type { ChatChannel, ChatChannelList } from '@gugu/core/cloud/chatChannels'
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import { rendererChatChannelsClient } from '@/lib/chatChannels'
 import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
@@ -26,6 +26,16 @@ export const CONNECTIONS_ON_HOST = 'connections-on-host'
 /** No cloud computer: the channels live there, so there are none to list — an answer, not a failure. */
 export type ChatChannelsValue = ChatChannelList | { absent: true }
 
+const HEALTH_RECHECK_MS = 10_000
+
+/** When the channels' health changes by itself, read next (ms), or false: nothing pending. */
+export function healthRecheck(channels: readonly ChatChannel[], now = Date.now()): number | false {
+  const waits = channels.map(({ health }) => health.state === 'starting' || health.state === 'retrying' ? HEALTH_RECHECK_MS
+    : health.state === 'paused' ? Math.max(health.until - now, HEALTH_RECHECK_MS) : Infinity)
+  const next = Math.min(Infinity, ...waits)
+  return Number.isFinite(next) ? next : false
+}
+
 export const chatChannels = replica({
   name: 'chatChannels',
   tags: [CONNECTIONS],
@@ -41,9 +51,11 @@ export const chatChannels = replica({
     }
   },
   refreshOnFocus: true,
-  // The channel's health moves on the cloud computer (starting → running, a login lapsing); nothing pushes it here.
-  refreshEvery: 10_000,
-  // As fresh as its poll: a surface opening within it is no reason to read again.
+  // The channel's health moves on the cloud computer and nothing pushes it here. Only a health the cloud computer says will
+  // move by itself is read again: `starting` and `retrying` soon, `paused` when its pause ends. Settled (`running`,
+  // `broken`, none connected, no cloud computer) waits for focus, a surface opening, or a connection change.
+  refreshEvery: (value) => (value && !('absent' in value) ? healthRecheck(value.channels) : false),
+  // A surface opening within it is no reason to read again.
   fresh: 10_000,
   // A connection change (made here, heard from the owner's bus, an assistant panel's) reads every connection model again
   // while one is shown (or held: the integrations provider). Starting reads them once: what changed while nobody listened.

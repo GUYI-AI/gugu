@@ -33,7 +33,7 @@ export const unsupportedHere = (name: string): AppBindingUnsupported => ({ name,
  * the cloud, from the layer itself; settings is also the built-in panel's gear, #1925); look is the look workshop (换形象, the page 自定义's button opens — never 自定义 itself,
  * the App draws its own); model the model page of its settings; devices, connected apps and projects (项目)
  * their pages under 资料; health the phone's own 健康 page under 记忆 (Health Connect, read on the phone, never handed to
- * the App); close the one close confirmation. A phone cannot be the assistant's home: moving it is a computer's.
+ * the App); close archives it through the one agent archive confirmation, as for any owned agent. A phone cannot be the assistant's home: moving it is a computer's.
  */
 export const PHONE_ASSISTANT_SCREENS = {
   setup: { section: 'profile', page: 'settings' },

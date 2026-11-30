@@ -3,12 +3,10 @@ import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isAssistantHome } from '../lib/assistantHome'
 import { readAssistantShellBridge } from '../lib/assistantShellBridge'
-import { usePhoneAssistantIdentity } from '../mobile/assistant/phoneAssistantIdentity'
 import { cloudSnapshotOf, useCloudComputer } from '../lib/cloudComputer'
 
 /**
- * #7199 个人助理叫什么:桌面由「助理」App 的壳认出来(assistantShellBridge),手机壳由 usePhoneAssistant 认;
- * 都还没认出 = 「个人助理」。
+ * #7199 个人助理叫什么:由「助理」App 的壳认出来(assistantShellBridge,桌面);没认出 = 「个人助理」。
  */
 export function useAssistantName(): string {
   const { t } = useTranslation('settings')
@@ -16,8 +14,7 @@ export function useAssistantName(): string {
     (listener) => readAssistantShellBridge()?.subscribe(listener) ?? (() => undefined),
     () => readAssistantShellBridge()?.getSnapshot()?.assistant?.display_name ?? null,
   )
-  const phone = usePhoneAssistantIdentity()
-  return desktop ?? phone?.name ?? t('devices.cloud.assistant')
+  return desktop ?? t('devices.cloud.assistant')
 }
 
 /**

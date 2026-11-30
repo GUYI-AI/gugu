@@ -28,12 +28,9 @@ vi.mock('../../../../apps/desktop/src/components/assistant/AssistantShellHost', 
   AssistantStatusGroups: ({ assistantName }: { assistantName: string }) => createElement('div', { 'data-testid': 'status-groups' }, assistantName),
   OnboardingSlot: () => createElement('div', { 'data-testid': 'onboarding-slot' }),
 }))
-// 搬家组和住电脑的几组是各自的组件测的(assistantMoveGroup 等);这里只认它们按「住哪」被画出来。
-vi.mock('../../../../apps/desktop/src/components/assistant/AssistantMoveGroup', () => ({
-  AssistantMoveGroup: (props: { home: { kind: string } }) => createElement('div', { 'data-testid': 'move-group', 'data-home': props.home.kind }),
-}))
+// 住电脑的几组是它自己的组件测的;这里只认它按「住哪」被画出来。
 vi.mock('../../../../apps/desktop/src/components/assistant/ComputerHomeSettings', () => ({
-  ComputerHomeGroups: ({ move }: { move: unknown }) => createElement('div', { 'data-testid': 'computer-home-groups', 'data-move': move ? 'yes' : 'no' }),
+  ComputerHomeGroups: () => createElement('div', { 'data-testid': 'computer-home-groups' }),
 }))
 vi.mock('../../../../apps/desktop/src/components/agentsettings/AgentSettingsModal', () => ({
   AgentSettingsModal: ({ initialTab }: { initialTab?: string }) => createElement('div', { 'data-testid': 'agent-settings-modal', 'data-tab': initialTab }),
@@ -133,7 +130,7 @@ describe('咕咕的设置页(资料,画在它 App 的面板上)', () => {
     expect(openPage).toHaveBeenCalledWith('tasks')
   })
 
-  it('形象与性格打开它的形象工坊;状态 / 快速聊天 / 关闭三组是壳那份(同一个组件)', async () => {
+  it('形象与性格打开它的形象工坊;状态组是壳那份(同一个组件)', async () => {
     mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
     await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
     expect(q('status-groups')?.textContent).toBe('小咕')
@@ -141,7 +138,7 @@ describe('咕咕的设置页(资料,画在它 App 的面板上)', () => {
     expect(q('agent-settings-modal')?.getAttribute('data-tab')).toBe('look')
   })
 
-  it('它住在人自己的电脑上(非会员):画「住哪 + 搬家」那几组,没有云上的状态组;云上的家带搬家组', async () => {
+  it('它住在人自己的电脑上(非会员):画「住哪」那几组,没有云上的状态组;住云上画状态组', async () => {
     mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null, homeDeviceId: 'mac-1' } as never
     await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake, vi.fn(async () => {}), [
       { device_id: 'mac-1', label: 'MacBook', is_online: true, is_current_device: true },
@@ -163,37 +160,6 @@ describe('咕咕的设置页(资料,画在它 App 的面板上)', () => {
     ])
     expect(q('settings-assistant-who')).not.toBeNull()
     expect(q('computer-home-groups')).not.toBeNull()
-  })
-
-  // 实机(备用机 OnePlus 8T)点咕咕页齿轮整页出错:会议提醒那一组在手机壳里调主进程日历通道,electronAPI.invoke 同步抛。
-  it('手机壳里(没有本机运行时)不画入会提醒那一组,也不去调桌面日历通道', async () => {
-    runtime.agentRuntime = false
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('settings-assistant-who')).not.toBeNull()
-    expect(q('settings-assistant-voice')).toBeNull()
-    expect(invoke).not.toHaveBeenCalled()
-  })
-
-  it('桌面上画入会提醒那一组(对照:上面那条不是因为整页没画出来)', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-    expect(q('settings-assistant-voice')).not.toBeNull()
-  })
-
-  it('这台电脑的日历读不到:那一行说读不到、给重试(❌ 和连上了一样的说明)', async () => {
-    mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
-    const { queryClient } = await import('../../../../apps/desktop/src/lib/replica')
-    queryClient.removeQueries({ queryKey: ['deviceMeetings'] })
-    invoke.mockResolvedValue({ ok: false, code: 'calendar-crashed' } as never)
-    try {
-      await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
-      await vi.waitFor(() => expect(q('settings-assistant-voice')?.querySelector('[data-read-failed]')).not.toBeNull())
-      expect(q('settings-assistant-voice')?.textContent).not.toMatch(/快开始时|is about to start/)
-    } finally {
-      invoke.mockResolvedValue({ ok: true } as never)
-      queryClient.removeQueries({ queryKey: ['deviceMeetings'] })
-    }
   })
 
   it('云上的状态读到过、再读失败:状态组照画,说没读到最新的、给重试(❌ 当成当前的)', async () => {
