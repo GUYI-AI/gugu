@@ -58,7 +58,7 @@ type ClaudeResumeData = {
   consumedFiles?: Array<[string, number]>;
   /** The conversation tree's forks and newest line (`record-tree.ts`). */
   forks?: RecordFork[];
-  /** A compaction the person asked for, held for their `/compact` line (`withCompaction`). */
+  /** A compaction the person asked for, held for their `/compact` line, or that line held for its output (`withCompaction`). */
   compaction?: RecordEntry | null;
   leaf?: string | null;
 };
@@ -415,8 +415,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
   /**
    * The person's `/compact` as one turn: Claude writes the compaction it ran first (a manual `compact_boundary`, the
    * summary), then their command line. The compaction is held for that line, which then opens the turn, holds the
-   * compaction and ends it. A `/compact` line no compaction came before stays unread; a held compaction that meets
-   * anything else is let out where it was.
+   * compaction and ends it. A held compaction that meets anything else is let out where it was. A `/compact` line no
+   * compaction came before is one Claude turned down ("Not enough messages to compact."): the line is held for the
+   * command's output, which ends the turn; a line that meets anything else first stays unread.
    */
   private withCompaction(record: Record<string, unknown>, uuid: string, entries: RecordEntry[]): RecordEntry[] {
     const compaction = entries.find((entry) => entry.event?.kind === 'compaction');
@@ -426,7 +427,10 @@ class ClaudeJsonlSource implements SessionRecordSource {
     }
     const held = this.compaction;
     if (claudeCompactCommand(record) !== null) {
-      if (!held) return [];
+      if (held?.event?.kind !== 'compaction') {
+        this.compaction = entries.find((entry) => entry.event?.kind === 'message') ?? null;
+        return [];
+      }
       this.compaction = null;
       const at = parseTimestamp(record.timestamp);
       // The person sent it when the compaction began: its end, less how long it took (`compactMetadata.durationMs`).
@@ -434,6 +438,11 @@ class ClaudeJsonlSource implements SessionRecordSource {
       const sent = held.at !== undefined && took !== undefined ? held.at - took : undefined;
       return [...entries.map((entry) => (sent !== undefined && entry.event?.kind === 'message' ? { ...entry, at: sent } : entry)), { ...held, key: `claude:${uuid}#compaction` },
         boundaryEntry(`claude:${uuid}`, at, { kind: 'turn_end', stopReason: 'end_turn', messageId: uuid })];
+    }
+    if (held?.event?.kind === 'message') {
+      this.compaction = null;
+      if (!isLocalCommandOutput(record)) return entries;
+      return [held, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(held.event.messageId ? { messageId: held.event.messageId } : {}) })];
     }
     if (!held || entries.length === 0) return entries;
     this.compaction = null;
@@ -787,4 +796,12 @@ function withRevertPoint(entries: RecordEntry[], node: RecordNode): RecordEntry[
   if (node.kind !== 'prompt' || node.parent === null) return entries;
   return entries.map((entry) => hasEvent(entry) && entry.event.kind === 'message' && entry.event.role === 'user'
     ? { ...entry, event: { ...entry.event, revertAnchor: node.id, revertFiles: true as const } } : entry);
+}
+
+/** A local command's output line: Claude's `system` `local_command` line, or a person line holding `<local-command-stdout>`. */
+function isLocalCommandOutput(record: Record<string, unknown>): boolean {
+  if (record.type === 'system') return record.subtype === 'local_command';
+  const message = record.message as { content?: unknown } | undefined;
+  const content = typeof message?.content === 'string' ? message.content : Array.isArray(message?.content) ? (message!.content as Array<{ text?: unknown }>).map((part) => (typeof part.text === 'string' ? part.text : '')).join('') : '';
+  return record.type === 'user' && content.trimStart().startsWith('<local-command-stdout>');
 }

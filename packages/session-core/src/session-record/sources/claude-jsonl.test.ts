@@ -924,6 +924,30 @@ describe('claude jsonl 记录源', () => {
     expect(JSON.stringify(all)).not.toContain('being continued');
   });
 
+  // A `/compact` Claude turned down ("Not enough messages to compact."): a caveat, the command line, the command's output,
+  // no compaction. The turn still ends where Claude answered it, so it does not stay open.
+  it('reads a /compact Claude turned down as a finished turn of the person\'s /compact', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:52:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const refused = [
+      line('d0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('d0000000-0000-4000-8000-000000000002', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000001', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('d0000000-0000-4000-8000-000000000003', 1, { parentUuid: 'd0000000-0000-4000-8000-000000000002', type: 'system', subtype: 'local_command',
+        content: '<local-command-stdout>Not enough messages to compact.</local-command-stdout>' }),
+    ];
+    const { root } = await stage([...lines, ...refused]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('d0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    expect(tail[1]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
+    // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.
+    expect(all.some((entry) => entry.key.includes('3006f53b') && entry.event?.kind === 'message' && (entry.event as { text?: string }).text === '/compact')).toBe(false);
+  });
+
   it('reads a compaction Claude ran on its own where it ran, in the turn it ran in', async () => {
     const lines = await fixtureLines();
     const auto = JSON.stringify({ parentUuid: null, isSidechain: false, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
