@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { SessionMachineStatus } from './session-machine-status';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
 import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
-import { BlockGrip } from '@renderer/app/block-grip';
+import { BlockEdgeActions, BlockGrip } from '@renderer/app/block-grip';
 import { screenLayout, type WindowableContent } from '@renderer/app/screen-layout';
 import {
   closeScreenBlock,
@@ -30,7 +30,6 @@ import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';
 import { ChatWorkspaceNewTab } from '@renderer/features/tabs/chat-workspace-new-tab';
 import { SplitPaneHotkey, TabBarAddMenu } from '../tab-bar-actions';
-import { TabBarActionRow } from '../titlebar-actions';
 import { useSessionViewContext, useWorkspaceViewModel } from '../session-view-context';
 import { SessionActionsProvider, SessionReadyGate } from './session-actions';
 import { activeChatSessionId, CHAT_TAB_KINDS } from './session-pane-policy';
@@ -216,12 +215,12 @@ const PaneCell = observer(function PaneCell({
 const SessionBlockActions = observer(function SessionBlockActions() {
   const { sessionId: pageSessionId, projectId } = useSessionViewContext();
   const { paneLayout } = useWorkspaceViewModel();
-  const { windowId } = useScreenBlock();
+  const { blockId, windowId } = useScreenBlock();
   const sessionId = activeChatSessionId(paneLayout);
   const session = sessionId ? sessionRegistry.get(pageSessionId)?.sessions.get(sessionId) : undefined;
   const startupFailure = useSessionStartupFailure(sessionId ?? null);
   return (
-    <TabBarActionRow>
+    <BlockEdgeActions blockId={windowId ? null : blockId}>
       <SessionMachineStatus />
       <DesktopLiveWindowHeader projectId={projectId} sessionId={sessionId} paneLayout={paneLayout} iconless />
       {/* spec session-terminal-model-switch:终端会话看不到输入框,换模型的入口在这里;通用模式的输入框里已经有一颗。
@@ -238,7 +237,7 @@ const SessionBlockActions = observer(function SessionBlockActions() {
       ) : null}
       {/* 单独成窗时这里是「放回咕咕」。 */}
       {windowId ? <PutBackButton windowId={windowId} /> : null}
-    </TabBarActionRow>
+    </BlockEdgeActions>
   );
 });
 

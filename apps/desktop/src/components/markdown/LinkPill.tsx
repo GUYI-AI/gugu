@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef, MouseEvent, ReactNode } from 'react'
+import { lazy, type ComponentPropsWithoutRef, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { widgetMessagePreview } from '@gugu/core/shared/ui/widgetModels'
@@ -20,8 +20,19 @@ import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
-import { directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/shared/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
+import { RowHoverCardController } from '../ui/rowHoverCardController'
+import { useChatPreviewHover } from '../chatPreviewHover'
+import { useRowPreviewHover } from '../rowPreviewHover'
+import type { SessionLinkSubject } from '../SessionLinkCard'
+
+/** A chat or topic link's hover card: that chat's last messages (Obsidian's page preview). One open at a time. */
+const chatLinkPreviewCard = new RowHoverCardController('chat-link')
+/** A session link's hover card: the session's identity card, as its sidebar row shows it. One open at a time. */
+const sessionLinkCard = new RowHoverCardController('session-link')
+// Loaded on the first hover: the card draws the session page's identity rows, which a link does not otherwise need.
+const SessionLinkCard = lazy(() => import('../SessionLinkCard').then((module) => ({ default: module.SessionLinkCard })))
 
 // Reads are key-only replicas (lib/replica).
 const linkedMessagePrefix = replica({ name: 'link-pill-message-prefix', scope: 'account', keep: 5 * 60_000,
@@ -164,7 +175,14 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   // Unavailable: the words already name the kind, so the mark goes. A message read before whose read again failed keeps
   // its name, greyed (❌ drawn as current, ❌ its name dropped).
   if (unavailable) { if (!named) label = t(messageId ? 'linkPill.messageUnavailable' : 'linkPill.chatUnavailable'); icon = null }
-  return <MentionPill href={href} icon={icon} title={unavailable ? t('linkPill.unavailable') : typeof label === 'string' ? label : ''} unavailable={unavailable} onClick={open} rest={rest}>{label}</MentionPill>
+  // A chat the reader is in previews its last messages on hover (no native tooltip over it); a message link names its message already.
+  const previewed = messageId ? undefined : chats.find(row => row.id === chatId)
+  const preview = useChatPreviewHover(chatLinkPreviewCard, previewed, 'bottom')
+  return <>
+    <MentionPill href={href} icon={icon} title={previewed ? undefined : unavailable ? t('linkPill.unavailable') : typeof label === 'string' ? label : ''} unavailable={unavailable} onClick={open}
+      rest={{ ...rest, ...preview.hover }}>{label}</MentionPill>
+    {preview.card}
+  </>
 }
 
 /**
@@ -172,7 +190,7 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
  * the account's session directory (every machine's list, this computer's included — the one remote hosts and the task
  * tab read; ❌ a second read of this machine's list), matched as every short id is (idPrefix.ts). Several offer the
  * candidates; greyed only once every machine that could list it has been read and none does; until then it shows the
- * link's own words.
+ * link's own words. The one session it names shows its identity card on hover (SessionLinkCard), from the same row.
  */
 function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & { accountId: string; sessionId: string }) {
   const { t } = useTranslation('messaging')
@@ -182,18 +200,29 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
     const rows = directoryRows(devices, live)
     // Only the short form is a prefix: a link names its session whole.
     const found = (short ? idPrefixMatches(sessionId, rows, (row) => row.session.conversationId).map(([, row]) => row) : rows.filter((row) => row.session.conversationId === sessionId))
-      .map((row) => ({ id: row.session.conversationId, title: row.session.title }))
+      .map(({ deviceId, session }): SessionLinkSubject => {
+        // Where it runs, as the directory knows it: its workspace, else its project's folder on that machine.
+        const device = devices.find((row) => row.device_id === deviceId)
+        const project = device ? deviceSessionsOf(device, live).projects.find((row) => row.id === session.projectId) : undefined
+        return { id: session.conversationId, title: session.title, deviceId, deviceLabel: device?.label ?? deviceId, workspacePath: session.cwd, projectPath: project?.path }
+      })
     // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
     return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
   })
   const open = (id: string) => followLink({ kind: 'session', sessionId: id })
+  // The one session it names shows its identity card on hover (no native tooltip over it); several have no card.
+  const one = listed.found.length === 1 ? listed.found[0] : undefined
+  const preview = useRowPreviewHover(sessionLinkCard, one, (card) =>
+    <SessionLinkCard card={card.card} rowKey={card.rowKey} anchor={card.anchor} session={card.subject} side="bottom" />)
   if (listed.found.length > 1) {
     return <SeveralPill href={href} icon={TASK_MARK} title={t('linkPill.severalSessions', { count: listed.found.length, prefix: `session:${sessionId}` })}
       label={t('linkPill.sessions', { count: listed.found.length })}
       choices={listed.found.map((row) => ({ key: row.id, label: row.title, open: () => open(row.id) }))} />
   }
-  const one = listed.found[0]
   const unavailable = !one && !listed.reading
-  return <MentionPill href={href} icon={unavailable ? null : TASK_MARK} title={unavailable ? t('linkPill.unavailable') : one?.title}
-    unavailable={unavailable} onClick={short && one ? (event) => { event.preventDefault(); open(one.id) } : onClick} rest={rest}>{one?.title ?? (unavailable ? t('linkPill.sessionUnavailable') : children)}</MentionPill>
+  return <>
+    <MentionPill href={href} icon={unavailable ? null : TASK_MARK} title={unavailable ? t('linkPill.unavailable') : undefined}
+      unavailable={unavailable} onClick={short && one ? (event) => { event.preventDefault(); open(one.id) } : onClick} rest={{ ...rest, ...preview.hover }}>{one?.title ?? (unavailable ? t('linkPill.sessionUnavailable') : children)}</MentionPill>
+    {preview.card}
+  </>
 }

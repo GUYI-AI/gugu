@@ -19,13 +19,17 @@ import '@/session/app-runtime/markdown.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { appContextMenuOf } from '@/session/shared/extensions/app-context-menu';
 import type { ContentMenuItem } from '@/session/shared/content-context-menu';
+// @ts-expect-error — the preinstalled App is a plain ES module without types.
+import { fingerprint } from '../../../../../preinstalled-apps/workspace/lines.js';
 
 // The shipped App, its actual Markdown renderer/CodeMirror and its shipped styles. Only the host's file/context API
 // is supplied here; pointer input goes through Chromium, not dispatchEvent or direct show/hide calls. The App's menus
 // are the host's (showContextMenu): here the host side takes the App's items through the real bridge parser and
 // answers with the picked id, as a person's choice in the host's menu would (content-menu-submenus.test.tsx covers how
 // the host draws them).
-const entry = { id: 'reachability', chat: 'group', name: 'reachability.md', path: 'notes/reachability.md', parentId: 'notes', type: 'text', contentType: 'text/markdown', sourceMessageIds: [] };
+// A chat is named by its id, as getContext() gives it (fileRefOf refuses anything else).
+const CHAT = '0b6d3a52-5a3e-4b70-9f0e-1d2c3b4a5f70';
+const entry = { id: 'reachability', chat: CHAT, name: 'reachability.md', path: 'notes/reachability.md', parentId: 'notes', type: 'text', contentType: 'text/markdown', sourceMessageIds: [] };
 const text = '# Reading\n\nFirst paragraph keeps its own actions.\n\nSecond paragraph has different source lines.\n\n' + 'More reading below.\n\n'.repeat(40);
 const ydoc = new Y.Doc();
 const ytext = ydoc.getText('content');
@@ -73,11 +77,11 @@ const verbs = {
   },
 };
 type Row = Exclude<ContentMenuItem, { type: 'separator' }>;
-let shown: { items: ContentMenuItem[]; resolve: (id: string | null) => void } | null = null;
+let shown: { items: ContentMenuItem[]; args: Record<string, unknown>; resolve: (id: string | null) => void } | null = null;
 const showContextMenu = (args: Record<string, unknown>) => {
   const menu = appContextMenuOf(args);
   shown?.resolve(null);
-  return new Promise<string | null>((resolve) => { shown = { items: menu.items, resolve }; });
+  return new Promise<string | null>((resolve) => { shown = { items: menu.items, args, resolve }; });
 };
 const rows = (items: ContentMenuItem[] = shown?.items ?? []) => items.filter((item): item is Row => item.type !== 'separator');
 const labels = (items?: ContentMenuItem[]) => rows(items).map((row) => row.label);
@@ -115,7 +119,7 @@ const gugu = {
   ...verbs,
   dispatch,
   showContextMenu,
-  getContext: async () => ({ locale: 'en', themeMode: 'light', chat: { id: 'group', name: 'Test group', kind: 'group', groupId: 'group' }, file: entry, capabilities: ['files:read', 'files:write'] }),
+  getContext: async () => ({ locale: 'en', themeMode: 'light', chat: { id: CHAT, name: 'Test group', kind: 'group', groupId: CHAT }, file: entry, capabilities: ['files:read', 'files:write'] }),
   onContextChanged: () => () => {}, onLink: () => () => {}, setTabTitle: async () => {},
   linkTo: async ({ at }: { at: { lines: string } }) => `gugu-file://reachability#${at.lines}`,
   markdown: async () => {
@@ -222,8 +226,11 @@ async function readMenu() {
   expect(controls().hidden).toBe(true);
   await pointer(box.left + 30, box.top + box.height / 2, 'mousePressed', { button: 'right', buttons: 2 });
   await pointer(box.left + 30, box.top + box.height / 2, 'mouseReleased', { button: 'right' });
-  await until('reading right-click offers the existing block links', menuOpen);
-  expect(labels()).toEqual(['Copy link to block', 'Cite']);
+  await until('a reading right-click opens the host file menu', menuOpen);
+  // The host's file menu (API 68): nothing selected, so no selection is made up for it; the block under the pointer is
+  // where its gugu URL points.
+  expect(shown!.args).toEqual({ x: expect.any(Number), y: expect.any(Number), items: [], file: entry, place: { at: { lines: '3', h: fingerprint('First paragraph keeps its own actions.') } } });
+  expect(document.getSelection()!.toString()).toBe('');
 }
 
 it('keeps the block through left padding, opens its menu, and changes only on another paragraph row', async () => {
@@ -311,7 +318,7 @@ it('uses the existing picker/upload into this document’s folder and renders th
   await insertAtFirst('Image…');
   const imageSource = `![image &#91;one&#93;.svg](gugu-file://${pictureId})`;
   await until('the uploaded image is written through the bound source', () => file.text.includes(imageSource));
-  expect(upload).toHaveBeenCalledExactlyOnceWith({ chat: 'group', folder: 'notes' });
+  expect(upload).toHaveBeenCalledExactlyOnceWith({ chat: CHAT, folder: 'notes' });
   const at = text.indexOf('\n\nSecond paragraph');
   expect(editor().state.doc.toString()).toBe(`${text.slice(0, at)}\n\n${imageSource}\n\n[notes.pdf](gugu-file://${attachment.id})${text.slice(at)}`);
   expect(editor().state.selection.main.head).toBe(at + 2);
@@ -629,18 +636,15 @@ it('keeps an insertion attached to its paragraph while another editor changes Y.
   await until('the collaborative insertion also reaches the preview', () => !!byId('preview').querySelector('img.gg-md-img'));
 });
 
-it('keeps reading clean and offers block links on right-click', async () => {
+it('keeps reading clean and gives the host the block a right-click is on', async () => {
   await readMenu();
-  await pick('Copy link to block');
-  await until('the reading block link is copied', () => copied.at(-1) === 'gugu-file://reachability#3');
-  await readMenu();
-  await pick('Cite');
-  await until('reading cites the original source span', () => dispatch.mock.calls.length === 1);
-  expect(dispatch.mock.calls[0]).toEqual(['', { draft: true, refs: [expect.objectContaining({ file: entry, at: expect.objectContaining({ lines: '3' }) })] }]);
+  await dismiss();
+  expect(copied).toEqual([]);
+  expect(dispatch).not.toHaveBeenCalled();
   expect(file.text).toBe(text);
 });
 
-it('keeps a reading selection told to the host when it is pressed for a menu', async () => {
+it('a right click on a reading selection opens the host file menu about that selection', async () => {
   await toMode('preview');
   const box = byId('preview').querySelector('p[data-line="3-3"]')!.getBoundingClientRect();
   const [x, y] = [box.left + 30, box.top + box.height / 2];
@@ -651,8 +655,11 @@ it('keeps a reading selection told to the host when it is pressed for a menu', a
   expect(byId('sel-bar').hidden).toBe(true);
   await pointer(x, y, 'mousePressed', { button: 'right', buttons: 2 });
   await pointer(x, y, 'mouseReleased', { button: 'right' });
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-  expect(menuOpen()).toBe(false);
+  await until('the host file menu opens about the selection', menuOpen);
+  const word = document.getSelection()!.toString();
+  // The real selection is the menu's selection (its own bar stays apart); the block it is in is the link's place.
+  const at = { lines: '3', h: fingerprint('First paragraph keeps its own actions.') };
+  expect(shown!.args).toEqual({ x: expect.any(Number), y: expect.any(Number), items: [], file: entry, selection: { text: word, places: [{ at }] }, place: { at } });
   expect(reported.mock.calls.at(-1)?.[0]).toMatchObject({ file: entry, places: [{ at: { lines: '3' } }], rect: expect.objectContaining({ x: expect.any(Number) }) });
 });
 
@@ -663,11 +670,7 @@ it('keeps every side control hidden for a read-only document, with reading links
     expect(controls().hidden).toBe(true);
   }
   await readMenu();
-  await pick('Copy link to block');
-  await until('the read-only block link is copied', () => copied.at(-1) === 'gugu-file://reachability#3');
-  await readMenu();
-  await pick('Cite');
-  await until('the read-only source span is cited', () => dispatch.mock.calls.length === 1);
+  await dismiss();
   expect(file.text).toBe(text);
 });
 

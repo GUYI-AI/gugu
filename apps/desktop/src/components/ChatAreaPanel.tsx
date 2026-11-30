@@ -15,9 +15,7 @@ import { ChatLineScope } from '../store/chatLineScope'
 import { usePresentedUnreadEntry } from '../lib/chatUnreadStreamNavigation'
 import { useAuth } from '../store/auth'
 import type { AgentConversationActivity, MessageItem } from '@gugu/core/shared/types/chat'
-import { useUnreadLocatorNavigation } from '../hooks/useUnreadLocatorNavigation'
 import { useSourceMessageReveal } from '../hooks/useSourceMessageReveal'
-import { useChatHistoryPagination } from './chat/useChatHistoryPagination'
 import { useRoomCollab } from '../hooks/useRoomCollab'
 import { LiveForwardMessageDialog } from './chat/ForwardMessageDialog'
 import { useForwardToChats, type ForwardNote } from './chat/forwardToChats'
@@ -29,12 +27,11 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
-import { useStructurallyShared } from '../hooks/useStructurallyShared'
 import { AgentConversationNoticeSlot } from './AgentTurnFailureBar'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses, useAgentRecentActivity } from '../hooks/useAgentDisplayStatus'
 import { useMessageFilePreview } from './chat/useMessageFilePreview'
-import type { MemberProfileCardModel, MemberProfileChatTarget } from './MemberProfileCard'
+import type { MemberProfileChatTarget } from './MemberProfileCard'
 import { useShownAgentStatus } from './chat/useAgentsOnCloudComputer'
 import { MessageMemberProfileLayer } from './chat/MessageMemberProfileCard'
 import { useMessageProfileCard } from '../hooks/useMessageProfileCard'
@@ -42,10 +39,7 @@ import { ReadReceiptPopover } from './ReadReceiptPopover'
 import { useListenModeEditControls } from './chat/useListenModeEditControls'
 import { groupRoleRevision, useGroupChatSettings } from './chat/useGroupChatSettings'
 import { RightPanel } from './chat/RightPanel'
-import {
-  buildMemberProfileMap,
-  toIdentityProfile,
-} from './memberProfileModels'
+import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { ChatMessageComposer, type ChatMessageComposerProps, type ComposerAttachAction } from './chat/ChatMessageComposer'
 import { ChatMessageList, type MessageListRowProps } from './chat/ChatMessageList'
 import { useTaskChatRows } from './assistant/useTaskChatRows'
@@ -55,8 +49,7 @@ import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerContr
 import { PhoneProjectEmpty } from '../mobile/chat/PhoneProjectEmpty'
 import { PhoneMessagesEmpty } from '../mobile/chat/PhoneMessagesEmpty'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
-import { useFollowingTail, useTailPinning } from './chat/useFollowingTail'
-import { useConversationScrollMemory } from './chat/useConversationScrollMemory'
+import { useMessageListViewport } from './chat/useMessageListViewport'
 import { sessionComposerDockBandClassName } from '../session/renderer/features/sessions/session-composer-styles'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
@@ -245,14 +238,12 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
 
   const { rows: chatListRows, listedMessages, notice: taskChatNotice, threeParty } = useTaskChatRows(messages, user?.id, activeChat?.peer_user_id, surfaceVisible)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
-  const { scrollerEl, scrollerRef, setScrollerRef, prepareForSavedPosition, isPreservingPosition, forgetSavedPosition, openLocation, revealMessage } = useConversationScrollMemory({ listRef,
-    chatId: activeChatId, viewportKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`, enabled: true, discardSaved: !!unreadEntry,
-    messageIds: chatListRows.map((row) => row.message.id), isAtBottomRef, setFollowingTail, loadMessageAnchor,
-  })
   const onHistoryError = useCallback((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'), [toast])
-  const unreadNavigationPending = useUnreadLocatorNavigation({ activeChatId, navigationTarget, revealMessage, enabled: surfaceVisible, scrollerRef, setFlashMessageId, flashTimerRef })
-  const { viewportAtBottom, onAtBottomChange } = useFollowingTail({ resetKey: chatResetKey, unreadNavigationPending: !!unreadNavigationPending, hasNewer: !!messageWindow?.hasNewer, loading: !!messageWindow?.loading, isPreservingPosition, isAtBottomRef, setFollowingTail })
-  useChatHistoryPagination({ resetKey: chatResetKey, messages, enabled: !unreadNavigationPending, scroller: scrollerEl, atBottom: viewportAtBottom, loadOlder: loadOlderMessages, loadNewer: loadNewerMessages, window: messageWindow, onError: onHistoryError })
+  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail } = useMessageListViewport({
+    line: { messages, messageWindow, unreadEntry, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
+    chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
+    viewportKey, remember: true, navigate: surfaceVisible, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
+  })
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
@@ -265,9 +256,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     onMissing: () => toast(t('chatArea.source.notVisible'), 'error'),
   })
 
-  const { pinToBottom } = useTailPinning({ resetKey: chatResetKey, messages: listedMessages,
-    enabled: !unreadNavigationPending, messageWindow, scrollerRef, listRef, isAtBottomRef,
-    isPreservingPosition, prepareForSavedPosition, forgetSavedPosition, returnToLatest: returnToLatestMessages, onError: onHistoryError })
 
   const groupRename = useChatCommands({
     chatId: activeChatId, visible: surfaceVisible, surface: surfaceElement,
@@ -298,17 +286,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       : null,
     [isRoomChatSurface, activeChatId, groupAgentIds, groupAgentStatuses, identitiesById, threadScope.rootId],
   )
-  // 每条新消息/每次会话行补丁都会重拼这张表;内容没变就沿用旧引用,否则每条可见气泡的 memo 都被打穿。
-  const messageMemberProfiles = useStructurallyShared(useMemo((): Record<string, MemberProfileCardModel> => {
-    if (isRoomChatSurface) return buildMemberProfileMap(groupCollabSnapshot, identitiesById, shownAgent.statuses(groupAgentStatuses), messages) // 退群成员的消息、@ 过的已退群成员也要有名字 (#5610/#2383)
-    if (!activeChat || !user) return {}
-    const profiles: Record<string, MemberProfileCardModel> = {}
-    const ownIdentity = identitiesById[user.id]
-    if (ownIdentity) profiles[user.id] = toIdentityProfile(ownIdentity)
-    const peerProfile = activeChat.peer_user_id && peerIdentity ? toIdentityProfile(peerIdentity, 'member', 'direct') : null
-    if (peerProfile) profiles[peerProfile.id] = peerProfile
-    return profiles
-  }, [activeChat, groupAgentStatuses, groupCollabSnapshot, identitiesById, isRoomChatSurface, messages, peerIdentity, shownAgent, user]))
+  const shownAgentStatuses = useMemo(() => shownAgent.statuses(groupAgentStatuses), [shownAgent, groupAgentStatuses])
+  const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
   // @@@1577 phase3 — canonical (chat,thread) 键单一派生(消手拼 chatId:rootId)。
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
@@ -582,7 +561,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           rows={chatListRows}
           rowProps={rowProps} footer={chrome?.typing}
           initialTopMostItemIndex={openLocation()}
-          followTail={!unreadNavigationPending && !messageWindow?.hasNewer && messageWindow?.change !== 'newer'} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, label: t('chatArea.unreadAbove', { count: unreadEntry.locator.unread_count }), onSeen: unreadEntry.consume, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
+          followTail={followTail} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, label: t('chatArea.unreadAbove', { count: unreadEntry.locator.unread_count }), onSeen: unreadEntry.consume, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
           onAtBottomChange={onAtBottomChange}
         />
       )}

@@ -52,6 +52,7 @@ import {
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/extensions/file-sync';
@@ -1968,21 +1969,25 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
 }
 
 /**
- * A press on a page's selection menu: the conversation it goes to, and the file named for its readers (`fileReferenceOf`,
- * once per file; a chat file checked against the chat as its pill is read). A file of another place is refused.
+ * A file of this page's own places (another place's is refused): the conversation its quotes go to, and the file named for
+ * its readers (`fileReferenceOf`, once per file; a chat file checked against the chat as its pill is read). Null where none.
  */
-async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+async function pageFile(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
   const { conversation, folders, own } = selectionPlace(page, ref);
   if (!own) throw Object.assign(new Error('A selection is in a file of this page\'s own places'), { code: 'denied' });
-  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
-  const key = JSON.stringify([ref, version ?? null, conversation]);
+  const key = JSON.stringify([ref, version ?? null]);
   const named = selectionNames.get(page) ?? new Map<string, FileReference | null>();
   selectionNames.set(page, named);
   if (!named.has(key)) {
     const { fileReferenceOf } = await import('./file-selection-reference');
     named.set(key, await fileReferenceOf(ref, version, { chat: page.resourceChat, folders }));
   }
-  const file = named.get(key);
+  return { conversation, file: named.get(key) ?? null };
+}
+
+async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+  const { conversation, file } = await pageFile(page, ref, version);
+  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
   if (!file) throw Object.assign(new Error('Where this file is cannot be named from this computer'), { code: 'not-found' });
   return { conversation, file };
 }
@@ -2476,7 +2481,11 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'showContextMenu': {
       const { showAppContextMenu } = await import('./app-context-menu');
-      return showAppContextMenu(caller.pageId, args);
+      const menu = appContextMenuOf(args);
+      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+      const page = thePage(caller);
+      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
     }
 
     case 'filesOpen':

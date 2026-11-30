@@ -1,6 +1,8 @@
 import { guguLink } from '@gugu/core/shared/ui/guguLink'
 import { platform } from '@/platform'
 import { i18n } from '@/i18n/runtime'
+import { FALLBACK_LOCALE, matchSupportedLocale } from '@/i18n/locale'
+import { hostCatalog } from '../../shared/host-localization'
 import { readCachedDevices } from '@/store/devicesCache'
 import { directoryRows, liveDeviceSessions, rowOpens } from '@/session/shared/remote-sessions/session-directory'
 import { RESOURCE_ACTIONS, type ResourceContext } from '@/session/shared/resource-actions'
@@ -11,7 +13,8 @@ import { notifyCopied } from './copyFeedback'
 
 /** One URL producer and one draft picker for every resource host; nothing is sent here. */
 export function resourceMenuItems(resource: ResourceContext) {
-  return RESOURCE_ACTIONS.map(({ id, labelKey }) => ({ id, label: i18n.t(labelKey, { ns: 'messaging' }), click: () => runResourceAction(id, resource) }))
+  const labels = hostCatalog(matchSupportedLocale(i18n.resolvedLanguage) ?? FALLBACK_LOCALE).resourceActions
+  return RESOURCE_ACTIONS.map(({ id }) => ({ id, label: labels[id], click: () => runResourceAction(id, resource) }))
 }
 
 export async function runResourceAction(id: (typeof RESOURCE_ACTIONS)[number]['id'], resource: ResourceContext) {

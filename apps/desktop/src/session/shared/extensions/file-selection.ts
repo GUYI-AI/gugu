@@ -94,12 +94,16 @@ export function selectionFileKey(ref: AppFileRef): string {
 
 const finite = z.number().finite();
 const word = z.string().min(1).max(200);
-const action = z.object({
-  action: z.enum(['cite', 'send']),
-  file: z.unknown(),
+/** What is picked in a page's file, as its selection menu and its file menu (`showContextMenu`) are told it. */
+export const selectionPick = {
   places: z.array(z.object({ at: z.record(word, word).refine((at) => Object.keys(at).length > 0), label: word.optional() }).strict()).min(1).max(8),
   text: z.string().min(1).max(16 * 1024).optional(),
   code: z.boolean().optional(),
+};
+const action = z.object({
+  action: z.enum(['cite', 'send']),
+  file: z.unknown(),
+  ...selectionPick,
   rect: z.object({ x: finite, y: finite, width: finite.nonnegative(), height: finite.nonnegative() }),
   viewport: z.object({ width: finite.positive(), height: finite.positive() }),
 }).strict();

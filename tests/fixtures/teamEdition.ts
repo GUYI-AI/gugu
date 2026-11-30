@@ -32,7 +32,7 @@ export function teamContext(role: TeamRole = 'member'): CurrentTeamContext {
     membership_revision: 93, role, member_state: 'active', cap_credits: cd('200'), used_credits: cd('126'), cap_revision: 17, scope: teamMonth, stop_reason: null }
 }
 export function teamProfile(role: TeamRole = 'member'): TeamProfile {
-  return { realtime_namespace: 'synthetic-opaque-auth-session:', membership_revision: 93,
+  return { membership_revision: 93,
     team: { id: 'team-ming', name: '明川研究院' }, membership: { ...teamPeople[0], identity_id: teamUser.id, role },
     profile: { name: teamUser.nickname, email: teamUser.email, avatar: null, bio: '' }, entitlements: { tier: 'plus' }, pending_email_change: null }
 }
@@ -90,6 +90,12 @@ export function mockTeamApi(role: TeamRole = 'member', overrides: Partial<TeamAp
           revision: person.revision, membership_revision: person.revision, ...(role !== 'member' ? { email: person.email } : {}),
           used_credits: cap.used_credits, cap_credits: cap.cap_credits, cap_revision: cap.cap_revision, stop_reason: null,
         } }), next_cursor: after + selected.length < matched.length ? selected.at(-1)!.id : null }
+    },
+    topupOrders: async input => {
+      const orders = (['paid', 'paid', 'refunded', 'paid'] as const).map((status, index) => ({ out_trade_no: `gtt-fixture-${index}`,
+        created_at: `2026-11-2${8 - index}T06:02:00Z`, credits: cd(index === 1 ? '500' : '100'), amount_cny: index === 1 ? '475.00' : '100.00', status }))
+      const after = input?.cursor ? orders.findIndex(order => order.out_trade_no === input.cursor) + 1 : 0, page = orders.slice(after, after + (input?.limit ?? 20))
+      return { orders: page, next_cursor: after + page.length < orders.length ? page.at(-1)!.out_trade_no : null }
     },
     setCaps: async members => {
       if (members.some(member => caps.find(cap => cap.member_id === member.member_id)?.cap_revision !== member.expected_revision)) throw new TeamApiError('version_conflict')

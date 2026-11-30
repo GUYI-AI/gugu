@@ -381,6 +381,7 @@ export default {
     "settings": "Settings"
   },
   "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
+  "chatPreview": {"dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
@@ -1072,8 +1073,6 @@ export default {
     "openFailed": "Could not open the topic. The message may have been deleted. Open the topic from another message."
   },
   "resources": {
-    "copyUrl": "Copy gugu URL",
-    "sendTo": "Copy URL & send to…",
     "appUnderstand": "About this App", "appUnderstandText": "Explain what this App can do.",
     "appFork": "Customize", "appForkText": "Ask me what I want to change, then fork this App with my confirmation.",
     "appImprove": "Suggest a change", "appImproveText": "Help me propose an improvement to this App.",

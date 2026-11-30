@@ -88,6 +88,11 @@ person's choice wins, and you are offered only where you declared. A page belong
 session or one chat — for its whole life; the host keeps it alive, and \`onContextChanged\` brings what
 changed. Opened for a file, its context's \`file\` is that file for good.
 
+A right click on a file you show is gugu's file menu (API 68): pass \`showContextMenu\` also \`file\` (its entry),
+\`selection\` (the person's real one, as \`files.showSelection\` takes it; never one made for the press) and \`place\`
+(the \`{ at }\` under the pointer, where its gugu URL points). gugu draws Copy, Quote, the URL and an
+editor's Cut/Paste, then your \`items\`, and hides the selection menu meanwhile. Never draw a file's menu of your own.
+
 ## Permissions: you may write them, you may not approve them
 
 Capabilities: \`files:read[:all-machines]\`, \`files:write\`, \`chat:relay\`, \`chat:read\`, \`agents:read\`,

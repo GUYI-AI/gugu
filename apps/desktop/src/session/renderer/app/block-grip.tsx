@@ -8,8 +8,17 @@ import { IconButton } from '@/components/ui/IconButton';
 import { X } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { closeScreenBlock, openInWindow, screenBlockElement, setBlockDropPreview } from './screen-layout-actions';
+import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 
-export const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
+/**
+ * 一块右上那排自己的控制(对话块、项目块、会话块的页签条右端):每一种块的这一排都以「取消并排」的 × 收尾,只在这里收尾 ——
+ * × 和左上的 ⋮⋮ 是同一个框(index.css)。不在这屏上的块(单独成窗,blockId 为 null)没有 ×。
+ */
+export function BlockEdgeActions({ blockId, children }: { blockId: string | null; children?: ReactNode }) {
+  return <TabBarActionRow>{children}{blockId ? <CloseSplitBlock blockId={blockId} /> : null}</TabBarActionRow>;
+}
+
+const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
   const { translate } = useSessionMessages();
   if (screenLayout.order.length < 2) return null;
   const label = translate('screen.leaveSplit');
@@ -64,32 +73,32 @@ export const BlockGrip = observer(function BlockGrip({
 });
 
 /**
- * @@@grip-sticky-reveal - 把手指着这一块的页头才显出来,但页头的空白是窗口拖拽区(app-region drag),那里页面收不到任何
- * 指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了(yangchichi 11-24)。所以一旦指到页头里收得到
- * 事件的东西(胶囊、按钮、把手)就挂上 data-grip-shown,直到页面看见一次落在这条页头之外的移动、指针离开窗口或窗口失焦
- * 才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * @@@grip-sticky-reveal - 这一块的「框」(⋮⋮ 和 ×,index.css)指着这一块的页头才显出来,但页头的空白是窗口拖拽区
+ * (app-region drag),那里页面收不到任何指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了
+ * (yangchichi 11-24)。所以一旦指到页头里收得到事件的东西(胶囊、按钮、×、把手)就挂上 data-grip-shown,直到页面看见一次
+ * 落在这条页头之外的移动、指针离开窗口或窗口失焦才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * 页头 = 对话的整条页头([data-chat-workspace-header],× 可能浮在页签条之外),别的块就是它的页签条。
  */
 function stickyReveal(grip: HTMLElement | null): (() => void) | undefined {
   const bar = grip?.closest<HTMLElement>('.session-tab-bar');
   if (!grip || !bar) return undefined;
-  // Chat header actions can sit beside the tab bar. Both read the same header state.
   const header = bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
-  const doc = bar.ownerDocument;
+  const doc = header.ownerDocument;
   const view = doc.defaultView ?? window;
   const show = () => { header.dataset.gripShown = ''; };
   const hide = () => { delete header.dataset.gripShown; };
   const moved = (event: PointerEvent) => {
     if (!('gripShown' in header.dataset)) return;
-    const r = bar.getBoundingClientRect();
+    const r = header.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) hide();
   };
   const left = (event: PointerEvent) => { if (!event.relatedTarget) hide(); };
-  bar.addEventListener('pointerover', show);
+  header.addEventListener('pointerover', show);
   doc.addEventListener('pointermove', moved, true);
   doc.addEventListener('pointerout', left, true);
   view.addEventListener('blur', hide);
   return () => {
-    bar.removeEventListener('pointerover', show);
+    header.removeEventListener('pointerover', show);
     doc.removeEventListener('pointermove', moved, true);
     doc.removeEventListener('pointerout', left, true);
     view.removeEventListener('blur', hide);
