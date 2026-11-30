@@ -1180,18 +1180,18 @@
     box-shadow: inset 0 -1px 0 var(--border), -0.5px 0 0 var(--chat-card-ring), 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
   }
 
-  /* 开着工具、一次只看一页(窄窗、完整视图,chat-workspace-chrome [data-chat-one-page]):还是那两样 —— 对话的胶囊栏和工具页签条 ——
-     只是从并排改成上下摞;工具条照稿子的 .strip:46 高、左缘 8、页签最宽 240。收起途中(hidden)不摞:那时工具条还骑在轨道上。 */
-  [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) {
+  /* 工具的完整视图(一次只看一页):还是那两样 —— 对话的胶囊栏和工具页签条 —— 只是从并排改成上下摞;工具条照稿子的
+     .strip:46 高、左缘 8、页签最宽 240。窄的一块 ❌ 例外:两张卡照样并排,只是更窄(pane-track-cut.tsx 按比例收最小宽)。 */
+  [data-chat-workspace-header='full'] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     height: auto;
   }
   /* 胶囊栏和视图那排钮同一行,工具条通栏排在下面。 */
-  [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) > div:first-child {
+  [data-chat-workspace-header='full'] > div:first-child {
     display: contents;
   }
-  [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-tool-strip] {
+  [data-chat-workspace-header='full'] [data-chat-tool-strip] {
     grid-column: 1 / -1;
     grid-row: 2;
     --tab-strip-height: 46px;
@@ -1489,7 +1489,7 @@ html[data-gugu-dragging] :is(webview, iframe) {
   --capsule-grip-lane: calc(var(--block-grip-lane) + 14px);
 }
 /* The capsule stays clear of what floats beside it: the split handle on the left, the row's buttons on the right
-   (--capsule-actions-lane, chat-workspace-chrome.tsx measureFloatingActions). Two growing spacers keep it centred on the
+   (--capsule-actions-lane, chat-workspace-chrome.tsx measureCapsuleActions). Two growing spacers keep it centred on the
    card while there is room; their minimum widths are those lanes, so when room runs out it moves and shrinks instead of
    running under a button. */
 .conversation-capsule-layer::before,
