@@ -21,7 +21,7 @@ env:
 jobs:
   # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test.
   # ci-spec-coverage accepts only this exact tests output guard, not arbitrary test conditions.
-  # Manual diagnostic runs always build everything; ci-dev-mac.yml compiles merged dev changes.
+  # Manual diagnostic runs always build everything.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04
