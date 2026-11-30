@@ -3,7 +3,7 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { readSignal, refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
@@ -54,7 +54,8 @@ const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
   read: async (_owner, query: string, chatId: string | null, _clears: string): Promise<MessageRow[]> => {
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT })
+    // Words typed on leave this search unshown: its request stops, and the database stops running it.
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
     return data as MessageRow[]
   },

@@ -25,13 +25,13 @@ import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 
-const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
+const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
 vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
 vi.mock('@renderer/lib/ipc', async (original) => ({
   ...await original<typeof import('@renderer/lib/ipc')>(),
   rpc: { search: { taskTurns: remote.turns, taskTurnIndexStatus: remote.indexStatus } },
 }))
-vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: remote.messages, from: (table: string) => {
+vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abortSignal: (signal: AbortSignal) => { remote.signals.push(signal); return remote.messages(...args) } }), from: (table: string) => {
   // The one REST read: messages_view, filtered and ordered, first row (firstMessageOn). Records the filters it was given.
   const chain: Record<string, (...args: unknown[]) => unknown> = {}
   for (const name of ['select', 'eq', 'neq', 'is', 'gte', 'order']) chain[name] = (...args: unknown[]) => { remote.viewFilters.push([table, name, ...args]); return chain }
@@ -585,6 +585,19 @@ describe('global search panel', () => {
     await settle()
     // Only this conversation's message now: what the chip hides is the task turn alone.
     expect(host.querySelector('[data-testid=global-search-elsewhere]')?.textContent).toBe('globalSearch.elsewhere {"count":"1"}')
+  })
+
+  it('stops the search for words that were typed on, and keeps the one for the words shown', async () => {
+    remote.signals.length = 0
+    remote.messages.mockImplementation(() => new Promise(() => {}))
+    await render('回')
+    await act(async () => updateSearchSession({ text: '回滚' }))
+    await settle()
+    const asked = remote.messages.mock.calls.map(([, args]) => (args as { p_query: string }).p_query)
+    expect(asked.slice(-2)).toEqual(['回', '回滚'])
+    expect(remote.signals.at(-2)!.aborted).toBe(true)
+    expect(remote.signals.at(-1)!.aborted).toBe(false)
+    expect(host.querySelector('[role=alert]')).toBeNull()
   })
 
   it('with nothing typed in one conversation it offers the quick filters; a kind of message is a search with no words', async () => {

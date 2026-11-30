@@ -136,18 +136,37 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-const readFromKey = async ({ queryKey }: QueryFunctionContext) => {
+/** The read whose `read` function is running its first synchronous part now, and whether it asked for its signal. */
+let starting: { context: QueryFunctionContext; asked: boolean } | null = null
+
+/**
+ * The abort signal of the read that is starting: aborted when no surface shows the entry any more (a search typed on).
+ * For a `read` that can stop its request; call it before the first `await`. A read that never asks is never aborted.
+ */
+export function readSignal(): AbortSignal {
+  if (!starting) throw new Error('readSignal() belongs to the synchronous start of a replica read')
+  starting.asked = true
+  return starting.context.signal
+}
+
+const readFromKey = async (context: QueryFunctionContext) => {
+  const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
   const definition = definitions.get(name)
   if (!definition) throw new Error(`No replica named ${name}`)
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
+  const start = starting = { context, asked: false }
   try {
-    const value = await definition.read(owner, ...args)
+    let read: Promise<unknown>
+    try { read = definition.read(owner, ...args) } finally { starting = null }
+    const value = await read
     failing.delete(hash)
     if (!overtaken()) return value
   } catch (error) {
+    // A read stopped because nobody shows its entry any more did not fail.
+    if (start.asked && context.signal.aborted) throw error
     // A failed read is logged here with its model, once until the entry reads again (a poll failing every 750 ms says it
     // once): ❌ a catch that logs and rethrows in each reader.
     if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
