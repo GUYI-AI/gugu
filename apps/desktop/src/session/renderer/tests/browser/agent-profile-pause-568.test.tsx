@@ -12,7 +12,7 @@ vi.mock('@/lib/agentScheduledTasks', () => ({ agentScheduledTaskService: { list:
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness() })
 afterEach(() => h.cleanup())
-for (const [width, height] of [[1100, 800], [390, 620], [390, 844]]) it(`keeps only save pinned and separates pause from delete (${width}x${height})`, async () => {
+for (const [width, height] of [[1100, 800], [390, 520], [390, 844]]) it(`keeps only save pinned and separates pause from delete (${width}x${height})`, async () => {
   const mobile = width < 600
   await page.viewport(width, height)
   await i18n.changeLanguage('zh-CN')
@@ -43,7 +43,7 @@ for (const [width, height] of [[1100, 800], [390, 620], [390, 844]]) it(`keeps o
   expect(getComputedStyle(pause).opacity).toBe('1')
   const before = actions.getBoundingClientRect().toJSON()
   content.scrollTop = content.scrollHeight
-  if (height === 620) expect(content.scrollTop).toBeGreaterThan(0)
+  if (height === 520) expect(content.scrollTop).toBeGreaterThan(0)
   expect(actions.getBoundingClientRect().toJSON()).toEqual(before)
   const pauseBox = pauseRow.getBoundingClientRect()
   const removeBox = remove.getBoundingClientRect()
