@@ -402,7 +402,7 @@ export function followRendererSession(event: string, userId: string | null, gene
 }
 
 observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? String(session.user.app_metadata.gugu_identity_generation ?? 0) : undefined))
+  session ? String(session.user.app_metadata?.gugu_identity_generation ?? 0) : undefined))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)

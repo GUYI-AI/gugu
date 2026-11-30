@@ -463,8 +463,8 @@ export class SessionCoordinator {
       catch (error) { if (this.generationIsCurrent(generation)) this.degrade(errorOf(error, 'Session persistence failed')); throw error }
       if (!this.generationIsCurrent(generation)) return
       const sameIdentity = this.snapshot.user?.id === session.user.id
-        && (this.snapshot.session?.user.app_metadata.gugu_identity_generation ?? 0) === (session.user.app_metadata.gugu_identity_generation ?? 0)
-        && (this.snapshot.session?.user.app_metadata.gugu_account_kind ?? 'personal') === (session.user.app_metadata.gugu_account_kind ?? 'personal')
+        && (this.snapshot.session?.user.app_metadata?.gugu_identity_generation ?? 0) === (session.user.app_metadata?.gugu_identity_generation ?? 0)
+        && (this.snapshot.session?.user.app_metadata?.gugu_account_kind ?? 'personal') === (session.user.app_metadata?.gugu_account_kind ?? 'personal')
       const previous = sameIdentity ? this.snapshot.user : null
       // #7408 Same-owner refresh keeps the generation boundary of existing data requests.
       if (previous) keepAuthSessionBoundary()
