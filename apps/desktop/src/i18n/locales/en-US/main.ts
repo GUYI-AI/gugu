@@ -743,6 +743,12 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "composerHints": "Composer hints",
+      "composerListeningHint": "Active-listening hints",
+      "composerListeningHintDescription": "Show actively listening agents who will be notified",
+      "composerMentionHint": "Mention hints",
+      "composerMentionHintDescription": "Show addressed recipients and when no agents are listening",
+
       "dark": "Dark",
       "language": "Language",
       "languageOptions": {
