@@ -25,7 +25,8 @@ export function useLinkNavigation(input: {
   /** Read when a link opens: the shell does not subscribe to the chat list or contacts for this. */
   chats: () => readonly ChatItem[]
   contacts: () => readonly ContactUser[]
-  openChat: (chatId: string) => string | void
+  /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
+  openChat: (chatId: string, beside?: boolean) => string | void
   openSender?: (sender: ContactUser, sourceChatId?: string) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, extensionId: string, tab: string) => void
@@ -158,7 +159,7 @@ export function useLinkNavigation(input: {
       }
       if (asked !== generation || current.current.ownerId !== state.ownerId) return
       const assistant = readAssistantShellBridge()?.getSnapshot()
-      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id)
+      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id, target.beside === true)
       if (target.messageId) {
         revealChatWorkspaceMessage(chat.id)
         askReveal(chat.id, target.messageId, viewportKey || undefined)
