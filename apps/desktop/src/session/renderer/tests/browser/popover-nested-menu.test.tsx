@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Popover } from '@/components/ui/Popover';
 import { Menu, MenuItem } from '@/components/ui/Menu';
+import { Sheet } from '@/components/ui/Sheet';
 import { Popover as SessionPopover, PopoverContent, PopoverTrigger } from '@renderer/lib/ui/popover';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
@@ -69,4 +70,27 @@ it('a menu opened in the session PopoverContent is above it and clickable', asyn
     <PopoverContent style={{ width: 320, height: 240 }}><RowWithMenu onQuit={onQuit} /></PopoverContent>
   </SessionPopover>);
   await rightClickThenQuit(onQuit);
+});
+
+it('a sheet opened in the desktop Popover (a share dialog from a profile card) is above it and clickable', async () => {
+  await page.viewport(1280, 900);
+  const onDownload = vi.fn();
+  function Card() {
+    const [sharing, setSharing] = useState(false);
+    return <>
+      <button type="button" data-testid="share" onClick={() => setSharing(true)}>Share</button>
+      {sharing && <Sheet ariaLabel="share" onClose={() => setSharing(false)}><button type="button" data-testid="download" onClick={onDownload}>Download</button></Sheet>}
+    </>;
+  }
+  mount(<Popover.Root open>
+    <Popover.Trigger>me</Popover.Trigger>
+    <Popover.Portal><Popover.Positioner side="bottom" align="start">
+      <Popover.Popup style={{ width: 1200, height: 800, background: 'white' }}><Card /></Popover.Popup>
+    </Popover.Positioner></Popover.Portal>
+  </Popover.Root>);
+  await userEvent.click(await vi.waitFor(() => { const el = document.querySelector<HTMLElement>('[data-testid="share"]'); if (!el) throw new Error('no card'); return el }));
+  const download = await vi.waitFor(() => { const el = document.querySelector<HTMLElement>('[data-testid="download"]'); if (!el?.getBoundingClientRect().width) throw new Error('no sheet'); return el });
+  expect(download.contains(centerHit(download))).toBe(true);
+  await userEvent.click(download);
+  expect(onDownload).toHaveBeenCalled();
 });
