@@ -170,7 +170,7 @@ it.each(['claude', 'codex'])('opens the %s account form without leaving setup', 
   const name = id === 'codex' ? 'Codex' : 'Claude';
   await userEvent.click(page.getByRole('button', { name: `Configure ${name}`, exact: true }));
   // #2507 没登上的「现有 CLI 配置」不列 ⇒ 一个连接都没有:直接是「添加连接」表单,❌ 先弹一个只有「添加连接」的菜单。
-  await expect.element(page.getByRole('dialog', { name: `Add a ${name} connection`, exact: true })).toBeVisible();
+  await expect.element(page.getByRole('dialog', { name: `Add a ${name} account`, exact: true })).toBeVisible();
   await expect.element(page.getByRole('button', { name: 'Add and sign in', exact: true })).toBeVisible();
   const form = document.querySelector('.subscription-connection-form')!;
   expect(form.closest('[aria-hidden="true"], [inert]')).toBeNull();
@@ -192,7 +192,7 @@ function expectSolidOnTop(element: Element, what: string) {
   expect(element.contains(document.elementFromPoint(x, y)), what).toBe(true);
 }
 async function openAddDialog(name: string) {
-  const dialog = page.getByRole('dialog', { name: `Add a ${name} connection`, exact: true });
+  const dialog = page.getByRole('dialog', { name: `Add a ${name} account`, exact: true });
   await expect.element(dialog).toBeVisible();
   return dialog.element();
 }
@@ -230,7 +230,7 @@ it.each(['claude', 'codex'])('with a saved %s connection, the menu, its options 
   expect(options).not.toBe(menu);
   expectSolidOnTop(options, 'options menu');
   await userEvent.keyboard('{Escape}');
-  await userEvent.click(page.getByRole('menuitem', { name: 'Add connection', exact: true }));
+  await userEvent.click(page.getByRole('menuitem', { name: 'Add account', exact: true }));
   expectSolidOnTop(await openAddDialog(name), 'add dialog');
 });
 

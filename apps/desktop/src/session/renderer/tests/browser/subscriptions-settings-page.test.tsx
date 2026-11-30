@@ -391,24 +391,21 @@ it.each(['claude', 'codex'])('an unsigned native %s connection is not listed; Ad
   expect(thrown).toEqual([]);
 });
 
-// #2507 owner 2026-11-12:「订阅里面说去资源库智能体里登录，但我去看现在根本没有登录选项……本来这里应该点击直接跳转的」。
-// 之后:「所以订阅页那颗单独的『登录』也收进『添加连接』,统一一个入口」——「账号」= 登它 CLI 自己那一份,同一个登录窗口。
-it('another agent that is not signed in signs in through Add connection → Account, opening the same sign-in window; one without any way in gets nothing', async () => {
+// #2507 owner 2026-11-12:「订阅里面说去资源库智能体里登录，但我去看现在根本没有登录选项……本来这里应该点击直接跳转的」,
+// 统一一个入口。owner 2026-11-30 批的简化稿:只能登 CLI 自己那一个号的家,那个入口就是行上的「登录」,点了直接是它的登录窗口。
+it('another agent that is not signed in signs in from its one Sign in button, opening the same sign-in window', async () => {
   control.others = true;
   control.signedOut = true;
   root.render(<ConnectionDetailsFixture />);
-  await until('the Kimi row offers Add connection', () => !!addButton('kimi') && !!noConnection('kimi'));
-  // 一个入口:❌ 行上另一颗「登录」。
-  expect(host.querySelector('[data-testid="subscription-sign-in-kimi"]')).toBeNull();
+  await until('the Kimi row offers Sign in', () => !!host.querySelector('[data-testid="subscription-sign-in-kimi"]'));
+  // 一个入口:❌「当前账号 / 添加账号」那两行。
+  expect(addButton('kimi')).toBeNull();
+  expect(noConnection('kimi')).toBeNull();
   expect(host.textContent).not.toContain('Library');
-  addButton('kimi')!.click();
-  await until('the Kimi form opens', () => !!host.querySelector('[data-testid="subscription-row-kimi"] .subscription-connection-form'));
-  // 只有账号一种方式:不画分段,直接是登录那一种。
-  expect(methodButtons()).toEqual([]);
-  const submit = host.querySelector<HTMLButtonElement>('.subscription-connection-form button[type="submit"]')!;
-  expect(submit.textContent).toBe('Sign in');
-  submit.click();
-  expect(modalStore.activeModalId).toBe('agentSignInModal');
+  const signIn = host.querySelector<HTMLButtonElement>('[data-testid="subscription-sign-in-kimi"]')!;
+  expect(signIn.textContent).toBe('Sign in');
+  signIn.click();
+  await until('the sign-in window opens', () => modalStore.activeModalId === 'agentSignInModal');
   expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'kimi', steps: [{ methodId: 'kimi-login', transport: 'terminal' }] });
   expect(control.created).toBeNull();
   expect(thrown).toEqual([]);
