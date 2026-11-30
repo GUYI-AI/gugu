@@ -1,5 +1,6 @@
 import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config'
 import { createTeamPaymentCheckout } from './team-payment-checkout'
+import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
 import { releaseCustomModelForwarders } from './session/main/core/agents/custom-model-forwarder'
 import { releaseConversionRouters } from './session/main/core/agents/conversion-routers'
@@ -1750,7 +1751,10 @@ function createWindow(loadContents = true): void {
     const id = contents.id
     // A new document, a crashed renderer or a destroyed page has not claimed ⌘W (yet): the menu closes the window.
     contents.on('did-start-navigation', (details: { isMainFrame?: boolean; isSameDocument?: boolean }) => {
-      if (details?.isMainFrame !== false && details?.isSameDocument !== true) menuCloseRouting.release(id)
+      if (details?.isMainFrame !== false && details?.isSameDocument !== true) {
+        mainRendererDocument += 1
+        menuCloseRouting.release(id)
+      }
     })
     contents.on('render-process-gone', () => menuCloseRouting.release(id))
     contents.once('destroyed', () => menuCloseRouting.release(id))
@@ -2827,34 +2831,32 @@ ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) =>
   if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
   return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
 })
-let identityMigrationOwner: string | null = null
-ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string' || humanAuthUserId() !== ownerId || identityMigrationOwner) {
-    throw new Error('Account identity migration owner changed')
-  }
-  identityMigrationOwner = ownerId
-  try {
-    // Stop local engines through their normal lifecycle. Conversation records and
-    // task ledgers remain; no process or window belonging to another owner is reaped.
-    if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(ownerId)
-    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
+let mainRendererDocument = 0
+const identityMigrationPause = new IdentityMigrationPause({
+  owner: humanAuthUserId,
+  pause: async owner => { if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
+  settle: async () => {
     const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
     if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
-    if (humanAuthUserId() !== ownerId) throw new Error('Account identity migration owner changed')
-  } catch (error) {
-    identityMigrationOwner = null
-    if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(ownerId)
-    throw error
+  },
+  resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
+})
+ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') {
+    throw new Error('Account identity migration owner changed')
   }
+  await identityMigrationPause.prepare(ownerId, mainRendererDocument)
 })
 ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || ownerId !== identityMigrationOwner) return
-  identityMigrationOwner = null
-  if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(String(ownerId))
+  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') return
+  await identityMigrationPause.finish(ownerId)
 })
-ipcMain.handle('human-auth-session:write', (event, session: unknown) => {
+ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  return humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
+  const document = mainRendererDocument
+  const written = await humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
+  await identityMigrationPause.reconnected(humanAuthUserId(), document)
+  return written
 })
 ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
   if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
