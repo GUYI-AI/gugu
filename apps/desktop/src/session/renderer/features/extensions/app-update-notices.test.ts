@@ -36,12 +36,15 @@ describe('noticeAppsAutoUpdated', () => {
     h.links.length = 0;
   });
 
-  it('one Updated, one notice naming it; several, still one', () => {
+  it('the Apps updated in this run are one notice, pass after pass, until it is closed', () => {
     noticeAppsAutoUpdated('local', { updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] });
-    noticeAppsAutoUpdated('local', { updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }, { id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
+    noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] });
+    h.notices[1]!.onDismiss!();
+    noticeAppsAutoUpdated('local', { updated: [{ id: 'radar', from: '0.4.0', version: '0.5.0' }], asks: [] });
     expect(h.notices.map(({ key, ongoing, title }) => ({ key, ongoing, title }))).toEqual([
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Kanban","version":"2.1.0"}' },
       { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedMany {"count":2,"names":"Kanban, Radar"}' },
+      { key: 'apps-auto-updated:local', ongoing: true, title: 'extensions.autoUpdatedOne {"name":"Radar","version":"0.5.0"}' },
     ]);
   });
 
