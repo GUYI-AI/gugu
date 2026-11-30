@@ -35,7 +35,12 @@ const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
  */
 export const nativePromptDigest = hash;
-export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ [HOST_PROMPT_HASH]: hash(nativePromptText(blocks).text) });
+/**
+ * The receipt of a prompt sent as these blocks: the one place that says how blocks become the text a receipt is of. The
+ * host takes it when it sends (`nativePromptMeta`); a record rebuilds the blocks it holds and takes it the same way.
+ */
+export const sentPromptDigest = (blocks: unknown): string => hash(nativePromptText(blocks).text);
+export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ [HOST_PROMPT_HASH]: sentPromptDigest(blocks) });
 
 /**
  * The receipt of a user message as an agent's record holds it: its text blocks joined by line, as `nativePromptText`
@@ -44,8 +49,7 @@ export const nativePromptMeta = (blocks: unknown): Record<string, string> => ({ 
 export function recordedPromptDigest(message: { text: string; content?: readonly { type: string; text?: unknown }[]; _meta?: Record<string, unknown> }): string {
   const native = message._meta?.[RECORDED_PROMPT_DIGEST];
   if (typeof native === 'string') return native;
-  const texts = message.content?.flatMap(block => block.type === 'text' && typeof block.text === 'string' ? [block.text] : []);
-  return hash(texts ? texts.join('\n') : message.text);
+  return sentPromptDigest(message.content?.filter(block => block.type === 'text') ?? [{ type: 'text', text: message.text }]);
 }
 
 /** What the person sent with a prompt: their own words, the files they attached and the comments they left. */
