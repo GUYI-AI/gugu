@@ -1569,8 +1569,7 @@ export async function pushBindingSurfaces(extensionId: string, intent?: AppSurfa
     const surface = await appBindingSurface(extensionId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
     const contents = webContents.fromId(webContentsId);
     if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
-    const { withAssistantPageResume } = await import('./assistant-app-entry');
-    sendEvent(contents, { type: 'bindingSurface', surface: told ? withIntent(surface, told) : await withAssistantPageResume(extensionId, surface) });
+    sendEvent(contents, { type: 'bindingSurface', surface: told ? withIntent(surface, told) : surface });
   }
 }
 
@@ -2246,8 +2245,7 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
       const { appBindingSurface, setBindingSurfacePanel } = await import('./app-unread-bindings');
       if (method === 'bindingsSurface') {
-        const { withAssistantPageResume } = await import('./assistant-app-entry');
-        return await withAssistantPageResume(caller.extensionId, await appBindingSurface(caller.extensionId, page, args));
+        return await appBindingSurface(caller.extensionId, page, args);
       }
       return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
         await deliver(page, { kind: 'conversationPanel', collapsed });

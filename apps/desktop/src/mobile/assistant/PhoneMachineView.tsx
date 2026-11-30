@@ -5,12 +5,8 @@ import { useTranslation } from 'react-i18next'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import type { AssistantMachine } from '@/session/renderer/features/assistant/assistant-machine-core'
 import { AssistantEmpty } from '@/session/renderer/features/assistant/assistant-ui-parts'
-import type { PhonePageProps } from './MobileAssistantApp'
 import type { PhoneMachineState } from './phoneMachine'
 import type { Reading } from '@/lib/replica'
-
-/** 门过了之后的页:工作区已经打开(❌ 再判 opening / error)。 */
-export type OpenedPageProps = Omit<PhonePageProps, 'machine'> & { machine: AssistantMachine }
 
 /** 云端读取的加载和失败状态；读不到时保留明确的原因。 */
 export function PhoneMachineView({

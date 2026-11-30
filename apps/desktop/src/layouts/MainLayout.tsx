@@ -80,15 +80,11 @@ import { AppConversationSurfaceHost } from '../components/appSlot/AppConversatio
 import { AppHostLayerHost } from '../components/appSlot/AppHostLayerHost'
 import { AppWorkLedgerHost } from '../components/appSlot/AppWorkLedgerHost'
 import { AssistantAppEntryHost } from '../components/appSlot/AssistantAppEntryHost'
-import { openAssistantApp, openAssistantEntry, openAssistantPageInApp, readAssistantEntryTarget } from '../lib/assistantEntry'
+import { openAssistantPageInApp } from '../lib/assistantEntry'
 import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
 import { AssistantTaskChatOpener } from '../components/assistant/AssistantTaskChatOpener'
 import { FeedbackHost } from '../components/FeedbackHost'
-import { AssistantCloseHost } from '../components/assistant/AssistantCloseHost'
-import { MobileAssistantTab } from '../mobile/assistant/MobileAssistantTab'
-import { PhoneAssistantRow } from '../mobile/assistant/PhoneAssistantRow'
-import { usePhoneAssistant } from '../mobile/assistant/usePhoneAssistant'
 import { useBackgroundUsageSync } from '../components/usage/useBackgroundUsageSync'
 import { useContactsReader, usePendingRequestCount } from '../store/contactsContext'
 import { chatService } from '../lib/chat'
@@ -105,7 +101,6 @@ import { filePillText } from '../components/markdown/filePills'
 import { draftWithPills } from '@gugu/session-shared/markdown'
 import { APP_COMPOSE_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_OPEN_WITH_EVENT, type AppComposeDetail, type AppOpenInChatDetail, type AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
 import { chatSlotKey } from '../lib/shellSlots'
-import { assistantSlotKey } from '../lib/assistantShellBridge'
 import { resourceChatIdOf } from '../session/shared/extensions/app-files-core'
 import { getRendererAccessToken } from '../lib/sessionPublication'
 import { resolveQrScanRoute, type QrScanRoute } from '../lib/qrScanRoute'
@@ -117,7 +112,6 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { ASSISTANT_PROMOTED } from '../session/shared/extensions/assistant-entry'
 import { followLink, openLink } from '../lib/guguLinks'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
@@ -256,26 +250,6 @@ function InnerLayout({
   // 任务创建面是真·会话页专属(它建的是会话页 task/session),照旧由能力位把关。
   const showSessionCreate = sessionHostAvailable && sessionCreateOpen && activeTab === 'chats'
   const showCreateSurface = showSessionCreate
-  // #7199 手机上打开的是和个人助理那条私聊:整块换成助理 App(聊天 + 动态 / 任务 / 记忆 / 它的名字),「在看」由 App 按它摆着的那一格报。
-  const phoneAssistant = usePhoneAssistant(mobile && ASSISTANT_PROMOTED)
-  const [assistantChatRequest, setAssistantChatRequest] = useState(0)
-  // Answers where its conversation is drawn now (null: drawn as any chat). Desktop: the assistant App beside its conversation
-  // when the entry goes there and that chat is the one beside it (lib/assistantEntry.ts); otherwise as any chat.
-  const openAssistantChat = useCallback((chatId: string): string | null => {
-    const assistantChatId = mobile ? phoneAssistant.chatId : readAssistantShellBridge()?.getSnapshot()?.chatId
-    if (chatId !== assistantChatId) return null
-    if (mobile) {
-      setActiveTab('assistant')
-      setAssistantChatRequest((n) => n + 1)
-      return 'assistant'
-    }
-    const target = readAssistantEntryTarget()
-    if (target.kind !== 'app' || target.chatId !== chatId) return null
-    setActiveTab('tasks')
-    return openAssistantApp(target)
-  }, [setActiveTab, mobile, phoneAssistant.chatId])
-  const assistantOnPhone = mobile && !!phoneAssistant.chatId && activeChatId === phoneAssistant.chatId
-  const unreadNavigationTarget = assistantOnPhone ? 'assistant' : 'chat'
   // gugu-dev#181 桌面上没有单独的聊天页:对话是会话页这屏的一块,打开一条对话 = 请会话页把它那块摆出来(项目群摆项目块,
   // 那边判)。返回真实呈现槽标识;没有块宿主时返回 null,照旧落在聊天页。
   const chatsAreBlocks = !mobile && sessionHostAvailable
@@ -292,8 +266,6 @@ function InnerLayout({
   useEffect(() => () => composerFocusCleanupRef.current?.(), [])
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
   const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false): string | null => {
-    const assistantViewport = sourceChatId ? null : openAssistantChat(chatId)
-    if (assistantViewport) return assistantViewport
     if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose)) return 'tasks'
     if (!chatsAreBlocks) return null
     const sessionPage = readSessionpageViewRequestBridge()
@@ -309,7 +281,7 @@ function InnerLayout({
     else sessionPage.openChat(chatId, false)
     if (focus) focusComposerForUserEntry(focus, chatId)
     return chatSlotKey(chatId)
-  }, [setActiveTab, chatsAreBlocks, focusComposerForUserEntry, openAssistantChat, openOwnedAgent, t])
+  }, [setActiveTab, chatsAreBlocks, focusComposerForUserEntry, openOwnedAgent, t])
   const openChatTarget = useCallback((chatId: string, purpose?: 'resource'): string => {
     setOpenedPhoneApp(null)
     // A topic is a main conversation like any other (#62): it opens as itself, never beside its source.
@@ -342,12 +314,11 @@ function InnerLayout({
     openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: openChatTarget,
     openAssistant: (tasks) => {
-      setOpenedPhoneApp(null); setActiveTab(mobile ? 'assistant' : 'tasks')
-      if (mobile) return tasks ? assistantSlotKey('task-chat') : 'assistant'
-      // Where the entry goes (lib/assistantEntry.ts): on the App, a task's conversation is drawn in its host layer
-      // (AssistantTaskChatOpener opens it). The App not usable here: the assistant's chat as any chat.
-      const opened = openAssistantEntry(tasks ? 'task-chat' : 'open', false)
-      if (opened || tasks) return opened ?? undefined
+      // A phone has no assistant surface of its own: its chat is any chat.
+      if (mobile) return undefined
+      setOpenedPhoneApp(null); setActiveTab('tasks')
+      // The assistant's chat as any chat; a task it started opens as any session (AssistantTaskChatOpener).
+      if (tasks) return undefined
       const chatId = readAssistantShellBridge()?.getSnapshot()?.chatId
       return chatId ? openChatTarget(chatId) : undefined
     },
@@ -365,10 +336,6 @@ function InnerLayout({
     setActiveTab(watchParentTab ?? phoneRootTab)
     setWatchParentTab(null)
   }, 'pop'), [setActiveTab, watchParentTab, phoneRootTab])
-  const openPhoneAssistant = useCallback(() => navigateMobile(() => {
-    setActiveTab('assistant')
-    setAssistantChatRequest((n) => n + 1)
-  }, 'push'), [setActiveTab])
   // 手机「伙伴」(#446):推进去的页没有底栏;「消息」右上「新项目」推进它的新项目页。
   const [partnersPushed, setPartnersPushed] = useState(false)
   // 返回:会话页上压着别的会话时回到它(@@@phone-chat-trail),否则回到会话页的来处(根 tab)。
@@ -386,7 +353,7 @@ function InnerLayout({
     setActiveTab('contacts')
     setNewProjectRequest((n) => n + 1)
   }, 'push'), [setActiveTab])
-  const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) && !assistantOnPhone ? activeChatId : null
+  const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) ? activeChatId : null
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
   // reset too — otherwise switching back to chats later silently resurrects a create page the user never reopened.
@@ -544,13 +511,7 @@ function InnerLayout({
       openAssistantPageInApp(section === 'assistant' ? 'settings' : 'connected-apps')
       return
     }
-    if (mobile && section === 'assistant') {
-      if (phoneAssistant.available) {
-        setActiveTab('assistant')
-        window.dispatchEvent(new CustomEvent(UI_EVENTS.openAssistantConnectors, { detail: { sub: 'settings' } }))
-      }
-      return
-    }
+    if (mobile && section === 'assistant') return
     setSettingsSection(section)
     if (mobile) {
       settingsLinkedRef.current = true
@@ -558,7 +519,7 @@ function InnerLayout({
       return
     }
     setSettingsModalOpen(true)
-  }, [setActiveTab, mobile, phoneAssistant.available])
+  }, [setActiveTab, mobile])
 
   // 会话页要打开设置(⌘, / 应用菜单 / 命令面板 / 浏览器工具栏「管理配置」):设置只有这一个弹窗(product spec)。
   // 指了格就落到那一格;没指就照原样打开(上次停在哪一格就是哪一格)。
@@ -612,28 +573,18 @@ function InnerLayout({
     if (team.status === 'ready') openSettingsSection(section === 'usage' ? 'usage' : 'team')
   }, [team.status, openSettingsSection]))
 
-  // #7199 手机上和个人助理的那条私聊就是底栏「助理」那一格(owner 10-16「点进去成两个 app 了」):对话列表、通知、联系人「发消息」
-  // 打开它都切到那一格的聊天,❌ 在对话页里另开一屏。在画出来之前换过去,对话页 ❌ 先闪一帧那条私聊。
   useEffect(() => {
     if (!mobile) return
     const open = (event: Event) => {
-      if ((event as CustomEvent<{ sub?: string }>).detail?.sub === 'settings') {
-        if (phoneAssistant.available) setActiveTab('assistant')
-      } else openSettingsSection('connectors')
+      if ((event as CustomEvent<{ sub?: string }>).detail?.sub !== 'settings') openSettingsSection('connectors')
     }
     window.addEventListener(UI_EVENTS.openAssistantConnectors, open)
     return () => window.removeEventListener(UI_EVENTS.openAssistantConnectors, open)
-  }, [mobile, openSettingsSection, phoneAssistant.available, setActiveTab])
-  useLayoutEffect(() => {
-    if (!assistantOnPhone || activeTab !== 'chats' || !phoneChatShown || !phoneAssistant.available) return
-    shellTab.setChatFrom(null)
-    setActiveTab('assistant')
-    setAssistantChatRequest((n) => n + 1)
-  }, [setActiveTab, shellTab, assistantOnPhone, activeTab, phoneChatShown, phoneAssistant.available])
-  // 这一格只在手机壳里、且开得了个人助理时才有:跨到桌面宽度 / 管家说这里没开放,回对话页。
+  }, [mobile, openSettingsSection])
+  // The phone's assistant tab is gone (the assistant is retired): a remembered one opens the chats.
   useEffect(() => {
-    if (activeTab === 'assistant' && (!mobile || !phoneAssistant.available)) setActiveTab('chats')
-  }, [setActiveTab, activeTab, mobile, phoneAssistant.available])
+    if (activeTab === 'assistant') setActiveTab('chats')
+  }, [setActiveTab, activeTab])
 
   // 手机上会话列表被打开的会话 / 全屏创建页整页盖住(隐藏不卸载)。
   const chatListHidden = mobile && (phoneChatShown || showCreateSurface)
@@ -1073,8 +1024,6 @@ function InnerLayout({
                     <ChatListPanel
                       mobile={mobile}
                       hidden={chatListHidden}
-                      lead={phoneAssistant.available ? <PhoneAssistantRow state={phoneAssistant} onOpen={openPhoneAssistant} /> : undefined}
-                      leadChatId={phoneAssistant.chatId}
                       headerLeading={mobile ? <PhoneMeButton user={user} onOpen={() => selectTab('settings')} /> : undefined}
                       onChatSelected={(focusTarget = 'composer') => navigateMobile(() => {
                         setSessionCreateOpen(false)
@@ -1139,13 +1088,13 @@ function InnerLayout({
         {/* The one chat tree stays outside the pager: the actual origin list remains underneath,
             including a conversation entered from Partners. Resizing never reparents/remounts it. */}
         {!chatsAreBlocks && <PhoneChatPage ref={phoneChatPage} mobile={mobile}
-          shown={phoneChatShown && !showCreateSurface && !assistantOnPhone}
+          shown={phoneChatShown && !showCreateSurface}
           covered={phoneLayerOpen}
           desktopShown={screenTab === 'chats'}
           enabled={mobile && !phoneLayerOpen && !showCreateSurface && !shellTab.peekChat()}
           place={activeChatId} onBack={leavePhoneChat}>
-          <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface || assistantOnPhone ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
-            <ActiveChatArea imPage chatId={activeChatId} navigationTarget={unreadNavigationTarget === 'chat'}
+          <div className="flex min-h-0 min-w-0 flex-[1_1_auto]" style={showCreateSurface ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}>
+            <ActiveChatArea imPage chatId={activeChatId} navigationTarget
               hidden={showCreateSurface || shownChatId !== activeChatId} mobile={mobile} openNonce={chatOpenNonce}
               onBack={mobile ? pressBack : undefined} onOpenUserChat={handleOpenProfileChat}
               onOpenSessionpageAgentFile={!mobile && sessionHostAvailable ? handleOpenSessionpageAgentFile : undefined} />
@@ -1156,12 +1105,6 @@ function InnerLayout({
             常驻只藏(PhoneLayer):草稿、滚动位置、各自往下钻的层级都在,同从前它们是分页器里的一页。 */}
         {mobile && (
           <>
-            {/* #7199 咕咕:「消息」置顶第一行点进来;默认是和它的聊天,页头分段切 动态 / 任务 / 记忆,头像去资料。 */}
-            {phoneAssistant.available && (
-              <PhoneLayer open={activeTab === 'assistant'} testId="mobile-assistant-layer">
-                <MobileAssistantTab state={phoneAssistant} visible={activeTab === 'assistant'} navigationTarget={unreadNavigationTarget === 'assistant'} chatRequest={assistantChatRequest} onExit={exitPhoneLayer} onOpenUserChat={handleOpenProfileChat} />
-              </PhoneLayer>
-            )}
             {/* 看管 agent(项目 → 会话 → 时间线),❌ 不是桌面那张会话页 IDE 面(那个 <720px 真不适配,它的槽在上面照旧 display:none)。 */}
             <PhoneLayer open={activeTab === 'tasks'} testId="mobile-sessions-layer">
               <div className="gg-aw-tab-slot">
@@ -1181,7 +1124,6 @@ function InnerLayout({
                 mobile
                 appDetail={appDetail}
                 onHandledAppDetail={clearAppDetail}
-                marketAssistant={phoneAssistant}
                 addCustomModel={addCustomModel}
                 onCustomModelDialogClose={() => setAddCustomModel(false)}
                 inline
@@ -1308,10 +1250,8 @@ function InnerLayout({
           挂最后 ht=1、点最小化窗口收起。❌ 别把它移回上面去。 */}
       <WindowControls activeTab={activeTab} activeChatId={activeChatId} sessionHostAvailable={sessionHostAvailable} onSelectTab={selectTab} onOpenChat={(chatId) => { if (!chatId || !openChatBlock(chatId)) setActiveChatId(chatId) }} onNewAgent={openAgentCreateDraftFromContacts} onOpenSettings={openSettingsSection} />
       {/* #7199 「助理」App 在壳这一侧的那一半:发布云电脑 / 个人助理,把壳的组件画进 App 留的格子(lib/assistantShellBridge.ts)。 */}
-      <AssistantTaskChatOpener visible={mobile ? activeTab === 'assistant' : screenTab === 'tasks'} desktop={!mobile} />
+      <AssistantTaskChatOpener visible={!mobile && screenTab === 'tasks'} desktop={!mobile} />
       <FeedbackHost />
-      {/* #7350 关闭咕咕只有一份确认:设置、通讯录、agent 设置都只发一声(lib/assistantClose),这里按它住哪画。 */}
-      <AssistantCloseHost />
       {!mobile && sessionHostAvailable && (
         <AssistantShellHost />
       )}

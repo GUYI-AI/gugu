@@ -16,7 +16,6 @@ const RELEASE_DIR = 'apps/desktop/src/session/shared/extensions/release'
 const PAGE_ENTRIES = [
   `${RELEASE_DIR}/release-trust-web.ts`,
   'apps/desktop/src/components/appSlot/phoneMarket.ts',
-  'apps/desktop/src/components/appSlot/phoneAssistantRules.ts',
   'apps/desktop/src/components/appSlot/phoneApps.ts',
 ]
 const BUILTINS = new Set(builtinModules)

@@ -57,26 +57,3 @@ export async function finishFirstRun(): Promise<string> {
   if (typeof data !== 'string' || !data) throw new Error('finish_first_run returned no timestamp')
   return data
 }
-
-// 开通从助理 App 自己的介绍页开始(那一屏就是介绍):开通流程从「起名」开始。一次性的交接条,只活在这一次打开里
-// (sessionStorage),❌ 写进账号 —— 下次打开还跳一遍就成了骚扰。
-const HANDOFF_STEP = (userId: string) => `gugu.firstRun.assistantStartAtHome:${userId}`
-
-/**
- * 介绍已经在别处看过(助理 App 自己画的那一屏就是介绍)→ 只挂「从起名开始」这一格,不要求打开咕咕那一格(设置那一页
- * 由调用方自己打开)。同一条一次性交接条,开通流程挂载时取走;❌ 再看一遍同样的介绍。
- */
-export function requestAssistantSetupAfterIntro(userId: string): void {
-  sessionStorage.setItem(HANDOFF_STEP(userId), '1')
-}
-
-function take(key: string): boolean {
-  const asked = sessionStorage.getItem(key) === '1'
-  if (asked) sessionStorage.removeItem(key)
-  return asked
-}
-
-/** 开通流程挂载时问一次:要不要跳过介绍、从「住在哪」开始。 */
-export function takeAssistantStartAtHome(userId: string): boolean {
-  return take(HANDOFF_STEP(userId))
-}
