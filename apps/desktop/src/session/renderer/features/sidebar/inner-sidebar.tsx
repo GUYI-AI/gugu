@@ -17,7 +17,6 @@ import {
 import { readShellSlots } from '@/lib/shellSlots';
 import { navigateToGroupRoot } from '@renderer/app/screen-layout-actions';
 import { blockReturnDropTarget } from '@renderer/app/block-grip';
-import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
