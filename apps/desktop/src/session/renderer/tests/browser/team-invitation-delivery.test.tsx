@@ -70,13 +70,14 @@ it.each(['lost-response', 'database-unknown'])('restores the original command af
 })
 
 it.each([
-  ['pending', '邮件尚未发送'], ['sending', '邮件正在发送'], ['failed', '邮件发送失败'], ['unknown', '邮件发送结果待确认'],
+  ['pending', '邮件没有发出去'], ['sending', '邮件正在发送'],
 ] as const)('shows %s from partial failed data and never resends on a render, close or reopen', async (state, copy) => {
   const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 503, error: { code: 'dependency_unavailable' }, data: {
     operation_id: 'identity-operation-fixture', invitation_created: true,
     delivery: { operation_id: 'mail-operation-fixture', state, reason_code: 'synthetic_mail_result' } } })
   await mount(transport); await submit()
   await until('the safe failed delivery receipt is shown', () => document.body.textContent?.includes(copy) === true)
+  expect(document.querySelector('[role=alert]')).toBeNull()
   expect([...document.querySelectorAll('button')].some(button => /复制.*链接/.test(button.textContent ?? ''))).toBe(false)
   await act(async () => { window.dispatchEvent(new Event('storage')) })
   expect(transport).toHaveBeenCalledOnce()
@@ -91,12 +92,49 @@ it.each([
   assertNoCapabilityOutsideMemory()
 })
 
+// Every receipt branch: the status line comes from the receipt, never a red service error, and Continue is only offered
+// where replaying the same request can still change the result.
+it.each([
+  ['pending', 'mail_not_configured', false, '邀请已创建，但邮件没有发出去。稍后点「继续原邀请」再试一次。', true],
+  ['pending', 'rate_limited', false, '邀请已创建，但邮件发送过于频繁，暂时没有发出。稍后点「继续原邀请」重试。', true],
+  ['failed', 'recipient_not_allowed', false, '邀请已创建，但当前环境不能向这个邮箱发邮件。', false],
+  ['failed', 'identity_unavailable', false, '邀请已创建，但暂时无法为这位成员准备账号，邮件没有发出。', false],
+  ['failed', 'smtp_rejected', true, '邀请已创建，但邮件被拒收。可以复制邀请链接，直接发给成员。', false],
+  ['failed', 'synthetic_mail_result', false, '邀请已创建，邮件发送失败。', false],
+  ['unknown', 'smtp_result_unknown', true, '邀请已创建，邮件可能没有送到。可以复制邀请链接，直接发给成员。', false],
+  ['unknown', 'smtp_result_unknown', false, '邀请已创建，邮件发送结果待确认。', false],
+] as const)('shows a created invitation whose email is %s (%s, link %s) as its receipt says', async (state, reason, link, copy, replay) => {
+  const delivery = { operation_id: 'mail-operation-fixture', state, reason_code: reason }
+  const data = link ? { ...teamInvitationFixture(), delivery } : { operation_id: 'identity-operation-fixture', invitation_created: true, delivery }
+  const code = reason === 'rate_limited' ? 'rate_limited' : 'dependency_unavailable'
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: code === 'rate_limited' ? 429 : 503, error: { code }, data })
+  await mount(transport); await submit()
+  await until('the receipt status is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === copy)
+  expect(document.querySelector('[role=alert]')).toBeNull()
+  const labels = [...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)
+  expect(labels.includes('继续原邀请')).toBe(replay)
+  expect(labels.includes('复制邀请链接')).toBe(link)
+  if (link) await expect.element(page.getByRole('button', { name: '复制邀请链接', exact: true })).toBeEnabled()
+  if (import.meta.env.VITE_TEAM_CAPTURE === '1') await page.screenshot({ element: document.querySelector<HTMLElement>('.gg-team-dialog')!, path: `__screenshots__/team-invite-${state}-${reason}-${link ? 'link' : 'nolink'}.png` })
+  assertNoCapabilityOutsideMemory()
+  expect(transport).toHaveBeenCalledOnce()
+})
+
+it('keeps the refusal as the reason when no invitation was created', async () => {
+  const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 429, error: { code: 'rate_limited' }, data: {
+    operation_id: null, invitation_created: false, delivery: { operation_id: null, state: 'pending', reason_code: 'rate_limited' } } })
+  await mount(transport); await submit()
+  await until('the refusal is shown', () => document.querySelector('[role=alert]')?.textContent === '操作太频繁，请稍后重试。')
+  expect(document.querySelector('.gg-team-dialog [role=status]')?.textContent).toBe('尚未创建邀请。')
+  await expect.element(page.getByRole('button', { name: '继续原邀请', exact: true })).toBeEnabled()
+})
+
 it('only offers returned, verified failure links and never presents an unknown SMTP result as delivered', async () => {
   const data = { ...teamInvitationFixture(), delivery: { operation_id: 'mail-operation-fixture', state: 'unknown', reason_code: 'smtp_result_unknown' } }
   const transport = vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 503, error: { code: 'dependency_unavailable' }, data })
   await mount(transport); await submit()
-  await until('an established anchor has a manually copyable invitation', () => [...document.querySelectorAll('button')].some(button => button.textContent === '复制链接'))
-  expect(document.body.textContent).toContain('邮件发送结果待确认')
+  await until('an established anchor has a manually copyable invitation', () => [...document.querySelectorAll('button')].some(button => button.textContent === '复制邀请链接'))
+  expect(document.body.textContent).toContain('邮件可能没有送到')
   expect(document.body.textContent).not.toMatch(/已送达|已收到/)
   assertNoCapabilityOutsideMemory()
   expect(transport).toHaveBeenCalledOnce()
@@ -135,7 +173,7 @@ it.each([
   await mount(vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 503, error: { code: 'dependency_unavailable' }, data }))
   await userEvent.fill(document.querySelector<HTMLInputElement>('.gg-team-dialog input[type="email"]')!, 'Member@example.test')
   await userEvent.click(document.querySelectorAll<HTMLButtonElement>('.gg-team-dialog-actions button')[1])
-  await until('the partial result exposes its established anchor controls', () => document.querySelectorAll('.gg-team-dialog-actions button').length === 3)
+  await until('the partial result exposes its established anchor controls', () => document.querySelectorAll('.gg-team-dialog-actions button').length === 2)
   const popup = document.querySelector<HTMLElement>('.gg-team-dialog')!, bounds = popup.getBoundingClientRect()
   expect(bounds.left).toBeGreaterThanOrEqual(0); expect(bounds.right).toBeLessThanOrEqual(width)
   expect(popup.scrollWidth).toBeLessThanOrEqual(popup.clientWidth + 1)
