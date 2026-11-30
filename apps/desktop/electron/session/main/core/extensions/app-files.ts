@@ -816,12 +816,12 @@ export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown
 }
 
 /** A file's next content (G1): a chat's stored file becomes its next version; a working copy's file is written over. */
-export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedVersion?: unknown }): Promise<AppFileEntry> {
+export async function replaceAppFile(page: DesktopFilePage, args: { ref?: unknown; file?: unknown; expectedUpdatedAt?: unknown; expectedVersion?: unknown }): Promise<AppFileEntry> {
   const ref = fileRefOf(args.ref);
   const file = args.file as AppFileUpload;
-  const expectedVersion = (args.expectedVersion ?? null) as number | null;
-  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedVersion });
-  if (expectedVersion !== null) throw new AppFileError('invalid', "A working copy's file has no versions here: replace it without expectedVersion");
+  const expectedVersion = (args.expectedVersion ?? null) as number | null, expectedUpdatedAt = (args.expectedUpdatedAt ?? null) as string | null;
+  if (isChat(ref)) return files.replace(chatSurface(page), { ref, file, expectedUpdatedAt, expectedVersion });
+  if (expectedVersion !== null || expectedUpdatedAt !== null) throw new AppFileError('invalid', "A working copy's file has no versions here: replace it without expectedUpdatedAt");
   return local.replace(await localFolder(page, ref), { ref: ref as WorkspaceFileRef, file });
 }
 
@@ -848,6 +848,11 @@ export async function readAppFileVersion(page: DesktopFilePage, args: { ref?: un
   const ref = fileRefOf(args.ref);
   if (!isChat(ref)) throw new AppFileError('invalid', "A working copy's file keeps no versions here: its history is the working copy's own");
   return files.readVersion(chatSurface(page), { ref, n: Number(args.n) });
+}
+
+/** A chat file as it is now, as the Files App's own download reads it: a live text file's text, a stored file's bytes. */
+export async function appFileNow(page: DesktopFilePage, args: { ref: ChatFileRef }) {
+  return files.downloadSource(chatSurface(page), args);
 }
 
 /** Internal upload metadata; the page-lease layer first requires the exact live call's handed-file proof. */

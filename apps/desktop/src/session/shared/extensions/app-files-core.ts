@@ -116,7 +116,7 @@ export interface FilesPlatform {
    * Null when the ordinary uploader should decide.
    */
   publishFile?(chatId: string, file: AppFileUpload, parentId: string | null, actor: string, store?: () => Promise<ItemRow>,
-    options?: { next?: { itemId: string; expectedVersion: number } }): Promise<ItemRow | null>;
+    options?: { next?: { itemId: string; expectedAt?: string; expectedVersion?: number } }): Promise<ItemRow | null>;
   /** Delegates to the one file resolver; localOnly performs no cloud lookup or byte read. */
   /** `lastKnown`: the version the caller holds; this machine's bytes of it are read without asking (the resolver's). */
   resolveFile?(ref: ChatFileRef, actorId: string | null, options: { localOnly?: boolean; version?: number; signal?: AbortSignal; lastKnown?: FileRevision }): Promise<ResolvedFile | null>;
@@ -268,20 +268,29 @@ export function tooLargeError(names: readonly string[]): AppFileError {
   return new AppFileError('too-large', `Over the ${APP_FILE_MAX_BYTES / 1024 / 1024} MB limit of a workspace file: ${names.join(', ')}`);
 }
 
-/** The version a chat file's `files.replace` names (10-13): needed, a whole number — `invalid` without it. */
-export function expectedVersionOf(value: unknown): number {
-  if (value === undefined || value === null) {
-    throw new AppFileError('invalid', 'files.replace(file, content, { expectedVersion }) needs the version you started from: the entry\'s version, as files.list or files.open gave it', { reason: 'expected-version' });
+/**
+ * What a chat file's `files.replace` replaces (10-13; gugu-dev#1865): the entry's `updatedAt` as it was read — the stamp of
+ * its content then, an opaque string handed back as given — or, from an App written before the stamp, the entry's
+ * `version`. One of them is needed: a replacement that does not know what it replaces is the one that wipes another's
+ * change. `invalid` without either.
+ */
+export function replacedContentOf(options: { expectedUpdatedAt?: unknown; expectedVersion?: unknown }): { at?: string; version?: number } {
+  const { expectedUpdatedAt: at, expectedVersion: version } = options;
+  if (at !== undefined && at !== null && (typeof at !== 'string' || !at)) {
+    throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) takes the updatedAt files.list or files.open gave, as given', { reason: 'expected-updated-at' });
   }
-  if (typeof value !== 'number' || !Number.isInteger(value)) {
+  if (version !== undefined && version !== null && (typeof version !== 'number' || !Number.isInteger(version))) {
     throw new AppFileError('invalid', 'files.replace(file, content, { expectedVersion }) takes the version files.list or files.open gave', { reason: 'expected-version' });
   }
-  return value;
+  if (!at && (version === undefined || version === null)) {
+    throw new AppFileError('invalid', 'files.replace(file, content, { expectedUpdatedAt }) needs what you started from: the entry\'s updatedAt, as files.list or files.open gave it', { reason: 'expected-updated-at' });
+  }
+  return { ...(at ? { at: at as string } : {}), ...(typeof version === 'number' ? { version } : {}) };
 }
 
-/** A replacement that started from a version the file is no longer at: refused before a byte goes, or by the database. */
-export function replacedSinceError(name: string, now: number, expected: number): AppFileError {
-  return new AppFileError('content-changed', `${name} is version ${now} now, not ${expected}: someone replaced it since it was read — read it again`, { reason: 'replaced-since', name, now, expected });
+/** A replacement of content that changed after it was read: refused by the server, nothing written. `now`: its stamp now. */
+export function replacedSinceError(name: string, now?: string | number): AppFileError {
+  return new AppFileError('content-changed', `${name} changed after it was read${now === undefined ? '' : ` (it is at ${now} now)`}: read it again and make your change on that`, { reason: 'replaced-since', name, ...(now === undefined ? {} : { now }) });
 }
 
 /** The files a tap opens with this App (their `claimedBy`), newest first: one opens straight away, several are listed. */
@@ -1177,7 +1186,7 @@ export function createAppFiles(platform: FilesPlatform) {
       const row = await readable(surface, account, args.ref, 'opening');
       surface.signal?.throwIfAborted();
       return { id: row.id, chat: row.chat_id, name: row.filename, contentType: row.content_type,
-        version: row.version, size: row.size_bytes ?? null };
+        version: row.version, size: row.size_bytes ?? null, live: row.kind === 'document' };
     },
     /** Diagnostic only; no bridge capability exposes this counter. */
     readHandleCount: () => [...snapshots.values()].filter(entry => entry.file !== undefined).length,
@@ -1502,19 +1511,18 @@ export function createAppFiles(platform: FilesPlatform) {
      * wipes another's change (10-13). Every way in — a page, an App's program, the phone, and the folder App's
      * edit(item_id, path, expected_version) for an agent — comes through here, so this is the one check.
      */
-    async replace(surface: FileSurface, args: { ref: ChatFileRef; file: AppFileUpload; expectedVersion?: number | null }): Promise<AppFileEntry> {
+    async replace(surface: FileSurface, args: { ref: ChatFileRef; file: AppFileUpload; expectedUpdatedAt?: string | null; expectedVersion?: number | null }): Promise<AppFileEntry> {
       const { token, userId } = await platform.account();
       const file = args.file;
       if (!file || !(file.bytes instanceof ArrayBuffer)) throw new AppFileError('invalid', 'files.replace(file, content) takes the new content: a Blob');
-      const expected = expectedVersionOf(args.expectedVersion);
+      const expected = replacedContentOf(args);
       const { row, handedOver } = await resolve(surface, { token, userId }, args.ref);
       if (!handedOver && !has(surface.extensionId, 'files:write')) {
         throw new AppFileError('denied', 'Not permitted: replacing a file other than the one this page was opened for needs "files:write"');
       }
       if (row.kind === 'folder') throw notAFile(row);
       if (file.bytes.byteLength > APP_FILE_MAX_BYTES) throw tooLargeError([row.filename]);
-      // Gone by already: refused before a byte goes. The database checks again.
-      if (row.version !== expected) throw replacedSinceError(row.filename, row.version, expected);
+      // Whether it changed since it was read is the server's to say, at the write: the one check (gugu-dev#1865).
       const contentType = file.contentType || row.content_type;
       const actor = surface.asAgent ?? userId;
       // The shared publisher keeps a stored file's new version on this device. Null: the ordinary cloud path decides. A text
@@ -1522,12 +1530,9 @@ export function createAppFiles(platform: FilesPlatform) {
       let published: ItemRow | null = null;
       try {
         if (row.kind === 'file') published = await platform.publishFile?.(row.chat_id, { name: row.filename, contentType, bytes: file.bytes }, row.parent_id, actor,
-          undefined, { next: { itemId: row.id, expectedVersion: expected } }) ?? null;
+          undefined, { next: { itemId: row.id, ...(expected.at ? { expectedAt: expected.at } : {}), ...(expected.version !== undefined ? { expectedVersion: expected.version } : {}) } }) ?? null;
       } catch (error) {
-        if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) {
-          const { row: now } = await resolve(surface, { token, userId }, args.ref);
-          throw replacedSinceError(row.filename, now.version, expected);
-        }
+        if (/File revision conflict/.test(error instanceof Error ? error.message : String(error))) throw replacedSinceError(row.filename);
         throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
       }
       if (published) return entryOne(token, { ...published, metadata: row.metadata }, actor);
@@ -1538,15 +1543,11 @@ export function createAppFiles(platform: FilesPlatform) {
       try {
         replaced = await withUploadedAttachment(endpoint, { bytes: new Uint8Array(file.bytes), name: row.filename, contentType }, { chat_id: row.chat_id, as: surface.asAgent ?? userId },
           stagingKey => placeAttachment(endpoint, {
-            staging_key: stagingKey, item_id: row.id, expected_version: expected, as_user_id: surface.asAgent ?? userId, content_type: contentType,
+            staging_key: stagingKey, item_id: row.id, ...(expected.at ? { expected_updated_at: expected.at } : {}),
+            ...(expected.version !== undefined ? { expected_version: expected.version } : {}), as_user_id: surface.asAgent ?? userId, content_type: contentType,
           })) as unknown as ItemRow & { version: number; pruned_pointers: string[] | null };
       } catch (error) {
-        const changed = error instanceof AttachmentsError && error.code === 'version_conflict' ? /got (\d+)/.exec(error.message) : null;
-        if (changed) throw replacedSinceError(row.filename, Number(changed[1]), expected);
-        // A text document someone changed (live) since that version: the file service's refusal, nothing written.
-        if (error instanceof AttachmentsError && (error.code === 'content-changed' || error.code === 'version-conflict')) {
-          throw new AppFileError('content-changed', `${row.filename} changed since version ${expected}, and nothing was written: read it again and make your change on that`, { reason: 'replaced-since', name: row.filename, expected });
-        }
+        if (error instanceof AttachmentsError && error.code === 'version_conflict') throw replacedSinceError(row.filename, error.currentUpdatedAt);
         throw new AppFileError(refusalCode(error), `${row.filename} was not replaced: ${error instanceof Error ? error.message : String(error)}`);
       }
       // Versions older than the 50 kept, from before the switch, still have their bytes in the workspace bucket.
