@@ -5,16 +5,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { UNRECORDED_PROMPT } from '@gugu/session-core/acp/native-prompt';
 
-const mocks = vi.hoisted(() => ({ userData: '' }));
+const mocks = vi.hoisted(() => ({ userData: '', receipts: [] as unknown[] }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData } }));
 vi.mock('@main/db/client', () => ({ db: {} }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
+vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionId: string, turn: unknown) => mocks.receipts.push({ sessionId, turn }) }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { journalCommittedTurn, journalTurns } = await import('./session-journal');
+const { commitLeftRunningTurns, dropRunningTurn, journalCommittedTurn, journalTurns, keepRunningTurn } = await import('./session-journal');
 
-beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); });
+beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; });
 afterEach(async () => { await rm(mocks.userData, { recursive: true, force: true }); });
 
 const goalLine = '/goal find ten fun places';
@@ -54,4 +55,26 @@ it('writes the input once when the same turn is committed twice', async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
   const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n');
   expect(lines.map((line) => (JSON.parse(line) as { id: string }).id)).toEqual(['S:turn:7~input@1000']);
+});
+
+// The host died mid-reply (quit, crash, update): the runtime never committed the turn, and an agent that died with it
+// wrote nothing past the prompt to its own record. The copy of what had streamed is committed by the next host, as stopped.
+it('commits a running turn the last host left, as stopped, once', async () => {
+  const running = { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn;
+  await keepRunningTurn('S', 'codex', running);
+  expect(await commitLeftRunningTurns()).toEqual(['S']);
+  // What it sent is kept as for a committed turn: its prompt's receipt and the session context it carried.
+  expect(mocks.receipts).toEqual([{ sessionId: 'S', turn: expect.objectContaining({ id: 'S:turn:7', outcome: { kind: 'cancelled' } }) }]);
+  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { recorded?: true; turn: TranscriptTurn });
+  expect(lines).toHaveLength(1);
+  expect(lines[0]!.recorded).toBe(true);
+  expect(lines[0]!.turn.outcome).toEqual({ kind: 'cancelled' });
+  expect(lines[0]!.turn.items.map((item) => item.kind === 'message' ? item.text : '')).toEqual([goalLine, 'Here are ten places.']);
+  expect(await commitLeftRunningTurns()).toEqual([]);
+});
+
+it('leaves nothing to commit once the runtime committed the turn itself', async () => {
+  await keepRunningTurn('S', 'codex', { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn);
+  await dropRunningTurn('S');
+  expect(await commitLeftRunningTurns()).toEqual([]);
 });

@@ -131,6 +131,8 @@ export interface SessionCellDeps {
    * ⚠️ 不进转录:用户看不见它(它的身份是系统提示词)。
    */
   sessionContext?: string;
+  /** The digest of the context this agent session was last sent (`AcpRuntimeStartInput.sessionContextSent`): not sent again. */
+  sessionContextSent?: string;
   callbacks?: SessionCellCallbacks;
 }
 

@@ -234,6 +234,12 @@ export class AcpTranscriptParser {
     };
   }
 
+  /** The committed turns, replaced: a replay folded as history keeps what of it is history (`@@@replay-is-history`). */
+  replaceHistory(turns: readonly TranscriptTurn[]): void {
+    if (turns === this.state.transcript.committed) return;
+    this.state = { ...this.state, transcript: { ...this.state.transcript, committed: [...turns] } };
+  }
+
   /** All finalized, committed turns in chronological order. */
   get history(): readonly TranscriptTurn[] {
     return this.state.transcript.committed;
