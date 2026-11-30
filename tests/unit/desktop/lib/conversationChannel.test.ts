@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { attachConversationChannel, attachMyCopies, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { attachConversationChannel, attachMyCopies, conversationOpened, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 type Ports = Parameters<typeof attachConversationChannel>[3]
 
 const A = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -141,6 +141,18 @@ describe('a conversation\'s channel', () => {
     expect(r.ports.open).toHaveBeenCalledTimes(2)
     r.emit('message', message(10, 10)); await settle()
     expect(r.landed).toEqual([{ from: 9, to: 10, evs: [10] }])
+  })
+
+  it('a page read of a conversation still opening waits for its open (the stored ranges it confirms)', async () => {
+    const r = rig()
+    let waited = false
+    const page = conversationOpened(B, CHAT).then(() => { waited = true; return heldConversationEv(B, CHAT) })
+    await settle()
+    expect(waited).toBe(false)
+    r.bus.subscribed()
+    expect(await page).toBe(5)
+    r.stop()
+    await expect(conversationOpened(B, CHAT)).resolves.toBeUndefined()
   })
 
   it('stops listening when the conversation closes', async () => {

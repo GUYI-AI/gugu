@@ -9,7 +9,7 @@ const store = vi.hoisted(() => ({ page: vi.fn(), held: vi.fn() }))
 const reads = vi.hoisted(() => ({ refreshStoredRange: vi.fn(async () => {}) }))
 const chat = vi.hoisted(() => ({ getMessages: vi.fn(async () => [] as MessageItem[]), getMessageById: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/messageIngest', () => ({ readMessagePage: store.page }))
-vi.mock('../../../../apps/desktop/src/lib/conversationChannel', () => ({ heldConversationEv: store.held }))
+vi.mock('../../../../apps/desktop/src/lib/conversationChannel', () => ({ heldConversationEv: store.held, conversationOpened: async () => undefined }))
 vi.mock('../../../../apps/desktop/src/lib/conversationReads', () => ({ openConversation: vi.fn(), refreshStoredRange: reads.refreshStoredRange }))
 vi.mock('../../../../apps/desktop/src/lib/chat', () => ({ chatService: chat }))
 

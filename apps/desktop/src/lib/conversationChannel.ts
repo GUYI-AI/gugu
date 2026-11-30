@@ -87,10 +87,12 @@ export type ConversationPorts = {
  * before would miss what arrives until then), and its events are numbered from what that read answered. After a
  * reconnect, what the channel missed is read with events_since.
  */
-/** The number each attached conversation's events are applied through, by viewer and chat (null: not opened yet). */
-const attached = new Map<string, () => number | null>()
+/** Each attached conversation, by viewer and chat: the number its events are applied through (null: not opened yet). */
+const attached = new Map<string, { held: () => number | null; opened: Promise<void> }>()
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
-export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.() ?? null
+export const heldConversationEv = (viewerId: string, chatId: string): number | null => attached.get(`${viewerId}:${chatId}`)?.held() ?? null
+/** Settles when an attached conversation's first open has answered (or failed, or it was stopped); at once if not attached. */
+export const conversationOpened = (viewerId: string, chatId: string): Promise<void> => attached.get(`${viewerId}:${chatId}`)?.opened ?? Promise.resolve()
 
 export function attachConversationChannel<Handle>(chatId: string, viewerId: string, topics: TopicPort<Handle>,
   ports: ConversationPorts): { stop: () => void; reopen: () => void } {
@@ -100,8 +102,11 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   const pending = new Map<number, NumberedEvent>()
   const earlyRooms: Array<{ room: RoomKind; v: number }> = []
   let work: Promise<void> = Promise.resolve()
+  let settleOpened = () => {}
+  const opened = new Promise<void>(resolve => { settleOpened = resolve })
   const serial = (step: () => Promise<void>) => {
     work = work.then(() => (stopped ? undefined : step())).catch((error: unknown) => {
+      settleOpened()
       if (stopped) return
       held = null
       pending.clear()
@@ -116,6 +121,7 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
     rooms = { ...opened.room }
     for (const ev of [...pending.keys()]) if (ev <= opened.ev) pending.delete(ev)
     for (const early of earlyRooms.splice(0)) noteRoom(early.room, early.v)
+    settleOpened()
     await drain()
   }
 
@@ -168,8 +174,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
 
   let subscribedOnce = false
   const key = `${viewerId}:${chatId}`
-  const holding = () => held
-  attached.set(key, holding)
+  const entry = { held: () => held, opened }
+  attached.set(key, entry)
   const topic = chatChannel(chatId)
   const handles = CHAT_EVENTS.map((name, index) => topics.subscribe(topic, name, payload => onEvent(name, payload), {
     // One bus per topic: the first listener hears the subscription for all of them.
@@ -189,7 +195,8 @@ export function attachConversationChannel<Handle>(chatId: string, viewerId: stri
   return {
     stop: () => {
       stopped = true
-      if (attached.get(key) === holding) attached.delete(key)
+      settleOpened()
+      if (attached.get(key) === entry) attached.delete(key)
       for (const handle of handles) topics.unsubscribe(handle)
     },
     /** What I see of the conversation changed beyond its events (@@@view-v): open it again from what it holds. */

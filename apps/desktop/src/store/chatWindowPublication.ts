@@ -6,7 +6,7 @@ import { chatService } from '../lib/chat'
 import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
 import { readMessagePage } from '../lib/messageIngest'
-import { heldConversationEv } from '../lib/conversationChannel'
+import { conversationOpened, heldConversationEv } from '../lib/conversationChannel'
 import { messageWindow, setMessageWindow } from '../lib/messageWindows'
 
 import { ChatWindowCache } from './chatWindowCache'
@@ -53,9 +53,10 @@ export async function openConversationWindow(options: {
  * @@@one-page-read — one page of the main stream, either way (older: below `beforeSeq`, newer: above `afterSeq`): the
  * stored rows when a stored range covers it and the conversation's attached channel holds it; a range behind that number
  * first reads what changed in the span since (changed_in, @@@range-ev). Uncovered, or the conversation not open: the
- * network.
+ * network. A conversation still opening (its open_chat confirms the stored ranges) is waited for.
  */
 async function readHistoryPage(userId: string, chatId: string, page: { beforeSeq?: number; afterSeq?: number; limit: number }): Promise<MessageItem[]> {
+  await conversationOpened(userId, chatId)
   const local = await readMessagePage(userId, { chatId, ...page })
   const held = heldConversationEv(userId, chatId)
   if (local.covered && held !== null) {
