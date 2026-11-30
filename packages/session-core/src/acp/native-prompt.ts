@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import type { TranscriptFileRef } from './models/turn-files';
 import type { TurnAnnotation } from './models/turn-annotations';
 import { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type SessionContextSent } from './native-prompt-key.ts';
@@ -27,7 +28,9 @@ export { HOST_PROMPT_HASH, SESSION_CONTEXT_SENT, UNRECORDED_PROMPT, type Session
  * Gugu sent in front of it was taken out (`markTurn`). Its receipt is that of the whole prompt sent, context included.
  */
 export const RECORDED_PROMPT_DIGEST = 'guguRecordedPromptSha256';
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+// Portable and synchronous: this runs in the iOS host's JavaScript runtime too, which has no node:crypto, and timeline
+// restore needs the digest inline (Web Crypto only digests asynchronously).
+const hash = (text: string) => bytesToHex(sha256(utf8ToBytes(text)));
 /**
  * The receipt a host prompt carries for the native text its agent recorded for it. The host keeps the person's words;
  * the agent's record holds what was sent (with the host's attachment lines and context), so only the receipt ties them.
