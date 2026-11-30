@@ -76,6 +76,11 @@ runs:
     - if: steps.cache-paths.outputs.local-cache != 'true'
       shell: bash
       run: pnpm install --frozen-lockfile --prefer-offline --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
+    # A new key starts from the previous lockfile's store (restore-keys) and would carry every package that lockfile
+    # dropped into the next snapshot: keep only what this install references, so every job downloads less.
+    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm store prune --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
     - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
