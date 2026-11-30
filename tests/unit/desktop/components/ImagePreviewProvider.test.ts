@@ -381,13 +381,16 @@ describe('ImagePreviewProvider', () => {
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)).toBeNull()
   })
 
-  it('uses the existing offline-holder message when a file thumbnail fails', async () => {
-    vi.spyOn(fileHost, 'offlineHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', version: 2 })
+  it.each([
+    [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+  ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
+    vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', version: 2, ...reason })
     const toast = vi.fn()
-    await openViewer({ toast, images: [{ url: '', alt: 'offline', preview: async () => { throw new Error('unavailable') }, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo', version: 2 } } }] })
-    await waitForCondition(() => toast.mock.calls.length > 0, 'offline-holder notice was not shown')
-    expect(fileHost.offlineHolder).toHaveBeenCalledWith('photo', 2)
-    expect(toast).toHaveBeenCalledWith('Studio Mac 离线，上线后才能打开这个文件。', 'error', undefined)
+    await openViewer({ toast, images: [{ url: '', alt: 'unreadable', preview: async () => { throw new Error('unavailable') }, resource: { kind: 'file', target: { kind: 'file', itemId: 'photo', version: 2 } } }] })
+    await waitForCondition(() => byTestId(AUTOMATION_TEST_IDS.imagePreviewOverlay)?.textContent?.includes(text) === true, 'holder notice was not shown in the viewer')
+    expect(fileHost.unreadableHolder).toHaveBeenCalledWith('photo', 2)
+    expect(toast).not.toHaveBeenCalled()
   })
   it('打开后是一个 aria-modal 的对话层,带计数;左右键翻页', async () => {
     await openViewer()

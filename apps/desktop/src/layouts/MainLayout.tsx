@@ -348,11 +348,6 @@ function InnerLayout({
   const backFromPhoneChat = useCallback(() => {
     if (!phoneChatPage.current?.back()) navigateMobile(leavePhoneChat, 'pop')
   }, [leavePhoneChat])
-  const [newProjectRequest, setNewProjectRequest] = useState(0)
-  const openNewProject = useCallback(() => navigateMobile(() => {
-    setActiveTab('contacts')
-    setNewProjectRequest((n) => n + 1)
-  }, 'push'), [setActiveTab])
   const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) ? activeChatId : null
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
@@ -1035,7 +1030,6 @@ function InnerLayout({
                       }, 'push')}
                       onScan={handleScan}
                       onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
-                      onNewProject={mobile ? openNewProject : undefined}
                     />
                   </div>
                   {mobile && showSessionCreate && (
@@ -1058,15 +1052,10 @@ function InnerLayout({
                     active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
                     externalContactId={externalContactId}
                     scanSeed={scanSeed}
-                    newProjectRequest={newProjectRequest}
                     onOpenMe={() => selectTab('settings')}
                     onPushedChange={setPartnersPushed}
-                    onLeave={() => navigateMobile(() => setActiveTab('chats'), 'pop')}
                     onSwitchToChat={handleSwitchToChat}
                     onOpenGroupChat={handleOpenGroupChat}
-                    onOpenProjectGroup={(chatId) => navigateMobile(() => {
-                      openChatTarget(chatId)
-                    }, 'push')}
                   />
                 </div>
               </div>

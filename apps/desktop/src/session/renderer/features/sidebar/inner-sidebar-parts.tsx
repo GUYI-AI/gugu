@@ -75,7 +75,7 @@ export function InnerHeadRowLayout({
   onOpen: (beside: boolean) => void;
   /** 行尾的钮有几枚,名字给它们让出的宽度按它算。 */
   trailingButtons: number;
-  createAction?: { label: string; onClick: () => void };
+  createAction?: { label: string; onClick: () => void; active?: boolean };
   children: ReactNode;
 }) {
   const reserve = 8 + HEAD_BUTTON_PX * trailingButtons + HEAD_BUTTON_GAP_PX * Math.max(0, trailingButtons - 1);
@@ -100,7 +100,7 @@ export function InnerHeadRowLayout({
             {tag ? <Chip>{tag}</Chip> : null}
           </span>
         </SidebarMenuButton>
-        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
+        {createAction ? <Button variant="ghost" size="sm" className="gg-inner-head-create window-no-drag-region" data-inner-head-create="" aria-pressed={createAction.active} onClick={createAction.onClick}><SquarePen size={14} /><span>{createAction.label}</span></Button> : null}
         <span className="absolute inset-y-0 right-2 flex items-center gap-1" data-inner-head-actions="">
           {children}
         </span>
