@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
+import type { HarnessPreparation } from '@main/core/agents/harness-model-catalog';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 /** The menu reads the shared host probe; elapsed time never decides success or failure. */
-export function useCodexPreparationNotice(preparation: CodexPreparation | undefined): string | undefined {
+export function useHarnessPreparationNotice(preparation: HarnessPreparation | undefined): string | undefined {
   const { translate } = useSessionMessages();
   const [now, setNow] = useState(Date.now());
   const startedAt = preparation?.startedAt;

@@ -977,6 +977,14 @@ export const enUSCapabilityMessages = {
   'harnessCatalog.probeFailedDetail':
     "Could not read {name}'s model catalog. Select a Gugu gateway model in this agent, or check your {name} sign-in and retry.",
   'harnessCatalog.retry': 'Retry',
+  'harnessCatalog.cause.stalled': '{name} started but stopped responding.',
+  'harnessCatalog.cause.stopped': "{name}'s process is paused, so it cannot answer.",
+  'harnessCatalog.cause.exited': '{name} exited before it answered.',
+  'harnessCatalog.cause.spawn': 'Could not start {name}.',
+  'harnessCatalog.cause.protocol': '{name} answered with an error.',
+  'harnessCatalog.cause.runtime-version': "{name}'s version check failed.",
+  'harnessCatalog.causeDetail': 'Details',
+  'harnessCatalog.starting': '{name} is still starting. It may be installing plugins or dependencies.',
   // 咕咕那一组为什么不在(宿主报原因码,见 session-core `GuguCatalogReason`)。说出了什么事 + 接下来能做什么;
   // 服务端原文只在日志里。
   'guguCatalog.reason.not-routable': 'Gugu models are not available for this agent yet',
@@ -1944,6 +1952,14 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'harnessCatalog.probeFailedDetail':
     '无法读取 {name} 的模型目录。可在 Agent 里直接选择咕咕网关的模型，或检查 {name} 的登录状态后重试。',
   'harnessCatalog.retry': '重试',
+  'harnessCatalog.cause.stalled': '{name} 启动后停止了响应。',
+  'harnessCatalog.cause.stopped': '{name} 的进程被暂停了，无法应答。',
+  'harnessCatalog.cause.exited': '{name} 还没应答就退出了。',
+  'harnessCatalog.cause.spawn': '无法启动 {name}。',
+  'harnessCatalog.cause.protocol': '{name} 返回了错误。',
+  'harnessCatalog.cause.runtime-version': '{name} 的版本检查没有通过。',
+  'harnessCatalog.causeDetail': '详情',
+  'harnessCatalog.starting': '{name} 仍在启动，可能正在安装插件或依赖。',
   'guguCatalog.reason.not-routable': '咕咕模型尚未对此 Agent 开放',
   'guguCatalog.reason.no-identity-chat': '咕咕模型暂不支持 Chat UI 形态的 Agent',
   'guguCatalog.reason.no-identity-terminal': '咕咕模型暂不支持终端形态的 Agent',

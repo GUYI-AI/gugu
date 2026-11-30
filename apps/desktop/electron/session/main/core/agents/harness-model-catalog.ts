@@ -50,10 +50,11 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import { AcpProbeRpcClient, defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
+import { isLocalProcessStopped } from '@gugu/session-core/pty';
 import { errorDetail } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
-import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
+import { SessionRuntimeCompatibilityError, type AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import { flattenSelectOptions, decodeConfigOptions, type AcpPlatformInjection } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
 import type { SessionConfigSelectOptions } from '@agentclientprotocol/sdk';
@@ -226,8 +227,27 @@ export type HarnessCatalogState =
        */
       expired?: boolean;
     }
-  /** 装了、登录了，但这次没读出来（超时/协议异常）。界面给原因与重试。 */
-  | { kind: 'unavailable'; reason: string; reasonCode?: 'probe-failed'; startupReason?: CodexStartupKind };
+  /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
+  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind };
+
+/**
+ * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口:
+ *  · `stalled` —— 答过 initialize 之后,进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
+ *  · `stopped` —— 还没答 initialize,进程被停住了(POSIX 进程状态 `T`,如 SIGSTOP);
+ *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
+ *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
+ *  · `runtime-version` —— 起之前的版本核对没过(`--version` 跑失败,或版本低于下限);
+ *  · `probe-failed` —— 探针自己抛出(见 `ensureCatalog`)。
+ * 落不进任何一类的不编一类:`reasonCode` 缺席,界面只说「读取失败」并给原文。
+ */
+export type HarnessCatalogFailure =
+  | 'probe-failed' | 'stalled' | 'stopped' | 'exited' | 'spawn' | 'protocol' | 'runtime-version';
+
+/**
+ * 探针此刻在等什么。Codex 的 adapter 自己报 `preparing` / `history`(`parseCodexPreparation`);
+ * 其余家没有这种报告,探针只知道一件事:进程起了、还没答 initialize(`starting`)。
+ */
+export type HarnessPreparation = CodexPreparation | { phase: 'starting'; startedAt: number; attempt: number };
 
 /**
  * 起一个 harness 的 ACP 进程。由组合根注入。
@@ -303,44 +323,27 @@ export function setProbePlatformEnvResolver(resolver: ProbePlatformEnvResolver):
 }
 
 /**
- * 停摆上限 —— **不是**握手总预算。这两者的区别就是这一刀的全部。
+ * 停摆上限 —— **不是**握手总预算,也**不是**冷启预算。
  *
- * ## 之前那个 20s 总预算是一条设计性赛跑
+ * ## 判的是什么
  *
- * 它判的是「这次握手**总共**用了多久」,而握手时长 = harness 冷启时长,那是台机器性能与当下负载
- * 的函数。实测(2026-08-26 d15):`mimo --version` 光把 99MB bundle 启起来打一行版本号就 3.8s;
- * 它的 ACP 握手冷启 6.99s、热 5.39s;opencode 7.09s。而本仓自己记过 mac1 上 opencode 11.8s
- * 对 d15 3.2s —— **同一个 harness 差 3.7 倍**。于是同一台机器上同一个**健康**的 mimocode,
- * 闲时 18s 报 `ready`、忙时 22s 报 `unavailable`(界面写「读取失败」)。那不是读数,那是掷骰子。
+ * 答过 initialize 之后:进程还活着,但 stdout / stderr 连续这么久一个字节都不出 ⇒ 停摆(`stalled`)。
+ * 它防的是一种具体的真实故障 —— adapter 握完手、管道开着、却永不应答 `session/new`。这种进程不会退,
+ * `processFailed` 等不到,不设上限就会永远占着 `inFlight`。健康 harness 的最长静默段实测 4.6s(d15,
+ * mimo 热启;opencode 3.8s),120s 是几十倍的余量。总时长不参与判决。
  *
- * ## 换成「进程还有没有动静」
+ * ## initialize 之前不判(gugu-dev#1822)
  *
- * 现在判的是**停摆**:进程还活着,但 stdout / stderr 一个字节都不出,持续这么久。
- * 它防的是一种具体的真实故障 —— **adapter 起来了、管道开着、但永不应答**
- * (卡在交互式 stdin 提问,或一个没有超时的网络调用上)。这种进程不会退,`processFailed` 等不到,
- * 不设上限就会永远占着 `inFlight`,那家 harness 的目录从此卡在 `unknown` 直到重启 = 静默失败。
- *
- * ⇒ 关键区别:**总时长再也不参与判决**。一台慢机器上健康的 harness,不管冷启花 5s 还是 50s,
- *   只要它在推进(哪怕只是往 stderr 打启动日志),就永远不会被判死。赛跑消失了。
- *
- * ## 这个数是怎么来的(可判假)
- *
- * 判据是「健康 harness 的**最长静默段**」,不是「健康 harness 的总时长」。实测 d15:
- * - mimo 热启:spawn 后**整整 4.58s 一个字节都没有**,然后直接答 initialize —— 全程最长静默段;
- * - mimo 冷启:3.88s 静默 → stderr 启动日志 → 1.12s → 1.99s;
- * - opencode:3.77s 静默 → 首字节 → 3.21s。
- * ⇒ d15 上健康的最长静默段 ≈ 4.6s。按本仓记录的 mac1/d15 3.7 倍推到 macOS ≈ 17s。
- * 120s 对实测值有 26 倍余量、对 macOS 推算值有 7 倍余量 —— 一个进程 120s 内**一点输出都没有**
- * 已经在任何实测健康行为之外,判它挂了是判决,不是抢跑。
- *
- * ⚠️ 余量之所以敢给这么大,是因为**现在没有人在等它**了:目录读取已挪出关键路径
- * (`lookupHarnessModelCatalog`),这个上限只决定「多久回收一个卡死的进程」,不决定用户等多久。
- * ❌ 反过来说,谁要是把它挪回关键路径,这个数就又变成用户的等待时间 —— 那时该改的是调度,
- *    不是把这个数调小(调小 = 把赛跑原样装回去)。
- *
- * ⚠️ 残留(如实记账):完全不出声的 harness 冷启若真超过 120s,停摆守卫仍会误判。上面那份实测里
- *    最长静默段是 4.58s,离 120s 有 26 倍;真出现了要重新量,❌ 不要顺手调大 —— 那说明这个
- *    形状对那家不成立,得换判据。
+ * 答 initialize 之前是 harness 的**准备期**,它在这里可以合法地长时间不出声:OpenCode 先冷装用户配置里的
+ * 插件依赖,装完才答 initialize,全程 0 字节(实测 1.19.6:网络正常 16–32s;限速 / 不通时数分钟到不封顶)。
+ * 旧判据把这段静默判死,连同装了一半的依赖一起杀掉 —— 下一次重试从头再装、再被杀,慢网用户永远读不到。
+ * 从外面也分不出「慢慢在下」与「永远在等」:两种情形下都是一个进程、没有子进程、不出声、约 0.2–0.5% 的
+ * 单核 CPU(Linux 测试机实测,OpenCode 1.19.6)。所以这一段改用真会话的契约(`acp-agent-connection.ts` 的
+ * `failClosedBeforeReady`:initialize 之前没有时钟,只认应答、进程退出与用户放弃):
+ *  · 进程**被停住**(POSIX 状态 `T`,SIGSTOP 之类)是事实,不是推测 ⇒ 判 `stopped`;
+ *  · 否则静默满这个时长时把「它还在准备」交给界面(`starting`),由用户决定等还是重试
+ *    (重试替换在途的这一趟,见 `ensureCatalog`)。
+ * ⇒ 真死的进程不会被永远挂着:退了、停了当场判;活着不答的那种用户看得见、点得掉。
  */
 export const INACTIVITY_LIMIT_MS = 120_000;
 
@@ -350,20 +353,36 @@ export function __setInactivityLimitForTest(ms: number | null): void {
   inactivityLimitMs = ms ?? INACTIVITY_LIMIT_MS;
 }
 
+/** 探针自己的结论,带上类别 —— 类别由出口决定,❌ 不由错误文案反推。 */
+class ProbeFailure extends Error {
+  constructor(readonly failure: HarnessCatalogFailure, message: string) {
+    super(message);
+    this.name = 'ProbeFailure';
+  }
+}
+
+/** POSIX 进程状态 `T`(被信号停住)。Windows 没有这种状态,恒为 false。 */
+let processStopped: (pid: number) => Promise<boolean> = isLocalProcessStopped;
+export function __setProcessStoppedForTest(read: ((pid: number) => Promise<boolean>) | null): void {
+  processStopped = read ?? isLocalProcessStopped;
+}
+
 /**
- * 盯着「还有没有动静」。任何一个字节(stdout 或 stderr)都算推进,把计时重新拉满。
+ * 盯着「还有没有动静」,分两段(见 `INACTIVITY_LIMIT_MS` 抬头)。任何一个字节(stdout 或 stderr)
+ * 都算推进,把计时重新拉满。
  *
- * ❌ 不用 `setInterval` 轮询:那会把检测精度和轮询周期绑在一起,测试里要嘛不准要嘛得等一整个周期。
- * 每次推进重新 arm 一个 `setTimeout` 是精确的。`unref` 掉,免得它把 node 进程吊在那儿。
+ * ❌ 不用 `setInterval` 轮询:每次推进重新 arm 一个 `setTimeout` 是精确的。`unref` 掉,免得它把 node 进程吊在那儿。
  */
 function watchForInactivity(
   child: ChildProcessWithoutNullStreams,
-  pluginId: string
-): { stalled: Promise<never>; stop: () => void } {
+  pluginId: string,
+  onStarting: (starting: boolean) => void
+): { stalled: Promise<never>; initialized: () => void; stop: () => void } {
   // Codex bounds each initialize attempt itself and resumes its native backfill lease.
-  if (pluginId === 'codex') return { stalled: new Promise<never>(() => {}), stop: () => {} };
+  if (pluginId === 'codex') return { stalled: new Promise<never>(() => {}), initialized: () => {}, stop: () => {} };
   let timer: NodeJS.Timeout | undefined;
   let done = false;
+  let answered = false;
   let fire!: (error: Error) => void;
   const stalled = new Promise<never>((_, reject) => {
     fire = reject;
@@ -371,15 +390,29 @@ function watchForInactivity(
   // 输了 race 的那一边没人接 = 一条 unhandled rejection。空 catch 收掉(结果已不重要)。
   stalled.catch(() => {});
 
+  const fail = (error: ProbeFailure): void => {
+    done = true;
+    fire(error);
+  };
+  const silent = async (): Promise<void> => {
+    if (answered) {
+      fail(new ProbeFailure('stalled',
+        `${pluginId}: ACP 探测停摆 —— 进程仍活着,但已连续 ${inactivityLimitMs}ms 没有任何输出`));
+      return;
+    }
+    const pid = child.pid;
+    if (pid !== undefined && await processStopped(pid)) {
+      if (!done) fail(new ProbeFailure('stopped', `${pluginId}: ACP 进程在应答 initialize 之前被停住(进程状态 T)`));
+      return;
+    }
+    if (done || answered) return;
+    onStarting(true);
+    arm();
+  };
   const arm = (): void => {
     if (done) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      done = true;
-      fire(new Error(
-        `${pluginId}: ACP 探测停摆 —— 进程仍活着,但已连续 ${inactivityLimitMs}ms 没有任何输出`
-      ));
-    }, inactivityLimitMs);
+    timer = setTimeout(() => { void silent(); }, inactivityLimitMs);
     timer.unref?.();
   };
   const bump = (): void => arm();
@@ -390,6 +423,12 @@ function watchForInactivity(
 
   return {
     stalled,
+    initialized: () => {
+      if (answered) return;
+      answered = true;
+      onStarting(false);
+      arm();
+    },
     stop: () => {
       done = true;
       if (timer) clearTimeout(timer);
@@ -537,7 +576,8 @@ let memory: Record<string, CachedCatalog> | null = null;
 /** 同一家 harness 正在探时，后来的调用等同一个 promise，❌ 不并发起两个进程。 */
 const inFlight = new Map<string, Promise<HarnessCatalogState>>();
 // Ephemeral facts from this same probe, never persisted as catalog results.
-const preparation = new Map<string, CodexPreparation>();
+const preparation = new Map<string, HarnessPreparation>();
+const probeAborts = new Map<string, AbortController>();
 
 async function loadAll(): Promise<Record<string, CachedCatalog>> {
   if (memory) return memory;
@@ -575,20 +615,28 @@ async function ensureCatalog(
   key: string,
   pluginId: string,
   leg: SessionpageLeg,
-  inputsHash: string | null
+  inputsHash: string | null,
+  force = false
 ): Promise<HarnessCatalogState> {
   const running = inFlight.get(key);
-  if (running) return running;
+  // 用户的重试替换一趟**还在等 harness 起来**的探测(`starting`,见 `INACTIVITY_LIMIT_MS` 抬头):
+  // 那一趟的去留本来就交给用户。其余在途的(含 Codex 自己的准备期)照旧搭上去。
+  if (running && !(force && preparation.get(key)?.phase === 'starting')) return running;
+  probeAborts.get(key)?.abort();
+  preparation.delete(key);
+  const abort = new AbortController();
+  probeAborts.set(key, abort);
 
-  const task = (async () => {
+  const task: Promise<HarnessCatalogState> = (async () => {
     // @@@catalog-probe-no-spin (#7649):抛出也要缓存终态,否则 lookup 永远返回 unknown 并反复探测。
     // 原因码由界面按当前语言呈现,异常细节只进日志。
     let state: HarnessCatalogState;
     try {
       state = await probeHarnessModelCatalog(pluginId, leg, undefined, (progress) => {
+        if (abort.signal.aborted) return;
         if (progress) preparation.set(key, progress);
         else preparation.delete(key);
-      });
+      }, abort.signal);
     } catch (error) {
       log.error({ error }, `${pluginId}: 模型目录探测抛出 → 落为 unavailable(界面给原因与重试)`);
       state = {
@@ -598,6 +646,8 @@ async function ensureCatalog(
         ...(pluginId === 'codex' ? { startupReason: codexStartupKind(error, true) ?? 'unknown' } : {}),
       };
     }
+    // 被替换的那一趟不落结论:替换它的那一趟会落。
+    if (abort.signal.aborted) return state;
     const next = { ...(await loadAll()), [key]: { state, inputsHash, probedAt: Date.now() } };
     memory = next;
     // 落盘失败不该让这次探测作废 —— 内存里已经有结果，界面照常用。
@@ -606,8 +656,10 @@ async function ensureCatalog(
     });
     return state;
   })().finally(() => {
+    if (inFlight.get(key) !== task) return;
     preparation.delete(key);
     inFlight.delete(key);
+    probeAborts.delete(key);
   });
   inFlight.set(key, task);
   return task;
@@ -622,7 +674,7 @@ export async function getHarnessModelCatalog(
   const cached = all[key];
   const inputsHash = await resolveInputsHash(pluginId, options.leg, options.harnessVersion ?? null);
   if (!options.force && cached && isFresh(cached, inputsHash)) return cached.state;
-  return ensureCatalog(key, pluginId, options.leg, inputsHash);
+  return ensureCatalog(key, pluginId, options.leg, inputsHash, options.force);
 }
 
 /**
@@ -662,8 +714,8 @@ export interface HarnessCatalogLookup {
   state: HarnessCatalogState;
   /** 后台正在探(这次调用启动的,或已经在跑的那趟)。 */
   refreshing: boolean;
-  /** Native initialization or backfill-lease preparation, while this probe is active. */
-  preparation?: CodexPreparation;
+  /** What the active probe is waiting for: Codex's own preparation, or any harness not yet answering `initialize`. */
+  preparation?: HarnessPreparation;
 }
 
 export async function lookupHarnessModelCatalog(
@@ -687,7 +739,7 @@ export async function lookupHarnessModelCatalog(
   }
 
   // 起(或搭上)后台那一趟 —— ❌ 不 await。`inFlight` 保证同一家同时只有一个进程。
-  void ensureCatalog(key, pluginId, options.leg, inputsHash).catch((error: unknown) => {
+  void ensureCatalog(key, pluginId, options.leg, inputsHash, options.force).catch((error: unknown) => {
     log.error({ error }, `${pluginId}: 后台模型目录探测异常退出`);
   });
 
@@ -700,6 +752,7 @@ export function __resetHarnessModelCatalogCache(): void {
   memory = null;
   inFlight.clear();
   preparation.clear();
+  probeAborts.clear();
 }
 
 /**
@@ -833,6 +886,14 @@ function watchProbePreparation(
   return () => child.stderr.off('data', data);
 }
 
+/** 出口 → 类别(见 `HarnessCatalogFailure`)。 */
+function failureKind(error: unknown): HarnessCatalogFailure | undefined {
+  if (error instanceof ProbeFailure) return error.failure;
+  if (error instanceof AcpRpcError) return 'protocol';
+  if (error instanceof SessionRuntimeCompatibilityError) return 'runtime-version';
+  return undefined;
+}
+
 async function probeOnce(
   pluginId: string,
   leg: SessionpageLeg,
@@ -844,7 +905,9 @@ async function probeOnce(
    */
   probeCredentials: ProbePlatformCredentials | null,
   model?: string,
-  onPreparation?: (progress: CodexPreparation | null) => void
+  onPreparation?: (progress: HarnessPreparation | null) => void,
+  /** 用户重试替换了这一趟(见 `ensureCatalog`):中止并收树。 */
+  signal?: AbortSignal
 ): Promise<HarnessCatalogState> {
   // 取真实路径:macOS 的 tmpdir 在 /var → /private/var 这条符号链接后面。插件按 cwd 给的「按次信任」
   // (codex 的 `-c projects."<cwd>"…`)必须和 harness 自己看到的目录逐字相同,否则它当成没标过,
@@ -896,13 +959,17 @@ async function probeOnce(
       // 这两条都由测试钉着。
       const processFailed = new Promise<never>((_, reject) => {
         child.once('error', (error: NodeJS.ErrnoException) => {
-          reject(Object.assign(new Error(`spawn ${spec.command}: ${error.message}`), {
+          reject(Object.assign(new ProbeFailure('spawn', `spawn ${spec.command}: ${error.message}`), {
             code: error.code,
           }));
         });
-        child.once('exit', (code, signal) => {
-          reject(new Error(`ACP adapter 在握手完成前退出 (code=${code} signal=${signal})`));
+        child.once('exit', (code, exitSignal) => {
+          reject(new ProbeFailure('exited', `ACP adapter 在握手完成前退出 (code=${code} signal=${exitSignal})`));
         });
+        if (signal) {
+          const abort = () => reject(new ProbeFailure('probe-failed', 'Model catalog probe replaced by a retry'));
+          if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true });
+        }
       });
       // 输了那一边会在 finally 的 SIGKILL 后带着 'exit' 迟到地 reject。race 已经结束，没人接它 =
       // 一条 unhandled rejection。挂个空 catch 把它收掉（结果已经不重要了）。
@@ -912,8 +979,12 @@ async function probeOnce(
       // 三条**真实**终止条件,一条墙钟都不参与判「快慢」:
       //  · adapter 答了 → 有读数;
       //  · adapter 退了 → `processFailed`(进程自己给的事实);
-      //  · adapter 活着但彻底不出声 → 停摆(见 `INACTIVITY_LIMIT_MS` 抬头)。
-      const watchdog = watchForInactivity(child, pluginId);
+      //  · adapter 答过 initialize 后彻底不出声 → 停摆;答之前被停住 → stopped(见 `INACTIVITY_LIMIT_MS` 抬头)。
+      const startedAt = Date.now();
+      const watchdog = watchForInactivity(child, pluginId, (starting) => {
+        onPreparation?.(starting ? { phase: 'starting', startedAt, attempt: 1 } : null);
+      });
+      rpc.onInitialized = watchdog.initialized;
       try {
         const sessionMeta = mergeTrustedSessionMeta(spec.sessionMeta, probeCredentials?.sessionMeta);
         const state = await Promise.race([
@@ -938,9 +1009,10 @@ async function probeOnce(
     // "not found" 可能来自任何一层（adapter 自己的报错、上游 API 的 404）。判错方向的代价是
     // 界面把「坏了」说成「去装一个」，用户照做也修不好。
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const reasonCode = failureKind(error);
     const state: HarnessCatalogState = code === 'ENOENT'
       ? { kind: 'not-installed' }
-      : { kind: 'unavailable', reason: message, ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
+      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}), ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
     // ⚠️ 把**协议错误码**单独带出来:logger 序列化 Error 只留 name/message/stack,
     //    而码住在 AcpRpcError 私有的 payload 里 —— 2026-08-26 查 kimi 为什么被判成
     //    「读取失败」时,日志里一个码都看不到,只能靠猜。判错分类的下一步永远是「它到底回了几」。
@@ -982,9 +1054,10 @@ export async function probeHarnessModelCatalog(
   pluginId: string,
   leg: SessionpageLeg,
   model?: string,
-  onPreparation?: (progress: CodexPreparation | null) => void
+  onPreparation?: (progress: HarnessPreparation | null) => void,
+  signal?: AbortSignal
 ): Promise<HarnessCatalogState> {
-  const first = await probeOnce(pluginId, leg, null, model, onPreparation);
+  const first = await probeOnce(pluginId, leg, null, model, onPreparation, signal);
   if (first.kind !== 'auth-required') return first;
 
   // 占位凭据按这家真会话的 Chat UI 注入信封生成;需要落盘的文档只写进这一趟的临时目录,探完整目录删掉。
@@ -997,7 +1070,7 @@ export async function probeHarnessModelCatalog(
   try {
     const probeCredentials = await resolveProbePlatformEnv(pluginId, scratchDir);
     if (probeCredentials.skipReason === 'platform-unsupported') return first;
-    const second = await probeOnce(pluginId, leg, probeCredentials, model, onPreparation);
+    const second = await probeOnce(pluginId, leg, probeCredentials, model, onPreparation, signal);
     if (second.kind === 'ready') {
       log.info(`${pluginId}: 未登录,但占位凭据那趟读到 ${second.efforts.length} 档推理强度`);
       // Its commands are the engine's own too, as its levels are (gugu-dev#1644: a person on Gugu's models never signs in here).
@@ -1038,6 +1111,9 @@ class AcpProbeClient extends AcpProbeRpcClient {
   }
 
   private advertisedCommands: SessionCommandDefinition[] | null = null;
+
+  /** The harness answered `initialize`: its preparation is over (see `watchForInactivity`). */
+  onInitialized?: () => void;
 
   private updatedConfigOptions: RawConfigOption[] = [];
   private modelOptionsArrived?: () => void;
@@ -1116,6 +1192,7 @@ class AcpProbeClient extends AcpProbeRpcClient {
       },
       clientInfo: { name: 'gugu', version: '0' },
     });
+    this.onInitialized?.();
     this.send({ jsonrpc: '2.0', method: 'initialized', params: {} });
 
     // `initialize` 的响应里就带着登录方式(ACP `InitializeResponse.authMethods`)。

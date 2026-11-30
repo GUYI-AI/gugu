@@ -11,6 +11,7 @@ export {
   collectDescendantProcesses,
   collectLocalProcessInfosByPidAsync,
   collectLocalProcessTreeAsync,
+  isLocalProcessStopped,
   parsePidPpidPairs,
   parseProcessTable,
   type PidPpidPair,

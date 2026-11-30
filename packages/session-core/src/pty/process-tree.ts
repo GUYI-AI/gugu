@@ -236,3 +236,17 @@ export async function collectLocalProcessInfosByPidAsync(
   );
   return new Map(processes.map((processInfo) => [processInfo.pid, processInfo]));
 }
+
+/**
+ * Whether a live process is stopped by a signal (SIGSTOP, SIGTSTP): `ps` state `T` (Linux, macOS).
+ * Windows has no stopped state, so it is never stopped there. A pid `ps` cannot read is not stopped:
+ * its exit is reported by whoever owns the child.
+ */
+export async function isLocalProcessStopped(pid: number): Promise<boolean> {
+  if (process.platform === 'win32') return false;
+  return new Promise((resolve) => {
+    execFile('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 5000 }, (error, stdout) => {
+      resolve(!error && String(stdout).trim().startsWith('T'));
+    });
+  });
+}

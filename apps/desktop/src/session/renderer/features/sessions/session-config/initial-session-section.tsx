@@ -86,7 +86,7 @@ import {
   harnessCatalogToModelsCapability,
   harnessCatalogToOptions,
 } from './harness-model-field';
-import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
+import { useHarnessPreparationNotice } from '@renderer/lib/stores/use-harness-preparation-notice';
 import { useHarnessModelOptions } from './use-harness-model-options';
 import { agentOffersFastMode, customModelFastSupported, draftFastMode, fastTokenMultiplier } from './fast-mode';
 import { fastModeHint } from './fast-mode-hint';
@@ -1075,21 +1075,29 @@ export function useInitialSessionState(
     if (!providerId) return;
     openAgentAppDetail(navigate, providerId);
   };
+  const retryCatalog = providerId
+    ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch(error => log.error('Model catalog retry failed', { error })); } }
+    : undefined;
+  // The harness has not answered `initialize` for a while (it may be installing plugins): said, with a retry that
+  // replaces that probe. Elapsed time is the menu's; it never decides anything (gugu-dev#1822).
+  const harnessStarting = harnessCatalogState.kind === 'unknown' && harnessCatalog.preparation?.phase === 'starting';
   const harnessAction = upgradeCodex || harnessNoticeMessage?.action === 'install'
     ? (!machine && providerId ? { label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agentDisplayName }), onClick: openInstaller } : undefined)
     : harnessNoticeMessage?.action === 'login'
       ? (harnessSignIn ? { label: translate('harnessLogin.signIn'), onClick: () => harnessSignIn() } : undefined)
-      : harnessNoticeMessage?.action === 'retry' && providerId
-        ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch(error => log.error('Model catalog retry failed', { error })); } }
-        : undefined;
+      : harnessNoticeMessage?.action === 'retry' ? retryCatalog : undefined;
   useSessionInputNotice(`session-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, guguRouteUnknown
     ? undefined
     : !harnessNoticeMessage ? null
-    : harnessCatalogState.kind === 'unknown' ? undefined : {
-      title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
-      tier: 'error', action: harnessAction,
-      diagnostic: harnessNoticeDetail ?? undefined,
-    });
+    : harnessCatalogState.kind === 'unknown'
+      ? harnessStarting ? { title: translate('harnessCatalog.starting', { name: agentDisplayName }), tier: 'info', action: retryCatalog } : undefined
+      : {
+        title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
+        ...(harnessNoticeMessage.cause ? { description: harnessNoticeMessage.cause } : {}),
+        ...(harnessNoticeDetail ? { detail: { label: translate('harnessCatalog.causeDetail'), text: harnessNoticeDetail } } : {}),
+        tier: 'error', action: harnessAction,
+        diagnostic: harnessNoticeDetail ?? undefined,
+      });
   useSessionInputNotice(`session-platform-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`,
     platformCatalogNotice?.retryable ? {
       title: platformNotice ?? undefined, diagnostic: platformCatalog.catalogError,
@@ -1485,7 +1493,7 @@ export function InitialSessionField({
   const localMentionItemsRef = useRef<MentionItem[]>([]);
   const { value: promptLibrary, overrides } = usePromptLibrary();
   const { options: harnessModelOptions, refresh: refreshHarnessModels, preparation, state: harnessCatalogState } = useHarnessModelOptions(state.provider, sessionpageLegOfView(state.sessionView));
-  const modelPreparationNotice = useCodexPreparationNotice(preparation);
+  const modelPreparationNotice = useHarnessPreparationNotice(preparation);
   const agentsReading = useAgents();
   const agents = agentsReading.state === 'value' ? agentsReading.value : null;
   const remoteHost = useLibraryHost().remote;

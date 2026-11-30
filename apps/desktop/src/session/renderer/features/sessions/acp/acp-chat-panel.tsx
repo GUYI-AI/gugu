@@ -190,7 +190,7 @@ import { useSessionHeroCopy } from './use-session-hero-copy';
 import { useLastTurnSignIn } from './use-last-turn-sign-in';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { isAuthExpired } from '@renderer/lib/stores/harness-auth-expiry';
-import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
+import { useHarnessPreparationNotice } from '@renderer/lib/stores/use-harness-preparation-notice';
 import { useHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog';
 import { startupPlaceholderKey } from './startup-placeholder';
 import { canStartFreshSession } from '@shared/core/sessions/session-recovery';
@@ -551,7 +551,7 @@ const ComposerForStore = observer(function ComposerForStore({
   const [catalogMenuSession, setCatalogMenuSession] = useState<string | null>(null);
   const readOwnCatalog = route !== 'own' || !store.session || catalogMenuSession === store.sessionId;
   const harnessCatalog = useHarnessModelCatalog(readOwnCatalog ? providerId : null, 'acp');
-  const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
+  const modelPreparationNotice = useHarnessPreparationNotice(harnessCatalog.preparation);
   const onModelMenuOpen = () => {
     platformCatalog.refresh();
     if (readOwnCatalog) harnessCatalog.refresh();
@@ -630,7 +630,7 @@ const ComposerForStore = observer(function ComposerForStore({
     ? {
         groupLabel: composerTierLabel('own', composerOwnTierAgentName(agents ?? null, providerId), translate),
         label: translate(ownCatalogFailure.key, ownCatalogFailure.values),
-        title: ownCatalogFailure.detail ?? '',
+        title: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
         detail: translate('harnessCatalog.retry'),
       }
     : null;

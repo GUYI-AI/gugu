@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as engineTree from '@gugu/session-core/acp/node'
 import { pluginRegistry } from '@gugu/session-plugins/agents'
+import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins'
 import { awaitFact, awaitPending } from '../../../support/awaitFact'
 // 包一层,不替换:spawn 仍是真的(见下面 fakeAgent 的说明),只是让「慢但一直在推进」那条拿得到子进程的输出流。
 vi.mock('node:child_process', async (importOriginal) => {
@@ -17,6 +18,7 @@ const {
   __drainProbesForTest,
   __resetHarnessModelCatalogCache,
   __setInactivityLimitForTest,
+  __setProcessStoppedForTest,
   getHarnessModelCatalog,
   lookupHarnessModelCatalog,
   probeHarnessModelCatalog,
@@ -658,6 +660,22 @@ function handle(msg) {
     expect(state.kind).toBe('unavailable')
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('internal boom')
+    expect(state.reasonCode).toBe('protocol')
+  })
+  it('exits before answering → unavailable with the exited category', async () => {
+    await useAgent(`function handle() {}
+process.exit(3);`)
+    expect(await probeHarnessModelCatalog('quitter', 'acp')).toMatchObject({ kind: 'unavailable', reasonCode: 'exited' })
+  })
+  it('a failed version check before spawning → unavailable with the runtime-version category', async () => {
+    setAcpSpawnResolver(async () => {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-version-probe-failed', providerId: 'opencode', surface: 'acp', installedVersion: null, supportedFloor: '1.18.0',
+      })
+    })
+    const state = await probeHarnessModelCatalog('opencode', 'acp')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'runtime-version' })
+    if (state.kind === 'unavailable') expect(state.reason).toContain('1.18.0 or newer; found unknown')
   })
   it('Python SDK 的 -32603 把原因放在 data.details → unavailable 的原因是那句话,不是 Internal error', async () => {
     // hermes 0.21.5 没配 provider 时 session/new 的逐字形状(2026-09-28 mac1)。
@@ -1179,16 +1197,53 @@ function handle(msg) {
     } finally { vi.useRealTimers() }
   })
 
-  it('起来了但彻底不出声 → 被停摆守卫收掉,报出原因', async () => {
+  it('答过 initialize 后彻底不出声 → 被停摆守卫收掉,报出原因', async () => {
     __setInactivityLimitForTest(200)
     await useAgent(`
-function handle(msg) {}
+function handle(msg) { if (msg.method === 'initialize') reply(msg.id, { protocolVersion: 1 }); }
 setInterval(() => {}, 1000);
 `)
     const state = await probeHarnessModelCatalog('mute', 'acp')
-    expect(state.kind).toBe('unavailable')
+    expect(state).toMatchObject({ kind: 'unavailable', reasonCode: 'stalled' })
     if (state.kind !== 'unavailable') return
     expect(state.reason).toContain('停摆')
+  })
+
+  /**
+   * gugu-dev#1822:OpenCode 先冷装插件依赖、装完才答 initialize,全程不出声。initialize 之前的静默不是判决:
+   * 探针把「还在准备」交出去,进程继续活着,直到它答、它退、它被停住,或被用户的重试替换。
+   */
+  it('silent before initialize → still starting, never judged; the probe ends when the person replaces it', async () => {
+    __setInactivityLimitForTest(100)
+    let windows = 0
+    __setProcessStoppedForTest(async () => { windows += 1; return false })
+    try {
+      await useAgent(`
+function handle(msg) {}
+setInterval(() => {}, 1000);
+`)
+      const progress: unknown[] = []
+      const abort = new AbortController()
+      const probe = probeHarnessModelCatalog('preparing', 'acp', undefined, (p) => { progress.push(p) }, abort.signal)
+      let settled = false
+      void probe.then(() => { settled = true })
+      await awaitFact('three silent windows passed', () => (windows >= 3 ? true : undefined))
+      expect(settled).toBe(false)
+      expect(progress[0]).toMatchObject({ phase: 'starting' })
+      abort.abort()
+      expect(await probe).toMatchObject({ kind: 'unavailable', reasonCode: 'probe-failed' })
+    } finally {
+      __setProcessStoppedForTest(null)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('stopped before initialize (SIGSTOP) → judged stopped, not left waiting', async () => {
+    __setInactivityLimitForTest(200)
+    await useAgent(`
+function handle(msg) {}
+process.kill(process.pid, 'SIGSTOP');
+`)
+    expect(await probeHarnessModelCatalog('frozen', 'acp')).toMatchObject({ kind: 'unavailable', reasonCode: 'stopped' })
   })
 })
 /**
@@ -1226,7 +1281,7 @@ describe('调度:lookup 不等 harness 进程', () => {
    */
   async function useNeverAnsweringAgent(gate?: Promise<void>): Promise<void> {
     const entry = await fakeAgent(`
-function handle(msg) {}
+function handle(msg) { if (msg.method === 'initialize') reply(msg.id, { protocolVersion: 1 }); }
 setInterval(() => {}, 1000);
 `)
     setAcpSpawnResolver(async () => {
@@ -1265,6 +1320,36 @@ setInterval(() => {}, 1000);
     openGate()
     await waitForSpawnCount(1)
     expect(spawns).toBe(1)
+  })
+  it('a retry replaces a probe still waiting for the harness to start (gugu-dev#1822)', async () => {
+    __setInactivityLimitForTest(100)
+    __setProcessStoppedForTest(async () => false)
+    try {
+      const silent = await fakeAgent(`
+function handle(msg) {}
+setInterval(() => {}, 1000);
+`)
+      const answering = await fakeAgent(SESSION_WITH_MODELS)
+      setAcpSpawnResolver(async () => {
+        noteSpawn()
+        return { command: process.execPath, args: [spawns === 1 ? silent : answering], env: {} }
+      })
+      await lookupHarnessModelCatalog('preparing', { leg: 'acp', harnessVersion: '1' })
+      const starting = await awaitFact('the first probe says it is still starting', async () => {
+        const lookup = await lookupHarnessModelCatalog('preparing', { leg: 'acp', harnessVersion: '1' })
+        return lookup.preparation?.phase === 'starting' ? lookup : undefined
+      })
+      expect(starting.state.kind).toBe('unknown')
+      await lookupHarnessModelCatalog('preparing', { leg: 'acp', harnessVersion: '1', force: true })
+      const ready = await awaitFact('the replacing probe reads the list', async () => {
+        const lookup = await lookupHarnessModelCatalog('preparing', { leg: 'acp', harnessVersion: '1' })
+        return lookup.state.kind === 'ready' ? lookup : undefined
+      })
+      expect(spawns).toBe(2)
+      expect(ready.preparation).toBeUndefined()
+    } finally {
+      __setProcessStoppedForTest(null)
+    }
   })
   it('@@@catalog-probe-no-spin (#7649) 占位凭据抛出 → 落为 unavailable 并写缓存,lookup 必须收敛', async () => {
     // 配置物化失败:第一趟判出「需要登录」,第二趟写探针文件时抛。

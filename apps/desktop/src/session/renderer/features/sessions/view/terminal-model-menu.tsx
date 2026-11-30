@@ -25,7 +25,7 @@ import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/c
 import { sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { usePlatformModelCatalog } from '../session-config/platform-model-catalog';
 import { composerModelFooter, useComposerModelOptions } from '../session-config/use-composer-model-options';
-import { useCodexPreparationNotice } from '@renderer/lib/stores/use-codex-preparation-notice';
+import { useHarnessPreparationNotice } from '@renderer/lib/stores/use-harness-preparation-notice';
 import { useHarnessModelOptions } from '../session-config/use-harness-model-options';
 import {
   planTerminalEffortSwitch,
@@ -85,7 +85,7 @@ export function TerminalModelMenu({
     });
   }, [sessionId]);
   const harnessCatalog = useHarnessModelOptions(providerId, 'tui');
-  const modelPreparationNotice = useCodexPreparationNotice(harnessCatalog.preparation);
+  const modelPreparationNotice = useHarnessPreparationNotice(harnessCatalog.preparation);
   const agents = useAgents();
   const capabilities = agents.state === 'value' ? agents.value.find((agent) => agent.id === providerId)?.capabilities ?? null : null;
 
