@@ -1029,7 +1029,9 @@ export function useInitialSessionState(
   // 按这条腿的程序判(#6335,`resolveLegLoginGate`):主程序那一路仍是「目录 auth-required 且声明了登录」。
   const harnessSignIn = legLoginGate.signIn ? openAgentAccount : null;
   // 同一个判据算两次没有意义:能去登录才给入口,不能去就一个字都不画(控件要么真生效要么不渲染)。
-  const accessMethodsLine = agentAccessMethods(agents?.find((agent) => agent.id === providerId))
+  const selectedAgentPayload = agents?.find((agent) => agent.id === providerId);
+  // The second line lists the ways in; an engine that only signs in its own CLI has one way, which the label says.
+  const accessMethodsLine = agentSignsInOnly(selectedAgentPayload) ? undefined : agentAccessMethods(selectedAgentPayload)
     .map((method) => translate(`harnessCatalog.access.${method}`))
     .join(' / ');
   const harnessModelUnlock = harnessSignIn
@@ -1048,8 +1050,8 @@ export function useInitialSessionState(
               label: translate('harnessCatalog.unlockModels', { name: agentDisplayName }),
               title: translate('harnessCatalog.unlockModelsHint', { name: agentDisplayName }),
             }),
-        // Second line: the connection panel's own ways in.
-        detail: accessMethodsLine,
+        // Second line: the connection panel's own ways in (none for an engine with a single one).
+        ...(accessMethodsLine ? { detail: accessMethodsLine } : {}),
       }
     : null;
   // 一行说明,不是弹窗也不是阻断:分组为什么不在,用户有权知道 —— 主进程给原因码,这里翻成人话。
