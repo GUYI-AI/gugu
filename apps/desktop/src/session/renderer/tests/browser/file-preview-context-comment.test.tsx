@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel';
 import { bindFileViewerMenu } from '@/components/preview/file-viewer-menu';
-import { htmlSelectionRect } from '@/components/preview/HtmlPreviewSurface';
+import { htmlSelectionRect } from '@/components/preview/html-preview-selection';
 import { FILE_VIEWER_MENU_EVENT, fileViewerMenuItems, type FileViewerMenuRequest } from '@shared/preview/file-viewer-menu';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { SelectionLineLayer } from '@renderer/features/sessions/annotations/selection-line';

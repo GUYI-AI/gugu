@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { htmlSelections } from './html-preview-selection';
 import { useHtmlPreviewAnnotations, type HtmlPreviewAnnotationContext } from './use-html-preview-annotations';
 import { PREVIEW_LINK_MESSAGE_TYPE, PREVIEW_SCROLL_MESSAGE_TYPE, PREVIEW_RESTORE_MESSAGE_TYPE, PREVIEW_RESTORED_MESSAGE_TYPE, PREVIEW_ZOOM_MESSAGE_TYPE, PREVIEW_SET_ZOOM_MESSAGE_TYPE, PREVIEW_SELECTION_MESSAGE_TYPE } from '@/session/shared/preview/preview-link-script';
 import { isFileZoomCommand } from '@/session/shared/preview/file-zoom';
@@ -16,17 +17,6 @@ import { translateSessionMessage } from '@renderer/localization/locale-store';
 function openPreviewLink(href: string, onLink: (href: string) => boolean) {
   if (followLink(href) || onLink(href)) return;
   notify({ tier: 'error', title: translateSessionMessage('attachmentViewer.linkUnavailable', { href }) });
-}
-
-const htmlSelections = new WeakMap<HTMLIFrameElement, { text: string; rect: Pick<DOMRect, 'x' | 'y' | 'width' | 'height'> }>();
-
-/** Match the frame's geometry to the text Electron read at the actual right-click. */
-export function htmlSelectionRect(frame: HTMLIFrameElement, text: string): DOMRect | null {
-  const pick = htmlSelections.get(frame);
-  if (!pick || pick.text !== text) return null;
-  const box = frame.getBoundingClientRect();
-  const { x, y, width, height } = pick.rect;
-  return new DOMRect(box.left + x, box.top + y, width, height);
 }
 
 /** Keep the last page painted until its replacement has loaded and restored its scroll. */
