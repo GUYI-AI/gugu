@@ -5097,6 +5097,15 @@ app.whenReady().then(async () => {
           device && !(await crossMachine().isThisDevice(device))
             ? crossMachine().runOnDevice(device, caller, step as { action: string }, signal)
             : emdash.runSessionAction(context, step as SessionAction, signal)
+        if (typeof record.project_id === 'string' && typeof record.target_device === 'string' && typeof record.path === 'string') {
+          return projectResult(await onDevice(record.target_device, {
+            action: 'project_bind_folder',
+            chat_id: record.project_id,
+            name: record.path.split(/[\\/]/).filter(Boolean).at(-1) ?? record.project_id,
+            path: record.path,
+            merge_existing: record.merge_existing,
+          }))
+        }
         return projectResult(await linkProjectDevice(record as unknown as Parameters<typeof linkProjectDevice>[0], onDevice))
       }
       // A session named by a prefix is its full id before anything routes on it (a full id returns at once, unlisted).

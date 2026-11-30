@@ -43,6 +43,8 @@ export function createProjectFilePublisher(deps: {
   rpc: Rpc; env?: NodeJS.ProcessEnv
   /** Whether the device uploads files by default. */
   uploads(): Promise<boolean>
+  /** Reserved for an explicit single-member group policy. Group sends upload by default. */
+  allowLocalGroupFile?(chatId: string): Promise<boolean>
   /** This device's project bound to the chat (device_projects): such a chat keeps its files here. */
   project(chatId: string): Promise<string | undefined>
   /** Whether the chat is one of this account's projects (its project group), whatever folders its machines bind. */
@@ -52,10 +54,10 @@ export function createProjectFilePublisher(deps: {
 }) {
   /** Null: not a project chat, so the ordinary upload decides. */
   const place = async (chatId: string, task = false) => {
-    const identity = await deps.identity()
-    if (task) return { identity, uploads: false }
+    if (task) return { identity: await deps.identity(), uploads: false }
+    if (!await deps.allowLocalGroupFile?.(chatId)) return null
     if (!await deps.project(chatId) && !await deps.projectChat(chatId)) return null
-    return { identity, uploads: await deps.uploads() }
+    return { identity: await deps.identity(), uploads: await deps.uploads() }
   }
   const publishFile = async (chatId: string, file: SelectedProjectFile, parentId: string | null, actor: string,
     store?: Parameters<Publisher>[4], { message, next, task, itemId }: ProjectFilePublishOptions = {}): Promise<Awaited<ReturnType<Publisher>> & { message?: Record<string, unknown>; path?: string } | null> => {

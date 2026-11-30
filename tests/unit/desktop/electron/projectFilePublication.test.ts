@@ -152,7 +152,7 @@ function fixture(proactive = false, identity = { accountId: 'owner', deviceId: '
     throw new Error(`Unexpected RPC ${name}`)
   })
   const cloud = vi.fn(async () => row), preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
-  const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
+  const publish = createProjectFilePublisher({ allowLocalGroupFile: async () => true, identity: async () => ({ accountId, deviceId: identity.deviceId }),
     store: async () => store, project: async chat => chat === 'group' ? 'project' : undefined, rpc, env, preview,
     uploads: async () => proactive, projectChat: async chat => chat !== 'ordinary' })
   return { publish, rpc, store: cloud, preview, account: (value: string) => { accountId = value } }
@@ -310,7 +310,7 @@ describe('a published image offers its preview', () => {
 
 // Audit item 4: "is this a project chat" is the account's project list (chat.project_groups), not a count of device rows.
 describe('a project chat is one of the account\'s projects, as the backend lists them', () => {
-  it('an explicit device setting keeps files from a folderless project group; an ordinary chat still uploads', async () => {
+  it('uploads a group file even when its device previously kept files local', async () => {
     const { createDesktopFileAccess } = await import('../../../../apps/desktop/electron/desktopFileAccess')
     const { deviceFile, writeDeviceIdCache } = await import('@gugu/core/cloud/deviceRuntime')
     await writeDeviceIdCache(deviceFile(env, 'owner'), 'device')
@@ -326,8 +326,8 @@ describe('a project chat is one of the account\'s projects, as the backend lists
     const access = createDesktopFileAccess({ auth: async () => ({ userId: 'owner', accessToken: 'memory-only-token' }) as never, root: async () => root, project: async () => undefined,
       links: () => null, tempRoot: join(home, 'snapshots'), fetch: vi.fn() as never, rpc: vi.fn(), env,
       deviceStore: store, home: store, identityDb: () => db as never })
-    expect(await access.publish.local('folderless-project')).toBe(true)
+    expect(await access.publish.local('folderless-project')).toBe(false)
     expect(await access.publish.local('a-dm')).toBe(false)
-    expect(asked.filter((name) => name !== 'user_settings')).toEqual(['is_my_project', 'is_my_project'])
+    expect(asked).toEqual([])
   })
 })
