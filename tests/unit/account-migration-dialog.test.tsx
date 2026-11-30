@@ -80,6 +80,18 @@ it('shows a failed stop and keeps migration blocked while the remote ticket rema
   expect(mock.migrate).not.toHaveBeenCalled()
 })
 
+it('does not mistake a stop acknowledgement for a released ticket, or keep that acknowledgement across a fresh check', async () => {
+  mock.blockers.mockResolvedValue(reading([remote]))
+  await open(); await click('stopOthers')
+  expect(container.textContent).toContain('stopRequested')
+  expect(confirm().disabled).toBe(true)
+  expect(mock.migrate).not.toHaveBeenCalled()
+  await click('checkSettlement')
+  expect(container.textContent).toContain('notStopped')
+  expect(container.textContent).not.toContain('stopRequested')
+  expect(confirm().disabled).toBe(true)
+})
+
 it('refreshes the amount when someone stops the remote agent directly on that computer', async () => {
   mock.blockers.mockResolvedValueOnce(reading([remote])).mockResolvedValueOnce(reading([]))
   await open()

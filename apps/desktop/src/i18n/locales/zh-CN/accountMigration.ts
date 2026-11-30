@@ -17,6 +17,7 @@ const zh = {
   activeElsewhere: '以下 agent 还未停止，不能迁移。仅等待不会让它们停止。',
   notStopped: '尚未停止', awaitingSettlement: '等待结算', unknownDevice: '尚未定位的电脑', unknownAgent: '原 agent',
   stopOthers: '停掉其他电脑的 agent', stopping: '正在停止',
+  stopRequested: '已请求停止，请检查结算',
   stopWarning: '会中断这些 agent 当前的工作，保留原会话和历史；迁完可接着用。',
   stopFailed: '未能确认「{{device}}」上的 {{agent}} 已停止。请在那台电脑停止或退出咕咕，再检查结算。',
   identifyLocal: '正在核实本机身份，暂不能把其他电脑认作停止目标。请重新打开此窗口。',

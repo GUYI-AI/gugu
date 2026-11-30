@@ -42,6 +42,8 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   const remaining = blockers ? migrationRemainingBlockers(blockers, localDevice) : []
   const otherDevices = localDevice ? blockers?.devices.filter(device => device.device_id !== localDevice) ?? [] : []
   const stopFailed = stopResults.filter(result => !result.stopped)
+  const stopRequested = (ticket: MigrationBlockers['tickets'][number]) => stopResults.some(result => result.stopped
+    && result.target.device_id === ticket.device_id && result.target.agent_id === ticket.agent_id)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const title = t(team ? 'leave' : 'enter')
   const failure = (cause: unknown) => cause instanceof AccountMigrationError
@@ -103,6 +105,7 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     setBusy(true); setError('')
     try {
       const reading = await readBlockers(stamp)
+      if (reading) setStopResults([])
       if (reading && (refreshQuote.current || quote) && !migrationRemainingBlockers(reading, localDevice).length) {
         const next = await accountMigration.quote(input())
         if (current(stamp)) { key.current = crypto.randomUUID(); setQuote(next); refreshQuote.current = false }
@@ -177,9 +180,9 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     <p>{t('sessions')}</p></>}
     {otherDevices.length > 0 && <p>{t('reloginDevices', { devices: otherDevices.map(device => device.device_name).join('、') })}</p>}
     {(remaining.length > 0 || blocked) && <div role="status" aria-live="polite">
-      <p>{remaining.some(ticket => ticket.state === 'active') ? t('activeElsewhere') : remaining.length ? t('settling') : t('readyAgain')}</p>
+      <p>{remaining.some(ticket => ticket.state === 'active' && !stopRequested(ticket)) ? t('activeElsewhere') : remaining.length ? t('settling') : t('readyAgain')}</p>
       {remaining.length > 0 && <ul>{remaining.map(ticket => <li key={ticket.ticket_id}>
-        {ticket.device_name ?? t('unknownDevice')}：{ticket.agent_name ?? t('unknownAgent')}，{t(ticket.state === 'active' ? 'notStopped' : 'awaitingSettlement')}
+        {ticket.device_name ?? t('unknownDevice')}：{ticket.agent_name ?? t('unknownAgent')}，{t(ticket.state === 'active' ? stopRequested(ticket) ? 'stopRequested' : 'notStopped' : 'awaitingSettlement')}
       </li>)}</ul>}
       {targets.length > 0 && <><p>{t('stopWarning')}</p><Button disabled={busy} onClick={() => { void stopOthers() }}>{t(stopping ? 'stopping' : 'stopOthers')}</Button></>}
       {!localDevice && remaining.length > 0 && <p>{t('identifyLocal')}</p>}
