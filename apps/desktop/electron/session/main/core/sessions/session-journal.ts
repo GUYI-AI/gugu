@@ -76,8 +76,8 @@ export function appendJournalTurn(sessionId: string, turn: TranscriptTurn, recor
 }
 
 /** `appendJournalTurn`, unless the journal already holds a line for this turn (same id): then nothing is written. */
-function appendJournalTurnOnce(sessionId: string, turn: TranscriptTurn, recorded = false): Promise<void> {
-  const line: JournalLine = { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn, ...(recorded ? { recorded: true as const } : {}) };
+function appendJournalTurnOnce(sessionId: string, turn: TranscriptTurn): Promise<void> {
+  const line: JournalLine = { id: journalLineId(turn), at: turn.startedAt ?? Date.now(), turn };
   return queued(sessionId, async () => {
     if ((await readLines(sessionId)).has(line.id)) return;
     await mkdir(root(), { recursive: true });
@@ -186,22 +186,18 @@ function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
 
 /**
  * A turn the runtime committed, kept here when its agent keeps no record gugu reads. With a record, the record has
- * the turn, but not always how it ended: a failure only the runtime saw (the engine died mid-turn, a prompt never
- * delivered; a revision when the exit comes after), a stop the agent wrote no end for (Qwen answers a kill with a
- * cancelled turn and leaves its record open), or a plain finish it wrote no end for (Claude after `/compact`). Each is
- * kept as `recorded`, for its end: the runtime ends a turn once, and that end is the turn's (turn-identity C4). A
- * plain finish keeps only its prompts: the record has the rest. A replay is history the runtime read back, already here.
+ * the turn, but not always how it ended when that was not a plain finish: a failure only the runtime saw (the engine
+ * died mid-turn, a prompt never delivered; a revision when the exit comes after), or a stop the agent wrote no end
+ * for (Qwen answers a kill with a cancelled turn and leaves its record open). Such a turn is kept as `recorded`, for
+ * its outcome. A replay is history the runtime read back, already here.
  */
 export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
   if (event.source === 'replay') return Promise.resolve();
   const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, event.sessionId)).get()?.provider;
   const recorded = sessionRecordHarnessForProvider(provider) !== null;
   if (recorded) journalUnrecordedInput(event.sessionId, event.turn);
-  const write = recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled'
-    // A reconnect commits the same turn again: its end is written once.
-    ? appendJournalTurnOnce(event.sessionId, { ...event.turn, items: event.turn.items.filter((item) => item.kind === 'message' && item.role === 'user') }, true)
-    : appendJournalTurn(event.sessionId, event.turn, recorded);
-  return write.catch((error: unknown) => {
+  if (recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled') return Promise.resolve();
+  return appendJournalTurn(event.sessionId, event.turn, recorded).catch((error: unknown) => {
     log.warn('sessionJournal: a committed turn was not written', { sessionId: event.sessionId, error: String(error) });
   });
 }

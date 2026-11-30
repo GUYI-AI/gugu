@@ -5,7 +5,7 @@ import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import { readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
+import { claudeCompactCommand, readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
 
 import {
   type RecordEntry,
@@ -42,8 +42,8 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。 */
-const CLAUDE_RESUME_VERSION = 7;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。 */
+const CLAUDE_RESUME_VERSION = 8;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -58,6 +58,8 @@ type ClaudeResumeData = {
   consumedFiles?: Array<[string, number]>;
   /** The conversation tree's forks and newest line (`record-tree.ts`). */
   forks?: RecordFork[];
+  /** A compaction the person asked for, held for their `/compact` line (`withCompaction`). */
+  compaction?: RecordEntry | null;
   leaf?: string | null;
 };
 
@@ -86,13 +88,15 @@ export function createClaudeJsonlSource(
 }
 
 /** The decoder state a fill read notes before each line (`RecordEntry.state`) and a fill from there restores. */
-type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots'>;
+type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots' | 'compaction'>;
 
 /** Entries per delivery while releasing the initial read, so one delivery stays short. */
 
 class ClaudeJsonlSource implements SessionRecordSource {
   private readonly warn: RecordSourceWarn;
   private launches: Record<string, Launch> = {};
+  /** See `withCompaction`. */
+  private compaction: RecordEntry | null = null;
   /** 这份记录里起过的后台命令的任务 id:它们的 `<task-notification>` 才写成「跑完了」。 */
   private backgroundTasks = new Set<string>();
   childRoots: Record<string, string[]> = {};
@@ -197,6 +201,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 先清去重表再转发：TailReader 在 onRestart 之后紧接着把整份文件当"新行"送进来，
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.launches = {};
+          this.compaction = null;
           this.childRoots = {};
           this.seenUuids = new Set();
           this.lastUuid = null;
@@ -237,6 +242,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
+    this.compaction = data.compaction ?? null;
     this.childRoots = data.childRoots;
     this.seenUuids = new Set(data.seenUuids);
     this.lastUuid = data.lastUuid;
@@ -273,6 +279,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       seenUuids: [...this.seenUuids],
       lastUuid: this.lastUuid,
       launches: this.launches,
+      compaction: this.compaction,
       childRoots: this.childRoots,
       consumedFiles: [...this.consumedFiles],
       forks: this.tree.forks,
@@ -344,6 +351,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.consumedFiles.clear();
     this.consumedBytes = 0;
     this.launches = {};
+    this.compaction = null;
     this.backgroundTasks = new Set();
     this.childRoots = {};
     this.seenUuids = new Set();
@@ -371,7 +379,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const path = this.reader?.currentPath;
     emitJsonLines(lines, 'claude', this.warn, (entries) => this.held ? this.held.push(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
       // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots };
+      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots, compaction: this.compaction };
       const entries = this.decodeLine(record);
       for (const entry of entries) entry.state = before;
       return entries;
@@ -401,6 +409,34 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.held = null;
     const pause = readSlices();
     for (const batch of held) await deliverInSlices(batch, (slice) => events.onEntries(slice), () => this.stopped, pause);
+  }
+
+  /**
+   * The person's `/compact` as one turn: Claude writes the compaction it ran first (a manual `compact_boundary`, the
+   * summary), then their command line. The compaction is held for that line, which then opens the turn, holds the
+   * compaction and ends it. A `/compact` line no compaction came before stays unread; a held compaction that meets
+   * anything else is let out where it was.
+   */
+  private withCompaction(record: Record<string, unknown>, uuid: string, entries: RecordEntry[]): RecordEntry[] {
+    const compaction = entries.find((entry) => entry.event?.kind === 'compaction');
+    if (compaction?.event?.kind === 'compaction' && compaction.event.trigger === 'manual') {
+      this.compaction = compaction;
+      return entries.filter((entry) => entry !== compaction);
+    }
+    const held = this.compaction;
+    if (claudeCompactCommand(record) !== null) {
+      if (!held) return [];
+      this.compaction = null;
+      const at = parseTimestamp(record.timestamp);
+      // The person sent it when the compaction began: its end, less how long it took (`compactMetadata.durationMs`).
+      const took = held.event?.kind === 'compaction' ? held.event.durationMs : undefined;
+      const sent = held.at !== undefined && took !== undefined ? held.at - took : undefined;
+      return [...entries.map((entry) => (sent !== undefined && entry.event?.kind === 'message' ? { ...entry, at: sent } : entry)), { ...held, key: `claude:${uuid}#compaction` },
+        boundaryEntry(`claude:${uuid}`, at, { kind: 'turn_end', stopReason: 'end_turn', messageId: uuid })];
+    }
+    if (!held || entries.length === 0) return entries;
+    this.compaction = null;
+    return [held, ...entries];
   }
 
   private decodeRecord(record: Record<string, unknown>): RecordEntry[] {
@@ -439,7 +475,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     }
     // The launch result supplies the native identity; keep its call paired until then,
     // as the Codex source does for collaboration calls and activity records.
-    const decoded = decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid);
+    const decoded = this.withCompaction(record, uuid, decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid));
     return [...decoded.flatMap((entry): RecordEntry[] => {
       const event = entry.event;
       if (!event || (event.kind !== 'tool_call' && event.kind !== 'tool_update')) return [entry];
@@ -678,6 +714,10 @@ function toEvent(item: ClaudeRecordItem, messageId: string | null, steering = fa
       return item.text ? { kind: 'message', role: item.role, messageId, text: item.text, ...(steering && item.role === 'user' ? { steering: true } : {}) } : { kind: 'ignored' };
     case 'thinking':
       return item.text ? { kind: 'thinking', messageId, text: item.text } : { kind: 'ignored' };
+    case 'compaction':
+      return { kind: 'compaction', compactionId: item.id, status: 'completed', trigger: item.trigger,
+        ...(item.preTokens !== undefined ? { preTokens: item.preTokens } : {}), ...(item.postTokens !== undefined ? { postTokens: item.postTokens } : {}),
+        ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) };
     case 'tool_use':
       return toolCallStart(item.id, item.name, claudeToolKind(item.name), item.input);
     case 'tool_result': {

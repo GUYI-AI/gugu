@@ -892,6 +892,50 @@ describe('claude jsonl 记录源', () => {
     expect(userTexts.some((text) => text.includes('interrupted by user'))).toBe(false);
   });
 
+  // Claude writes a `/compact` the person ran after the compaction: its boundary, the summary, a caveat, the command
+  // line, the command's output. That command line is the turn: the person's `/compact`, the compaction, the end.
+  it('reads a /compact the person ran as a turn of its own: their words, the compaction, its end', async () => {
+    const lines = await fixtureLines();
+    const at = (s: number) => `2026-09-15T11:51:${String(s).padStart(2, '0')}.000Z`;
+    const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
+    const compact = [
+      line('c0000000-0000-4000-8000-000000000001', 1, { parentUuid: null, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+        compactMetadata: { trigger: 'manual', preTokens: 33832, postTokens: 2888, durationMs: 12000 } }),
+      line('c0000000-0000-4000-8000-000000000002', 2, { parentUuid: 'c0000000-0000-4000-8000-000000000001', type: 'user', isCompactSummary: true,
+        message: { role: 'user', content: 'This session is being continued from a previous conversation.' } }),
+      line('c0000000-0000-4000-8000-000000000003', 3, { parentUuid: 'c0000000-0000-4000-8000-000000000002', type: 'user', isMeta: true,
+        message: { role: 'user', content: '<local-command-caveat>Caveat: the command below was run directly.</local-command-caveat>' } }),
+      line('c0000000-0000-4000-8000-000000000004', 4, { parentUuid: 'c0000000-0000-4000-8000-000000000003', type: 'user',
+        message: { role: 'user', content: '<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>' } }),
+      line('c0000000-0000-4000-8000-000000000005', 5, { parentUuid: 'c0000000-0000-4000-8000-000000000004', type: 'user',
+        message: { role: 'user', content: '<local-command-stdout>Compacted secret-ish output</local-command-stdout>' } }),
+    ];
+    const { root } = await stage([...lines, ...compact]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('c0000000-'));
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
+    expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', status: 'completed', trigger: 'manual', durationMs: 12000 });
+    // The turn starts when the compaction began (its end less its duration), not when Claude wrote the command line.
+    expect(tail[0]!.at).toBe(Date.parse(at(1)) - 12000);
+    expect(tail.every((entry) => entry.key.includes('c0000000-0000-4000-8000-000000000004'))).toBe(true);
+    // Negative control: the summary, the caveat and the command's output are no one's words.
+    expect(JSON.stringify(all)).not.toContain('secret-ish');
+    expect(JSON.stringify(all)).not.toContain('being continued');
+  });
+
+  it('reads a compaction Claude ran on its own where it ran, in the turn it ran in', async () => {
+    const lines = await fixtureLines();
+    const auto = JSON.stringify({ parentUuid: null, isSidechain: false, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted',
+      compactMetadata: { trigger: 'auto', preTokens: 180000, postTokens: 9000 }, uuid: 'a0000000-0000-4000-8000-000000000001',
+      timestamp: '2026-09-15T11:52:00.000Z', sessionId: SESSION_ID });
+    const { root } = await stage([...lines, auto]);
+    const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const tail = all.filter((entry) => entry.key.includes('a0000000-'));
+    expect(tail.map((entry) => entry.event)).toEqual([expect.objectContaining({ kind: 'compaction', compactionId: 'a0000000-0000-4000-8000-000000000001',
+      status: 'completed', trigger: 'automatic', preTokens: 180000, postTokens: 9000 })]);
+  });
+
   it('stop_reason 收尾：end_turn 出边界，tool_use 不出（否则一轮被切成好几轮）', async () => {
     const { root } = await stage();
     const all = await startAll(

@@ -32,8 +32,7 @@ const committed = (meta: Record<string, unknown> | undefined): TranscriptTurn =>
 // restart (the journal is a file the timeline reads like a record).
 it('journals the input the agent keeps no record of as a turn of its own, without the agent\'s work', async () => {
   journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed({ [UNRECORDED_PROMPT]: true }) });
-  // Beside it, the turn's own end (a recorded agent's finished turn, below).
-  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(2));
+  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(1));
   const [input] = await journalTurns('S');
   expect(input!.items).toEqual([expect.objectContaining({ role: 'user', text: goalLine })]);
   // Placed by when it started (`withJournalTurns`): before the record's turn for the work it asked for.
@@ -42,18 +41,10 @@ it('journals the input the agent keeps no record of as a turn of its own, withou
   expect(input!.referenceId).toBeUndefined();
 });
 
-// A recorded agent's plain finish: the record has the turn, the journal only its end and its prompts (C4), once.
-it('keeps only the end and the prompts of a recorded agent\'s finished turn, once', async () => {
+it('leaves a recorded agent\'s ordinary input to its record', async () => {
   journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
-  journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
-  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(1));
   await new Promise((resolve) => setTimeout(resolve, 50));
-  const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n').map((line) => JSON.parse(line) as { recorded?: true; turn: TranscriptTurn });
-  expect(lines).toHaveLength(1);
-  expect(lines[0]!.recorded).toBe(true);
-  expect(lines[0]!.turn.outcome).toEqual({ kind: 'done' });
-  expect(lines[0]!.turn.endedAt).toBe(5000);
-  expect(lines[0]!.turn.items.map((item) => item.kind === 'message' ? item.role : item.kind)).toEqual(['user']);
+  expect(await journalTurns('S')).toEqual([]);
 });
 
 // A reconnect commits the same turn again; its input must still be one line of the journal, not two.
@@ -61,10 +52,10 @@ it('writes the input once when the same turn is committed twice', async () => {
   const turn = committed({ [UNRECORDED_PROMPT]: true });
   journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
   journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn });
-  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(2));
+  await vi.waitFor(async () => expect(await journalTurns('S')).toHaveLength(1));
   await new Promise((resolve) => setTimeout(resolve, 50));
   const lines = (await readFile(join(mocks.userData, 'session-journal', 'S.jsonl'), 'utf8')).trim().split('\n');
-  expect(lines.map((line) => (JSON.parse(line) as { id: string }).id)).toEqual(['S:turn:7~input@1000', 'S:turn:7@1000']);
+  expect(lines.map((line) => (JSON.parse(line) as { id: string }).id)).toEqual(['S:turn:7~input@1000']);
 });
 
 // The host died mid-reply (quit, crash, update): the runtime never committed the turn, and an agent that died with it

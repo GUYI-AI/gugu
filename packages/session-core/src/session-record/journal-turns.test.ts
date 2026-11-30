@@ -49,18 +49,18 @@ describe('a recorded turn that ended abnormally', () => {
   });
 });
 
-// A turn the runtime ended as a plain finish, whose record wrote no end for it (Claude after `/compact`): the journal
-// keeps its end and prompts, and the record's copy, named as the runtime named it, ends there (turn-identity C4).
-describe('a recorded turn whose record wrote no end', () => {
+// A journaled end (a stop the record wrote no end for) finds the record's copy by the turn's name, not by the journal
+// line's own id (`journalLineId`), and by no other named turn's (`@@@turn-identity`).
+describe('a journaled end of a named turn', () => {
   const name = 'source:7f6c';
   // As the journal source reads it back: under the line's own id, the turn's name kept.
-  const ended = turn(`S:${name}@1000`, [prompt(`S:${name}`, '/compact')], { referenceId: name, outcome: { kind: 'done', reason: 'end_turn' }, endedAt: 9_000 });
+  const ended = turn(`S:${name}@1000`, [prompt(`S:${name}`, '/compact')], { referenceId: name, outcome: { kind: 'cancelled', reason: 'cancelled' }, endedAt: 9_000 });
 
   it('ends the record copy that carries its name, with the record\'s own items', () => {
     const record = [turn(`S:${name}`, [prompt(`S:${name}`, '/compact'), { kind: 'compaction', id: `S:${name}:compaction:1`, seq: 1 } as TranscriptTurn['items'][number]], { referenceId: name })];
     const shown = withJournalTurns(record, [], [ended]);
     expect(shown).toHaveLength(1);
-    expect(shown[0]!.outcome).toEqual({ kind: 'done', reason: 'end_turn' });
+    expect(shown[0]!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
     expect(shown[0]!.endedAt).toBe(9_000);
     expect(shown[0]!.items).toBe(record[0]!.items);
   });
