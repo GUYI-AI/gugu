@@ -36,7 +36,8 @@ import {
 // 关窗(X / 取消 / Esc / 背景点击)保留草稿到 IndexedDB、重开续填,提交时才上传进私有桶(未提交绝不上传,
 // 隐私红线天然满足)。单张删走缩略图右上角 ×(与关弹窗的 × 正交)。成功/失败/边界都有明确 toast,禁静默。
 // 附件由 FeedbackHost 在开窗前收好:窗口截图是「截图」里的第一张(同一套缩略图,点开看、× 删,删了不传,
-// 不进草稿);会话记录、agent 记录、日志只列出每一项和大小,一个「不附带诊断信息」总开关,❌ 逐项勾选或预览(v3)。
+// 不进草稿);会话记录、agent 记录、日志、设备与窗口信息只列出每一项和大小,一个「不附带诊断信息」总开关,
+// ❌ 逐项勾选或预览(v3)。开关关掉的各行就地划掉、写「不发送」——列表即实际负载。
 const WINDOW_SHOT = 'window'
 export function FeedbackModal({ context, attachments, onClose }: {
   context: FeedbackContext
@@ -279,9 +280,11 @@ export function FeedbackModal({ context, attachments, onClose }: {
           <div data-testid="feedback-attachments" className="mb-4 rounded-[var(--radius-control)] bg-[var(--muted)] px-2 py-2 text-xs text-[var(--faint-fg)]">
             <div className="mb-1 font-semibold text-[var(--text-primary)]">{t('feedback.attachments.title')}</div>
             {attachments === 'failed' && <div className="text-[var(--badge-red)]">{t('feedback.attachments.failed')}</div>}
-            {gathered?.items.map((item) => (
-              <div key={item.kind} className="flex justify-between gap-2">
-                <span>{t(`feedback.attachments.${item.kind}`)}</span><span>{formatBytes(item.bytes)}</span>
+            {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
+            {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
+              <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
+                <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
+                <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
               </div>
             ))}
             <div className="flex justify-between gap-2">

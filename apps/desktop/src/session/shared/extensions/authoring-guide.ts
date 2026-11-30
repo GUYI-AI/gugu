@@ -270,11 +270,11 @@ export const follow = {
 - Another language, or an existing MCP server: \`{ "name", "command", "args"? }\`, MCP over stdio.
   \`command\` \`node\` runs on gugu's own runtime; \`./x\` is a program in your bundle; anything else
   is found on PATH (\`npx\`, \`uvx\`, \`python3\`). An argument naming a file in your bundle is passed
-  as an absolute path; installation shows the command verbatim. Every reply, including errors, needs its request's
-  \`id\`; omitting it fails all in-flight calls. Host-stamped \`_meta\`: \`gugu/agent\`, \`gugu/sessionId\`,
+  as an absolute path; install shows it verbatim. Every reply, errors too, needs its request's
+  \`id\`, or all in-flight calls fail. Host-stamped \`_meta\`: \`gugu/agent\`, \`gugu/sessionId\`,
   \`gugu/conversation\` (its private chat), \`gugu/workspaceRoot\`, \`gugu/model\`, \`gugu/modelLabel\`,
-  optional \`gugu/agentName\` / \`gugu/taskTitle\` (same task name). Task stop cancels that task's calls;
-  honor the signal and finish input cleanup. Report progress on \`progressToken\` every 60 seconds or Claude aborts at 300.
+  optional \`gugu/agentName\` / \`gugu/taskTitle\` (same task name), \`gugu/agentFace\` (its face, an image URL). Task stop cancels that task's calls;
+  honor the signal and finish input cleanup. Report progress on \`progressToken\` every 60 s or Claude aborts at 300 s.
 - Either way the working directory is your bundle, with \`GUGU_EXTENSION_ID\` and
   \`GUGU_EXTENSION_DATA_DIR\` — the folder pages use via \`readData\`/\`writeData\`. One process serves all sessions;
   starts on use; open files and host resources prevent idle reclaim.

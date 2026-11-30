@@ -37,7 +37,7 @@ export const ASSISTANT_LAYER_SCREENS = ['setup', 'settings', 'move', 'connected-
 export type AssistantLayerScreen = (typeof ASSISTANT_LAYER_SCREENS)[number];
 export const isAssistantLayerScreen = (screen: string): screen is AssistantLayerScreen => (ASSISTANT_LAYER_SCREENS as readonly string[]).includes(screen);
 
-/** The assistant's name, as the built-in name field takes it (`ASSISTANT_NAME_MAX` in lib/assistantSetup.ts): trimmed. */
+/** The assistant's name, as the built-in name field (AssistantNameInline) takes it: trimmed. */
 export const ASSISTANT_NAME_MAX = 30;
 /**
  * What `gugu.assistant.rename(name, text)` answers, a closed set: `renamed`; `unchanged` (the same name); `empty` /

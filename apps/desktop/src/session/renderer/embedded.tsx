@@ -237,8 +237,8 @@ function wireProcess(): void {
   // session page never waits on an inventory read to become usable. The providers follow the
   // installedExtensions('local') replica from here on; this reads it once (the snapshot kept only the dock).
   wireInstalledExtensionTabs();
-  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变 ——
-  // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(角标不画),不吞成「没有更新」。
+  // 有新版 / 被撤回 / 已弃用的提示在启动时查一次(#5410 spec:❌ 轮询、❌ 横幅),之后跟着市场目录变;自动更新做了什么进铃铛 ——
+  // 同样脱离关键路径;读失败落在 marketUpdates('local') 的读数上(App 页不写版本),不吞成「没有更新」。
   wireMarketRefresh();
   wireProgramNotifications();
   wireRemoteExtensionResync();

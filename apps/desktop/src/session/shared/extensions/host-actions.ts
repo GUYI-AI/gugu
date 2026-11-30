@@ -37,6 +37,8 @@ export interface ExtensionHostActionOrigin {
   tabId: string;
   /** The asking page (its webContents id): what the host draws for it goes in the window that page is drawn in. */
   pageId: number | null;
+  /** The conversation the page is drawn in (a topic itself, not its folder's chat); null when none. What it opens shows there. */
+  chatId: string | null;
 }
 
 export type ExtensionHostAction =

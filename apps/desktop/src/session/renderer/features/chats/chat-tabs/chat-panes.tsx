@@ -149,11 +149,10 @@ export const ChatTabChip = observer(function ChatTabChip({
   }
   const chip = <TabChip
     isActive={tab.isActive} isFocusedPane={focused && (tab.isFocused ?? true)} pairRole={tab.pairRole}
-    label={label} labelSlot={labelSlot} onClick={() => workspaceRole === 'conversation' ? workspace!.layout.showChatWorkspaceConversation() : host.setActiveTab(tab.tabId)}
-    onKeyDown={(event) => { if (workspaceRole === 'conversation' && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); workspace!.layout.showChatWorkspaceConversation(); } }}
+    label={label} labelSlot={labelSlot} onClick={() => host.setActiveTab(tab.tabId)}
   />;
   return (
-    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} data-chat-workspace-conversation-tab={workspaceRole === 'conversation' ? '' : undefined} {...data}>
+    <TabSlot data-tabid={tab.tabId} data-tab-pair={tab.pairRole} {...data}>
       {menu ? <ContextMenu.Root>
         <ContextMenu.Trigger className="flex h-full w-full min-w-0">{chip}</ContextMenu.Trigger>
         <ContextMenu.Content finalFocus={false} className="min-w-40">{menu}</ContextMenu.Content>

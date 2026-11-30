@@ -18,8 +18,11 @@ export type LinkNavigation = {
   restore?: () => void
   /** A file's name as the click knew it: its waiting tab's title. */
   fileName?: string
-  /** An App page that asked (its chat and tab): the file's tab waits beside it, as the page's next page. */
-  from?: { chatId: string; tabId: string }
+  /**
+   * Where it was asked: the chat an App page is drawn in, and its tab when it is a chat's panel page (the file's tab
+   * then waits beside it, as the page's next page). What it opens shows there (`chatShowingFile`).
+   */
+  from?: { chatId: string; tabId?: string }
   intent?: TabOpenIntent
   /** The chat the asker named the file in: it must be there. */
   chatId?: string
@@ -28,6 +31,22 @@ export type LinkNavigation = {
   origin?: ViewBox
   resolve(opened?: LinkPlace | 'own'): void
   reject(error: unknown): void
+}
+
+/**
+ * The chat a file (or an App of a folder) shows in: where it was asked, when that chat shows the file's folder — the
+ * file's own chat, or a topic of it — and the file's own chat otherwise (asked nowhere: a banner, a URL from the OS; or a
+ * forwarded file of another chat). Opening a file never moves the person out of the conversation they asked it in.
+ * `folderOf`: the chat whose folder a chat shows (a topic's source; a chat itself), null when it is not known here.
+ */
+export function chatShowingFile(askedIn: string | null | undefined, fileChat: string, folderOf: (chatId: string) => string | null): string {
+  return askedIn && folderOf(askedIn) === fileChat ? askedIn : fileChat
+}
+
+/** Where a page's `files.openWith` answer shows (`chatShowingFile`), with the asking tab when it shows in the page's chat. */
+export function openWithPlace(detail: { askedIn?: string; chatId: string; from?: string }, folderOf: (chatId: string) => string | null): { chatId: string; from?: string } {
+  const chatId = chatShowingFile(detail.askedIn, detail.chatId, folderOf)
+  return detail.from && (detail.askedIn === undefined || detail.askedIn === chatId) ? { chatId, from: detail.from } : { chatId }
 }
 
 /** The person asked for something else before this open arrived: nothing failed, and no notice is owed for it. */
@@ -80,6 +99,15 @@ async function fileFailureMessage(target: Extract<GuguLinkTarget, { kind: 'file'
     ? 'fileHostOffline'
     : file && file.status !== 'ready' ? 'fileMissing' : 'fileOpenFailed'
   return i18n.t(`assistant:links.${key}`)
+}
+
+/**
+ * A link Ctrl/Cmd-clicked: a chat or a session opens beside what the screen view shows, the way a Ctrl/Cmd-click on its
+ * row does (the same session-page request). A message link and anything else open as a plain click would.
+ */
+export function besideLink(raw: string): string | OpenTarget {
+  const target = parseGuguLink(raw, { supabaseUrl: readMobileShell() ? getSupabaseUrl() : undefined })
+  return (target?.kind === 'chat' && !target.messageId) || target?.kind === 'session' ? { ...target, beside: true } : raw
 }
 
 let followed = 0

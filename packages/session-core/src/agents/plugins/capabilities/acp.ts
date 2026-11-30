@@ -512,8 +512,10 @@ export interface IAcpBehavior {
 
   /**
    * Extra argv (and the files it names) for the model catalog probe, given that probe's scratch directory,
-   * which the probe deletes afterwards. For a harness that persists every `session/new`: without it each
-   * probe leaves an empty, untitled session in the user's own history (DeepSeek Harness lists them in its app).
+   * which the probe deletes afterwards. Two uses today: a harness that persists every `session/new` (without it each
+   * probe leaves an empty, untitled session in the user's own history; DeepSeek Harness lists them in its app), and
+   * the opencode family, whose probe skips external plugins so a cold plugin install cannot hold up the model list
+   * (`opencodeFamilyCatalogProbeOverlay`).
    */
   catalogProbeOverlay?(scratchDir: string): { args: string[]; files: Array<{ path: string; content: string }> };
 

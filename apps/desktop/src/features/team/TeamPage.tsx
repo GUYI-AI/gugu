@@ -1,5 +1,5 @@
 import { TeamTopupDialog } from './TeamTopupDialog'
-import { useDeferredValue, useState, type UIEvent } from 'react'
+import { useDeferredValue, useEffect, useState, type UIEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { Avatar } from '@/components/Avatar'
@@ -16,7 +16,7 @@ import { useTeamSession } from './context'
 import { refreshTag, useReplica } from '@/lib/replica'
 import { useReplicaPages } from '@/lib/replicaPages'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
-import { TEAM, teamDirectoryPage, teamMembersPage, teamTopupOrdersPage } from './replicas'
+import { TEAM, followDirectory, teamDirectoryPage, teamMembersPage, teamTopupOrdersPage } from './replicas'
 import { teamFailureCopy, teamMoney, teamRoleLabel } from './copy'
 import { TeamCheckbox, TeamDialog, TeamReadingState } from './TeamPrimitives'
 import { CapDialog, type CapTarget } from './TeamCredits'
@@ -62,6 +62,8 @@ export function TeamPage() {
   const invited = useReplicaPages(teamMembersPage, admin && context ? [context.team_id, 'invited' as const] : null, page => page.next_cursor)
   const disabled = useReplicaPages(teamMembersPage, admin && context ? [context.team_id, 'disabled' as const] : null, page => page.next_cursor)
   const orders = useReplica(teamTopupOrdersPage, admin && context ? [context.team_id, 3, null] : null)
+  const followed = admin ? context?.team_id : undefined
+  useEffect(() => followed ? followDirectory(followed) : undefined, [followed])
   if (session.status !== 'ready' || !context) return null
   const summary = directory.pages[0], rows = directory.pages.flatMap(page => page.members)
   const others = { invited, disabled }
@@ -96,7 +98,7 @@ export function TeamPage() {
       {recent && recent.orders.length > 0 && <div className="gg-team-lines"><TopupRows orders={recent.orders} /></div>}
     </SettingsGroup>
     <SettingsGroup className="gg-team-members" onScrollCapture={more}
-      title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk() }} ariaLabel={t('memberList')}
+      title={tabs.length > 1 ? <SegmentedTabs value={state} onChange={value => { setState(value); leaveBulk(); if (value !== 'active') void teamMembersPage.refresh(context.team_id, value) }} ariaLabel={t('memberList')}
         items={tabs.map(value => ({ value, label: `${t(value)} ${count(value)}` }))} />
         : <>{t('memberList')}{summary && <span className="gg-team-count"> {summary.total_count}</span>}</>}
       actions={bulk ? <>

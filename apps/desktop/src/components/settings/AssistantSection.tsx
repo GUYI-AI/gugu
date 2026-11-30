@@ -1,34 +1,26 @@
 import { useState } from 'react'
-import { refreshFailure, useReplica } from '../../lib/replica'
-import { deviceMeetings } from '../../lib/deviceMeetings'
+import { refreshFailure } from '../../lib/replica'
 import { RefreshFailed } from '../ui/RefreshFailed'
-import { ReadingSlot } from '../ui/ReadingSlot'
 import { useTranslation } from 'react-i18next'
 import type { ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { AssistantStatusGroups, OnboardingSlot } from '../assistant/AssistantShellHost'
-import { AssistantMoveGroup, type AssistantMoveGroupProps } from '../assistant/AssistantMoveGroup'
 import { ComputerHomeGroups } from '../assistant/ComputerHomeSettings'
 import { Avatar } from '../Avatar'
 import { AssistantNameInline } from '../assistant/AssistantNameInline'
 import { AgentSettingsModal } from '../agentsettings/AgentSettingsModal'
 import { Button } from '../ui/Button'
-import { Switch } from '../ui/Switch'
 import { ChevronRight, Clock, Database, Monitor, Plug, MessageCircle, SidebarMinimalistic } from '@/lib/icons'
 import { useAssistantHome } from '../../lib/useAssistantHome'
-import { platform } from '../../platform'
-import { useAuth } from '../../store/auth'
-import { useDevicePreferences, writeDevicePreferences } from '../../lib/devicePreferences'
 import { useContactsStore } from '../../store/contactsContext'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import '../../i18n/registerAssistantCatalog'
-import '../../i18n/registerVoiceNotesCatalog'
 
 /** 助理 App 里的页(齿轮以外的数据页);设置里只放指过去的入口,❌ 在设置里再做一份。 */
 export type AssistantPageTab = 'memory' | 'tasks'
 
 /**
  * 咕咕独立设置与全局设置共用的内容，入口不同、数据相同：
- * 它是谁(名字、形象与性格)→ 它用的东西(指向本组与别组的页)→ 它的状态(醒着多久、积分、休息、快速聊天、关闭)。
+ * 它是谁(名字、形象与性格)→ 它用的东西(指向本组与别组的页)→ 它的状态(住哪、积分)。
  * 数据与动作都是助理 App 原来齿轮页那一份(AssistantShellHost 的状态组),这里只是换了住处。
  */
 export function AssistantSection({ available, onOpenSection, onOpenAssistantPage, onOpenModel }: {
@@ -42,14 +34,9 @@ export function AssistantSection({ available, onOpenSection, onOpenAssistantPage
 }) {
   const { t } = useTranslation('assistant')
   const { updateAgentProfile } = useContactsStore()
-  const { user } = useAuth()
-  const { mine, contact, home, localDeviceId, snapshot, cloudDeviceId, cloudComputer, devices } = useAssistantHome()
+  const { mine, contact, home, snapshot, cloudDeviceId, cloudComputer, devices } = useAssistantHome()
   const device = cloudDeviceId ? devices.find((d) => d.device_id === cloudDeviceId) ?? null : null
   const name = contact?.display_name ?? t('rail')
-  const move: AssistantMoveGroupProps | null =
-    user?.id && contact && home && platform.capabilities.agentRuntime
-      ? { ownerUserId: user.id, assistantId: contact.id, assistantName: contact.display_name, home, localDeviceId, cloud: cloudComputer }
-      : null
 
   const [lookOpen, setLookOpen] = useState(false)
 
@@ -144,41 +131,18 @@ export function AssistantSection({ available, onOpenSection, onOpenAssistantPage
         {link('devices', t('devices.title'), t('devices.note'))}
       </SettingsGroup>
 
-      {/* 它住哪:云上是管家说的状态(醒着多久、积分、休息、叫醒、关闭)+ 搬家;住电脑是那台开没开 + 搬家。 */}
+      {/* 它住哪:云上是管家说的状态(积分);住电脑是那台开没开。 */}
       {home?.kind === 'computer' ? (
-        <ComputerHomeGroups home={home} assistantName={name} move={move} />
+        <ComputerHomeGroups home={home} assistantName={name} />
       ) : snapshot && (snapshot.state === 'awake' || snapshot.state === 'asleep' || snapshot.state === 'waking') ? (
         <>
           {/* The state read before, its read again failing: the groups keep it, the failure said with a retry (❌ drawn as current). */}
           <RefreshFailed reading={cloudComputer} />
-          <AssistantStatusGroups snapshot={snapshot} device={device} assistantName={name} move={move} />
+          <AssistantStatusGroups snapshot={snapshot} device={device} assistantName={name} />
         </>
-      ) : move ? (
-        <AssistantMoveGroup {...move} />
       ) : null}
-      {/* 会议提醒读的是这台电脑的日历、提醒也只在桌面弹:手机上没有这个开关(手机端咕咕页自己的事)。 */}
-      {platform.capabilities.agentRuntime ? <MeetingReminderGroup /> : null}
       {lookOpen && contact ? <AgentSettingsModal agent={contact} initialTab="look" zIndex="var(--z-settings-modal)" onClose={() => setLookOpen(false)} /> : null}
     </SettingsPage>
   )
 }
 
-
-/** 入会提醒开关(语音笔记);日历没连上就照实说要先去连。偏好存在这台电脑上(lib/devicePreferences)。 */
-function MeetingReminderGroup() {
-  const { t } = useTranslation('voiceNotes')
-  const enabled = useDevicePreferences().meetingReminder
-  const reading = useReplica(deviceMeetings, [])
-  return (
-    <SettingsGroup title={t('title')} data-testid="settings-assistant-voice">
-      <SettingsRow
-        title={t('meeting.setting')}
-        // Unreadable: said, with a retry (❌ the line a connected calendar gets).
-        description={<ReadingSlot reading={reading} placeholder="w-56" failed={() => t('meeting.calendarUnreadable')}>
-          {(meetings) => meetings.status === 'missing' ? t('meeting.needsCalendar') : t('meeting.settingDescription')}
-        </ReadingSlot>}
-        control={<Switch checked={enabled} onCheckedChange={(on) => writeDevicePreferences({ meetingReminder: on })} aria-label={t('meeting.setting')} data-testid="assistant-meeting-reminder-switch" />}
-      />
-    </SettingsGroup>
-  )
-}

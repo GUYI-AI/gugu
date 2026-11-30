@@ -209,7 +209,8 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
     // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
     return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
   })
-  const open = (id: string) => followLink({ kind: 'session', sessionId: id })
+  // A Ctrl/Cmd-click opens it beside what the screen view shows, as every link and row does (Markdown's besideLink).
+  const open = (id: string, beside = false) => followLink({ kind: 'session', sessionId: id, ...(beside ? { beside: true as const } : {}) })
   // The one session it names shows its identity card on hover (no native tooltip over it); several have no card.
   const one = listed.found.length === 1 ? listed.found[0] : undefined
   const preview = useRowPreviewHover(sessionLinkCard, one, (card) =>
@@ -222,7 +223,7 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
   const unavailable = !one && !listed.reading
   return <>
     <MentionPill href={href} icon={unavailable ? null : TASK_MARK} title={unavailable ? t('linkPill.unavailable') : undefined}
-      unavailable={unavailable} onClick={short && one ? (event) => { event.preventDefault(); open(one.id) } : onClick} rest={{ ...rest, ...preview.hover }}>{one?.title ?? (unavailable ? t('linkPill.sessionUnavailable') : children)}</MentionPill>
+      unavailable={unavailable} onClick={short && one ? (event) => { event.preventDefault(); open(one.id, event.metaKey || event.ctrlKey) } : onClick} rest={{ ...rest, ...preview.hover }}>{one?.title ?? (unavailable ? t('linkPill.sessionUnavailable') : children)}</MentionPill>
     {preview.card}
   </>
 }

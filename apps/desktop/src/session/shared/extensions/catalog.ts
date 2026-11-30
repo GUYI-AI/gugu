@@ -114,33 +114,6 @@ export function permissionSide(permission: DeclaredPermission): 'see' | 'do' {
 }
 
 /**
- * Where an installed extension sits on the installed tab (#7059,原型「已安装按『有更新 / 已启用 / 未启用』分组」).
- *
- * `attention` comes first and only exists when something needs a decision — a directory on disk that cannot be read,
- * a version withdrawn, an App no longer maintained; the prototype had none of those, the real list does. A withdrawn
- * permission is not a group of its own: the App still runs, and its row says how many were taken back.
- */
-export type InstalledGroup = 'attention' | 'update' | 'active' | 'disabled';
-
-/**
- * 云端那口(`MarketUpdatesSummary`)对这一件装着的扩展要说的话,只挑一样(#5410)。
- * `yanked`/`deprecated` 比「有新版」更急 —— 前两者是「这一版不该再信」,后者只是
- * 「有个更新的」,所以同时命中时前者赢(见 `installedGroupOf`)。
- */
-export type InstalledUpdateFlag = 'update' | 'yanked' | 'deprecated' | null;
-
-export function installedGroupOf(enabled = true, flag: InstalledUpdateFlag = null): InstalledGroup {
-  // 撤回/弃用比其余一切都急 —— 即使这份扩展当前是关着的,「这一版不该再信」
-  // 这件事用户也该看得见,不因为它没在跑就被埋进「未启用」那组里。
-  if (flag === 'yanked' || flag === 'deprecated') return 'attention';
-  // Off outranks a plain "there's an update": a switched-off extension is not running, so whether a newer version
-  // exists is moot until it is switched back on.
-  if (!enabled) return 'disabled';
-  if (flag === 'update') return 'update';
-  return 'active';
-}
-
-/**
  * Search over the words a person or an agent would actually type: the name, the id, the subtitle, the instructions
  * (群文件夹's「markdown」「JSON」are there), the author and the categories. Not the permission keys — nobody looks for
  * an App by typing `files:read`. The name and subtitle in each language of `localized` count too.

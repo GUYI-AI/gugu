@@ -10,7 +10,6 @@ import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@renderer/features/assistant/assistant-today.css'
-import '@/mobile/assistant/assistant-phone.css'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))

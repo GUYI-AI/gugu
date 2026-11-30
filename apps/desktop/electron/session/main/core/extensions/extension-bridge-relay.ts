@@ -160,7 +160,7 @@ async function deliver(
     throw notEmbedded();
   }
   const command: ExtensionHostActionCommand = {
-    origin: { extensionId: origin.extensionId, sessionId: origin.sessionId, tabId: origin.tabId, pageId: origin.pageId },
+    origin: { extensionId: origin.extensionId, sessionId: origin.sessionId, tabId: origin.tabId, pageId: origin.pageId, chatId: origin.chatId },
     action,
   };
   const result = await requireHostWindow().invokeRendererExtensions(

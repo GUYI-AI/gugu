@@ -156,8 +156,19 @@ const BROWSER_CASE_CAP_MS = 60_000
 // 拿到同一个 instances 数组,于是第二个就报 `The project name "session-browser (chromium)" was
 // already defined`(实测)。instance 的 name 还会**整个取代**派生出来的 project 名,所以它必须
 // 既彼此唯一、又不能和外层 project 同名 —— 统一加 `-chromium` 后缀。
+// @@@shard-ports (GUYI-AI/gugu-dev#1834) — the browser server of each project binds 127.0.0.1, not "localhost": the
+// page's URL is the server's own address, so it cannot reach a same-numbered server in the other address family. The
+// shard runner (scripts/test-infra/vitest-browser-shards.mjs) hands every shard its own free port per project; that
+// port is pinned with strictPort, so a port taken in between fails at startup instead of serving another run's
+// pages. A direct `vitest` run without the runner keeps vitest's default port and its fallback.
+const browserApiPorts: Record<string, number> = JSON.parse(process.env.GUGU_BROWSER_API_PORTS || '{}')
+const browserApi = (name: string) => browserApiPorts[name]
+  ? { host: '127.0.0.1', port: browserApiPorts[name], strictPort: true }
+  : { host: '127.0.0.1' }
+
 const browserOptions = (name: string) => ({
   enabled: true as const,
+  api: browserApi(name),
   provider: playwright({ contextOptions: { locale: 'en-US' } }),
   headless: true,
   instances: [{ browser: 'chromium' as const, name: `${name}-chromium` }],
