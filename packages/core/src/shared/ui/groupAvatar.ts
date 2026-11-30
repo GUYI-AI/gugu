@@ -1,4 +1,4 @@
-import { BODY_COLORS } from './avatarPalette'
+import { BODY_COLORS } from './avatarPalette.mjs'
 
 // Groups and projects use the same twelve hue families as human and agent defaults.
 export function groupAvatarThemeColors(index: number) {

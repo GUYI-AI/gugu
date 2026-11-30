@@ -387,19 +387,3 @@ export const marketUpdates = replica({
   fresh: Infinity,
 });
 
-/**
- * The number on the 「App」 badge: the Apps with an update, withdrawn or deprecated, each counted once though it may be all
- * three. Pinned ones (kept on an older version) count (owner 10-19, as VS Code's `outdated` compares versions only —
- * https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsWorkbenchService.ts#L338-L360 );
- * a switched-off App's update does not (the badge counts enabled ones; it sits in the 「已停用」 group), its withdrawal
- * or deprecation does —
- * https://github.com/microsoft/vscode/blob/af18ca5130bd7164867b2784b3aba68b4de38116/src/vs/workbench/contrib/extensions/browser/extensionsViewlet.ts#L1040-L1071 .
- */
-export function updateCountOf(summary: MarketUpdatesSummary, apps: InstalledApps): number {
-  return new Set<string>([
-    ...Object.keys(summary.updates).filter((id) => apps.isEnabled(id)),
-    ...Object.keys(summary.forkBehind ?? {}).filter((id) => apps.isEnabled(id)),
-    ...Object.keys(summary.yanked),
-    ...Object.keys(summary.deprecated),
-  ]).size;
-}

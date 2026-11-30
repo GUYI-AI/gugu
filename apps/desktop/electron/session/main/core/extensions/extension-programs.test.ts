@@ -676,7 +676,8 @@ describe("an extension's own pages call its programs (#6635)", () => {
   it('stamps the model menu name beside the model id when the session has one', async () => {
     const agent = 'user:0a000000-0000-4000-8000-0000000000f2';
     const named = await callerMeta({ agentId: 'task-g', agentUserId: agent }, async () => ({ sessionId: 'task-g', workspaceRoot: null, model: 'platform:glm-5.3-flash', modelLabel: 'GLM 5.3 Flash' }));
-    expect(named).toEqual({ 'gugu/agent': agent, 'gugu/sessionId': 'task-g', 'gugu/model': 'platform:glm-5.3-flash', 'gugu/modelLabel': 'GLM 5.3 Flash' });
+    // API 69: the agent's face at the backend's public face address, built from the configured backend (vitest.config.ts).
+    expect(named).toEqual({ 'gugu/agent': agent, 'gugu/agentFace': 'http://supabase.test.local/functions/v1/face/0a000000-0000-4000-8000-0000000000f2.png', 'gugu/sessionId': 'task-g', 'gugu/model': 'platform:glm-5.3-flash', 'gugu/modelLabel': 'GLM 5.3 Flash' });
     const own = await callerMeta({ agentId: 'task-g', agentUserId: agent }, async () => ({ sessionId: 'task-g', workspaceRoot: null, model: 'gpt-6.1-sol', modelLabel: null }));
     expect(own).not.toHaveProperty('gugu/modelLabel');
   });
@@ -692,7 +693,7 @@ describe("an extension's own pages call its programs (#6635)", () => {
     const stampOf = (result: { content: unknown[] }) => JSON.parse((result.content[0] as { text: string }).text).meta as Record<string, unknown>;
     const { 'gugu/call': agentCall, ...agentStamp } = stampOf(viaAgent);
     const { 'gugu/call': pageCall, 'gugu/caller': from, ...pageStamp } = stampOf(viaPage);
-    expect(agentStamp).toEqual({ 'gugu/agent': agent, 'gugu/sessionId': 'task-f', 'gugu/workspaceRoot': '/work/f', 'gugu/model': 'gpt-6.1-sol' });
+    expect(agentStamp).toEqual({ 'gugu/agent': agent, 'gugu/agentFace': 'http://supabase.test.local/functions/v1/face/0a000000-0000-4000-8000-0000000000f1.png', 'gugu/sessionId': 'task-f', 'gugu/workspaceRoot': '/work/f', 'gugu/model': 'gpt-6.1-sol' });
     expect(pageStamp).toEqual(agentStamp);
     expect(from).toBe('app');
     expect([agentCall, pageCall]).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), expect.stringMatching(/^[0-9a-f-]{36}$/)]);

@@ -16,8 +16,8 @@
  */
 import type { ExpressionId } from './spec'
 
-import { BODY_COLORS, BODY_LIGHTNESS, BODY_CHROMA, hash32, oklchToLinearSrgb, type Rgb } from '@gugu/core/shared/ui/avatarPalette'
-export { BODY_COLORS, BODY_LIGHTNESS, BODY_CHROMA, hash32, oklchToLinearSrgb, type BodyColor, type Rgb } from '@gugu/core/shared/ui/avatarPalette'
+import { BODY_COLORS, BODY_LIGHTNESS, BODY_CHROMA, hash32, oklchToLinearSrgb, type Rgb } from '@gugu/core/shared/ui/avatarPalette.mjs'
+export { BODY_COLORS, BODY_LIGHTNESS, BODY_CHROMA, hash32, oklchToLinearSrgb, type BodyColor, type Rgb } from '@gugu/core/shared/ui/avatarPalette.mjs'
 
 /** 自动分配用的 6 种休息表情(顺序无意义,只是 hash 落点)。 */
 export const REST_FACES: readonly ExpressionId[] = [
