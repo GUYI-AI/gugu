@@ -143,6 +143,18 @@ final class GuguIOSOwnerRetirementStore {
         }
     }
 
+    /// A publication stop superseded by a refresh of the same login whose stored token expired:
+    /// the owner stays on this device, so after a local stop the record is released without
+    /// the remote cleanup that token can no longer authorize.
+    func releasePublicationStop(id: String, stored: GuguIOSStoredSession?) throws {
+        try transaction {
+            guard let value = try read(), value.id == id, value.isPublicationOnly,
+                  value.captureComplete, value.target.matches(stored) else { throw Self.failure() }
+            try FileManager.default.removeItem(at: path)
+            try syncDirectory()
+        }
+    }
+
     /// Receipt storage stays available without preparation, but only a matching
     /// completed sign-out can grant a native cancellation binding.
     func preparedSignOut(expectedOwnerId: String, current: () throws -> Original?) throws -> SignOutPreparation? {
