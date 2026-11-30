@@ -324,7 +324,15 @@ export class SessionCoordinator {
     if (this.restoreFlight?.accessToken === session.access_token) return this.restoreFlight.settled
     const release = this.beginAuthHandoff()
     const work = sessionWork(this.generation, session)
-    const flight = withAuthBudget('refreshSession', this.deps.refreshSession({ refresh_token: session.refresh_token })).then(async ({ data, error }) => {
+    // @@@one-refresh-call 这次续期的 flight 跟随**底层那一次真实调用**直到它落地,而不是跟随预算。
+    // 预算从来不取消调用(@@@4395);以前超出预算就丢下它、退避后再发一次,而 iOS 挂起时调用冻在半路,
+    // 每次重试都在 phone auth 门后面再排一个,回前台一起落地:实测挂起一小时排了 20 个,42 次 /token 打到 429,
+    // 新票要等协调器约 17s 后的下一次重试才被采纳。重试从来等不到更早的结果,所以超出预算只 degrade(让界面知道),
+    // 不再重试;被拒的请求和前台对账照常加入这一个 flight。调用真的失败时仍走 authCallFailed 的退避。
+    const budget = setTimeout(() => {
+      if (this.workIsCurrent(work)) this.degrade(new AuthCallTimeoutError('refreshSession', AUTH_CALL_TIMEOUT_MS))
+    }, AUTH_CALL_TIMEOUT_MS)
+    const flight = this.deps.refreshSession({ refresh_token: session.refresh_token }).then(async ({ data, error }) => {
       if (!this.workIsCurrent(work)) return
       if (error || !data.session) { await this.authCallFailed(error, 'Session refresh failed', session, 'REFRESH_EXPIRED', 'refresh', work, () => this.refresh()); return }
       if (data.session.user.id !== session.user.id) { await this.transitionWithoutSession('expired', 'REFRESH_OWNER_DRIFT', session); return }
@@ -333,7 +341,7 @@ export class SessionCoordinator {
       if (!this.workIsCurrent(work)) return
       this.degrade(errorOf(error, 'Session refresh failed'))
       this.scheduleRetry('refresh', work, () => this.refresh())
-    })
+    }).finally(() => clearTimeout(budget))
     this.refreshFlight = flight
     const clear = () => { release(); if (this.refreshFlight === flight) this.refreshFlight = null }
     void flight.then(clear, clear)
