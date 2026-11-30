@@ -13,9 +13,9 @@ export type AcpLoadError =
   /**
    * #5173 — the harness is on disk but mid-replacement (a self-update or reinstall), so
    * `which` refuses it for the few seconds the package manager needs. Unlike
-   * `harness_not_installed` this **is** retryable: nothing is missing and no user action
-   * repairs it faster than waiting. Keeping the two apart is the whole point — the install
-   * prompt is the wrong instruction for a harness that is already installed.
+   * `harness_not_installed` nothing is missing and no user action repairs it faster than
+   * waiting. Keeping the two apart is the whole point — the install prompt is the wrong
+   * instruction for a harness that is already installed.
    */
   | { kind: 'harness_updating'; message: string }
   /**
@@ -38,20 +38,6 @@ export type AcpLoadError =
    */
   | { kind: 'connection_lost'; message: string; deviceId: string }
   | { kind: 'generic'; message: string; startupReason?: CodexStartupKind };
-
-/**
- * 这些失败重试也没用：装不上的 harness 要用户先装。retry() 与 remount 之类的通用重试调用方
- * 都必须在它们面前停住，否则就是把一次失败变成一轮 respawn 风暴。
- * （#4277 曾在这里多一格「会话属于别的账号」；主修后会话不带账号，那条错在启动路径上无处触发。）
- *
- * ⚠️ @@@5173 `harness_updating` **不**在此列。这个判定原本写的是「引擎缺失不可能自愈」，
- * 而正在被替换的那一种十秒后就自愈了 —— 分类过宽,把一个暂时态判成了终态,于是聊天腿上
- * 那条会话永远点不开。判据是引擎**还在不在盘上**,不是它此刻能不能跑。
- */
-export function isTerminalLoadError(error: AcpLoadError | null | undefined): boolean {
-  if (!error) return false;
-  return error.kind === 'harness_not_installed';
-}
 
 // @@@fail-loud error text (#4657) — 任何到达用户的错误文案都必须携带可归因的真因。
 // 结构化错误(BaseError/RPC error)按 message → cause 链 → type → JSON 逐级取真话,
