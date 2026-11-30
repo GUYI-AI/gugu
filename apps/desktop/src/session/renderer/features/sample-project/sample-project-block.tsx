@@ -4,8 +4,7 @@ import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPan
 import { classifyDocumentPreview } from '@/components/chat/documentPreview';
 import { forgetSampleProjectOnScreen } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
-import { BlockGrip } from '@renderer/app/block-grip';
-import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
+import { BlockEdgeActions, BlockGrip } from '@renderer/app/block-grip';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
 import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
@@ -42,7 +41,7 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
       <TabStripShell
         reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
         leadingSlot={<BlockGrip blockId={blockId} content={{ kind: 'sample-project', title: translate('projects.sample.name') }} label={translate('screen.gripApp')} />}
-        actionsSlot={<TabBarActionRow />}
+        actionsSlot={<BlockEdgeActions blockId={blockId} />}
       >
         <TabSlot data-sample-project-tab="">
           <TabChip isActive isFocusedPane={focused} label={translate('projects.sample.name')} hint={translate('projects.sample.tag')} />
