@@ -275,7 +275,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
             {candidates.length ? candidates.map((candidate, index) => {
               const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
               return <NameRow key={candidate.id} id={candidate.chatId ?? candidate.userId} userId={candidate.userId} topic={chat?.kind === 'topic'}
-                groupAvatar={candidate.chatId && chat?.kind !== 'dm' && chat?.kind !== 'ai' ? chat?.avatar ?? null : undefined}
+                groupAvatar={candidate.chatId && chat?.kind !== 'dm' ? chat?.avatar ?? null : undefined}
                 name={candidate.name} query={token.partial} selected={index === Math.min(candidateAt, candidates.length - 1)}
                 onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
             }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
