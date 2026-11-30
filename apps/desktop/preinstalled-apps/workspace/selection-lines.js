@@ -17,34 +17,35 @@ export function lineNumberSelection(cm) {
   } })
 }
 
-/** Soft line breaks remain text nodes in the preview; count only within its marked source block. */
+/**
+ * The source lines a preview selection's words were written on. Each run of the file's text says its own lines
+ * (`data-file-source-start` / `-end`, set by the renderer's `sourceLines`); the page's text between blocks says none and is
+ * never a line. Within a run, its own newlines (a paragraph's soft breaks, a code block's lines) are the source's.
+ */
 export function previewSelectionLines(range) {
   if (!range || range.collapsed) return null
-  const at = (node, offset, end) => {
-    const block = (node.nodeType === 1 ? node : node.parentElement)?.closest('[data-line]')
-    const span = /^(\d+)-(\d+)$/.exec(block?.dataset.line ?? '')
-    if (!block || !span) return null
-    const prefix = block.ownerDocument.createRange()
-    prefix.selectNodeContents(block)
-    prefix.setEnd(node, offset)
-    // Chromium's paragraph selection can end at the next block's first text node, before any of its characters.
-    if (end && !prefix.toString()) {
-      const root = block.closest('.gg-md') ?? block.parentElement
-      let before = block
-      while (before && before !== root) {
-        if (!before.previousElementSibling) { before = before.parentElement; continue }
-        before = before.previousElementSibling
-        const last = [...before.querySelectorAll('[data-line]')].at(-1) ?? before
-        const previous = /^(\d+)-(\d+)$/.exec(last.dataset.line ?? '')
-        if (previous) return Number(previous[2])
-      }
-    }
-    const text = end ? prefix.toString().replace(/\r?\n$/, '') : prefix.toString()
-    return Math.min(Number(span[2]), Number(span[1]) + (text.match(/\n/g)?.length ?? 0))
+  const scope = range.commonAncestorContainer
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+  let first = null, last = null
+  for (let node = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
+    const source = node.parentElement?.closest('[data-file-source-start]')
+    if (!source || !range.intersectsNode(node)) continue
+    const start = node === range.startContainer ? range.startOffset : 0
+    const end = node === range.endContainer ? range.endOffset : node.length
+    // A selection ending before a run's first character (Chromium's paragraph selection) has picked nothing of it.
+    if (start >= end) continue
+    first ??= lineAt(source, node, start)
+    last = [source, node, end - 1]
   }
-  const first = at(range.startContainer, range.startOffset, false)
-  const last = at(range.endContainer, range.endOffset, true)
-  return first && last ? [first, last] : null
+  return first && last ? [first, lineAt(...last)] : null
+}
+
+function lineAt(source, node, offset) {
+  const before = source.ownerDocument.createRange()
+  before.selectNodeContents(source)
+  before.setEnd(node, offset)
+  const first = Number(source.dataset.fileSourceStart)
+  return Math.min(Number(source.dataset.fileSourceEnd ?? first), first + (before.toString().match(/\n/g)?.length ?? 0))
 }
 
 /** The words of a preview selection: a formula once, as its TeX (`$…$`), not its drawing and its hidden source both. */
