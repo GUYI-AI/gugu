@@ -77,7 +77,7 @@ import { log } from '@renderer/utils/logger';
 import { sessionHasPriorContext } from '@shared/core/sessions/prior-context';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sessionRegistry } from '../stores/session-registry';
-import { type AcpLoadError, isConnectionLostError, isTerminalLoadError, resultError, toLoadError } from './acp-load-error';
+import { type AcpLoadError, isConnectionLostError, resultError, toLoadError } from './acp-load-error';
 import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { recordedContextUsage } from './recorded-context-usage';
 import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
@@ -834,8 +834,8 @@ export class AcpChatStore {
     const agentWorking = state
       ? state.lifecycle === 'working' || state.lifecycle === 'cancelling'
       : false;
-    // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session —
-    // unless the start failed terminally (the engine is not there), when queueing waits for something that never happens.
+    // Not attached: input goes to the host's custody outbox, which holds it until session-life runs the session. A failed
+    // start never disables it: sending is how a person starts it again, e.g. once the missing engine is installed.
     // Starting with its message drawn is running: the composer stops it (`stop` asks the host), as in any turn.
     const deliveryState = this.chatState.session.state.pendingPrompt?.delivery?.state;
     const startingDrawn = !!this.startPhaseOf(sessionLifeView(this.runtimeSessionId)) || (!state && this.transcriptPendingId !== null && deliveryState !== 'waiting' && deliveryState !== 'failed' && deliveryState !== 'unknown');
@@ -843,7 +843,7 @@ export class AcpChatStore {
       isWorking: agentWorking || startingDrawn || deliveryState === 'sending' || deliveryState === 'receiving' || deliveryState === 'accepted',
       isBusy: state?.isGenerating ?? false,
       hasPendingPermission: (state?.pendingPermissions.length ?? 0) > 0,
-      canSubmit: !this.reverting && !this.messageEdit && (state?.canSubmit ?? !(this.loadError && isTerminalLoadError(this.loadError))),
+      canSubmit: !this.reverting && !this.messageEdit && (state?.canSubmit ?? true),
       canCancel: state?.canCancel ?? startingDrawn,
     };
   }
@@ -1257,9 +1257,7 @@ export class AcpChatStore {
    * `start`:上一次失败出在起它的那一步(或这一下就是要起它:停着时发了一句),重新起。
    */
   private _retry(mode: 'open' | 'start'): void {
-    // Terminal load errors stay put so remounts and generic retry callers do not
-    // respawn/provision again — which ones are terminal lives in acp-load-error.
-    if (this.historyLoading || !this.loadError || isTerminalLoadError(this.loadError)) return;
+    if (this.historyLoading || !this.loadError) return;
     this._unsubs.splice(0).forEach((unsub) => unsub());
     this.session?.dispose();
     this.session = null;

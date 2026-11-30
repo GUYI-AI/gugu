@@ -24,7 +24,6 @@ import { PANEL_LANDED_PX } from '@renderer/lib/layout/panel-track';
 export type ChatWorkspaceChromeProps = {
   actions: ReactNode;
   addTab: ReactNode;
-  leading?: ReactNode;
   reserveShellRestoreLane?: boolean;
   leadingReservePx?: number;
   embedded?: boolean;
@@ -34,7 +33,7 @@ export type ChatWorkspaceChromeProps = {
 const CAPSULE_BAR_STYLE = { '--tab-strip-height': '56px', '--tab-strip-inset-start': '0px', '--tab-strip-inset-end': '0px', '--tab-strip': 'var(--bg)', '--color-tab-strip': 'var(--bg)' } as CSSProperties;
 
 export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
-  layout, edge, actions, addTab, leading, reserveShellRestoreLane, leadingReservePx, embedded = false,
+  layout, edge, actions, addTab, reserveShellRestoreLane, leadingReservePx, embedded = false,
 }: ChatWorkspaceChromeProps & { layout: PaneLayoutStore; edge?: CutEdgeRelay }) {
   const { translate } = useSessionMessages();
   const panes = layout.chatWorkspacePanes;
@@ -152,16 +151,14 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const Title = tab && chat.pane.registry.has(tab.kind) ? chat.pane.registry.get(tab.kind).TabBarItem : null;
   const full = mode === 'full';
   const toolsShown = full || mode === 'split' || leaving;
-  const leadingProps = { leadingSlot: leading, reserveShellRestoreLane, leadingReservePx };
+  const leadingProps = { frameStart: true, reserveShellRestoreLane, leadingReservePx };
   // The capsule row (no tools shown beside it, also while they go off; nothing merged): every button floats at its top right,
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';
 
-  // The conversation's head and the tools' strip are always the same two parts: two cards side by side however narrow the
-  // block, stacked in the tools' full view (index.css). There one page shows at a time and the capsule is the conversation's
-  // tab: while the conversation is away it is not active, and pressing it brings it back (GenericTabItem / ChatTabChip).
-  const chatShown = layout.isPaneShown(chat.paneId);
-  const chatTitle = (
+  // The tools' full view is one row, the tools' strip: no conversation head over it (the way back is 「退出完整视图」 or the
+  // page's own 「返回对话」); the block's grip leads the strip and its buttons end the row.
+  const chatTitle = !full && (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
     // Beside the tools as a card its width is placed on the cut's edge (place, above); else it fills the row.
     <div ref={chatColumn} data-chat-workspace-chat-header="" data-chat-card-head={toolCard ? '' : undefined}
@@ -169,7 +166,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
       <PaneProvider group={chat} passive isFocusedPane={layout.activePaneId === chat.paneId}>
         <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout }}>
           <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : <div ref={measureCapsuleActions} className="flex">{actions}</div>} restNarrow={divided ? chatRestNarrow : undefined}>
-            {tab && Title ? <Title tab={{ ...tab, isActive: chatShown }} host={chat.pane} ctx={chat.pane.ctx} /> : null}
+            {tab && Title ? <Title tab={tab} host={chat.pane} ctx={chat.pane.ctx} /> : null}
           </TabStripShell>
         </ChatWorkspaceTabContext.Provider>
       </PaneProvider>
@@ -210,7 +207,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           <ChatWorkspaceTabContext.Provider value={{ role: 'tool', layout }}>
             {/* While the conversation shows in their place, none of the tools' tabs is the selected one. */}
             <TabBar toolsOnly tabTrailingSlot={addTab} selectedTabId={layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
-              {...(toolsFirst ? leadingProps : {})} />
+              {...(toolsFirst || full ? leadingProps : {})} />
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
@@ -232,7 +229,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           but not these buttons: they are the header's from the frame the tools are hidden, ❌ after they land. */}
       {floating ? <div ref={measureCapsuleActions} className="absolute inset-y-0 right-0 flex" data-chat-capsule-actions="">
         <div className="flex [--tabbar-actions-edge-gap:0px]">{actions}</div>{actionRow}
-      </div> : !toolCard && actionRow}
+      </div> : !toolCard && <>{full && actions}{actionRow}</>}
     </div>
   );
 });

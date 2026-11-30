@@ -27,6 +27,7 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { TeamAccountMembership, TeamAccountMethods } from '@/features/team/TeamAccount'
 import { hasTeamAccountMarker } from '@/features/team/accountKind'
+import { AccountIdentityMigration } from '@/features/team/AccountIdentityMigration'
 import { isImeComposing } from '@/lib/ime'
 
 const log = rendererLogger('settings/account')
@@ -285,6 +286,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       {mobile && !teamAccount && officialServicesEnabled() && (
         <GuguSubscriptionRow />
       )}
+
+      {user && officialServicesEnabled() && <AccountIdentityMigration key={`${user.id}:${user.accountKind}`} user={user} />}
 
       {/* Account-wide action stays below the editor and its save feedback. */}
       <SettingsGroup

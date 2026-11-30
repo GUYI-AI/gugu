@@ -109,16 +109,16 @@ export function InnerHeadRowLayout({
   );
 }
 
-/** 头一行最右那枚，收起这一列（#2548 ⑤）。 */
-export function InnerSidebarFoldButton() {
+/** 头一行最右那枚，收起这一列（#2548 ⑤）；收起后那一块正文左上角同一枚，展开它(home-column)。 */
+export function InnerSidebarFoldButton({ open = true, onClick = () => setInnerSidebarFolded(true) }: { open?: boolean; onClick?: () => void }) {
   const { translate } = useSessionMessages();
-  const label = translate('sidebar.collapseInner');
+  const label = translate(open ? 'sidebar.collapseInner' : 'sidebar.expandInner');
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold="" onClick={() => setInnerSidebarFolded(true)}>
-            <PanelToggleIcon open />
+          <TabStripButton size="icon-sm" variant="ghost" className="window-no-drag-region" aria-label={label} data-inner-head-fold={open ? '' : undefined} onClick={onClick}>
+            <PanelToggleIcon open={open} />
           </TabStripButton>
         }
       />

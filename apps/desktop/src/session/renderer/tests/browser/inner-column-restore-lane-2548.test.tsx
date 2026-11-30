@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
-import { publishPanelToggle } from '@/lib/panelToggles';
+import { InnerSidebarFoldButton } from '@renderer/features/sidebar/inner-sidebar-parts';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -15,8 +14,8 @@ import '@renderer/index.css';
 import { writeInterface } from '@/lib/viewStateTable'
 
 /**
- * GUYI-AI/gugu#2548 ⑤ the inner column folded: its expand button floats at the content card's top-left, in the restore
- * lane (the list column toggle on the sidebar toggle's baseline), and the leftmost tab strip leaves it that lane — the
+ * GUYI-AI/gugu#2548 ⑤ the inner column folded: its expand button floats at its block's content top-left, in the restore
+ * lane (on the sidebar toggle's baseline), and the block's leftmost tab strip leaves it that lane — the
  * button sits left of the chat's own tab, centred in the strip, overlapping nothing (proposal v1 state1).
  */
 
@@ -24,7 +23,6 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => ({ ...(await original<object>()), ShellSidebarToggle: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;
-let unpublish: () => void = () => {};
 beforeEach(async () => {
   await page.viewport(1100, 700);
   writeInterface('gugu.taskpage.sidebarWidth', undefined);
@@ -33,25 +31,26 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness?.cleanup();
-  unpublish();
   delete document.documentElement.dataset.platform;
   delete document.documentElement.dataset.theme;
 });
 
 it('the expand button sits in the restore lane, left of the first tab and centred in the strip', async () => {
   const toggle = vi.fn();
-  unpublish = publishPanelToggle('column:inner', { open: false, label: '展开内层栏', toggle });
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
         <WorkspaceLayout
           leftSidebar={<div>one list</div>}
-          innerSidebarRestore={<ShellRestoreLane><ListColumnToggle slot="column:inner" /></ShellRestoreLane>}
           mainContent={
-            <TabStripShell reserveShellRestoreLane>
-              <TabSlot data-first-tab=""><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
-            </TabStripShell>
+            // A block's content cell with its column folded away (home-column): its first strip, then the expand button.
+            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-block-content="">
+              <TabStripShell reserveShellRestoreLane>
+                <TabSlot data-first-tab=""><TabChip isActive isFocusedPane label="产品讨论群" /></TabSlot>
+              </TabStripShell>
+              <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={toggle} /></ShellRestoreLane>
+            </div>
           }
         />
       </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
@@ -63,7 +62,7 @@ it('the expand button sits in the restore lane, left of the first tab and centre
   const box = button.getBoundingClientRect();
   const tab = harness.container.querySelector<HTMLElement>('[data-first-tab]')!.getBoundingClientRect();
   expect(surface.width, 'real CSS geometry must be present').toBeGreaterThan(600);
-  expect(button.getAttribute('aria-label')).toBe('展开内层栏');
+  expect(button.getAttribute('aria-label')).toMatch(/展开|expand/i);
   expect(button.textContent, 'no number on it').toBe('');
   expect(box.left - surface.left).toBeCloseTo(8);
   expect(box.width).toBeCloseTo(28);

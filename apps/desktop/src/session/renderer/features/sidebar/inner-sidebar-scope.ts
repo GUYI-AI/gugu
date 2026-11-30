@@ -37,6 +37,11 @@ export function hasOwnMountedFolders(chatId: string): boolean {
   return Boolean(group && !group.archived && group.bindings.some(({ folderCount }) => (folderCount ?? 0) > 0));
 }
 
+function isRoomChat(chatId: string, summaries: ReadonlyMap<string, ChatSummary>): boolean {
+  const kind = summaries.get(chatId)?.kind;
+  return kind === 'group' || kind === 'topic';
+}
+
 /** Groups own their agents; selected folders only decide where they work. */
 export function chatScope(
   anchor: InnerSidebarRoomAnchor,
@@ -46,10 +51,7 @@ export function chatScope(
     kind: anchor.kind,
     projectIds: anchor.kind === 'project' ? projectIdsOfChat(anchor.chatId) : [],
     bornHere: (chatId) => chatId === anchor.chatId || summaries.get(chatId)?.sourceChatId === anchor.chatId,
-    isRoom: (chatId) => {
-      const chat = summaries.get(chatId);
-      return chat?.kind === 'group' || chat?.kind === 'topic';
-    },
+    isRoom: (chatId) => isRoomChat(chatId, summaries),
   };
 }
 
@@ -65,6 +67,28 @@ export function roomOfEntry(entry: string | null, summaries: ReadonlyMap<string,
   if (kind === 'project') return viewAnchor({ kind: 'project', chatId: accountProjectsStore.projectOfLocal(id)?.chatId });
   if (kind === 'chat') return viewAnchor(chatViewOf(id, summaries));
   return null;
+}
+
+/**
+ * The group (or project) a task lives in: the column that lists it (myAgentsInChat, #2599) read the other way. Decided by
+ * its top-level session (a fork stays with its parent). A group or topic where it was created takes precedence
+ * over the work folder. Sessions without a room of birth can still live in a listed project's group.
+ */
+export function homeRoomOfSession(sessionId: string, summaries: ReadonlyMap<string, ChatSummary>): InnerSidebarRoomAnchor | null {
+  const { byId } = sidebarFamilies.get();
+  let entry = byId.get(sessionId);
+  const seen = new Set<string>();
+  while (entry?.parentSessionId && byId.has(entry.parentSessionId) && !seen.has(entry.id)) {
+    seen.add(entry.id);
+    entry = byId.get(entry.parentSessionId);
+  }
+  if (!entry) return null;
+  const birth = entry.bornInChatId;
+  if (birth && isRoomChat(birth, summaries)) return viewAnchor(chatViewOf(birth, summaries));
+  const project = accountProjectsStore.projectOfLocal(entry.projectId);
+  return project && sidebarStore.sidebarProjects.some(({ chatId }) => chatId === project.chatId)
+    ? { kind: 'project', chatId: project.chatId }
+    : null;
 }
 
 /** 这条会话住在这个群 / 项目里:列在它那一列的「智能体」里。 */

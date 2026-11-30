@@ -991,6 +991,7 @@ export async function retargetExtensionSurface(input: {
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
+  const extensionId = bindings.get(webContentsId)?.extensionId;
   bindingChanges.delete(webContentsId);
   closeNativePageResources(webContentsId);
   extensionProjections.closePage(webContentsId);
@@ -1009,6 +1010,21 @@ export function unbindExtensionSurface(webContentsId: number): void {
   stopPageWatches(webContentsId);
   // 面没了,还在等它绑定的调用就别再等满那 5 秒了 —— 醒来发现没有绑定,照旧被拒。
   resolveBindingWaiters(webContentsId);
+  if (extensionId && !hasOpenPage(extensionId)) for (const listener of lastPageClosedListeners) listener(extensionId);
+}
+
+const lastPageClosedListeners = new Set<(extensionId: string) => void>();
+
+/** An App's last page went away (auto-update-apps.ts: an update that waited for it goes in). */
+export function onLastPageClosed(listener: (extensionId: string) => void): () => void {
+  lastPageClosedListeners.add(listener);
+  return () => lastPageClosedListeners.delete(listener);
+}
+
+/** Whether a page of this App (a tab, a window, a widget in a chat) is open now. */
+export function hasOpenPage(extensionId: string): boolean {
+  for (const binding of bindings.values()) if (binding.extensionId === extensionId) return true;
+  return false;
 }
 
 /** Only the visible person's bound widget can enter the local picture cache.
@@ -1256,6 +1272,7 @@ function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<
       sessionId: sessionOfBinding(binding),
       tabId: binding.tabId,
       pageId: binding.pageId,
+      chatId: binding.conversation,
       embedderId: binding.embedderId,
     },
     action
@@ -2734,7 +2751,9 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'openLink': {
       const { openLink } = await import('./gugu-links');
-      const outcome = await openLink(typeof args.url === 'string' ? args.url : '');
+      // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
+      const page = caller.binding;
+      const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
       if (outcome.kind !== 'opened') {
         throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
       }
