@@ -205,7 +205,6 @@ export const codexSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'app-server-process-thread',
       reopenEntry: 'host-session-reload',
@@ -217,7 +216,6 @@ export const codexSessionBundleDescriptor = {
     },
     'app-server': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'app-server-process-thread',
       reopenEntry: 'host-session-reload',

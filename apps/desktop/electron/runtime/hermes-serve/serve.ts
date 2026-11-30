@@ -22,7 +22,8 @@ export type AcpMcpServer = {
   env?: { name?: string; value?: string }[];
 };
 
-export type PlatformRelay = { baseUrl: string; apiKey: string };
+/** The gateway and the command that prints a fresh ticket for it (`{"access_token","expires_in"}`), run by hermes per request. */
+export type PlatformRelay = { baseUrl: string; keyCommand: string };
 
 /** Secret values never enter the overlay file: it names `${GUGU_HERMES_SECRET_<n>}`, the value rides serve's env. */
 export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null): { config: Json; env: Record<string, string> } {
@@ -48,12 +49,13 @@ export function managedOverlay(servers: readonly AcpMcpServer[], platform: Platf
   }
   const config: Json = { mcp_servers: mcp };
   if (platform) {
-    env.GUGU_HERMES_PLATFORM_KEY = platform.apiKey;
     config.providers = {
       [PLATFORM_PROVIDER]: {
         name: 'Gugu',
         base_url: platform.baseUrl,
-        api_key: '${GUGU_HERMES_PLATFORM_KEY}',
+        // Minted per request (cached until its `expires_in`), never a static key: the host renews or rotates the lease
+        // behind it. The command names only a 0600 data file and a loopback URL; the secret is in the file.
+        key_cmd: platform.keyCommand,
         // Named providers default to Chat Completions; the protocol is the plugin's declared one (Phase 0: Responses).
         transport: HERMES_TRANSPORT,
       },

@@ -18,13 +18,14 @@ export type SessionpageSessionSurface = Extract<HarnessSessionSurface, 'acp' | '
  * consumes a credential and which recovery shape is supported, never whether a token is valid.
  */
 export type SessionCredentialLifecycle = {
-  delivery:
-    | 'child-process-env'
-    | 'process-config'
-    | 'child-process-env+process-config'
-    | 'credential-helper'
-    | 'credential-proxy';
-  originalProcessRefresh: 'supported' | 'unsupported';
+  /**
+   * How the harness gets its gateway credential — always from the host, per request, so a lease is renewed or
+   * rotated behind the live process and never needs a reopen.
+   * `credential-proxy` = the harness sends its requests to the host's loopback relay with the host secret.
+   * `credential-helper` = the harness talks to the gateway itself and runs a ticket command before a request once
+   *   its last ticket is due (for a harness that treats a loopback base URL as a local model server: hermes).
+   */
+  delivery: 'credential-proxy' | 'credential-helper';
   recovery: 'reopen' | 'none';
   inferenceOwner: 'provider-process' | 'app-server-process-thread' | 'serve-process-descendants';
   reopenEntry: 'host-session-reload';
@@ -49,6 +50,14 @@ export type AcpConfigRoot = {
   envVar: string;
   guguHomePath: readonly string[];
 };
+
+/**
+ * Where a platform session's harness sends its model requests and how it authenticates there.
+ * `credential-proxy`: `baseUrl` is the host's loopback relay and `apiKey` the host secret.
+ * `credential-helper`: `baseUrl` is the gateway, `apiKey` is empty and `apiKeyCommand` prints a fresh ticket
+ * (`{"access_token","expires_in"}`) — the harness runs it before a request once the previous one is due.
+ */
+export type PlatformProvider = { baseUrl: string; apiKey: string; apiKeyCommand?: string };
 
 export type SessionCredentialLifecycleBySurface = Partial<
   Record<HarnessSessionSurface, SessionCredentialLifecycle>
@@ -1158,7 +1167,7 @@ export interface SessionModelCapability {
    * OPENAI_API_KEY, and treating that as a platform token would bill the wrong party
    * and leak a user key into a Gugu-authored provider block.
    */
-  platformProvider?: { baseUrl: string; apiKey: string }
+  platformProvider?: PlatformProvider
   /**
    * Who provides the model, in the name the harness's own UI shows for the provider block Gugu writes.
    *
@@ -1924,14 +1933,7 @@ const sessionRuntimeCompatibilitySchema = z.discriminatedUnion('kind', [
 ]);
 
 const sessionCredentialLifecycleSchema = z.object({
-  delivery: z.enum([
-    'child-process-env',
-    'process-config',
-    'child-process-env+process-config',
-    'credential-helper',
-    'credential-proxy',
-  ]),
-  originalProcessRefresh: z.enum(['supported', 'unsupported']),
+  delivery: z.enum(['credential-proxy', 'credential-helper']),
   recovery: z.enum(['reopen', 'none']),
   inferenceOwner: z.enum(['provider-process', 'app-server-process-thread', 'serve-process-descendants']),
   reopenEntry: z.literal('host-session-reload'),

@@ -28,7 +28,7 @@ record({
   argv: process.argv.slice(2),
   managed: JSON.parse(fs.readFileSync(path.join(process.env.HERMES_MANAGED_DIR, 'config.yaml'), 'utf8')),
   env: {
-    platformKey: process.env.GUGU_HERMES_PLATFORM_KEY ?? null,
+    platformKeyCommand: process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND ?? null,
     secret0: process.env.GUGU_HERMES_SECRET_0 ?? null,
     bridgeInputsLeaked: ['GUGU_HERMES_BIN', 'GUGU_PLATFORM_MODELS', 'GUGU_HERMES_PLATFORM_MODEL'].filter((k) => k in process.env),
   },
@@ -136,7 +136,7 @@ afterEach(async () => {
 
 const PLATFORM_ENV = {
   GUGU_HERMES_PLATFORM_BASE_URL: 'https://relay.test.invalid/v1',
-  GUGU_HERMES_PLATFORM_KEY: 'platform-key-123',
+  GUGU_HERMES_PLATFORM_KEY_COMMAND: "/bin/sh '/tmp/gugu-platform-credential-1-test.sh'",
   GUGU_HERMES_PLATFORM_MODEL: 'glm-5.3',
   GUGU_PLATFORM_MODELS: JSON.stringify([
     { id: 'glm-5.3', displayName: 'GLM-5.3', contextWindow: 200000, efforts: ['low', 'high', 'max'] },
@@ -203,10 +203,11 @@ describe('hermes serve bridge', () => {
     expect((created.result as { sessionId: string }).sessionId).toBe('stored-1')
     const spawned = bridge.records().find((r) => r.kind === 'spawn')
     expect(spawned.argv).toEqual(['serve', '--isolated', '--host', '127.0.0.1', '--port', '0'])
-    expect(spawned.managed.providers['gugu-platform']).toMatchObject({ base_url: 'https://relay.test.invalid/v1', api_key: '${GUGU_HERMES_PLATFORM_KEY}', transport: 'codex_responses' })
+    // The key is minted per request by the host's ticket command; no static key exists anywhere.
+    expect(spawned.managed.providers['gugu-platform']).toMatchObject({ base_url: 'https://relay.test.invalid/v1', key_cmd: "/bin/sh '/tmp/gugu-platform-credential-1-test.sh'", transport: 'codex_responses' })
+    expect(spawned.managed.providers['gugu-platform']).not.toHaveProperty('api_key')
     expect(spawned.managed.mcp_servers.gugu).toEqual({ url: 'http://127.0.0.1:44100/mcp', headers: { Authorization: '${GUGU_HERMES_SECRET_0}' } })
-    expect(spawned.env).toEqual({ platformKey: 'platform-key-123', secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
-    expect(JSON.stringify(spawned.managed)).not.toContain('platform-key-123')
+    expect(spawned.env).toEqual({ platformKeyCommand: null, secret0: 'Bearer mcp-secret', bridgeInputsLeaked: [] })
     expect(bridge.rpcs('session.create')[0]).toEqual({
       cwd: dir,
       source: 'acp',

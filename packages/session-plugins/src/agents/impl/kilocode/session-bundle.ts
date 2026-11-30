@@ -58,7 +58,6 @@ export const kilocodeSessionBundleDescriptor = {
   credentialLifecycle: {
     acp: {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',
@@ -66,7 +65,6 @@ export const kilocodeSessionBundleDescriptor = {
     },
     tui: {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',

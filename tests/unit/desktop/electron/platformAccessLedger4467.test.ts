@@ -10,7 +10,6 @@ vi.mock('@gugu/core/cloud/config', () => ({
 }))
 
 import {
-  adoptedPlatformAccessForSession,
   claimPlatformAccessForThisProcess,
   issuePlatformModelAccess,
   processStartedAt,
@@ -20,7 +19,6 @@ import {
 
 // #4467:签出去的平台票在进程外有一份账本,撤销成功才消失;没撤掉的,下次启动按账本结清。
 const OWNER = 'owner-1'
-const notRunning = async (): Promise<ReadonlySet<string>> => new Set()
 const authProvider = { getAuth: async () => ({ accessToken: 'owner-jwt', userId: OWNER }) }
 let home = ''
 const ledger = (accessSessionId: string) => join(home, 'platform-access', `${accessSessionId}.json`)
@@ -107,7 +105,7 @@ describe('#4467 平台票结清账本', () => {
       return Response.json({ charged_credits: 0 })
     })
 
-    const result = await settleResidualPlatformModelAccess(authProvider, notRunning)
+    const result = await settleResidualPlatformModelAccess(authProvider)
 
     expect(result.settled).toEqual(['dead-mine'])
     expect(result.unknown).toEqual(['dead-mine-gone'])
@@ -126,7 +124,7 @@ describe('#4467 平台票结清账本', () => {
     seed('reused-pid', { pid: process.pid, processStartedAt: '2026-01-01T00:00:00.000Z' })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ charged_credits: 0 }))
 
-    const result = await settleResidualPlatformModelAccess(authProvider, notRunning)
+    const result = await settleResidualPlatformModelAccess(authProvider)
 
     expect(result.settled).toEqual(['reused-pid'])
     expect(revokeCalls(fetchMock.mock.calls)).toEqual(['reused-pid'])
@@ -141,7 +139,7 @@ describe('#4467 平台票结清账本', () => {
       seed('live-other-process', { pid: child.pid!, processStartedAt: new Date(startedAt!).toISOString() })
       const fetchMock = vi.spyOn(globalThis, 'fetch')
 
-      const result = await settleResidualPlatformModelAccess(authProvider, notRunning)
+      const result = await settleResidualPlatformModelAccess(authProvider)
 
       expect(result).toMatchObject({ settled: [], failed: [], skipped: 1 })
       expect(fetchMock).not.toHaveBeenCalled()
@@ -156,7 +154,7 @@ describe('#4467 平台票结清账本', () => {
     writeFileSync(join(home, 'platform-access', 'broken.json'), '{ not json')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ charged_credits: 0 }))
 
-    const result = await settleResidualPlatformModelAccess(authProvider, notRunning)
+    const result = await settleResidualPlatformModelAccess(authProvider)
 
     expect(result.settled).toEqual(['dead-ok'])
     expect(result.failed.map((it) => it.accessSessionId)).toEqual(['broken.json'])
@@ -180,56 +178,17 @@ describe('#4467 平台票结清账本', () => {
     await expect(issued).rejects.toThrow(/orphan could not be recorded nor revoked/)
   })
 
-  it('adopts a detached ticket whose tmux session is still running instead of revoking it', async () => {
-    // detach 的意义是进程活得比宿主久:它的票由下次启动的宿主接回续期,❌ 撤掉让那一轮当场失败。
-    seed('detached-live', { detached: true, sessionId: 'conv-live', issuedAt: new Date().toISOString() })
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const { action } = JSON.parse(String((init as RequestInit).body)) as { action: string }
-      return action === 'renew'
-        ? Response.json({ expires_at: new Date(Date.now() + 15 * 60_000).toISOString() })
-        : Response.json({ charged_credits: 0 })
-    })
-
-    const result = await settleResidualPlatformModelAccess(authProvider, async () => new Set(['conv-live']))
-
-    expect(result).toMatchObject({ adopted: ['detached-live'], settled: [] })
-    expect(revokeCalls(fetchMock.mock.calls)).toEqual([])
-    const entry = JSON.parse(readFileSync(ledger('detached-live'), 'utf8'))
-    expect(entry).toMatchObject({ detached: true, pid: process.pid, processStartedAt: await selfStartedAt() })
-    expect(adoptedPlatformAccessForSession('conv-live')).toMatchObject({ accessSessionId: 'detached-live' })
-  })
-
-  it('settles a detached ticket whose tmux session is gone, or that can no longer be renewed', async () => {
-    seed('detached-dead', { detached: true, sessionId: 'conv-dead' })
-    seed('detached-expired', { detached: true, sessionId: 'conv-expired' })
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
-      const { action } = JSON.parse(String((init as RequestInit).body)) as { action: string }
-      return action === 'renew'
-        ? Response.json({ error: 'model access session has already expired' }, { status: 400 })
-        : Response.json({ charged_credits: 0 })
-    })
-
-    const result = await settleResidualPlatformModelAccess(authProvider, async () => new Set(['conv-expired']))
-
-    expect(result.adopted).toEqual([])
-    expect(result.settled.sort()).toEqual(['detached-dead', 'detached-expired'])
-    expect(revokeCalls(fetchMock.mock.calls).sort()).toEqual(['detached-dead', 'detached-expired'])
-  })
-
-  it('keeps detached tickets when tmux cannot be read, instead of reading failure as nothing running', async () => {
-    seed('detached-unknown', { detached: true, sessionId: 'conv-x' })
-    seed('plain-dead')
+  it('settles a detached ticket no new host claimed: only a restored route keeps a ticket across host exit', async () => {
+    // detached 只是「宿主退出时没撤」:下一个宿主认回 route 时改记本进程(claim,见下一条);没被认回的,
+    // 这一台已经没有 route 能用它 ⇒ 结清。没有第二个续期者(接回续期那套随写进进程环境的票一起删了)。
+    seed('detached-unclaimed', { detached: true, sessionId: 'conv-live', issuedAt: new Date().toISOString() })
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ charged_credits: 0 }))
-    const snapshot = vi.fn(async (): Promise<ReadonlySet<string>> => { throw new Error('cannot list tmux sessions') })
 
-    const result = await settleResidualPlatformModelAccess(authProvider, snapshot)
+    const result = await settleResidualPlatformModelAccess(authProvider)
 
-    expect(result.settled).toEqual(['plain-dead'])
-    expect(result.failed).toEqual([{ accessSessionId: 'detached-unknown', error: 'cannot list tmux sessions' }])
-    expect(revokeCalls(fetchMock.mock.calls)).toEqual(['plain-dead'])
-    expect(existsSync(ledger('detached-unknown'))).toBe(true)
-    // 整次结清只取一次快照。
-    expect(snapshot).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ settled: ['detached-unclaimed'], failed: [] })
+    expect(revokeCalls(fetchMock.mock.calls)).toEqual(['detached-unclaimed'])
+    expect(existsSync(ledger('detached-unclaimed'))).toBe(false)
   })
 
   it('#6264 a new host claims a ticket it restored (host-served tmux session): settle then leaves it alone', async () => {
@@ -239,7 +198,7 @@ describe('#4467 平台票结清账本', () => {
     expect(entry).toMatchObject({ pid: process.pid, processStartedAt: await selfStartedAt() })
     expect(entry.detached).toBeUndefined()
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-    const result = await settleResidualPlatformModelAccess(authProvider, notRunning)
+    const result = await settleResidualPlatformModelAccess(authProvider)
     expect(result).toMatchObject({ settled: [], skipped: 1 })
     expect(fetchMock).not.toHaveBeenCalled()
     await expect(claimPlatformAccessForThisProcess('never-issued')).rejects.toThrow('no platform access ledger entry')
@@ -247,7 +206,7 @@ describe('#4467 平台票结清账本', () => {
 
   it('is a no-op before anything was ever issued', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
-    expect(await settleResidualPlatformModelAccess(authProvider, notRunning)).toEqual({ settled: [], adopted: [], unknown: [], failed: [], skipped: 0 })
+    expect(await settleResidualPlatformModelAccess(authProvider)).toEqual({ settled: [], unknown: [], failed: [], skipped: 0 })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
