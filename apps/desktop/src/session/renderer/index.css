@@ -1181,23 +1181,23 @@
   }
 
   /* 开着工具、一次只看一页(窄窗、完整视图,chat-workspace-chrome [data-chat-one-page]):还是那两样 —— 对话的胶囊栏和工具页签条 ——
-     只是从并排改成上下摞;工具条照稿子的 .strip:46 高、左缘 8、页签最宽 240。收起途中(hidden)不摞:那时工具条还骑在轨道上。 */
+     挤在一行里,❌ 摞成两排:整行是从前合成那一条的 46 高。胶囊栏和工具条 3:2 分,胶囊栏有底(胶囊连同两边的把手、
+     × ❌ 被挤扁),工具条让到底,页签照常缩、放不下就滚。收起途中(hidden)不算:那时工具条还骑在轨道上。 */
   [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    height: auto;
+    --tab-strip-height: 46px;
   }
-  /* 胶囊栏和视图那排钮同一行,工具条通栏排在下面。 */
-  [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) > div:first-child {
-    display: contents;
+  [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-workspace-chat-header] {
+    /* 盖过它自己行内的 56(CAPSULE_BAR_STYLE)。 */
+    --tab-strip-height: 46px !important;
+    flex: 3 1 0;
+    /* 把手那截 62 + 胶囊最窄 68 + 右边那排钮 50:再窄胶囊就被挤扁了。 */
+    min-width: 180px;
   }
   [data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-tool-strip] {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    --tab-strip-height: 46px;
     --tab-strip-edge: 8px;
     --tab-slot-max-width: 240px;
-    height: 46px;
+    flex: 2 1 0;
+    min-width: 0;
   }
 
   /* 对话不在眼前(工具占着这一页)时胶囊放平;点它把对话叫回来(generic-tab-item / chat-panes 的胶囊)。 */
@@ -1502,6 +1502,24 @@ html[data-gugu-dragging] :is(webview, iframe) {
 }
 .conversation-capsule-layer::after {
   min-width: var(--capsule-actions-lane, 0px);
+}
+/* 一次只看一页、挤成一行时(上面 [data-chat-one-page]):胶囊排在把手和那排钮之间,❌ 浮在整栏正中(那样会压在 × 上)。
+   两边就是把手、钮自己,不再另留让位;胶囊占满中间(最宽 240),名字放不下就省略。不进 @layer:要压过上面这几条和胶囊自己的工具类。 */
+[data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-workspace-chat-header] .conversation-capsule-layer {
+  position: relative;
+  inset: auto;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+}
+[data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-workspace-chat-header] .conversation-capsule-layer::before,
+[data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-workspace-chat-header] .conversation-capsule-layer::after {
+  flex: 0 0 0;
+  min-width: 0;
+}
+[data-chat-workspace-header][data-chat-one-page]:is([data-chat-workspace-header='split'], [data-chat-workspace-header='full']) [data-chat-workspace-chat-header] .conversation-capsule-layer > [data-chat-workspace-title] {
+  flex: 1 1 auto;
+  max-width: 240px;
 }
 .screen-block-grip {
   position: absolute;

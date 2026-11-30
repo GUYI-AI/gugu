@@ -364,7 +364,7 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('one page at a time (full view, narrow), the head is still the conversation\'s capsule over a strip of only the tools; the capsule brings the conversation back', async () => {
+it('one page at a time (full view, narrow), the head is still the conversation\'s capsule beside a strip of only the tools, in one row; the capsule brings the conversation back', async () => {
   const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
@@ -392,10 +392,11 @@ it('one page at a time (full view, narrow), the head is still the conversation\'
   expect(workspace.chatWorkspaceMode).toBe('full');
   await act(() => workspace.setChatToolLayout('split'));
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
-  await until('narrow, the head stacks: the strip under the capsule row', () => {
+  await until('narrow, the head is one row: the strip beside the capsule, the row no taller than the merged strip was', () => {
     const strip = inside('[data-chat-tool-strip]')?.getBoundingClientRect();
     const head = capsule()?.getBoundingClientRect();
-    return !!strip && !!head && strip.top >= head.bottom;
+    const row = inside('[data-chat-workspace-header]')?.getBoundingClientRect();
+    return !!strip && !!head && !!row && strip.left >= head.right && strip.top === row.top && row.height === 46;
   });
   await away('narrow: the tool takes the page');
   await back('narrow: the conversation returns');

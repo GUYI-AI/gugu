@@ -158,8 +158,9 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const floating = !full && mode !== 'split';
 
   // The conversation's head and the tools' strip are always the same two parts: beside the tools, in their full view or
-  // narrow (one page at a time: stacked, index.css [data-chat-one-page]) alike. Where one page shows at a time the capsule is the conversation's
-  // tab: while the conversation is away it is not active, and pressing it brings it back (GenericTabItem / ChatTabChip).
+  // narrow (one page at a time: squeezed into one row, index.css [data-chat-one-page]) alike. Where one page shows at a
+  // time the capsule is the conversation's tab: while the conversation is away it is not active, and pressing it brings it
+  // back (GenericTabItem / ChatTabChip).
   const chatShown = layout.isPaneShown(chat.paneId);
   const chatTitle = (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
