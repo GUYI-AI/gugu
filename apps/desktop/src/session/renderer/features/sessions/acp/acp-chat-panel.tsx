@@ -251,7 +251,12 @@ const ComposerForStore = observer(function ComposerForStore({
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);
   useSessionInputNotice(`session-settings:${store.sessionId}`, inputFailure && { ...inputFailure, attempt: inputFailure });
   const reportInputFailure = useCallback((title: string, diagnostic?: unknown, description?: string) => {
-    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic) ? sessionStartupFailureCopy(diagnostic, translate) : translate('taskError.settingFailedRetry')), diagnostic });
+    // 宿主 / harness 回了原话就说原话(与起会话失败那一页同一个 failureText),❌ 换成一句「没能完成」—— 那等于什么都没说。
+    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic)
+      ? sessionStartupFailureCopy(diagnostic, translate)
+      : typeof diagnostic === 'string' && diagnostic.trim()
+        ? failureText(diagnostic, translate)
+        : translate('taskError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);

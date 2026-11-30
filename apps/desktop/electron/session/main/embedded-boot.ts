@@ -1294,7 +1294,6 @@ async function reloadEmdashSessionNow(input: {
   if (!providerSessionId && carriesModelChoice && !Array.isArray(input.mcpDisabledServers)) {
     await recordUnstartedSessionChoice({
       sessionId,
-      runtime: session.runtime === 'acp' ? 'acp' : 'pty',
       reason,
       model: input.model,
       modelSource: input.modelSource,
