@@ -23,13 +23,16 @@ export const PinnedSidebarAgentsPublisher = observer(function PinnedSidebarAgent
     homes.push({ kind: anchor.kind, name: summary.name, chatId, scope: chatScope(anchor, summaries, projects) });
   }
   const sessions = mySidebarAgents().map((entry) => ({ ...entry, sessionId: entry.id, ...sidebarSessionFacts(entry.projectId, entry.id) }));
-  // A session with no 咕咕 identity yet has no DM to draw: it is not on the list.
-  const rows: SidebarPinnedAgent[] = pinnedSidebarAgents(sessions, (session) => sidebarAgentHome(session, homes)).flatMap(
-    ({ session, home }) =>
-      session.agentUserId
-        ? [{ agentUserId: session.agentUserId, sessionId: session.id, home: { kind: home.kind, name: home.name, chatId: home.chatId } }]
-        : []
-  );
+  const rows: SidebarPinnedAgent[] = [];
+  const represented = new Set<string>();
+  for (const { session, home } of pinnedSidebarAgents(sessions, (entry) => sidebarAgentHome(entry, homes))) {
+    if (!session.agentUserId || represented.has(session.agentUserId)) continue;
+    represented.add(session.agentUserId);
+    rows.push({
+      agentUserId: session.agentUserId, sessionId: session.id, projectId: session.projectId,
+      home: home ? { kind: home.kind, name: home.name, chatId: home.chatId } : null,
+    });
+  }
   // 依赖是序列化后的那一份:每次渲染新建的数组不算变化(publish 自己也只在变了时才通知)。
   const key = JSON.stringify(rows);
   useEffect(() => publishSidebarPinnedAgents(rows), [key]);

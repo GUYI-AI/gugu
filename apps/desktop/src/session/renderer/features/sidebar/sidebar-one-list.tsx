@@ -3,7 +3,9 @@ import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { readShellSlots } from '@/lib/shellSlots';
 import { ONE_LIST_PROJECT_SLOT_PREFIX } from '@/lib/sidebarChatsBridge';
-import { oneListTail } from '@/lib/sidebarOneList';
+import { useChatSummaries } from '@/lib/chatSummariesBridge';
+import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
+import { oneListTail, pinsWithoutChat } from '@/lib/sidebarOneList';
 import { AccountProjectsError } from '@renderer/features/projects/components/account-projects-error';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
@@ -34,10 +36,17 @@ export const SidebarOneList = observer(function SidebarOneList() {
     (listener) => slots?.subscribeSlots(listener) ?? (() => {}),
     () => slots?.getSlots() ?? NO_SLOTS
   );
-  const tail = oneListTail(sidebarStore.tasksWithoutAgent, sample.shown && sample.owner !== null);
+  const pinned = pinsWithoutChat(useSidebarPinnedAgents(), useChatSummaries().values());
+  const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
+  const tail = oneListTail(sidebarStore.tasksWithoutAgent.filter((task) => !pinnedIds.has(task.sessionId)), sample.shown && sample.owner !== null);
   const readError = isLeftOpen && accountProjectsStore.status === 'error';
   return (
     <>
+      {pinned.length ? (
+        <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
+          {pinned.map((pin) => <OneListTaskRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
+        </div>
+      ) : null}
       <SidebarChatsSection />
       {[...shellSlots].map(([key, element]) => {
         if (!key.startsWith(ONE_LIST_PROJECT_SLOT_PREFIX)) return null;

@@ -677,7 +677,7 @@ export function ChatListPanel({
   }, [chats, listQuery, selectedChatId, drafts, projectGroupChats, shownAsLead, mobile, agentHomes, inSidebar])
   const isTopLevel = (c: ChatItem) => isTopLevelChatRow(c, topicNesting, isListed, matchesSearch)
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
-  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats, sidebarPins, isTopLevel) : []
+  const sidebarPinned = agentHomes ? sidebarPinnedRows(chats.filter((chat) => !isDuplicateAssistantChat(chat, assistantShell)), sidebarPins, hasSearchQuery ? matchesSearch : null) : []
   const pinOf = new Map(sidebarPinned.map(({ chat, pin }) => [chat.id, pin]))
   // B3: while the pointer is over the list a row does not move out from under it; the newest-first order returns on leaving.
   const pinnedChats = useHeldOrder(sidebarPinned.map(({ chat }) => chat).concat(chats.filter((c) => c.is_pinned && isTopLevel(c) && !pinOf.has(c.id)).sort(byTime)), chatIdOf, pointer.held)
@@ -701,7 +701,7 @@ export function ChatListPanel({
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   // #2574 my agents drawn as rows of their own: a standalone agent's inner column opens only on these (one rule, the list's).
-  usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, pinOf, isOwnedAgentPeer, identitiesById) : null)
+  usePublishOneListAgentRows(agentHomes ? oneListAgentRows(shownChats, new Map([...pinOf].filter(([, pin]) => pin.home)), isOwnedAgentPeer, identitiesById) : null)
   const visibleChats = useMemo(
     () => shownChats.flatMap((chat) => {
       if (mobile || collapsedTopicSources.has(chat.id)) return [chat]
@@ -771,7 +771,7 @@ export function ChatListPanel({
         draft={drafts[chat.id]}
         tabIndex={focusedChatId === chat.id ? 0 : -1}
         actions={rowActions}
-        pinnedHome={pinOf.get(chat.id)?.home.name}
+        pinnedHome={pinOf.get(chat.id)?.home?.name}
         pinnedSessionId={pinOf.get(chat.id)?.sessionId}
       />
     )
@@ -887,7 +887,7 @@ export function ChatListPanel({
   const activateChatRow = (chat: ChatItem, beside = false) => {
     // #2548 a pinned agent's row opens the group / project it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
-    if (pin) {
+    if (pin?.home) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage?.openSidebarPin) throw new Error('sessionpage view request bridge cannot open a pinned agent')
       sessionPage.openSidebarPin(pin.sessionId, pin.home.chatId)
