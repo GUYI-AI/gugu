@@ -348,6 +348,9 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
+      # Start downloading the browser image while the toolchain installs; setup-playwright's own pull joins this one
+      # (the daemon shares an in-flight pull) and still fails the job if the image cannot be fetched.
+      - run: docker pull --quiet "$PLAYWRIGHT_IMAGE" > "$RUNNER_TEMP/playwright-image-pull.log" 2>&1 &
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-community
       - uses: ./.github/actions/setup-playwright
