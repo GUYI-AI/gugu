@@ -9,9 +9,6 @@ import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
 import { createFileCache, createFileChunkCache, createFileSink, createFileSaver, fileCacheDirectory, forgetFileVersions, knownFileVersions, localCopy, recordFileVersion, storeFileBytes, writeFileAt, writeFileBytes, writeFileHandle } from '@gugu/core/local/files/fileSnapshots'
 import { DEVICE_STORE, createFileResolver, requireFileRevision, type FileActor, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { coreLogger } from '@gugu/core/log'
-import { deviceUploads } from '@gugu/core/shared/fileStorage'
-import { readServerConnectVia } from '@gugu/core/cloud/serverConnectVia'
-import { readUserSettingsConfig, type SettingsTableClient } from '@gugu/core/cloud/userSettings'
 import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, heldFileBlob, localProjectFileProvider } from './projectFileHost'
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { createProjectTransferHost } from './projectFileTransferHost'
@@ -19,7 +16,6 @@ import { findProjectFileByName, heldRevisionBySha, type ProjectFileVersionLookup
 import type { setAccountFileResolver } from './session/main/core/extensions/account-token'
 import { createProjectFilePublisher } from './projectFilePublication'
 import { copySnapshot } from './projectFileImport'
-import type { makeIdentityClient } from './supabase'
 
 /** One composition root for native IPC, Apps, MCP and inbox. Identity lookup here never registers or refreshes. */
 type RpcReply = { data: unknown; error: { message: string; code: string; details: string; hint: string } | null }
@@ -44,24 +40,16 @@ export function signedInFileRpc(
 
 export function createDesktopFileAccess(deps: {
   auth(): Promise<RuntimeAuth | null>; root(projectId: string): Promise<string | null>
-  /** This device's project bound to a chat, as the account records it. */
-  project(chatId: string): Promise<string | undefined>
   links(): HeldFileSshLinks | null; tempRoot: string; fetch: typeof globalThis.fetch; env?: NodeJS.ProcessEnv
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Where this device keeps the copies of what it sends (DEVICE_STORE). Versions sent before it are read in their projects. */
   deviceStore: string
   /** This device's Gugu home: its file cache (`fileCacheDirectory`) keeps what the window read over the network. */
   home: string
-  /** The identity schema, as the signed-in account: its own settings and projects. */
-  identityDb(accessToken: string): ReturnType<typeof makeIdentityClient>
 }) {
   const store = async () => { await mkdir(deps.deviceStore, { recursive: true, mode: 0o700 }); return deps.deviceStore }
   // The device store is served like a project root.
   const root = async (projectId: string) => projectId === DEVICE_STORE ? store() : deps.root(projectId)
-  const identityDb = async () => {
-    const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
-    return { auth, db: deps.identityDb(auth.accessToken) }
-  }
   const identity = async () => {
     const auth = await deps.auth(); if (!auth) throw new Error('File reader is not signed in')
     return { accountId: auth.userId, deviceId: await readCachedDeviceId(deps.env, auth.userId) }
@@ -231,21 +219,8 @@ export function createDesktopFileAccess(deps: {
   /** Signed out: nothing this account read here opens offline any more. */
   const forgetAccount = (accountId: string) => forgetFileVersions(deps.home, accountId)
   const sshHandlers: DeviceRpcHandlers = { [PROJECT_FILE_READ]: async (payload, ctx) => ({ result: await read(payload as Parameters<typeof read>[0], ctx.request.user_id) }) }
-  const publish = createProjectFilePublisher({ identity, store, project: deps.project, rpc: deps.rpc, env: deps.env,
+  const publish = createProjectFilePublisher({ identity, store, rpc: deps.rpc, env: deps.env,
     preview: async (original, contentType, sha256) => offerImagePreviewOf(await endpoint(), original, contentType, sha256, (await identity()).accountId),
-    async uploads() {
-      const [{ auth, db }, { deviceId }] = await Promise.all([identityDb(), identity()])
-      const config = await readUserSettingsConfig(db as unknown as SettingsTableClient, auth.userId, 'user')
-      return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
-    },
-    // The account's projects are its project groups (chat.project_groups), with or without a folder on any machine.
-    async projectChat(chatId) {
-      const { db } = await identityDb()
-      const { data, error } = await db.rpc('is_my_project', { p_chat_id: chatId })
-      if (error) throw new Error(`is_my_project: ${error.message}`)
-      if (typeof data !== 'boolean') throw new Error('is_my_project: unexpected answer')
-      return data
-    },
   })
   /** The bytes of a version this device holds in a project, found by its sha: read where they are, checked against it. */
   const held = async (sha256: string): Promise<Blob | null> => {

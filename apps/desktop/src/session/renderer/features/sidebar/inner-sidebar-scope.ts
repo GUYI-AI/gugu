@@ -31,30 +31,25 @@ function projectIdsOfChat(chatId: string): readonly string[] {
   return accountProjectsStore.membersOf(chatId);
 }
 
-/** 这个群是不是侧栏列着的一个项目(账号上的项目,归档的不列):是 = 内层侧栏按项目画它。 */
-export function isProjectChat(chatId: string): boolean {
-  return accountProjectsStore.projects.some((project) => !project.archived && project.chatId === chatId);
+/** Show the workspace controls for an active group when the viewer has mounted folders. */
+export function hasOwnMountedFolders(chatId: string): boolean {
+  const group = accountProjectsStore.projects.find((project) => project.chatId === chatId);
+  return Boolean(group && !group.archived && group.bindings.some(({ folderCount }) => (folderCount ?? 0) > 0));
 }
 
-/** 侧栏列着的项目(账号上的项目,归档的不列)在各台机器上的本地项目:住在这些里的 agent 住在那个项目,❌ 算在群里。 */
-export function listedProjectIds(): ReadonlySet<string> {
-  return new Set(sidebarStore.sidebarProjects.flatMap((ref) => projectIdsOfChat(ref.chatId)));
-}
-
-/**
- * #2599 这个群 / 项目里住着谁:在这个项目里的,或在这里(或它的一个话题里)建、又不在任何项目里的(chat-agents)。
- * 一次算很多个群 / 项目的(角标、固定的那几行)把 `projects`(listedProjectIds)算一次传进来。
- */
+/** Groups own their agents; selected folders only decide where they work. */
 export function chatScope(
   anchor: InnerSidebarRoomAnchor,
   summaries: ReadonlyMap<string, ChatSummary>,
-  projects: ReadonlySet<string> = listedProjectIds()
 ): ChatAgentScope {
   return {
     kind: anchor.kind,
     projectIds: anchor.kind === 'project' ? projectIdsOfChat(anchor.chatId) : [],
     bornHere: (chatId) => chatId === anchor.chatId || summaries.get(chatId)?.sourceChatId === anchor.chatId,
-    inProject: (projectId) => projects.has(projectId),
+    isRoom: (chatId) => {
+      const chat = summaries.get(chatId);
+      return chat?.kind === 'group' || chat?.kind === 'topic';
+    },
   };
 }
 
@@ -88,6 +83,6 @@ export function chatViewOf(
 ): InnerSidebarView & { kind: 'chat' } {
   const summary = summaries.get(chatId);
   const room = summary ? (summary.kind === 'topic' ? summary.sourceChatId : null) : unlistedSource(chatId);
-  if (!room) return { kind: 'chat', chatId, chatKind: summary?.kind ?? null, projectGroup: isProjectChat(chatId) };
-  return { kind: 'chat', chatId, chatKind: summaries.get(room)?.kind ?? null, projectGroup: isProjectChat(room), roomChatId: room };
+  if (!room) return { kind: 'chat', chatId, chatKind: summary?.kind ?? null, projectGroup: hasOwnMountedFolders(chatId) };
+  return { kind: 'chat', chatId, chatKind: summaries.get(room)?.kind ?? null, projectGroup: hasOwnMountedFolders(room), roomChatId: room };
 }
