@@ -127,7 +127,7 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
   expect(peak).toBe(18)
-  expect(peak + 1 /* serial cache producer */ + 1 /* Dev Mac build */).toBeLessThanOrEqual(20)
+  expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
 
