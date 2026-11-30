@@ -74,7 +74,7 @@ async function renameTask(sessionId: string, rawName: string, source: 'manual' |
   const bound = boundTaskName(sessionId);
   if (bound) {
     // The roster write announces the new name (onTaskNamesChanged); publication follows.
-    await taskNamer().renameBound(sessionId, bound.agentUserId, name, source);
+    await taskNamer().renameBound(sessionId, bound.agentUserId, name);
     return true;
   }
   db.update(sessions)

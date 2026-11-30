@@ -114,7 +114,7 @@ describe('task name renames', () => {
       await updateAgent({ guguUserId: 'agent-7' }, { cache: { emdash_session_id: 'named', sessionpage_owner_user_id: 'owner' } }, env);
       await setTaskNameOwner('owner', env);
       await renameSession('named', 'Parser');
-      expect(renameBound).toHaveBeenCalledWith('named', 'agent-7', 'Parser', 'manual');
+      expect(renameBound).toHaveBeenCalledWith('named', 'agent-7', 'Parser');
       expect(nameOf('named')).toBeUndefined();
     } finally {
       await rm(env.GUGU_HOME, { recursive: true, force: true });
@@ -191,8 +191,8 @@ describe('task name renames', () => {
 
       expect(await adoptLegacyTaskNames()).toBe(2);
       expect(renameOnRoster.mock.calls).toEqual([
-        ['renamed', 'agent-a', '修登录页', 'auto'],
-        ['long', 'agent-c', long.slice(0, 100), 'auto'],
+        ['renamed', 'agent-a', '修登录页'],
+        ['long', 'agent-c', long.slice(0, 100)],
       ]);
       const names = Object.fromEntries((await listAgents(env)).map((agent) => [agent.gugu_user_id, agent.name]));
       expect(names).toMatchObject({
