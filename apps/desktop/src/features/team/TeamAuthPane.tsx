@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
-import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
+import { AuthAccountLink } from '@/pages/login/AuthAccountLink'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
@@ -126,8 +126,6 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
     <img className="gugu-auth-logo" src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt="" draggable={false} />
     <h1 id="gugu-auth-title">{t('loginTitle')}</h1>
     <p>{invitation ? t('invitationHint', { team: invitation.team_name }) : t(mode === 'create' ? 'createHint' : 'emailHint')}</p></header>
-    {!invitationToken && step === 'email' && <SegmentedTabs ariaLabel={t('loginTitle')} value={mode} onChange={value => { setMode(value); reset() }}
-      items={[{ value: 'sign_in', label: t('signIn') }, { value: 'create', label: t('create') }]} />}
     {invitationLoading ? <LoadingIndicator size="inline" ariaLabel={t('loading')} /> : <form className="gugu-auth-form" onSubmit={event => { event.preventDefault(); if (!busy) void (step === 'email' ? send() : verify()) }}>
       {step === 'email' && <>
         {!invitationToken && mode === 'sign_in' && googleEnabled && <Button type="button" size="xl" className="gugu-auth-google" disabled={busy || retrySeconds > 0} onClick={() => { void signInGoogle() }}><GoogleMark />{t('google')}</Button>}
@@ -150,6 +148,12 @@ export function TeamAuthPane({ onPersonal, googleEnabled, invitationLink }: { on
         attempt.current = sessionCoordinator.beginInteractiveLogin(); void google.current?.cancel()
       }}>{t('cancel')}</Button>}
     </form>}
-    <Button variant="ghost" disabled={busy} onClick={onPersonal}>{t('personalLogin')}</Button>
+    {!invitationToken && step === 'email' && <div className="gg-team-auth-mode">
+      {mode === 'sign_in' && <span>{t('noTeam')}</span>}
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setMode(mode === 'sign_in' ? 'create' : 'sign_in'); reset() }}>
+        {t(mode === 'sign_in' ? 'create' : 'signIn')}
+      </Button>
+    </div>}
+    <AuthAccountLink label={t('personalLogin')} disabled={busy} onClick={onPersonal} />
   </div>
 }

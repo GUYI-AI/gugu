@@ -256,7 +256,7 @@ it('verifies email before creating a team and installs only the independent team
   const api = mockTeamApi(), create = vi.fn(api.create), verify = vi.fn(api.verify)
   harness = createReactHarness()
   await renderWithAppProviders(harness, <TeamApiProvider api={{ ...api, create, verify }}><TeamAuthPane googleEnabled={false} onPersonal={vi.fn()} /></TeamApiProvider>, { auth: null })
-  await userEvent.click(page.getByRole('tab', { name: '创建团队' }))
+  await userEvent.click(page.getByRole('button', { name: '创建团队' }))
   await userEvent.fill(page.getByRole('textbox', { name: '团队名称' }), '测试团队')
   await userEvent.fill(page.getByRole('textbox', { name: '管理员邮箱' }), 'admin@example.test')
   await capture('create-team')

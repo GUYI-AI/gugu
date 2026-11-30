@@ -51,7 +51,6 @@
 .gg-team-access-blocker { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--bg-primary); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .gg-team-access-blocker > div { display: flex; gap: 8px; }
 .gg-team-account-role { display: inline-flex; padding: 4px 8px; border-radius: var(--radius-control); background: var(--muted); color: var(--muted-fg); }
-.gg-team-login-link { display: flex; justify-content: flex-end; margin-top: 16px; }
 .gg-team-auth .gugu-auth-form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
 .gg-team-choice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 @media (max-width: 959px) {
@@ -100,3 +99,6 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-topup-coupon { display: flex; align-items: center; gap: var(--spacing-sm); }
 .gg-team-topup-coupon > input { flex: 1; min-width: 0; }
 .gg-team-topup-pay { flex: 1; }
+
+.gg-team-auth-mode { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
+.gg-team-auth-mode > button { min-height: 36px; height: auto; padding: 4px; color: var(--text-primary); font-size: inherit; }
