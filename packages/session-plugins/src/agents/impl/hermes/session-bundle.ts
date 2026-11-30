@@ -24,13 +24,14 @@ export const hermesSessionBundleDescriptor = {
   injectionMode: 'runtime',
   nativeHome: { envVar: 'HERMES_HOME', userPath: '.hermes', evidence: 'hermes_cli:HERMES_HOME,默认 ~/.hermes;serve 继承用户自己的那份(runtime/hermes-serve/serve.ts)' } satisfies NativeHome,
   platform: harnessPlatform,
-  // 令牌在桥进程环境里(`GUGU_HERMES_PLATFORM_KEY`),桥再交给 serve 的进程环境,托管层只写 `${…}` ⇒ 到期按原形态重开。
+  // 取票命令,不是回环中转:hermes 见到回环 / 内网地址就当成本地推理服务(`agent/model_metadata.py` `is_local_endpoint`,
+  // 改超时、溢出与缓存的判法,没有配置能关),所以它直连网关,托管层的 provider 写 `key_cmd`(`hermes_cli/runtime_provider_custom.py`
+  // `_entry_credential`):每次请求前票到期就跑一遍,向宿主要一张(`{"access_token","expires_in"}`),进程不重开。
   // 跨计费路(平台 ↔ 自己的模型)仍按 `replace` 起一条新的:serve 下两种会话已在同一个 HERMES_HOME 的会话库里,
   // 但「同一条会话换计费路」没量过,❌ 不凭推断声明 `preserve`。
   credentialLifecycle: {
     'acp': {
-      delivery: 'child-process-env',
-      originalProcessRefresh: 'unsupported',
+      delivery: 'credential-helper',
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
@@ -105,6 +106,9 @@ export function hermesPlatformEnv(model: SessionModelCapability | null | undefin
   }
   const selected = model.model?.trim();
   if (!model.platformProvider || !selected) return {};
+  // A hermes platform session is a `credential-helper` session: it reaches the gateway itself and mints its key per request.
+  const keyCommand = model.platformProvider.apiKeyCommand;
+  if (!keyCommand) throw new Error('Hermes platform session has no ticket command (credential-helper delivery)');
   const facts = (model.platformModels?.length ? model.platformModels : [{ id: selected, displayName: selected }])
     .map((entry) => ({
       id: entry.id,
@@ -114,7 +118,7 @@ export function hermesPlatformEnv(model: SessionModelCapability | null | undefin
     }));
   return {
     GUGU_HERMES_PLATFORM_BASE_URL: model.platformProvider.baseUrl,
-    GUGU_HERMES_PLATFORM_KEY: model.platformProvider.apiKey,
+    GUGU_HERMES_PLATFORM_KEY_COMMAND: keyCommand,
     GUGU_HERMES_PLATFORM_MODEL: selected,
     GUGU_PLATFORM_MODELS: JSON.stringify(facts),
   };

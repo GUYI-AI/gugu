@@ -75,7 +75,6 @@ export const mimocodeSessionBundleDescriptor = {
   credentialLifecycle: {
     'acp': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',
@@ -83,7 +82,6 @@ export const mimocodeSessionBundleDescriptor = {
     },
     'tui': {
       delivery: 'credential-proxy',
-      originalProcessRefresh: 'supported',
       recovery: 'reopen',
       inferenceOwner: 'serve-process-descendants',
       reopenEntry: 'host-session-reload',

@@ -39,15 +39,15 @@ if (!hermesBin) {
   process.exit(2);
 }
 const platformBaseUrl = process.env.GUGU_HERMES_PLATFORM_BASE_URL?.trim() ?? '';
-const platformKey = process.env.GUGU_HERMES_PLATFORM_KEY?.trim() ?? '';
+const platformKeyCommand = process.env.GUGU_HERMES_PLATFORM_KEY_COMMAND?.trim() ?? '';
 const platformModel = process.env.GUGU_HERMES_PLATFORM_MODEL?.trim() ?? '';
-const platformRelay = platformBaseUrl && platformKey ? { baseUrl: platformBaseUrl, apiKey: platformKey } : null;
+const platformRelay = platformBaseUrl && platformKeyCommand ? { baseUrl: platformBaseUrl, keyCommand: platformKeyCommand } : null;
 const platformFacts = process.env.GUGU_PLATFORM_MODELS?.trim() ? platformModelFacts(process.env.GUGU_PLATFORM_MODELS) : null;
 
 /** The child env: everything this bridge was given, minus what is the bridge's own input. */
 function serveEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
+  for (const key of ['GUGU_HERMES_BIN', 'GUGU_HERMES_PLATFORM_BASE_URL', 'GUGU_HERMES_PLATFORM_KEY_COMMAND', 'GUGU_HERMES_PLATFORM_MODEL', 'GUGU_PLATFORM_MODELS']) {
     delete env[key];
   }
   return env;

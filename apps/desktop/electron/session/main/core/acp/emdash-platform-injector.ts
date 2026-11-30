@@ -9,7 +9,6 @@
 
 import type { AcpPlatformInjection } from '@gugu/session-core/acp';
 import type { ClaudeReviewRunContext } from '../agents/claude-reviewer';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EmdashSessionStartInfo } from './emdash-mcp-injector';
 
 /**
@@ -62,14 +61,12 @@ export type EmdashPlatformInjector = (
 /**
  * 结清这条会话握着的平台令牌;`null` = 承载它们的 ACP 运行时整个没了,把这个界面上的全部结清。
  *
- * 为什么必须有这一面:令牌被签发时在网关上预留了额度,不撤销就一直占着窗口,而且这一侧还挂着一个
- * 续期定时器 —— 它会把「一个 TTL 之后自愈的泄漏」续成永久泄漏(会话永远没到期、永远进不了结算巡检)。
+ * 为什么必须有这一面:令牌被签发时在网关上预留了额度,不撤销就一直占着窗口,直到 TTL 到期。
  * 同一次调用还负责删掉那份 0600 settings 文档:文档里有中转令牌,会话没了就不该继续躺在磁盘上。
  */
 export type EmdashPlatformRelease = (
   sessionId: string | null,
   expectedAccessSessionId?: string,
-  intent?: 'end' | 'restart',
 ) => Promise<void>;
 export type EmdashPlatformCheckpoint = (sessionId: string) => Promise<void>;
 export interface EmdashPlatformClosureAck { status: 'settled'; sessionId: string; generation: string }
@@ -80,38 +77,6 @@ let prepare: ((info: EmdashSessionStartInfo) => Promise<string | null>) | null =
 let release: EmdashPlatformRelease | null = null;
 let closureRelease: EmdashPlatformClosureRelease | null = null;
 let checkpoint: EmdashPlatformCheckpoint | null = null;
-const restartContext = new AsyncLocalStorage<{ sessionId: string; active: boolean }>();
-const retiringGenerations = new Map<string, string>();
-
-/** Host-only scope: explicit unrelated stops remain terminal; worker close events carry the retiring generation. */
-export async function withEmdashPlatformSessionRestart<T>(
-  sessionId: string,
-  generation: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  if (retiringGenerations.has(sessionId)) throw new Error(`platform session ${sessionId} already has a restart owner`);
-  const context = { sessionId, active: true };
-  retiringGenerations.set(sessionId, generation);
-  try {
-    return await restartContext.run(context, operation);
-  } finally {
-    context.active = false;
-    retiringGenerations.delete(sessionId);
-  }
-}
-
-export function emdashPlatformReleaseIntent(
-  sessionId: string | null,
-  expectedAccessSessionId?: string,
-): 'end' | 'restart' {
-  const context = restartContext.getStore();
-  if (sessionId && ((context?.active && context.sessionId === sessionId)
-    || (expectedAccessSessionId !== undefined && retiringGenerations.get(sessionId) === expectedAccessSessionId))) {
-    return 'restart';
-  }
-  return 'end';
-}
-
 export function setEmdashPlatformInjector(fn: EmdashPlatformInjector | null, prepareSession?: (info: EmdashSessionStartInfo) => Promise<string | null>): void {
   injector = fn;
   prepare = prepareSession ?? null;
@@ -155,14 +120,14 @@ export async function checkpointEmdashPlatformSession(sessionId: string): Promis
  * 会话结束了 —— 把它的平台令牌结清。
  *
  * ❌ 不让结算失败连累会话结束本身:会话在用户眼里已经停了,这时候抛出去只会让停止操作报错,而令牌
- * 那边还有兜底(续期上限 + 结算巡检)。响亮记一笔,不静默。
+ * 那边还有兜底(没人用的票一个 TTL 后自然过期,由结算巡检结清)。响亮记一笔,不静默。
  */
 export async function releaseEmdashPlatformSession(
   sessionId: string | null,
   expectedAccessSessionId?: string,
 ): Promise<void> {
   if (!release) return;
-  await release(sessionId, expectedAccessSessionId, emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId)).catch((error: unknown) => {
+  await release(sessionId, expectedAccessSessionId).catch((error: unknown) => {
     console.error('[sessionpage] platform token release failed', {
       sessionId,
       expectedAccessSessionId,

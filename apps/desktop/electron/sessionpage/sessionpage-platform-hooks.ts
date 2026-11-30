@@ -23,7 +23,6 @@ import { notOnPlatform } from './connection-model-launch'
 import { platformEnvelopeKind } from '../platform-envelope'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import type { EmdashPlatformInjection, EmdashPlatformClosureAck } from '../session/main/core/acp/emdash-platform-injector'
-import { emdashPlatformReleaseIntent } from '../session/main/core/acp/emdash-platform-injector'
 
 /**
  * ACP 注入器真正读到的那几格 —— 只声明**用到的**,❌ 不复用任何一侧的完整 start-info 类型。
@@ -50,7 +49,6 @@ import type { EmdashPtySessionpageStartInfo } from '../session/main/core/session
 import { awaitSessionpageCloudIdentity, provisionSessionpageAgentForSession, type SessionpageProvisionDeps } from './emdash-agent-provisioning'
 import {
   checkpointPlatformModelForSession,
-  expiredPlatformModelSessions,
   codexPlatformInjection,
   heldPlatformModelForSession,
   platformModelForSession,
@@ -136,21 +134,12 @@ export interface SessionpagePlatformHooksDeps {
    * 无头宿主没有 sidecar ⇒ 缺省恒 false(与「表上没有这个引擎 ⇒ 不复用」同侧)。
    */
   inferenceProcessLive?: (sessionId: string) => boolean
-  /** Mark a session expired; the host recovery coordinator reopens it on actual use. */
-  onPlatformCredentialExpired?: (target: {
-    sessionId: string
-    projectId: string
-    providerId: string
-    surface: SessionpageSessionSurface
-    expiresAt: string
-    credentialGeneration?: string
-  }) => void | Promise<void>
   onPlatformCredentialObservation?: (
     sessionId: string,
     observation: PlatformCredentialRuntimeObservation,
   ) => void
   onPlatformSessionEnded?: (sessionId: string) => void
-  /** Re-arm provider turn waiters before expiry reconciliation after host wake. */
+  /** Re-arm provider turn waiters after host wake. An expired lease is no event: the next request rotates it. */
   onHostResume?: () => void
   /**
    * 这条会话**不上平台**时,这一家选中的那把「走模型注入」的 API Key 连接落成的启动值(#2507),没有 = null。
@@ -187,7 +176,7 @@ export interface SessionpagePlatformHooks {
   acpInjector(info: SessionpagePlatformAcpInfo): Promise<EmdashPlatformInjection | null>
   /** PTY 腿的**平台那一半**:复用判定 + 解析。宿主自己决定怎么与它的 provider hook 叠。 */
   ptyPlatform(info: EmdashPtySessionpageStartInfo): Promise<{ platform: SessionpagePlatformModel; reusedHeld: boolean }>
-  release(sessionId: string | null, expectedAccessSessionId?: string, intent?: 'end' | 'restart'): Promise<void>
+  release(sessionId: string | null, expectedAccessSessionId?: string): Promise<void>
   releaseForClosure?(sessionId: string, generation: string): Promise<EmdashPlatformClosureAck>
   checkpoint(sessionId: string): Promise<void>
   targetForSession(sessionId: string): {
@@ -509,9 +498,7 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
           deps.ptyProvisionDeps?.() ?? provisionDeps,
         ))?.guguAgentUserId ?? null,
       }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
-      // Register every PTY target after startup. onHostResume filters this map through
-      // active expired platform generations, so non-platform sessions are inert while
-      // Claude TUI credentials carried in spawnEnv cannot miss the reopen path.
+      // Register every PTY target after startup: the recovery coordinator resolves its targets from this map.
       sessionTargets.set(info.sessionId, {
         sessionId: info.sessionId,
         projectId: info.projectId,
@@ -523,7 +510,7 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
       return { platform, reusedHeld: false }
     },
 
-    async release(sessionId, expectedAccessSessionId, intent = emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId)) {
+    async release(sessionId, expectedAccessSessionId) {
       // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
       // 一起撤会把它们打成每轮 401)。
       if (sessionId === null) {
@@ -538,7 +525,7 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
       }
       const generation = platformCredentialGenerationForSession(sessionId)
       if (expectedAccessSessionId !== undefined && generation && generation !== expectedAccessSessionId) return
-      if (intent === 'end') deps.onPlatformSessionEnded?.(sessionId)
+      deps.onPlatformSessionEnded?.(sessionId)
       await releasePlatformModelForSession(sessionId, expectedAccessSessionId)
       if (!platformCredentialGenerationForSession(sessionId)) sessionTargets.delete(sessionId)
     },
@@ -560,19 +547,6 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
 
     async onHostResume() {
       deps.onHostResume?.()
-      const expired = expiredPlatformModelSessions()
-      createLogger('sessionpage/platform').info({ expired, targetCount: sessionTargets.size }, '平台凭据恢复对账开始')
-      for (const sessionId of expired) {
-        const target = sessionTargets.get(sessionId)
-        const held = heldPlatformModelForSession(sessionId)
-        if (!target || !held?.expiresAt) continue
-        createLogger('sessionpage/platform').info({ sessionId, target }, '平台凭据恢复命中过期会话')
-        await deps.onPlatformCredentialExpired?.({
-          ...target,
-          expiresAt: held.expiresAt,
-          credentialGeneration: platformCredentialGenerationForSession(sessionId) ?? undefined,
-        })
-      }
     },
   }
 }

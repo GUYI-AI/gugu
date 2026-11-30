@@ -93,6 +93,28 @@ describe('the host credential relay', () => {
     expect(httpError).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['x-api-key', { 'x-api-key': 'local-secret' }, { 'x-api-key': 'platform-fresh' }],
+    ['x-goog-api-key', { 'x-goog-api-key': 'local-secret' }, { 'x-goog-api-key': 'platform-fresh' }],
+  ] as const)('a harness that authenticates with %s only gets the ticket in that header, and no other', async (_label, sent, expected) => {
+    // dsh sends only `x-api-key`, Gemini CLI against a custom base URL only `x-goog-api-key`: the gateway sees the shape the
+    // harness would have sent it directly, and the host secret leaves in none of the carriers.
+    const seen: IncomingMessage['headers'][] = []
+    const upstream = await serve((request, response) => { seen.push(request.headers); request.resume(); request.on('end', () => response.end('ok')) })
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), localOnlyHeaders: new Set(),
+        credential: async () => 'platform-fresh', refresh: vi.fn(), warn: vi.fn(),
+      })
+    })
+    expect(await (await fetch(relay, { method: 'POST', headers: sent, body: '{}' })).text()).toBe('ok')
+    expect(seen[0]).toMatchObject(expected)
+    for (const carrier of ['authorization', 'x-api-key', 'x-goog-api-key'].filter((name) => !(name in expected))) {
+      expect(seen[0][carrier]).toBeUndefined()
+    }
+    expect(JSON.stringify(seen)).not.toContain('local-secret')
+  })
+
   it('waits for the shared credential and replaces both local auth headers without changing bytes', async () => {
     const issued = deferred<string>()
     const readCredential = deferred<void>()

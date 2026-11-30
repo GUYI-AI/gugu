@@ -360,6 +360,7 @@ import {
 import {
   sessionBundleModelFor,
   heldPlatformModelForSession,
+  heldPlatformSessionsThatOutliveHost,
   expiredPlatformModelSessions,
   platformCredentialGenerationForSession,
   platformRequestsUseCredentialProxy,
@@ -558,7 +559,6 @@ import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@g
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
-import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
 import type {
   EmdashSessionStartInfo as EmdashStartInfo,
   SessionPromptDelivery,
@@ -2097,7 +2097,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
       // @@@4467 上一轮退出(或中途撤销失败)没结清的平台票,在属主身份就绪时结清。会话页的平台票只由主账号签发。
       // #6264 等开机认回(还在 tmux 里跑的那几张已改记本进程)落定,再结清其余的 —— 顺序反了,结清会把正在用的票撤掉。
       void platformRelaySessionsRestored()
-        .then(() => settleResidualPlatformModelAccess(hostAuthProvider, liveTmuxSessionIds)).then((result) => {
+        .then(() => settleResidualPlatformModelAccess(hostAuthProvider)).then((result) => {
         const log = createLogger('sessionpage/platform-model')
         if (result.failed.length) log.error({ ownerUserId, ...result }, '上一轮残留平台票结清失败,账本保留,下次启动再试')
         else log.info({ ownerUserId, ...result }, '上一轮残留平台票结清')
@@ -2836,8 +2836,10 @@ const identityMigrationPause = new IdentityMigrationPause({
   owner: humanAuthUserId,
   pause: async owner => { if (sessionLifeBooted) await bootedSessionLife().pauseForIdentityMigration(owner) },
   settle: async () => {
-    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider(), liveTmuxSessionIds)
-    if (settled.failed.length || settled.adopted.length) throw new Error('Account identity migration still has unsettled model sessions')
+    const settled = await settleResidualPlatformModelAccess(desktopAuthProvider())
+    if (settled.failed.length || heldPlatformSessionsThatOutliveHost().length) {
+      throw new Error('Account identity migration still has unsettled model sessions')
+    }
   },
   resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
 })
@@ -5446,9 +5448,6 @@ app.whenReady().then(async () => {
       inferenceProcessLive: (sessionId) =>
         codexPtyProvisioning.hasLiveSession(sessionId)
         || opencodeServeAttachSessionDelivery.hasLiveServe(sessionId),
-      onPlatformCredentialExpired: async (target) => {
-        sessionpagePlatformRecovery?.markExpired(target)
-      },
       onPlatformCredentialObservation: (sessionId, observation) => {
         sessionpagePlatformRecovery?.recordObservation(sessionId, observation)
       },
@@ -5488,19 +5487,6 @@ app.whenReady().then(async () => {
           throw new Error('platform credential original-process refresh did not establish a new lease')
         }
       },
-      reopen: async (target) => {
-        const emdash = loadEmdashBridge()
-        if (!emdash) throw new Error('任务页运行时不可用，无法恢复平台会话')
-        const reload = () => emdash.reloadEmdashSession({
-          sessionId: target.sessionId,
-          reason: 'platform-credential-expired',
-        })
-        if (target.credentialGeneration) {
-          await emdash.withEmdashPlatformSessionRestart(target.sessionId, target.credentialGeneration, reload)
-        } else {
-          await reload()
-        }
-      },
       waitUntilReady: async (target) => {
         // Native owners must expose an admission waiter. Lookup is the router's own conversation-keyed owner and its
         // declared session surface, never a provider-specific lifecycle branch.
@@ -5510,10 +5496,6 @@ app.whenReady().then(async () => {
           throw new Error(`sessionpage owner ${owner.deliveryTargetName ?? 'unknown'} has no admission waiter`)
         }
         await owner.waitUntilReady(target.sessionId)
-      },
-      isTurnInFlight: async (target) => {
-        const owner = await credentialOwnerOf(target)
-        return owner?.isSessionTurnInFlight ? await owner.isSessionTurnInFlight(target.sessionId) : false
       },
       onStateChange: (target, state) => {
         createLogger('sessionpage/platform').info({
@@ -6096,8 +6078,8 @@ app.whenReady().then(async () => {
     // @@@2503 会话结束 / ACP 运行时消失 → 结清令牌并删掉那份带令牌的 0600 settings 文档。
     // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
     // 一起撤会把它们打成每轮 401)。
-    emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId, intent) =>
-      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId, intent),
+    emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
+      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId),
       (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
         ?? Promise.reject(new Error('Platform closure release unavailable')))
     emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))
@@ -6305,18 +6287,10 @@ app.whenReady().then(async () => {
         },
         // Settle and revoke any platform token this session held; leaving it alive would keep
         // billing a session that no longer exists.
-        settlePlatform: () => {
-          // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a
-          // controlled platform restart. Carry the retiring generation explicitly so that a
-          // restart release cannot be mistaken for final session end and forget the recovery
-          // target before the replacement owner is admitted.
-          const expectedAccessSessionId = platformCredentialGenerationForSession(sessionId) ?? undefined
-          return sessionpagePlatformHooks.release(
-            sessionId,
-            expectedAccessSessionId,
-            emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId),
-          )
-        },
+        settlePlatform: () => sessionpagePlatformHooks.release(
+          sessionId,
+          platformCredentialGenerationForSession(sessionId) ?? undefined,
+        ),
         // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、
         // 指不到「会话没了」这个成因。摘掉后投递会响亮地说「没有投递登记」。
         restoreCompatibilityOwner: () => {
