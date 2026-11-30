@@ -27,7 +27,7 @@ import { prepareProjectTask } from '@renderer/features/projects/project-task-ent
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { sampleProjectInView } from '@renderer/features/sample-project/sample-project-view';
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
-import { useInnerColumnMoving, useInnerSidebarCrowded, useInnerSidebarFrame } from '@renderer/lib/layout/layout-provider';
+import { useInnerColumnMoving, useInnerSidebarCrowded, useInnerSidebarFrame, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { ShellRestoreLane } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { Button } from '@renderer/lib/ui/button';
@@ -161,7 +161,7 @@ export const InnerSidebar = observer(function InnerSidebar() {
   // The expand button stays through the whole move, folding or unfolding: it fades in over a fold's second half and out over an
   // unfold's first half (desktop-shell.css @@@inner-fold-motion), so it is there until the column's edge has landed.
   const moving = useInnerColumnMoving();
-  const foldedAway = (folded || moving) && attachedTo !== null;
+  const { track } = useWorkspaceLayoutContext();
   useEffect(() => {
     runInAction(() => innerSidebarShownFor.set(shownFor));
     return () => runInAction(() => innerSidebarShownFor.set(null));
@@ -173,10 +173,13 @@ export const InnerSidebar = observer(function InnerSidebar() {
     () => publishPanelToggle('column:inner', { open: !folded, label: foldLabel, toggle: () => setInnerSidebarFolded(!folded) }),
     [folded, foldLabel]
   );
+  // ❌ `moving` alone: it comes a render after the move starts, so an unfold's first render has neither, and the button
+  // unmounting there would come back as a new one the move's riders never had (it would not fade). The column's frame,
+  // below in the tree, has started the move by the time this runs.
   useLayoutEffect(() => {
-    runInAction(() => innerSidebarFoldedAway.set(foldedAway));
-    return () => runInAction(() => innerSidebarFoldedAway.set(false));
-  }, [foldedAway]);
+    runInAction(() => innerSidebarFoldedAway.set(attachedTo !== null && (folded || moving || track.moving)));
+  }, [attachedTo, folded, moving, track]);
+  useLayoutEffect(() => () => runInAction(() => innerSidebarFoldedAway.set(false)), []);
 
   return (
     <>

@@ -71,6 +71,7 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({
   useInnerSidebarFrame: (folded: boolean) => { innerFrame.folded = folded; },
   useInnerSidebarCrowded: () => false,
   useInnerColumnMoving: () => false,
+  useWorkspaceLayoutContext: () => ({ track: { moving: false } }),
 }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({ translate: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${Object.values(params).join(',')}` : key) }),

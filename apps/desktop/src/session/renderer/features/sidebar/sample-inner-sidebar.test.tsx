@@ -36,7 +36,7 @@ vi.mock('@renderer/lib/layout/layout-provider', () => ({
   useInnerSidebarFrame: (folded: boolean) => { innerFrame.folded = folded; },
   useInnerSidebarCrowded: () => false,
   useInnerColumnMoving: () => false,
-  useWorkspaceLayoutContext: () => ({ isLeftOpen: true }),
+  useWorkspaceLayoutContext: () => ({ isLeftOpen: true, track: { moving: false } }),
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { get navigation() { return state.live.navigation; } },
