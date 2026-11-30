@@ -75,20 +75,6 @@ runs:
     - if: steps.cache-paths.outputs.local-cache != 'true'
       shell: bash
       run: pnpm install --frozen-lockfile --prefer-offline --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
-    # TEMPORARY measurement (reverted before merge): the restored store's size before and after pruning, and the pruned
-    # store saved in this pull request's own cache scope so a re-run restores it.
-    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'pull_request'
-      shell: bash
-      run: |
-        store="$GITHUB_WORKSPACE/.ci-cache/pnpm"
-        echo "::notice title=pnpm-store-before::$(du -sm "$store" | cut -f1) MB, $(find "$store" -type f | wc -l) files"
-        pnpm store prune --store-dir "$store"
-        echo "::notice title=pnpm-store-after::$(du -sm "$store" | cut -f1) MB, $(find "$store" -type f | wc -l) files"
-    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'pull_request'
-      uses: actions/cache/save@v4
-      with:
-        path: ${{ steps.cache-paths.outputs.pnpm-store }}
-        key: ${{ steps.pnpm-cache.outputs.cache-primary-key }}
     # A new key starts from the previous lockfile's store (restore-keys) and would carry every package that lockfile
     # dropped into the next snapshot: keep only what this install references, so every job downloads less.
     - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
