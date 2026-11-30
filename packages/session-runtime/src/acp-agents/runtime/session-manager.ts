@@ -82,6 +82,7 @@ import type { FsPort } from '../agent-ports/fs-port';
 import type { AgentTerminalManager } from '../agent-ports/terminal-manager';
 import type { TerminalPort } from '../agent-ports/terminal-port';
 import type { TerminalLiveRegistry } from './terminal-live-registry';
+import { INITIAL_CONFIG_OPTIONS_META } from '../connection/acp-agent-connection';
 import {
   isAcpConnectionError,
   makeAcpConnectionKey,
@@ -814,7 +815,7 @@ export class SessionManager implements InboundRouter {
         let neverRan = false;
         try {
           const forked = await connection.agent.unstable_forkSession(
-            this.buildForkSessionRequest(input, persistentForkSource, false)
+            this.buildForkSessionRequest(input, persistentForkSource, false, connection)
           );
           loadProviderSessionId = forked.sessionId;
           this.deps.logger.info('session/acp-fork: session forked', {
@@ -875,7 +876,7 @@ export class SessionManager implements InboundRouter {
           );
         }
         let response;
-        const request = this.buildForkSessionRequest(input, input.forkFromProviderSessionId, true);
+        const request = this.buildForkSessionRequest(input, input.forkFromProviderSessionId, true, connection);
         try {
           response = await connection.agent.unstable_forkSession(request);
         } catch (e) {
@@ -934,7 +935,7 @@ export class SessionManager implements InboundRouter {
         try {
           const loadingCell = record.cell;
           const response = await reattach.open(
-            this.buildLoadSessionRequest(input, loadProviderSessionId)
+            this.buildLoadSessionRequest(input, loadProviderSessionId, connection)
           ).catch((error: unknown): Awaited<ReturnType<typeof reattach.open>> => {
             const reason = historyUnknownReason(error, loadProviderSessionId);
             if (reason === null) throw error;
@@ -1028,10 +1029,13 @@ export class SessionManager implements InboundRouter {
         //    只在 fork 这条路上把它漏掉,分叉就会在用户的 harness 里留下一条会话。
         const request = forkMeta
           ? {
-              ...this.buildNewSessionRequest(input),
-              _meta: mergeClaudeOptions(ephemeralForkMeta(sessionOpenMeta(input)._meta), forkMeta),
+              ...this.buildNewSessionRequest(input, connection),
+              _meta: {
+                ...mergeClaudeOptions(ephemeralForkMeta(sessionOpenMeta(input)._meta), forkMeta),
+                ...this.initialConfigMeta(input, connection),
+              },
             }
-          : this.buildNewSessionRequest(input);
+          : this.buildNewSessionRequest(input, connection);
         if (forkMeta) {
           const requestMeta = isRecord(request._meta) ? request._meta : undefined;
           const claudeCode = requestMeta && isRecord(requestMeta.claudeCode)
@@ -1442,13 +1446,9 @@ export class SessionManager implements InboundRouter {
   }
 
   /**
-   * The startup settings of a provider session — new, loaded or forked alike — applied in dependency order.
-   *
-   * A provider opens in a permission tier of its own, not the session's: claude's bridge opens in `auto` when the user
-   * set no `permissions.defaultMode`. And a tier can constrain the model: under `auto` claude refuses a model it cannot
-   * review. So the session's tier goes first — the provider leaves its own tier before the model changes, and a model
-   * is judged under the tier the session will run. A tier that itself depends on the model (it declares
-   * `reviewRequirements`) is entered after the model instead, so its admission is judged on the model the session runs.
+   * The startup settings of a provider session — new, loaded or forked alike. When the adapter takes initial config
+   * values on its setup request (`initialConfigMeta`), the session already answered in this state and each step only
+   * confirms it; otherwise each step sets its value.
    *
    * On failure `step` names the setting that failed; the caller tears the start down.
    */
@@ -1461,9 +1461,6 @@ export class SessionManager implements InboundRouter {
     | { ok: true; notices: StartupNotice[] }
     | { ok: false; step: StartupSettingDimension; result: Err<InvalidStateError | SetConfigFailedError> }
   > {
-    const modes = this.deps.agentHost.get(input.providerId)?.capabilities.autoApprove.modes;
-    const tierFollowsModel = modes?.[resolveSessionPermissionMode(input)]?.reviewRequirements !== undefined;
-    if (!tierFollowsModel) await this.applyConfiguredPermissionMode(record, input);
     const notices: StartupNotice[] = [];
     const model = await this.applyInitialModel(record, input, origin, providerConfigOptions);
     if (!model.success) return { ok: false, step: 'model', result: model };
@@ -1473,8 +1470,35 @@ export class SessionManager implements InboundRouter {
     if (effort.data) notices.push(effort.data);
     const fast = await this.applyInitialFastMode(record, input);
     if (!fast.success) return { ok: false, step: 'fast', result: fast };
-    if (tierFollowsModel) await this.applyConfiguredPermissionMode(record, input);
+    const permission = await this.applyConfiguredPermissionMode(record, input);
+    if (permission) notices.push(permission);
     return { ok: true, notices };
+  }
+
+  /**
+   * The initial values a setup request carries (`session/new`, `session/resume`, `session/fork`), so the session answers
+   * in the state this start asks for instead of the adapter's own default followed by one setter per value — each
+   * intermediate state would be checked as if it were final (#1878: a model refused under the adapter's transient
+   * `auto`). Only the permission tier and an own model the start already names; a platform model is pinned at spawn,
+   * and a value the adapter refuses is reported by the confirming steps of `applyStartupSettings`.
+   */
+  private initialConfigMeta(input: AcpStartInput, connection: { supportsInitialConfigOptions?: boolean }): Record<string, unknown> | undefined {
+    if (!connection.supportsInitialConfigOptions) return undefined;
+    const provider = this.deps.agentHost.get(input.providerId);
+    const live = provider?.capabilities.acp.liveSettings;
+    const entries: { configId: string; value: string }[] = [];
+    const modeId = provider?.capabilities.autoApprove.modes?.[resolveSessionPermissionMode(input)]?.id;
+    if (modeId && live?.permission?.channel === 'acp-config-option' && live.permission.configId) {
+      entries.push({ configId: live.permission.configId, value: modeId });
+    }
+    const custom = input.runContext?.customModel;
+    const model = !input.platformModel && input.model
+      ? (custom?.model === input.model ? custom.runtimeOption : input.model)
+      : undefined;
+    if (model && live?.model?.channel === 'acp-config-option' && live.model.configId) {
+      entries.push({ configId: live.model.configId, value: model });
+    }
+    return entries.length > 0 ? { [INITIAL_CONFIG_OPTIONS_META]: entries } : undefined;
   }
 
   /**
@@ -1672,6 +1696,8 @@ export class SessionManager implements InboundRouter {
         if (options?.selected === wireValue) return { kind: 'already-running' };
         return { kind: 'assert', requested: input.model, wireValue };
       }
+      // The setup request may already have carried it (`initialConfigMeta`): nothing to send then.
+      if (record.cell.config.modelOptions?.selected === input.model) return { kind: 'already-running' };
       return { kind: 'assert', requested: input.model, wireValue: input.model };
     }
     // 平台模型:spawn 的注入已经带着它,只有续接一条带会话记忆的 provider 会话时才可能被顶掉。
@@ -2569,7 +2595,7 @@ export class SessionManager implements InboundRouter {
   private async applyConfiguredPermissionMode(
     record: SessionRecord,
     input: AcpStartInput
-  ): Promise<void> {
+  ): Promise<StartupNotice | null> {
     const provider = this.deps.agentHost.get(input.providerId);
     if (input.permissionMode === 'ai-review' && !provider?.capabilities.autoApprove.modes?.['ai-review']) {
       throw new Error('This harness does not support AI review');
@@ -2579,8 +2605,8 @@ export class SessionManager implements InboundRouter {
       provider?.capabilities.autoApprove.modes,
       input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
     )) throw new Error('This permission tier is unavailable for the session billing route');
-    if (provider?.capabilities.acp.sessionModes === 'none') return;
-    if (provider?.capabilities.autoApprove.kind !== 'supported') return;
+    if (provider?.capabilities.acp.sessionModes === 'none') return null;
+    if (provider?.capabilities.autoApprove.kind !== 'supported') return null;
     // 只读**权限那一维**的声明:三维各自声明(见 `LiveSettingsCapability`),量过模型那一维的家
     // 不因此就「声明了权限」—— 那一维缺席时仍走下面「未声明」那条规则。
     const permissionSetting = provider.capabilities.acp.liveSettings?.permission;
@@ -2624,7 +2650,7 @@ export class SessionManager implements InboundRouter {
           'SessionManager: provider host omits the live permission setting; session opens on the provider default permission mode',
           { sessionId: input.sessionId, providerId: input.providerId, wanted }
         );
-        return;
+        return null;
       }
       const error = new Error(
         `Provider '${input.providerId}' did not declare a live permission setting`,
@@ -2637,11 +2663,11 @@ export class SessionManager implements InboundRouter {
     // 的权限插件,表外的档在物化时就响亮失败)。这里没有可设的东西,❌ 再去找它不报的档位表。
     const bundleDeliversTier = (permissionSetting.channel === 'unsupported' || permissionSetting.channel === 'reload-session')
       && resolveUnitDelivery(provider.capabilities.sessionBundle.units.autonomy, 'acp').kind === 'native';
-    if (bundleDeliversTier) return;
+    if (bundleDeliversTier) return null;
     const options = record.cell.config.modeOptions;
     if (!options) {
       // 该档已在 spawn 那刻由会话包兑现(见上) —— grok 走这条:它一个档位都不报。
-      if (bundleDeliversFullAccess) return;
+      if (bundleDeliversFullAccess) return null;
       // 阶梯顶端 ⇒ 无论这家自己默认跑在哪一档,都不可能比用户所选的更松 ⇒ 照常开会话。
       // ❌ 不是把 throw 软化掉:更严的档走到这里仍然失败(见 isTopPermissionRung 抬头)。
       if (allowStartupDowngrade && isTopPermissionRung(wanted)) {
@@ -2650,7 +2676,7 @@ export class SessionManager implements InboundRouter {
           providerId: input.providerId,
           wanted,
         });
-        return;
+        return null;
       }
       throw new Error(
         `Provider '${input.providerId}' did not expose a permission mode for the session`
@@ -2681,7 +2707,7 @@ export class SessionManager implements InboundRouter {
       // 扁平读 —— 那会漏掉 per-surface 的家,也会与上面那道闸判得不一致。
       // ⚠️ 这一条必须排在降档之前:会话包已经兑现完全访问的家,再去 set 一个凑数的档
       // (opencode 的 build 是可写档、不是完全访问)就是把已经到手的那一档降掉。
-      if (bundleDeliversFullAccess) return;
+      if (bundleDeliversFullAccess) return null;
       // 档位对不上**不该毙掉会话**(owner 2026-09-05:「用户既然选择了以 bypass 运行,
       // 我们就不该说启动不起来」)。落到不超过用户所选、且离它最近的那一档 ——
       // 不变量与两个方向的代价见 resolvePermissionModeFallback 抬头。
@@ -2690,6 +2716,21 @@ export class SessionManager implements InboundRouter {
         ladder.map((mode) => mode.id),
         modeMap
       );
+      // Auto (AI review) is declared by this provider but not offered for the model this session runs: the person chose
+      // the model, so the model stands. The provider already runs a tier of its own fallback (claude: Accept edits for
+      // an Auto request its model cannot serve); keep it when it is no looser than Auto, and say so with a way to change
+      // the permission. A looser or unknown tier still fails below.
+      if (wanted === 'ai-review' && modeMap?.['ai-review']) {
+        const running = ladder.find((mode) => mode.id === options.selected);
+        if (running && running.rung !== 'ai-review' && running.rung !== 'full-access') {
+          this.deps.logger.warn('SessionManager: AI review is not offered for this model; the session keeps the provider tier', {
+            sessionId: input.sessionId,
+            providerId: input.providerId,
+            running: running.id,
+          });
+          return { code: 'auto-review-unavailable', detail: `AI review is not offered for this model; running '${running.id}'`, effectiveValue: running.rung };
+        }
+      }
       if (!fallback) {
         // 阶梯顶端:一档都挑不出来也照常开 —— 实际落在哪一档都不可能比完全访问更松。
         if (allowStartupDowngrade && isTopPermissionRung(wanted)) {
@@ -2699,7 +2740,7 @@ export class SessionManager implements InboundRouter {
             wanted,
             available: options.available.map((mode) => mode.id),
           });
-          return;
+          return null;
         }
         // 只剩比用户所选**更松**的档(例:只报 build 的家 + 用户选了规划)。
         // 这一格响亮失败 —— 往松的方向降是另一个方向的事故,不是降级是越权。
@@ -2725,17 +2766,14 @@ export class SessionManager implements InboundRouter {
       });
       targetId = fallback.modeId;
     }
-    if (targetId === options.selected) return;
+    if (targetId === options.selected) return null;
     const result = await record.cell.setMode(targetId, { startupOnly: true });
     if (!result.success) {
       // 切档失败之后会话到底停在哪一档,我们没有验证过 —— 拿 `options.selected` 当既成事实
       // 是假设不是读数。但阶梯顶端不需要这个读数:未知的那一档也不可能比完全访问更松,
       // 所以照常开;更严的档下这个未知就是越权风险,仍然响亮失败。
       if (!allowStartupDowngrade || !isTopPermissionRung(wanted)) {
-        // The provider's own reason rides in the message: `cause` does not survive serialization to the surface,
-        // and a reason code in it (Auto mode refused for this model) is what turns the failure into a repair.
-        const reason = result.error.cause?.message ?? result.error.message;
-        throw new Error(`Failed to apply configured permission mode '${targetId}'${reason ? `: ${reason}` : ''}`, {
+        throw new Error(`Failed to apply configured permission mode '${targetId}'`, {
           cause: result.error,
         });
       }
@@ -2747,6 +2785,7 @@ export class SessionManager implements InboundRouter {
         error: result.error,
       });
     }
+    return null;
   }
 
   /** Push new turns and in-place revisions to the single durable history writer. */
@@ -3080,11 +3119,13 @@ export class SessionManager implements InboundRouter {
   // its loopback HTTP Gugu tool surfaces through session/new without exposing the owner credential.
   // @@@2503 平台额度注入信封,与上面的 mcpServers 同源:宿主在主进程 ACP start 拦截处按会话签发,
   // 我们原样挂到 `_meta` 上。没有它(BYOK/默认会话)就一个字段都不加,请求与从前逐字节相同。
-  private buildNewSessionRequest(input: AcpStartInput): NewSessionRequest {
+  private buildNewSessionRequest(input: AcpStartInput, connection: { supportsInitialConfigOptions?: boolean }): NewSessionRequest {
+    const { _meta } = sessionOpenMeta(input);
+    const meta = { ..._meta, ...this.initialConfigMeta(input, connection) };
     return {
       cwd: input.cwd,
       mcpServers: (input.mcpServers ?? []) as NewSessionRequest['mcpServers'],
-      ...sessionOpenMeta(input),
+      ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
     };
   }
 
@@ -3096,7 +3137,8 @@ export class SessionManager implements InboundRouter {
   private buildForkSessionRequest(
     input: AcpStartInput,
     sourceProviderSessionId: string,
-    ephemeral: boolean
+    ephemeral: boolean,
+    connection: { supportsInitialConfigOptions?: boolean },
   ): ForkSessionRequest {
     // ❌ 不用 `...sessionOpenMeta(input)`:没有平台信封时它返回 `{}`,`_meta` 会整个缺席,
     // 不落历史这件事就只在「恰好走了平台额度」的会话上成立。分叉一律带信封。
@@ -3112,6 +3154,7 @@ export class SessionManager implements InboundRouter {
         ...(ephemeral ? ephemeralForkMeta(envelope) : (envelope ?? {})),
         // `forkKeepsAgent`:换计费路的分叉,同一个 agent 接着干 —— 桥 ❌ 给它补「你是分叉出来的新 agent」的交接。
         gugu: { ephemeralFork: ephemeral, ...(input.forkKeepsAgent ? { forkKeepsAgent: true } : {}) },
+        ...this.initialConfigMeta(input, connection),
       },
     };
   }
@@ -3125,11 +3168,17 @@ export class SessionManager implements InboundRouter {
    * 早已按平台会话预留 —— 正是 spec 禁止的「界面写 A、实际跑 B」,且只在**重开**这一步发作,
    * 首轮一切正常,最难被发现。(矩阵 L3-CUI 格真机复验这一条。)
    */
-  private buildLoadSessionRequest(input: AcpStartInput, providerSessionId: string): LoadSessionRequest {
+  private buildLoadSessionRequest(
+    input: AcpStartInput,
+    providerSessionId: string,
+    connection: { supportsInitialConfigOptions?: boolean },
+  ): LoadSessionRequest {
     const { _meta } = sessionOpenMeta(input);
+    const initial = this.initialConfigMeta(input, connection);
     // #980 不重放 = ACP v2 的「不带 replayFrom」。v1 适配器没有这一格,`_meta.history.replay` 是两边都认的那根线
     // (v2 通道据它决定带不带 replayFrom,Codex 适配器也认它)。
-    const meta = input.replayHistory === false ? { ..._meta, history: { replay: false } } : _meta;
+    const opened = initial ? { ..._meta, ...initial } : _meta;
+    const meta = input.replayHistory === false ? { ...opened, history: { replay: false } } : opened;
     return {
       cwd: input.cwd,
       sessionId: providerSessionId,

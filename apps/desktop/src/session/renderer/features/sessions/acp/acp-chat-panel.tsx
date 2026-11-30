@@ -225,6 +225,7 @@ const ComposerForStore = observer(function ComposerForStore({
   onScrollToBottom,
   modelMenuRequest,
   onModelMenuRequest,
+  permissionMenuRequest,
   onMembershipLockChange,
 }: {
   store: AcpChatStore;
@@ -233,6 +234,8 @@ const ComposerForStore = observer(function ComposerForStore({
   /** 面板要把模型菜单打开(「这个模型要会员」那一行上的「换模型」):每变一次开一次。 */
   modelMenuRequest: number;
   onModelMenuRequest: () => void;
+  /** 面板要把权限档菜单打开(「这个模型不支持 Auto」那一行上的「更换权限」):每变一次开一次。 */
+  permissionMenuRequest: number;
   /** 这条会话正在用的咕咕模型要开会员了(#7056):报给面板,由它挂那一行条件。null = 没有。 */
   onMembershipLockChange: (lock: { modelName: string } | null) => void;
   /** 点开一枚附件 chip 看里面是什么(#5269)。图片看图,文本看内容。 */
@@ -1222,6 +1225,7 @@ const ComposerForStore = observer(function ComposerForStore({
         effortOptionsForModel={effortOptionsForModel}
         registerModelMenuCommand={registerComposerModelCommand}
         modelMenuOpenRequest={modelMenuRequest}
+        permissionMenuOpenRequest={permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
@@ -1360,6 +1364,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   /** 「这个模型要会员」那一行:由输入框那一格判出来报上来(它手上有目录),面板只负责挂条件行(#7056)。 */
   const [membershipLock, setMembershipLock] = useState<{ modelName: string } | null>(null);
   const [modelMenuRequest, setModelMenuRequest] = useState(0);
+  const [permissionMenuRequest, setPermissionMenuRequest] = useState(0);
 
   // @@@late-view-binding (#4452) — 晚到的 transcript view 的绑定归 `useBoundChatView`。
   //
@@ -1862,6 +1867,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
+      // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
+      onChangePermission: () => setPermissionMenuRequest((value) => value + 1),
       // #7103 咕咕拒了这一轮的票:「回合失败」那一行按原因表说那一句、给那个按钮(与起会话失败同一张表)。
       // 这一行没有「重来」:要再发就是「取回指令」那一颗。
       describeRefusal: (guguReason) => {
@@ -2050,6 +2057,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           onScrollToBottom={() => viewRef.current?.scrollToBottom({ behavior: 'smooth' })}
           modelMenuRequest={modelMenuRequest}
           onModelMenuRequest={() => setModelMenuRequest((value) => value + 1)}
+          permissionMenuRequest={permissionMenuRequest}
           onMembershipLockChange={setMembershipLock}
         />
       )}

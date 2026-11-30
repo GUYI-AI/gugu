@@ -71,9 +71,11 @@ export interface LiveSettingCapability {
    */
   allowStartupDowngrade?: boolean;
   /**
-   * 这一维写进 provider 时用的 config option id —— **只给「收这个 id、却不在 `configOptions` 里报它」的家**。
+   * 这一维写进 provider 时用的 config option id,用在 provider **还没报 / 不报**这一维的时候:
+   *  · 收这个 id、却不在 `configOptions` 里报它的家(见下);
+   *  · 会话还不存在时:setup 请求随请求带初始值(`session-manager.initialConfigMeta`),那时没有活会话可读 id。
    *
-   * 平常 id 取自活会话自报的那一组(`transcript.config.modelOptions.configId`),这里不写。
+   * 活会话报了的时候,id 一律取自它自报的那一组(`transcript.config.modelOptions.configId`)。
    * 实例:copilot 1.0.82 走自定义 provider(BYOK)时,`session/new` 只报 `mode` / `allow_all`,
    * 一条 `model` 都不报;而 `session/set_config_option {configId:'model'}` 照收,
    * 下一轮送出去的 `model` 就是新值(2026-09-22 mac1 本地记录端点实测,#6182)。

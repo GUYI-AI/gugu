@@ -2069,124 +2069,145 @@ describe('AcpRuntime session manager', () => {
   });
 
   /**
-   * #1878 — a provider opens in a tier of its own (claude's bridge: `auto` when no `defaultMode` is set) and refuses,
-   * under that tier, a model it cannot review. The session's own tier must be applied before the model, on all three
-   * ways a provider session opens; a tier that depends on the model (`reviewRequirements`) is entered after it.
+   * #1878 — a provider opens in a tier of its own (claude's bridge: `auto` when no `defaultMode` is set) and checked
+   * each later setter against that transient state. An adapter that takes initial config values gets the session's
+   * tier and model on the setup request itself (new, load, fork), answers in that state, and nothing is set after.
    */
-  describe('startup settings follow the permission tier the model check depends on (#1878)', () => {
+  describe('the setup request carries the session tier and model (#1878)', () => {
     const reviewModes = {
       'read-only': { id: 'default' },
       edit: { id: 'acceptEdits' },
       'ai-review': { id: 'auto', reviewRequirements: { minimumCliVersion: '2.1.302', modelPattern: '^claude-' } },
       'full-access': { id: 'bypassPermissions' },
     };
-    const options = (mode: string, model: string) => [
+    const live = {
+      model: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'model' },
+      permission: { channel: 'acp-config-option' as const, ack: 'ack' as const, busy: 'queue-next-turn' as const, reloadRequired: false, recovery: 'none' as const, configId: 'mode', allowStartupDowngrade: true },
+    };
+    const options = (mode: string, model: string, offered = ['default', 'acceptEdits', 'auto', 'bypassPermissions']) => [
       { id: 'mode', name: 'Mode', category: 'mode' as const, type: 'select' as const, currentValue: mode,
-        options: ['default', 'acceptEdits', 'auto', 'bypassPermissions'].map((value) => ({ value, name: value })) },
+        options: offered.map((value) => ({ value, name: value })) },
       { id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: model,
         options: ['default', 'claude-opus-5-5', 'workbuddy/glm-5.3-flash'].map((value) => ({ value, name: value })) },
     ];
-    /** A provider that opens in `auto` and, like claude's review guard, refuses an unreviewable model while in it. */
-    function autoOpeningProvider(openingMode = 'auto') {
-      const h = makeAcpHarness({ autoApprove: 'supported', autoApproveModes: reviewModes });
-      const state = { mode: openingMode, model: 'default' };
-      const order: string[] = [];
-      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: unknown }) => {
-        const value = String(params.value);
-        order.push(`${params.configId}:${value}`);
-        if (params.configId === 'model' && state.mode === 'auto' && !value.startsWith('claude-')) {
-          throw new Error('gugu-models:auto-review-model-unsupported');
-        }
-        if (params.configId === 'mode') state.mode = value;
-        else state.model = value;
-        return { configOptions: options(state.mode, state.model) };
+    type Entries = { configId: string; value: string }[];
+    const entriesOf = (request: { _meta?: Record<string, unknown> }) => request._meta?.['gugu/initialConfigOptions'] as Entries | undefined;
+    /** An adapter that takes initial values and answers in the state they name. */
+    function initialConfigProvider(answer: (entries: Entries) => ReturnType<typeof options> = (entries) =>
+      options(entries.find((e) => e.configId === 'mode')?.value ?? 'auto', entries.find((e) => e.configId === 'model')?.value ?? 'default')) {
+      const h = makeAcpHarness({ autoApprove: 'supported', autoApproveModes: reviewModes, liveSettings: live });
+      h.agent.initialize.mockResolvedValue({
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {}, _meta: { 'gugu/initialConfigOptions': true } } },
       });
-      // AI review is entered through the native mode setter (see 'starts a confirmed own-account reviewer').
-      h.agent.setSessionMode.mockImplementation(async (params: { modeId: string }) => {
-        order.push(`mode:${params.modeId}`);
-        state.mode = params.modeId;
-        return {};
-      });
-      h.agent.prompt.mockImplementation(async () => {
-        order.push('prompt');
-        return { stopReason: 'end_turn' };
-      });
-      return { h, order, opened: () => options(openingMode, 'default') };
+      const configured = (request: { _meta?: Record<string, unknown> }) => ({ configOptions: answer(entriesOf(request) ?? []) });
+      h.agent.newSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => ({ sessionId: 'session-new', ...configured(request) }));
+      h.agent.loadSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => configured(request));
+      h.agent.unstable_forkSession.mockImplementation(async (request: { _meta?: Record<string, unknown> }) => ({ sessionId: 'forked-session', ...configured(request) }));
+      return h;
     }
+    const target: Entries = [{ configId: 'mode', value: 'bypassPermissions' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' }];
     const queue = [{ text: 'first prompt', origin: 'manual' as const }];
 
-    it('new session: leaves the provider auto tier before setting a model it cannot review there', async () => {
-      const { h, order, opened } = autoOpeningProvider();
-      h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-new', configOptions: opened() });
+    it('new session: one session/new carries tier and model; nothing is set afterwards', async () => {
+      const h = initialConfigProvider();
       const rt = new AcpRuntime(h.deps);
       const started = await rt.startSession(makeStartInput({
         sessionId: 'conv-new', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
       }));
       expect(isOk(started)).toBe(true);
+      expect(entriesOf(h.agent.newSession.mock.calls[0]![0])).toEqual(target);
       await h.agent.called('prompt');
-      expect(order).toEqual(['mode:bypassPermissions', 'model:workbuddy/glm-5.3-flash', 'prompt']);
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.setSessionMode).not.toHaveBeenCalled();
       await rt.dispose();
     });
 
-    it('resumed session that never prompted: the provider reopens in auto, the session tier still goes first', async () => {
-      const { h, order, opened } = autoOpeningProvider();
-      h.agent.loadSession.mockResolvedValueOnce({ configOptions: opened() });
+    it('resumed session: session/load carries them too, over the tier its transcript ended in', async () => {
+      const h = initialConfigProvider();
       const rt = new AcpRuntime(h.deps);
       const resumed = await rt.resumeSession({
         ...makeStartInput({ sessionId: 'conv-resume', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash', initialQueue: queue }),
         providerSessionId: 'session-existing',
       });
       expect(isOk(resumed)).toBe(true);
+      expect(entriesOf(h.agent.loadSession.mock.calls[0]![0])).toEqual(target);
       await h.agent.called('prompt');
-      expect(order).toEqual(['mode:bypassPermissions', 'model:workbuddy/glm-5.3-flash', 'prompt']);
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
       await rt.dispose();
     });
 
-    it('forked session: the source tier it inherits is left before the model is set', async () => {
-      const { h, order, opened } = autoOpeningProvider();
-      h.agent.initialize.mockResolvedValueOnce({
-        protocolVersion: 1,
-        agentCapabilities: { loadSession: true, sessionCapabilities: { fork: {} } },
-      });
-      h.agent.unstable_forkSession.mockResolvedValueOnce({ sessionId: 'forked-session', configOptions: opened() });
+    it('forked session: session/fork carries them', async () => {
+      const h = initialConfigProvider();
       const rt = new AcpRuntime(h.deps);
       const forked = await rt.startSession(makeStartInput({
         sessionId: 'side-chat:fork', sourceSessionId: 'source-conversation', forkFromProviderSessionId: 'source-session',
         permissionMode: 'read-only', model: 'workbuddy/glm-5.3-flash',
       }));
       expect(isOk(forked)).toBe(true);
-      expect(order).toEqual(['mode:default', 'model:workbuddy/glm-5.3-flash']);
+      expect(entriesOf(h.agent.unstable_forkSession.mock.calls[0]![0])).toEqual([
+        { configId: 'mode', value: 'default' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' },
+      ]);
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
       await rt.dispose();
     });
 
-    it('enters a tier that depends on the model only after the model is set', async () => {
-      const { h, order, opened } = autoOpeningProvider('default');
-      h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-review', configOptions: opened() });
+    it('Auto with a model it cannot review: the model stands, the session opens on the provider fallback, and says so', async () => {
+      // The adapter falls back the way Claude does for an Auto request its model cannot serve (Accept edits), and the
+      // model leaves Auto off its offered tiers.
+      const h = initialConfigProvider(() => options('acceptEdits', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
       const rt = new AcpRuntime(h.deps);
       const started = await rt.startSession(makeStartInput({
-        sessionId: 'conv-review', permissionMode: 'ai-review', model: 'claude-opus-5-5', initialQueue: queue,
+        sessionId: 'conv-auto-glm', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(entriesOf(h.agent.newSession.mock.calls[0]![0])).toEqual([
+        { configId: 'mode', value: 'auto' }, { configId: 'model', value: 'workbuddy/glm-5.3-flash' },
+      ]);
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.setSessionMode).not.toHaveBeenCalled();
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-glm'))).toContain('auto-review-unavailable');
+      await rt.dispose();
+    });
+
+    it('Auto with a model it can review starts in Auto', async () => {
+      const h = initialConfigProvider();
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-auto-claude', permissionMode: 'ai-review', model: 'claude-opus-5-5', initialQueue: queue,
       }));
       expect(isOk(started)).toBe(true);
       await h.agent.called('prompt');
-      expect(order).toEqual(['model:claude-opus-5-5', 'mode:auto', 'prompt']);
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(JSON.stringify(rt.getChatHistory('conv-auto-claude'))).not.toContain('auto-review-unavailable');
       await rt.dispose();
     });
 
-    it('says why when the target tier itself refuses the model: the reason code reaches the start failure', async () => {
-      const { h, opened } = autoOpeningProvider('default');
-      h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-review-glm', configOptions: opened() });
-      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: unknown }) => {
-        if (params.configId === 'mode') throw new Error('gugu-models:auto-review-model-unsupported');
-        return { configOptions: options('default', String(params.value)) };
-      });
-      h.agent.setSessionMode.mockRejectedValue(new Error('gugu-models:auto-review-model-unsupported'));
+    it('a looser fallback than Auto still fails the start', async () => {
+      const h = initialConfigProvider(() => options('bypassPermissions', 'workbuddy/glm-5.3-flash', ['default', 'acceptEdits', 'bypassPermissions']));
       const rt = new AcpRuntime(h.deps);
       const started = await rt.startSession(makeStartInput({
-        sessionId: 'conv-review-glm', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
+        sessionId: 'conv-auto-loose', permissionMode: 'ai-review', model: 'workbuddy/glm-5.3-flash', initialQueue: queue,
       }));
-      expect(started).toMatchObject({ success: false, error: { type: 'initialize_failed' } });
-      expect(JSON.stringify(started)).toContain('gugu-models:auto-review-model-unsupported');
+      expect(started).toMatchObject({ success: false });
       expect(h.agent.prompt).not.toHaveBeenCalled();
+      await rt.dispose();
+    });
+
+    it('an adapter without the capability gets no entries and is set one value at a time, as before', async () => {
+      const h = makeAcpHarness({ autoApprove: 'supported', autoApproveModes: reviewModes, liveSettings: live });
+      h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-plain', configOptions: options('default', 'default') });
+      h.agent.setSessionConfigOption.mockImplementation(async (params: { configId: string; value: string }) => ({
+        configOptions: params.configId === 'mode' ? options(params.value, 'workbuddy/glm-5.3-flash') : options('default', params.value),
+      }));
+      const rt = new AcpRuntime(h.deps);
+      const started = await rt.startSession(makeStartInput({
+        sessionId: 'conv-plain', permissionMode: 'full-access', model: 'workbuddy/glm-5.3-flash',
+      }));
+      expect(isOk(started)).toBe(true);
+      expect(h.agent.newSession.mock.calls[0]![0]._meta?.['gugu/initialConfigOptions']).toBeUndefined();
+      expect(h.agent.setSessionConfigOption.mock.calls.map((call) => (call[0] as { configId: string }).configId)).toEqual(['model', 'mode']);
       await rt.dispose();
     });
   });

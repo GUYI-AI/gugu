@@ -1265,6 +1265,9 @@ const enUSCoreMessages = {
     'The reasoning level picked is not accepted by this model. Running {running} instead',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
+  'transcript.sessionNotice.autoReviewUnavailable':
+    'This model does not support Auto (AI review), so this session runs under another permission. Choose a permission',
+  'transcript.sessionNotice.changePermission': 'Change permission',
   'transcript.sessionNotice.historyReverted': 'Rewound {count} turns',
   'transcript.sessionNotice.agentRenamed': '{previous} is now {running}: that name was already in use',
   'transcript.condition.harnessMissing': 'This engine is not installed yet',
@@ -2609,6 +2612,8 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'transcript.sessionNotice.modelSubstitutedUnknown': '引擎运行的不是所选模型',
   'transcript.sessionNotice.effortUnavailable': '此模型不支持所选推理档位，当前使用的是 {running}',
   'transcript.sessionNotice.modelLeaksToolMarkers': '{running} 的回复中可能出现工具调用标记。工具照常执行，更换模型可避免此问题',
+  'transcript.sessionNotice.autoReviewUnavailable': '这个模型不支持 Auto（AI 审查），本会话暂用其他权限档。请换一个权限档',
+  'transcript.sessionNotice.changePermission': '更换权限',
   'transcript.sessionNotice.historyReverted': '已退回 {count} 轮',
   'transcript.sessionNotice.agentRenamed': '{previous} 已改名为 {running}：原名称已被使用',
   'transcript.condition.harnessMissing': '尚未安装此引擎',

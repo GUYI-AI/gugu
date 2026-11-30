@@ -23,12 +23,7 @@ export function claudeAutoReviewAvailable(version: string | undefined, model: st
  * one the CLI runs Auto mode on (anything but Claude 4.5 and older), on a CLI that honours the named reviewer.
  */
 export function claudeGatewayReviewAvailable(version: string | undefined, model: string | null | undefined): boolean {
-  return !!model && claudeReviewVersionAllowed(version) && !cliRefusesAutoMode(model);
-}
-
-/** Whether this executable can run Auto mode on any model at all (the version half of the requirements). */
-export function claudeReviewVersionAllowed(version: string | undefined): boolean {
-  return meetsReviewModeVersion(CLAUDE_PERMISSION_MODES['ai-review'].reviewRequirements, version);
+  return !!model && meetsReviewModeVersion(CLAUDE_PERMISSION_MODES['ai-review'].reviewRequirements, version) && !cliRefusesAutoMode(model);
 }
 
 /** Resolve current or target aliases from the same native model choices. */
