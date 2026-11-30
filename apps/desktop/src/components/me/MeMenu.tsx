@@ -5,8 +5,7 @@ import { observer } from 'mobx-react-lite'
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
-import { LOCAL_HOST, marketUpdates, updateCountOf, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
-import { useReplica } from '../../lib/replica'
+import { LOCAL_HOST, useInstalledApps, type InstalledApps, type RailApp } from '../../session/renderer/features/extensions/installed-extensions'
 import { AppConversationUnread } from '../extensionBundle/AppConversationUnread'
 import { extensionSurfaceStore } from '../../session/renderer/features/extensions/extension-surface-store'
 import { appIsRunning, openApp, openAppInWindow, quitApp, unpinFromDock } from '../../session/renderer/features/extensions/app-dock'
@@ -218,7 +217,7 @@ function MeRow({ icon, label, keyHint, badge, onClick, testId }: { icon: ReactNo
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar (with my name when it is open) opens my menu — who I am, my
  * credits and the full usage, 联系人, 市场, the dock's Apps, 设置 and, when there is one, the update. It takes every place
- * the far-left rail had; a dot on my avatar says one of them wants me (a contact request, an App update).
+ * the far-left rail had; a dot on my avatar says a contact request waits.
  */
 const MeButton = observer(function MeButton({ rail, onTabChange, pendingContactsCount }: MeMenuProps & { rail: boolean }) {
   const { t } = useTranslation('main')
@@ -230,10 +229,6 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const keyboard = useShortcutOverrides()
   const hotkeyText = (id: CommandId) => { const hotkey = getEffectiveHotkey(id, keyboard); return hotkey ? formatHotkeyText(hotkey) : undefined }
-  const updates = useReplica(marketUpdates, [LOCAL_HOST])
-  const installed = useInstalledApps(LOCAL_HOST)
-  const apps = installed.state === 'value' ? installed.value : null
-  const updateCount = apps && updates.state === 'value' && updates.value.summary ? updateCountOf(updates.value.summary, apps) : null
   const name = user?.nickname ?? ''
   const close = () => setOpen(false)
   const showSessions = () => onTabChange('tasks')
@@ -244,7 +239,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
         <Popover.Trigger type="button" className={cn('gg-me-trigger', rail && 'gg-me-trigger-rail')} aria-label={t('shell.accountMenu')} data-on={open || undefined} data-testid="me-menu-trigger">
           <span className="relative flex">
             {face(rail ? 36 : 34)}
-            {((pendingContactsCount > 0) || (updateCount ?? 0) > 0) && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
+            {pendingContactsCount > 0 && <span className="gg-sidebar-badge gg-me-trigger-badge" aria-hidden="true" />}
           </span>
           {!rail && <span className="gg-me-trigger-name">{name}</span>}
         </Popover.Trigger>
@@ -268,7 +263,7 @@ const MeButton = observer(function MeButton({ rail, onTabChange, pendingContacts
           <div className="gg-me-blk">
             <MeRow icon={<UserRound size={19} />} label={t('shell.contactsMenu')} keyHint={hotkeyText('app.goContacts')} badge={pendingContactsCount}
               testId={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
-            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />} badge={updateCount}
+            <MeRow icon={<AppsIcon />} label={t('shell.apps')} keyHint={<ChevronRight size={14} />}
               testId={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
             <MeApps showSessions={showSessions} close={close} />
             <div className="gg-me-sep" />

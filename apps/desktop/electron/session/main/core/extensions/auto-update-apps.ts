@@ -1,4 +1,6 @@
 import { autoUpdatesFrom } from '@shared/extensions/market-entries';
+import { appsAutoUpdatedChannel, type AppsAutoUpdated } from '@shared/extensions/marketEvents';
+import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { extensionsService } from './extensions-root';
 import { installExtensionFromMarket, type MarketInstallDependencies } from './extension-market-install';
@@ -15,15 +17,23 @@ import type { CloudExtensionMarket } from './market-catalog';
  * yes the press it would be (`return`, then `given` on these bytes): no second way to land an App.
  *
  * When: whenever the market's index comes in changed (opening the 「App」 page, an install), and once a start — no timer
- * (product spec: ❌ 轮询; gugu's own update restarts it often enough).
+ * (product spec: ❌ 轮询; gugu's own update restarts it often enough). An App with a page open is not changed under it
+ * (owner 11-30): it waits for its last page to close (`pageClosed`), so the next open is the new version.
+ * What a pass did, and what waits for the person, goes to the window as one notice each (`appsAutoUpdatedChannel`).
  */
 
 export interface AutoUpdateDependencies extends MarketInstallDependencies {
   market?: Pick<CloudExtensionMarket, 'updatesFor' | 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
+  /** Whether the App has a page open now (extension-bridge's bindings). */
+  hasOpenPage?: (extensionId: string) => boolean;
 }
 
+/** Apps whose update waits for their last page to close. */
+const waitingForClose = new Set<string>();
+
 /** One pass: what is updated here now. Each App on its own — one that fails is logged and the rest go on. */
-export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = {}): Promise<{ id: string; from: string; version: string }[]> {
+export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = {}): Promise<AppsAutoUpdated> {
+  const hasOpenPage = dependencies.hasOpenPage ?? (await import('./extension-bridge')).hasOpenPage;
   const market = dependencies.market ?? (await import('./market-catalog-root')).cloudExtensionMarket();
   const service = extensionsService();
   const origins = service.origins();
@@ -34,8 +44,8 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
     ...extensions.map(({ manifest }) => ({ id: manifest.id, version: manifest.version })),
     ...invalid.flatMap(({ dirName }) => service.olderInterface(dirName) ?? []).map(({ id, version }) => ({ id, version })),
   ].filter(({ id }) => origins[id] === 'market' && service.isEnabled(id) && !off.has(id));
-  if (eligible.length === 0) return [];
-  const updated: { id: string; from: string; version: string }[] = [];
+  const pass: AppsAutoUpdated = { updated: [], asks: [] };
+  if (eligible.length === 0) return pass;
   for (const update of autoUpdatesFrom(await market.updatesFor(eligible), eligible)) {
     const ref = { extensionId: update.id, version: update.version };
     try {
@@ -43,23 +53,37 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
       const offered = await market.entry(update.id);
       if (offered?.version === update.version && installPlan(service, offered.manifest, 'market').asks) {
         log.info('auto-update: waits for the person (it asks for more)', update);
+        pass.asks.push(update);
         continue;
       }
+      if (hasOpenPage(update.id)) {
+        log.info('auto-update: waits for its page to close', update);
+        waitingForClose.add(update.id);
+        continue;
+      }
+      waitingForClose.delete(update.id);
       const handed = await installExtensionFromMarket({ ref, consent: { kind: 'return' } }, { ...dependencies, market });
       if (handed.outcome !== 'ask') throw new Error(`the market install answered ${handed.outcome}`);
       if (handed.asks) {
         log.info('auto-update: waits for the person (it asks for more)', update);
+        pass.asks.push(update);
         continue;
       }
       const done = await installExtensionFromMarket({ ref, consent: { kind: 'given', digest: handed.ask.manifestDigest } }, { ...dependencies, market });
       if (!done.installed) throw new Error(`the market install answered ${done.outcome}`);
       log.info('auto-update: updated', update);
-      updated.push(update);
+      pass.updated.push(update);
     } catch (error) {
       log.warn('auto-update: not updated', { ...update, error: error instanceof Error ? error.message : String(error) });
     }
   }
-  return updated;
+  return pass;
+}
+
+/** An App's page went away (extension-bridge): its last one, and an update waits for that — the pass runs now. */
+export function pageClosed(extensionId: string, stillOpen: boolean): void {
+  if (stillOpen || !waitingForClose.has(extensionId)) return;
+  void autoUpdateApps();
 }
 
 let running: Promise<void> | null = null;
@@ -74,7 +98,11 @@ export function autoUpdateApps(): Promise<void> {
   running = (async () => {
     do {
       again = false;
-      await autoUpdateAppsOnce().catch((error: unknown) => log.warn('auto-update: the pass stopped', { error: String(error) }));
+      const pass = await autoUpdateAppsOnce().catch((error: unknown) => {
+        log.warn('auto-update: the pass stopped', { error: String(error) });
+        return null;
+      });
+      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) events.emit(appsAutoUpdatedChannel, pass);
     } while (again);
   })().finally(() => {
     running = null;
