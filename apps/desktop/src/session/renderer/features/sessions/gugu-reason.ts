@@ -45,6 +45,7 @@ const GUGU_REASONS: Record<GuguCatalogReason, GuguReasonCopy> = {
   'team-monthly-cap-reached': { copy: 'transcript.teamMonthlyCapReached', action: null },
   'team-credits-exhausted': { copy: 'transcript.teamCreditsExhausted', action: null },
   'key-rejected': { copy: 'guguCatalog.reason.key-rejected', action: 'model-settings' },
+  'auto-review-model-unsupported': { copy: 'guguCatalog.reason.auto-review-model-unsupported', action: 'switch-model' },
 };
 
 export function guguReasonCopy(kind: GuguCatalogReason): GuguReasonCopy {

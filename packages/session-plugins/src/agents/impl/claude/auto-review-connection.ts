@@ -3,7 +3,8 @@ import type { AcpAgentApi, AcpClientFactory, AcpProcessIo } from '@gugu/session-
 import { flattenSelectOptions } from '@gugu/session-core/acp';
 import { connectStdioAcpV2 } from '../../helpers/acp-v2';
 import { createClaudeSessionDecoder } from './acp-transform';
-import { claudeReviewConfig, claudeReviewModelAllowed, type ClaudeReviewVerdict } from './auto-review';
+import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
+import { claudeReviewConfig, claudeReviewModelAllowed, claudeReviewVersionAllowed, type ClaudeReviewVerdict } from './auto-review';
 
 /** A connection is pinned to the actual executable selected at launch, including after reconnect. */
 export function connectClaudeWithReview(io: AcpProcessIo, toClient: AcpClientFactory, version?: string, verdict: ClaudeReviewVerdict = {}): AcpAgentApi {
@@ -42,10 +43,20 @@ export function connectClaudeWithReview(io: AcpProcessIo, toClient: AcpClientFac
         : params);
     } };
   }, createClaudeSessionDecoder());
+  const hostResolved = autoReviewAllowed !== undefined;
+  // The model is why Auto mode is refused only when this executable could review some model: say so with a reason code
+  // the surfaces turn into a repair (pick another model or permission), not a bare start failure (#1878).
+  const modelRefused = (options: readonly SessionConfigOption[], model: string | undefined) =>
+    claudeReviewVersionAllowed(version) && !claudeReviewModelAllowed(options, version, model, hostResolved);
   const assertAuto = (id: string) => {
     if (autoReviewAllowed === false) throw new Error('AI review is unavailable for this connection');
-    const mode = configs.get(id)?.find(option => option.category === 'mode' && option.type === 'select');
+    const current = configs.get(id) ?? [];
+    const mode = current.find(option => option.category === 'mode' && option.type === 'select');
     if (mode?.type !== 'select' || !flattenSelectOptions(mode.options).some(option => option.value === 'auto')) {
+      const model = current.find(option => option.category === 'model' && option.type === 'select');
+      if (model?.type === 'select' && modelRefused(current, model.currentValue)) {
+        throw new Error(guguCatalogReasonCode('auto-review-model-unsupported'));
+      }
       throw new Error('AI review is unavailable for this session executable and model');
     }
   };
@@ -65,8 +76,10 @@ export function connectClaudeWithReview(io: AcpProcessIo, toClient: AcpClientFac
       const mode = current?.find(option => option.category === 'mode' && option.type === 'select');
       const model = current?.find(option => option.category === 'model');
       if (params.configId === model?.id && mode?.type === 'select' && mode.currentValue === 'auto'
-        && !claudeReviewModelAllowed(current ?? [], version, typeof params.value === 'string' ? params.value : undefined, autoReviewAllowed !== undefined)) {
-        throw new Error('Change permissions before selecting a model without AI review support');
+        && !claudeReviewModelAllowed(current ?? [], version, typeof params.value === 'string' ? params.value : undefined, hostResolved)) {
+        throw new Error(claudeReviewVersionAllowed(version)
+          ? guguCatalogReasonCode('auto-review-model-unsupported')
+          : 'AI review is unavailable for this session executable and model');
       }
       const result = await api.setSessionConfigOption!(params);
       return { ...result, ...(result.configOptions ? { configOptions: filter(params.sessionId, result.configOptions) } : {}) };

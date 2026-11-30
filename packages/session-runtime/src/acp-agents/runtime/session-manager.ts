@@ -73,7 +73,7 @@ import {
 } from '@gugu/session-core/acp';
 import { resolveUnitDelivery } from '@gugu/session-core/agents/plugins';
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
-import type { Lease, Result, SerializedError } from '@gugu/session-shared';
+import type { Err, Lease, Result, SerializedError } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { acquireAsResult } from '@gugu/session-wire/util';
@@ -907,27 +907,13 @@ export class SessionManager implements InboundRouter {
           configOptions: response.configOptions,
           availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
         });
-        const forkModelResult = await this.applyInitialModel(record, input, 'existing-provider-session', response.configOptions);
-        if (!forkModelResult.success) {
-          this.removeRecord(input.sessionId, false, false, true);
+        const forkSettings = await this.applyStartupSettings(record, input, 'existing-provider-session', response.configOptions);
+        if (!forkSettings.ok) {
+          this.removeRecord(input.sessionId, false, false, forkSettings.step === 'model');
           await acquired.release();
-          return forkModelResult;
+          return forkSettings.result;
         }
-        if (forkModelResult.data) startupNotices.push(forkModelResult.data);
-        const forkEffortResult = await this.applyInitialEffort(record, input);
-        if (!forkEffortResult.success) {
-          this.removeRecord(input.sessionId, false);
-          await acquired.release();
-          return forkEffortResult;
-        }
-        if (forkEffortResult.data) startupNotices.push(forkEffortResult.data);
-        const fastResult = await this.applyInitialFastMode(record, input);
-        if (!fastResult.success) {
-          this.removeRecord(input.sessionId, false);
-          await acquired.release();
-          return fastResult;
-        }
-        await this.applyConfiguredPermissionMode(record, input);
+        startupNotices.push(...forkSettings.notices);
         record.cell.applySessionReady();
         Object.assign(record, { phase: 'ready' });
       } else if (loadProviderSessionId && reattach) {
@@ -966,29 +952,15 @@ export class SessionManager implements InboundRouter {
             configOptions: response.configOptions,
             availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
           });
-          const modelResult = await this.applyInitialModel(record, input, 'existing-provider-session', response.configOptions);
-          if (!modelResult.success) {
-            // 只剩 invalid_state 走这里 —— 那是「这条会话已经不在了」这个生命周期事实,
+          const settings = await this.applyStartupSettings(record, input, 'existing-provider-session', response.configOptions);
+          if (!settings.ok) {
+            // 模型那一步只剩 invalid_state 走这里 —— 那是「这条会话已经不在了」这个生命周期事实,
             // 不是配置问题。❌ 不回落到 session/new 重开一条。
-            this.removeRecord(input.sessionId, false, false, true);
+            this.removeRecord(input.sessionId, false, false, settings.step === 'model');
             await acquired.release();
-            return modelResult;
+            return settings.result;
           }
-          if (modelResult.data) startupNotices.push(modelResult.data);
-          const effortResult = await this.applyInitialEffort(record, input);
-          if (!effortResult.success) {
-            this.removeRecord(input.sessionId, false);
-            await acquired.release();
-            return effortResult;
-          }
-          if (effortResult.data) startupNotices.push(effortResult.data);
-          const fastResult = await this.applyInitialFastMode(record, input);
-          if (!fastResult.success) {
-            this.removeRecord(input.sessionId, false);
-            await acquired.release();
-            return fastResult;
-          }
-          await this.applyConfiguredPermissionMode(record, input);
+          startupNotices.push(...settings.notices);
           if (!initialQueueAdmitted) {
             const queueResult = this.queueInitialPrompts(record);
             if (!queueResult.success) {
@@ -1147,13 +1119,13 @@ export class SessionManager implements InboundRouter {
           configOptions: response.configOptions,
           availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
         });
-        const modelResult = await this.applyInitialModel(record, input, 'new-session', response.configOptions);
-        if (!modelResult.success) {
-          this.removeRecord(input.sessionId, false, false, true);
+        const settings = await this.applyStartupSettings(record, input, 'new-session', response.configOptions);
+        if (!settings.ok) {
+          this.removeRecord(input.sessionId, false, false, settings.step === 'model');
           await acquired.release();
-          return modelResult;
+          return settings.result;
         }
-        if (modelResult.data) startupNotices.push(modelResult.data);
+        startupNotices.push(...settings.notices);
         const opening = record.cell.config.modelOptions?.selected;
         if (opening && this.deps.agentHost.resolveAcp(input.providerId)?.behavior.modelsLeakingToolCallMarkers?.includes(opening)) {
           startupNotices.push({
@@ -1162,20 +1134,6 @@ export class SessionManager implements InboundRouter {
             effectiveValue: opening,
           });
         }
-        const effortResult = await this.applyInitialEffort(record, input);
-        if (!effortResult.success) {
-          this.removeRecord(input.sessionId, false);
-          await acquired.release();
-          return effortResult;
-        }
-        if (effortResult.data) startupNotices.push(effortResult.data);
-        const fastResult = await this.applyInitialFastMode(record, input);
-        if (!fastResult.success) {
-          this.removeRecord(input.sessionId, false);
-          await acquired.release();
-          return fastResult;
-        }
-        await this.applyConfiguredPermissionMode(record, input);
         if (loadProviderSessionId && !initialQueueAdmitted) {
           const queueResult = this.queueInitialPrompts(record);
           if (!queueResult.success) {
@@ -1481,6 +1439,42 @@ export class SessionManager implements InboundRouter {
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+  }
+
+  /**
+   * The startup settings of a provider session — new, loaded or forked alike — applied in dependency order.
+   *
+   * A provider opens in a permission tier of its own, not the session's: claude's bridge opens in `auto` when the user
+   * set no `permissions.defaultMode`. And a tier can constrain the model: under `auto` claude refuses a model it cannot
+   * review. So the session's tier goes first — the provider leaves its own tier before the model changes, and a model
+   * is judged under the tier the session will run. A tier that itself depends on the model (it declares
+   * `reviewRequirements`) is entered after the model instead, so its admission is judged on the model the session runs.
+   *
+   * On failure `step` names the setting that failed; the caller tears the start down.
+   */
+  private async applyStartupSettings(
+    record: SessionRecord,
+    input: AcpStartInput,
+    origin: 'new-session' | 'existing-provider-session',
+    providerConfigOptions?: readonly SessionConfigOption[] | null
+  ): Promise<
+    | { ok: true; notices: StartupNotice[] }
+    | { ok: false; step: StartupSettingDimension; result: Err<InvalidStateError | SetConfigFailedError> }
+  > {
+    const modes = this.deps.agentHost.get(input.providerId)?.capabilities.autoApprove.modes;
+    const tierFollowsModel = modes?.[resolveSessionPermissionMode(input)]?.reviewRequirements !== undefined;
+    if (!tierFollowsModel) await this.applyConfiguredPermissionMode(record, input);
+    const notices: StartupNotice[] = [];
+    const model = await this.applyInitialModel(record, input, origin, providerConfigOptions);
+    if (!model.success) return { ok: false, step: 'model', result: model };
+    if (model.data) notices.push(model.data);
+    const effort = await this.applyInitialEffort(record, input);
+    if (!effort.success) return { ok: false, step: 'effort', result: effort };
+    if (effort.data) notices.push(effort.data);
+    const fast = await this.applyInitialFastMode(record, input);
+    if (!fast.success) return { ok: false, step: 'fast', result: fast };
+    if (tierFollowsModel) await this.applyConfiguredPermissionMode(record, input);
+    return { ok: true, notices };
   }
 
   /**
@@ -2738,7 +2732,10 @@ export class SessionManager implements InboundRouter {
       // 是假设不是读数。但阶梯顶端不需要这个读数:未知的那一档也不可能比完全访问更松,
       // 所以照常开;更严的档下这个未知就是越权风险,仍然响亮失败。
       if (!allowStartupDowngrade || !isTopPermissionRung(wanted)) {
-        throw new Error(`Failed to apply configured permission mode '${targetId}'`, {
+        // The provider's own reason rides in the message: `cause` does not survive serialization to the surface,
+        // and a reason code in it (Auto mode refused for this model) is what turns the failure into a repair.
+        const reason = result.error.cause?.message ?? result.error.message;
+        throw new Error(`Failed to apply configured permission mode '${targetId}'${reason ? `: ${reason}` : ''}`, {
           cause: result.error,
         });
       }
