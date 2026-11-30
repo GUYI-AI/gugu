@@ -11,7 +11,10 @@ import { useEffect, useSyncExternalStore } from 'react'
 
 /** 内层侧栏「话题」那一格在 lib/shellSlots 里的键前缀:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const INNER_SIDEBAR_TOPICS_SLOT_PREFIX = 'inner-topics:'
-export const innerSidebarTopicsSlotKey = (chatId: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}`
+/** One slot per column (`place`: its block): the same group can be the home of two blocks on one screen. */
+export const innerSidebarTopicsSlotKey = (chatId: string, place: string) => `${INNER_SIDEBAR_TOPICS_SLOT_PREFIX}${chatId}#${place}`
+/** The chat a topics slot key is for. */
+export const innerSidebarTopicsSlotChat = (key: string) => key.slice(INNER_SIDEBAR_TOPICS_SLOT_PREFIX.length).split('#')[0]
 
 export type InnerSidebarTopicsView = {
   readonly chatId: string
@@ -57,29 +60,25 @@ export function setInnerSidebarTopicsAll(chatId: string | null): void {
   write(TOPICS_ALL_KEY, TOPICS_ALL_EVENT, chatId)
 }
 
+/** 此刻话题全部摊开的那个对话(不订阅)。 */
+export const readInnerSidebarTopicsAll = (): string | null => read<string>(TOPICS_ALL_KEY)
+
 /** 此刻话题全部摊开的那个对话;没有 = null。 */
 export function useInnerSidebarTopicsAll(): string | null {
   return useSyncExternalStore(subscribeTopicsAll, () => read<string>(TOPICS_ALL_KEY), () => null)
 }
 
-/** 壳:话题读数(整份替换;没变不通知)。 */
+/** 壳:一个对话的话题读数(每个对话一份,几列同时在屏上各读各的;没变不通知)。 */
 export function publishInnerSidebarTopicsView(next: InnerSidebarTopicsView): void {
-  const current = read<InnerSidebarTopicsView>(TOPICS_VIEW_KEY)
-  if (
-    current &&
-    current.chatId === next.chatId &&
-    current.total === next.total &&
-    current.calling === next.calling
-  ) return
-  write(TOPICS_VIEW_KEY, TOPICS_VIEW_EVENT, next)
+  const views = read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY) ?? {}
+  const current = views[next.chatId]
+  if (current && current.total === next.total && current.calling === next.calling) return
+  write(TOPICS_VIEW_KEY, TOPICS_VIEW_EVENT, { ...views, [next.chatId]: next })
 }
 
 /** 会话页:这个对话的话题读数;壳还没说过(那一格还没画上)= null。 */
 export function useInnerSidebarTopicsView(chatId: string): InnerSidebarTopicsView | null {
-  return useSyncExternalStore(subscribeTopicsView, () => {
-    const view = read<InnerSidebarTopicsView>(TOPICS_VIEW_KEY)
-    return view?.chatId === chatId ? view : null
-  }, () => null)
+  return useSyncExternalStore(subscribeTopicsView, () => read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY)?.[chatId] ?? null, () => null)
 }
 
 /** 会话页:这一列在这个窗口里有没有(收起着也算有:展开钮就在)。没变不通知。 */

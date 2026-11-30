@@ -40,6 +40,19 @@ describe('which record turn is the runtime turn', () => {
   });
 });
 
+describe('a turn that only compacts', () => {
+  // A `/compact` turn: the person's line is the host's own (unrecorded), the agent numbered only its compaction.
+  const compaction = (id: string, compactionId: string, extra: Partial<TranscriptTurn> = {}): TranscriptTurn => ({
+    id, seq: 0, initiator: 'user', ...extra,
+    items: [{ kind: 'compaction', id: `${id}:compaction:${compactionId}`, seq: 0, compactionId, status: 'completed', summary: '', startedAt: 0 }],
+  } as TranscriptTurn);
+  it('is the record turn that holds the same compaction, and not one holding another', () => {
+    const live = { ...compaction('S:turn:1', 'cmp_1'), outcome: undefined } as TranscriptTurn;
+    expect(sameTurnAs(live)(compaction('rec-2', 'cmp_1', { outcome: { kind: 'done' } }))).toBe(true);
+    expect(sameTurnAs(live)(compaction('rec-3', 'cmp_2', { outcome: { kind: 'done' } }))).toBe(false);
+  });
+});
+
 describe('a turn its runtime ended is shown until the record holds it', () => {
   const none = new Set<string>();
   const ended = turn('S:turn:1', 'second', { tool: 'call-2' });

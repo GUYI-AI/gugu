@@ -6,7 +6,7 @@ import {
   type Session,
 } from '@shared/core/sessions/sessions';
 import { attachAgentToSession } from './attach-agent-to-session';
-import { mapSessionRowToSession } from './utils';
+import { mapSessionRowToSession, recordedSessionModelOption } from './utils';
 
 export type ForkSessionParams = {
   projectId: string;
@@ -74,7 +74,7 @@ export async function forkSession(params: ForkSessionParams): Promise<Session> {
     },
     // 分叉照抄源会话的权限档 —— 分出来的会话不该比原来更放权,也不该更受限。
     ...(source.permissionMode !== undefined && { permissionMode: source.permissionMode }),
-    model: source.model,
+    model: recordedSessionModelOption(source),
     runtime: source.runtime ?? 'pty',
     // 源会话还没启动过时它没有 provider 会话 id。
     // pty:退回自己的 id —— 与产品里 pty 首启认领 session_id 的口径一致(那条 id 就是它的)。

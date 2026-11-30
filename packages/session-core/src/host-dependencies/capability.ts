@@ -93,6 +93,8 @@ const vendorManifestPlatformsSchema = z.record(
   z.string().regex(/^[A-Za-z0-9_.-]+$/),
 );
 
+const githubRepoSchema = z.templateLiteral([z.string(), '/', z.string()]);
+
 /**
  * 一个 harness 的**哪条腿**要跑这个程序(与渲染层 `SessionpageLeg` 同一对值,插件契约)。
  * 伴随程序(`companions`)按腿认领;没被认领的腿跑主程序。
@@ -172,6 +174,20 @@ export const installOptionSchema = z.object({
             /** 归档载荷里可执行文件的相对路径(POSIX)。裸文件载荷不读它。 */
             archiveExecutable: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_./-]*$/),
           }),
+          /**
+           * · `github-release`: the vendor publishes per-platform archives as assets of its latest GitHub release.
+           *   Version = the release tag, URL and SHA-256 = that asset's `browser_download_url` and `digest`; mise's
+           *   http backend downloads and verifies it, the same path as `vendor-manifest`. The update check reads the
+           *   same release (releaseSource `github`).
+           */
+          z.object({
+            kind: z.literal('github-release'),
+            repo: githubRepoSchema,
+            /** `<platform>-<arch>[-musl]` → asset file name in the release. Only the cells the vendor publishes. */
+            assets: vendorManifestPlatformsSchema,
+            /** Executable inside the archive (POSIX); on Windows an extensionless name gets `.exe`. */
+            archiveExecutable: z.string().regex(/^[A-Za-z0-9_.][A-Za-z0-9_./-]*$/),
+          }),
         ]),
       }),
     ])
@@ -213,7 +229,7 @@ export const releaseSourceSchema = z.discriminatedUnion('kind', [
     manifest: vendorManifestUrlSchema,
     platforms: vendorManifestPlatformsSchema,
   }),
-  z.object({ kind: z.literal('github'), repo: z.templateLiteral([z.string(), '/', z.string()]) }),
+  z.object({ kind: z.literal('github'), repo: githubRepoSchema }),
   z.object({ kind: z.literal('none') }),
 ]);
 export type ReleaseSource = z.output<typeof releaseSourceSchema>;
@@ -272,6 +288,12 @@ const hostDependencyBaseSchema = z.object({
   /** Skip executing the CLI after resolving its path.
    *  Use for CLIs whose version command has project-local side effects. */
   skipVersionProbe: z.boolean().optional(),
+  /**
+   * `node-script`: the program is a Node script the plugin runs with its own Node (zcode's `zcode.cjs`).
+   * Discovery accepts only `.js`/`.cjs`/`.mjs` files or files with a `node` shebang; a native executable of
+   * the same name (the ZCode desktop app the .deb links as `/usr/bin/zcode`) is skipped. Absent = any file.
+   */
+  programKind: z.literal('node-script').optional(),
   /** Vendor locations tried after PATH. Windows installers can declare an InstallLocation key under Software. */
   knownPaths: z.object({
     macos: knownPathList.optional(),

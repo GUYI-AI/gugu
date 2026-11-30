@@ -364,33 +364,24 @@ it('dragging the divider reads the workspace\'s style once, ❌ on every move (e
   }
 });
 
-it('full view: one page at a time, the capsule brings the conversation back; narrow: still two cards side by side', async () => {
-  const { inside, workspace, chat, tool, mode, width } = await mountWorkspace(undefined, true);
+it('full view: one row, the tools\' strip with the block\'s buttons, no conversation head; narrow: still two cards side by side', async () => {
+  const { inside, workspace, chat, tool, mode } = await mountWorkspace(undefined, true);
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
   const originalChat = chat(), originalTool = tool();
   const capsule = () => inside('[data-chat-workspace-header] [data-chat-workspace-title]');
   const card = () => document.querySelector('[data-chat-workspace-test-card]');
-  const away = async (why: string) => {
-    await userEvent.click(page.getByText('工具页签', { exact: true }));
-    await until(why, () => tool()?.closest('[inert]') === null && !!chat()?.closest('[inert]'));
-    expect(capsule()!.hasAttribute('data-tab-away')).toBe(true);
-    expect(inside('[data-chat-tool-strip] [data-chat-workspace-title]'), 'the strip holds only the tools').toBeNull();
-  };
-  const back = async (why: string) => {
-    // Away, a press on the capsule brings the conversation back, ❌ its card; showing, the next press opens the card.
-    await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-    await until(why, () => chat()?.closest('[inert]') === null);
-    expect(card()).toBeNull();
-    expect(capsule()!.hasAttribute('data-tab-away')).toBe(false);
-  };
   await act(() => workspace.setChatToolLayout('full'));
   await mode('full');
-  await away('full: the tool takes the page');
-  await back('full: the conversation returns');
-  await until('at the full width', () => width(chat()), value => value === 800);
-  expect(workspace.chatWorkspaceMode).toBe('full');
-  await act(() => workspace.setChatToolLayout('split'));
+  await until('full: the tool takes the page', () => tool()?.closest('[inert]') === null);
+  expect(capsule(), 'full: no conversation head over the strip').toBeNull();
+  const header = inside('[data-chat-workspace-header]')!.getBoundingClientRect();
+  const strip = inside('[data-chat-tool-strip]')!.getBoundingClientRect();
+  expect([header.height, strip.top], 'full: one row, the tools\' strip').toEqual([46, header.top]);
+  expect(inside('[data-chat-workspace-header]')!.textContent, 'full: the block\'s buttons end the row').toContain('聊天操作');
+  await userEvent.click(page.getByRole('button', { name: '退出完整视图' }));
+  await mode('split');
+  await until('the conversation is back beside the tools', () => chat()?.closest('[inert]') === null && tool()?.closest('[inert]') === null);
   await act(() => { inside('[data-chat-workspace-test-main]')!.style.width = '380px'; });
   // Narrow is no special case: the two cards stay side by side, both pages live, each just narrower.
   await until('narrow, both cards side by side', () => {
@@ -399,9 +390,8 @@ it('full view: one page at a time, the capsule brings the conversation back; nar
       && chatBox.width > 0 && toolBox.width > 0 && toolBox.right <= 381;
   });
   expect(workspace.narrow).toBe(false);
-  expect(capsule()!.hasAttribute('data-tab-away'), 'both show: the capsule is not away').toBe(false);
   await userEvent.click(page.getByRole('button', { name: '聊天标题', exact: true }));
-  await until('showing, the capsule opens its card', () => !!card());
+  await until('the capsule opens its card', () => !!card());
   expect(chat()).toBe(originalChat);
   expect(tool()).toBe(originalTool);
 });

@@ -112,7 +112,7 @@ import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/cont
 import { IconButton } from '../components/ui/IconButton'
 import { Settings } from '@/lib/icons'
 import { parseExtensionTabKind } from '../session/shared/extensions/manifest'
-import { followLink, openLink } from '../lib/guguLinks'
+import { chatShowingFile, followLink, openLink, openWithPlace } from '../lib/guguLinks'
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
@@ -295,7 +295,7 @@ function InnerLayout({
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
   useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
-    openSender: (target, sourceChatId) => handleSwitchToChat(target, undefined, sourceChatId, true),
+    openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
     openAppDetail: target => {
       if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
       setAppDetail(target)
@@ -348,11 +348,6 @@ function InnerLayout({
   const backFromPhoneChat = useCallback(() => {
     if (!phoneChatPage.current?.back()) navigateMobile(leavePhoneChat, 'pop')
   }, [leavePhoneChat])
-  const [newProjectRequest, setNewProjectRequest] = useState(0)
-  const openNewProject = useCallback(() => navigateMobile(() => {
-    setActiveTab('contacts')
-    setNewProjectRequest((n) => n + 1)
-  }, 'push'), [setActiveTab])
   const shownChatId = activeTab === 'chats' && !showCreateSurface && (!mobile || phoneChatShown) ? activeChatId : null
   useReportChatOnScreen(shownChatId)
   // showSessionCreate already derives "closed" the instant activeTab leaves 'chats', but the underlying state must
@@ -642,8 +637,8 @@ function InnerLayout({
   }, [mobile, openChatBlock, readChats, t])
   useEffect(() => {
     const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
-      const addressed = readChats().chats.find((candidate) => candidate.id === chatId)
-      const chat = resource && mobile && addressed?.kind === 'topic' ? readChats().chats.find((candidate) => candidate.id === addressed.source_chat_id) : addressed
+      // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
+      const chat = readChats().chats.find((candidate) => candidate.id === chatId)
       if (!chat) {
         toast(t('groupFile.notInGroup'), 'error')
         return false
@@ -680,11 +675,16 @@ function InnerLayout({
       if (besideApp) { placed(detail.chatId); return }
       if (bringUp(detail.chatId, placed)) focusComposerForUserEntry('quote-attached', detail.chatId)
     }
-    // gugu.files.openWith, wherever the page is (a chat's panel, an App's own page, a session's tab): the file's chat comes
-    // up — the one on screen stays — and its panel opens it as the host resolved it, the way a link to it opens.
+    // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
+    const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
+    // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
+    // shows where the page asked when that chat shows the file's folder, else the file's chat comes up — the one on screen
+    // stays — and its panel opens it as the host resolved it, the way a link to it opens.
     const onOpenWith = (event: Event) => {
       const detail = (event as CustomEvent<AppOpenWithDetail>).detail
-      if (detail) bringUp(detail.chatId, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: detail, ...(detail.from ? { from: detail.from } : {}) }), true)
+      if (!detail) return
+      const { chatId: shownIn, from } = openWithPlace(detail, folderOf)
+      bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
     }
     // A card's Open action names a chat: it comes up, and its panel opens the App (ChatAreaPanel takes it).
     const onOpenInChat = (event: Event) => {
@@ -695,9 +695,7 @@ function InnerLayout({
       if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
       void resourceChatIdOf(token, named, user.id)
         .then((chatId) => {
-          const from = readChats().chats.find((row) => row.id === named)
-          const topic = !mobile && from?.kind === 'topic' && from.source_chat_id === chatId
-          return bringUp(topic ? named : chatId, (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+          return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
         })
         .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
     }
@@ -726,7 +724,7 @@ function InnerLayout({
   }, [activeChatId, mobile, shellTab])
 
   const switchingRef = useRef(false)
-  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false) => {
+  const handleSwitchToChat = async (target: ContactUser, draft?: string, sourceChatId?: string, within = false, beside = false) => {
     const existing = readChats().chats.find((chat) => (
       (chat.kind === 'dm' || chat.kind === 'ai') && chat.peer_user_id === target.id
     ))
@@ -734,7 +732,7 @@ function InnerLayout({
     if (!existing && sourceChatId && openOwnedAgent(undefined, target.id, draft, sourceChatId)) return
     if (existing) {
       if (draft) writeDraft(existing.id, draft)
-      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(existing.id, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
@@ -761,7 +759,7 @@ function InnerLayout({
       const chatId = await chatService.getOrCreateDM(user.id, target.id)
       upsertChat(createOptimisticDmChat(chatId, target.id))
       if (draft) writeDraft(chatId, draft)
-      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within)) {
+      if (openChatBlock(chatId, 'profile-chat', target.id, draft, sourceChatId, undefined, within, beside)) {
         void refreshChats()
         return
       }
@@ -1032,7 +1030,6 @@ function InnerLayout({
                       }, 'push')}
                       onScan={handleScan}
                       onOpenSessionCreate={mobile ? openAgentCreateDraftFromContacts : undefined}
-                      onNewProject={mobile ? openNewProject : undefined}
                     />
                   </div>
                   {mobile && showSessionCreate && (
@@ -1055,15 +1052,10 @@ function InnerLayout({
                     active={activeTab === 'contacts' || (phoneChatShown && phoneRootTab === 'contacts') || (activeTab === 'tasks' && watchParentTab === 'contacts')}
                     externalContactId={externalContactId}
                     scanSeed={scanSeed}
-                    newProjectRequest={newProjectRequest}
                     onOpenMe={() => selectTab('settings')}
                     onPushedChange={setPartnersPushed}
-                    onLeave={() => navigateMobile(() => setActiveTab('chats'), 'pop')}
                     onSwitchToChat={handleSwitchToChat}
                     onOpenGroupChat={handleOpenGroupChat}
-                    onOpenProjectGroup={(chatId) => navigateMobile(() => {
-                      openChatTarget(chatId)
-                    }, 'push')}
                   />
                 </div>
               </div>

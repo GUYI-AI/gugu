@@ -13,7 +13,7 @@ vi.mock('@/lib/attachmentBytes', async (original) => ({
   ...await original<object>(),
   attachmentBytes: vi.fn(async () => ({ status: 'ready', blob: new Blob(['shown text']), link: {}, acknowledged: bytes.acknowledged })),
 }))
-vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, offlineHolder: async () => null }))
+vi.mock('@/lib/fileHost', async (original) => ({ ...await original<object>(), useHolderBack: () => undefined, unreadableHolder: async () => null }))
 vi.mock('@/components/preview/file-place', () => ({ useFilePlace: () => null }))
 
 const { MessageFilePreview } = await import('@/components/chat/MessageFilePreview')

@@ -414,6 +414,15 @@ function handle(msg) {
       expect(reader).toHaveBeenCalledTimes(1)
     })
 
+    it('signed out with the levels already read ⇒ no second cold start (gugu-dev#1859)', async () => {
+      let spawns = 0
+      const entry = await fakeAgent(LISTS_SIGNED_OUT)
+      setAcpSpawnResolver(async () => { spawns += 1; return { command: process.execPath, args: [entry], env: {}, readSignIn: async () => ({ kind: 'unauthenticated' as const }) } })
+      const state = await probeHarnessModelCatalog('claude', 'acp')
+      expect(state).toMatchObject({ kind: 'auth-required', efforts: [{ id: 'high', name: 'High' }] })
+      expect(spawns).toBe(1)
+    })
+
     it.each([
       ['unknown', { kind: 'unknown' as const }],
       ['authenticated', { kind: 'authenticated' as const }],

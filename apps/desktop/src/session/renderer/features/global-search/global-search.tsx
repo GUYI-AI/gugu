@@ -23,6 +23,7 @@ import { cn } from '@renderer/utils/utils'
 import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
+import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { openConversation, openPerson, useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
@@ -135,9 +136,21 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
   ]
   const resultIds = [...nameRows.map(row => row.id), ...ordered.map(hit => hit.id)]
   const selected = selectedId && resultIds.includes(selectedId) ? selectedId : resultIds[0]
-  // Words, a sender or a kind of message: any of them is a search; with none the panel shows the quick filters.
-  const hasQuery = !!text.trim() || chips.some((chip) => chip.kind === 'from' || chip.kind === 'type')
   const inChat = chips.find((chip) => chip.kind === 'in')?.chatId ?? null
+  // A `from:` / `in:` being typed at the end of the box lists who or where it can name (Member starts one); picking a row
+  // makes it a chip. While it is open the list takes the panel's place: nothing is searched for half a scope.
+  const token = composition === null ? scopeTokenAt(text) : null
+  const candidates = useScopeCandidates(token, inChat)
+  const picking = !!token
+  const [candidateAt, setCandidateAt] = useState(0)
+  useEffect(() => { setCandidateAt(0) }, [token?.key, token?.partial])
+  const pickScope = (candidate: ScopeCandidate) => {
+    const kept = chips.filter((chip) => chip.kind !== candidate.chip.kind)
+    updateSearchSession({ text: text.slice(0, token?.start ?? text.length).replace(/\s+$/, ''), chips: [...kept, candidate.chip], selectedId: null })
+    inputRef.current?.focus()
+  }
+  // Words, a sender or a kind of message: any of them is a search; with none the panel shows the quick filters.
+  const hasQuery = !picking && (!!text.trim() || chips.some((chip) => chip.kind === 'from' || chip.kind === 'type'))
   const inputRef = useRef<HTMLInputElement>(null)
   const [dateNote, setDateNote] = useState<string | null>(null)
 
@@ -209,6 +222,12 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
           onChange={(event) => { if (composition === null) updateSearchSession({ text: event.target.value, selectedId: null }); else setComposition(event.target.value) }}
           onKeyDown={(event) => {
             if (composition !== null || isImeComposing(event)) return
+            if (picking && candidates.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter')) {
+              event.preventDefault()
+              if (event.key === 'Enter') pickScope(candidates[Math.min(candidateAt, candidates.length - 1)]!)
+              else setCandidateAt((at) => Math.min(candidates.length - 1, Math.max(0, at + (event.key === 'ArrowDown' ? 1 : -1))))
+              return
+            }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1) }
             else if (event.key === 'Enter') {
               event.preventDefault()
@@ -250,6 +269,18 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
       {/* The previous words' results while these words' are on their way: kept in place and dimmed after 150 ms (.gg-stale, the unknown slot's rule), ❌ emptied per keystroke. */}
       <div ref={setList} data-growing-list="" data-stale={view.stale || undefined} aria-busy={view.stale || undefined}
         className={cn('flex-1 overflow-y-auto px-2', hasQuery && 'min-h-48 pb-2', view.stale && 'gg-stale')} role="listbox" aria-label={translate('globalSearch.results')}>
+        {picking && (
+          <div data-testid="global-search-scope-candidates" className="pt-1">
+            <SectionLabel>{translate(token.key === 'from' ? 'globalSearch.pickFrom' : 'globalSearch.pickIn')}</SectionLabel>
+            {candidates.length ? candidates.map((candidate, index) => {
+              const chat = candidate.chatId ? summaries.get(candidate.chatId) : undefined
+              return <NameRow key={candidate.id} id={candidate.chatId ?? candidate.userId} userId={candidate.userId} topic={chat?.kind === 'topic'}
+                groupAvatar={candidate.chatId && chat?.kind !== 'dm' && chat?.kind !== 'ai' ? chat?.avatar ?? null : undefined}
+                name={candidate.name} query={token.partial} selected={index === Math.min(candidateAt, candidates.length - 1)}
+                onSelect={() => setCandidateAt(index)} onOpen={() => pickScope(candidate)} />
+            }) : <div className="px-3 py-6 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: `${token.key}:${token.partial}` })}</div>}
+          </div>
+        )}
         {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
         {hasQuery && view.taskIndex?.state === 'preparing' && (facet === 'all' || facet === 'task') && (
           <div role="status" className="px-3 py-3 text-sm text-foreground/50">{view.taskIndex.total
@@ -259,7 +290,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
         {hasQuery && view.taskIndex?.state === 'failed' && (facet === 'all' || facet === 'task') && (
           <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{translate('globalSearch.indexingTasksFailed')}</div>
         )}
-        {!hasQuery && (
+        {!hasQuery && !picking && (
           <>
           {/* The phone page lists the types one per row, every label on one line. */}
           {!tasks && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
@@ -277,8 +308,8 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
           </div>
           </>
         )}
-        {!hasQuery && dateNote && <div role="status" className="px-3 pt-2 text-sm text-foreground/50">{dateNote}</div>}
-        {!hasQuery && recent.length > 0 && (
+        {!hasQuery && !picking && dateNote && <div role="status" className="px-3 pt-2 text-sm text-foreground/50">{dateNote}</div>}
+        {!hasQuery && !picking && recent.length > 0 && (
           <div className="px-1 pt-3" data-testid="global-search-recent">
             <div className="flex items-center justify-between px-3 pb-1 text-xs text-foreground/40">
               <span>{translate(inChat ? 'globalSearch.recentHere' : 'globalSearch.recent')}</span>
@@ -293,14 +324,14 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
             ))}
           </div>
         )}
-        {!hasQuery && (
+        {!hasQuery && !picking && (
           <div className="px-3 pb-4 pt-3 text-[length:var(--font-body)] leading-6 text-foreground/50 max-sm:hidden">
             <div>{translate(tasks ? 'globalSearch.introWhat' : 'globalSearch.introWhatChats')}</div>
             <div>{translate('globalSearch.introScope')} <code className="rounded bg-foreground/[0.06] px-1 font-mono text-xs text-foreground/70">in:</code> <code className="rounded bg-foreground/[0.06] px-1 font-mono text-xs text-foreground/70">from:</code></div>
           </div>
         )}
         {hasQuery && view.unresolved && <div className="px-3 py-8 text-center text-sm text-foreground/45">{translate('globalSearch.unresolved', { text: view.unresolved })}</div>}
-        {nameRows.length > 0 && (
+        {!picking && nameRows.length > 0 && (
           <div data-testid="global-search-names">
             <SectionLabel>{translate('globalSearch.names')}</SectionLabel>
             {nameRows.map((row) => <NameRow key={row.id} {...row} query={view.query} selected={selected === row.id} onSelect={() => { if (selected !== row.id) updateSearchSession({ selectedId: row.id }) }} onOpen={() => openName(row)} />)}
@@ -325,10 +356,10 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
             )}
           </div>
         )}
-        {nameRows.length > 0 && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
+        {!picking && nameRows.length > 0 && ordered.length > 0 && <SectionLabel>{translate('globalSearch.content')}</SectionLabel>}
         <GrowingList
           scroller={list}
-          count={lines.length}
+          count={picking ? 0 : lines.length}
           getKey={(index) => { const line = lines[index]!; return line.kind === 'hit' ? line.hit.id : `scope:${line.group.key}` }}
           estimateSize={(index) => { const line = lines[index]!; return line.kind === 'hit' ? hitHeight(line.hit.text, list) : SCOPE_LINE_HEIGHT }}
           windowRef={(lineWindow) => { lineWindowRef.current = lineWindow }}

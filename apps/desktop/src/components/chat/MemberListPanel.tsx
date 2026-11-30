@@ -21,6 +21,7 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //     所以这一格不显 —— ❌ 不拿 desired_status 这类 agent 字段冒充人的在线。
 import { ArchivedAgentLabel } from './ArchivedAgentLabel'
 import { GroupAddMenu } from './GroupAddMenu'
+import { TopicAddButton } from './RoomCardActions'
 import { GroupNameInlineEdit } from './GroupNameInlineEdit'
 import { Button } from '../ui/Button'
 import { Hint } from '../ui/Tooltip'
@@ -42,6 +43,7 @@ import { useTranslation } from 'react-i18next'
 import { agentLocationText, resolveAgentLocation } from '../../lib/agentRunningStatusModels'
 import type {
   AgentDisplayStatus,
+  ChatItem,
   GroupAgentItem,
   GroupCollabSnapshot,
   GroupMemberItem,
@@ -204,6 +206,8 @@ export type MemberListPanelProps = {
   chatId: string
   /** 群和话题都用这一个面板;话题的成员名单可以比来源窄。 */
   chatKind: 'group' | 'topic'
+  /** A topic's own row: its title's 「+」 is the topic's (TopicAddButton), where a group's draws its add menu. */
+  topic?: ChatItem
   /** 页头归宿主画(群设置栈 / 👥 右栏各画各的);这里只给标题与标题旁的动作。 */
   head: (title: ReactNode, actions: ReactNode) => ReactNode
   /**
@@ -222,7 +226,7 @@ export type MemberListPanelProps = {
   onWhisper?: (target: MemberProfileChatTarget) => void
 }
 
-export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
+export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
   const { user } = useAuth()
@@ -398,7 +402,8 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
             </>
           ) : t('group.memberList.title'),
           // 群的「+」在标题行最右(GroupAddMenu,同群信息页成员行),❌ 标题下面一条通栏钮。
-          chatKind === 'group' ? <>{searchButton}<GroupAddMenu chatId={chatId} canAddMembers={group.showInvite} /></> : searchButton,
+          <>{searchButton}{topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && group.showInvite} />
+            : chatKind === 'group' ? <GroupAddMenu chatId={chatId} canAddMembers={group.showInvite} /> : null}</>,
         )}</HeaderSearch>
 
         {snapshot && (!mobile || chatKind === 'group') ? (

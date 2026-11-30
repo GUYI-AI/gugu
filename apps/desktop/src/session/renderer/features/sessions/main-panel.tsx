@@ -1,3 +1,4 @@
+import { DeviceOfflineHelp } from '@/components/connection/DeviceOfflineHelp';
 import { ColdSessionStrip } from './view/session-machine-status';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { observer } from 'mobx-react-lite';
@@ -210,7 +211,11 @@ export const SessionContentGate = observer(function SessionContentGate({ childre
 
   if (withoutWorkspace) return children;
   // Its project never mounted (that machine was already away): no session here to draw, only the strip saying so.
-  if (unreachable && needsWorkspace) return <ColdSessionStrip />;
+  if (unreachable && needsWorkspace) {
+    const connection = deviceId ? remoteHostsStore.connectionState(deviceId) : null;
+    return <ColdSessionStrip>{device && (connection === 'offline' || connection === 'sign-in')
+      ? <DeviceOfflineHelp name={device.label} signedOut={connection === 'sign-in'} /> : null}</ColdSessionStrip>;
+  }
 
   if (kind === 'project-mounting' || kind === 'provisioning') {
     // provisionProgressMessage 是主进程推来的实时进度原文，原样显示；缺省时才落到本地化外壳。

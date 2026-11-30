@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createDesktopGuguMcpHost } from '../../../../apps/desktop/electron/acp-engine-utils'
+import { isProjectMountAlias } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
 import { setExtensionCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 import { createAllFamilies } from '../../../../apps/desktop/electron/device-actions/families'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from '../../../../apps/desktop/electron/permissions/inventory'
@@ -42,7 +43,13 @@ describe('service permission risk inventory', () => {
         } finally { await client.close(); await host.dispose() }
       }
     } finally { setExtensionCheckAvailable(false) }
-    expect(Object.keys(CORE_TOOL_RISKS).sort()).toEqual([...names].sort())
+    // The project aliases remain callable through catalog_call during the compatibility window.
+    // They are deliberately absent from both discovery surfaces.
+    expect(Object.keys(CORE_TOOL_RISKS).filter((name) => !isProjectMountAlias(name)).sort()).toEqual([...names].sort())
+    for (const name of ['project_list', 'project_get', 'project_add_folder', 'project_remove_folder',
+      'project_add_device', 'project_remove_device', 'project_restore_device']) {
+      expect(CORE_TOOL_RISKS[name]).toBeDefined()
+    }
     // app_check drives a real page; project operations also change group access, despite their names.
     expect(CORE_TOOL_RISKS.app_check).toEqual({ risk: 'high', effect: 'execute' })
     expect(CORE_TOOL_RISKS.project_get).toEqual({ risk: 'high', effect: 'social' })

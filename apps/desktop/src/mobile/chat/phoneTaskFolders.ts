@@ -10,6 +10,7 @@ import { phoneAccountProjects } from '../phoneAccountProjects'
 export type TaskFolderHome = { deviceId: string; localProjectId: string; machine: FolderCardMachine }
 
 export type ChatTaskFolders = {
+  chatId?: string
   /** 代表这个项目的那一个本地项目(卡片的 projectId,封面颜色按它定)。 */
   rowId: string
   name: string
@@ -57,5 +58,5 @@ export function taskFoldersOfChat(
       })
     }
   }
-  return { rowId: row.localProjectId, name: entry.project.name, memberIds: [...homes.keys()], folders, homeOf: (id) => homes.get(id) }
+  return { chatId: project!.chatId, rowId: row.localProjectId, name: entry.project.name, memberIds: [...homes.keys()], folders, homeOf: (id) => homes.get(id) }
 }

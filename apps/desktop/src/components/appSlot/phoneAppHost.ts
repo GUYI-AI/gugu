@@ -13,6 +13,7 @@ import { resourceChatIdOf } from '../../session/shared/extensions/app-files-core
 import { readCachedDevices } from '../../store/devicesCache'
 import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { rendererLogger } from '../../lib/log'
+import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { getRendererAccessToken } from '../../lib/sessionPublication'
 import { AppFileError, contentTypeOf, createAppFiles, rosterMoved, tooLargeError, viewedAmongOf, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
@@ -621,7 +622,10 @@ export function hostAppFrame(
         return guguLink(target, args.external === true || (target.kind !== 'chat' && target.kind !== 'file') ? phoneLinkScheme() : undefined)
       }
       case 'openLink': {
-        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '')
+        // The page's own action, as its `openChatFile` is: what it opens shows where the page is (its chat, its tab).
+        const asker = (action: ExtensionHostAction) => import('../../session/renderer/features/extensions/host-action-handlers')
+          .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+        const result = await openPhoneLink(typeof args.url === 'string' ? args.url : '', undefined, asker)
         if (result.kind !== 'opened') refused(result.kind === 'failed' ? 'failed' : 'invalid', result.kind === 'failed' ? result.detail ?? result.reason : 'Only gugu resource links open here')
         return undefined
       }
@@ -835,7 +839,7 @@ export function hostAppFrame(
             ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
             ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
           return import('../../session/renderer/features/extensions/host-action-handlers')
-            .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId }, action }))
+            .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
             .then(() => undefined)
         }
         return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
@@ -880,7 +884,7 @@ export function hostAppFrame(
         const items = menu.file ? appFileMenuItems(menu.file, { conversation: conversation?.kind === 'chat' ? conversation : null, file: await chatFileName(menu.file.ref, menu.file.version) },
           hostCatalog(matchSupportedLocale(hosted.binding.locale) ?? FALLBACK_LOCALE), {
             copy: (text) => platform.writeClipboardText(text),
-            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask),
+            ask: async (ask) => (await import('../../session/renderer/features/sessions/annotations/file-selection-overlay')).runAppFileMenu(ask, { guest: frame, container: null, x: menu.x, y: menu.y }),
           }, appItems) : appItems
         const picked = await showRendererContentMenu(items, { x: rect.x + menu.x, y: rect.y + menu.y })
         const item = picked === null ? undefined : findContentMenuItem(items, picked)
@@ -1117,8 +1121,11 @@ export function hostAppFrame(
 declare const __GUGU_TIER__: string
 export const phoneLinkScheme = () => guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'undefined' ? undefined : __GUGU_TIER__, devLaunch: false })
 
-/** Host facts and transports only; target parsing and opening order are shared with main. */
-export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>) {
+/**
+ * Host facts and transports only; target parsing and opening order are shared with main. `asker`: an App page's link,
+ * handed to the window as that page's own action (where it is drawn), as main does for a desktop page.
+ */
+export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>) {
   // No App store on the web: no Apps there (a fact of the platform, not a list unread).
   const installed = platform.capabilities.mobileApps ? await fetchInstalledApps(PHONE_HOST) : null
   return openLinkWith({
@@ -1143,7 +1150,12 @@ export async function openPhoneLink(target: string | OpenTarget, source?: Pick<L
       if (!opened) throw new Error('The App did not open')
       return opened
     },
-    openResource: (resource) => openLinkTarget(resource, source),
+    openResource: async (resource) => {
+      if (!asker) return openLinkTarget(resource, source)
+      const opened = await asker({ kind: 'openLinkTarget', target: resource, ...(source ? { source } : {}) })
+      if (opened && typeof opened === 'object' && 'navigated' in opened) throw new Error('Unexpected navigation response')
+      return opened
+    },
     bringUp: async ({ sessionId }) => {
       const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId)
       if (!('row' in listed)) throw new Error('Session is not in your task list')

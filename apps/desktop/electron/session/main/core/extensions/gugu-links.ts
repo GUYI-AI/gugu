@@ -1,5 +1,6 @@
 import { guguLinkScheme, guguLink, type GuguLinkTarget, type OpenTarget } from '@gugu/core/shared/ui/guguLink';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
+import type { ExtensionHostAction, ExtensionHostActionResult } from '@shared/extensions/host-actions';
 import { openLinkWith, type LinkOpenOutcome } from '@shared/extensions/open-link';
 import { sessionHostLocale } from '@main/core/host-locale';
 
@@ -24,8 +25,11 @@ export function setSessionOpening(next: SessionOpening | null): void {
   opening = next;
 }
 
-/** The live path: main.ts hands every URL the OS gives it to this, and every click that opens a session comes here. */
-export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }): Promise<LinkOpenOutcome> {
+/**
+ * The live path: main.ts hands every URL the OS gives it to this, and every click that opens a session comes here.
+ * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
+ */
+export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: { message?: MessageItem }, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>): Promise<LinkOpenOutcome> {
   const [{ extensionsService }, bridge, { sessionHere }, { actInWindow, listedSessionProject }] = await Promise.all([
     import('./extensions-root'),
     import('./extension-bridge'),
@@ -52,7 +56,8 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
       resourceChat: async (chatId) => (await import('./app-files')).resourceChatOf(chatId),
       // The account shell resolves the assistant's task records first; desktop Markdown and OS links both come here.
       openResource: async (target) => {
-        const result = await actInWindow({ kind: 'openLinkTarget', target, ...(source ? { source } : {}) });
+        const action = { kind: 'openLinkTarget' as const, target, ...(source ? { source } : {}) };
+        const result = await (asker ? asker(action) : actInWindow(action));
         if (result && typeof result === 'object' && 'navigated' in result) throw new Error('Unexpected navigation response');
         return result;
       },

@@ -47,7 +47,6 @@ import { messages, sessions } from '@main/db/schema';
 import type { RemoteSessionCaller, AppSpawnAction } from '@gugu/session-core/session-record/contract';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { log } from '@main/lib/logger';
-import { rememberBirthGroup } from '@main/core/sessions/birth-groups';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { rememberedProviderOf, resolveSessionProviderSelection, sessionpageLegFor } from '@shared/core/sessions/provider-selection';
 import type { NewSessionMemory } from '@shared/core/app-settings';
@@ -176,7 +175,7 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (birth-groups.ts). */
+      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row). */
       chat_id?: string;
     }
   | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
@@ -1141,8 +1140,6 @@ async function createChildSession(input: {
   // own channel.
   //
   // 落行放在所有校验之后:任何一道校验抛了都不该留下一条会话。行落下之后当场挂载(挂不上就撤掉这一行再抛)。
-  // Born in a chat: its identity joins it when first minted (birth-groups.ts).
-  if (input.birthGroup) rememberBirthGroup(sessionId, input.birthGroup);
   const attach = () => attachAgentToSession({
     id: sessionId,
     projectId,
@@ -1159,7 +1156,7 @@ async function createChildSession(input: {
     initialPrompt,
     initialQueue,
     ...(initialQueue ? { startupOrigin: 'session-page' as const, initialMessageId: messageId } : {}),
-    ...(input.birthGroup ? { birthChatId: input.birthGroup.chatId } : {}),
+    ...(input.birthGroup ? { birthGroup: input.birthGroup } : {}),
     runtime: transport,
     deferStart: true,
   }, db, input.relations);

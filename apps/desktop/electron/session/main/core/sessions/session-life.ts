@@ -123,6 +123,7 @@ export class SessionLife {
   private tail: Promise<void> | null = null;
   /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
   private leaving = false;
+  private identityMigrationPause: { owner: string; epoch: number } | null = null;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -225,6 +226,38 @@ export class SessionLife {
     });
   }
 
+  /** Stop old-identity connections while retaining persistent sessions and side
+   * chats. Unlike signing out, migration must not delete any runtime fork. */
+  pauseForIdentityMigration(owner: string): Promise<void> {
+    return this.transition(async () => {
+      if (this.account !== owner || this.identityMigrationPause) throw new Error('Identity migration owner changed');
+      this.leaving = true;
+      try {
+        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId: owner });
+        for (const [sessionId, entry] of this.entries) {
+          await this.drain(entry);
+          if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not stop for identity migration`);
+        }
+        this.epoch += 1;
+        this.identityMigrationPause = { owner, epoch: this.epoch };
+      } catch (error) {
+        this.leaving = false;
+        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
+        throw error;
+      }
+    });
+  }
+
+  resumeAfterIdentityMigration(owner: string): Promise<void> {
+    return this.transition(async () => {
+      const paused = this.identityMigrationPause;
+      if (!paused || paused.owner !== owner || this.account !== owner || paused.epoch !== this.epoch) return;
+      this.identityMigrationPause = null;
+      this.leaving = false;
+      for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
+    });
+  }
+
   private transition(run: () => Promise<void>): Promise<void> {
     // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
     const next = this.tail ? this.tail.then(run) : run();
@@ -259,6 +292,7 @@ export class SessionLife {
     // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
     this.epoch += 1;
     this.account = null;
+    this.identityMigrationPause = null;
     this.entries.clear();
   }
 

@@ -726,6 +726,50 @@ describe('codex rollout 记录源', () => {
       expect(turns.map((turn) => turn.outcome?.kind)).toEqual(['done', 'error']);
     });
 
+    // The rollout of a `/compact` (gpu2 11-30, Codex via app-server): Codex completes an item for every reply and
+    // reasoning it shows, just before writing that output; the compaction's own model output (the handoff summary) has
+    // none, and its end is the `ContextCompaction` item. Read as replies, the summary was a reply above `/compact` and
+    // the turn held no compaction, so the running turn never found its recorded twin and stayed "compacting".
+    describe('a /compact turn', () => {
+      const line = (type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: '2026-11-30T02:04:18.000Z', type, payload });
+      const answered = [
+        line('event_msg', { type: 'task_started', turn_id: 'turn-a' }),
+        line('response_item', { type: 'message', role: 'user', id: 'msg_u', content: [{ type: 'input_text', text: 'reply ok' }] }),
+        line('event_msg', { type: 'item_completed', item: { type: 'UserMessage', id: 'u1' } }),
+        line('event_msg', { type: 'item_completed', item: { type: 'Reasoning', id: 'rs_a' } }),
+        line('response_item', { type: 'reasoning', id: 'rs_a', summary: [{ type: 'summary_text', text: 'thinking about ok' }] }),
+        line('event_msg', { type: 'item_completed', item: { type: 'AgentMessage', id: 'msg_a' } }),
+        line('response_item', { type: 'message', role: 'assistant', id: 'msg_a', phase: 'final_answer', content: [{ type: 'output_text', text: 'ok' }] }),
+        line('event_msg', { type: 'task_complete', turn_id: 'turn-a', last_agent_message: 'ok' }),
+      ];
+      const compactTurn = (end: 'compacted' | 'none') => [
+        line('event_msg', { type: 'task_started', turn_id: 'turn-c' }),
+        line('response_item', { type: 'reasoning', id: 'rs_c', summary: [{ type: 'summary_text', text: 'Summarizing the task' }] }),
+        line('response_item', { type: 'message', role: 'assistant', id: 'msg_c', phase: 'final_answer', content: [{ type: 'output_text', text: '## Handoff summary' }] }),
+        ...(end === 'compacted' ? [
+          line('compacted', { message: 'Another language model … ## Handoff summary', replacement_history: [] }),
+          line('event_msg', { type: 'item_completed', item: { type: 'ContextCompaction', id: 'cmp_1' } }),
+        ] : []),
+        line('event_msg', { type: 'task_complete', turn_id: 'turn-c', last_agent_message: null }),
+      ];
+      const kinds = (turn: { items: readonly { kind: string }[] }) => turn.items.map((item) => item.kind);
+
+      it('is a completed compaction holding the summary, with no reply and no thinking of its own', async () => {
+        const { timeline } = await build([...answered, ...compactTurn('compacted')]);
+        const [first, compact] = timeline.getSnapshot().turns;
+        expect(kinds(first!)).toEqual(['message', 'thinking', 'message']);
+        expect(kinds(compact!)).toEqual(['compaction']);
+        expect(compact!.items[0]).toMatchObject({ kind: 'compaction', compactionId: 'cmp_1', status: 'completed', summary: '## Handoff summary' });
+        expect(compact!.outcome?.kind).toBe('done');
+      });
+
+      it('control: an output Codex completed no item for, in a turn with no compaction, is still read at its end', async () => {
+        const { timeline } = await build([...answered, ...compactTurn('none')]);
+        const texts = timeline.getSnapshot().turns[1]!.items.flatMap((item) => item.kind === 'message' ? [item.text] : []);
+        expect(texts).toEqual(['## Handoff summary']);
+      });
+    });
+
     describe('thread_rolled_back', () => {
       const line = (type: string, payload: Record<string, unknown>) => JSON.stringify({ timestamp: '2026-07-17T01:00:00.000Z', type, payload });
       const rollback = line('event_msg', { type: 'thread_rolled_back', num_turns: 1 });

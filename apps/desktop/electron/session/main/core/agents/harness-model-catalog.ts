@@ -987,12 +987,13 @@ async function probeOnce(
  *
  * 第一趟照用户自己的环境读。读到 `ready` 就完了(已登录的用户走的就是这条,与改动前逐字节一致)。
  *
- * 第一趟判成 `auth-required` 就跑第二趟:用**占位**中转凭据把进程起起来,单为把
- * `category="thought_level"` 那份档位读出来。
+ * 第一趟判成 `auth-required`、**而且一档都没读到**,才跑第二趟:用**占位**中转凭据把进程起起来,单为把
+ * `category="thought_level"` 那份档位读出来。没登录也照样回 `session/new` 的家(Claude 的桥:未登录时
+ * 第一趟就带回全部 7 档,gugu-dev#1859)第一趟已经有档位,❌ 再冷启动一次只是白等。
  *
  * ## 为什么值得多这一趟
  *
- * 模型清单与推理档位来自同一份 `session/new` 响应。没登录时整份响应都拿不到,于是推理强度那一行
+ * 模型清单与推理档位来自同一份 `session/new` 响应。有的家没登录时整份响应都拿不到,于是推理强度那一行
  * **整个不画** —— 而 owner 2026-08-26 定的线是:每家 harness 模型和推理强度都得有,没有本身就是 bug。
  * 用户此刻很可能正打算用**咕咕的**模型跑,那条路根本不需要他登录这家 harness,
  * 却因为这次读不到而失去了调深浅的能力。
@@ -1013,7 +1014,9 @@ export async function probeHarnessModelCatalog(
   onPreparation?: (progress: CodexPreparation | null) => void
 ): Promise<HarnessCatalogState> {
   const first = await probeOnce(pluginId, leg, null, model, onPreparation);
-  if (first.kind !== 'auth-required') return first;
+  // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
+  // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.
+  if (first.kind !== 'auth-required' || first.efforts.length > 0) return first;
 
   // 占位凭据按这家真会话的 Chat UI 注入信封生成;需要落盘的文档只写进这一趟的临时目录,探完整目录删掉。
   // 支持平台模型却生成不出来就抛;只有插件明确不支持的读数才不适用第二趟。
@@ -1239,8 +1242,13 @@ class AcpProbeClient extends AcpProbeRpcClient {
       ? configModels
       : [...configModels, ...reportedModels.filter((model) => !configModels.some((known) => known.id === model.id))];
     // Signed out ⇒ auth-required with `initialize`'s login methods. Unknown keeps the list; expired is `withAuthExpiry`'s.
+    // The engine's own facts from this session, the same whether or not this account is signed in here.
+    const permissionModes = reviewOptions.some(option => option.category === 'mode' && option.type === 'select')
+      ? { permissionModes: reviewOptions.flatMap(option => option.category === 'mode' && option.type === 'select' ? flattenSelectOptions(option.options).map(choice => ({ id: choice.value, name: choice.name, ...(choice.description ? { description: choice.description } : {}) })) : []) }
+      : {};
+    const cliVersion = reviewPermission?.cliVersion ? { cliVersion: reviewPermission.cliVersion } : {};
     const signIn = await readSignIn?.();
-    if (signIn?.kind === 'unauthenticated' && signIn.reason !== 'expired') return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...this.commandsOf(created) };
+    if (signIn?.kind === 'unauthenticated' && signIn.reason !== 'expired') return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...permissionModes, reviewerAvailable, ...cliVersion, ...this.commandsOf(created) };
     if (models.length === 0) {
       // 这家 harness 说了 ACP，但没有模型选择这回事。不是错误，就是没得选。
       return { kind: 'ready', models: [], selected: null, efforts, selectedEffort, ...this.commandsOf(created) };
@@ -1256,9 +1264,9 @@ class AcpProbeClient extends AcpProbeRpcClient {
             : null,
       efforts,
       selectedEffort,
-      ...(reviewOptions.some(option => option.category === 'mode' && option.type === 'select') ? { permissionModes: reviewOptions.flatMap(option => option.category === 'mode' && option.type === 'select' ? flattenSelectOptions(option.options).map(choice => ({ id: choice.value, name: choice.name, ...(choice.description ? { description: choice.description } : {}) })) : []) } : {}),
+      ...permissionModes,
       autoReview, reviewerAvailable,
-      ...(reviewPermission?.cliVersion ? { cliVersion: reviewPermission.cliVersion } : {}),
+      ...cliVersion,
       ...(fastMode ? { fastMode } : {}),
       ...this.commandsOf(created),
     };

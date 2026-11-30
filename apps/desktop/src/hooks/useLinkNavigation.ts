@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
+import { chatShowingFile, OPEN_LINK_TARGET, OpenSuperseded, type LinkNavigation } from '../lib/guguLinks'
 import { askedSince, asksSoFar, beginWait, endWait, revealChatWorkspaceMessage } from '../session/renderer/features/chats/chat-tabs/chat-layouts'
 import type { ExtensionAppDetailLink, GuguLinkTarget } from '@gugu/core/shared/ui/guguLink'
 import type { AppOpenWithDetail } from '../session/shared/extensions/app-runtime-protocol'
@@ -27,7 +27,7 @@ export function useLinkNavigation(input: {
   contacts: () => readonly ContactUser[]
   /** `beside`: a Ctrl/Cmd-click, beside what the screen view shows. */
   openChat: (chatId: string, beside?: boolean) => string | void
-  openSender?: (sender: ContactUser, sourceChatId?: string) => Promise<void> | void
+  openSender?: (sender: ContactUser, sourceChatId?: string, beside?: boolean) => Promise<void> | void
   openFile: (chatId: string, target: Extract<GuguLinkTarget, { kind: 'file' }>, source: Pick<LinkNavigation, 'message' | 'restore'>, opener: AppOpenWithDetail) => void | Promise<void>
   openApp: (chatId: string, extensionId: string, tab: string) => void
   openProject: (projectId: string) => void
@@ -60,7 +60,9 @@ export function useLinkNavigation(input: {
         // Only an agent of this person's has a task here to read its path in.
         if (target.file) {
           if (!openOwnedAgentFile(target.userId, sourceChatId, target.file)) throw new Error(messages.current.t('links.fileOnSenderMachine'))
-        } else if (sourceChatId) await state.openSender!(sender!, sourceChatId)
+        // Beside: their 1:1 of its own, next to what the screen shows (❌ a participant inside the group it was clicked in).
+        } else if (target.beside) await state.openSender!(sender!, undefined, true)
+        else if (sourceChatId) await state.openSender!(sender!, sourceChatId)
         else await state.openSender!(sender!)
         return 'own' as const
       }
@@ -71,14 +73,13 @@ export function useLinkNavigation(input: {
           const row = rowOf(id)
           return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null
         }
-        // A file opened from a topic (its message, or an App page beside it) opens in that topic, on the desktop and the phone.
-        const openingTopic = (id: string | null | undefined) => rowOf(id)?.kind === 'topic' ? id : undefined
-        // Asked in a chat (a message's, or an App page's beside it): the file's waiting page there at once — not an image's,
-        // which opens over the chat in the image viewer (useChatOpener), the page left as it is.
+        // Where it was asked: the page that asked (its chat), or the chat of the message it was clicked in.
         const { from, intent } = request
         const messageChat = request.message?.chat_id
-        const here = from?.chatId ?? openingTopic(messageChat) ?? panelChat(messageChat)
-        const wait = here && !(request.fileName && opensInImageViewer(request.fileName, null, intent)) ? beginWait(here, { itemId: target.itemId, ...(request.fileName ? { fileName: request.fileName } : {}), ...(request.message ? { message: request.message } : {}), ...(from ? { from: from.tabId } : {}), ...(intent ? { intent } : {}) }) : null
+        const here = from?.chatId ?? (rowOf(messageChat) ? messageChat : undefined)
+        // Asked in a chat: the file's waiting page there at once — not an image's, which opens over the chat in the image
+        // viewer (useChatOpener), the page left as it is.
+        const wait = here && !(request.fileName && opensInImageViewer(request.fileName, null, intent)) ? beginWait(here, { itemId: target.itemId, ...(request.fileName ? { fileName: request.fileName } : {}), ...(request.message ? { message: request.message } : {}), ...(from?.tabId ? { from: from.tabId } : {}), ...(intent ? { intent } : {}) }) : null
         const mark = asksSoFar()
         try {
           // One answer from the host: the file's chat, what it is and who opens it. The chat opens what was answered.
@@ -93,15 +94,14 @@ export function useLinkNavigation(input: {
           if (!found.success || !found.data) throw Object.assign(new Error(found.error || 'File reference is unavailable'), 'code' in found && found.code ? { code: found.code } : {})
           const resourceChat = panelChat(found.data.chatId)
           if (!resourceChat) throw new Error('File reference is unavailable')
-          // Resolve access against the file's own chat. An open from its topic shows it in that topic's tool group.
-          const topic = openingTopic(here)
-          const chatId = topic && panelChat(topic) === resourceChat ? topic : resourceChat
+          // Access is resolved against the file's own chat; it shows where it was asked when that chat shows its folder.
+          const chatId = chatShowingFile(here, resourceChat, panelChat)
           // Something else was asked of that chat while the host answered (a file from an App's list, another link): it is
           // the one the chat opens.
           if (askedSince(chatId, mark)) throw new OpenSuperseded()
           // Another chat's file (a forwarded one): nothing waits here; that chat comes up with it.
           if (wait && chatId !== here) endWait(here!, wait)
-          await state.openFile(chatId, target, request, { ...found.data, ...(chatId !== resourceChat ? { chatId } : {}), ...(wait && chatId === here ? { wait } : {}), ...(intent ? { intent } : {}), ...(from?.chatId === chatId ? { from: from.tabId } : {}), ...(request.origin ? { origin: request.origin } : {}) })
+          await state.openFile(chatId, target, request, { ...found.data, ...(chatId !== resourceChat ? { chatId } : {}), ...(wait && chatId === here ? { wait } : {}), ...(intent ? { intent } : {}), ...(from?.tabId && from.chatId === chatId ? { from: from.tabId } : {}), ...(request.origin ? { origin: request.origin } : {}) })
           window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }))
           return
         } finally {

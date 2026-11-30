@@ -292,6 +292,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
+  /** Host-owned recipient information immediately before the send action. */
+  beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
   renderPhoneHeader?: (modelControl: React.ReactNode) => React.ReactNode;
 
@@ -483,6 +485,7 @@ export function ChatComposer({
   selectedPermissionMode,
   onPermissionModeChange,
   toolbarExtra,
+  beforeSubmit,
   renderPhoneHeader,
   onSubmit,
   onInputChange,
@@ -1135,6 +1138,7 @@ export function ChatComposer({
               )}
               {!renderHeader && modelControl}
 
+              {beforeSubmit}
               {queueEdit ? (
                 <>
                   <Button type="button" variant="ghost" size="sm" disabled={!!queueEdit.pending}

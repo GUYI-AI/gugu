@@ -89,8 +89,10 @@ interface ReleasePorts {
   revoke(): Promise<void>
   log: { info(fields: object, message: string): void; error(fields: object, message: string): void }
 }
-/** Interactive stop keeps its existing error policy. The additional receipt
- * records every native file failure as well as the actual revoke rejection. */
+/** Never rejects for a failed revoke or file removal: whether a session stopped is
+ * decided by its process, not by this cleanup. A failed revoke leaves the ledger
+ * row in place and the next start settles it. The strict account-closure path
+ * reads the failure from the proof receipt instead. */
 export async function performPlatformRelease(proofs: PlatformClosureReleaseProofs, sessionId: string,
   held: HeldRelease, ports: ReleasePorts, guarded: boolean): Promise<void> {
   const proof = proofs.begin(sessionId, held.accessSessionId)
@@ -109,10 +111,9 @@ export async function performPlatformRelease(proofs: PlatformClosureReleaseProof
       })
     }
     ports.detachRoute()
-    await ports.revoke().catch(error => {
+    await ports.revoke().then(() => proof.complete(), error => {
+      proof.fail()
       ports.log.error({ sessionId, accessSessionId: held.accessSessionId, err: error }, '平台令牌撤销失败:账本保留这张票,下次启动结清')
-      throw error
     })
-    proof.complete()
   } catch (error) { proof.fail(); throw error }
 }
