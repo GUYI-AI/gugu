@@ -75,12 +75,17 @@ function holdsLess(record: TranscriptTurn, runtime: TranscriptTurn): boolean {
 const NONE: readonly number[] = [];
 
 /**
- * For each of `recorded`, the index of the turn in `turns` that is the same turn and started nearest to it, the last
- * of equals; -1 for none. One pass over `turns`, looking up only the keys `recorded` has.
+ * For each of `recorded`, the index of the turn in `turns` that is the same turn; -1 for none. The record's copy of a
+ * turn the runtime named has its name (`@@@turn-identity`). A turn of either side without one (kept before turns were
+ * named) is matched as it was: the one sharing what the agent numbered that started nearest to it, the last of equals.
  */
 function nearestSameTurns(turns: readonly TranscriptTurn[], recorded: readonly TranscriptTurn[]): number[] {
+  // By the name itself (`referenceId`): a journal line goes by its own id (`journalLineId`), not by the turn's.
+  const byName = new Map(turns.flatMap((turn, index) => (turn.referenceId === undefined ? [] : [[turn.referenceId, index] as const])));
+  const named = recorded.map((turn) => (turn.referenceId === undefined ? undefined : byName.get(turn.referenceId)));
   const wanted = new Map<string, number[]>();
   recorded.forEach((turn, at) => {
+    if (named[at] !== undefined) return;
     for (const key of sameTurnKeys(turn)) {
       const list = wanted.get(key);
       if (list) list.push(at);
@@ -89,8 +94,10 @@ function nearestSameTurns(turns: readonly TranscriptTurn[], recorded: readonly T
   });
   const distance = (a: TranscriptTurn, b: TranscriptTurn) =>
     a.startedAt === undefined || b.startedAt === undefined ? Infinity : Math.abs(a.startedAt - b.startedAt);
-  const nearest = recorded.map(() => -1);
+  const nearest = recorded.map((_, at) => named[at] ?? -1);
   turns.forEach((turn, index) => {
+    // A turn with a name of its own is no other turn's copy.
+    if (turn.referenceId !== undefined) return;
     for (const key of sameTurnKeys(turn)) {
       for (const at of wanted.get(key) ?? NONE) {
         const best = nearest[at]!;
