@@ -1068,8 +1068,11 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
  * after admission is; otherwise (a start that failed, retried later) they stay unread for that delivery.
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
-  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' }): Promise<Disclosure> {
+  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
   deps.onOutcome?.({ agentUserId, ok: false })
+  // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
+  // reader-injected unit's failed completion is.
+  if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))
   // A start that failed keeps its rows queued for the retry: said as retained, left unread for that delivery.
   if (outcome.kind === 'retained') return discloseBatchFailure(agentUserId, sources, deps, undefined, 'notAdmitted')
   // A failed row never reached the agent, so it is not an agent read: it stays unread, and the host's failed source membership

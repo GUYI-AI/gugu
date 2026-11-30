@@ -5246,6 +5246,10 @@ app.whenReady().then(async () => {
           })
         }
       },
+      // Its unit's delivery already succeeded at acceptance; only the chats are told.
+      reportTurnFailure: (row, cause) => settleSessionLifeSources([row], async (agent, sources, deps) => {
+        await discloseInboxRowsFailed(agent, sources, deps, { kind: 'turnFailed', cause })
+      }),
     })
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
