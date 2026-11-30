@@ -9,6 +9,21 @@ async function boundAssistantId(auth: { accessToken: string }): Promise<string |
   try { return pickAssistant(data)?.agentId ?? null; } catch { throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); }
 }
 
+/**
+ * gugu-dev#1708 Whether this agent is the retired personal assistant, whose runtime is not started. Every delivery to any
+ * agent asks it: one binding read per account a minute (a failed read is not kept).
+ */
+let retired: { userId: string; until: number; id: Promise<string | null> } | null = null
+export async function isRetiredAssistant(auth: { userId: string; accessToken: string }, agentId: string): Promise<boolean> {
+  if (!retired || retired.userId !== auth.userId || retired.until <= Date.now()) {
+    const id = boundAssistantId(auth)
+    const entry = { userId: auth.userId, until: Date.now() + 60_000, id }
+    retired = entry
+    id.catch(() => { if (retired === entry) retired = null })
+  }
+  return (await retired.id) === agentId
+}
+
 export async function isPersonalAssistantAgent(auth: { userId: string; accessToken: string }, agentId: string): Promise<boolean> {
   return (await boundAssistantId(auth)) === agentId;
 }

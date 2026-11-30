@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { onErrorEvent, onErrorEvents } from '@gugu/session-shared';
-import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
+import { planShellLine, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import {
   reapEngineTree,
   signalEngineTree,
@@ -208,11 +208,16 @@ export class ChildAcpProcessHost implements AcpRuntimeProcessHost {
     env: Record<string, string>;
     cwd: string;
   }): Promise<AcpTerminalProcess> {
+    // No `args`: `command` is a command line for the system shell (see `planShellLine`). With `args` it is a program.
+    const line = spec.args.length === 0 ? planShellLine(spec.command, { env: spec.env }) : null;
     const terminal = new ChildTerminalProcess((onError) =>
-      spawnOwnedChild(spec.command, spec.args, {
+      spawnOwnedChild(line?.command ?? spec.command, line?.args ?? spec.args, {
         cwd: spec.cwd,
         env: spec.env,
         stdio: ['ignore', 'pipe', 'pipe'],
+        ...line?.spawnOverrides,
+        // Its own process group, so a kill reaches what the shell started, not only the shell.
+        detached: true,
         onError,
       })
     );

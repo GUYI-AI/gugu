@@ -141,6 +141,7 @@ import {
 } from '@main/core/sessions/sendMessage'
 import { claimInterruptedDeferredMessages, installDeferredMessageDelivery } from '@main/core/sessions/session-deferred-messages'
 import { hydrateSession } from '@main/core/sessions/hydrateSession'
+import { commitLeftRunningTurns } from '@main/core/sessions/session-journal'
 import { announceSessionModel, recordLiveModelSwitch } from '@main/core/sessions/live-model-switch'
 import { armSwitchedModelMemory } from '@main/core/sessions/switched-model-memory'
 import { readSessionOptions, SessionOptionsError } from '@main/core/session-timeline/live-options'
@@ -252,7 +253,7 @@ import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
-import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
+import { endRunningReply, readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { flushLogWrites, setLogFileOwner } from '@main/lib/file-logger'
 import { setSessionMessageOutboxReady } from '@main/core/sessions/session-message-router'
 import { sessionProcess } from '@main/core/sessions/session-process'
@@ -685,6 +686,8 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     if (tmuxSessionNames !== null) {
       lastExit = takeLastExit(dataDir)
       updateInterrupted = await sessionBootTasks.run('status-sweep', '', () => agentStatusWriter.settleAfterRestart(tmuxSessionNames, lastExit.reason)) ?? []
+      // The turns the last host died in: what they had streamed goes to the journal, as stopped, before any session runs.
+      await sessionBootTasks.run('running-turn-sweep', '', commitLeftRunningTurns)
       presenceReconciliation = reconcileSurvivorsWithPresence(tmuxSessionNames)
     }
     // 上一个进程投到一半就没了的消息：现在认领为「结果未知」终态（不能重投，只能如实说）。
@@ -1294,7 +1297,6 @@ async function reloadEmdashSessionNow(input: {
   if (!providerSessionId && carriesModelChoice && !Array.isArray(input.mcpDisabledServers)) {
     await recordUnstartedSessionChoice({
       sessionId,
-      runtime: session.runtime === 'acp' ? 'acp' : 'pty',
       reason,
       model: input.model,
       modelSource: input.modelSource,
@@ -1617,6 +1619,12 @@ async function reloadEmdashSessionNow(input: {
     }
   }
 
+  try {
+    await endRunningReply(sessionId, async () => (await getAcpRuntimeClient()).cancelTurn({ sessionId }))
+  } catch (error) {
+    const message = `could not stop its running reply for reload (${reason}): ${error instanceof Error ? error.message : String(error)}`
+    throw new Error(`session ${sessionId} ${message}` + await restoreConfig(message))
+  }
   // session-life reconfigures (contract v3.1 #13): stop without a barrier, patch the record, start again. The
   // attempt's channel reports preserved/replaced in the LifeView; this call returns once the reload is issued.
   const life = sessionLife()
@@ -2293,7 +2301,7 @@ export async function emdashSessionpageInventory(): Promise<{
 
 /** Reconcile retained task/roster projections when archival, project visibility or runtime mounts change. */
 export function onEmdashSessionpageReapTrigger(
-  cb: (reason: string) => void
+  cb: (reason: string, changedSessionId?: string) => void
 ): () => void {
   // ⚠️ 宿主把会话页后端的 main 打成一个 esbuild 包,其中一部分模块被包成 **lazy ESM 段**(`__esm(...)`):
   // 没被显式触碰过的段不会求值,于是这里的静态 binding 可能读到 undefined —— 实测 `sessionService` 就是
@@ -2314,10 +2322,10 @@ export function onEmdashSessionpageReapTrigger(
   }
   // Archival fires after persistence, including tasks that never had a runtime mount.
   sub('session:archived', () =>
-    sessionEvents.on('session:archived', () =>
-      cb('session:archived'))
+    sessionEvents.on('session:archived', id =>
+      cb('session:archived', id))
   )
-  sub('session:created', () => sessionEvents.on('session:created', () => cb('session:created')))
+  sub('session:created', () => sessionEvents.on('session:created', (session, restored) => cb('session:created', restored ? session.id : undefined)))
   sub('project:deleted', () => projectEvents.on('project:deleted', () => cb('project:deleted')))
   // App shutdown tears down runtimes while task rows remain; the inventory still decides eligibility.
   sub('session:torn-down', () =>

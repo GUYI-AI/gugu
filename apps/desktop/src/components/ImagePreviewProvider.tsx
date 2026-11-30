@@ -541,7 +541,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
               if (quote) return quote()
               if (resource?.target.kind === 'file' && resource.target.version !== undefined) return quoteChatFile(resource.target.itemId, resource.target.version, null)
               throw new Error('This image has no file reference to quote')
-            }, canSelectAll: false }), (error) => {
+            } }), (error) => {
               log.error({ error: String(error) }, 'image citation failed')
               latest.current.toast(String(error), 'error')
             }) : undefined

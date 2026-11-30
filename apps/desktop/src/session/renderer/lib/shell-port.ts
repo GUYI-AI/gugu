@@ -67,7 +67,7 @@ export function machineAwareShellPort(local: SessionShellPort): SessionShellPort
       const card = await machinePort(machine).agentCard(sessionId)
       return local.shareAgent(sessionId, card)
     },
-    openFeedback: () => local.openFeedback(),
+    openFeedback: (context) => local.openFeedback(context),
     ensureAgentAddress: (input) => {
       const machine = machineOf(input.sessionId)
       return machine ? machinePort(machine).ensureAgentAddress(input) : local.ensureAgentAddress(input)

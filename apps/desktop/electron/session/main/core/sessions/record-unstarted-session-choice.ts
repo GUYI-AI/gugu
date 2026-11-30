@@ -19,12 +19,11 @@ import { forgetSessionPlatformModel, recordSessionPlatformModel } from './platfo
  */
 export async function recordUnstartedSessionChoice(input: {
   sessionId: string;
-  runtime: 'acp' | 'pty';
   reason: string;
   model?: string | null;
   modelSource?: 'platform' | 'own';
   resetModel?: boolean;
-  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。只收终端会话。 */
+  /** 三态:字符串 = 换成这一档;`null` = 删键、回 harness 默认;缺席 = 不碰。两条腿首启都按记录里这一档起(ACP 见 readSessionInjectionFacts)。 */
   effort?: string | null;
   contextChoice?: SessionContextChoice;
 }): Promise<void> {
@@ -37,9 +36,6 @@ export async function recordUnstartedSessionChoice(input: {
     throw new Error(
       `session ${sessionId} asked to switch to ${model} without saying which billing path it is on (modelSource)`
     );
-  }
-  if (input.runtime === 'acp' && input.effort !== undefined) {
-    throw new Error(`session ${sessionId} ACP session takes effort on the live session, not on the record`);
   }
   if (!model && !input.resetModel && input.effort === undefined && !input.contextChoice) {
     throw new Error(`session ${sessionId} has nothing to record (${reason}); start it normally instead`);

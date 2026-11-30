@@ -9,7 +9,7 @@ import { type DayRange } from '../../lib/usage/derive'
 import { creditAmounts } from '../../lib/usage/charts'
 import { fetchLedgerPage, type LedgerRow } from '../../lib/usage/cloud'
 import { Button } from '../ui/Button'
-import { plain } from './format'
+import { plain, stamp } from './format'
 import { EmptyRows, ModelBadge, Pagination } from './UsageParts'
 import { ConsumptionCard, ModelAnalysisCard } from './UsageChartCards'
 import type { Loadable } from './useUsageData'
@@ -41,13 +41,6 @@ export function UsageCredits({ credits, range }: {
       <Ledger range={range} />
     </section>
   )
-}
-
-function pad(n: number) { return String(n).padStart(2, '0') }
-/** 时间列:YYYY-MM-DD HH:mm:ss,本地时区。 */
-function stamp(iso: string): string {
-  const d = new Date(iso)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 const DEFAULT_PAGE_SIZE = 20

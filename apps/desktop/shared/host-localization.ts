@@ -67,6 +67,8 @@ const HOST_CATALOG = {
       copy: '复制', selectAll: '全选', quoteSelection: '引用选中文字', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
+    /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
+    resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
       closeToTray: {
         title: '咕咕 仍在后台运行',
@@ -248,6 +250,7 @@ const HOST_CATALOG = {
       copy: 'Copy', selectAll: 'Select All', quoteSelection: 'Quote Selection', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
+    resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
       closeToTray: {
         title: 'Gugu is still running in the background',

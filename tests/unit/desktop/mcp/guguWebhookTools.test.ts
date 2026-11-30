@@ -8,7 +8,7 @@ import { registerGuguCatalogTools } from '../../../../apps/desktop/electron/mcp/
 import { callTool as callToolImpl, createGuguImServer } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 
 const CONTEXT = {
-  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1', threadRootId: null,
+  supabaseUrl: 'https://db.example.test', anonKey: '', agentId: 'agent-1',
   guguHome: '/tmp/gugu-im-test', getAccessToken: async () => '',
 }
 const GROUP = 'c0000000-0000-4000-8000-000000000001'

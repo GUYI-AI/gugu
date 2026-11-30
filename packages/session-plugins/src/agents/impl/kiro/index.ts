@@ -158,10 +158,6 @@ export const provider = registerPluginBehavior(plugin, {
       env: { KIRO_NO_AUTO_UPDATE: '1' },
     }), {
       preApprove: preApproveGuguTool,
-      // Kiro sends `terminal/create` with the whole shell line in `command` and no `args`, which its own host runs
-      // through the user's shell; Gugu's client terminal spawns `command` as a program. Measured on 3.0.0: every shell
-      // call failed with `spawn <line> ENOENT`. Without the capability Kiro runs commands itself and reports the output.
-      ownTerminal: true,
     }),
     catalogModelsInConfigUpdate: true,
     // Measured on 3.0.0: `<｜DSML｜function_calls` shows in the reply before each tool call; the call itself runs.

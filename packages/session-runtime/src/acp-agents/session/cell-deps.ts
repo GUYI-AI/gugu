@@ -97,10 +97,6 @@ export interface SessionCellDeps {
   acceptsImagePrompts?: boolean;
   /** Whether initialize negotiated the ACP `_session/steering` extension. */
   supportsSteering?: boolean;
-  /** Host-verified personal assistant owner; absent for task agents and ordinary sessions. */
-  assistantOwnerId?: string;
-  /** Synchronous queue persistence must have succeeded before cancelling a replied continuation. */
-  queuedPromptsPersisted?: () => boolean;
   /** How this harness steps a conversation back (plugin `acp.revert`); absent = it cannot. */
   revert?: AcpRevert;
   /** 这一家「失败报成正常结束」的识别(插件 `acp.turnFailure`,语义见那里)。 */
@@ -135,6 +131,8 @@ export interface SessionCellDeps {
    * ⚠️ 不进转录:用户看不见它(它的身份是系统提示词)。
    */
   sessionContext?: string;
+  /** The digest of the context this agent session was last sent (`AcpRuntimeStartInput.sessionContextSent`): not sent again. */
+  sessionContextSent?: string;
   callbacks?: SessionCellCallbacks;
 }
 

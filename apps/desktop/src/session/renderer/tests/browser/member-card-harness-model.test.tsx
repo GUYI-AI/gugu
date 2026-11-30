@@ -45,7 +45,7 @@ it('my agent: harness and model are two filled capsules under the status / owner
   HARNESS.mine = 'claude-code'
   MODEL.mine = 'Opus 5.5'
   await render(<MemberProfileCard member={agent('mine')} />)
-  expect(texts('[data-profile-agent-meta] > span'), 'the status / owner line is unchanged').toEqual(['运行中', '我的智能体'])
+  expect(texts('[data-profile-agent-meta] > span'), 'the status / owner line is unchanged').toEqual(['运行中', '我的 Agent'])
   expect(chips()).toEqual(['Claude Code', 'Opus 5.5'])
   const harnessChip = harness.container.querySelector<HTMLElement>('[data-agent-harness-chip]')!
   expect(harnessChip.querySelector('[data-agent-harness="claude-code"]'), 'the same glyph as the avatar badge').not.toBeNull()
@@ -66,7 +66,7 @@ it("someone else's agent: the harness reaches them too; no model known ⇒ only 
 it('nothing known yet (presence still on its way) ⇒ no capsule row, ❌ a placeholder', async () => {
   await render(<MemberProfileCard member={agent('fresh')} />)
   expect(harness.container.querySelector('[data-agent-harness-model]')).toBeNull()
-  expect(texts('[data-profile-agent-meta] > span')).toEqual(['运行中', '我的智能体'])
+  expect(texts('[data-profile-agent-meta] > span')).toEqual(['运行中', '我的 Agent'])
 })
 
 it("a person's card has no capsules", async () => {

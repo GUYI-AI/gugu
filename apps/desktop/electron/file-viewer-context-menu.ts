@@ -8,12 +8,12 @@ import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, type FileViewerMenuActio
 
 type Context = FileViewerMenuRequest & { viewerId: string };
 
-/** Native points use window coordinates; a webview's DOM hit test uses its local coordinates. */
-export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection'], offset = { x: 0, y: 0 }): string {
+/** The host window's own preview under the point (@@@file-content-menu: an App's file menu is `showContextMenu` with `file`). */
+export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection']): string {
   return `(() => {
-    const root=document.elementFromPoint(${params.x - offset.x},${params.y - offset.y})?.closest('[${FILE_VIEWER_ATTRIBUTE}]');
+    const root=document.elementFromPoint(${params.x},${params.y})?.closest('[${FILE_VIEWER_ATTRIBUTE}]');
     if (!root) return null;
-    const detail=${JSON.stringify({ action: 'snapshot', requestId, selection, canSelectAll: true, editable: params.isEditable, ...(params.isEditable && params.editFlags ? { enabled: editingEnabled(params.editFlags) } : {}) })};
+    const detail=${JSON.stringify({ action: 'snapshot', requestId, selection, editable: params.isEditable, ...(params.isEditable && params.editFlags ? { enabled: editingEnabled(params.editFlags) } : {}) })};
     root.dispatchEvent(new CustomEvent(${JSON.stringify(FILE_VIEWER_MENU_EVENT)},{detail}));
     return {...detail,viewerId:root.getAttribute('${FILE_VIEWER_ATTRIBUTE}')};
   })()`;
@@ -67,7 +67,8 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     // Gugu's browser: the link's own click, which opens it where that page opens its links.
     return contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'click')).then(() => undefined, report);
   }) : [];
-  const context = await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, offset)) as Context | null;
+  // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
+  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText })) as Context | null;
   // @@@link-menu: a right-clicked link in a file or an App page is selected first, so the menu reads as being about it.
   const selectLink = async () => {
     const text = link && !params.selectionText ? await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'select')) as string | null : null;
@@ -80,21 +81,15 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
   }
   await selectLink();
   const editing = params.isEditable ? await captureEditableContext(contents, frame, report) : null;
+  if (params.isEditable && !editing) throw new Error('The editable file target is unavailable');
   const run = (action: FileViewerMenuAction | 'copy') => {
     if (contents.isDestroyed()) return;
     const perform = async () => {
       if (action === 'copy') { await clipboard.writeText(context.selection.text); return; }
-      if (action === 'select-all' && !context.customSelectAll) {
-        if (editing) { await editing.run('selectAll'); return; }
-        const root = frame === contents.mainFrame
-          ? `[...document.querySelectorAll('[${FILE_VIEWER_ATTRIBUTE}]')].find(e=>e.getAttribute('${FILE_VIEWER_ATTRIBUTE}')===${JSON.stringify(context.viewerId)})`
-          : 'document.body';
-        await frame.executeJavaScript(`(() => { const root=${root};if(!root)return;const range=document.createRange();range.selectNodeContents(root.querySelector('[data-file-selection]')||root);const s=getSelection();s.removeAllRanges();s.addRange(range); })()`, true);
-        return;
-      }
-      if (!context.customEditing && !(context.editorHistory && (action === 'undo' || action === 'redo')) && (action === 'undo' || action === 'redo' || action === 'cut' || action === 'paste')) {
+      // Select All is an editor's, as Undo and Cut are: a reading view has none (one file menu, @@@file-content-menu).
+      if (action === 'select-all' || action === 'undo' || action === 'redo' || action === 'cut' || action === 'paste') {
         if (!editing) throw new Error('The editable file target is unavailable');
-        await editing.run(action);
+        await editing.run(action === 'select-all' ? 'selectAll' : action);
         return;
       }
       await contents.mainFrame.executeJavaScript(viewerActionScript(context, action), true);

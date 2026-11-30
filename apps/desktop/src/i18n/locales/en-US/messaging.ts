@@ -19,7 +19,7 @@ export default {
     "wakeRefused": "{{name}} cannot come online: ",
     "dm": {
       "resolving": "Opening the conversation…",
-      "noSession": "This agent has no session yet.",
+      "noSession": "This agent is not running yet.",
       "machineOffline": "The device is offline. The conversation cannot be opened.",
       "failed": "Could not open the conversation.",
       "retry": "Retry"
@@ -30,32 +30,32 @@ export default {
         "queuePosition": "({{current}} of {{total}})",
         "alreadyAnswered": "Already answered elsewhere.",
         "noLongerWaiting": "This request has ended. Nothing was installed.",
-        "failed": "The approval did not go through. Open it in Tasks to answer."
+        "failed": "The approval did not go through. Open the agent to answer."
       },
       "resolve": "Resolve issue",
-      "openFailed": "Could not open in Tasks: {{reason}}",
+      "openFailed": "Could not open the agent: {{reason}}",
       "review": {
-        "action": "Open the task terminal, review the MCP servers, then press Enter to confirm.",
+        "action": "Open the agent's terminal, review the MCP servers, then press Enter to confirm.",
         "title": "Agent is waiting for MCP review"
       },
       "statusSourceFault": {
-        "title": "This task's status source is broken: interrupting it with Esc may not update its status"
+        "title": "This agent's status source is broken: interrupting it with Esc may not update its status"
       },
       "providerBlocker": {
-        "action": "Open the task terminal to continue.",
+        "action": "Open the agent's terminal to continue.",
         "title": "Agent is blocked by provider setup"
       },
       "recoveryFailed": {
         "retry": "Retry recovery",
         "retryError": "Recovery retry failed. Try again.",
         "retrying": "Retrying recovery…",
-        "title": "Task recovery failed",
-        "unknown": "The task could not be recovered."
+        "title": "Agent recovery failed",
+        "unknown": "The agent could not be recovered."
       },
       "startupFailure": {
         "retry": "Retry",
         "retrying": "Retrying…",
-        "title": "Task failed to start"
+        "title": "Agent failed to start"
       }
     },
     "turnFailure": {
@@ -223,7 +223,7 @@ export default {
     },
     "peek": {
       "openFull": "Open in full",
-      "session": "Task",
+      "session": "Agent",
       "unsupported": "This file type cannot be previewed. Open it with the system app."
     },
     "openWith": {
@@ -287,7 +287,7 @@ export default {
     "addContact": "Add contact",
     "clearSearch": "Clear search",
     "create": "New",
-    "createTask": "New task",
+    "createTask": "New agent",
     "createGroup": "New group chat",
     "createGroupMobile": "New group chat",
     "newProject": "New project",
@@ -383,7 +383,8 @@ export default {
     "send": "Send",
     "settings": "Settings"
   },
-  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Session unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} sessions", "severalSessions": "{{count}} of your sessions start with {{prefix}}. Pick one"},
+  "linkPill": {"unavailable": "Unavailable: removed, or you cannot see it", "message": "{{sender}}: {{words}}", "noSuchMessage": "No message in this chat starts with {{prefix}}", "messageUnavailable": "Message unavailable", "chatUnavailable": "Chat unavailable", "sessionUnavailable": "Agent unavailable", "messages": "{{count}} messages", "severalMessages": "{{count}} messages in this chat start with {{prefix}}. Pick one", "sessions": "{{count}} agents", "severalSessions": "{{count}} of your agents start with {{prefix}}. Pick one"},
+  "chatPreview": {"dialog": "Preview of {{name}}", "loading": "Loading…", "empty": "No messages yet"},
   "attachmentView": {
     "types": {"pdf": "PDF document", "word": "Word document", "excel": "Excel spreadsheet", "presentation": "Presentation", "text": "Text", "markdown": "Markdown document", "csv": "CSV spreadsheet", "html": "Web page", "json": "JSON document", "archive": "Archive", "image": "Image", "audio": "Audio", "video": "Video"},
     "fileGone": "File deleted",
@@ -420,7 +421,7 @@ export default {
   "dispatchPick": {
     "myAgents": "My agents",
     "title": "Assign to",
-    "search": "Search members, tasks or chats",
+    "search": "Search members, agents or chats",
     "chatAgents": "Agents in {{chat}}",
     "chatPeople": "People in {{chat}}",
     "new": "New",
@@ -439,9 +440,9 @@ export default {
   "composer": {
     "sessionInput": {
       "attachmentsKept": "The attachment draft is kept. You can send it when the connection is restored.",
-      "composerNotReady": "The task input is not ready yet. The draft is kept.",
-      "accountNotReady": "Task input for the current account is not ready yet.",
-      "notConfirmed": "The task has not confirmed receipt of this message. Gugu will retry automatically."
+      "composerNotReady": "The agent input is not ready yet. The draft is kept.",
+      "accountNotReady": "Agent input for the current account is not ready yet.",
+      "notConfirmed": "The agent has not confirmed receipt of this message. Gugu will retry automatically."
     },
     "phoneTask": {
       "attachFolder": "Attach folder",
@@ -664,6 +665,11 @@ export default {
     "renameHintTopic": "Rename topic",
     "renamePlaceholderTopic": "Topic name",
     "webhooks": {
+      "dmIntro": "External systems can send messages to your private chat with {{name}}. Share each address only with the system that needs it.",
+      "dmEmpty": "Add a webhook to receive notifications from CI, deployments or monitoring.",
+      "destination": "Destination",
+      "dmDestination": "Messages go to your private chat with {{name}} and wake this agent.",
+      "dmHowHint": "Send up to 4000 characters of Markdown and 20 messages per minute per webhook. Requests cannot include mentions.",
       "title": "Webhooks",
       "navNone": "None",
       "navCount": "{{count}}",
@@ -681,7 +687,7 @@ export default {
       "namePlaceholder": "For example: Deploy alerts",
       "createNameHint": "Its messages show this name",
       "address": "Address",
-      "addressHint": "Anyone with this address can post to this group: keep it out of public repositories, logs and chats. If it leaks, reset it and the old address stops working at once. Tools that only send Slack's format (Grafana, Alertmanager, GlitchTip) take the address with /slack at the end",
+      "addressHint": "Anyone with this address can post to this conversation: keep it out of public repositories, logs and chats. If it leaks, reset it and the old address stops working at once. Tools that only send Slack's format (Grafana, Alertmanager, GlitchTip) take the address with /slack at the end",
       "copy": "Copy address",
       "copied": "Address copied",
       "reset": "Reset address",
@@ -903,7 +909,7 @@ export default {
     "myAgentTag": "my agent",
     "removedMemberName": "{{name}} (removed)",
     "webhookTag": "Webhook",
-    "webhookCardBody": "Posted to this group by an outside system through its address. It is not a member: replying to it reaches nobody.",
+    "webhookCardBody": "An external system posted this message through a webhook. Replies do not reach that system.",
     "webhookCardManage": "View in group management",
     "agentOwnerUnavailableTag": "owner unavailable",
     "agentOwnerTag": "{{owner}}'s agent",
@@ -931,7 +937,7 @@ export default {
       "quoteToComposer": "Quote",
       "openFile": "Open",
       "editMessage": "Edit and resend",
-      "forkTask": "Fork this task",
+      "forkTask": "Fork this agent",
       "select": "Select"
     },
     "attachment": "[Attachment]",
@@ -971,10 +977,10 @@ export default {
       "notSentWillResend": "Not sent. It goes out on its own once the connection is back",
       "unknownNotResent": "Failed to send",
       "failure": {
-        "hostOffline": "The device running this task is offline. The message will be sent automatically when the device is back online.",
-        "hostNotReady": "The device running this task is not ready to receive messages. Try again later.",
+        "hostOffline": "The device running this agent is offline. The message will be sent automatically when the device is back online.",
+        "hostNotReady": "The device running this agent is not ready to receive messages. Try again later.",
         "phoneUnconfirmed": "Your phone has not confirmed this message. Try again later.",
-        "noAcknowledgement": "The task did not respond. Try again later."
+        "noAcknowledgement": "The agent did not respond. Try again later."
       }
     },
     "showQuoted": "Go to the quoted message",
@@ -993,16 +999,16 @@ export default {
       "schedule": "Scheduled",
       "handedTo": "Assigned to",
       "onMachine": "on {{machine}}",
-      "onColleagueComputer": "Cannot view {{name}}’s agent session",
+      "onColleagueComputer": "Cannot view {{name}}’s agent",
       "awaitingApproval": "Waiting for group owner approval",
-      "rejected": "The group owner did not approve it. See its session for the result",
-      "open": "Open this session",
+      "rejected": "The group owner did not approve it. See the agent for the result",
+      "open": "Open this agent",
       "line": "New agent: {{text}}",
       "scheduleLine": "Scheduled: {{text}}",
       "question": "Your input",
       "questionLine": "Your input: {{text}}",
       "questionAnswered": "Answered: {{answer}}",
-      "questionInSession": "Answer in the task"
+      "questionInSession": "Answer in the agent"
     },
     "unread": "Unread",
     "aiSent": "AI sent",
@@ -1073,8 +1079,6 @@ export default {
     "openFailed": "Could not open the topic. The message may have been deleted. Open the topic from another message."
   },
   "resources": {
-    "copyUrl": "Copy gugu URL",
-    "sendTo": "Copy URL & send to…",
     "appUnderstand": "About this App", "appUnderstandText": "Explain what this App can do.",
     "appFork": "Customize", "appForkText": "Ask me what I want to change, then fork this App with my confirmation.",
     "appImprove": "Suggest a change", "appImproveText": "Help me propose an improvement to this App.",

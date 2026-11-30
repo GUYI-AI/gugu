@@ -11,7 +11,7 @@ const cardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--bg-elev
 
 export function WebhookSenderName({ chatId, webhookId, name }: { chatId: string; webhookId: string; name: string }) {
   const { t } = useTranslation('messaging')
-  const role = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? null)
+  const role = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId && chat.kind === 'group')?.my_role ?? null)
   return (
     <Popover.Root modal={false}>
       <Popover.Trigger className="msg-sender-name msg-sender-link" data-testid="message-webhook-name" onClick={(event) => event.stopPropagation()}>
