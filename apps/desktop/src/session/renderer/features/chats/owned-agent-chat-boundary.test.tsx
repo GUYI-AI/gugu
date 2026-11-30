@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const state = vi.hoisted(() => ({ owned: new Set<string>(), known: new Set<string>(), listeners: new Set<() => void>(), open: vi.fn() }));
+const state = vi.hoisted(() => ({ owned: new Set<string>(), known: new Set<string>(), listeners: new Set<() => void>(), open: vi.fn(() => true), forget: vi.fn() }));
+vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { forgetContent: state.forget } }));
 vi.mock('@/lib/chatSummariesBridge', () => ({ useChatSummaries: () => new Map([['dm-1', { kind: 'dm', peerUserId: 'agent-1' }]]) }));
 vi.mock('@/lib/readableTopic', () => ({ readableTopic: {} }));
 vi.mock('@/lib/replica', () => ({ useReplica: () => ({ state: 'idle' }), valueOf: () => undefined }));
@@ -27,7 +28,7 @@ vi.mock('@/lib/ownedAgentConversation', () => ({
 import { OwnedAgentChatBoundary } from './owned-agent-chat-boundary';
 
 let host: HTMLDivElement, root: Root;
-beforeEach(() => { state.owned.clear(); state.known.clear(); state.open.mockReset(); host = document.createElement('div'); root = createRoot(host) });
+beforeEach(() => { state.owned.clear(); state.known.clear(); state.open.mockClear(); state.forget.mockClear(); host = document.createElement('div'); root = createRoot(host) });
 afterEach(async () => { await act(async () => root.unmount()) });
 const draw = () => act(async () => root.render(<OwnedAgentChatBoundary chatId="dm-1"><p>chat</p></OwnedAgentChatBoundary>));
 const arrive = (id: string) => act(async () => { state.known.add(id); for (const listener of state.listeners) listener() });
@@ -39,6 +40,8 @@ it('opens the task when the owned agent is recognised only after the summary', a
   await arrive('agent-1');
   expect(host.textContent).toBe('');
   expect(state.open).toHaveBeenCalledExactlyOnceWith('dm-1');
+  // The block leaves the layout: a split it was restored in cannot bring it back.
+  expect(state.forget).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId: 'dm-1' });
 });
 
 it('keeps the chat of someone else\'s agent', async () => {
@@ -46,4 +49,5 @@ it('keeps the chat of someone else\'s agent', async () => {
   await arrive('agent-1');
   expect(host.textContent).toBe('chat');
   expect(state.open).not.toHaveBeenCalled();
+  expect(state.forget).not.toHaveBeenCalled();
 });
