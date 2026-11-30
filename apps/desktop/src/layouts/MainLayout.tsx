@@ -1,3 +1,4 @@
+import { deviceRecoveryTarget } from '../lib/deviceActionsIntent'
 import { messageForUser } from '@/lib/userFacingError';
 import { MemberPicker, MEMBER_PICKER_SHEET } from '../components/member-picker/MemberPicker'
 import { commandLabel } from '@renderer/lib/commands/command-copy'
@@ -563,10 +564,12 @@ function InnerLayout({
   // 指了格就落到那一格;没指就照原样打开(上次停在哪一格就是哪一格)。
   useEffect(() => {
     const open = (event: Event) => {
-      const { section, action } = (event as CustomEvent<{
+      const { section, action, deviceId } = (event as CustomEvent<{
+        deviceId?: string
         section?: ActiveSection
         action?: 'add-custom-model' | 'review-model'
       }>).detail ?? {}
+      if (section === 'devices' && typeof deviceId === 'string') deviceRecoveryTarget.set(deviceId)
       setAddCustomModel(section === 'model' && action === 'add-custom-model')
       requestSettingsFocus(section === 'model' && action === 'review-model' ? 'review-model' : null)
       if (section) openSettingsSection(section)
