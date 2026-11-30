@@ -197,6 +197,9 @@ export type ChatCommands = {
    */
   onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
+  /** A failed compaction's 「重试」: the host sends `/compact` again, as the person would type it. */
+  onRetryCompaction?: () => void;
+
   /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
   onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
 

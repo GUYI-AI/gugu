@@ -126,7 +126,27 @@ export function claudeCompactCommand(entry: Record<string, unknown>): string | n
   return args ? `${name} ${args}` : name
 }
 
-function tokensOf(meta: Record<string, unknown> | null): { preTokens?: number; postTokens?: number; durationMs?: number } {
+/** A compaction's summary line (`isCompactSummary`): its text, or null for any other line. */
+export function claudeCompactSummary(entry: Record<string, unknown>): string | null {
+  if (entry.isCompactSummary !== true) return null
+  const content = asRecord(entry.message)?.content
+  const text = typeof content === 'string' ? content
+    : Array.isArray(content) ? content.map(asRecord).flatMap(block => block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []).join('\n\n') : ''
+  return text.trim() ? text : null
+}
+
+/**
+ * The summary line an automatic compaction names (`compactMetadata.preservedMessages.anchorUuid`), or null. A manual
+ * compaction's summary goes to the turn holding it (`withCompaction`), not by name.
+ */
+export function claudeCompactAnchor(entry: Record<string, unknown>): string | null {
+  if (entry.type !== 'system' || entry.subtype !== 'compact_boundary') return null
+  const meta = asRecord(entry.compactMetadata)
+  if (meta?.trigger === 'manual') return null
+  return nonEmptyString(asRecord(meta?.preservedMessages)?.anchorUuid) ?? nonEmptyString(asRecord(meta?.preservedSegment)?.anchorUuid) ?? null
+}
+
+function tokensOf(meta: Record<string, unknown> | null):{ preTokens?: number; postTokens?: number; durationMs?: number } {
   const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)
   const pre = count(meta?.preTokens)
   const post = count(meta?.postTokens)

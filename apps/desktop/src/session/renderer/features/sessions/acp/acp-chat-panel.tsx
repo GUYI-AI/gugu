@@ -1856,6 +1856,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (store?.stoppedRowId || store?.chatState.session.state.pendingMessages.some(input => input.stopped)) store.continueStoppedRow();
         else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
       },
+      // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
+      onRetryCompaction: () => continueSessionTurn(store, '/compact'),
       onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
       onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),

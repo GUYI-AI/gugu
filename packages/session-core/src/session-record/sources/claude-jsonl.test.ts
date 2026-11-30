@@ -209,6 +209,42 @@ describe('claude jsonl 记录源', () => {
     expect(lines.some((line) => line.includes('<command-name>'))).toBe(true);
   });
 
+  // The real line shapes (claude record, 11-30): an automatic boundary names its summary line, which follows it.
+  it('reads an automatic compaction inside its turn, with its readings and summary; a /compact one is not the record\'s', async () => {
+    const line = (value: Record<string, unknown>) => JSON.stringify({ isSidechain: false, sessionId: SESSION_ID, ...value });
+    const boundary = (uuid: string, trigger: string, anchor: string, at: string) => line({ type: 'system', subtype: 'compact_boundary', uuid, parentUuid: null,
+      content: 'Conversation compacted', timestamp: at, compactMetadata: { trigger, preTokens: 668_679, postTokens: 16_042, durationMs: 91_716,
+        preservedSegment: { anchorUuid: anchor }, preservedMessages: { anchorUuid: anchor } } });
+    const summary = (uuid: string, text: string, at: string) => line({ type: 'user', uuid, isCompactSummary: true, isVisibleInTranscriptOnly: true, timestamp: at,
+      message: { role: 'user', content: text } });
+    const { root } = await stage([
+      line({ type: 'user', uuid: 'u1', timestamp: '2026-11-30T10:00:00.000Z', message: { role: 'user', content: 'refactor the parser' } }),
+      line({ type: 'assistant', uuid: 'a1', timestamp: '2026-11-30T10:00:01.000Z', message: { id: 'm1', role: 'assistant', stop_reason: 'tool_use',
+        content: [{ type: 'tool_use', id: 'call-1', name: 'Bash', input: { command: 'ls' } }] } }),
+      line({ type: 'user', uuid: 'r1', timestamp: '2026-11-30T10:00:02.000Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'call-1', content: 'a b' }] } }),
+      boundary('auto-boundary', 'auto', 'auto-summary', '2026-11-30T10:00:03.000Z'),
+      summary('auto-summary', 'This session is being continued… the parser keeps two call sites.', '2026-11-30T10:00:04.000Z'),
+      line({ type: 'assistant', uuid: 'a2', timestamp: '2026-11-30T10:00:05.000Z', message: { id: 'm2', role: 'assistant', stop_reason: 'end_turn',
+        content: [{ type: 'text', text: 'Continuing with the remaining two call sites' }] } }),
+      boundary('manual-boundary', 'manual', 'manual-summary', '2026-11-30T10:01:00.000Z'),
+      summary('manual-summary', 'This session is being continued… after /compact.', '2026-11-30T10:01:01.000Z'),
+    ]);
+    const entries = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const turns = recordProjection(entries).turns.map((turn) => JSON.parse(turn) as { items: Array<Record<string, unknown>> });
+    const compactions = turns.flatMap((turn) => turn.items.filter((item) => item.kind === 'compaction'));
+    expect(compactions).toEqual([expect.objectContaining({ compactionId: 'auto-boundary', status: 'completed', trigger: 'automatic',
+      preTokens: 668_679, postTokens: 16_042, durationMs: 91_716, summary: 'This session is being continued… the parser keeps two call sites.' })]);
+    // Inside the turn it happened in, between the work before it and the words after it.
+    const kinds = turns[0]!.items.map((item) => item.kind);
+    expect(kinds.indexOf('compaction')).toBeGreaterThan(kinds.findIndex((kind) => String(kind).includes('tool')));
+    expect(turns[0]!.items.at(-1)).toMatchObject({ kind: 'message', role: 'assistant' });
+    // The /compact summary has no row to land on, and opens no turn of its own (an empty header after the last turn).
+    expect(turns).toHaveLength(1);
+    // Neither summary is a message anyone said.
+    expect(JSON.stringify(turns)).not.toContain('after /compact');
+    expect(turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'message' && item.role === 'user')).toHaveLength(1);
+  });
+
   it('canonical gugu delivery input is retained as a user message', async () => {
     const delivery = '<gugu_delivery route="chat"><![CDATA[来自聊天页的消息]]></gugu_delivery>';
     const { root } = await stage([
@@ -915,18 +951,20 @@ describe('claude jsonl 记录源', () => {
     const tail = all.filter((entry) => entry.key.includes('c0000000-'));
     expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
     expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
-    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', status: 'completed', trigger: 'manual', durationMs: 12000 });
+    // The summary Claude wrote is the compaction's, not a line anyone said.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', status: 'completed', trigger: 'manual', durationMs: 12000,
+      summary: 'This session is being continued from a previous conversation.' });
     // The turn starts when the compaction began (its end less its duration), not when Claude wrote the command line.
     expect(tail[0]!.at).toBe(Date.parse(at(1)) - 12000);
     expect(tail.every((entry) => entry.key.includes('c0000000-0000-4000-8000-000000000004'))).toBe(true);
     // Negative control: the summary, the caveat and the command's output are no one's words.
     expect(JSON.stringify(all)).not.toContain('secret-ish');
-    expect(JSON.stringify(all)).not.toContain('being continued');
+    expect(all.filter((entry) => entry.event?.kind === 'message' && JSON.stringify(entry.event).includes('being continued'))).toEqual([]);
   });
 
   // A `/compact` Claude turned down ("Not enough messages to compact."): a caveat, the command line, the command's output,
   // no compaction. The turn still ends where Claude answered it, so it does not stay open.
-  it('reads a /compact Claude turned down as a finished turn of the person\'s /compact', async () => {
+  it('reads a /compact Claude turned down as a finished turn of the person\'s /compact, its compaction failed', async () => {
     const lines = await fixtureLines();
     const at = (s: number) => `2026-09-15T11:52:${String(s).padStart(2, '0')}.000Z`;
     const line = (uuid: string, s: number, fields: Record<string, unknown>) => JSON.stringify({ isSidechain: false, uuid, timestamp: at(s), sessionId: SESSION_ID, ...fields });
@@ -941,9 +979,12 @@ describe('claude jsonl 记录源', () => {
     const { root } = await stage([...lines, ...refused]);
     const all = await startAll(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
     const tail = all.filter((entry) => entry.key.includes('d0000000-'));
-    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'turn_end']);
+    expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
     expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
-    expect(tail[1]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+      error: 'Not enough messages to compact.' });
+    expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
     // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.
     expect(all.some((entry) => entry.key.includes('3006f53b') && entry.event?.kind === 'message' && (entry.event as { text?: string }).text === '/compact')).toBe(false);
   });
