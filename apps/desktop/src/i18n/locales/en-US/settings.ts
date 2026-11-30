@@ -1136,6 +1136,8 @@ export default {
       "record": "The agent's own record (same time span)",
       "logs": "Local logs (from 10 minutes before, secrets removed)",
       "environment": "Version {{version}}",
+      "device": "Device and window info, recent errors",
+      "notSent": "Not sent",
       "off": "Don't attach diagnostics",
       "failed": "Could not gather diagnostics; this report will carry only your text and images"
     },
