@@ -4,7 +4,7 @@ const en: Record<keyof typeof zh, string> = {
   retained: 'Your personal account is retained. Friends, private chats, assistants, groups, devices and files keep the same owner.',
   membership: 'Membership follows your account. It does not become team balance, and its expiry keeps running.',
   credits: 'Credits move into the team pool. Returning refunds your contribution minus your usage, capped by available team balance, at the original exchange rate.',
-  sessions: 'Confirming settles this computer’s old assistant connections and keeps the conversations. All devices sign in again; this computer switches automatically, and other devices use your original email.',
+  sessions: 'Agents working now will stop first; you can continue with them after moving. All devices sign in again; this computer switches automatically, and other devices use your original email.',
   destination: 'Destination', newTeam: 'Create an organization and move in', resume: 'Return to {{name}}', invitation: 'Use a valid invitation', name: 'Organization name', link: 'Invitation link',
   noOriginal: 'This separate team seat has no original personal account to restore. Sign out and sign in to your personal account.',
   preview: 'Review migration', loading: 'Reading', committing: 'Moving', confirmEnter: 'Confirm move', confirmLeave: 'Confirm return', back: 'Edit', cancel: 'Cancel',
