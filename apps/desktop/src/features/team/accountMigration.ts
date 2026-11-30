@@ -6,7 +6,9 @@ export interface MigrationQuote { quote_id: string; direction: 'enter' | 'leave'
   refundable_cny?: string; membership?: { subscription_expires_at?: string | null } | null }
 export interface MigrationResult { receipt: { kind: 'team' | 'personal'; generation: number }; session: Session }
 
-export class AccountMigrationError extends Error {}
+export class AccountMigrationError extends Error {
+  constructor(message: string, readonly code?: string) { super(message) }
+}
 
 async function call(input: Record<string, unknown>): Promise<unknown> {
   const result = await dataClient.functions.invoke('account-migration', { body: input })
@@ -16,7 +18,8 @@ async function call(input: Record<string, unknown>): Promise<unknown> {
     response = raw ? await raw.json().catch(() => null) : null
   }
   if (!response || response.ok !== true) {
-    throw new AccountMigrationError(typeof response?.error?.message === 'string' ? response.error.message : 'unavailable')
+    throw new AccountMigrationError(typeof response?.error?.message === 'string' ? response.error.message : 'unavailable',
+      typeof response?.error?.code === 'string' ? response.error.code : undefined)
   }
   return response.data
 }

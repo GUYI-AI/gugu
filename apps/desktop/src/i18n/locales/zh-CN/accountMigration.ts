@@ -9,6 +9,7 @@ const zh = {
   preview: '查看迁移确认', loading: '正在读取', committing: '正在迁移', confirmEnter: '确认迁入组织', confirmLeave: '确认迁回个人', back: '返回修改', cancel: '取消',
   enterAmount: '个人积分 {{credits}}，转入组织余额 ¥{{amount}}。', leaveAmount: '从组织退回 ¥{{amount}}，个人到账 {{credits}} 积分。',
   expiry: '会员到期时间：{{date}}，保持不变。', noMembership: '当前没有未到期的个人会员。',
+  settling: '刚用过的 agent 还在结算，通常约 3 分钟后可继续迁移。请稍后重试。',
   unavailable: '迁移状态暂时无法确认，请稍后重试。', invalidResponse: '迁移结果不完整，请用原邮箱重新登录查看当前身份。',
 }
 

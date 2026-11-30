@@ -10,6 +10,7 @@ const en: Record<keyof typeof zh, string> = {
   preview: 'Review migration', loading: 'Reading', committing: 'Moving', confirmEnter: 'Confirm move', confirmLeave: 'Confirm return', back: 'Edit', cancel: 'Cancel',
   enterAmount: '{{credits}} personal credits become ¥{{amount}} in team balance.', leaveAmount: 'Return ¥{{amount}} from the team, restoring {{credits}} personal credits.',
   expiry: 'Membership expires {{date}}, unchanged.', noMembership: 'No active personal membership.',
+  settling: 'Your recently used agents are still settling usage. You can usually continue moving in about 3 minutes. Please try again shortly.',
   unavailable: 'The migration status is unavailable. Try again later.', invalidResponse: 'The migration result is incomplete. Sign in again with your original email to check your identity.',
 }
 

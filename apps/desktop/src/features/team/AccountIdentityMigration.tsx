@@ -20,7 +20,10 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
   const key = useRef(''), alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   const title = t(team ? 'leave' : 'enter')
-  const failure = (cause: unknown) => cause instanceof AccountMigrationError ? (['unavailable','invalidResponse'].includes(cause.message) ? t(cause.message) : cause.message) : t('unavailable')
+  const failure = (cause: unknown) => cause instanceof AccountMigrationError
+    ? cause.code === 'migration_model_inflight' ? t('settling')
+      : ['unavailable','invalidResponse'].includes(cause.message) ? t(cause.message) : cause.message
+    : t('unavailable')
   async function start() {
     if (busy) return
     setOpen(true); setBusy(true); setError(''); setQuote(null); setStatus(null); setDestination('new')
