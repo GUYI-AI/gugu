@@ -8,7 +8,6 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { chatDb } from '@/lib/supabase'
-import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type TaskTurnHit, type TaskTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
@@ -144,12 +143,11 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const identities = useIdentities()
   const me = useSelfId()
   const online = useNetworkOnline()
-  const typed = useDebounce(text, 100)
 
   const scopes: SearchChip[] = [...chips]
   let unresolved: string | null = null
   const words: string[] = []
-  for (const word of typed.trim().split(/\s+/).filter(Boolean)) {
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
     // A bare `from:` / `in:` is a scope still being picked (the panel lists the candidates): not words to search for.
     if (/^(in|from):$/i.test(word)) continue
     const [, key, value] = /^(in|from):(.+)$/i.exec(word) ?? []
@@ -253,7 +251,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       count: hidden.length,
       capped: everywhereRows!.length >= SEARCH_LIMIT || everywhereTurns!.length >= SEARCH_LIMIT,
     } : null,
-    loading: (runnable && (pending || stale)) || text !== typed,
+    loading: runnable && (pending || stale),
     error: unasked ? new Error(translateSessionMessage(unasked)) : (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null),
     taskIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
     stale: runnable && known && stale,

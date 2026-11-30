@@ -121,7 +121,7 @@ afterEach(async () => {
   }
 })
 
-// The typed text settles after the panel's debounce; the two queries answer on the next turns.
+// The typed words are asked at once (no debounce); the two queries answer on the next turns.
 const settle = async () => { for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(120) }) }
 async function render(text: string, tasks = true) {
   await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
@@ -593,6 +593,14 @@ describe('global search panel', () => {
     await settle()
     // Only this conversation's message now: what the chip hides is the task turn alone.
     expect(host.querySelector('[data-testid=global-search-elsewhere]')?.textContent).toBe('globalSearch.elsewhere {"count":"1"}')
+  })
+
+  it('asks for every typed word at once, with no debounce', async () => {
+    await render('回')
+    remote.messages.mockClear()
+    await act(async () => updateSearchSession({ text: '回滚' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
   })
 
   it('stops the search for words that were typed on, and keeps the one for the words shown', async () => {
