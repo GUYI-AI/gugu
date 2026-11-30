@@ -88,16 +88,22 @@ function decodeAction(action: SessionDispatchAction): SessionDispatchAction {
 /**
  * The chat_id boundary of the session_* / app_* domains: an action's `chat_id` reaches the host as the chat's UUID, read by
  * the message tools' own resolver (public_id, owner address); one it cannot name fails at the tool, never further down.
+ * A spawn's chat is where its child joins as the owner's agent: `ownerGroup` also refuses one the owner is not in.
  * A spawn's NOT_IN_ANY_CHAT reaches the host as no chat_id.
  */
-export function withResolvedChatId(dispatch: SessionDispatcher, resolveChatId: (chatId: string) => Promise<string>): SessionDispatcher {
+export function withResolvedChatId(
+  dispatch: SessionDispatcher,
+  resolve: { chat: (chatId: string) => Promise<string>; ownerGroup: (chatId: string) => Promise<string> },
+): SessionDispatcher {
   return async (action, signal) => {
     const chatId = (action as { chat_id?: unknown } | null)?.chat_id
-    if (chatId === NOT_IN_ANY_CHAT && (action as { action?: unknown }).action === 'spawn') {
+    const spawn = (action as { action?: unknown }).action === 'spawn'
+    if (chatId === NOT_IN_ANY_CHAT && spawn) {
       const { chat_id: _none, ...rest } = action as { chat_id?: unknown }
       return dispatch(rest as typeof action, signal)
     }
-    return dispatch(typeof chatId === 'string' ? { ...(action as object), chat_id: await resolveChatId(chatId) } : action, signal)
+    if (typeof chatId !== 'string') return dispatch(action, signal)
+    return dispatch({ ...(action as object), chat_id: await (spawn ? resolve.ownerGroup : resolve.chat)(chatId) } as typeof action, signal)
   }
 }
 
