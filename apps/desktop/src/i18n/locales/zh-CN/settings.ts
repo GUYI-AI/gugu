@@ -994,6 +994,8 @@ export default {
       "record": "Agent 自己的记录（同一时间段）",
       "logs": "本机日志（出事前 10 分钟起，已隐去密钥）",
       "environment": "版本 {{version}}",
+      "device": "设备与窗口信息、最近的报错",
+      "notSent": "不发送",
       "off": "不附带诊断信息",
       "failed": "诊断信息没收集到，这次只发送文字和截图"
     },
