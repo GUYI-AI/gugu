@@ -23,6 +23,12 @@ export default {
     "failed": "Could not process this invitation. Refresh and try again.",
     "full": "This group is full. Ask the group owner to increase the member limit."
 },
+  "agentAvatar": {
+    "change": "Click to change the avatar, or drop an image",
+    "openLook": "Click to open the look studio",
+    "updated": "Avatar updated",
+    "failed": "Avatar not changed"
+  },
   "agentName": {
     "editAction": "Edit Agent name",
     "edit": "Rename",

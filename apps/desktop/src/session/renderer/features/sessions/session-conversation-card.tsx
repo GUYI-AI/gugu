@@ -2,6 +2,7 @@ import { observer } from 'mobx-react-lite';
 import { RotateCcw } from '@/lib/icons';
 import { ConversationCard } from '@/components/chat/ConversationCard';
 import { Avatar } from '@/components/Avatar';
+import { OwnedAgentAvatar } from '@/components/contacts/OwnedAgentAvatar';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { log } from '@renderer/utils/logger';
@@ -41,7 +42,9 @@ export const SessionConversationCard = observer(function SessionConversationCard
   const reload = commands.find((command) => command.id === 'session:reload');
   if (!store) return null;
   return <ConversationCard
-    avatar={<Avatar name={name} seed={agentId || sessionId} avatarUrl={identity?.avatar} isAgent size={44} still />}
+    avatar={agentId
+      ? <OwnedAgentAvatar agentId={agentId} name={name} avatar={identity?.avatar} ownerUserId={identity?.owner_user_id} removed={!!identity?.removed_at} size={44} still testId="conversation-card-avatar" />
+      : <Avatar name={name} seed={sessionId} isAgent size={44} still />}
     name={name}
     subtitle={modelLabel}
     onRename={(next) => sessionRegistry.get(sessionId)!.renameSession(sessionId, next)}

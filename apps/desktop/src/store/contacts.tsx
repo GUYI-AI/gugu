@@ -252,15 +252,16 @@ export function ContactsProvider({ children, active = true }: { children: React.
     await refreshChats()
   }, [applyAgentProfileUpdate, refreshChats])
 
-  const uploadAgentAvatar = useCallback(async (agentId: string, file: File, profile?: { name?: string; bio?: string }) => {
-    // The name (if any) goes the one rename way (updateAgentProfile → renameOwnedAgent); the upload carries the rest.
-    if (profile?.name !== undefined) await updateAgentProfile(agentId, { name: profile.name })
-    const updated = await contactsService.uploadOwnedAgentAvatar(agentId, file, {
-      ...(profile?.bio !== undefined ? { bio: profile.bio } : {}),
-    })
-    await applyAgentProfileUpdate(updated)
-    await refreshChats()
-  }, [applyAgentProfileUpdate, refreshChats, updateAgentProfile])
+  // An owned agent's face changed where it was clicked (OwnedAgentAvatar, the session page's cards too): the updated row goes
+  // into the one identity cache and the chat list, as updateAgentProfile's write does.
+  useEffect(() => {
+    const changed = (event: Event) => {
+      void applyAgentProfileUpdate((event as CustomEvent<ContactUser>).detail).then(() => refreshChats())
+        .catch((error: unknown) => rendererLogger('contacts/agent-avatar').error({ error }, 'owned agent avatar not taken in'))
+    }
+    window.addEventListener(UI_EVENTS.ownedAgentAvatarChanged, changed)
+    return () => window.removeEventListener(UI_EVENTS.ownedAgentAvatarChanged, changed)
+  }, [applyAgentProfileUpdate, refreshChats])
 
   const setAssistantLook = useCallback(async (agentId: string, look: AssistantLook) => {
     await updateAgentProfile(agentId, { avatar: contactsService.assistantLookAvatarUrl(look) })
@@ -344,7 +345,6 @@ export function ContactsProvider({ children, active = true }: { children: React.
       setAgentPublic,
       setAgentDesiredStatus,
       updateAgentProfile,
-      uploadAgentAvatar,
       setAssistantLook,
       removeOwnedAgent,
       removeContact,
@@ -355,7 +355,7 @@ export function ContactsProvider({ children, active = true }: { children: React.
     loadingGroups, contactsStatus, groupChatsStatus, sendRequest, acceptRequest,
     rejectRequest, loadContacts, loadGroups, refreshAllRequests, loadGroupJoinRequests, createGroup, renameGroup,
     deleteGroup, updateContactAlias, setAgentPublic, setAgentDesiredStatus,
-    updateAgentProfile, uploadAgentAvatar, setAssistantLook, removeOwnedAgent, removeContact,
+    updateAgentProfile, setAssistantLook, removeOwnedAgent, removeContact,
   ])
   const [store] = useState(() => createSelectStore<ContactsContextValue>(value))
   store.publish(value)

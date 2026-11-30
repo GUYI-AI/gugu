@@ -385,9 +385,7 @@ export default {
       "openStudio": "打开形象工坊",
       "saved": "已保存",
       "saveFailed": "保存失败，请稍后重试",
-      "tooLarge": "头像文件不能超过 5 MB",
-      "upload": "上传图片",
-      "uploadHint": "PNG、JPEG、GIF 或 WebP，最大 5 MB"
+      "tooLarge": "头像文件不能超过 5 MB"
     },
     "share": {
       "copied": "已复制",

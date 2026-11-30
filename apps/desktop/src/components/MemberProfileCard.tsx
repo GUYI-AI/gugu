@@ -8,6 +8,7 @@ import { Avatar } from './Avatar'
 import { AgentOwnerLabel } from './AgentOwnerLabel'
 import { useAuth } from '../store/auth'
 import { OwnedAgentNameEditor } from './contacts/OwnedAgentNameEditor'
+import { OwnedAgentAvatar } from './contacts/OwnedAgentAvatar'
 import { SharePosterDialog } from './SharePosterDialog'
 import { PersonalSharePreview } from './referralPreview/ReferralPreview'
 import { useTranslation } from 'react-i18next'
@@ -282,14 +283,10 @@ export function MemberProfileCard({
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       <div className={profileHeaderClass}>
         <div style={{ width: avatarSize, height: avatarSize, flexShrink: 0, position: 'relative' }}>
-          <Avatar
-            name={shownName}
-            avatarUrl={member.avatar}
-            seed={member.id}
-            size={avatarSize}
-            isAgent={isAgent}
-            agentStatus={status}
-          />
+          {isAgent
+            ? <OwnedAgentAvatar agentId={member.id} name={shownName} avatar={member.avatar} ownerUserId={member.ownerUserId}
+                removed={status === 'removed'} size={avatarSize} agentStatus={status} />
+            : <Avatar name={shownName} avatarUrl={member.avatar} seed={member.id} size={avatarSize} agentStatus={status} />}
         </div>
         <div className={profileHeaderTextClass} style={{ flex: 1, minWidth: 0 }}>
           {isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}

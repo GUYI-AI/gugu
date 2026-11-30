@@ -1,5 +1,6 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { OwnedAgentNameEditor } from './OwnedAgentNameEditor'
+import { OwnedAgentAvatar } from './OwnedAgentAvatar'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import {
@@ -86,7 +87,7 @@ export function AgentContactProfileCard({
   return (
     <div className={styles.card}>
       <div className={avatarClass()}>
-        <Avatar name={shownName} avatarUrl={contact.avatar} seed={contact.id} size={96} isAgent />
+        <OwnedAgentAvatar agentId={contact.id} name={shownName} avatar={contact.avatar} ownerUserId={contact.owner_user_id} removed={status === 'removed'} size={96} />
       </div>
       <OwnedAgentNameEditor key={contact.id} agentId={contact.id} name={contact.display_name} ownerUserId={contact.owner_user_id} status={status} className={styles.name}>
         {shownName}
