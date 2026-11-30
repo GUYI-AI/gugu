@@ -1087,6 +1087,8 @@ export function useInitialSessionState(
     : !harnessNoticeMessage ? null
     : harnessCatalogState.kind === 'unknown' ? undefined : {
       title: catalogStartupFailure ? sessionStartupFailureCopy(harnessCatalogState, translate) : harnessNotice ?? undefined,
+      ...(harnessNoticeMessage.cause ? { description: harnessNoticeMessage.cause } : {}),
+      ...(harnessNoticeDetail ? { detail: { label: translate('harnessCatalog.causeDetail'), text: harnessNoticeDetail } } : {}),
       tier: 'error', action: harnessAction,
       diagnostic: harnessNoticeDetail ?? undefined,
     });
