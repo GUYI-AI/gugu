@@ -31,8 +31,10 @@ import { messageForUser } from '../../lib/userFacingError'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
 import { useChatPreviewHover } from '../chatPreviewHover'
 
-/** The topic column's hover card: the topic's last messages beside its row. */
-const topicColumnPreviewCard = new RowHoverCardController('topic-column')
+/**
+ * The topic column's hover card: the topic's last messages beside its row, while Ctrl/Cmd is held (a plain hover
+ * over the topic list should not pull at the reader, owner 11-30). */
+const topicColumnPreviewCard = new RowHoverCardController('topic-column', undefined, { modifier: true })
 
 /**
  * #2548 内层侧栏「话题」那一格里的行(会话页留格子,ChatListSlotHost 画进来)。
