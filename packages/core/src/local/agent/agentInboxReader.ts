@@ -201,8 +201,6 @@ export interface AgentInboxReaderDeps {
   ) => Promise<Map<string, GuguIdentity>>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  /** injectable:这个 agent 在这条线上、这个 seq 之后自己说过话没有(默认 chat.message_history_as,按 agent 的可见域)。 */
-  agentSpokeAfter?: (input: AgentSpokeAfterInput) => Promise<boolean>
   // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
   // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
   // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
@@ -448,28 +446,6 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
   })
   if (response.ok || response.status === 409) return
   throw new Error(`turn-failure disclosure insert failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-}
-
-export type AgentSpokeAfterInput = { agentUserId: string; chatId: string; threadRootId: string | null; afterSeq: number }
-
-/** The agent's own non-system message on this line after `afterSeq`, read as the agent (`chat.message_history_as`). */
-export async function agentSpokeAfterViaRpc(input: AgentSpokeAfterInput, accessToken: string, fetchImpl: typeof globalThis.fetch = egress.fetch): Promise<boolean> {
-  const response = await fetchImpl(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/message_history_as`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: getSupabaseAnonKey(),
-      Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'chat',
-      'Content-Profile': 'chat',
-    },
-    body: JSON.stringify({ p_chat_id: input.chatId, p_as_user_id: input.agentUserId, p_thread_root_id: input.threadRootId, p_limit: 20 }),
-  })
-  if (!response.ok) throw new Error(`message_history_as failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  const rows = (await response.json()) as unknown
-  if (!Array.isArray(rows)) throw new Error('message_history_as returned no row list')
-  return rows.some((row: { seq?: unknown; sender_user_id?: unknown; content_type?: unknown }) =>
-    Number(row.seq) > input.afterSeq && row.sender_user_id === input.agentUserId && row.content_type !== 'system')
 }
 
 // ── 读者主体 ────────────────────────────────────────────────────────────────────
@@ -1224,16 +1200,10 @@ async function discloseBatchFailure(
       )
     }
   }
-  const spokeAfter = deps.agentSpokeAfter ?? ((input: AgentSpokeAfterInput) => agentSpokeAfterViaRpc(input, deps.accessToken))
   for (const [chatId, chatMembers] of byChat) {
     const ids = chatMembers.map((member) => beforeAdmission ? member.row.id : encodeTypedId('msg', member.row.id))
-    // The turn failed after the agent already answered on this line (a provider error on the request after its message_send):
-    // the chat has the answer, and a 「未能完成」 under it would contradict it. The failure stays in the log, not in the chat.
-    if (!beforeAdmission && completionError !== undefined && await answeredBeforeFailure(agentUserId, chatId, chatMembers, spokeAfter)) {
-      log.warn({ agentUserId, chatId, messageIds: ids, err: errorText(completionError) },
-        'turn failed after the agent replied in the source chat; no failure row posted')
-      continue
-    }
+    // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
+    // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // #7685 额度/模型类失败是这位 agent 的状态，不是这段对话的事：❌ 写进聊天(每条新消息都会再失败一次、刷一行,
     // 群里别的成员还会把它读成上下文)。留成「没说」:设备命令记 reply_notice=context,界面在运行条那一排亮状态位。
     if (agentFailureNeedsModelChoice(reason)) {
@@ -1261,22 +1231,6 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
-}
-
-async function answeredBeforeFailure(
-  agentUserId: string,
-  chatId: string,
-  members: readonly Pick<PreparedMessage, 'row'>[],
-  spokeAfter: (input: AgentSpokeAfterInput) => Promise<boolean>,
-): Promise<boolean> {
-  try {
-    return await spokeAfter({ agentUserId, chatId, threadRootId: members[0]!.row.threadRootId,
-      afterSeq: Math.max(...members.map((member) => member.row.seq)) })
-  } catch (error) {
-    // Not knowing whether it answered is not an answer: the failure is still said.
-    log.error({ agentUserId, chatId, err: errorText(error) }, 'could not read whether the agent replied before its turn failed')
-    return false
-  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */

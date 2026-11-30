@@ -1613,17 +1613,16 @@ export class SessionCell {
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
         stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
       if (event.error || event.stopReason === 'error') {
-        if (this.requeuedAfterTokenBoundary) {
-          this.endWork({ kind: 'done', reason: 'end_turn' }, { foreground: event, dequeueQueuedPrompt: false,
-            result: ok({ queued: true, requeuedAfterTokenBoundary: true }) });
-          return;
-        }
+        // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
+        // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
+        const requeued = this.requeuedAfterTokenBoundary;
         const classified = classifyTurnFailure({ at: 'prompt',
           cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
           hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
           credentialRefusal: this.credentialRefusal });
         if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: this.dequeueAfterFailure })) this.lastFailureProvisional = classified.provisional;
+        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+          ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
       } else {
         const reason = event.stopReason;
         this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
@@ -1954,8 +1953,10 @@ export class SessionCell {
 
   /** 这一轮怎么结算:为插话停下的、被掩盖的失败,各按实情;其余照 stopReason。 */
   private settledOutcome(stopReason: StopReason): TranscriptTurnOutcome {
-    if (stopReason === 'cancelled' && this.interruptedForMessage) {
-      return { kind: 'cancelled', reason: 'interrupted_for_message' };
+    // A turn the host cancelled ended because it was cancelled, whatever its harness answers (MiMo answers `end_turn`):
+    // the host knows it sent the cancel; every reader takes the outcome from here (turn-identity C6).
+    if (stopReason === 'cancelled' || this.machine.phase.kind === 'cancelling') {
+      return this.interruptedForMessage ? { kind: 'cancelled', reason: 'interrupted_for_message' } : { kind: 'cancelled', reason: 'cancelled' };
     }
     const refused = this.deps.hostCredentials ? refusedTurnOutcome(this.credentialRefusal) : null;
     if (stopReason === 'end_turn' && refused) return refused;
