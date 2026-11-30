@@ -6,7 +6,6 @@ import { membershipSettingsSection } from '../lib/billing/settingsDestination'
 import { AboutSection } from './settings/AboutSection'
 import { HelpSection } from './settings/HelpSection'
 import { AccountSection } from './settings/AccountSection'
-import type { PhoneAssistantState } from '../mobile/assistant/usePhoneAssistant'
 import { Button } from './ui/Button'
 import { DevicesSection } from './settings/DevicesSection'
 import { FileStorageSection } from './settings/FileStorageSection'
@@ -73,12 +72,11 @@ const sessionOverlayOpen = (): boolean =>
 
 export function SettingsPanel({
   mobile = false, inline = false, onClose, initialSection = 'account', section, onSectionChange, pane, onPaneChange,
-  appDetail, onHandledAppDetail, marketAssistant, addCustomModel, onCustomModelDialogClose,
+  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose,
 }: {
   addCustomModel?: boolean
   onCustomModelDialogClose?: () => void
   appDetail?: import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink
-  marketAssistant?: PhoneAssistantState
   onHandledAppDetail?: () => void
   mobile?: boolean
   // @@@1787 owner:「我的」是底部 tab 之一 → 移动端作 tab 页内联渲染(无 Sheet 壳),nav 层保留底部 tab 栏
@@ -148,7 +146,7 @@ export function SettingsPanel({
       case 'passwords': return <PasswordSection actionsHost={() => passwordActions.current} />
       case 'apps':     return <Suspense fallback={null}><PhoneMarketplace key={requestedSection}
         initialArea={marketConnections ? 'connectors' : 'agents'} appDetail={appDetail} onHandledAppDetail={onHandledAppDetail}
-        assistant={marketAssistant} showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
+        showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
       case 'phone':    return <PhoneDeviceActionsPage />
       case 'sessions':
       case 'interface':

@@ -10,8 +10,7 @@ import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
 import { readAssistantShellBridge } from '../lib/assistantShellBridge'
-import { assistantAppUsable } from '../lib/assistantEntry'
-import { OPEN_ASSISTANT_TASK_CHAT, readAssistantTaskChat, type AssistantTaskChat } from '../lib/assistantTaskChat'
+import { OPEN_ASSISTANT_TASK_CHAT } from '../lib/assistantTaskChat'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
@@ -19,13 +18,6 @@ import { askReveal } from './useSourceMessageReveal'
 import { resolveChatId } from '../lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '../lib/identityDirectoryBridge'
 import { openOwnedAgentFile } from '../lib/ownedAgentConversation'
-import { ASSISTANT_PROMOTED } from '../session/shared/extensions/assistant-entry'
-
-/**
- * Whether the assistant's tasks have their place here: the phone's own layer, or on a computer the assistant App (the one
- * decision, lib/assistantEntry.ts). Not (always, while it is retired): the task is an ordinary one, opened as any chat or session is.
- */
-const assistantTasksHavePlace = () => ASSISTANT_PROMOTED && (readMobileShell() || assistantAppUsable())
 
 /** The navigation belongs to the chat shell, not a Markdown renderer or an agent. */
 export function useLinkNavigation(input: {
@@ -138,15 +130,7 @@ export function useLinkNavigation(input: {
         return
       }
       if (target.kind === 'session') {
-        const assistant=readAssistantShellBridge()?.getSnapshot()
-        // A task of the assistant's has its place over the App's panel; without one, it is an ordinary task, brought up as any session is.
-        if(assistant?.assistant&&assistantTasksHavePlace()){
-          const {resolveAssistantWorkTarget}=await import('../lib/assistantWorkTarget')
-          const task=await resolveAssistantWorkTarget(assistant.assistant.id,{sessionId:target.sessionId})
-          if(asked!==generation||current.current.ownerId!==state.ownerId)return
-          if(task){window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT,{detail:task}));return 'own' as const}
-        }
-        // Any other session: the host's task list brings it up (openLinkWith → its sessionProject / bringUp).
+        // A session: the host's task list brings it up (openLinkWith → its sessionProject / bringUp).
         return
       }
       if (target.kind === 'project') {
@@ -174,25 +158,7 @@ export function useLinkNavigation(input: {
       }
       if (asked !== generation || current.current.ownerId !== state.ownerId) return
       const assistant = readAssistantShellBridge()?.getSnapshot()
-      let task: AssistantTaskChat | null = null
-      const contact = state.contacts().find((row) => row.id === chat.peer_user_id)
-      if (assistant?.assistant && contact?.type === 'agent' && contact.owner_user_id === state.ownerId
-        && contact.id !== assistant.assistant.id && assistantTasksHavePlace()) {
-        // Choosing the known task viewport must not wait for its cloud reader to be ready.
-        const known=readAssistantTaskChat(state.ownerId,contact.id)
-        if(known?.assistantId===assistant.assistant.id)task=known
-        else {
-          const {resolveAssistantWorkTarget}=await import('../lib/assistantWorkTarget')
-          task=await resolveAssistantWorkTarget(assistant.assistant.id,{agentId:contact.id})
-        }
-      }
-      if (asked !== generation || current.current.ownerId !== state.ownerId) return
-      let viewportKey: string | void
-      if (chat.id === assistant?.chatId) viewportKey = state.openAssistant(false)
-      else if (task) {
-        viewportKey = state.openAssistant(true)
-        window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT, { detail: task }))
-      } else viewportKey = state.openChat(chat.id)
+      const viewportKey = chat.id === assistant?.chatId ? state.openAssistant(false) : state.openChat(chat.id)
       if (target.messageId) {
         revealChatWorkspaceMessage(chat.id)
         askReveal(chat.id, target.messageId, viewportKey || undefined)

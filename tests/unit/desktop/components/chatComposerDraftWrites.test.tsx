@@ -12,8 +12,6 @@ import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
 import { ShareIntakeContent } from '../../../../apps/desktop/src/mobile/share-intake/ShareIntakeSheet'
 import { landPendingStarters } from '../../../../apps/desktop/src/lib/starterContinuation'
-import { MobileAssistantApp } from '../../../../apps/desktop/src/mobile/assistant/MobileAssistantApp'
-import { i18n } from '../../../../apps/desktop/src/i18n'
 import { DevicesContext, useDevicesStore } from '../../../../apps/desktop/src/store/devicesContext'
 import { PhoneGroupAgentCreation } from '../../../../apps/desktop/src/mobile/chat/PhoneNewTask'
 import * as sessionRpc from '../../../../apps/desktop/src/components/session-watch/sessionpage-rpc'
@@ -185,18 +183,5 @@ describe('chat editor draft writes', () => {
     await act(async () => { await landPendingStarters(store.writeDraft, async () => 'owner') })
     expect(readComposer(input())).toBe('  opening task  ')
     expect(window.localStorage.getItem(key)).toBeNull()
-  })
-
-  it('appends the phone assistant health-report request without replacing live human text', async () => {
-    await renderWithAppProviders(harness, <><ChatMessageComposer chatId="chat" onSend={async () => {}} />
-      <MobileAssistantApp chatId="chat" assistant={{ id: 'assistant', display_name: 'Assistant', avatar: null, created_at: null }}
-        ownerName="Owner" homeDeviceId={null} cloudDeviceId={null} home={null} visible={false} chatRequest={0} /></>)
-    await act(async () => { writeComposer(input(), 'phone draft') })
-    const upload = harness.container.querySelector<HTMLInputElement>('[data-testid="mobile-assistant-health-report-input"]')!
-    await act(async () => {
-      Object.defineProperty(upload, 'files', { value: [new File(['report'], 'report.pdf', { type: 'application/pdf' })] })
-      upload.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    expect(readComposer(input())).toBe(`phone draft\n${i18n.t('health.healthReportMessage', { ns: 'assistant' })}`)
   })
 })

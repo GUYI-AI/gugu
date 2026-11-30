@@ -8,8 +8,6 @@ components/SharePosterDialog.tsx: effect-flow(render) - composites the poster ca
 components/appSlot/GroupTabContent.tsx: effect-flow(command) - asks main to update the App on screen from a newer package shared here; its outcome is whether to show the update bar
 components/appSlot/useChatOpener.tsx: effect-flow(command) - takes the open-ask queued for this chat and opens what it names; a list of several files is that ask's chooser
 components/assistant-ui/session-transcript-view.aui.tsx: effect-flow(code) - loads the chat UI module and builds this view's local transcript state; no server data (the next effect writes the transcript in)
-components/assistant/AssistantOnboarding.tsx: effect-flow(command) - resumes a persisted half-done local assistant install (a setup step), not a read a surface shows
-components/assistant/AssistantServerSetup.tsx: effect-flow(command) - resumes the persisted server-setup operation once on entry (a setup step)
 components/assistant/useTaskChatRows.tsx: reading-default(paired) - a work whose read failed adds no exchanges; its failure is said by the collaboration-unavailable notice (`unavailable`)
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the docx bytes in hand into its DOM target
 components/chat/DocumentPreviewContent.tsx: effect-flow(render) - renders the pptx bytes in hand into its DOM target

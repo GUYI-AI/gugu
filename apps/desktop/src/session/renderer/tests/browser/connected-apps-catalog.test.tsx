@@ -16,7 +16,6 @@ import '@/i18n/registerMainCatalog'
 import '@/i18n/registerAssistantCatalog'
 import '@/styles/tokens.css'
 import '@/session/renderer/features/assistant/assistant-today.css'
-import '@/mobile/assistant/assistant-phone.css'
 import '@/mobile/phone-look.css'
 
 let harness: ReturnType<typeof createReactHarness>
