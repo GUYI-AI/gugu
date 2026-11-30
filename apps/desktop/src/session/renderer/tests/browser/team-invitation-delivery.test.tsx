@@ -72,12 +72,12 @@ it.each([
   ['pending', 'mail_not_configured', false, '邀请已创建，但邮件没有发出去。可以稍后在「待加入」里重发邀请。'],
   ['pending', 'rate_limited', false, '邀请已创建，但邮件发送过于频繁，暂时没有发出。可以稍后在「待加入」里重发邀请。'],
   ['sending', 'synthetic_mail_result', false, '邀请已创建，邮件正在发送。'],
-  ['failed', 'recipient_not_allowed', false, '邀请已创建，但当前环境不能向这个邮箱发邮件。'],
+  ['failed', 'recipient_not_allowed', false, '邀请已创建，但当前环境不能向这个邮箱发邮件。可以在「待加入」里撤销这封邀请。'],
   ['failed', 'identity_unavailable', false, '邀请已创建，但暂时无法为这位成员准备账号，邮件没有发出。可以稍后在「待加入」里重发邀请。'],
   ['failed', 'smtp_rejected', true, '邀请已创建，但邮件被拒收。可以复制邀请链接，直接发给成员。'],
   ['failed', 'synthetic_mail_result', false, '邀请已创建，邮件发送失败。'],
   ['unknown', 'smtp_result_unknown', true, '邀请已创建，邮件可能没有送到。可以复制邀请链接，直接发给成员。'],
-  ['unknown', 'smtp_result_unknown', false, '邀请已创建，邮件发送结果待确认。'],
+  ['unknown', 'smtp_result_unknown', false, '邀请已创建，邮件发送结果待确认。可以稍后在「待加入」里重发邀请。'],
 ] as const)('shows a created invitation whose email is %s (%s, link %s) as its receipt says, and keeps no command', async (state, reason, link, copy) => {
   const delivery = { operation_id: 'mail-operation-fixture', state, reason_code: reason }
   const data = link ? { ...teamInvitationFixture(), delivery } : { operation_id: 'identity-operation-fixture', invitation_created: true, delivery }
@@ -115,6 +115,8 @@ it('says an address that is already invited can be resent or revoked from Invite
     operation_id: null, invitation_created: false, delivery: { operation_id: null, state: 'pending', reason_code: 'version_conflict' } } })
   await mount(transport); await submit()
   await until('the conflict is explained', () => document.querySelector('[role=alert]')?.textContent === '这个邮箱已经邀请过，可以在「待加入」里重发或撤销邀请。')
+  // Guidance in one line: no "not created" status beside it.
+  expect(document.querySelector('.gg-team-dialog [role=status]')).toBeNull()
 })
 
 it('only offers returned, verified failure links and never presents an unknown SMTP result as delivered', async () => {

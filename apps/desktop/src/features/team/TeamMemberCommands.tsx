@@ -42,14 +42,15 @@ export function TeamRevokeInvitationDialog({ member, onClose, onSaved }: { membe
     try { await api.revokeInvitation(member.id, member.revision, key(command)); setDone(true); await onSaved() }
     // An invitation accepted meanwhile is a member now, not a broken invitation.
     catch (cause) {
-      if (cause instanceof TeamApiError && cause.code === 'invitation_used') { setJoined(true); setError(t('revokeInvitationJoined')); await onSaved() }
+      if (cause instanceof TeamApiError && cause.code === 'invitation_used') { setJoined(true); await onSaved() }
       else setError(teamErrorCopy(cause, t))
     }
     finally { setBusy(false) }
   }
   return <TeamDialog title={t('revokeInvitation')} onClose={() => { if (!busy) onClose() }} actions={done || joined ? <Button onClick={onClose}>{t('close')}</Button>
     : <><Button disabled={busy} onClick={onClose}>{t('cancel')}</Button><Button variant="primary" disabled={busy} onClick={() => { void revoke() }}>{t('revokeInvitation')}</Button></>}>
-    {done ? <p role="status">{t('invitationRevoked')}</p> : <p>{t('revokeInvitationHint', { email: member.email })}</p>}
+    {/* Once answered, only the answer: joined is a result like revoked, not a failure. */}
+    {done || joined ? <p role="status">{t(done ? 'invitationRevoked' : 'revokeInvitationJoined')}</p> : <p>{t('revokeInvitationHint', { email: member.email })}</p>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
 }

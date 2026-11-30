@@ -23,9 +23,9 @@ beforeEach(async () => {
   for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key)
 })
 afterEach(() => { harness?.cleanup(); queryClient.clear() })
-async function mount(transport: TeamTransport, node: (onSaved: () => Promise<void>) => React.ReactNode) {
+async function mount(transport: TeamTransport, node: (onSaved: () => Promise<void>) => React.ReactNode, role: 'superadmin' | 'member' = 'superadmin') {
   const api = createTeamApi(transport), onSaved = vi.fn(async () => {})
-  harness = createReactHarness(); teamApiDouble.current = mockTeamApi('superadmin', { resendInvitation: api.resendInvitation, revokeInvitation: api.revokeInvitation })
+  harness = createReactHarness(); teamApiDouble.current = mockTeamApi(role, { resendInvitation: api.resendInvitation, revokeInvitation: api.revokeInvitation })
   await renderWithAppProviders(harness, <TeamProvider user={teamUser}><TeamAccessGate>{node(onSaved)}</TeamAccessGate></TeamProvider>, { auth: teamUser })
   return onSaved
 }
@@ -40,6 +40,12 @@ it('offers resend and revoke on an invited seat, and nothing it cannot do', asyn
   expect([...document.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['重发邀请', '撤销邀请'])
   await userEvent.click(page.getByRole('menuitem', { name: '重发邀请' }))
   expect(onCommand).toHaveBeenCalledWith('resend')
+})
+
+it('shows no menu on an invited seat to a member who cannot manage it', async () => {
+  await mount(vi.fn<TeamTransport>(), () => <div data-testid="row"><TeamMemberMenu member={seat} onCommand={() => {}} onChanged={async () => {}} onError={() => {}} /></div>, 'member')
+  await until('the row rendered', () => !!document.querySelector('[data-testid=row]'))
+  expect(document.querySelector('[data-testid=row] button')).toBeNull()
 })
 
 it('resends from the menu at once and says the previous link no longer works', async () => {
@@ -84,16 +90,18 @@ it('revokes after a confirmation like disabling a member', async () => {
   expect(onSaved).toHaveBeenCalled()
 })
 
-it.each([
-  ['invitation_used', 409, '成员已加入，无法撤销邀请。'],
-  // A backend without the action refuses the request; the dialog says so instead of staying silent.
-  ['invalid_request', 400, '操作未完成，请重试。'],
-])('shows why a revoke was refused (%s)', async (code, status, copy) => {
-  await mount(vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status, error: { code } }), command('revoke'))
+it('answers a seat that joined meanwhile with that result alone, and Close', async () => {
+  await mount(vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 409, error: { code: 'invitation_used' } }), command('revoke'))
   await userEvent.click(page.getByRole('button', { name: '撤销邀请', exact: true }))
-  await until('the refusal is shown', () => (document.querySelector('[role=alert]')?.textContent ?? '') !== '')
-  expect(document.querySelector('[role=alert]')?.textContent).toBe(copy)
-  // A seat that joined meanwhile cannot be revoked by retrying; any other refusal can be retried.
-  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent))
-    .toEqual(code === 'invitation_used' ? ['关闭'] : ['取消', '撤销邀请'])
+  await until('the result is shown', () => document.querySelector('.gg-team-dialog [role=status]')?.textContent === '成员已加入，无法撤销邀请。')
+  expect(document.querySelector('.gg-team-dialog')?.textContent).not.toContain('撤销后')
+  expect(document.querySelector('[role=alert]')).toBeNull()
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)).toEqual(['关闭'])
+})
+
+it('shows a backend without the action as a refusal, never silently, and lets it be retried', async () => {
+  await mount(vi.fn<TeamTransport>().mockResolvedValue({ ok: false, status: 400, error: { code: 'invalid_request' } }), command('revoke'))
+  await userEvent.click(page.getByRole('button', { name: '撤销邀请', exact: true }))
+  await until('the refusal is shown', () => document.querySelector('[role=alert]')?.textContent === '操作未完成，请重试。')
+  expect([...document.querySelectorAll('.gg-team-dialog-actions button')].map(button => button.textContent)).toEqual(['取消', '撤销邀请'])
 })

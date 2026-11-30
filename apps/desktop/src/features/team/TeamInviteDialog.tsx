@@ -53,7 +53,9 @@ export function TeamInviteDialog({ resend, onClose, onSaved }: { resend?: TeamMe
   const stored = useMemo(() => { try { return { intent: store.decode(raw, email), unavailable: false } } catch { return { intent: null, unavailable: true } } }, [store, raw, email])
   const unavailable = initial.unavailable || stored.unavailable, created = settled?.invitation_created === true
   // A kept command is one whose outcome is still unknown.
-  const status = unavailable ? 'inviteStorageUnavailable' : settled ? inviteOutcome(settled, Boolean(result)) : stored.intent ? 'inviteOutcomeUnknown' : null
+  // An address that already has a seat is guidance, not a failed send: its one line is the reason, without "not created".
+  const status = unavailable ? 'inviteStorageUnavailable' : settled?.delivery.reason_code === 'version_conflict' ? null
+    : settled ? inviteOutcome(settled, Boolean(result)) : stored.intent ? 'inviteOutcomeUnknown' : null
   async function send() {
     if (busy || unavailable) return
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) { setError(t('emailRequired')); return }
