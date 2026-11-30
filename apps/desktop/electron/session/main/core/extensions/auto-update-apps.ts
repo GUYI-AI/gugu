@@ -80,10 +80,9 @@ export async function autoUpdateAppsOnce(dependencies: AutoUpdateDependencies = 
   return pass;
 }
 
-/** An App's page went away (extension-bridge): its last one, and an update waits for that — the pass runs now. */
-export function pageClosed(extensionId: string, stillOpen: boolean): void {
-  if (stillOpen || !waitingForClose.has(extensionId)) return;
-  void autoUpdateApps();
+/** An App's last page went away (extension-bridge `onLastPageClosed`): an update waiting for that goes in now. */
+export function pageClosed(extensionId: string): void {
+  if (waitingForClose.has(extensionId)) void autoUpdateApps();
 }
 
 let running: Promise<void> | null = null;
@@ -119,6 +118,7 @@ export function autoUpdateAtBoot(browserFeatures: boolean): void {
   if (!browserFeatures) return;
   void (async () => {
     const market = (await import('./market-catalog-root')).cloudExtensionMarket();
+    (await import('./extension-bridge')).onLastPageClosed(pageClosed);
     market.onRefreshed((refreshed) => {
       if (refreshed.outcome === 'changed') void autoUpdateApps();
     });

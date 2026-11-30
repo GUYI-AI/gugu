@@ -48,12 +48,12 @@ describe('noticeAppsAutoUpdated', () => {
     ]);
   });
 
-  it('an update asking for more: a card to the App\'s page, gone once that version is in', () => {
+  it('an update asking for more: a card to the App\'s page, gone once that version is in', async () => {
     noticeAppsAutoUpdated('local', { updated: [], asks: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }] });
     const [card] = h.notices;
     expect(card).toMatchObject({ key: 'app-update-asks:kanban', ongoing: true });
     card!.action!.onClick();
-    expect(h.links).toEqual([{ kind: 'app-detail', extensionId: 'kanban' }]);
+    await vi.waitFor(() => expect(h.links).toEqual([{ kind: 'app-detail', extensionId: 'kanban' }]));
     runInAction(() => versions.set('kanban', '2.1.0'));
     expect(h.dismissed).toEqual(['app-update-asks:kanban']);
   });

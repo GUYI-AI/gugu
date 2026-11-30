@@ -45,6 +45,8 @@ const shell = vi.hoisted(() => ({
   marketCaps: [] as (number | undefined)[],
   /** Each time the store asked the market replica to read again (`marketUpdates.refresh`), by host. */
   marketAsked: [] as string[],
+  /** What auto-update told the window's notices (app-update-notices.ts), by host. */
+  noticed: [] as { host: string; pass: unknown }[],
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -144,6 +146,9 @@ vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/insta
   installedExtensions: { set: (_args: [string], list: (typeof shell.lists)[number]) => shell.lists.push(list) },
   marketUpdates: { refresh: async (host: string) => { shell.marketAsked.push(host) } },
 }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/app-update-notices', () => ({
+  noticeAppsAutoUpdated: (host: string, pass: unknown) => shell.noticed.push({ host, pass }),
+}))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/extensions/install-consent', () => ({
   installConsentPrompt: (request: (typeof shell.asked)[number]) => request,
   askInShell: async (prompt: (typeof shell.asked)[number]) => {
@@ -204,6 +209,7 @@ beforeEach(() => {
   shell.forgotten = []
   shell.forgetAnswers = true
   shell.dataRemoved = []
+  shell.noticed = []
   shell.token = jwt(ALICE)
   shell.shipped = [manifest('workspace', '1.0.0')]
   shell.packages.clear()
@@ -745,12 +751,15 @@ describe('the phone installs Apps from the market', () => {
     expect(await apps.market.refresh()).toMatchObject({ outcome: 'changed' })
     expect(await settle(() => installedDir('notes') === 'notes@1.1.0')).toBe(true)
     expect(shell.asked).toEqual([])
+    expect(await settle(() => shell.noticed.length > 0)).toBe(true)
+    expect(shell.noticed.at(-1)).toEqual({ host: 'phone', pass: { updated: [{ id: 'notes', from: '1.0.0', version: '1.1.0' }], asks: [] } })
 
     await listAll('notes', [{ version: '1.0.0' }, { version: '1.1.0' }, { version: '1.2.0', capabilities: ['files:read'] }])
     await apps.market.refresh()
     await settle(() => false)
     expect(installedDir('notes')).toBe('notes@1.1.0')
     expect(bundleReads()).not.toContain('bundles/notes/1.2.0.zip')
+    expect(shell.noticed.at(-1)).toEqual({ host: 'phone', pass: { updated: [], asks: [{ id: 'notes', from: '1.1.0', version: '1.2.0' }] } })
   })
 
   it('an older version installed stays: 「自动更新」 off, not updated; switched back on, updated at once', async () => {

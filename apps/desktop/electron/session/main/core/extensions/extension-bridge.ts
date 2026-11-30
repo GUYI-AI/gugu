@@ -1010,11 +1010,15 @@ export function unbindExtensionSurface(webContentsId: number): void {
   stopPageWatches(webContentsId);
   // 面没了,还在等它绑定的调用就别再等满那 5 秒了 —— 醒来发现没有绑定,照旧被拒。
   resolveBindingWaiters(webContentsId);
-  // An update that waited for this App's pages to close goes in now (auto-update-apps.ts).
-  if (extensionId) {
-    const stillOpen = hasOpenPage(extensionId);
-    void import('./auto-update-apps').then(({ pageClosed }) => pageClosed(extensionId, stillOpen));
-  }
+  if (extensionId && !hasOpenPage(extensionId)) for (const listener of lastPageClosedListeners) listener(extensionId);
+}
+
+const lastPageClosedListeners = new Set<(extensionId: string) => void>();
+
+/** An App's last page went away (auto-update-apps.ts: an update that waited for it goes in). */
+export function onLastPageClosed(listener: (extensionId: string) => void): () => void {
+  lastPageClosedListeners.add(listener);
+  return () => lastPageClosedListeners.delete(listener);
 }
 
 /** Whether a page of this App (a tab, a window, a widget in a chat) is open now. */

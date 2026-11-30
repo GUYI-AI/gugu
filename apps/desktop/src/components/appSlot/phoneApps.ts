@@ -33,7 +33,6 @@ import { PHONE_CAPABILITIES, requireAppPlatform } from '../../session/shared/ext
 import { BUNDLE_SKIP_NAMES, currentMarketHost, isOfficialMarketSource, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
 import { autoUpdatesFrom, pinsAutoUpdate } from '../../session/shared/extensions/market-entries'
 import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEvents'
-import { noticeAppsAutoUpdated } from '../../session/renderer/features/extensions/app-update-notices'
 import { installAsks } from '../../session/shared/extensions/upgrade'
 import { firstRunRecordSchema, type FirstRunRecord } from '../../session/shared/extensions/first-run'
 import { phoneMarket } from './phoneMarket'
@@ -854,7 +853,10 @@ function autoUpdate(): Promise<void> {
         log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
         return null
       })
-      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) noticeAppsAutoUpdated(PHONE_HOST, pass)
+      // The notices' module is the window's (it draws): loaded when there is something to say.
+      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) {
+        void import('../../session/renderer/features/extensions/app-update-notices').then(({ noticeAppsAutoUpdated }) => noticeAppsAutoUpdated(PHONE_HOST, pass))
+      }
     } while (autoUpdateAgain)
   })().finally(() => {
     autoUpdating = null

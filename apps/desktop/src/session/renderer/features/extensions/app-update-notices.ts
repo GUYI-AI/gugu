@@ -1,5 +1,4 @@
 import { reaction } from 'mobx';
-import { followLink } from '@/lib/guguLinks';
 import { dismissNotice, notify } from '@/lib/notices';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
@@ -15,6 +14,8 @@ const watched = new Set<string>();
 const updatedThisRun = new Map<string, Map<string, AppAutoUpdate>>();
 
 const asksKey = (id: string) => `app-update-asks:${id}`;
+// Loaded when pressed: this module is also the phone App store's (phoneApps.ts), which does not take the link router in.
+const openAppPage = async (id: string) => (await import('@/lib/guguLinks')).followLink({ kind: 'app-detail', extensionId: id });
 
 /**
  * What a pass of auto-update did on a host (desktop main's auto-update-apps.ts, the phone's phoneApps.ts), as notices in the
@@ -48,7 +49,7 @@ export function noticeAppsAutoUpdated(hostKey: string, pass: AppsAutoUpdated): v
       ongoing: true,
       tier: 'warning',
       title: translateSessionMessage('extensions.autoUpdateAsks', { name: nameOf(id), version, from }),
-      action: { label: translateSessionMessage('extensions.autoUpdateAsksAction'), onClick: () => void followLink({ kind: 'app-detail', extensionId: id }) },
+      action: { label: translateSessionMessage('extensions.autoUpdateAsksAction'), onClick: () => void openAppPage(id) },
       onDismiss: () => { closed.add(`${id}@${version}`); asking.delete(id); },
     });
   }

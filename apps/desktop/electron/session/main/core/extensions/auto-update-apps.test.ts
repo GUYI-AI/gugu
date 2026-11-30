@@ -75,19 +75,15 @@ describe('autoUpdateAppsOnce', () => {
     expect(h.installs).toEqual(['radar@0.4.0']);
     expect(h.emitted).toEqual([{ updated: [{ id: 'radar', from: '0.3.0', version: '0.4.0' }], asks: [] }]);
 
-    pageClosed('kanban', true);
-    await autoUpdateApps();
-    expect(h.installs).toEqual(['radar@0.4.0']);
-
     h.open.delete('kanban');
-    pageClosed('kanban', false);
+    pageClosed('kanban');
     await vi.waitFor(() => expect(h.installs).toEqual(['radar@0.4.0', 'kanban@2.1.0']));
     await vi.waitFor(() => expect(h.emitted.at(-1)).toEqual({ updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] }));
   });
 
   it('a page closing for an App that waits for nothing runs no pass', async () => {
     h.installed = [];
-    pageClosed('radar', false);
+    pageClosed('radar');
     await autoUpdateApps();
     expect(h.emitted).toEqual([]);
   });
