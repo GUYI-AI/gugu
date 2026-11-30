@@ -69,7 +69,9 @@ export function PanelSlot({
           {children}
         </div>
       </div>
-      {edge}
+      {/* The edge comes and goes in a box that stays: the window's siblings never change, so a handle mounting with a
+          fold ❌ flips the window's :last-child and restyles all the content under it (rules like `:last-child *`). */}
+      <div className="contents">{edge}</div>
     </div>
   );
 }
