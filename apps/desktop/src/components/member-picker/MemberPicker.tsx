@@ -53,8 +53,6 @@ export type MemberPickerProps = PickerSelection & {
   confirmLabel: (count: number) => string
   onClose: () => void
   initialSelectedIds?: readonly string[]
-  /** Creating a group can submit just its owner. Adding members and single-pick flows still require a selection. */
-  allowEmptySelection?: boolean
   /** 已经在群里的:勾着、不能取消,不进已选。 */
   lockedIds?: ReadonlySet<string>
   /** 不能拉人进来时「人」那一页说的话(项目群 / 没有邀请权限);给了就只能选 Agent。 */
@@ -72,7 +70,7 @@ export type MemberPickerProps = PickerSelection & {
   underlineMobileSources?: boolean
 }
 
-export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], allowEmptySelection = false, lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, underlineMobileSources = false }: MemberPickerProps) {
+export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, underlineMobileSources = false }: MemberPickerProps) {
   usePhoneTaskDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -129,9 +127,7 @@ export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, 
 
   const entryOf = useMemo(() => new Map([...model.people, ...model.agents].map((entry) => [entry.contact.id, entry])), [model])
   const unavailableSelection = selected.some((id) => !entryOf.has(id))
-  const canConfirm = !busy && (selected.length === 0
-    ? allowEmptySelection && Boolean(onConfirm)
-    : !loadingContacts && contactsStatus === 'ready' && !unavailableSelection)
+  const canConfirm = !busy && !loadingContacts && contactsStatus === 'ready' && selected.length > 0 && !unavailableSelection
   const searchRows: Row[] = result ? [...result.people, ...result.agents].map((hit) => ({ entry: entryOf.get(hit.item.id)!, hit })) : []
   const scopeCounts = new Map<string, number>()
   for (const row of searchRows) for (const key of model.sourcesOf(row.entry.contact.id)) scopeCounts.set(key, (scopeCounts.get(key) ?? 0) + 1)
