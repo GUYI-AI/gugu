@@ -114,8 +114,8 @@ div.gg-settings-body > .gg-team-settings { flex: 1; min-height: 0; }
 .gg-team-choice-name mark { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .gg-team-choice-role { flex-shrink: 0; color: var(--text-tertiary); font-size: var(--font-caption); font-weight: 400; }
 .gg-team-choice-arrow { display: none; flex-shrink: 0; color: var(--text-secondary); }
-.gg-team-choice-row:focus-visible .gg-team-choice-arrow { display: block; }
-.gg-team-choice-row:focus-visible .gg-team-choice-role { display: none; }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-arrow { display: block; }
+.gg-team-choice-row:focus-visible:not([data-pointer-focus]) .gg-team-choice-role { display: none; }
 .gg-team-choice-empty { margin: 0; padding: 18px 12px; color: var(--text-secondary); text-align: center; font-size: var(--font-caption); }
 .gg-team-choice-alternative { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 16px; color: var(--text-secondary); font-size: var(--font-caption); }
 .gg-team-choice-alternative > button { padding: 2px 4px; color: var(--text-primary); font-size: inherit; font-weight: 400; }
