@@ -7,8 +7,9 @@ import { playSpring } from './panel-clock';
  *  · The layout is the state. A slot's size is its box's size: `jump` writes it, `to` writes it and has the platform
  *    move the box there (an animation of the size itself, ❌ a transform over a layout that already landed), so every
  *    frame is laid out at the size it is drawn at and what is beside a moving panel re-lays out with it. Nothing here
- *    keeps where a box is drawn: who needs it is told from the move's two ends. A move's only own state is how far the
- *    spring has come, stepped in frames (@@@frame-clock) and handed to the platform's animations as their time.
+ *    keeps where a box is drawn: who needs it is told from the move's two ends. A move's own state is how far the
+ *    spring has come, stepped in frames (@@@frame-clock) and handed to the platform's animations as their time, and
+ *    the held boxes still at nothing that its first frame brings into the window.
  *  · A slot or the fill going to or from nothing keeps its content at its open size, on the edge that moves (a slot's
  *    far edge, the fill's near edge), as a sheet pulled out, fading behind a soft edge (owner 11-21). At nothing the
  *    content stays laid out at that size — the one thing the layout would not otherwise remember — out of the window
@@ -209,6 +210,8 @@ export class PanelTrack {
     this.stop();
     this.starts = from; this.progress = 0;
     const move: Animation[] = [];
+    // held boxes at nothing as the move starts: out of the window until its first frame draws them
+    const appearing: HTMLElement[] = [];
     let distance = 0;
     for (const slot of this.slots) {
       slot.target = targets[slot.id] ?? slot.target;
@@ -217,7 +220,7 @@ export class PanelTrack {
       const end = slot.target.size;
       distance = Math.max(distance, Math.abs(start - end));
       if (!nodes) continue;
-      this.sheet(nodes, start, slot.target, slot.exit === 'clip' ? 'held' : 'slot', move);
+      this.sheet(nodes, start, slot.target, slot.exit === 'clip' ? 'held' : 'slot', move, appearing);
       const content = heldPx(nodes.content, size) || Math.max(start, end);
       for (const rider of slot.riders) move.push(...rider(start, end, content));
       nodes.place.style[size] = `${end}px`;
@@ -228,7 +231,7 @@ export class PanelTrack {
     // The fill takes what the slots leave; in the flow, it needs no size of its own.
     const fill = this.fillBox();
     const fillTo = this.left((slot) => slot.target.size);
-    if (fill) this.sheet(fill, fillFrom, { size: fillTo, reflows: true }, 'fill', move);
+    if (fill) this.sheet(fill, fillFrom, { size: fillTo, reflows: true }, 'fill', move, appearing);
     else if (this.fill && this.extent > 0) this.mark(this.fillPlace(), fillTo, fillFrom);
     if (move.length === 0) return this.jump(targets, true); // nothing to move on screen: it has landed all the same
     for (const animation of move) animation.pause();
@@ -237,6 +240,7 @@ export class PanelTrack {
       // There when every edge is within half a pixel: the spring's sub-pixel tail would hold the landing layout back.
       if (Math.abs(progress - 1) * distance < PANEL_LANDED_PX) return this.jump({});
       this.progress = progress;
+      for (const window of appearing.splice(0)) { window.style.transform = ''; window.inert = false; }
       for (const animation of move) animation.currentTime = progress * MOVE.duration;
     }, () => { if (this.move === move) this.jump({}); });
   }
@@ -254,7 +258,8 @@ export class PanelTrack {
    * size on the edge that moves, the window fading with the share of it that is drawn.
    */
   private sheet(
-    nodes: PanelSlotNodes, start: number, target: SlotTarget, role: 'slot' | 'held' | 'fill', move: Animation[]
+    nodes: PanelSlotNodes, start: number, target: SlotTarget, role: 'slot' | 'held' | 'fill', move: Animation[],
+    appearing: HTMLElement[]
   ): void {
     const [size, near, far] = this.sides;
     const end = target.size;
@@ -273,8 +278,11 @@ export class PanelTrack {
     nodes.content.style[near] = faded && role === 'slot' ? 'auto' : '';
     nodes.content.style[far] = faded && role === 'slot' ? '0' : '';
     nodes.window.style.maskImage = faded && role !== 'held' ? SOFT_EDGE[this.axis][role] : '';
-    nodes.window.style.transform = '';
-    nodes.window.inert = false;
+    // A held box's content was there before the move: un-inerting it restyles all of it, so it waits for the frame that
+    // first draws it (❌ the click's task). What else comes into the window at once: what mounts with the move may take
+    // focus as it does (a page's address bar).
+    if (role === 'held' && start < PANEL_LANDED_PX) appearing.push(nodes.window);
+    else { nodes.window.style.transform = ''; nodes.window.inert = false; }
     if (faded && held && role !== 'held') {
       move.push(nodes.window.animate({ opacity: [clamp01(start / held), clamp01(end / held)] }, MOVE));
     }
