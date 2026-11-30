@@ -27,7 +27,7 @@ function browserStorage() {
  * change the result. A created invitation whose email is still pending or sending can move; a failed or unconfirmed send is
  * final for this request (the server reads it back without its link and never sends again).
  */
-export function inviteOutcome(receipt: TeamInvitationReceipt | null | undefined, hasLink: boolean) {
+function inviteOutcome(receipt: TeamInvitationReceipt | null | undefined, hasLink: boolean) {
   if (!receipt || receipt.invitation_created === null) return { status: 'inviteOutcomeUnknown' as const, replay: true }
   if (receipt.invitation_created === false) return { status: 'inviteNotCreated' as const, replay: true }
   const { state, reason_code: reason } = receipt.delivery
