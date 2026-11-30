@@ -2269,22 +2269,49 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(h.placeBodies).toEqual([])
   })
 
-  test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
+  test('file_put refuses a next version that does not say what it replaces, a folder with file; a change since it was read is the server\'s refusal', async () => {
     const h = harness()
     const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
     const plan = join(dir, 'brief.md')
     writeFileSync(plan, '# brief')
     const chat_id = '00000000-0000-4000-8000-000000000001'
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: file_path as the next version of .* needs the version you started from/)
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}` }, h.deps)).rejects.toThrow(/^file_put: file_path as the next version of .* needs the link message_download_file gave/)
     // A file is named by its link, the one form list and history give: a bare id is refused with that form.
     await expect(callTool('file_put', { chat_id, file_path: plan, file: W_DOC }, h.deps)).rejects.toThrow(/file is a gugu-file:\/\/<item_id>\?v=<n> link/)
     await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1`, folder: 'x' }, h.deps)).rejects.toThrow(/^file_put: folder places a new file/)
-    // Someone stored a newer one since: said as the next step, nothing written.
+    expect(h.placeBodies).toEqual([])
+    // Someone changed it after the agent read it: the server says so at the write (the one check, gugu-dev#1865), with the
+    // stamp the link carried; said as the next step, nothing written.
     h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
       ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md', version: 3 }] : []) as typeof h.deps.restRpc
-    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?v=1` }, h.deps)).rejects.toThrow(/^file_put: someone stored a newer version of .* since version 1, and nothing was written/)
-    expect(h.placeBodies).toEqual([])
-    expect(h.calls.uploads).toEqual([])
+    h.failPlace({ status: 409, error: 'version_conflict', message: 'workspace item changed' })
+    const stamp = '2026-11-30T14:11:20.503016+00:00'
+    await expect(callTool('file_put', { chat_id, file_path: plan, file: `gugu-file://${W_DOC}?stamp=${encodeURIComponent(stamp)}` }, h.deps))
+      .rejects.toThrow(/^file_put: .* changed after you read it, and nothing was written/)
+    expect(h.placeBodies).toEqual([expect.objectContaining({ item_id: W_DOC, expected_updated_at: stamp })])
+    expect(h.placeBodies[0]).not.toHaveProperty('expected_version')
+  })
+
+  // gugu-dev#1865: a link with no version is the file as it is now; a live text file's text comes from the file service with
+  // the stamp file_put hands back. A link with a version is that snapshot, read by the resolver whatever the file says now.
+  test('message_download_file: the file now carries its stamp; a version is that snapshot, never the live text', async () => {
+    const h = harness()
+    const chat_id = '00000000-0000-4000-8000-000000000001', stamp = '2026-11-30T14:11:20.503016+00:00'
+    h.deps.restRpc = (async (name: string, body: Record<string, unknown>) => name === 'workspace_get_as'
+      ? [{ id: body.p_item_id, chat_id, kind: 'document', filename: 'brief.md', content_type: 'text/markdown', version: 2 }] : []) as typeof h.deps.restRpc
+    const live = vi.fn(async () => ({ text: '# brief, as it is now', updatedAt: stamp }))
+    const resolved = vi.fn(async () => verifiedFileHandle(new TextEncoder().encode('# brief, as sent')))
+    Object.assign(h.deps, { readDocument: live, resolveFile: resolved })
+    const now = JSON.parse(await callTool('message_download_file', { file: `gugu-file://${W_DOC}` }, h.deps))
+    expect(now.file).toBe(`gugu-file://${W_DOC}?stamp=${encodeURIComponent(stamp)}`)
+    expect(now.next).toContain(`file_put {file: "gugu-file://${W_DOC}?stamp=`)
+    expect(live).toHaveBeenCalledTimes(1); expect(resolved).not.toHaveBeenCalled()
+    const sent = JSON.parse(await callTool('message_download_file', { file: `gugu-file://${W_DOC}?v=1` }, h.deps))
+    expect(resolved).toHaveBeenCalledWith({ item_id: W_DOC, version: 1 }, expect.anything(), expect.anything())
+    expect(live).toHaveBeenCalledTimes(1)
+    expect(sent.file).toBe(`gugu-file://${W_DOC}?v=1`)
+    // A change to a snapshot starts from the file as it is now.
+    expect(sent.next).toContain(`message_download_file {file: "gugu-file://${W_DOC}"}`)
   })
 
   // 摩擦单 F102(S20):数据已经在群里(B 上传的 catalog.json)—— 用那个文件本身,以 agent 本人读;❌ 另建一份、❌ 抄进包。
