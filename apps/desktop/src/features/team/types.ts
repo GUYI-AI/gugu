@@ -162,6 +162,10 @@ export interface TeamApi {
   directory(input?: { query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamPageResult<TeamDirectoryMember>>
   members(input: { state: Exclude<TeamMemberState, 'provisioning'>; query?: string; cursor?: string; limit?: number }, signal?: AbortSignal): Promise<TeamPageResult<TeamMember>>
   invite(email: string, idempotency_key: string): Promise<TeamInvitation>
+  /** A new invitation for an invited seat; the seat's previous link stops working. Answers like invite. */
+  resendInvitation(member_id: string, expected_revision: number, idempotency_key: string): Promise<TeamInvitation>
+  /** Withdraws an invited seat and its link; the address can be invited again. */
+  revokeInvitation(member_id: string, expected_revision: number, idempotency_key: string): Promise<{ membership: { state: 'revoked'; revision: number } }>
   invitationInfo(invitation_token: string): Promise<TeamInvitationInfo>
   acceptInvitation(invitation_token: string, verification_receipt: string, idempotency_key: string): Promise<TeamSignInResult>
   setRole(member_id: string, role: 'admin' | 'member', expected_revision: number, idempotency_key: string): Promise<{ membership: TeamMembership }>
