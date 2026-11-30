@@ -6,11 +6,17 @@ import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
 import { useTranslation } from 'react-i18next'
+import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
+import { FILE_VIEWER_MENU_EVENT, type FileViewerMenuRequest } from '@/session/shared/preview/file-viewer-menu'
+import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { htmlSelectionRect } from '../preview/HtmlPreviewSurface'
+import { fileTextRange } from '../preview/file-text-range'
+import { linesPlace } from '../preview/quote-preview-file'
 import { FileTextContent, type FileTextSelection } from '../preview/FileTextContent'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { DocumentPreviewKind } from './documentPreview'
 import type { MessageActionItem } from './messageActionItems'
-import { lazy, Suspense, useContext, useRef, useState, type ReactNode, type Ref } from 'react'
+import { lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { PaneContext } from '@renderer/features/tabs/pane-context'
 import { FileToolbar } from '@renderer/features/tabs/file-toolbar'
 import { Button as ToolbarButton } from '@renderer/lib/ui/button'
@@ -110,6 +116,46 @@ export function MessageFilePreviewPanel({ folders, viewerRef, file, videoUrl, on
   const failure = error ?? (undrawable !== null && undrawable === content ? t('chatArea.filePreview.renderFailed') : undefined)
   const isDocument = kind === 'html' || kind === 'pdf' || kind === 'docx' || kind === 'pptx' || kind === 'xlsx'
   const textRef = useRef<HTMLDivElement>(null)
+  const selectionRoot = useRef<HTMLDivElement>(null)
+  const commentContainer = useUiPortalContainer()
+  const { conversation, file: commentFile, sends } = selectable ?? {}
+  useEffect(() => {
+    const body = selectionRoot.current
+    const viewer = body?.closest('aside')
+    if (!body || !viewer || !conversation || !commentFile || !sends) return
+    let pending: { id: string; open: () => void } | undefined
+    const receive = (event: Event) => {
+      const request = (event as CustomEvent<FileViewerMenuRequest>).detail
+      if (request.action === 'comment-selection') {
+        if (pending?.id === request.requestId) pending.open()
+        pending = undefined
+        return
+      }
+      if (request.action !== 'snapshot') return
+      pending = undefined
+      const open = (at: Range | DOMRect, text: string, places: ReturnType<typeof linesPlace>[]) => {
+        request.commentable = true
+        pending = { id: request.requestId, open: () => {
+          openCommentLine(conversation, at, body, { kind: 'file', file: commentFile, text, places }, commentContainer ?? null)
+          if ('startContainer' in at) body.ownerDocument.getSelection()?.removeAllRanges()
+        } }
+      }
+      if (kind === 'html' && request.htmlSelectionPoint && request.selection.text.trim()) {
+        const { x, y } = request.htmlSelectionPoint
+        const frame = body.ownerDocument.elementFromPoint(x, y)
+        const rect = frame instanceof HTMLIFrameElement && body.contains(frame) ? htmlSelectionRect(frame, request.selection.text) : null
+        open(rect ?? new DOMRect(x, y, 0, 0), request.selection.text, [])
+      } else if ((kind === 'markdown' || kind === 'text') && typeof content === 'string') {
+        const selected = body.ownerDocument.getSelection()
+        const range = selected?.rangeCount ? selected.getRangeAt(0) : null
+        const text = body.querySelector<HTMLElement>('[data-file-cite]')
+        const pick = text && range && fileTextRange(text, range, content, kind)
+        if (pick?.text.trim() && range) open(range.cloneRange(), pick.text, [linesPlace(pick.startLine, pick.endLine)])
+      }
+    }
+    viewer.addEventListener(FILE_VIEWER_MENU_EVENT, receive)
+    return () => viewer.removeEventListener(FILE_VIEWER_MENU_EVENT, receive)
+  }, [commentContainer, commentFile, content, conversation, kind, sends])
   const { zoom, setZoom } = useFileZoom(kind === 'markdown' ? 'markdown' : 'text-code', textRef, undefined, zoomView)
   usePinchZoom(textRef, delta => setZoom(value => pinchZoom(value, delta, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM)))
   // 手机页头第二行:扩展名 + 大小(「HTML · 791 B」);大小还不知道就只写扩展名。❌ MIME 原文。
@@ -152,7 +198,7 @@ export function MessageFilePreviewPanel({ folders, viewerRef, file, videoUrl, on
       </div>)}
       {/* 大小还不知道(手机附件卡正从那台电脑读,或没读到)就不写,❌ 写一个「0 B」。手机上这一行进了页头。 */}
       {fileToolbar || mobile || ((loading || error) && file.sizeBytes === 0) ? null : <div style={{ padding: '0 18px 10px', color: 'var(--text-tertiary)', fontSize: 'var(--font-caption)', flexShrink: 0 }}>{formatAttachmentSize(file.sizeBytes)}{file.mimeType ? ` (${file.mimeType})` : ''}</div>}
-      <div ref={kind === 'text' || kind === 'markdown' ? textRef : undefined} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--text-primary)' }}>
+      <div ref={element => { selectionRoot.current = element; textRef.current = kind === 'text' || kind === 'markdown' ? element : null }} data-file-selection style={{ flex: 1, minHeight: 0, overflow: 'auto', color: 'var(--text-primary)' }}>
         {loading && loadingQuiet ? <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" /> : loading ? <div style={statusStyle} data-testid="message-file-preview-loading">{loadingLabel ?? t('chatArea.filePreview.loading')}{loadingFraction !== undefined ? <progress className="gg-progress" value={loadingFraction} max={1} /> : null}</div> : failure ? <div style={{ ...statusStyle, color: 'var(--danger-fg)' }}><p role="alert">{failure}</p>{onReadAgain ? <Button size="sm" variant="secondary" onClick={onReadAgain}>{t('chatArea.filePreview.readAgain')}</Button> : unreadableAction ? <div>{unreadableAction}</div> : null}</div> : kind === 'video' ? <video data-testid="message-file-preview-video" src={videoUrl} onError={event => onVideoError?.(event.currentTarget)} controls autoPlay playsInline className="block max-h-full w-full" /> : kind === 'unsupported' ? <div style={statusStyle}>{t('chatArea.filePreview.unsupported')}{unreadableAction ? <div>{unreadableAction}</div> : null}</div> : kind === 'image' && typeof content === 'string' ? <ImageRenderer file={{ path: file.fileName, content }} onError={() => setUndrawable(content)} /> : typeof content === 'string' && kind === 'text' && /\.csv$/i.test(file.fileName) ? <CsvTable content={content} /> : typeof content === 'string' && (kind === 'text' || kind === 'markdown') ? <FileTextContent key={content} content={content} kind={kind} selectable={selectable} style={{ padding: fileToolbar ? '4px 18px 16px' : '16px 18px', zoom }} /> : null}
         {isDocument && !failure && (
           <Suspense fallback={loading ? null : <div style={statusStyle} data-testid="message-file-preview-loading" data-quiet="" />}>

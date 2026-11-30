@@ -9,11 +9,13 @@ import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, type FileViewerMenuActio
 type Context = FileViewerMenuRequest & { viewerId: string };
 
 /** The host window's own preview under the point (@@@file-content-menu: an App's file menu is `showContextMenu` with `file`). */
-export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection']): string {
+export function viewerContextScript(params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'> & Partial<Pick<ContextMenuParams, 'editFlags'>>, requestId: string, selection: FileViewerMenuRequest['selection'], fromChildFrame = false): string {
   return `(() => {
-    const root=document.elementFromPoint(${params.x},${params.y})?.closest('[${FILE_VIEWER_ATTRIBUTE}]');
+    const target=document.elementFromPoint(${params.x},${params.y});
+    const root=target?.closest('[${FILE_VIEWER_ATTRIBUTE}]');
     if (!root) return null;
     const detail=${JSON.stringify({ action: 'snapshot', requestId, selection, editable: params.isEditable, ...(params.isEditable && params.editFlags ? { enabled: editingEnabled(params.editFlags) } : {}) })};
+    if (${fromChildFrame} && target?.matches('iframe[data-html-preview-frame]')) detail.htmlSelectionPoint = { x: ${params.x}, y: ${params.y} };
     root.dispatchEvent(new CustomEvent(${JSON.stringify(FILE_VIEWER_MENU_EVENT)},{detail}));
     return {...detail,viewerId:root.getAttribute('${FILE_VIEWER_ATTRIBUTE}')};
   })()`;
@@ -68,7 +70,7 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
     return contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'click')).then(() => undefined, report);
   }) : [];
   // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
-  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText })) as Context | null;
+  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
   // @@@link-menu: a right-clicked link in a file or an App page is selected first, so the menu reads as being about it.
   const selectLink = async () => {
     const text = link && !params.selectionText ? await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset, 'select')) as string | null : null;

@@ -25,6 +25,7 @@ export const PREVIEW_LINK_MESSAGE_TYPE = 'gugu-preview-link';
 export const PREVIEW_SCROLL_MESSAGE_TYPE = 'gugu-preview-scroll';
 export const PREVIEW_RESTORE_MESSAGE_TYPE = 'gugu-preview-restore-scroll';
 export const PREVIEW_RESTORED_MESSAGE_TYPE = 'gugu-preview-restored';
+export const PREVIEW_SELECTION_MESSAGE_TYPE = 'gugu-preview-selection';
 export const PREVIEW_ZOOM_MESSAGE_TYPE = 'gugu-preview-zoom';
 export const PREVIEW_SET_ZOOM_MESSAGE_TYPE = 'gugu-preview-set-zoom';
 
@@ -78,8 +79,17 @@ const PREVIEW_PINCH_ZOOM = `
   }, true);
 `;
 
+const PREVIEW_SELECTION_SCRIPT = `
+  document.addEventListener('selectionchange', function(){
+    var selection = window.getSelection();
+    var text = selection && !selection.isCollapsed && selection.rangeCount ? selection.toString() : '';
+    var rect = text && text.length <= 16384 ? selection.getRangeAt(0).getBoundingClientRect() : null;
+    parent.postMessage({ type: '${PREVIEW_SELECTION_MESSAGE_TYPE}', text: rect ? text : '', rect: rect && rect.toJSON() }, '*');
+  });
+`;
+
 export const PREVIEW_LINK_SCRIPT = `
-(function(){${PREVIEW_PINCH_ZOOM}${PREVIEW_SCROLL_SCRIPT}
+(function(){${PREVIEW_PINCH_ZOOM}${PREVIEW_SCROLL_SCRIPT}${PREVIEW_SELECTION_SCRIPT}
   document.addEventListener('click', function(e){
     var a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a) return;
