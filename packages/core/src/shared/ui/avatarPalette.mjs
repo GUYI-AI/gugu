@@ -1,16 +1,11 @@
-/** The twelve identity hues shared by every default avatar. No generated color is persisted. */
-export interface BodyColor {
-  zh: string
-  en: string
-  /** OKLCH 色相(度) */
-  hue: number
-}
-
+// @@@avatar-palette — the identity hues every default avatar takes (the client's faces, and the backend's agent face
+// function, which keeps a byte-identical pinned copy of this file and agentFace.mjs). Plain JavaScript so both can run it.
 /** 全家同一个亮度 / 彩度(OKLCH)。 */
 export const BODY_LIGHTNESS = 0.895
 export const BODY_CHROMA = 0.0487
 
-export const BODY_COLORS: readonly BodyColor[] = [
+/** The twelve identity hues shared by every default avatar. No generated color is persisted. */
+export const BODY_COLORS = [
   { zh: '奶油', en: 'Cream', hue: 83.3 },
   { zh: '抹茶', en: 'Matcha', hue: 113.3 },
   { zh: '青芽', en: 'Sprout', hue: 143.3 },
@@ -26,7 +21,7 @@ export const BODY_COLORS: readonly BodyColor[] = [
 ]
 
 /** FNV-1a + murmur3 的收尾搅拌:短串(uuid)取模时低位也够匀。 */
-export function hash32(s: string): number {
+export function hash32(s) {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i)
@@ -40,9 +35,7 @@ export function hash32(s: string): number {
   return h >>> 0
 }
 
-export type Rgb = readonly [number, number, number]
-
-export function oklchToLinearSrgb(L: number, C: number, hueDeg: number): Rgb {
+export function oklchToLinearSrgb(L, C, hueDeg) {
   const h = (hueDeg * Math.PI) / 180
   const a = C * Math.cos(h)
   const b = C * Math.sin(h)
@@ -56,15 +49,13 @@ export function oklchToLinearSrgb(L: number, C: number, hueDeg: number): Rgb {
   ]
 }
 
-export type AvatarTheme = 'light' | 'dark'
-
-export function avatarColorIndex(id: string): number {
+export function avatarColorIndex(id) {
   const key = id.trim()
   if (!key) throw new Error('A default avatar color requires a stable identity id')
   return hash32(`color:${key}`) % BODY_COLORS.length
 }
 
-function hex(L: number, C: number, hue: number): string {
+function hex(L, C, hue) {
   const rgb = oklchToLinearSrgb(L, C, hue)
   return '#' + rgb.map((v) => {
     const srgb = v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055
