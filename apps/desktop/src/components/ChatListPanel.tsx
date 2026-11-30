@@ -200,7 +200,7 @@ export interface ChatRowActions {
   /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
   activate: (chat: ChatItem, beside?: boolean) => void
   /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
-  openTopic: (topic: ChatItem, beside?: boolean) => void
+  openTopic: (topic: ChatItem) => void
   toggleTopics: (chatId: string) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
@@ -270,7 +270,7 @@ export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, 
       role="option"
       aria-selected={isActive}
       tabIndex={tabIndex}
-      onClick={(event) => actions.openTopic(topic, event.metaKey || event.ctrlKey)}
+      onClick={() => actions.openTopic(topic)}
       onFocus={() => actions.focus(topic.id)}
       onKeyDown={(event) => actions.keyDown(event, topic)}
       onContextMenu={menu.onContextMenu} onPointerEnter={() => warmRowAuthority(topic.id)}
@@ -738,7 +738,7 @@ export function ChatListPanel({
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
-  const openTopic = useStableHandler((topic: ChatItem, beside?: boolean) => selectChat(topic, 'composer', beside))
+  const openTopic = useStableHandler((topic: ChatItem) => selectChat(topic, 'composer'))
   const toggle = useStableHandler((chatId: string) => toggleTopics(chatId))
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
   // The session is the task page's to write (session-view-requests); a pinned row exists only because that page published it.
