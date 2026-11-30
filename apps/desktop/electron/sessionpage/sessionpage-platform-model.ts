@@ -661,6 +661,42 @@ export function credentialHelperFile(
   }
 }
 
+/**
+ * @@@relay-key-off-argv — the key command of a relayed session whose credentials travel in a settings document
+ * (Claude). The document is written 0600 and passed by path, but in Chat UI the ACP adapter reads it and hands the
+ * merged object to the Agent SDK, which puts it on claude's argv as inline JSON: a literal key in the document is a
+ * key in the process table. So the document names this command (`apiKeyHelper`) and the stable relay key stays in
+ * this 0600 data file. Same shape as the ticket helper above (@@@helper-is-data): POSIX `/bin/sh <file>`, Windows a
+ * `.cmd` read by cmd.exe.
+ */
+export function relayKeyHelperFile(
+  platform: NodeJS.Platform,
+  input: { basePath: string; secret: string },
+): { path: string; contents: string; command: string } {
+  if (!/^[0-9a-f-]+$/i.test(input.secret)) {
+    throw new Error('relay key is not a hex/uuid string; refusing to write the key helper')
+  }
+  if (platform === 'win32') {
+    if (/["%^&<>|\r\n]/.test(input.basePath)) {
+      throw new Error('relay key helper path contains cmd metacharacters; refusing to write an injectable helper')
+    }
+    const path = `${input.basePath}.cmd`
+    return { path, command: path, contents: `@echo off\r\necho ${input.secret}\r\n` }
+  }
+  const path = `${input.basePath}.sh`
+  return { path, command: `/bin/sh ${quoteShellArg(path)}`, contents: `#!/bin/sh\nprintf '%s\\n' '${input.secret}'\n` }
+}
+
+async function writeRelayKeyHelper(secret: string): Promise<{ helperPath: string; helperCommand: string }> {
+  // Same prefix as the ticket helper files: release and the startup sweep collect them.
+  const helper = relayKeyHelperFile(process.platform, {
+    basePath: join(tmpdir(), `${CREDENTIAL_FILE_PREFIX}${process.pid}-${randomUUID().slice(0, 8)}`),
+    secret,
+  })
+  await writeFile(helper.path, helper.contents, { mode: 0o600 })
+  return { helperPath: helper.path, helperCommand: helper.command }
+}
+
 async function writeSessionCredentialFiles(
   sessionId: string,
 ): Promise<{ credentialConfigPath: string; helperPath: string; helperCommand: string; credentialRoute: string }> {
@@ -1829,8 +1865,19 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   if (delivery !== 'credential-proxy' && delivery !== 'credential-helper') {
     throw platformRefusal('not-routable', `${input.providerId}/${input.surface}: platform credential delivery is undeclared`)
   }
+  // 写不写这份 0600 settings 文档、写了之后挂哪儿,都由这一格的注入契约说了算(下面物化之后用)。
+  const contract = findInjectionContract(input.providerId, input.surface)
+  // 表上没有这个引擎(插件引擎)→ 沿用改动前那条按方言判的老规矩,行为不变。
+  const legacyVisibleClientArgv = input.surface === 'tui'
+    && dialectModelArgsTargetVisibleClient(dialect)
+  const wantsSettingsDocument = contract ? needsSettingsDocument(contract) : legacyVisibleClientArgv
   const credentialEndpoint = await ensureCredentialEndpoint()
   const credentialHelper = delivery === 'credential-helper' ? await writeSessionCredentialFiles(input.sessionId) : null
+  // A relayed session whose credentials travel in a settings document names a key command there, never the key
+  // itself (@@@relay-key-off-argv).
+  const relayKeyHelper = delivery === 'credential-proxy' && wantsSettingsDocument
+    ? await writeRelayKeyHelper(credentialEndpoint.secret)
+    : null
   const credentialRoute = credentialHelper?.credentialRoute ?? randomUUID()
   const platformProvider: PlatformProvider = credentialHelper
     ? {
@@ -1841,6 +1888,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     : {
       baseUrl: `${credentialEndpoint.baseUrl}/gugu-platform-relay/${credentialRoute}/v1`,
       apiKey: credentialEndpoint.secret,
+      ...(relayKeyHelper ? { apiKeyCommand: relayKeyHelper.helperCommand } : {}),
     }
   // 这条会话**中途还能换到**哪些模型 —— 服务端随令牌一起算出来的那一组(这条协议下的全部平台模型)。
   // 三家 harness 都只在启动那一刻收得到模型清单(spawn 之后学不到新端点/凭据),所以这一组必须
@@ -1929,15 +1977,11 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
   // 只有「argv 归 pty 本体」的方言才把模型参数交给可见客户端。codex 的模型 `-c` 属于 app-server,
   // 挂到 TUI 上什么都钉不住；下面单独追加的无密钥 provider 声明只负责通过 remote TUI 的登录闸门。
   // 这两道 gate 一起防止 clientArgs 退化成一个通用的 argv 通道。
-  // 传的是**文件路径**不是内联 JSON:那份文档里有这次会话的中转令牌,进 argv 就等于写进进程表。
+  // 传的是**文件路径**不是内联 JSON。文档里只有取 key 的命令,没有 key 本身:Chat UI 的适配器会把文档
+  // 内联进 claude 的 argv(@@@relay-key-off-argv)。
   // 写不写这份 0600 settings 文档、写了之后挂哪儿,都由这一格的注入契约说了算。两个界面都要这份
   // 文档(理由同一个:用户 settings 的 env 块压得住进程环境),但**去处不同** —— 终端会话挂上可见
   // 进程自己的 argv,Chat UI 把路径放进 `_meta` 交给适配器(`--settings` 对 ACP 适配器是个不认识的参数)。
-  const contract = findInjectionContract(input.providerId, input.surface)
-  // 表上没有这个引擎(插件引擎)→ 沿用改动前那条按方言判的老规矩,行为不变。
-  const legacyVisibleClientArgv = input.surface === 'tui'
-    && dialectModelArgsTargetVisibleClient(dialect)
-  const wantsSettingsDocument = contract ? needsSettingsDocument(contract) : legacyVisibleClientArgv
   const settingsOnVisibleClientArgv = contract
     ? settingsDocumentGoesOnVisibleClientArgv(contract)
     : legacyVisibleClientArgv
@@ -1959,6 +2003,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
         rm(credentialHelper.helperPath, { force: true }),
       ]).catch(() => undefined)
     }
+    if (relayKeyHelper) await rm(relayKeyHelper.helperPath, { force: true }).catch(() => undefined)
     throw error
   }
   // Codex remote TUI owns no inference, but it still runs Codex's startup auth gate. Current Codex skips
@@ -2003,7 +2048,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     leaseStartedAt: issuedAt,
     settingsPath,
     credentialConfigPath: credentialHelper?.credentialConfigPath,
-    helperPath: credentialHelper?.helperPath,
+    helperPath: credentialHelper?.helperPath ?? relayKeyHelper?.helperPath,
     credentialRoute,
     agentUserId,
     providerId: input.providerId,

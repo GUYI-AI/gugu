@@ -44,6 +44,25 @@ const ticketCommandOf = (platform: { platformProvider: { apiKeyCommand?: string 
 /** What the ticket command prints: the OAuth token shape a key command answers with. */
 const ticketOutput = (token: string) =>
   expect.stringMatching(new RegExp(`^\\{"access_token":"${token}","expires_in":\\d+\\}\\n$`))
+/**
+ * A Claude settings document on the relay (@@@relay-key-off-argv): the key never appears in it (the ACP adapter inlines
+ * the document into claude's argv); `apiKeyHelper` prints it, and both static keys are '' so the user's own cannot win.
+ */
+async function expectRelayKeyOnlyThroughHelper(settingsPath: string, relayKey: string | undefined): Promise<void> {
+  expect(relayKey).toMatch(/^[0-9a-f-]{72}$/)
+  const text = await readFile(settingsPath, 'utf8')
+  expect(text).not.toContain(relayKey!)
+  expect(text).not.toContain('sk-session')
+  const settings = JSON.parse(text) as { env: Record<string, string>; apiKeyHelper?: string }
+  expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe('')
+  expect(settings.env.ANTHROPIC_API_KEY).toBe('')
+  expect(settings.apiKeyHelper).toMatch(/^\/bin\/sh '/)
+  const keyFile = settings.apiKeyHelper!.replace(/^\/bin\/sh '(.*)'$/, '$1')
+  expect((await stat(keyFile)).mode & 0o777).toBe(0o600)
+  // Claude runs the command through a shell and reads its stdout.
+  const { stdout } = await execFileAsync('/bin/sh', ['-c', settings.apiKeyHelper!])
+  expect(stdout).toBe(`${relayKey}\n`)
+}
 const reviewPreference = vi.hoisted(() => ({ value: null as unknown }))
 const managedModelPolicy = vi.hoisted(() => ({ value: { available: null as string[] | null, denied: [] as string[], exact: false } }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/agents/claude-managed-settings', () => ({
@@ -98,6 +117,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/agents/harness-mode
 const {
   checkpointPlatformModelForSession,
   credentialHelperFile,
+  relayKeyHelperFile,
   heldPlatformSessionsThatOutliveHost,
   configurePlatformRelayPersistence,
   restorePlatformRelaySessions,
@@ -745,6 +765,19 @@ describe('#2503 session-page sessions carry the designated model', () => {
       await releasePlatformModelForSession(runtimeViewId)
     }
   })
+  it.each(['linux', 'win32'] as const)('writes the relay key helper as a data file on %s (@@@relay-key-off-argv)', (os) => {
+    const secret = `${'a'.repeat(8)}-bbbb-cccc-dddd-${'e'.repeat(12)}${'1'.repeat(8)}-2222-3333-4444-${'5'.repeat(12)}`
+    const helper = relayKeyHelperFile(os, { basePath: '/tmp/gugu-platform-credential-1-abcd', secret })
+    expect(helper.contents).toContain(secret)
+    expect(helper.command).not.toContain(secret)
+    if (os === 'win32') {
+      expect(helper.path.endsWith('.cmd')).toBe(true)
+      expect(helper.command).toBe(helper.path)
+    } else {
+      expect(helper.command).toBe(`/bin/sh '${helper.path}'`)
+    }
+    expect(() => relayKeyHelperFile(os, { basePath: '/tmp/x', secret: "a'; rm -rf /" })).toThrow(/hex\/uuid/)
+  })
   it('hands claude the settings override on its own argv', async () => {
     agentOnThisSession()
     platformLaunch('glm-5.2-claude')
@@ -759,11 +792,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     expect(settingsPath).not.toContain('sk-session')
     const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { env: Record<string, string> }
     expect(settings.env.ANTHROPIC_BASE_URL).toBe(platform.platformProvider?.baseUrl.replace(/\/v1$/, ''))
-    // Override both user credential sources: only the stable loopback secret reaches Claude.
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe(platform.platformProvider?.apiKey)
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).not.toBe('sk-session')
-    expect(settings.env.ANTHROPIC_API_KEY).toBe('')
-    expect((JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper?: unknown }).apiKeyHelper).toBeUndefined()
+    await expectRelayKeyOnlyThroughHelper(settingsPath, platform.platformProvider?.apiKey)
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe('glm-5.2-claude')
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe('glm-5.2-claude')
     expect((await stat(settingsPath)).mode & 0o777).toBe(0o600)
@@ -826,11 +855,7 @@ describe('#2503 session-page sessions carry the designated model', () => {
     if (!settingsPath) return
     const settings = JSON.parse(await readFile(settingsPath, 'utf8')) as { env: Record<string, string> }
     expect(settings.env.ANTHROPIC_BASE_URL).toBe(platform.platformProvider?.baseUrl.replace(/\/v1$/, ''))
-    // Override both user credential sources: only the stable loopback secret reaches Claude.
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).toBe(platform.platformProvider?.apiKey)
-    expect(settings.env.ANTHROPIC_AUTH_TOKEN).not.toBe('sk-session')
-    expect(settings.env.ANTHROPIC_API_KEY).toBe('')
-    expect((JSON.parse(await readFile(settingsPath, 'utf8')) as { apiKeyHelper?: unknown }).apiKeyHelper).toBeUndefined()
+    await expectRelayKeyOnlyThroughHelper(settingsPath, platform.platformProvider?.apiKey)
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION).toBe('glm-5.2-claude')
     expect(settings.env.ANTHROPIC_CUSTOM_MODEL_OPTION_NAME).toBe('glm-5.2-claude')
     expect((await stat(settingsPath)).mode & 0o777).toBe(0o600)
