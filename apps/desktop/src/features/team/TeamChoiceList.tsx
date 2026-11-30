@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
 import { Button } from '@/components/ui/Button'
@@ -48,11 +48,10 @@ export function TeamChoiceList({ choices, busy, onChoose, onChangeEmail }: {
         const role = teamRoleLabel(team.role, t)
         const state = team.member_state === 'active' ? role : t(team.member_state === 'provisioning' ? 'loading' : team.member_state)
         const index = team.team_name.toLocaleLowerCase().indexOf(term)
-        const tone = `var(--avatar-group-text-${groupAvatarColorIndex(team.team_id) + 1})`
         return <Button key={team.team_id} type="button" variant="ghost" className="gg-team-choice-row"
           disabled={busy || entering !== null || team.member_state !== 'active'} aria-label={`${team.team_name} ${state}`} aria-busy={entering === team.team_id || undefined}
           onKeyDown={keyboard} onClick={() => { void enter(team.team_id) }}>
-          <span className="gg-team-choice-avatar" aria-hidden="true" style={{ '--team-choice-avatar': tone } as CSSProperties}>{Array.from(team.team_name.trim())[0]}</span>
+          <span className="gg-team-choice-avatar" data-tone={groupAvatarColorIndex(team.team_id) + 1} aria-hidden="true">{Array.from(team.team_name.trim())[0]}</span>
           <span className="gg-team-choice-name" title={team.team_name}>{term && index >= 0 ? <>{team.team_name.slice(0, index)}<mark>{team.team_name.slice(index, index + term.length)}</mark>{team.team_name.slice(index + term.length)}</> : team.team_name}</span>
           <span className="gg-team-choice-role">{state}</span>
           {entering === team.team_id && <LoadingIndicator size="inline" ariaLabel={t('loading')} />}
