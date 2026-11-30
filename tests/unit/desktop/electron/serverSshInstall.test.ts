@@ -775,6 +775,8 @@ type Machine = {
   installStderr?: string
   serviceOut?: string
   loginOut?: string
+  /** 登录那一次 ssh 边跑边往标准错误打的(ssh 自己的话)。 */
+  loginStderr?: string
   connectFailure?: string
   probeRaw?: string
   user?: string
@@ -847,6 +849,8 @@ function fakeSsh(machine: Machine, seen: string[], calls: string[][] = []): Spaw
       return { code: 0, stdout: machine.serviceOut ?? '已注册为 systemd 用户服务\n', stderr: '' }
     }
     if (text.includes('login --grant-stdin')) {
+      if (machine.loginStderr) onStderr?.(machine.loginStderr)
+      onStdout?.(machine.loginOut ?? '__GUGU_LOGIN_RESULT__{"userId":"u1","email":"me@x.y","others":[]}\n')
       return { code: 0, stdout: machine.loginOut ?? '__GUGU_LOGIN_RESULT__{"userId":"u1","email":"me@x.y","others":[]}\n', stderr: '' }
     }
     return { code: 127, stdout: '', stderr: 'unexpected' }
@@ -882,6 +886,15 @@ async function install(machine: Machine, extra: Partial<SshInstallDeps> = {}) {
 const statuses = (s: ServerSshInstallState) => Object.fromEntries(s.steps.map((step) => [step.id, step.status]))
 
 describe('runSshInstall', () => {
+  it('登录那一步:ssh 的标准错误进「查看详情」,标准输出(账号、登录结果)不进', async () => {
+    const { final } = await install({ installed: true, grant: true, running: true, loginStderr: 'Warning: Permanently added 192.0.2.7 (ED25519) to the list of known hosts.\n' })
+    expect(final.failure).toBeNull()
+    const log = final.log.join('\n')
+    expect(log).toContain('Permanently added 192.0.2.7')
+    expect(log).not.toContain('__GUGU_LOGIN_RESULT__')
+    expect(log).not.toContain('me@x.y')
+  })
+
   it('干净机器:五步依次做完;识别出系统;下载报版本与真实字节', async () => {
     const { final, seen, states } = await install({ installed: false, grant: false, running: false })
     expect(statuses(final)).toEqual({ connect: 'done', detect: 'done', download: 'done', service: 'done', login: 'done' })

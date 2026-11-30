@@ -242,7 +242,11 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       limit: { kind: 'total' | 'idle'; ms: number }
       timeoutReason: ServerSshInstallFailureReason
       onStdout?: (chunk: string) => void
-      sensitiveOutput?: boolean
+      /**
+       * 标准输出里有不进「查看详情」的东西(账号、设备身份、登录结果):只藏它。
+       * 标准错误照常进 —— 那是 ssh 自己的话(认证、断线、被拒的原因),出错时人要看的就是它。
+       */
+      sensitiveStdout?: boolean
     },
   ): Promise<SshRunResult> => {
     if (deps.signal.aborted) throw new StepFailure('cancelled')
@@ -273,12 +277,12 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
         signal: call.signal,
         onStdout: (chunk) => {
           activity()
-          if (!options.sensitiveOutput) run.appendLog(chunk)
+          if (!options.sensitiveStdout) run.appendLog(chunk)
           options.onStdout?.(chunk)
         },
         onStderr: (chunk) => {
           activity()
-          if (!options.sensitiveOutput) run.appendLog(chunk)
+          run.appendLog(chunk)
           if (!authenticated && isAuthenticatedLine(chunk)) {
             authenticated = true
             markConnected()
@@ -325,7 +329,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
   }
 
   const probe = async (limit: { kind: 'total' | 'idle'; ms: number }, timeoutReason: ServerSshInstallFailureReason): Promise<ProbeResult> => {
-    const result = await ssh(probeScript(), { limit, timeoutReason, sensitiveOutput: true })
+    const result = await ssh(probeScript(), { limit, timeoutReason, sensitiveStdout: true })
     const parsed = parseProbeOutput(result.stdout)
     // 认证通过、脚本也跑了,却读不到标记:对方的登录脚本把我们的脚本吞了或改了(`exec zsh`、往 stdin 读东西)。
     if (!parsed) throw new StepFailure('shellStartup', lastLines(`${result.stdout}\n${result.stderr}`))
@@ -517,7 +521,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
     run.appendLog('── 登录 ──')
     if (found.accounts.some(account => account.userId === userId)) {
       const readIdentity = async () => {
-        const reply = await ssh(existingIdentityScript(), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
+        const reply = await ssh(existingIdentityScript(), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveStdout: true })
         if (reply.code !== 0) throw new StepFailure('loginFailed', `Could not read the existing server identity (exit ${reply.code}): ${lastLines(`${reply.stdout}\n${reply.stderr}`)}`)
         return parseExistingIdentity(reply.stdout, userId)
       }
@@ -547,7 +551,7 @@ export async function runSshInstall(target: SshTarget, run: InstallRun, deps: Ss
       user: found.user,
     })
     if ('error' in grant) throw new StepFailure(grant.error, grant.detail)
-    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target)), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveOutput: true })
+    const login = await ssh(loginScript(grant.deviceCode, machineNameFromTarget(target)), { limit: { kind: 'total', ms: timeouts.step }, timeoutReason: 'timeout', sensitiveStdout: true })
     const outcome = parseLoginOutput(login.stdout)
     if (!outcome.ok) {
       // #6264 这个账号的咕咕 server 数到上限了:说清哪条上限、用了几台,界面就地给「升级会员 / 移除一台机器」。
