@@ -180,7 +180,8 @@ export function AccountIdentityMigration({ user }: { user: AuthUser }) {
     <p>{t('sessions')}</p></>}
     {otherDevices.length > 0 && <p>{t('reloginDevices', { devices: otherDevices.map(device => device.device_name).join('、') })}</p>}
     {(remaining.length > 0 || blocked) && <div role="status" aria-live="polite">
-      <p>{remaining.some(ticket => ticket.state === 'active' && !stopRequested(ticket)) ? t('activeElsewhere') : remaining.length ? t('settling') : t('readyAgain')}</p>
+      <p>{remaining.some(ticket => ticket.state === 'active' && !stopRequested(ticket)) ? t('activeElsewhere')
+        : remaining.some(ticket => ticket.state === 'active') ? t('stopPending') : remaining.length ? t('settling') : t('readyAgain')}</p>
       {remaining.length > 0 && <ul>{remaining.map(ticket => <li key={ticket.ticket_id}>
         {ticket.device_name ?? t('unknownDevice')}：{ticket.agent_name ?? t('unknownAgent')}，{t(ticket.state === 'active' ? stopRequested(ticket) ? 'stopRequested' : 'notStopped' : 'awaitingSettlement')}
       </li>)}</ul>}

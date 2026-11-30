@@ -84,6 +84,7 @@ it('does not mistake a stop acknowledgement for a released ticket, or keep that 
   mock.blockers.mockResolvedValue(reading([remote]))
   await open(); await click('stopOthers')
   expect(container.textContent).toContain('stopRequested')
+  expect(container.textContent).toContain('stopPending')
   expect(confirm().disabled).toBe(true)
   expect(mock.migrate).not.toHaveBeenCalled()
   await click('checkSettlement')

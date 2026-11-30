@@ -19,6 +19,7 @@ const en: Record<keyof typeof zh, string> = {
   notStopped: 'Not stopped', awaitingSettlement: 'Awaiting settlement', unknownDevice: 'Computer not identified', unknownAgent: 'Original agent',
   stopOthers: 'Stop agents on other computers', stopping: 'Stopping',
   stopRequested: 'Stop requested; check settlement',
+  stopPending: 'Stop requested. Check settlement shortly to confirm that the computer has stopped before moving your account.',
   stopWarning: 'This interrupts their current work and keeps the original sessions and history. Continue them after switching.',
   stopFailed: 'Could not confirm that {{agent}} on “{{device}}” stopped. Stop it or quit Gugu there, then check settlement.',
   identifyLocal: 'This computer has not been identified yet. Reopen this dialog before stopping agents on other computers.',
