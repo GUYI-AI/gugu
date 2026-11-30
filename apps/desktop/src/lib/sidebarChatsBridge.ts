@@ -59,6 +59,8 @@ const NOTIFICATIONS_KEY = '__GUGU_SIDEBAR_NOTIFICATIONS_OPEN__'
 const NOTIFICATIONS_EVENT = 'gugu:sidebar-notifications-open'
 const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
+const ROOM_AGENT_ACTIVITY_KEY = '__GUGU_SIDEBAR_ROOM_AGENT_ACTIVITY__'
+const ROOM_AGENT_ACTIVITY_EVENT = 'gugu:sidebar-room-agent-activity'
 const TOUR_KEY = '__GUGU_PRODUCT_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:product-tour-on-screen'
 
@@ -105,6 +107,8 @@ const subscribeView = subscribeTo(VIEW_EVENT)
 const subscribeNotifications = subscribeTo(NOTIFICATIONS_EVENT)
 const subscribePinnedAgents = subscribeTo(PINNED_AGENTS_EVENT)
 const NO_PINNED_AGENTS: readonly SidebarPinnedAgent[] = []
+const subscribeRoomAgentActivity = subscribeTo(ROOM_AGENT_ACTIVITY_EVENT)
+const NO_ROOM_AGENT_ACTIVITY: Readonly<Record<string, number>> = {}
 
 /** Whether the bell's notifications are open (the desktop's popover, the phone's list), one ephemeral choice across the shell
  * and workspace roots; layout settings stay separate. */
@@ -197,6 +201,21 @@ export function publishSidebarPinnedAgents(next: readonly SidebarPinnedAgent[]):
 /** 壳:the agents pinned to the one list, in display order; the task page has not said yet = none. */
 export function useSidebarPinnedAgents(): readonly SidebarPinnedAgent[] {
   return useSyncExternalStore(subscribePinnedAgents, () => read<readonly SidebarPinnedAgent[]>(PINNED_AGENTS_KEY) ?? NO_PINNED_AGENTS, () => NO_PINNED_AGENTS)
+}
+
+/**
+ * 会话页 → 壳: the last turn (ms) of my agents living in each group or project group, by its chat id — the agents its inner
+ * column lists (myAgentsInChat). A turn with one of them is activity of that row, so the list sorts the row by it too.
+ */
+export function publishSidebarRoomAgentActivity(next: Readonly<Record<string, number>>): void {
+  const current = read<Readonly<Record<string, number>>>(ROOM_AGENT_ACTIVITY_KEY)
+  if (current && JSON.stringify(current) === JSON.stringify(next)) return
+  write(ROOM_AGENT_ACTIVITY_KEY, ROOM_AGENT_ACTIVITY_EVENT, next)
+}
+
+/** 壳: the same, by chat id; the task page has not said yet (or never mounts, the phone) = none. */
+export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> {
+  return useSyncExternalStore(subscribeRoomAgentActivity, () => read<Readonly<Record<string, number>>>(ROOM_AGENT_ACTIVITY_KEY) ?? NO_ROOM_AGENT_ACTIVITY, () => NO_ROOM_AGENT_ACTIVITY)
 }
 
 /**
