@@ -991,6 +991,7 @@ export async function retargetExtensionSurface(input: {
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
+  const extensionId = bindings.get(webContentsId)?.extensionId;
   bindingChanges.delete(webContentsId);
   closeNativePageResources(webContentsId);
   extensionProjections.closePage(webContentsId);
@@ -1009,6 +1010,21 @@ export function unbindExtensionSurface(webContentsId: number): void {
   stopPageWatches(webContentsId);
   // 面没了,还在等它绑定的调用就别再等满那 5 秒了 —— 醒来发现没有绑定,照旧被拒。
   resolveBindingWaiters(webContentsId);
+  if (extensionId && !hasOpenPage(extensionId)) for (const listener of lastPageClosedListeners) listener(extensionId);
+}
+
+const lastPageClosedListeners = new Set<(extensionId: string) => void>();
+
+/** An App's last page went away (auto-update-apps.ts: an update that waited for it goes in). */
+export function onLastPageClosed(listener: (extensionId: string) => void): () => void {
+  lastPageClosedListeners.add(listener);
+  return () => lastPageClosedListeners.delete(listener);
+}
+
+/** Whether a page of this App (a tab, a window, a widget in a chat) is open now. */
+export function hasOpenPage(extensionId: string): boolean {
+  for (const binding of bindings.values()) if (binding.extensionId === extensionId) return true;
+  return false;
 }
 
 /** Only the visible person's bound widget can enter the local picture cache.

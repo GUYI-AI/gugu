@@ -32,6 +32,7 @@ import { extensionTabKind, parseExtensionManifest, safeParseExtensionManifest, t
 import { PHONE_CAPABILITIES, requireAppPlatform } from '../../session/shared/extensions/app-platforms'
 import { BUNDLE_SKIP_NAMES, currentMarketHost, isOfficialMarketSource, type MarketCodeSource, type MarketUpdatesSummary } from '../../session/shared/extensions/market'
 import { autoUpdatesFrom, pinsAutoUpdate } from '../../session/shared/extensions/market-entries'
+import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEvents'
 import { installAsks } from '../../session/shared/extensions/upgrade'
 import { firstRunRecordSchema, type FirstRunRecord } from '../../session/shared/extensions/first-run'
 import { phoneMarket } from './phoneMarket'
@@ -798,13 +799,14 @@ async function marketUpdates(): Promise<Result<MarketUpdatesSummary>> {
  * (auto-update-apps.ts; owner 10-19, VS Code's auto update). One that would ask the person (it asks for more) waits for their
  * 「更新」; the update is the one 「更新」 runs (`installFromMarket`, `return` then `given` on these bytes). Each on its own.
  */
-async function autoUpdateOnce(): Promise<void> {
+async function autoUpdateOnce(): Promise<AppsAutoUpdated> {
+  const pass: AppsAutoUpdated = { updated: [], asks: [] }
   const off = new Set(index.autoUpdateOff ?? [])
   const disabled = new Set(index.disabled ?? [])
   const eligible = Object.values(index.installed)
     .filter((record) => record.origin === 'market' && !disabled.has(record.manifest.id) && !off.has(record.manifest.id))
     .map((record) => ({ id: record.manifest.id, version: record.manifest.version }))
-  if (eligible.length === 0) return
+  if (eligible.length === 0) return pass
   const offers = await market.entries()
   for (const update of autoUpdatesFrom(await market.updatesFor(eligible), eligible)) {
     const ref = { extensionId: update.id, version: update.version }
@@ -816,17 +818,30 @@ async function autoUpdateOnce(): Promise<void> {
       candidate: grantableBy(offered.manifest, PHONE_CAPABILITIES), origin: 'market',
     }).asks) {
       log.info(update, 'auto-update: waits for the person (it asks for more)')
+      pass.asks.push(update)
       continue
     }
     const handed = await installFromMarket({ ref, consent: { kind: 'return' } })
     if (!handed.success) continue
     if (handed.data.outcome !== 'ask' || handed.data.asks) {
       log.info({ ...update, outcome: handed.data.outcome }, 'auto-update: waits for the person')
+      if (handed.data.outcome === 'ask') pass.asks.push(update)
       continue
     }
     const done = await installFromMarket({ ref, consent: { kind: 'given', digest: handed.data.ask.manifestDigest } })
-    if (done.success && done.data.installed) log.info(update, 'auto-update: updated')
+    if (done.success && done.data.installed) {
+      log.info(update, 'auto-update: updated')
+      pass.updated.push(update)
+    }
   }
+  return pass
+}
+
+/** Who is told what each pass did (appsHere.ts: the window's notices; this store draws nothing). */
+const autoUpdatedListeners = new Set<(pass: AppsAutoUpdated) => void>()
+function onAutoUpdated(listener: (pass: AppsAutoUpdated) => void): () => void {
+  autoUpdatedListeners.add(listener)
+  return () => autoUpdatedListeners.delete(listener)
 }
 
 let autoUpdating: Promise<void> | null = null
@@ -841,7 +856,11 @@ function autoUpdate(): Promise<void> {
   autoUpdating = (async () => {
     do {
       autoUpdateAgain = false
-      await autoUpdateOnce().catch((error: unknown) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped'))
+      const pass = await autoUpdateOnce().catch((error: unknown) => {
+        log.warn({ error: error instanceof Error ? error.message : String(error) }, 'auto-update: the pass stopped')
+        return null
+      })
+      if (pass && (pass.updated.length > 0 || pass.asks.length > 0)) for (const listener of autoUpdatedListeners) listener(pass)
     } while (autoUpdateAgain)
   })().finally(() => {
     autoUpdating = null
@@ -1040,6 +1059,7 @@ export const phoneApps = {
   uninstall,
   setEnabled,
   setAutoUpdate,
+  onAutoUpdated,
   setOpenWithDefault,
   remembered: (key: string): string | null => rememberedAll()[key] ?? null,
   pageUrl,
