@@ -49,7 +49,7 @@ export function parseAssistantPanelSnapshot(value: unknown, ownerId: string, ass
       || (item.body_item_id !== null && item.body_sha256 === null)
       || (typeof item.body_sha256 === 'string' && !/^[0-9a-f]{64}$/.test(item.body_sha256))) return invalid()
   }
-  if (new Set(value.items.map(item => `${item.domain}\0${item.resource_key}`)).size !== value.items.length) return invalid()
+  if (new Set(value.items.map((item: AssistantPanelItem) => `${item.domain}\0${item.resource_key}`)).size !== value.items.length) return invalid()
   for (const application of value.application) {
     if (!record(application) || !revision(application.revision) || typeof application.operationId !== 'string'
       || typeof application.domain !== 'string' || typeof application.resourceKey !== 'string'
