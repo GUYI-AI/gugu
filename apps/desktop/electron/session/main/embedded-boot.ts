@@ -227,6 +227,7 @@ import {
   disposeAgentConfigRuntimeProcess,
   initializeAgentConfigRuntimeProcess,
 } from '@main/core/agent-config/controller'
+import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
   activeSessionStates,
@@ -486,6 +487,11 @@ export type SessionHostBootOptions = {
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
+  agentHookService.setAuthExpiryWriter({
+    mark: markAgentAuthExpired,
+    clear: clearAgentAuthExpired,
+    log: (message, detail) => log.warn(message, detail),
+  })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
