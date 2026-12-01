@@ -359,7 +359,30 @@ function readCurrentExecution(host) {
 function readPhoneHostState(host) {
   const { healthErrors, ownerId, deviceId, project, store } = host
   const error = healthErrors.auth ?? healthErrors.rpc ?? healthErrors.heartbeat
-  return { ownerId, deviceId, project, taskTimeline: true, execution: host.execution(), status: host.stopped ? 'stopped' : host.ready ? 'ready' : error ? 'failed' : 'starting', ready: host.ready, error: host.stopped ? null : error?.message ?? null, errorCode: host.stopped ? null : error?.code ?? null, authError: host.stopped ? null : healthErrors.auth?.authError ?? null, lastHeartbeatAt: host.lastHeartbeatAt, accountRevision: store.state.personalAccountRevision ?? null, sessions: host.retainedAgents().map((agent) => ({ agentUserId: agent.agentUserId, sessionId: agent.sessionId, displayName: agent.displayName, chatId: agent.chatId, modelId: agent.modelId, status: agent.ownershipError ? 'error' : agent.status, lastError: agent.ownershipError ?? agent.lastError ?? null, lastActiveAt: agent.lastActiveAt ?? null, lastJobStatus: host.lastJob(agent.agentUserId)?.status ?? null, birthGroup: agent.birthGroup ?? null })) }
+  return {
+    ownerId, deviceId, project, taskTimeline: true,
+    execution: host.execution(),
+    status: host.stopped ? 'stopped' : host.ready ? 'ready' : error ? 'failed' : 'starting',
+    ready: host.ready,
+    error: host.stopped ? null : error?.message ?? null,
+    errorCode: host.stopped ? null : error?.code ?? null,
+    authError: host.stopped ? null : healthErrors.auth?.authError ?? null,
+    lastHeartbeatAt: host.lastHeartbeatAt,
+    accountRevision: store.state.personalAccountRevision ?? null,
+    sessions: host.retainedAgents().map((agent) => phoneHostAgentState(host, agent)),
+  }
+}
+
+function phoneHostAgentState(host, agent) {
+  return {
+    agentUserId: agent.agentUserId, sessionId: agent.sessionId, displayName: agent.displayName,
+    chatId: agent.chatId, modelId: agent.modelId,
+    status: agent.ownershipError ? 'error' : agent.status,
+    lastError: agent.ownershipError ?? agent.lastError ?? null,
+    lastActiveAt: agent.lastActiveAt ?? null,
+    lastJobStatus: host.lastJob(agent.agentUserId)?.status ?? null,
+    birthGroup: agent.birthGroup ?? null,
+  }
 }
 
 function updatePhoneHostReadiness(host) {
@@ -448,13 +471,18 @@ function snapshotPhoneSession(host, agent) {
 }
 
 async function authorizePhoneReply(host, groups, message) {
-  const { store, nativeCall, abort, ownerId } = host
+  const { store } = host
   if (host.stopped || host.signingOut) throw Object.assign(new Error('The phone host has stopped; task data was not delivered'), { code: 'host_not_ready' })
   const currentAgent = store.state.agents[host.activeJob?.agentUserId]
   const currentTurn = host.activeJob && (!message?.sessionId || message.sessionId === currentAgent?.sessionId)
   if (currentTurn && host.activeJob.cancelRequested) throw Object.assign(new Error('任务已取消'), { cancelled: true, code: 'cancelled' })
   if (!groups.length) return
   if (groups.some((group) => !host.config.grants?.[group])) throw Object.assign(new Error('Phone data permission was revoked; the result was not delivered'), { code: 'revoked' })
+  return checkPhoneReplyPermissions(host, groups, message, currentTurn)
+}
+
+async function checkPhoneReplyPermissions(host, groups, message, currentTurn) {
+  const { store, nativeCall, abort, ownerId } = host
   const sessionId = message?.sessionId ?? store.state.agents[host.activeJob?.agentUserId]?.sessionId
   const requirements = uniqueProofs(message?.permissionRequirements, currentTurn ? host.activeJob?.permissionRequirements : [])
   const result = await nativeCall('permissions.check', { groups, requirements }, currentTurn ? host.activeController?.signal ?? abort.signal : abort.signal, { ownerId, sessionId })
@@ -511,13 +539,7 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
     },
     deliveryTiming: () => 'idle-only', deliveryContextKey: () => agent.sessionId,
     resolveGuguIds: resolveIdentities,
-    fetchUnread: async (input) => {
-      const raw = await host.cloud.rpc('identity', 'pull_agent_inbox_v2', { p_agent_user_id: agentUserId, p_chat_id: input.chatId ?? null, p_after_seq: input.afterSeq ?? null, p_limit: input.limit ?? 80, p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null, p_scan_max_ingest_seq: input.scanFence ?? null })
-      if (!Array.isArray(raw)) throw new Error('agent inbox is not an array')
-      const rows = raw.map(unreadRowFromRpc)
-      for (const row of rows) rowsById.set(row.id, row)
-      return rows
-    },
+    fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
     inject: async (input) => {
       const row = rowsById.get(input.sourceMessageId)
@@ -527,6 +549,21 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
       return 'accepted'
     },
   })
+}
+
+async function fetchPhoneUnreadRows(host, agentUserId, rowsById, input) {
+  const raw = await host.cloud.rpc('identity', 'pull_agent_inbox_v2', {
+    p_agent_user_id: agentUserId,
+    p_chat_id: input.chatId ?? null,
+    p_after_seq: input.afterSeq ?? null,
+    p_limit: input.limit ?? 80,
+    p_scan_after: input.scanAfter ? { chat_id: input.scanAfter.chatId, seq: input.scanAfter.seq } : null,
+    p_scan_max_ingest_seq: input.scanFence ?? null,
+  })
+  if (!Array.isArray(raw)) throw new Error('agent inbox is not an array')
+  const rows = raw.map(unreadRowFromRpc)
+  for (const row of rows) rowsById.set(row.id, row)
+  return rows
 }
 
 async function reconcilePhoneInboxes(host) {
@@ -941,7 +978,6 @@ async function drainPhoneJobs(host) {
 }
 
 async function invokePhoneHost(host, channel, args, requestId, source = { kind: 'device-rpc' }) {
-  const { project, projectId, store, ownerId } = host
   if (!host.ready || host.stopped || host.signingOut) throw Object.assign(new Error('The phone host is not ready yet'), { code: 'host_not_ready' })
   source.signal?.throwIfAborted()
   const attachmentCreation = await host.attachmentCreations(channel, args, source)
@@ -951,45 +987,65 @@ async function invokePhoneHost(host, channel, args, requestId, source = { kind: 
   const task = await host.taskApi(channel, args, requestId, source)
   if (task) return task.value
   const [caller, action] = args
-  if (channel.startsWith('agentSession.')) {
-    if (!caller || typeof caller !== 'object' || !action || typeof action !== 'object') throw new Error('caller and action are required')
-    required(caller.deviceId, 'caller deviceId'); uuid(caller.sessionId, 'caller sessionId')
-    const name = channel.slice('agentSession.'.length)
-    if (action.action !== name) throw new Error('session action does not match channel')
-    const inputDataProof = host.trustedSourceProof(source, caller)
-    if (name === 'spawn') return host.provision(requestId, action, caller, inputDataProof)
-    if (name === 'list_harnesses') return { current_harness: caller.harness ?? 'unknown', spawn_default_harness: 'pi', harnesses: [{ id: 'pi', name: 'Phone Agent', description: 'A controlled task agent running on this Android phone', status: 'available', version: null, surfaces: ['acp'], spawnable: true }] }
-    if (name === 'list_models') {
-      if (action.harness && action.harness !== 'pi') throw new Error('This phone can only create phone agents')
-      if (action.transport && action.transport !== 'acp') throw new Error('Phone agents offer only general sessions')
-      return { harness_id: 'pi', transport: 'acp', models: (await host.models.catalog(true)).map((model) => ({ id: `platform:${model.id}`, name: model.display_name, source: 'gugu', ...(model.hidden ? { hidden: true } : {}) })), selected: null, efforts: [], selected_effort: null, harness_catalog: { source: 'none', state: 'auth-required' }, gugu_catalog: { available: true } }
-    }
-    if (name === 'peers') return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
-    if (name === 'locate') return { session_ids: (action.session_ids ?? []).filter((id) => host.agents().some((agent) => agent.sessionId === id)) }
-    if (name === 'children') return host.agents().filter((agent) => agent.caller?.sessionId === (action.session_id ?? caller.sessionId)).map(host.snapshot)
-    if (name === 'get') return host.snapshot(host.findSession(action.session_id))
-    if (name === 'stop') {
-      const agent = host.findSession(action.session_id)
-      return stopPhoneSession({ cancel: () => host.cancel(agent), running: () => host.activeJob?.agentUserId === agent.agentUserId, snapshot: () => host.snapshot(agent) })
-    }
-    if (name === 'message') {
-      source.signal?.throwIfAborted()
-      const content = withSessionAttachments(required(action.text, 'text'), action.attachments)
-      if (!Array.isArray(action.session_ids) || !action.session_ids.length) throw new Error('session_ids is required')
-      if (action.delivery === 'defer') throw new Error('The phone host does not support defer messages yet')
-      const targets = action.session_ids.map(host.findSession)
-      const recipients = []
-      for (const agent of targets) {
-        const id = action.client_message_id ? uuid(action.client_message_id,'client_message_id') : stableId('phone-session-message', requestId, agent.sessionId)
-        agent.knownSessions ??= {}; agent.knownSessions[caller.sessionId] = caller.deviceId
-        const note = agentReceiptNote(agent.status)
-        await host.admit({ id, agentUserId: agent.agentUserId, ...(inputDataProof ? { inputDataProof } : {}), prompt: buildSessionDirectEnvelope({ senderSessionId: caller.sessionId, senderTitle: caller.name, messageId: id, content, at: formatDeliveryTimestamp(action.client_message_at ?? new Date().toISOString()), then: action.then, inReplyTo: action.reply_to_message_id }), route: { kind: 'session-direct', caller, sourceMessageId: id } },source.signal)
-        recipients.push({ to: `session:${agent.sessionId}`, status: 'delivered', message_id: id, ...(note ? { recipient_note: note } : {}) })
-      }
-      return { recipients }
-    }
-    throw Object.assign(new Error(`The phone host does not support ${channel} yet`), { code: 'unknown_method' })
+  if (channel.startsWith('agentSession.')) return invokePhoneAgentSession(host, channel, caller, action, requestId, source)
+  return invokePhoneTimeline(host, channel, args, requestId)
+}
+
+async function invokePhoneAgentSession(host, channel, caller, action, requestId, source) {
+  if (!caller || typeof caller !== 'object' || !action || typeof action !== 'object') throw new Error('caller and action are required')
+  required(caller.deviceId, 'caller deviceId'); uuid(caller.sessionId, 'caller sessionId')
+  const name = channel.slice('agentSession.'.length)
+  if (action.action !== name) throw new Error('session action does not match channel')
+  const inputDataProof = host.trustedSourceProof(source, caller)
+  if (name === 'spawn') return host.provision(requestId, action, caller, inputDataProof)
+  if (name === 'list_harnesses') return { current_harness: caller.harness ?? 'unknown', spawn_default_harness: 'pi', harnesses: [{ id: 'pi', name: 'Phone Agent', description: 'A controlled task agent running on this Android phone', status: 'available', version: null, surfaces: ['acp'], spawnable: true }] }
+  if (name === 'list_models') return listPhoneAgentModels(host, action)
+  if (name === 'peers') return listPhoneAgentPeers(host)
+  if (name === 'locate') return { session_ids: (action.session_ids ?? []).filter((id) => host.agents().some((agent) => agent.sessionId === id)) }
+  if (name === 'children') return listPhoneAgentChildren(host, action, caller)
+  if (name === 'get') return host.snapshot(host.findSession(action.session_id))
+  if (name === 'stop') {
+    const agent = host.findSession(action.session_id)
+    return stopPhoneSession({ cancel: () => host.cancel(agent), running: () => host.activeJob?.agentUserId === agent.agentUserId, snapshot: () => host.snapshot(agent) })
   }
+  if (name === 'message') return deliverPhoneSessionMessages(host, caller, action, requestId, source, inputDataProof)
+  throw Object.assign(new Error(`The phone host does not support ${channel} yet`), { code: 'unknown_method' })
+}
+
+async function listPhoneAgentModels(host, action) {
+  if (action.harness && action.harness !== 'pi') throw new Error('This phone can only create phone agents')
+  if (action.transport && action.transport !== 'acp') throw new Error('Phone agents offer only general sessions')
+  return { harness_id: 'pi', transport: 'acp', models: (await host.models.catalog(true)).map((model) => ({ id: `platform:${model.id}`, name: model.display_name, source: 'gugu', ...(model.hidden ? { hidden: true } : {}) })), selected: null, efforts: [], selected_effort: null, harness_catalog: { source: 'none', state: 'auth-required' }, gugu_catalog: { available: true } }
+}
+
+function listPhoneAgentPeers(host) {
+  const { project } = host
+  return host.agents().map((agent) => ({ sessionId: agent.sessionId, session_id: agent.sessionId, agentUserId: agent.agentUserId, name: agent.displayName, title: agent.displayName, harness: 'pi', status: agent.status, detail: agent.status === 'working' ? 'running' : agent.status === 'needs_user' ? 'question' : null, pinned: false, project: project.name, identity: { users: { id: agent.agentUserId, display_name: agent.displayName, gugu_number: agent.guguNumber ?? null } }, model: { spawn_model_id: `platform:${agent.modelId}`, source: 'gugu', id: agent.modelId } }))
+}
+
+function listPhoneAgentChildren(host, action, caller) {
+  return host.agents().filter((agent) => agent.caller?.sessionId === (action.session_id ?? caller.sessionId)).map(host.snapshot)
+}
+
+async function deliverPhoneSessionMessages(host, caller, action, requestId, source, inputDataProof) {
+  source.signal?.throwIfAborted()
+  const content = withSessionAttachments(required(action.text, 'text'), action.attachments)
+  if (!Array.isArray(action.session_ids) || !action.session_ids.length) throw new Error('session_ids is required')
+  if (action.delivery === 'defer') throw new Error('The phone host does not support defer messages yet')
+  const targets = action.session_ids.map(host.findSession)
+  const recipients = []
+  for (const agent of targets) {
+    const id = action.client_message_id ? uuid(action.client_message_id,'client_message_id') : stableId('phone-session-message', requestId, agent.sessionId)
+    agent.knownSessions ??= {}; agent.knownSessions[caller.sessionId] = caller.deviceId
+    const note = agentReceiptNote(agent.status)
+    await host.admit({ id, agentUserId: agent.agentUserId, ...(inputDataProof ? { inputDataProof } : {}), prompt: buildSessionDirectEnvelope({ senderSessionId: caller.sessionId, senderTitle: caller.name, messageId: id, content, at: formatDeliveryTimestamp(action.client_message_at ?? new Date().toISOString()), then: action.then, inReplyTo: action.reply_to_message_id }), route: { kind: 'session-direct', caller, sourceMessageId: id } },source.signal)
+    recipients.push({ to: `session:${agent.sessionId}`, status: 'delivered', message_id: id, ...(note ? { recipient_note: note } : {}) })
+  }
+  return { recipients }
+}
+
+async function invokePhoneTimeline(host, channel, args, requestId) {
+  const { project, projectId, store, ownerId } = host
   // Phone archive is supported here; sessions.restoreSession is not yet implemented.
   if (channel === 'sessions.archiveSession') {
     const agent = host.findSession(args[1], true)
@@ -1016,34 +1072,37 @@ async function invokePhoneHost(host, channel, args, requestId, source = { kind: 
 }
 
 function heartbeatPhoneHost(host) {
-  const { deviceId, ownerId, instanceId, abort, store, healthErrors } = host
+  const { healthErrors } = host
   if (host.stopped || host.signingOut) return Promise.resolve()
   if (host.heartbeating) return host.heartbeating
-  host.heartbeating = (async () => {
-    if (await host.actions?.reconcile?.()) host.publish()
-    const row = host.config.deviceRow
-    if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error('手机设备登记信息与当前宿主不一致')
-    await reportRuntimeInstanceHeartbeat(host.cloud.identity, instanceId, deviceId)
-    if (host.stopped || host.signingOut) return
-    // This successful probe can restore heartbeat health; the other startup/auth/RPC gates
-    // still have to be true before the device advertises a task runtime.
-    const available = host.startupComplete && host.authenticated && host.rpcConnected
-    // This host's version is known even while startup/auth/RPC readiness is pending.
-    await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
-    if (host.stopped || host.signingOut) return
-    if (available && store.state.preparationBackoff) {
-      store.state.preparationBackoff.awaitingHeartbeat = false
-      await store.save()
-      setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) })
-    }
-    host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
-    void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
-    for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
-  })().catch((error) => {
+  host.heartbeating = publishPhoneHeartbeat(host).catch((error) => {
     if (!host.stopped && !host.signingOut) { host.heartbeatHealthy = false; healthErrors.heartbeat = { message: error.message, code: error.code ?? null }; host.updateReadiness() }
     throw error
   }).finally(() => { host.heartbeating = null })
   return host.heartbeating
+}
+
+async function publishPhoneHeartbeat(host) {
+  const { deviceId, ownerId, instanceId, abort, store, healthErrors } = host
+  if (await host.actions?.reconcile?.()) host.publish()
+  const row = host.config.deviceRow
+  if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error('手机设备登记信息与当前宿主不一致')
+  await reportRuntimeInstanceHeartbeat(host.cloud.identity, instanceId, deviceId)
+  if (host.stopped || host.signingOut) return
+  // This successful probe can restore heartbeat health; the other startup/auth/RPC gates
+  // still have to be true before the device advertises a task runtime.
+  const available = host.startupComplete && host.authenticated && host.rpcConnected
+  // This host's version is known even while startup/auth/RPC readiness is pending.
+  await registerGuguDevice(host.cloud.identity, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { expectedDeviceId: deviceId, signal: abort.signal })
+  if (host.stopped || host.signingOut) return
+  if (available && store.state.preparationBackoff) {
+    store.state.preparationBackoff.awaitingHeartbeat = false
+    await store.save()
+    setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) })
+  }
+  host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
+  void host.flushFailureNotices().catch(()=>host.warn('failure notice recovery unavailable'))
+  for (const agent of host.agents()) await host.report(agent).catch((error) => host.warn(error.message))
 }
 
 async function withdrawPhoneHostCapability(host) {
@@ -1095,21 +1154,24 @@ async function handlePhoneHostCommand(host, command) {
     await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
   }
   if (command.type === 'auth_request') {
-    const operation = async () => {
-      try {
-        if (command.action === 'sign_out') {
-          host.signingOut = true
-          host.updateReadiness()
-          const session = await host.cloud.signOut()
-          emit({ type: 'auth_result', ownerId, id: command.id, session, signedOut: true })
-          setImmediate(() => { void host.close() }); return
-        }
-        const session = await host.cloud.session(command.action === 'refresh' ? command.refreshToken : undefined)
-        emit({ type: 'auth_result', ownerId, id: command.id, session })
-      } catch (error) { host.signingOut = false; emit({ type: 'auth_result', ownerId, id: command.id, error: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true, message: error.message } }); host.updateReadiness() }
-    }
+    const operation = completePhoneAuthRequest.bind(null, host, command)
     host.authQueue = host.authQueue.catch(() => undefined).then(operation)
     await host.authQueue; return
   }
   throw new Error(`未知手机宿主命令 ${command.type}`)
+}
+
+async function completePhoneAuthRequest(host, command) {
+  const { ownerId, emit } = host
+  try {
+    if (command.action === 'sign_out') {
+      host.signingOut = true
+      host.updateReadiness()
+      const session = await host.cloud.signOut()
+      emit({ type: 'auth_result', ownerId, id: command.id, session, signedOut: true })
+      setImmediate(() => { void host.close() }); return
+    }
+    const session = await host.cloud.session(command.action === 'refresh' ? command.refreshToken : undefined)
+    emit({ type: 'auth_result', ownerId, id: command.id, session })
+  } catch (error) { host.signingOut = false; emit({ type: 'auth_result', ownerId, id: command.id, error: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true, message: error.message } }); host.updateReadiness() }
 }
