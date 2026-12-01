@@ -1,4 +1,5 @@
 import { listAgents } from '@gugu/core'
+import type { agentsWithInbox } from '@gugu/core/local/agent/agentInboxReader'
 import { createLogger } from '../lib/logger'
 import { createHostResumeHandler } from './host-resume'
 export { installNativeSleepActivity } from './host-resume'
@@ -15,17 +16,24 @@ export function createDesktopSleepRecorder(loadEmdashBridge: () => SleepRecordBr
 
 export function createAccountResumeHandler(deps: {
   kickInbox: (agentUserId: string, trigger: string) => void
-  agentsWithInbox: (agentUserIds: string[]) => Promise<string[]>
+  readRosterAuth: () => Promise<{ accessToken: string } | null> | undefined
+  agentsWithInbox: typeof agentsWithInbox
   reconnect: () => Promise<void>
   reconcile: () => Promise<void>
   notifyCommands: () => void
 }) {
   const log = createLogger('host-resume')
+  async function readUnread(agentUserIds: string[]): Promise<string[]> {
+    const auth = await deps.readRosterAuth()
+    if (!auth?.accessToken) throw new Error('host-resume: the roster inbox cannot be read while signed out')
+    return deps.agentsWithInbox(agentUserIds, auth.accessToken)
+  }
+
   return createHostResumeHandler({
     ...deps,
     pullUnread: async () => {
       const roster = (await listAgents()).flatMap(agent => agent.gugu_user_id ? [agent.gugu_user_id] : [])
-      for (const agentUserId of await deps.agentsWithInbox(roster)) deps.kickInbox(agentUserId, 'host-resume')
+      for (const agentUserId of await readUnread(roster)) deps.kickInbox(agentUserId, 'host-resume')
     },
     observed: source => log.info({ source, pid: process.pid }, 'retained account resumed'),
     failed: (operation, err) => log.error({ operation, err }, 'resume reconciliation failed'),

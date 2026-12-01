@@ -1265,11 +1265,8 @@ if (inheritedOwnerTimeZone) applyOwnerTimeZoneContext(inheritedOwnerTimeZone)
 
 const resumeAccountMessaging = createAccountResumeHandler({
   kickInbox: kickInboxForAgent,
-  agentsWithInbox: async (agentUserIds) => {
-    const auth = await authProvider?.getAuth()
-    if (!auth?.accessToken) throw new Error('host-resume: the roster inbox cannot be read while signed out')
-    return agentsWithInbox(agentUserIds, auth.accessToken)
-  },
+  readRosterAuth: () => authProvider?.getAuth(),
+  agentsWithInbox,
   reconnect: resumeElectronSupabaseRealtime,
   reconcile: async () => { await reconcileSessionpagePlatformOnResume?.() },
   notifyCommands: () => deviceRuntimeHost?.notifyCommandsChanged(),
