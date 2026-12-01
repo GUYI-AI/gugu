@@ -1,6 +1,6 @@
 /**
  * #2548 a standalone task without a 咕咕 identity is a row of the one list (OneListTaskRow). Right click = its session
- * menu (session-menu.ts entry 'one-list-task'): rename, archive and copy id, archive through the one archive flow, on
+ * menu (session-menu.ts entry 'one-list-task'): rename, archive, copy id and open in a window, archive through the one archive flow, on
  * the row's own task (not the one the main area shows).
  */
 import { createRoot, type Root } from 'react-dom/client'
@@ -62,12 +62,13 @@ async function openMenu(): Promise<HTMLElement[]> {
   return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
 }
 
-it('right click offers the session menu this row can act on: rename, archive, copy id', async () => {
+it('right click offers the session menu this row can act on: rename, archive, copy id, open in a window', async () => {
   const items = await openMenu()
   expect(items.map((item) => item.dataset.testid)).toEqual([
     'one-list-task-menu-rename',
     'one-list-task-menu-archive',
     'one-list-task-menu-copy-id',
+    'one-list-task-menu-open-window',
   ])
 })
 

@@ -342,6 +342,10 @@ export function ChatListPanel({
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
   const openTopic = useStableHandler((topic: ChatItem) => selectChat(topic, 'composer'))
+  // Windows exist on the desktop screen only; the two clicks before it already opened the row as usual.
+  const openRowInWindow = useStableHandler((chat: ChatItem) => {
+    if (inSidebar && (chat.kind === 'dm' || chat.kind === 'ai')) openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')
+  })
   const toggle = useStableHandler((chatId: string) => toggleTopics(chatId))
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
   // The session is the task page's to write (session-view-requests); a pinned row exists only because that page published it.
@@ -353,8 +357,8 @@ export function ChatListPanel({
   const setLevel = useStableHandler((chatId: string, level: NotificationLevel) => setChatNotificationLevel(chatId, level))
   const remove = useStableHandler((chatId: string) => hideConversation(chatId))
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openTopic, toggleTopics: toggle, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, openTopic, toggle, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openTopic, openInWindow: openRowInWindow, toggleTopics: toggle, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
+    [activate, openTopic, openRowInWindow, toggle, pin, unpinFromSidebar, setLevel, remove, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
     const topics = topicNesting.bySource.get(chat.id) ?? []
     const hasTopics = !mobile && topics.length > 0
@@ -449,7 +453,7 @@ export function ChatListPanel({
   const selectChat = useCallback((chat: ChatItem, focusTarget: 'composer' | 'sidebar' = 'composer', beside = false) => {
     // Beside exists only on the desktop screen the sidebar list opens into; elsewhere (the phone) a modified tap is a tap.
     const aside = beside && inSidebar
-    if ((chat.kind === 'dm' || chat.kind === 'ai') && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id], undefined, undefined, aside)) return
+    if ((chat.kind === 'dm' || chat.kind === 'ai') && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id], undefined, undefined, aside ? 'beside' : undefined)) return
     // gugu-dev#181 侧栏那一份:对话是会话页这屏的一块,请会话页摆出来(话题和群一样是一条主会话,#62)。
     if (inSidebar) {
       const sessionPage = readSessionpageViewRequestBridge()

@@ -49,6 +49,8 @@ export interface ChatRowActions {
   activate: (chat: ChatItem, beside?: boolean) => void
   /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
   openTopic: (topic: ChatItem) => void
+  /** A double-click: an agent of mine opens in a window of its own (its task's 在新窗口打开); other rows have no window. */
+  openInWindow: (chat: ChatItem) => void
   toggleTopics: (chatId: string) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
@@ -202,6 +204,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = fals
         aria-expanded={topicsExpanded}
         tabIndex={tabIndex}
         onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
+        onDoubleClick={() => actions.openInWindow(chat)}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
