@@ -286,6 +286,27 @@ export type HostDependencyManagerOptions = {
   readManagedVersion?: (path: string) => Promise<string | null>;
 };
 
+function ledgerAccessors(options: HostDependencyManagerOptions): {
+  getSelection: (depId: DependencyId) => Promise<HostDependencySelection | null>;
+  getLastCustom: (depId: DependencyId) => Promise<CustomTarget | null>;
+  getInstallRecord: (depId: DependencyId) => Promise<InstallRecord | null>;
+  setInstallRecord: (depId: DependencyId, record: InstallRecord | null) => Promise<void>;
+} {
+  const ledger = options.ledger;
+  return {
+    getSelection:
+      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null)),
+    getLastCustom:
+      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null)),
+    getInstallRecord:
+      ledger?.getInstallRecord.bind(ledger) ??
+      options.getInstallRecord ??
+      (() => Promise.resolve(null)),
+    setInstallRecord:
+      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve()),
+  };
+}
+
 function knownMethodOption(
   descriptor: DependencyDescriptor,
   platform: Platform,
@@ -354,17 +375,11 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.ctx = ctx;
     this.connectionId = options.connectionId;
     this.platform = options.platform ?? toPlatform(process.platform);
-    const ledger = options.ledger;
-    this.getSelection =
-      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null));
-    this.getLastCustom =
-      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null));
-    this.getInstallRecord =
-      ledger?.getInstallRecord.bind(ledger) ??
-      options.getInstallRecord ??
-      (() => Promise.resolve(null));
-    this.setInstallRecord =
-      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve());
+    const accessors = ledgerAccessors(options);
+    this.getSelection = accessors.getSelection;
+    this.getLastCustom = accessors.getLastCustom;
+    this.getInstallRecord = accessors.getInstallRecord;
+    this.setInstallRecord = accessors.setInstallRecord;
     this.logger = options.logger ?? consoleLogger;
     this._dependencies = options.dependencies ?? [];
     this._getDependencyDescriptor =
