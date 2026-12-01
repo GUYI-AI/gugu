@@ -1,6 +1,6 @@
 import { comparer, observable, reaction, runInAction } from 'mobx';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { readableTopic } from '@/lib/readableTopic';
 import { useReplica } from '@/lib/replica';
 import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
@@ -139,10 +139,13 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
   const placed = useRef<boolean | null>(null);
   // Whether the column is on its way open or folded (a move under way on its track).
   const [moving, setMoving] = useState(false);
+  // Landing draws again even when no move was seen (reduced motion, nothing to move on screen: `to` places at once), so
+  // `away` reads where the column was placed, ❌ the place it had before.
+  const [, landed] = useReducer((count: number) => count + 1, 0);
   useLayoutEffect(() => {
     const off = [
       track.ride('inner', (from, to) => (setMoving(Math.abs(from - to) > PANEL_LANDED_PX), [])),
-      track.onLanded(() => setMoving(false)),
+      track.onLanded(() => { setMoving(false); landed(); }),
     ];
     return () => off.forEach((stop) => stop());
   }, [track]);

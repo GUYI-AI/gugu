@@ -217,7 +217,8 @@ it('a block too narrow for column and content folds its own column away, without
   expect(blockColumnFolded('b', 'home'), 'the block\'s own fold is untouched').toBe(false);
   await act(async () => ui.expand()!.click());
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
-  expect(homeColumnAway('b')).toBe(false);
+  // The expand button is held until the move has landed, a frame after the width is within half a pixel of its end.
+  await expect.poll(() => homeColumnAway('b')).toBe(false);
   // Wide again and narrow again: crowded out again (the opening held only while it was crowded).
   blockBox.style.width = '1200px';
   await expect.poll(() => width(ui.content())).toBeGreaterThan(900);
