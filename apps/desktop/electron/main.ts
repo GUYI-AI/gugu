@@ -6,7 +6,6 @@ import './sessionpage/host-api/platform-models' // load order only: used by ./se
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
 import { egress } from '@gugu/core/shared/egress'
-import { localFileResponse } from './lib/file-response'
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
@@ -89,7 +88,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'fs'
 import { homedir, hostname, platform } from 'os'
-import { dirname, join, resolve, sep } from 'path'
+import { dirname, join, resolve } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
@@ -113,7 +112,7 @@ import {
   trackRemoteFileDirectory,
 } from './remoteFileOpen'
 import '../shared/update-state' // load order only: used by ./update-host
-import { createBuiltRendererRootResolver } from './rendererRoot'
+import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime, createElectronRealtimeClient } from './supabase'
@@ -2690,24 +2689,7 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.error('[codex-app-server] retired capability run cleanup failed:', error)
   }
-  // @@@gugu-app-scheme — serve the built renderer (dist/) over gugu-app://app/…; the local file response on the
-  // file URL supplies correct Content-Type per extension (module scripts require a JS MIME).
-  // 路径越界直接 403,找不到的文件由本地文件适配报 404 — fail loud,无兜底页。
-  // 解析惰性执行:注册不碰磁盘,第一次真有人请求才解析(#2795)。dev 从 VITE_DEV_SERVER_URL
-  // 取渲染层、永不请求本 scheme,所以不该被生产产物的存在性检查挡住启动。
-  const builtRendererRoot = createBuiltRendererRootResolver({
-    appPath: app.getAppPath(),
-    mainEntryPath: __filename,
-  })
-  protocol.handle('gugu-app', (request) => {
-    const rendererRoot = builtRendererRoot()
-    const url = new URL(request.url)
-    const filePath = join(rendererRoot, decodeURIComponent(url.pathname))
-    if (url.host !== 'app' || !filePath.startsWith(rendererRoot + sep)) {
-      return new Response('forbidden', { status: 403 })
-    }
-    return localFileResponse(filePath)
-  })
+  installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
   // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
   // #6387 前缀按版本区分(见 GUGU_LINK_SCHEME):同机的正式版、Beta、开发版各认各的链接。
   if (!IS_TEST_MODE) {

@@ -12,18 +12,20 @@ function registerForTest() {
   const fileResponse = new Response('fixture asset')
   const localFileResponse = vi.fn((_file: string) => fileResponse)
   const handle = vi.fn<(scheme: string, read: (request: { url: string }) => Response) => void>()
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  const builtRendererRoot = createBuiltRendererRootResolver(')
-  const end = source.indexOf('  // @@@deeplink-register', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
-  runInNewContext(outputText, {
-    app: { getAppPath: () => appPath }, __filename: join(appPath, 'dist-electron', 'main.js'),
-    createBuiltRendererRootResolver: (input: Parameters<typeof createBuiltRendererRootResolver>[0]) =>
-      createBuiltRendererRootResolver({ ...input, pathExists }),
-    protocol: { handle }, join, sep, URL, Response, localFileResponse,
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/renderer-protocol.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const imports: Record<string, unknown> = {
+    'node:path': { join, sep },
+    './rendererRoot': { createBuiltRendererRootResolver },
+    './lib/file-response': { localFileResponse },
+  }
+  const exports = {} as { installBuiltRendererProtocol: (protocol: { handle: typeof handle }, input: Parameters<typeof createBuiltRendererRootResolver>[0]) => void }
+  runInNewContext(outputText, {
+    exports, require: (id: string) => imports[id], URL, Response,
+  })
+  exports.installBuiltRendererProtocol({ handle }, { appPath, mainEntryPath: join(appPath, 'dist-electron', 'main.js'), pathExists })
   expect(handle).toHaveBeenCalledOnce()
   const [scheme, read] = handle.mock.calls[0]
   expect(scheme).toBe('gugu-app')
