@@ -3,7 +3,6 @@ import { createTeamPaymentCheckout } from './team-payment-checkout'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
 import {
-  emdashPlatformReleaseIntent,
   loadCustomModels,
 } from './sessionpage/host-api/platform-models'
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
@@ -31,7 +30,8 @@ import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './sessionpage/content-context-menu'
 import { registerHostLayer } from './host-layer'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
-import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
+import '@gugu/core/local/agent/firstTurnRender' // load order only: used by ./sessionpage-pty-start
+import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
 import { loadAppFiles, loadExtensionNotifications, loadFileSync } from './sessionpage/host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
@@ -269,8 +269,6 @@ import {
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage/sessionpage-rename-announcement'
 import { tellAgentItWasRenamed, type AgentRenamed } from './sessionpage/agent-rename-notice'
 import {
-  demoteSessionpageDeliveryOwnerFromRegistration,
-  runSessionpagePtyTeardownSteps,
   sessionpageDeliveryTargets,
   unregisterSessionpageDeliveryOwners,
 } from './sessionpage/sessionpage-delivery-owner-registry'
@@ -486,14 +484,14 @@ import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { enterUserDataDirectory } from './working-directory'
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
-import { definedEnv, getArgValue } from './process-args'
+import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
+import { createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
 
@@ -3715,10 +3713,7 @@ app.whenReady().then(async () => {
       sessionpagePlatformHooks,
       sessionTuiHostContext,
     })
-    emdash.setEmdashPtySessionpageHook(async (info) => {
-      const override = await sessionpagePtyHook(info)
-      return override ? { ...override, env: override.env ? definedEnv(override.env) : undefined } : null
-    })
+    emdash.setEmdashPtySessionpageHook(createEmdashPtySessionpageHook({ sessionpagePtyHook }))
     // #4653 —— PTY 腿上的注入器边界:对话页「新建 Agent」的首句在 pty 起来**之前**先落成一条真的
     // 咕咕消息,再把同一份 route=chat 信封交回去塞进这一家自己的启动槽(argv/stdin)。
     //
@@ -3727,70 +3722,15 @@ app.whenReady().then(async () => {
     // 等到 buildCommand 之后才跑,而信封必须在 buildCommand **之前**就位 —— 所以在这里自己解析一次。
     // `provisionSessionpageAgentForSession` 幂等,稍后 hook 里那次会拿到同一个身份;私聊 id 也已由
     // `openOwnerDirectChatForAgent` 写回 roster 缓存,于是那次物化能力包时读到的就是这条 DM。
-    emdash.setEmdashPtyChatStartupEnvelope(async (request) => {
-      const provisioned = await provisionSessionpageAgentForSession(
-        {
-          sessionId: request.sessionId,
-          providerId: request.providerId,
-          surface: 'tui',
-          cwd: request.cwd,
-          projectId: request.projectId,
-          // spec agent-provisioning:显式命名过就用那个名字开户(与 pty hook 同一口径)。
-          displayName: request.agentDisplayName,
-        },
-        sessionpageProvisionDeps,
-      )
-      if (!provisioned?.guguAgentUserId) {
-        throw new Error(
-          `[sessionpage] chat-page first turn: no gugu identity for ${request.sessionId}`,
-        )
-      }
-      const delivered = await landChatPageFirstTurn({
-        sessionId: request.sessionId,
-        guguAgentUserId: provisioned.guguAgentUserId,
-        knownChatId: provisioned.chatId,
-        messageId: request.messageId,
-        text: request.text,
-        taskChatId: request.taskChatId,
-        projectId: request.projectId,
-      })
-      // The terminal leg is not in session-life yet (⑤): its first turn is rendered here, once.
-      return renderFirstTurn(request.text.trim(), delivered.render).text
-    })
+    emdash.setEmdashPtyChatStartupEnvelope(createEmdashPtyChatStartupEnvelope({
+      sessionpageProvisionDeps,
+      landChatPageFirstTurn,
+    }))
     // Dispose host-owned native inference transports whenever stopSession tears down the PTY.
     // A controlled platform restart uses this same boundary: the replacement must not reuse an
     // OpenCode serve that still carries the retiring process-config/token. detachSession does not
     // call this hook, so ordinary detach/hydrate keeps the existing serve/session reuse contract.
-    emdash.setEmdashPtySessionpageTeardown(async (sessionId) => {
-      // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
-      // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
-      await runSessionpagePtyTeardownSteps({
-        stopTransport: async () => {
-          await teardownSessionpageSessionRuntimes(sessionId)
-        },
-        // Settle and revoke any platform token this session held; leaving it alive would keep
-        // billing a session that no longer exists.
-        settlePlatform: () => {
-          // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a
-          // controlled platform restart. Carry the retiring generation explicitly so that a
-          // restart release cannot be mistaken for final session end and forget the recovery
-          // target before the replacement owner is admitted.
-          const expectedAccessSessionId = platformCredentialGenerationForSession(sessionId) ?? undefined
-          return sessionpagePlatformHooks.release(
-            sessionId,
-            expectedAccessSessionId,
-            emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId),
-          )
-        },
-        // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、
-        // 指不到「会话没了」这个成因。摘掉后投递会响亮地说「没有投递登记」。
-        restoreCompatibilityOwner: () => {
-          demoteSessionpageDeliveryOwnerFromRegistration((replaceAfterRelease) => {
-            claudeSessionDelivery.teardown(sessionId, replaceAfterRelease)
-          }, 'claude')
-        },
-      })
-    })
+    emdash.setEmdashPtySessionpageTeardown(createEmdashPtySessionpageTeardown({ sessionpagePlatformHooks }))
     // TEST-ONLY, env-gated (GUGU_SESSION_TEST_HOOKS=1) — expose the session backend's control-channel entries + the
     // registry binding on the MAIN-process globalThis so a session-page fusion e2e can drive a
     // one-way inject and seed the addressing map through Playwright's app.evaluate (which runs in main).

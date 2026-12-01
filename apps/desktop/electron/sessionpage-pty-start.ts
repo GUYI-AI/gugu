@@ -2,8 +2,10 @@
 // provider provisioning side by side for a starting session-page agent, and the chat-page first turn that lands the
 // "new agent" sentence as a real gugu message before either leg starts. main.ts keeps sessionpagePtyHook and
 // landChatPageFirstTurn as local consts built from these factories, at the places they stood.
+// It also builds the three PTY callbacks main.ts registers on the session-page bridge (the hook, the chat-page startup
+// envelope and the teardown); each registration stays in main.ts as `emdash.setX(createX({ ... }))`.
 import { hostname } from 'os'
-import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
+import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import {
   formatDeliveryTimestamp,
   type GuguIdentity,
@@ -12,7 +14,11 @@ import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
-import { openOwnerDirectChatForAgent } from './sessionpage/emdash-agent-provisioning'
+import {
+  openOwnerDirectChatForAgent,
+  provisionSessionpageAgentForSession,
+  type SessionpageProvisionDeps,
+} from './sessionpage/emdash-agent-provisioning'
 import type { CodexPtyOverride } from './sessionpage/codex-pty-provisioning'
 import {
   startSessionTuiHost,
@@ -24,6 +30,22 @@ import {
   findInjectionContract,
   hasCredentialSink,
 } from './engine-injection-contract'
+import { definedEnv } from './process-args'
+import { emdashPlatformReleaseIntent } from './sessionpage/host-api/platform-models'
+import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
+import {
+  demoteSessionpageDeliveryOwnerFromRegistration,
+  runSessionpagePtyTeardownSteps,
+} from './sessionpage/sessionpage-delivery-owner-registry'
+import { platformCredentialGenerationForSession } from './sessionpage/sessionpage-platform-model'
+import { claudeSessionDelivery } from './sessionpage/claude-session-delivery'
+
+// ❌ No value import of ./sessionpage/emdash-main-bridge: main.ts loads it by dynamic import; this file only names its type.
+type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
+/** What each setter registers: its parameter without the `null` that clears it. */
+type EmdashPtySessionpageHook = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtySessionpageHook']>[0]>
+type EmdashPtyChatStartupEnvelope = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtyChatStartupEnvelope']>[0]>
+type EmdashPtySessionpageTeardown = NonNullable<Parameters<EmdashBridgeModule['setEmdashPtySessionpageTeardown']>[0]>
 
 export interface LandChatPageFirstTurnDeps {
   /** main.ts's `getSessionpageAuth` (`mainAccount.sessionpageAuth`), a const declared before landChatPageFirstTurn. */
@@ -221,5 +243,101 @@ export function createSessionpagePtyHook(deps: SessionpagePtyHookDeps) {
       args: [...info.baseArgs, ...platform.clientArgs],
       env: { ...platform.env, ...platform.spawnEnv },
     }
+  }
+}
+
+export interface EmdashPtySessionpageHookDeps {
+  /** The callback's `sessionpagePtyHook`, a const built from createSessionpagePtyHook just before the registration. */
+  sessionpagePtyHook: ReturnType<typeof createSessionpagePtyHook>
+}
+
+/** The callback main.ts hands `emdash.setEmdashPtySessionpageHook`. */
+export function createEmdashPtySessionpageHook(deps: EmdashPtySessionpageHookDeps): EmdashPtySessionpageHook {
+  const { sessionpagePtyHook } = deps
+  return async (info) => {
+    const override = await sessionpagePtyHook(info)
+    return override ? { ...override, env: override.env ? definedEnv(override.env) : undefined } : null
+  }
+}
+
+export interface EmdashPtyChatStartupEnvelopeDeps {
+  /** The callback's `sessionpageProvisionDeps`, a const declared before the registration. */
+  sessionpageProvisionDeps: SessionpageProvisionDeps
+  /** The callback's `landChatPageFirstTurn`, a const built from createLandChatPageFirstTurn before the registration. */
+  landChatPageFirstTurn: ReturnType<typeof createLandChatPageFirstTurn>
+}
+
+/** The callback main.ts hands `emdash.setEmdashPtyChatStartupEnvelope` (#4653). */
+export function createEmdashPtyChatStartupEnvelope(deps: EmdashPtyChatStartupEnvelopeDeps): EmdashPtyChatStartupEnvelope {
+  const { sessionpageProvisionDeps, landChatPageFirstTurn } = deps
+  return async (request) => {
+    const provisioned = await provisionSessionpageAgentForSession(
+      {
+        sessionId: request.sessionId,
+        providerId: request.providerId,
+        surface: 'tui',
+        cwd: request.cwd,
+        projectId: request.projectId,
+        // spec agent-provisioning:显式命名过就用那个名字开户(与 pty hook 同一口径)。
+        displayName: request.agentDisplayName,
+      },
+      sessionpageProvisionDeps,
+    )
+    if (!provisioned?.guguAgentUserId) {
+      throw new Error(
+        `[sessionpage] chat-page first turn: no gugu identity for ${request.sessionId}`,
+      )
+    }
+    const delivered = await landChatPageFirstTurn({
+      sessionId: request.sessionId,
+      guguAgentUserId: provisioned.guguAgentUserId,
+      knownChatId: provisioned.chatId,
+      messageId: request.messageId,
+      text: request.text,
+      taskChatId: request.taskChatId,
+      projectId: request.projectId,
+    })
+    // The terminal leg is not in session-life yet (⑤): its first turn is rendered here, once.
+    return renderFirstTurn(request.text.trim(), delivered.render).text
+  }
+}
+
+export interface EmdashPtySessionpageTeardownDeps {
+  /** The callback's `sessionpagePlatformHooks`, a const declared before the registration. */
+  sessionpagePlatformHooks: SessionpagePlatformHooks
+}
+
+/** The callback main.ts hands `emdash.setEmdashPtySessionpageTeardown`. */
+export function createEmdashPtySessionpageTeardown(deps: EmdashPtySessionpageTeardownDeps): EmdashPtySessionpageTeardown {
+  const { sessionpagePlatformHooks } = deps
+  return async (sessionId) => {
+    // Do not revoke sender debt here: stopSession can reopen the same durable conversation/identity.
+    // Revocation is permanent and belongs to the archive/delete reaper that removes that identity.
+    await runSessionpagePtyTeardownSteps({
+      stopTransport: async () => {
+        await teardownSessionpageSessionRuntimes(sessionId)
+      },
+      // Settle and revoke any platform token this session held; leaving it alive would keep
+      // billing a session that no longer exists.
+      settlePlatform: () => {
+        // The PTY exit callback can run outside the AsyncLocalStorage scope that marks a
+        // controlled platform restart. Carry the retiring generation explicitly so that a
+        // restart release cannot be mistaken for final session end and forget the recovery
+        // target before the replacement owner is admitted.
+        const expectedAccessSessionId = platformCredentialGenerationForSession(sessionId) ?? undefined
+        return sessionpagePlatformHooks.release(
+          sessionId,
+          expectedAccessSessionId,
+          emdashPlatformReleaseIntent(sessionId, expectedAccessSessionId),
+        )
+      },
+      // claude 会话结束也要摘登记:否则下次投递会打给一个已经不存在的会话,报的还是 claude 的错、
+      // 指不到「会话没了」这个成因。摘掉后投递会响亮地说「没有投递登记」。
+      restoreCompatibilityOwner: () => {
+        demoteSessionpageDeliveryOwnerFromRegistration((replaceAfterRelease) => {
+          claudeSessionDelivery.teardown(sessionId, replaceAfterRelease)
+        }, 'claude')
+      },
+    })
   }
 }
