@@ -10,7 +10,7 @@ import {
   loadContextThreshold,
   loadCustomModels,
 } from './sessionpage/host-api/platform-models'
-import { inspectHtmlPreviewAnnotation } from './session/main/core/browser/html-preview-annotation'
+import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { HTML_PREVIEW_ANNOTATION_CHANNEL, type HtmlPreviewAnnotationRequest } from '../src/session/shared/preview/html-preview-annotation'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
 import { egress } from '@gugu/core/shared/egress'
@@ -42,8 +42,8 @@ import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
-import { createWorkingCopyStreamer } from './session/main/core/extensions/working-copy-files'
-import { MACHINE_FILE_STREAM, setMachineFileStreams } from './session/main/core/files/machine-file-streams'
+import { createWorkingCopyStreamer, loadAppFiles, loadExtensionNotifications, loadFileSync } from './sessionpage/host-api/app-host'
+import { MACHINE_FILE_STREAM, loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
 import { remoteFileStreams } from './projectFileSsh'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { rendererImagePreview, rendererScaleImage } from './imagePreview'
@@ -52,7 +52,7 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
 import { writeTaskCopy } from './projectFilePublication'
 import { resourceMonitorWindow } from './resource-monitor-window'
-import { linkProjectDevice } from './session/main/core/projects/project-device-link'
+import { linkProjectDevice, loadProjectUtils } from './sessionpage/host-api/projects'
 import {
   killAllMiseProcessesSync,
   captureReading,
@@ -439,8 +439,7 @@ import {
   setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
-import { toolsRuntimePath } from './session/main/core/extensions/app-runtime-dir'
-import { cloudExtensionMarket } from './session/main/core/extensions/market-catalog-root'
+import { cloudExtensionMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
 import { buildExtensionGateway, createExtensionCatalog, createExtensionGatewayHost, forgetSessionAppScope, inScopeOf, setSessionAppScope, type ExtensionGatewayHost } from './extension-gateway'
 import { appScopeOf, inAppScope } from './app-scope'
 import {
@@ -1929,7 +1928,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
         return null
       },
       notify: async (...args) => {
-        const { showDeviceNotification } = await import('./session/main/core/extensions/extension-notifications')
+        const { showDeviceNotification } = await loadExtensionNotifications()
         return showDeviceNotification(...args)
       },
       openExternal: (url) => shell.openExternal(url),
@@ -2391,13 +2390,13 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   stored: sha256 => desktopFiles.here(sha256),
   versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
-    const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
+    const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
     const { url, previewId } = createBytesPreview(sha256, contentType, file)
     return { url, release: () => releasePreview(previewId) }
   },
   cloud: { ...desktopFiles.cloud,
     download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-      async () => (await import('./session/main/core/extensions/app-files')).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+      async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
   },
 })
 /**
@@ -2413,7 +2412,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
     resolveFile: desktopFiles.resolve,
     // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
     readDocument: async (itemId, accessToken, actorId) => {
-      const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
+      const { fileServiceUrl } = await loadFileSync()
       return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
     publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
@@ -6358,7 +6357,7 @@ app.whenReady().then(async () => {
               [PROJECT_FILE_STREAM]: desktopFiles.stream,
               // The link's own account: a working copy streams only to it, as its app calls answer only it.
               [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(async () => process.env.GUGU_SERVER_ACCOUNT ?? '', async (projectId, workspaceId) => {
-                const { resolveWorkspace } = await import('./session/main/core/projects/utils')
+                const { resolveWorkspace } = await loadProjectUtils()
                 const workspace = await resolveWorkspace(projectId, workspaceId)
                 if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`)
                 return workspace.path
