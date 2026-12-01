@@ -134,6 +134,22 @@ export function acpRegistryExecutable(cmd: string): string {
   return normalized;
 }
 
+function acpRegistryChecksum(binary: AcpRegistryBinary): string | undefined {
+  // sha256 在 FORMAT.md 里是可选的(antigravity-acp 1.1.1 就没给);给了就必须是 64 位十六进制并交给 mise 校验。
+  let checksum: string | undefined;
+  if (binary.sha256 !== undefined) {
+    if (typeof binary.sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(binary.sha256)) throw new Error('Invalid ACP registry SHA-256');
+    checksum = binary.sha256.toLowerCase();
+  }
+  return checksum;
+}
+
+function validateAcpRegistryArchive(binary: AcpRegistryBinary): asserts binary is AcpRegistryBinary & { archive: string } {
+  if (typeof binary.archive !== 'string' || !/^https:\/\//i.test(binary.archive)) throw new Error('ACP registry archive must be an https URL');
+  const archiveName = new URL(binary.archive).pathname;
+  if (!ACP_ARCHIVE.test(archiveName)) throw new Error('Unsupported ACP registry archive format: ' + archiveName);
+}
+
 async function resolveAcpRegistryDistribution(
   target: MiseTarget & { backend: { kind: 'acp-registry' } },
   signal: AbortSignal | undefined,
@@ -150,21 +166,14 @@ async function resolveAcpRegistryDistribution(
   const binary = agent.distribution?.binary?.[key];
   // 厂商没发这一格 —— antigravity-acp 1.1.1 就没有 darwin-x86_64。说「装不了」,❌ 不拿别的平台顶。
   if (!binary) throw new Error('Unsupported mise target: ' + platform + '-' + arch + ' (' + key + ' is not published)');
-  if (typeof binary.archive !== 'string' || !/^https:\/\//i.test(binary.archive)) throw new Error('ACP registry archive must be an https URL');
-  const archiveName = new URL(binary.archive).pathname;
-  if (!ACP_ARCHIVE.test(archiveName)) throw new Error('Unsupported ACP registry archive format: ' + archiveName);
+  validateAcpRegistryArchive(binary);
   if (typeof binary.cmd !== 'string') throw new Error('ACP registry entry has no command');
   const executable = acpRegistryExecutable(binary.cmd);
   // `args` 是这一格启动命令的一部分(FORMAT.md),❌ 丢掉:antigravity-acp 1.2.1 给 Linux 写了 `--uid=`,
   // 不带它进程要切到 `nobody` 组,Ubuntu 上没有这个组(那里叫 nogroup)⇒ `Check failed … Group nobody not found` 后 abort。
   const args = target.backend.registryArgs === 'omit' ? [] : binary.args ?? [];
   if (!Array.isArray(args) || !args.every((arg) => typeof arg === 'string')) throw new Error('ACP registry args must be a string array');
-  // sha256 在 FORMAT.md 里是可选的(antigravity-acp 1.1.1 就没给);给了就必须是 64 位十六进制并交给 mise 校验。
-  let checksum: string | undefined;
-  if (binary.sha256 !== undefined) {
-    if (typeof binary.sha256 !== 'string' || !/^[0-9a-fA-F]{64}$/.test(binary.sha256)) throw new Error('Invalid ACP registry SHA-256');
-    checksum = binary.sha256.toLowerCase();
-  }
+  const checksum = acpRegistryChecksum(binary);
   const tool = 'http:gugu-' + target.binary;
   // 同一个版本号换了 URL(或换了校验和)就是另一份字节:指纹掺进版本目录,❌ 不把缓存里的旧那份改个名当新下载。
   // 参数换了也是另一种启动法:掺进指纹,装一次就重写启动器;没有参数时指纹与从前逐字相同。

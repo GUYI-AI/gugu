@@ -19,7 +19,7 @@ function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     const abort = () => { signal.removeEventListener('abort', abort); reject(signal.reason); };
     signal.addEventListener('abort', abort, { once: true });
     work.then(value => { signal.removeEventListener('abort', abort); if (signal.aborted) reject(signal.reason); else resolve(value); },
-      error => { signal.removeEventListener('abort', abort); reject(error); });
+      (error: unknown) => { signal.removeEventListener('abort', abort); reject(error); });
     if (signal.aborted) abort();
   });
 }

@@ -443,113 +443,32 @@ export interface ChatComposerProps {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function ChatComposer({
-  editorOptions,
-  mobile = false,
-  phoneActions = mobile,
-  disabled = false,
-  isWorking = false,
-  stopDisabled = false,
-  canSubmit: hostCanSubmit,
-  showSubmitButton = true,
-  placeholder,
-  disabledPlaceholder,
-  agentOptions,
-  agentOptionsLoading = false,
-  selectedAgent,
-  onAgentChange,
-  onAgentAction,
-  agentLocked = false,
-  hideLockedAgent = false,
-  modelOptions,
-  selectedModel,
-  onModelChange,
-  effortOptionsForModel,
-  modelMenuOpenRequest,
-  permissionMenuOpenRequest,
-  registerModelMenuCommand,
-  modelSettingNotice,
-  modelUnknown,
-  modelMenuNotice,
-  onModelMenuOpen,
-  modelUnlock,
-  onModelUnlock,
-  onManageModels,
-  modelUpgrade,
-  onModelUpgrade,
-  effortOptions,
-  selectedEffort,
-  onEffortChange,
-  defaultEffort,
-  pickedEffort,
-  fastMode,
-  onFastModeChange,
-  renderFastModeHint,
-  permissionModeOptions,
-  selectedPermissionMode,
-  onPermissionModeChange,
-  toolbarExtra,
-  beforeSubmit,
-  renderPhoneHeader,
-  onSubmit,
-  onInputChange,
-  onMentionInsert,
-  onSubmitWhileWorking,
-  onStop,
-  onAttach,
-  contextUsage,
-  contextThresholds,
-  attachments = [],
-  attachmentStatus,
-  attachmentExtra,
-  onAttachmentsChange,
-  onImageFilesDropped,
-  inlineImages: inlineImagesWanted = false,
-  onAttachmentQualityChange,
-  attachmentQualityLocked,
-  onFilesDropped,
-  onDirectoriesDropped,
-  dataDropTypes,
-  onDataDropped,
-  editorApiRef,
-  mentionProvider,
-  renderMentionIcon,
-  queryMentions,
-  queryCommands,
-  onCommand,
-  onViewAttachment,
-  onRetryAttachment,
-  notice,
-  permissionRequest,
-  permissionQueueCount = 1,
-  onResolvePermission,
-  queuedPrompts = [],
-  renderQueuedPromptText,
-  onEditQueuedPrompt,
-  queuedPromptEdit,
-  onBeginEditQueuedPrompt,
-  onChangeQueuedPromptEdit,
-  onFinishQueuedPromptEdit,
-  onDeleteQueuedPrompt,
-  onReorderQueuedPrompts,
-  onSendQueuedPromptNow,
-  getPromptHistory,
-  tone,
-  leading,
-  inputHeader,
-  className,
-}: ChatComposerProps) {
+type ComposerInteraction = ReturnType<typeof useComposerInteraction>;
+type EditorRef = React.RefObject<PromptEditorRef | null>;
+type ComposerRootRef = React.RefObject<HTMLDivElement | null>;
+type ComposerPhoneEditor = ReturnType<typeof usePhoneComposer>;
+type ComposerQueueEditing = ReturnType<typeof useComposerQueueEditing>;
+type ComposerAttachments = ReturnType<typeof useComposerAttachments>;
+type Translate = ReturnType<typeof useMessages>['translate'];
+
+export function ChatComposer(props: ChatComposerProps) {
   const { translate } = useMessages();
+  const interaction = useComposerInteraction(props);
+  return renderComposer(props, interaction, translate);
+}
+
+function useComposerInteraction(props: ChatComposerProps) {
+  const {
+    mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
+    canSubmit: hostCanSubmit, onSubmitWhileWorking, attachments = [],
+    inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
+    onFilesDropped, onDataDropped, dataDropTypes,
+  } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const phoneCapsule = mobile && phoneActions;
   const phoneEditor = usePhoneComposer(phoneCapsule, rootRef);
   const inlineImages = inlineImagesWanted && !phoneCapsule;
-  // @@@phone-has-attachment - whether the capsule holds a paperclip (ours via onAttach, or a host's in toolbarExtra that
-  // carries data-phone-attachment). phone-composer.css reads this attribute instead of :has(), which WebView < 105 drops.
-  // Written on the element, not through state: no render follows (React does not own this attribute).
-  useLayoutEffect(() => {
-    rootRef.current?.toggleAttribute('data-phone-has-attachment', !!phoneCapsule && !!rootRef.current.querySelector('[data-phone-attachment]'));
-  });
+  usePhoneAttachmentPresence(rootRef, phoneCapsule);
   const editorRef = useRef<PromptEditorRef | null>(null);
   const [hasText, setHasText] = useState(false);
   const [phoneSubmitting, setPhoneSubmitting] = useState(false);
@@ -558,11 +477,98 @@ export function ChatComposer({
   // 底排放不下时按档把标签收成图标(渐进披露),见 use-toolbar-disclosure.ts
   const toolbarDisclosure = useToolbarDisclosure();
   const [dragActive, setDragActive] = useState(false);
+  const queue = useComposerQueueEditing(props, editorRef, queuedPrompts);
+  const retainedNotice = useRetainedComposerNotice(notice);
+  const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
+  const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
+    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
+  const handleSubmit = (text: string) => submitComposerText(text, props, {
+    disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
+    phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
+  });
+  const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, onFilesDropped);
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => pasteComposerFiles(event, props, attachments);
+
+  // ── Drag-and-drop ───────────────────────────────────────────────────────────
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!dragActive) setDragActive(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    // Only clear when leaving the root element itself (not a child).
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDragActive(false);
+  };
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    if (claimComposerDataDrop(event, onDataDropped, dataDropTypes)) return;
+    dropComposerFiles(event, props, attachments, inlineImages, files.dropPointRef);
+  };
+  const receiveEditor = React.useCallback((handle: PromptEditorRef | null) => {
+    editorRef.current = handle;
+    if (typeof editorApiRef === 'function') editorApiRef(handle);
+    else if (editorApiRef) (editorApiRef as React.MutableRefObject<PromptEditorRef | null>).current = handle;
+  }, [editorApiRef]);
+
+  return {
+    mobile, phoneActions, phoneCapsule, phoneEditor, rootRef, editorRef, disabled, isWorking, inlineImages,
+    stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
+    canSubmit, showStop, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
+    handleDrop, receiveEditor, setHasText,
+  };
+}
+
+function usePhoneAttachmentPresence(rootRef: ComposerRootRef, phoneCapsule: boolean) {
+  // @@@phone-has-attachment - whether the capsule holds a paperclip (ours via onAttach, or a host's in toolbarExtra that
+  // carries data-phone-attachment). phone-composer.css reads this attribute instead of :has(), which WebView < 105 drops.
+  // Written on the element, not through state: no render follows (React does not own this attribute).
+  useLayoutEffect(() => {
+    rootRef.current?.toggleAttribute('data-phone-has-attachment', !!phoneCapsule && !!rootRef.current.querySelector('[data-phone-attachment]'));
+  });
+}
+
+function useComposerQueueEditing(props: ChatComposerProps, editorRef: EditorRef, queuedPrompts: ComposerQueuedPrompt[]) {
+  const {
+    queuedPromptEdit, onBeginEditQueuedPrompt, onChangeQueuedPromptEdit, onFinishQueuedPromptEdit,
+    onEditQueuedPrompt,
+  } = props;
   const [localQueueEdit, setLocalQueueEdit] = useState<ComposerQueuedPromptEdit | null>(null);
   const queueEdit = queuedPromptEdit === undefined ? localQueueEdit : queuedPromptEdit;
   const previousEdit = useRef<ComposerQueuedPromptEdit | null>(null);
   if (localQueueEdit && !queuedPrompts.some((prompt) => prompt.id === localQueueEdit.id)) setLocalQueueEdit(null);
 
+  useQueueEditDraft(editorRef, queueEdit, previousEdit);
+
+  const beginQueueEdit = (id: string, text: string) => {
+    if (queueEdit) return;
+    if (onBeginEditQueuedPrompt) { onBeginEditQueuedPrompt(id, editorRef.current?.getText() ?? ''); return; }
+    setLocalQueueEdit({ id, text, originalDraftText: editorRef.current?.getText() ?? '' });
+  };
+  const changeQueueEdit = (text: string) => {
+    if (queuedPromptEdit !== undefined) onChangeQueuedPromptEdit?.(text);
+    else setLocalQueueEdit((edit) => edit ? { ...edit, text } : null);
+  };
+  const finishQueueEdit = (text: string | null) => {
+    if (!canFinishQueueEdit(queueEdit, text)) return;
+    if (queuedPromptEdit !== undefined) { onFinishQueuedPromptEdit?.(text); return; }
+    if (text !== null) onEditQueuedPrompt?.(queueEdit.id, text);
+    setLocalQueueEdit(null);
+  };
+  return { queueEdit, beginQueueEdit, changeQueueEdit, finishQueueEdit };
+}
+
+function canFinishQueueEdit(
+  edit: ComposerQueuedPromptEdit | null, text: string | null,
+): edit is ComposerQueuedPromptEdit {
+  return Boolean(edit && !edit.pending && (text === null || text.trim()));
+}
+
+function useQueueEditDraft(editorRef: EditorRef, queueEdit: ComposerQueuedPromptEdit | null,
+  previousEdit: React.RefObject<ComposerQueuedPromptEdit | null>,
+) {
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
@@ -578,31 +584,59 @@ export function ChatComposer({
       editor.focus();
     }
   }, [queueEdit]);
+}
 
-  const beginQueueEdit = (id: string, text: string) => {
-    if (queueEdit) return;
-    if (onBeginEditQueuedPrompt) { onBeginEditQueuedPrompt(id, editorRef.current?.getText() ?? ''); return; }
-    setLocalQueueEdit({ id, text, originalDraftText: editorRef.current?.getText() ?? '' });
-  };
-  const changeQueueEdit = (text: string) => {
-    if (queuedPromptEdit !== undefined) onChangeQueuedPromptEdit?.(text);
-    else setLocalQueueEdit((edit) => edit ? { ...edit, text } : null);
-  };
-  const finishQueueEdit = (text: string | null) => {
-    if (!queueEdit || queueEdit.pending || (text !== null && !text.trim())) return;
-    if (queuedPromptEdit !== undefined) { onFinishQueuedPromptEdit?.(text); return; }
-    if (text !== null) onEditQueuedPrompt?.(queueEdit.id, text);
-    setLocalQueueEdit(null);
-  };
-
-
+function useRetainedComposerNotice(notice: ChatComposerProps['notice']) {
   // Retain the last notice so its content stays rendered while the band
   // collapses out, letting the exit transition play before unmount.
   const [retainedNotice, setRetainedNotice] = useState<ComposerNotice | null>(notice ?? null);
   useEffect(() => {
     if (notice) setRetainedNotice(notice);
   }, [notice]);
+  return retainedNotice;
+}
 
+function useComposerAttachments(
+  props: ChatComposerProps,
+  editorRef: EditorRef,
+  attachments: ComposerAttachment[],
+  inlineImages: boolean,
+  queueEdit: ComposerQueuedPromptEdit | null,
+) {
+  const {
+    onAttachmentsChange, onViewAttachment,
+  } = props;
+  const attachmentsRef = useRevocableComposerAttachments(attachments);
+  // ── Inline images ───────────────────────────────────────────────────────────
+  // The host's attachment list stays the one ledger; the editor shows each image at its place. A new image goes where
+  // the caret is (or where it was dropped); one the host no longer holds leaves the text.
+  const dropPointRef = useRef<{ left: number; top: number } | null>(null);
+  const inlineImageItems = () => attachmentsRef.current.filter((att) => att.kind === 'image').map((att) => ({ id: att.id, src: att.previewUrl ?? null, name: att.name }));
+  useSyncComposerInlineImages(editorRef, attachments, inlineImages, queueEdit, inlineImageItems, dropPointRef);
+  const removeInlineImages = (ids: string[]) => {
+    const removed = attachments.filter((att) => ids.includes(att.id));
+    if (removed.length === 0) return;
+    for (const att of removed) if (att.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(att.previewUrl);
+    onAttachmentsChange?.(attachments.filter((att) => !ids.includes(att.id)));
+  };
+  const viewInlineImage = (id: string, cell: HTMLElement) => {
+    const att = attachments.find((item) => item.id === id);
+    if (att) onViewAttachment?.(att, cell);
+  };
+  // A failed upload keeps its chip on the strip too: that is where its reason and Retry are.
+  const stripAttachments = inlineImages ? attachments.filter((att) => att.kind !== 'image' || att.state === 'error') : attachments;
+  const removeAttachment = (id: string) => {
+    const att = attachments.find((a) => a.id === id);
+    if (att?.kind === 'image' && att.previewUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(att.previewUrl);
+    }
+    onAttachmentsChange?.(attachments.filter((a) => a.id !== id));
+  };
+
+  return { dropPointRef, inlineImageItems, removeInlineImages, viewInlineImage, stripAttachments, removeAttachment };
+}
+
+function useRevocableComposerAttachments(attachments: ComposerAttachment[]) {
   // Revoke object URLs for image attachments on unmount to avoid leaks.
   // Track the latest attachments in a ref so the unmount cleanup revokes the
   // current set rather than a stale, mount-time snapshot.
@@ -617,12 +651,17 @@ export function ChatComposer({
       });
     };
   }, []);
+  return attachmentsRef;
+}
 
-  // ── Inline images ───────────────────────────────────────────────────────────
-  // The host's attachment list stays the one ledger; the editor shows each image at its place. A new image goes where
-  // the caret is (or where it was dropped); one the host no longer holds leaves the text.
-  const dropPointRef = useRef<{ left: number; top: number } | null>(null);
-  const inlineImageItems = () => attachmentsRef.current.filter((att) => att.kind === 'image').map((att) => ({ id: att.id, src: att.previewUrl ?? null, name: att.name }));
+function useSyncComposerInlineImages(
+  editorRef: EditorRef,
+  attachments: ComposerAttachment[],
+  inlineImages: boolean,
+  queueEdit: ComposerQueuedPromptEdit | null,
+  inlineImageItems: () => import('../prompt-editor/types').InlineImageItem[],
+  dropPointRef: React.RefObject<{ left: number; top: number } | null>,
+) {
   useEffect(() => {
     const editor = editorRef.current;
     // A queued prompt being edited borrows this editor; the draft's pictures stay out of it.
@@ -634,152 +673,164 @@ export function ChatComposer({
     if (fresh.length) editor.insertInlineImages(fresh, dropPointRef.current ?? undefined);
     dropPointRef.current = null;
   }, [attachments, inlineImages, queueEdit]);
-  const removeInlineImages = (ids: string[]) => {
-    const removed = attachments.filter((att) => ids.includes(att.id));
-    if (removed.length === 0) return;
-    for (const att of removed) if (att.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(att.previewUrl);
-    onAttachmentsChange?.(attachments.filter((att) => !ids.includes(att.id)));
-  };
-  const viewInlineImage = (id: string, cell: HTMLElement) => {
-    const att = attachments.find((item) => item.id === id);
-    if (att) onViewAttachment?.(att, cell);
-  };
-  // A failed upload keeps its chip on the strip too: that is where its reason and Retry are.
-  const stripAttachments = inlineImages ? attachments.filter((att) => att.kind !== 'image' || att.state === 'error') : attachments;
+}
 
-  const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
-    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
-  const handleSubmit = async (text: string) => {
-    if (queueEdit) { finishQueueEdit(text); return; }
-    if (phoneActions && (phoneSubmittingRef.current || disabled || !canSubmit)) return;
-    // Attachment-only sends are valid for both images and ordinary files.
-    if (!text.trim() && attachments.length === 0 && hostCanSubmit !== true) return;
-    // While the agent is actively working, route to the host's conflict handler
-    // (e.g. queueing or a cancel-and-send confirmation) instead of submitting.
-    if (isWorking && !onSubmitWhileWorking) return;
-    if (!isWorking && (disabled || !canSubmit)) return;
-    const submit = isWorking ? onSubmitWhileWorking! : onSubmit;
-    if (!mobile || (!phoneActions && isWorking)) { submit(text); return; }
-    // Keep Send in place until the host has durably accepted this input.
-    // A second tap during that commit must never become a Stop action.
-    if (phoneActions) { phoneSubmittingRef.current = true; setPhoneSubmitting(true); }
-    try {
-      const committed = submit(text);
-      phoneEditor.collapse();
-      // Settle focus synchronously; a deferred refocus reopens the keyboard.
-      const active = rootRef.current?.ownerDocument.activeElement;
-      if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
-      if (phoneActions) await committed;
-    } finally {
-      if (phoneActions) { phoneSubmittingRef.current = false; setPhoneSubmitting(false); }
-    }
-  };
+type ComposerSubmission = {
+  disabled: boolean;
+  mobile: boolean;
+  phoneActions: boolean;
+  isWorking: boolean;
+  canSubmit: boolean;
+  attachmentCount: number;
+  rootRef: ComposerRootRef;
+  phoneSubmittingRef: React.RefObject<boolean>;
+  setPhoneSubmitting(value: boolean): void;
+  phoneEditor: ComposerPhoneEditor;
+  queue: ComposerQueueEditing;
+};
 
-  /**
-   * 超长的纯文本粘贴自己变成一个 `.txt` 文件(#5269,owner 2026-09-08 的预期)。
-   *
-   * 走 `onFilesDropped` —— 与「把一个 .txt 拖进来」完全同一条路,所以每个宿主已有的编码方式
-   * (chat 附件 / 绝对路径 mention)照旧成立,这里不替它们选。宿主没有那个口子就**放行**:
-   * 拦下一段收不走的文字 = 用户的话凭空消失,比让它长一点糟得多。
-   *
-   * 返回 true 才算收走 —— 这个签名由 `PromptEditor.onPasteText` 定,它在 ProseMirror 插入
-   * **之前**问,是唯一拦得住的时机(见那个 prop 的注释)。
-   */
-  const handlePastedText = (text: string): boolean => {
-    if (disabled || !onFilesDropped) return false;
-    if (text.length < PASTED_TEXT_AS_FILE_MIN_CHARS) return false;
-    onFilesDropped([pastedTextFile(text)]);
-    return true;
-  };
+async function submitComposerText(text: string, props: ChatComposerProps, state: ComposerSubmission) {
+  const {
+    onSubmit, onSubmitWhileWorking, canSubmit: hostCanSubmit,
+  } = props;
+  const {
+    disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount, phoneSubmittingRef,
+    queue,
+  } = state;
+  const { queueEdit, finishQueueEdit } = queue;
+  if (queueEdit) { finishQueueEdit(text); return; }
+  if (phoneActions && (phoneSubmittingRef.current || disabled || !canSubmit)) return;
+  // Attachment-only sends are valid for both images and ordinary files.
+  if (!text.trim() && attachmentCount === 0 && hostCanSubmit !== true) return;
+  // While the agent is actively working, route to the host's conflict handler
+  // (e.g. queueing or a cancel-and-send confirmation) instead of submitting.
+  if (isWorking && !onSubmitWhileWorking) return;
+  if (!isWorking && (disabled || !canSubmit)) return;
+  const submit = isWorking ? onSubmitWhileWorking! : onSubmit;
+  if (!mobile || (!phoneActions && isWorking)) { submit(text); return; }
+  return submitComposerFromPhone(text, submit, state);
+}
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    if (disabled) return;
-    const files = Array.from(e.clipboardData.items).flatMap((item) => {
-      if (item.kind !== 'file') return [];
-      const file = item.getAsFile();
-      if (!file) return [];
-      return [{ file, isImage: isImageFile(file, item.type || file.type) }];
+async function submitComposerFromPhone(text: string, submit: ChatComposerProps['onSubmit'], state: ComposerSubmission) {
+  const {
+    phoneActions, phoneSubmittingRef, setPhoneSubmitting, phoneEditor, rootRef,
+  } = state;
+  // Keep Send in place until the host has durably accepted this input.
+  // A second tap during that commit must never become a Stop action.
+  if (phoneActions) { phoneSubmittingRef.current = true; setPhoneSubmitting(true); }
+  try {
+    const committed = submit(text);
+    phoneEditor.collapse();
+    // Settle focus synchronously; a deferred refocus reopens the keyboard.
+    const active = rootRef.current?.ownerDocument.activeElement;
+    if (active instanceof HTMLElement && rootRef.current?.contains(active)) active.blur();
+    if (phoneActions) await committed;
+  } finally {
+    if (phoneActions) { phoneSubmittingRef.current = false; setPhoneSubmitting(false); }
+  }
+}
+
+/**
+ * 超长的纯文本粘贴自己变成一个 `.txt` 文件(#5269,owner 2026-09-08 的预期)。
+ *
+ * 走 `onFilesDropped` —— 与「把一个 .txt 拖进来」完全同一条路,所以每个宿主已有的编码方式
+ * (chat 附件 / 绝对路径 mention)照旧成立,这里不替它们选。宿主没有那个口子就**放行**:
+ * 拦下一段收不走的文字 = 用户的话凭空消失,比让它长一点糟得多。
+ *
+ * 返回 true 才算收走 —— 这个签名由 `PromptEditor.onPasteText` 定,它在 ProseMirror 插入
+ * **之前**问,是唯一拦得住的时机(见那个 prop 的注释)。
+ */
+function handleComposerTextPaste(text: string, disabled: boolean, onFilesDropped: ChatComposerProps['onFilesDropped']) {
+  if (disabled || !onFilesDropped) return false;
+  if (text.length < PASTED_TEXT_AS_FILE_MIN_CHARS) return false;
+  onFilesDropped([pastedTextFile(text)]);
+  return true;
+}
+
+function pasteComposerFiles(e: React.ClipboardEvent<HTMLDivElement>, props: ChatComposerProps, attachments: ComposerAttachment[]) {
+  const {
+    disabled = false, onImageFilesDropped, onAttachmentsChange, onFilesDropped,
+  } = props;
+  if (disabled) return;
+  const files = Array.from(e.clipboardData.items).flatMap((item) => {
+    if (item.kind !== 'file') return [];
+    const file = item.getAsFile();
+    if (!file) return [];
+    return [{ file, isImage: isImageFile(file, item.type || file.type) }];
+  });
+  if (files.length === 0) return;
+
+  const imageFiles = files.filter((entry) => entry.isImage).map((entry) => entry.file);
+  const nonImageFiles = files.filter((entry) => !entry.isImage).map((entry) => entry.file);
+
+  if (!e.clipboardData.types.some((type) => type.startsWith('text/'))) e.preventDefault();
+  if (onImageFilesDropped) {
+    onImageFilesDropped(imageFiles, 'paste');
+  } else if (onAttachmentsChange) {
+    const base = attachments;
+    void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
+      onAttachmentsChange([...base, ...newAttachments]);
     });
-    if (files.length === 0) return;
+  }
+  // Keep file semantics identical to drag/drop: task-local files become local
+  // path mentions, while image bytes use the ACP attachment upload path above.
+  onFilesDropped?.(nonImageFiles);
+}
 
-    const imageFiles = files.filter((entry) => entry.isImage).map((entry) => entry.file);
-    const nonImageFiles = files.filter((entry) => !entry.isImage).map((entry) => entry.file);
+function claimComposerDataDrop(
+  e: React.DragEvent<HTMLDivElement>,
+  onDataDropped: ChatComposerProps['onDataDropped'],
+  dataDropTypes: ChatComposerProps['dataDropTypes'],
+) {
+  // 应用内部的拖拽先认领:它带的是自定义 MIME,`dataTransfer.files` 是空的,
+  // 走下面那条文件通道等于当场丢掉。
+  if (
+    onDataDropped &&
+    dataDropTypes?.some((type) => e.dataTransfer.types.includes(type))
+  ) {
+    onDataDropped(e.dataTransfer);
+    return true;
+  }
+  return false;
+}
 
-    if (!e.clipboardData.types.some((type) => type.startsWith('text/'))) e.preventDefault();
-    if (onImageFilesDropped) {
-      onImageFilesDropped(imageFiles, 'paste');
-    } else if (onAttachmentsChange) {
-      const base = attachments;
-      void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
-        onAttachmentsChange([...base, ...newAttachments]);
-      });
-    }
-    // Keep file semantics identical to drag/drop: task-local files become local
-    // path mentions, while image bytes use the ACP attachment upload path above.
-    onFilesDropped?.(nonImageFiles);
-  };
+function dropComposerFiles(
+  e: React.DragEvent<HTMLDivElement>, props: ChatComposerProps,
+  attachments: ComposerAttachment[], inlineImages: boolean, dropPointRef: ComposerAttachments['dropPointRef'],
+) {
+  const {
+    onDirectoriesDropped, onImageFilesDropped, onAttachmentsChange, onFilesDropped,
+  } = props;
+  const split = splitDroppedFiles(e.dataTransfer);
+  // 宿主没接文件夹那条道时保持旧行为(与普通文件同路),❌ 不替它静默丢掉。
+  const directoryHandler = onDirectoriesDropped;
+  const files = directoryHandler ? split.files : [...split.files, ...split.directories];
+  const directories = directoryHandler ? split.directories : [];
+  if (files.length === 0 && directories.length === 0) return;
 
-  // ── Drag-and-drop ───────────────────────────────────────────────────────────
+  const imageFiles = files.filter((file) => isImageFile(file));
+  const nonImageFiles = files.filter((file) => !isImageFile(file));
+  if (inlineImages && imageFiles.length > 0) dropPointRef.current = { left: e.clientX, top: e.clientY };
+  if (imageFiles.length > 0 && onImageFilesDropped) {
+    onImageFilesDropped(imageFiles, 'drop');
+  } else if (imageFiles.length > 0 && onAttachmentsChange) {
+    const base = attachments;
+    void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
+      onAttachmentsChange([...base, ...newAttachments]);
+    });
+  }
 
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    if (!dragActive) setDragActive(true);
-  };
+  if (directoryHandler && directories.length > 0) directoryHandler(directories, split.directoryEntries);
+  // 只有文件夹时 nonImageFiles 为空 —— 文件通道对空载荷保持沉默,❌ 不发空数组。
+  if (nonImageFiles.length > 0) onFilesDropped?.(nonImageFiles);
+}
 
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    // Only clear when leaving the root element itself (not a child).
-    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-    setDragActive(false);
-  };
-
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragActive(false);
-
-    // 应用内部的拖拽先认领:它带的是自定义 MIME,`dataTransfer.files` 是空的,
-    // 走下面那条文件通道等于当场丢掉。
-    if (
-      onDataDropped &&
-      dataDropTypes?.some((type) => e.dataTransfer.types.includes(type))
-    ) {
-      onDataDropped(e.dataTransfer);
-      return;
-    }
-
-    const split = splitDroppedFiles(e.dataTransfer);
-    // 宿主没接文件夹那条道时保持旧行为(与普通文件同路),❌ 不替它静默丢掉。
-    const directoryHandler = onDirectoriesDropped;
-    const files = directoryHandler ? split.files : [...split.files, ...split.directories];
-    const directories = directoryHandler ? split.directories : [];
-    if (files.length === 0 && directories.length === 0) return;
-
-    const imageFiles = files.filter((file) => isImageFile(file));
-    const nonImageFiles = files.filter((file) => !isImageFile(file));
-    if (inlineImages && imageFiles.length > 0) dropPointRef.current = { left: e.clientX, top: e.clientY };
-    if (imageFiles.length > 0 && onImageFilesDropped) {
-      onImageFilesDropped(imageFiles, 'drop');
-    } else if (imageFiles.length > 0 && onAttachmentsChange) {
-      const base = attachments;
-      void Promise.all(imageFiles.map(readImageAttachment)).then((newAttachments) => {
-        onAttachmentsChange([...base, ...newAttachments]);
-      });
-    }
-
-    if (directoryHandler && directories.length > 0) directoryHandler(directories, split.directoryEntries);
-    // 只有文件夹时 nonImageFiles 为空 —— 文件通道对空载荷保持沉默,❌ 不发空数组。
-    if (nonImageFiles.length > 0) onFilesDropped?.(nonImageFiles);
-  };
-
-  // ── Attachment removal ──────────────────────────────────────────────────────
-
-  const removeAttachment = (id: string) => {
-    const att = attachments.find((a) => a.id === id);
-    if (att?.kind === 'image' && att.previewUrl?.startsWith('blob:')) {
-      URL.revokeObjectURL(att.previewUrl);
-    }
-    onAttachmentsChange?.(attachments.filter((a) => a.id !== id));
-  };
-
+function composerMenuValues(props: ChatComposerProps) {
+  const {
+    modelOptions, agentOptions, selectedAgent, agentLocked = false, hideLockedAgent = false,
+    effortOptions, modelUnlock, modelMenuNotice, modelSettingNotice, contextThresholds,
+    contextUsage, selectedModel, modelUnknown,
+  } = props;
   // ── Model items ─────────────────────────────────────────────────────────────
 
   const modelItems: ComposerModelItem[] = optionItems(modelOptions);
@@ -797,81 +848,87 @@ export function ChatComposer({
     unlock: Boolean(modelUnlock),
     notice: Boolean(modelMenuNotice || modelSettingNotice),
   });
-
-  // ── Permission mode items ────────────────────────────────────────────────────
-
-  const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
-  // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
-  // harness/模型已经搬到右边,所以现在左边唯一可能排在它前面的是附件键。
-  const permissionModeIsFirst = !onAttach;
-
-  const canShowQueuedPrompts =
-    queuedPrompts.length > 0 &&
-    !!(onEditQueuedPrompt || onBeginEditQueuedPrompt) &&
-    !!onDeleteQueuedPrompt &&
-    !!onReorderQueuedPrompts &&
-    !!onSendQueuedPromptNow;
-  // The permission band takes priority over the notice band.
-  const hasBand = !!(permissionRequest ?? notice);
-  const receiveEditor = React.useCallback((handle: PromptEditorRef | null) => {
-    editorRef.current = handle;
-    if (typeof editorApiRef === 'function') editorApiRef(handle);
-    else if (editorApiRef) (editorApiRef as React.MutableRefObject<PromptEditorRef | null>).current = handle;
-  }, [editorApiRef]);
-
-  const shouldHandleSubmitAttempt = !disabled && !queueEdit?.pending && (queueEdit ? true : isWorking ? !!onSubmitWhileWorking : canSubmit);
-  const resolvedPlaceholder = composerPlaceholder({ disabled, disabledPlaceholder, isWorking, placeholder }, translate);
-
-  const renderHeader = mobile ? renderPhoneHeader : undefined;
   const findContextThreshold: ComposerContextThresholds = (model, window) =>
     contextThresholds?.(model, window ?? (model === selectedModel ? contextUsage?.size : undefined));
   const features = selectedModel ? modelOptions?.[selectedModel]?.modelFeatures : undefined;
   const currentContextThreshold = selectedModel && !modelUnknown
     ? findContextThreshold(selectedModel, features?.contextWindowSize)
     : undefined;
-  const modelControl = (
-              <ComposerModelMenu
-                panel={modelPanel}
-                disabled={disabled}
-                triggerTitle={selectedAgentTitle}
-                modelItems={modelItems}
-                selectedModel={selectedModel}
-                modelUnknown={modelUnknown}
-                onModelChange={onModelChange}
-                effortOptionsForModel={effortOptionsForModel}
-                openRequest={modelMenuOpenRequest}
-                registerOpenCommand={mobile ? undefined : registerModelMenuCommand}
-                settingNotice={modelSettingNotice}
-                menuNotice={modelMenuNotice}
-                onOpen={onModelMenuOpen}
-                modelUnlock={modelUnlock}
-                onModelUnlock={onModelUnlock}
-                onManageModels={onManageModels}
-                modelUpgrade={modelUpgrade}
-                onModelUpgrade={onModelUpgrade}
-                contextThresholds={findContextThreshold}
-                effortItems={effortItems}
-                selectedEffort={selectedEffort}
-                onEffortChange={onEffortChange}
-                defaultEffort={defaultEffort}
-                pickedEffort={pickedEffort}
-                fastMode={fastMode}
-                onFastModeChange={onFastModeChange}
-                renderFastModeHint={phoneActions ? undefined : renderFastModeHint}
-                phoneActions={phoneActions}
-              />
+  return {
+    modelItems, selectedAgentItem, selectedAgentTitle, effortItems, modelPanel, findContextThreshold, currentContextThreshold,
+  };
+}
+
+function renderComposerModel(
+  props: ChatComposerProps, state: ComposerInteraction, menus: ReturnType<typeof composerMenuValues>,
+) {
+  const {
+    selectedModel, modelUnknown, onModelChange, effortOptionsForModel, modelMenuOpenRequest,
+    registerModelMenuCommand, modelSettingNotice, modelMenuNotice, onModelMenuOpen, modelUnlock,
+    onModelUnlock, onManageModels, modelUpgrade, onModelUpgrade, selectedEffort, onEffortChange,
+    defaultEffort, pickedEffort, fastMode, onFastModeChange, renderFastModeHint,
+  } = props;
+  const {
+    mobile, disabled, phoneActions,
+  } = state;
+  const {
+    modelPanel, selectedAgentTitle, modelItems, findContextThreshold, effortItems,
+  } = menus;
+  return (
+    <ComposerModelMenu
+      panel={modelPanel}
+      disabled={disabled}
+      triggerTitle={selectedAgentTitle}
+      modelItems={modelItems}
+      selectedModel={selectedModel}
+      modelUnknown={modelUnknown}
+      onModelChange={onModelChange}
+      effortOptionsForModel={effortOptionsForModel}
+      openRequest={modelMenuOpenRequest}
+      registerOpenCommand={mobile ? undefined : registerModelMenuCommand}
+      settingNotice={modelSettingNotice}
+      menuNotice={modelMenuNotice}
+      onOpen={onModelMenuOpen}
+      modelUnlock={modelUnlock}
+      onModelUnlock={onModelUnlock}
+      onManageModels={onManageModels}
+      modelUpgrade={modelUpgrade}
+      onModelUpgrade={onModelUpgrade}
+      contextThresholds={findContextThreshold}
+      effortItems={effortItems}
+      selectedEffort={selectedEffort}
+      onEffortChange={onEffortChange}
+      defaultEffort={defaultEffort}
+      pickedEffort={pickedEffort}
+      fastMode={fastMode}
+      onFastModeChange={onFastModeChange}
+      renderFastModeHint={phoneActions ? undefined : renderFastModeHint}
+      phoneActions={phoneActions}
+    />
   );
-  const promptEditor = (
+}
+
+function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
+  const {
+    editorOptions, disabledPlaceholder, placeholder, onInputChange, onDataDropped, dataDropTypes,
+    onSubmitWhileWorking, onMentionInsert, mentionProvider, renderMentionIcon, queryMentions,
+    queryCommands, onCommand, getPromptHistory,
+  } = props;
+  const {
+    canSubmit, disabled, isWorking, inlineImages, phoneCapsule, phoneEditor, receiveEditor,
+    handlePastedText, handleSubmit,
+  } = state;
+  const { queueEdit } = state.queue;
+  const { viewInlineImage, removeInlineImages } = state.files;
+  const shouldHandleSubmitAttempt = !disabled && !queueEdit?.pending && (queueEdit ? true : isWorking ? !!onSubmitWhileWorking : canSubmit);
+  const resolvedPlaceholder = composerPlaceholder({ disabled, disabledPlaceholder, isWorking, placeholder }, translate);
+  return (
     <PromptEditor
       {...editorOptions}
       ref={receiveEditor}
       placeholder={resolvedPlaceholder}
       disabled={disabled || !!queueEdit?.pending}
-      onChange={(text) => {
-        setHasText(!!text.trim()); (queueEdit ? changeQueueEdit : onInputChange)?.(text);
-        // A draft written back into the editor (its markers) gets its thumbnails, or loses pictures no longer held.
-        if (inlineImages && !queueEdit && text.includes('(gugu-attachment:')) queueMicrotask(() => editorRef.current?.updateInlineImages(inlineImageItems()));
-      }}
+      onChange={(text) => applyComposerInputChange(text, state, onInputChange)}
       onDocumentClear={phoneCapsule ? phoneEditor.onDocumentClear : undefined}
       onPasteText={queueEdit ? undefined : handlePastedText}
       clearOnSubmit={queueEdit ? false : (editorOptions?.clearOnSubmit ?? true)}
@@ -888,293 +945,464 @@ export function ChatComposer({
       onInlineImagesRemoved={inlineImages ? removeInlineImages : undefined}
     />
   );
+}
 
+function applyComposerInputChange(
+  text: string, state: ComposerInteraction, onInputChange: ChatComposerProps['onInputChange'],
+): void {
+  const { editorRef, inlineImages, setHasText } = state;
+  const { queueEdit, changeQueueEdit } = state.queue;
+  const { inlineImageItems } = state.files;
+  setHasText(!!text.trim());
+  (queueEdit ? changeQueueEdit : onInputChange)?.(text);
+  // A draft written back into the editor (its markers) gets its thumbnails, or loses pictures no longer held.
+  if (inlineImages && !queueEdit && text.includes('(gugu-attachment:')) {
+    queueMicrotask(() => editorRef.current?.updateInlineImages(inlineImageItems()));
+  }
+}
+
+function renderComposerQueueBand(props: ChatComposerProps, state: ComposerInteraction) {
+  const {
+    onEditQueuedPrompt, onBeginEditQueuedPrompt, onDeleteQueuedPrompt, onReorderQueuedPrompts,
+    onSendQueuedPromptNow, renderQueuedPromptText,
+  } = props;
+  const { queuedPrompts, queue: { queueEdit, beginQueueEdit } } = state;
+  const canShowQueuedPrompts =
+    queuedPrompts.length > 0 &&
+    !!(onEditQueuedPrompt || onBeginEditQueuedPrompt) &&
+    !!onDeleteQueuedPrompt &&
+    !!onReorderQueuedPrompts &&
+    !!onSendQueuedPromptNow;
+  return canShowQueuedPrompts && (
+    <QueuedPromptsBand
+      prompts={queuedPrompts}
+      renderPromptText={renderQueuedPromptText}
+      onEdit={beginQueueEdit}
+      editingId={queueEdit?.id}
+      onDelete={onDeleteQueuedPrompt}
+      onReorder={onReorderQueuedPrompts}
+      onSendNow={onSendQueuedPromptNow}
+    />
+  );
+}
+
+function renderComposerTopBand(props: ChatComposerProps, retainedNotice: ComposerNotice | null) {
+  const {
+    permissionRequest, permissionQueueCount = 1, onResolvePermission, notice,
+  } = props;
+  if (permissionRequest && onResolvePermission) {
+    return (
+    <PermissionBand
+      request={permissionRequest}
+      queueCount={permissionQueueCount}
+      onResolve={onResolvePermission}
+    />
+    );
+  }
+  /* Notice band — height + opacity animate on enter/exit via the
+      grid-rows 0fr↔1fr technique so add/remove transitions are smooth.
+      Hidden when the permission band is active. */
+  return !permissionRequest && (
+    <div
+      className={cx(
+        styles.noticeAnimWrapper,
+        notice ? styles.noticeAnimVisible : styles.noticeAnimHidden
+      )}
+      aria-hidden={!notice} data-composer-top-band={notice ? "notice" : undefined}
+    >
+      <div className={styles.noticeOverflowClip}>
+        {retainedNotice && <NoticeBand notice={retainedNotice} />}
+      </div>
+    </div>
+  );
+}
+
+function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
+  const {
+    className, renderPhoneHeader,
+  } = props;
+  const {
+    rootRef, mobile, phoneCapsule, phoneEditor,
+  } = state;
+  const { queueEdit, finishQueueEdit } = state.queue;
+  const menus = composerMenuValues(props);
+  const renderHeader = mobile ? renderPhoneHeader : undefined;
+  const modelControl = renderComposerModel(props, state, menus);
+  const promptEditor = renderComposerPromptEditor(props, state, translate);
   return (
     <div ref={rootRef} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
     }}>
-      {canShowQueuedPrompts && (
-        <QueuedPromptsBand
-          prompts={queuedPrompts}
-          renderPromptText={renderQueuedPromptText}
-          onEdit={beginQueueEdit}
-          editingId={queueEdit?.id}
-          onDelete={onDeleteQueuedPrompt}
-          onReorder={onReorderQueuedPrompts}
-          onSendNow={onSendQueuedPromptNow}
-        />
-      )}
 
-        {/* Permission band — shown when the agent is awaiting user approval. */}
-        {permissionRequest && onResolvePermission && (
-          <PermissionBand
-            request={permissionRequest}
-            queueCount={permissionQueueCount}
-            onResolve={onResolvePermission}
-          />
-        )}
+      {renderComposerQueueBand(props, state)}
+      {renderComposerTopBand(props, state.retainedNotice)}
+      {renderHeader?.(modelControl)}
+      {renderComposerBar(props, state, translate, promptEditor, () => renderComposerToolbar(props, state, menus, translate, renderHeader, modelControl))}
+    </div>
+  );
+}
 
-        {/* Notice band — height + opacity animate on enter/exit via the
-            grid-rows 0fr↔1fr technique so add/remove transitions are smooth.
-            Hidden when the permission band is active. */}
-        {!permissionRequest && (
-          <div
-            className={cx(
-              styles.noticeAnimWrapper,
-              notice ? styles.noticeAnimVisible : styles.noticeAnimHidden
-            )}
-            aria-hidden={!notice} data-composer-top-band={notice ? "notice" : undefined}
-          >
-            <div className={styles.noticeOverflowClip}>
-              {retainedNotice && <NoticeBand notice={retainedNotice} />}
-            </div>
-          </div>
-        )}
+function renderComposerBar(
+  props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
+  promptEditor: React.ReactNode, renderToolbar: () => React.ReactNode,
+) {
+  const {
+    permissionRequest, notice, tone, attachmentStatus, attachmentExtra, onViewAttachment,
+    onAttachmentsChange, onRetryAttachment, onAttachmentQualityChange, attachmentQualityLocked,
+  } = props;
+  const {
+    disabled, dragActive, phoneCapsule, phoneEditor, handlePaste, handleDragOver, handleDragLeave,
+    handleDrop,
+  } = state;
+  const { queueEdit } = state.queue;
+  const { stripAttachments, removeAttachment } = state.files;
+  // The permission band takes priority over the notice band.
+  const hasBand = !!(permissionRequest ?? notice);
+  return (
+    <div
+      data-slot="composer-bar"
+      data-drag-active={dragActive || undefined}
+    className={styles.composerShell({ hasBand: !!hasBand, dragActive, tone })}
+      onPaste={queueEdit ? undefined : handlePaste}
+      onDragOver={queueEdit ? undefined : handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={queueEdit ? undefined : handleDrop}
+    >
+      {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
+      {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
+        onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked} />}
 
-        {renderHeader?.(modelControl)}
-        <div
-          data-slot="composer-bar"
-          data-drag-active={dragActive || undefined}
-        className={styles.composerShell({ hasBand: !!hasBand, dragActive, tone })}
-          onPaste={queueEdit ? undefined : handlePaste}
-          onDragOver={queueEdit ? undefined : handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={queueEdit ? undefined : handleDrop}
-        >
-          {/* Attachment chips — anatomy vendored from assistant-ui (#5269), see composer-attachment-chip.tsx */}
-          {!queueEdit && <ComposerAttachmentStrip attachments={stripAttachments} status={attachmentStatus} extra={attachmentExtra}
-            onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment} onQualityChange={onAttachmentQualityChange} qualityLocked={disabled || attachmentQualityLocked} />}
+      {renderComposerEditorArea(props, state, promptEditor)}
+      {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate)}
+      {renderToolbar()}
+    </div>
+  );
+}
 
-          {/* Editor area */}
-          <div
-            data-slot="composer-input"
-            className={styles.editorArea}
-            // @@@composer-click-target 的收尾:编辑器已经长满内容盒,只剩这块的**内距**接不到
-            // 点击(padding 不属于任何子元素)。落在内距上的那一下在这里转成聚焦,光标停在
-            // 上一次的位置。`preventDefault` 是必须的:不拦的话浏览器会把焦点收给这个 div
-            // 自己,紧接着把刚给出去的焦点又抢回来。
-            // 判 `e.target !== e.currentTarget` 才不会抢编辑器自己的点击(那一下要让
-            // ProseMirror 原样处理,否则拖选、点某个字定位光标全废)。
-            onMouseDown={(e) => {
-              if (disabled) return;
-              if (e.target !== e.currentTarget) return;
-              e.preventDefault();
-              editorRef.current?.focus();
-            }}
-          >
-            {inputHeader}
-            {leading ? (
-              <div className={styles.editorLeadRow}>
-                <span className={styles.editorLead}>{leading}</span>
-                <div className={styles.editorLeadBody}>{promptEditor}</div>
-              </div>
-            ) : promptEditor}
-          </div>
-
-          {phoneCapsule && (phoneEditor.attachmentRow || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
-            data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded}
-            aria-label={translate(phoneEditor.expanded ? 'composer.collapseEditor' : 'composer.expandEditor')}
-            onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
-            onClick={phoneEditor.toggle}>{phoneEditor.expanded ? <Minimize /> : <Expand />}</Button>}
-
-          {/* Toolbar */}
-          <div
-            data-slot="composer-toolbar"
-            data-disclosure={toolbarDisclosure.level}
-            ref={toolbarDisclosure.ref}
-            className={styles.toolbar}
-          >
-            {/* Left: attach + permission (Codex 版式:模型那一组归右边,见 toolbarRight) */}
-            <div data-slot="composer-actions-start" className={styles.toolbarLeft}>
-              {/* 附件在最左,用 + 而不是回形针 —— 这一格的语义是「往这条消息里加东西」,
-                  回形针窄化成了「附文件」。图标换了,行为没换,插的还是文件绝对路径的 @提及。 */}
-              {onAttach && (
-                <Button
-                  variant="ghost"
-                  // size 从 sm(1.5rem)长到 base(2rem):与同排触发器、发送键同高。
-                  size="base"
-                  icon
-                  className={styles.attachButtonRound}
-                  data-phone-attachment={phoneCapsule || undefined}
-                  onPointerDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
-                  onMouseDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
-                  onClick={onAttach}
-                  disabled={disabled || !!queueEdit}
-                  aria-label={translate('composer.addAttachment')}
-                >
-                  {phoneCapsule ? <Paperclip /> : <Plus />}
-                </Button>
-              )}
-              {permissionModeItems.length > 0 && (
-                <ComboboxPopover<ComposerPermissionModeItem>
-                  items={permissionModeItems}
-                  value={selectedPermissionMode ?? null}
-                  onValueChange={(id) => onPermissionModeChange?.(id)}
-                  itemToKey={(item) => item.id}
-                  itemToLabel={(item) => item.name}
-                  isItemDisabled={(item) => item.disabled === true}
-                  disabled={disabled}
-                  searchPlaceholder={translate('common.search')}
-                  className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
-                  contentStyle={{ minWidth: '12rem' }}
-                  openRequest={permissionMenuOpenRequest}
-                  // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
-                  contentClassName={styles.composerPanelContent}
-                  // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
-                  // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
-                  hideChevron
-                  // 与模型面板同一族的行与搜索框 —— 见 @@@composer-panel-row。
-                  itemClassName={styles.composerPanelItem}
-                  searchLeftAddon={<Search />}
-                  renderTrigger={(selected) => (
-                    <span
-                      data-slot="composer-permission-mode"
-                      data-permission-mode-id={selected?.id}
-                      // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。
-                      title={selected?.name ?? translate('composer.permissions')}
-                      className={cx(
-                        styles.permissionModeContent,
-                        selected?.destructive && styles.permissionModeContentDestructive,
-                      )}
-                    >
-                      {/* @@@composer-permission-icon — 图标**只在名字被收掉之后**才出现
-                          (档 2 起,见 chat-composer.css.ts 里配对的 globalStyle)。
-
-                          owner 2026-09-07:「感叹号图标也没必要」—— 档 0 名字就写着「完全访问」,
-                          再挂一枚感叹号是把同一件事说两遍,而这一排最缺的就是横向空间。
-                          危险性在档 0 由**文字颜色**承担(destructive 那条是橙的),不靠图标。
-
-                          ❌ 但不能整枚删掉:档 2 起名字被藏,图标是这颗控件仅剩的身份 ——
-                          删了那一档就是个空药丸。形状随危险性换(⚠ / 盾)而不只换色调:
-                          余光里形状比色相好认,而这是底排唯一一个能造成破坏的控件。 */}
-                      {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : selected?.destructive ? (
-                        <CircleAlert
-                          className={styles.permissionModeIcon}
-                          style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
-                        />
-                      ) : (
-                        <ShieldCheck
-                          className={styles.permissionModeIcon}
-                          style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
-                        />
-                      )}
-                      <span className={styles.permissionModeLabel}>
-                        {selected?.name ?? translate('composer.permissions')}
-                      </span>
-                    </span>
-                  )}
-                  renderItemDetail={(item) => item.description || item.detail ? (
-                    <div className={styles.permissionModeDetail} data-slot="permission-mode-detail">
-                      {item.description && <div>{item.description}</div>}
-                      {item.detail && <div className={styles.permissionModeCost}>{item.detail}</div>}
-                    </div>
-                  ) : null}
-                  renderItem={(item) => (
-                    <div
-                      className={styles.composerPanelItemText}
-                      data-permission-mode-id={item.id}
-                    >
-                      <span className={styles.composerPanelItemName}>{item.name}</span>
-                    </div>
-                  )}
-                />
-              )}
-              {/* 外来控件(现在是「编程 | 通用」)要能按档位换形态,见 use-toolbar-disclosure。 */}
-              <ToolbarDisclosureProvider value={toolbarDisclosure.level}>
-                {toolbarExtra}
-              </ToolbarDisclosureProvider>
-            </div>
-
-            {/* Right: usage donut + harness + model + send/stop */}
-            <div data-slot="composer-actions-end" className={styles.toolbarRight}>
-              {/* Harness (agent) selector first, then model — owner-specified order: gugu wants
-                  the Harness picked explicitly first rather than folded into the model trigger's icon. */}
-              {agentOptionsLoading && (
-                <ComposerAgentLoading title={translate('composer.agentsLoading')} />
-              )}
-              {!agentOptionsLoading && agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
-                <ComposerAgentSelector
-                  options={agentOptions}
-                  selectedId={selectedAgent}
-                  onSelect={(id) => onAgentChange?.(id)}
-                  onAction={(id) => onAgentAction?.(id)}
-                  locked={agentLocked}
-                  disabled={disabled}
-                  label={translate('composer.agent')}
-                  searchPlaceholder={translate('composer.searchAgents')}
-                  lockedLabel={selectedAgentItem
-                    ? translate('composer.agentLocked', { agentName: selectedAgentItem.name })
-                    : undefined}
-                  optionTestIdPrefix="composer-agent-option"
-                  searchTestId="composer-agent-search"
-                />
-              )}
-              {/* 模型 + 推理强度:Codex 点开是一个两行折叠面板,不是铺开的模型列表 ——
-                  「模型」和「推理强度」结构对称,各自显示当前值并向右飞出二级。
-                  解剖与那批注释随组件一起搬去了 `composer-model-menu.tsx`(#4981 A1),
-                  渲染出来的 DOM 一个字节都没变。 */}
-              {contextUsage !== undefined && ((contextUsage?.size ?? 0) > 0 || currentContextThreshold) && (
-                <ContextUsageIndicator usage={contextUsage} threshold={currentContextThreshold}
-                  harness={selectedAgentItem ?? undefined} disabled={disabled} />
-              )}
-              {!renderHeader && modelControl}
-
-              {beforeSubmit}
-              {queueEdit ? (
-                <>
-                  <Button type="button" variant="ghost" size="sm" disabled={!!queueEdit.pending}
-                    onClick={() => finishQueueEdit(null)}>{translate('common.cancel')}</Button>
-                  <Button type="button" variant="primary" size="sm" disabled={disabled || !!queueEdit.pending || !queueEdit.text.trim()}
-                    onClick={() => finishQueueEdit(editorRef.current?.getText() ?? '')}>{translate('common.save')}</Button>
-                </>
-              ) : showSubmitButton ? (
-                showStop ? (
-                  <Button
-                    variant="primary"
-                    tone="destructive"
-                    size="base"
-                    icon
-                    // ❌ 停止键不套 sendButtonInk:停止是 destructive,红色是它在说
-                    //    "这会中断正在跑的东西",不该被换成与正文同色的墨点。
-                    className={styles.sendButtonRound}
-                    data-composer-action="stop"
-                    data-phone-send={phoneCapsule || undefined}
-                    disabled={disabled || stopDisabled}
-                    aria-busy={stopDisabled || undefined}
-                    onPointerDown={phoneActions ? (event) => { stopPointer.current = event.pointerId; } : undefined}
-                    onPointerCancel={phoneActions ? () => { stopPointer.current = null; } : undefined}
-                    onClick={phoneActions ? (event) => {
-                      // A touch begun on pending Send can be retargeted here when the commit ends.
-                      const pointerId = 'pointerId' in event.nativeEvent ? event.nativeEvent.pointerId : undefined;
-                      const startedHere = stopPointer.current !== null && (pointerId === undefined || stopPointer.current === pointerId);
-                      stopPointer.current = null;
-                      if (startedHere || event.detail === 0) onStop?.();
-                    } : onStop}
-                    aria-label={translate('composer.stopGeneration')}
-                  >
-                    <span className={styles.stopIcon} aria-hidden="true" />
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="base"
-                    icon
-                    className={cx(styles.sendButtonRound, styles.sendButtonInk)}
-                    data-phone-send={phoneCapsule || undefined}
-                    onPointerDown={mobile ? (event) => event.preventDefault() : undefined}
-                    onClick={() => handleSubmit(editorRef.current?.getText() ?? '')}
-                    disabled={disabled || !canSubmit}
-                    aria-label={translate('composer.sendMessage')}
-                  >
-                    <ArrowUp />
-                  </Button>
-                )
-              ) : null}
-            </div>
-          </div>
+function renderComposerEditorArea(props: ChatComposerProps, state: ComposerInteraction, promptEditor: React.ReactNode) {
+  const {
+    inputHeader, leading,
+  } = props;
+  const {
+    disabled, editorRef,
+  } = state;
+  return (
+    <div
+      data-slot="composer-input"
+      className={styles.editorArea}
+      // @@@composer-click-target 的收尾:编辑器已经长满内容盒,只剩这块的**内距**接不到
+      // 点击(padding 不属于任何子元素)。落在内距上的那一下在这里转成聚焦,光标停在
+      // 上一次的位置。`preventDefault` 是必须的:不拦的话浏览器会把焦点收给这个 div
+      // 自己,紧接着把刚给出去的焦点又抢回来。
+      // 判 `e.target !== e.currentTarget` 才不会抢编辑器自己的点击(那一下要让
+      // ProseMirror 原样处理,否则拖选、点某个字定位光标全废)。
+      onMouseDown={(e) => {
+        if (disabled) return;
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        editorRef.current?.focus();
+      }}
+    >
+      {inputHeader}
+      {leading ? (
+        <div className={styles.editorLeadRow}>
+          <span className={styles.editorLead}>{leading}</span>
+          <div className={styles.editorLeadBody}>{promptEditor}</div>
         </div>
+      ) : promptEditor}
+    </div>
+  );
+}
+
+function renderComposerPhoneToggle(phoneCapsule: boolean, phoneEditor: ComposerPhoneEditor, translate: Translate) {
+  return phoneCapsule && (phoneEditor.attachmentRow || phoneEditor.expanded) && <Button variant="ghost" size="base" icon
+    data-phone-editor-toggle="" aria-expanded={phoneEditor.expanded}
+    aria-label={translate(phoneEditor.expanded ? 'composer.collapseEditor' : 'composer.expandEditor')}
+    onPointerDown={(event) => event.preventDefault()} onMouseDown={(event) => event.preventDefault()}
+    onClick={phoneEditor.toggle}>{phoneEditor.expanded ? <Minimize /> : <Expand />}</Button>;
+}
+
+function renderComposerToolbar(
+  props: ChatComposerProps, state: ComposerInteraction, menus: ReturnType<typeof composerMenuValues>, translate: Translate,
+  renderHeader: ChatComposerProps['renderPhoneHeader'], modelControl: React.ReactNode,
+) {
+  const {
+    contextUsage, beforeSubmit, toolbarExtra,
+  } = props;
+  const {
+    disabled, toolbarDisclosure,
+  } = state;
+  const {
+    selectedAgentItem, currentContextThreshold,
+  } = menus;
+  return (
+    <div
+      data-slot="composer-toolbar"
+      data-disclosure={toolbarDisclosure.level}
+      ref={toolbarDisclosure.ref}
+      className={styles.toolbar}
+    >
+      {/* Left: attach + permission (Codex 版式:模型那一组归右边,见 toolbarRight) */}
+      <div data-slot="composer-actions-start" className={styles.toolbarLeft}>
+
+        {renderComposerAttachmentButton(props, state, translate)}
+        {renderComposerPermission(props, state.disabled, translate)}
+        {/* 外来控件(现在是「编程 | 通用」)要能按档位换形态,见 use-toolbar-disclosure。 */}
+        <ToolbarDisclosureProvider value={toolbarDisclosure.level}>
+          {toolbarExtra}
+        </ToolbarDisclosureProvider>
       </div>
+
+      {/* Right: usage donut + harness + model + send/stop */}
+      <div data-slot="composer-actions-end" className={styles.toolbarRight}>
+        {/* Harness (agent) selector first, then model — owner-specified order: gugu wants
+            the Harness picked explicitly first rather than folded into the model trigger's icon. */}
+
+        {renderComposerAgent(props, state.disabled, selectedAgentItem, translate)}
+        {/* 模型 + 推理强度:Codex 点开是一个两行折叠面板,不是铺开的模型列表 ——
+            「模型」和「推理强度」结构对称,各自显示当前值并向右飞出二级。
+            解剖与那批注释随组件一起搬去了 `composer-model-menu.tsx`(#4981 A1),
+            渲染出来的 DOM 一个字节都没变。 */}
+        {contextUsage !== undefined && ((contextUsage?.size ?? 0) > 0 || currentContextThreshold) && (
+          <ContextUsageIndicator usage={contextUsage} threshold={currentContextThreshold}
+            harness={selectedAgentItem ?? undefined} disabled={disabled} />
+        )}
+        {!renderHeader && modelControl}
+
+        {beforeSubmit}
+
+        {renderComposerSendActions(props, state, translate)}
+      </div>
+    </div>
+  );
+}
+
+function renderComposerAttachmentButton(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
+  const {
+    onAttach,
+  } = props;
+  const {
+    phoneCapsule, disabled,
+  } = state;
+  const { queueEdit } = state.queue;
+  /* 附件在最左,用 + 而不是回形针 —— 这一格的语义是「往这条消息里加东西」,
+      回形针窄化成了「附文件」。图标换了,行为没换,插的还是文件绝对路径的 @提及。 */
+  return onAttach && (
+    <Button
+      variant="ghost"
+      // size 从 sm(1.5rem)长到 base(2rem):与同排触发器、发送键同高。
+      size="base"
+      icon
+      className={styles.attachButtonRound}
+      data-phone-attachment={phoneCapsule || undefined}
+      onPointerDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
+      onMouseDown={phoneCapsule ? (event) => event.preventDefault() : undefined}
+      onClick={onAttach}
+      disabled={disabled || !!queueEdit}
+      aria-label={translate('composer.addAttachment')}
+    >
+      {phoneCapsule ? <Paperclip /> : <Plus />}
+    </Button>
+  );
+}
+
+function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
+  const {
+    permissionModeOptions, selectedPermissionMode, onPermissionModeChange,
+    permissionMenuOpenRequest, onAttach,
+  } = props;
+  const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
+  // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
+  // harness/模型已经搬到右边,所以现在左边唯一可能排在它前面的是附件键。
+  const permissionModeIsFirst = !onAttach;
+  return permissionModeItems.length > 0 && (
+    <ComboboxPopover<ComposerPermissionModeItem>
+      items={permissionModeItems}
+      value={selectedPermissionMode ?? null}
+      onValueChange={(id) => onPermissionModeChange?.(id)}
+      itemToKey={(item) => item.id}
+      itemToLabel={(item) => item.name}
+      isItemDisabled={(item) => item.disabled === true}
+      disabled={disabled}
+      searchPlaceholder={translate('common.search')}
+      className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
+      contentStyle={{ minWidth: '12rem' }}
+      openRequest={permissionMenuOpenRequest}
+      // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
+      contentClassName={styles.composerPanelContent}
+      // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
+      // ComboboxPopover 自己画一枚,只有这一处关掉;另外 8 个消费方(设置页等)不受影响。
+      hideChevron
+      // 与模型面板同一族的行与搜索框 —— 见 @@@composer-panel-row。
+      itemClassName={styles.composerPanelItem}
+      searchLeftAddon={<Search />}
+      renderTrigger={(selected) => (
+        <span
+          data-slot="composer-permission-mode"
+          data-permission-mode-id={selected?.id}
+          // 档 2 起名字被收掉、只剩图标:悬停时把名字说出来。
+          title={selected?.name ?? translate('composer.permissions')}
+          className={cx(
+            styles.permissionModeContent,
+            selected?.destructive && styles.permissionModeContentDestructive,
+          )}
+        >
+          {/* @@@composer-permission-icon — 图标**只在名字被收掉之后**才出现
+              (档 2 起,见 chat-composer.css.ts 里配对的 globalStyle)。
+
+              owner 2026-09-07:「感叹号图标也没必要」—— 档 0 名字就写着「完全访问」,
+              再挂一枚感叹号是把同一件事说两遍,而这一排最缺的就是横向空间。
+              危险性在档 0 由**文字颜色**承担(destructive 那条是橙的),不靠图标。
+
+              ❌ 但不能整枚删掉:档 2 起名字被藏,图标是这颗控件仅剩的身份 ——
+              删了那一档就是个空药丸。形状随危险性换(⚠ / 盾)而不只换色调:
+              余光里形状比色相好认,而这是底排唯一一个能造成破坏的控件。 */}
+          {selected?.icon ? <span className={styles.permissionModeProvidedIcon}>{selected.icon}</span> : selected?.destructive ? (
+            <CircleAlert
+              className={styles.permissionModeIcon}
+              style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
+            />
+          ) : (
+            <ShieldCheck
+              className={styles.permissionModeIcon}
+              style={{ width: '0.75rem', height: '0.75rem', flexShrink: 0 }}
+            />
+          )}
+          <span className={styles.permissionModeLabel}>
+            {selected?.name ?? translate('composer.permissions')}
+          </span>
+        </span>
+      )}
+      renderItemDetail={renderComposerPermissionDetail}
+      renderItem={(item) => (
+        <div
+          className={styles.composerPanelItemText}
+          data-permission-mode-id={item.id}
+        >
+          <span className={styles.composerPanelItemName}>{item.name}</span>
+        </div>
+      )}
+    />
+  );
+}
+
+function renderComposerPermissionDetail(item: ComposerPermissionModeItem) {
+  return item.description || item.detail ? (
+    <div className={styles.permissionModeDetail} data-slot="permission-mode-detail">
+      {item.description && <div>{item.description}</div>}
+      {item.detail && <div className={styles.permissionModeCost}>{item.detail}</div>}
+    </div>
+  ) : null;
+}
+
+function renderComposerAgent(
+  props: ChatComposerProps, disabled: boolean,
+  selectedAgentItem: ReturnType<typeof selectedAgentView>['item'], translate: Translate,
+) {
+  const {
+    agentOptionsLoading = false, agentOptions, agentLocked = false, hideLockedAgent = false,
+    selectedAgent, onAgentChange, onAgentAction,
+  } = props;
+  if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} />;
+  return !agentOptionsLoading && agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
+    <ComposerAgentSelector
+      options={agentOptions}
+      selectedId={selectedAgent}
+      onSelect={(id) => onAgentChange?.(id)}
+      onAction={(id) => onAgentAction?.(id)}
+      locked={agentLocked}
+      disabled={disabled}
+      label={translate('composer.agent')}
+      searchPlaceholder={translate('composer.searchAgents')}
+      lockedLabel={selectedAgentItem
+        ? translate('composer.agentLocked', { agentName: selectedAgentItem.name })
+        : undefined}
+      optionTestIdPrefix="composer-agent-option"
+      searchTestId="composer-agent-search"
+    />
+  );
+}
+
+function renderComposerSendActions(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
+  const {
+    showSubmitButton = true,
+  } = props;
+  const { showStop } = state;
+  if (state.queue.queueEdit) return renderComposerSaveActions(state, state.queue.queueEdit, translate);
+  if (!showSubmitButton) return null;
+  return showStop ? renderComposerStopAction(props, state, translate) : renderComposerSendAction(state, translate);
+}
+
+function renderComposerSaveActions(state: ComposerInteraction, queueEdit: ComposerQueuedPromptEdit, translate: Translate) {
+  const {
+    editorRef, disabled,
+  } = state;
+  const { finishQueueEdit } = state.queue;
+  return (
+    <>
+      <Button type="button" variant="ghost" size="sm" disabled={!!queueEdit.pending}
+        onClick={() => finishQueueEdit(null)}>{translate('common.cancel')}</Button>
+      <Button type="button" variant="primary" size="sm" disabled={disabled || !!queueEdit.pending || !queueEdit.text.trim()}
+        onClick={() => finishQueueEdit(editorRef.current?.getText() ?? '')}>{translate('common.save')}</Button>
+    </>
+  );
+}
+
+function renderComposerStopAction(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
+  const {
+    stopDisabled = false, onStop,
+  } = props;
+  const {
+    disabled, phoneCapsule, phoneActions, stopPointer,
+  } = state;
+  return (
+    <Button
+      variant="primary"
+      tone="destructive"
+      size="base"
+      icon
+      // ❌ 停止键不套 sendButtonInk:停止是 destructive,红色是它在说
+      //    "这会中断正在跑的东西",不该被换成与正文同色的墨点。
+      className={styles.sendButtonRound}
+      data-composer-action="stop"
+      data-phone-send={phoneCapsule || undefined}
+      disabled={disabled || stopDisabled}
+      aria-busy={stopDisabled || undefined}
+      onPointerDown={phoneActions ? (event) => { stopPointer.current = event.pointerId; } : undefined}
+      onPointerCancel={phoneActions ? () => { stopPointer.current = null; } : undefined}
+      onClick={phoneActions ? (event) => {
+        // A touch begun on pending Send can be retargeted here when the commit ends.
+        const pointerId = 'pointerId' in event.nativeEvent ? event.nativeEvent.pointerId : undefined;
+        const startedHere = stopPointer.current !== null && (pointerId === undefined || stopPointer.current === pointerId);
+        stopPointer.current = null;
+        if (startedHere || event.detail === 0) onStop?.();
+      } : onStop}
+      aria-label={translate('composer.stopGeneration')}
+    >
+      <span className={styles.stopIcon} aria-hidden="true" />
+    </Button>
+  );
+}
+
+function renderComposerSendAction(state: ComposerInteraction, translate: Translate) {
+  const {
+    phoneCapsule, mobile, handleSubmit, editorRef, disabled, canSubmit,
+  } = state;
+  return (
+    <Button
+      variant="primary"
+      size="base"
+      icon
+      className={cx(styles.sendButtonRound, styles.sendButtonInk)}
+      data-phone-send={phoneCapsule || undefined}
+      onPointerDown={mobile ? (event) => event.preventDefault() : undefined}
+      onClick={() => handleSubmit(editorRef.current?.getText() ?? '')}
+      disabled={disabled || !canSubmit}
+      aria-label={translate('composer.sendMessage')}
+    >
+      <ArrowUp />
+    </Button>
   );
 }

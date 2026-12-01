@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { cloudReadTarget, nativeItemId, writeRead } from '../readWriter'
 import type { NativeUnreadTarget } from '../nativeUnreadTargets'
 import { captureBulkReadIntent, manualUnreadAfterBulkReads } from '../bulkReadIntent'
@@ -12,7 +13,7 @@ const unreadLocatorLog = rendererLogger('chat/unread-locator')
 
 function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
   void writeRead(cloudReadTarget(chatId, rootId, seq))
-    .catch((err) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
+    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }
 
 export function markLatestThreadRead(chatId: string, rootId: string, messages: readonly MessageItem[]): void {
@@ -47,7 +48,7 @@ export async function markChatsReadAndRefresh(deps: {
   const keyOf = (target: NativeUnreadTarget) => target.chatId ?? `native:${JSON.stringify([target.deviceId, target.conversationId])}`
   const intent = captureBulkReadIntent([...seenSeq.keys(), ...nativeReads.map(keyOf)])
   try {
-    const { data, error } = await chatDb.rpc('list_unread_locators', { p_chat_id: null })
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_unread_locators', { p_chat_id: null })
     if (error) throw new Error(error.message)
     const rows = (data ?? []) as Array<Record<string, unknown>>
     const manuallyUnread = new Set([

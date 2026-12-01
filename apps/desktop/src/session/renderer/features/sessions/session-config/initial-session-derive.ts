@@ -129,22 +129,37 @@ export function resolvePlatformModel(
     if (remembered) return remembered;
   }
   // 用户上次选了自家模型,有凭据或尚不能判定时沿用；无凭据仍走原来的可用性规则。
-  if (provider && lastStarted?.provider === provider && lastStarted.model && !lastStarted.platformModel && !harnessDefaultUncredentialed) {
-    return null;
-  }
+  if (keepsRememberedHarness(provider, lastStarted, harnessDefaultUncredentialed)) return null;
   const agentDefault = listed(catalog.agentDefault?.modelId);
   if (agentDefault) return agentDefault;
+  const providerDefault = listedProviderDefault(provider, listed);
+  if (providerDefault) return providerDefault;
+  // ⚠️ 这一档刻意**不**给「上次记录里有自家模型」让路:记录写在**会话创建成功**那一刻,
+  //    而 #4956 的死法发生在创建之后的第一次模型调用 —— 踩过一次坑的用户记录里躺着的
+  //    正是那个死模型,给它让路等于把受害者永远钉在死路上。真正该让路的情形
+  //    (恢复的模型有凭据/判不出)由入参本身表达:凭据判读作用于将要预选的那个模型。
+  if (harnessDefaultUncredentialed) return usable[0]?.id ?? null;
+  return null;
+}
+
+function keepsRememberedHarness(
+  provider: AgentProviderId | null,
+  lastStarted: LastStartedSessionConfiguration | null,
+  harnessDefaultUncredentialed: boolean,
+): boolean {
+  return !!(provider && lastStarted?.provider === provider && lastStarted.model && !lastStarted.platformModel && !harnessDefaultUncredentialed);
+}
+
+function listedProviderDefault(
+  provider: AgentProviderId | null,
+  listed: (modelId: string | null | undefined) => string | null,
+): string | null {
   const factoryDefault = listed(provider ? DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider] : null);
   if (factoryDefault) return factoryDefault;
   if (provider && DEFAULT_PLATFORM_MODEL_BY_PROVIDER[provider]) {
     const freeDefault = listed(DEFAULT_FREE_PLATFORM_MODEL);
     if (freeDefault) return freeDefault;
   }
-  // ⚠️ 这一档刻意**不**给「上次记录里有自家模型」让路:记录写在**会话创建成功**那一刻,
-  //    而 #4956 的死法发生在创建之后的第一次模型调用 —— 踩过一次坑的用户记录里躺着的
-  //    正是那个死模型,给它让路等于把受害者永远钉在死路上。真正该让路的情形
-  //    (恢复的模型有凭据/判不出)由入参本身表达:凭据判读作用于将要预选的那个模型。
-  if (harnessDefaultUncredentialed) return usable[0]?.id ?? null;
   return null;
 }
 

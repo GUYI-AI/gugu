@@ -149,7 +149,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     if (imRepositoryRef.current?.accountId === userId) return imRepositoryRef.current
     if (imRepositoryPromiseRef.current?.accountId === userId) return imRepositoryPromiseRef.current.promise
     const loaded = (local: AccountImRepository) => publishLocalFirstFrame(local, () => !imRepositoryScope.disposed && imRepositoryPromiseRef.current?.promise === promise, setIdentitiesById, paintLocal)
-    const promise: Promise<AccountImRepository> = openImRepository(userId, { initialize: initializeAccountSync, loaded }).catch((error) => {
+    const promise: Promise<AccountImRepository> = openImRepository(userId, { initialize: initializeAccountSync, loaded }).catch((error: unknown) => {
       if (imRepositoryPromiseRef.current?.promise === promise) imRepositoryPromiseRef.current = null
       throw error
     })
@@ -201,7 +201,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const registration = { events, listener, unsubscribe: revisionCoordinatorRef.current?.subscribe(events, listener) ?? null }
     revisionRegistrationsRef.current.add(registration)
     // A failed start is advanced again by the account's reconcile beat (the startup effect); this only kicks it.
-    if (!registration.unsubscribe) void getRevisionCoordinator().catch((error) => revisionLog.error({ error }, 'coordinator failed'))
+    if (!registration.unsubscribe) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     return () => {
       revisionRegistrationsRef.current.delete(registration)
       registration.unsubscribe?.()
@@ -225,7 +225,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // Rows live in the message store (messageIngest); a window that reaches the screen only completes its senders' identities.
   const completeIdentities = useCallback((chatId: string): void => {
     void getImRepository().then((repository) => completeWindowIdentities(repository, chatId, cache.get(chatId) ?? []))
-      .catch((err) => console.error('[ChatStore] complete window identities failed', err))
+      .catch((err: unknown) => console.error('[ChatStore] complete window identities failed', err))
   }, [cache, getImRepository])
 
   // @@@send-outbox (#1762 洞③/#1941) — 账号级接线在 effect 中创建;io 经 outboxDepsRef 惰性委托。
@@ -480,7 +480,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   useEffect(() => {
     if (!userId || !imRepositoryRef.current) return
     void replaceChatRows(imRepositoryRef.current, chats)
-      .catch((err) => console.error('[ChatStore] persist repository chats failed', err))
+      .catch((err: unknown) => console.error('[ChatStore] persist repository chats failed', err))
   }, [chats, userId])
 
   useEffect(() => {
@@ -593,7 +593,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       (prev) => prev.map((m) => (m.id === rootId && !m.is_thread_root ? { ...m, is_thread_root: true } : m)),
       chatId,
     )
-    void chatService.markThreadRoot(chatId, rootId).catch((err) => console.error('[ChatStore] markThreadRoot error', err))
+    void chatService.markThreadRoot(chatId, rootId).catch((err: unknown) => console.error('[ChatStore] markThreadRoot error', err))
     cache.patchView(chatId, { loadingThread: true })
     setThreadMessagesFor(chatId, [])
     void (async () => {
@@ -662,7 +662,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         // 离尾的历史段先拉最新页(页里保留这条乐观行及其确认行)。已在拉就不重开。
         const targetWindow = cache.history(targetChatId, viewport)
         if (!targetWindow.followForSend() && targetWindow.getSnapshot().loading !== 'latest') {
-          void loadHistoryPage('latest', targetChatId, viewport).catch((error) => revisionLog.error({ error }, 'pin to latest on send failed'))
+          void loadHistoryPage('latest', targetChatId, viewport).catch((error: unknown) => revisionLog.error({ error }, 'pin to latest on send failed'))
         }
         setMessagesAndCache((prev) => [...prev, tempMsg], targetChatId)
       }

@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { UsageDay } from '@gugu/core/shared/usage/dailyUsage'
 import { formatDate, useLocale } from '@/i18n'
 import { useAuth } from '../../store/auth'
@@ -115,15 +116,7 @@ function Guarded<T>({ state, height = 120, placeholder, children }: { state: Loa
   return <>{children}</>
 }
 
-function Summary({ data, usage, current, previous, preset }: {
-  data: ReturnType<typeof useUsageData>
-  usage: UsageDay[] | null
-  current: { from: string; to: string }
-  previous: { from: string; to: string }
-  preset: RangePreset
-}) {
-  const { t } = useTranslation('settings')
-  const now = usage ? totalsFor(usage, current) : null
+function previousUsageTotals(data: ReturnType<typeof useUsageData>, usage: UsageDay[] | null, previous: DayRange, preset: RangePreset) {
   // 对照段:一年档的上一年要单独取(取失败就说取不到,❌ 装成「没有可比数据」);其余档都落在已取回的近一年里。
   let prev: UsageTotals | null = null
   let prevFailed = false
@@ -134,26 +127,51 @@ function Summary({ data, usage, current, previous, preset }: {
     prev = totalsFor(usage, previous)
   }
 
-  const tile = (key: string, label: string, value: string | null, sub: ReactNode, failed: boolean, detail?: string) => (
+  return { prev, prevFailed }
+}
+
+function summaryTile(t: TFunction<'settings'>, key: string, label: string, value: string | null, sub: ReactNode, failed: boolean, detail?: string) {
+  return (
     <div className="gg-usage-tile gg-settings-surface" data-testid={`usage-tile-${key}`} title={detail}>
       <div className="gg-usage-caption">{label}</div>
       <div className="gg-usage-tile-value">{failed ? '—' : value ?? <span className="gg-usage-skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>}</div>
       <div className="gg-usage-caption">{failed ? t('usage.unavailable') : value === null ? <span className="gg-usage-skeleton">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span> : sub}</div>
     </div>
   )
-  const change = (current: number, previousValue: number | null) =>
-    <Change now={current} prev={previousValue} failed={prevFailed} />
-  const failed = data.usage.status === 'error'
+}
+
+function unknownTokenDetail(now: UsageTotals | null, t: TFunction<'settings'>) {
   // Token 分两格:走咕咕模型(扣积分)的与走自己账号(BYOK)的。说不清来源的那部分(来源记录出现之前的会话)
   // 不塞进任何一格,只在悬停里说出来,❌ 猜一边。
   const unknown = now ? Math.max(0, now.tokens - now.guguTokens - now.byokTokens) : 0
-  const detail = now && unknown > 0 ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
+  return now && unknown > 0 ? t('usage.tiles.tokensUnknown', { value: compact(unknown), count: unknown }) : undefined
+}
+
+type SummaryMetric = 'sessions' | 'guguTokens' | 'byokTokens' | 'runSeconds'
+
+function summaryChange(now: UsageTotals | null, prev: UsageTotals | null, key: SummaryMetric, failed: boolean) {
+  return <Change now={now?.[key] ?? 0} prev={prev?.[key] ?? null} failed={failed} />
+}
+
+function Summary({ data, usage, current, previous, preset }: {
+  data: ReturnType<typeof useUsageData>
+  usage: UsageDay[] | null
+  current: DayRange
+  previous: DayRange
+  preset: RangePreset
+}) {
+  const { t } = useTranslation('settings')
+  const now = usage ? totalsFor(usage, current) : null
+  const { prev, prevFailed } = previousUsageTotals(data, usage, previous, preset)
+  const change = (key: SummaryMetric) => summaryChange(now, prev, key, prevFailed)
+  const failed = data.usage.status === 'error'
+  const detail = unknownTokenDetail(now, t)
   return (
     <div className="gg-usage-tiles">
-      {tile('sessions', t('usage.tiles.sessions'), now ? plain(now.sessions) : null, change(now?.sessions ?? 0, prev?.sessions ?? null), failed)}
-      {tile('gugu-tokens', t('usage.tiles.guguTokens'), now ? compact(now.guguTokens) : null, change(now?.guguTokens ?? 0, prev?.guguTokens ?? null), failed, detail)}
-      {tile('byok-tokens', t('usage.tiles.byokTokens'), now ? compact(now.byokTokens) : null, change(now?.byokTokens ?? 0, prev?.byokTokens ?? null), failed, detail)}
-      {tile('runtime', t('usage.tiles.runtime'), now ? duration(now.runSeconds, t) : null, change(now?.runSeconds ?? 0, prev?.runSeconds ?? null), failed)}
+      {summaryTile(t, 'sessions', t('usage.tiles.sessions'), now ? plain(now.sessions) : null, change('sessions'), failed)}
+      {summaryTile(t, 'gugu-tokens', t('usage.tiles.guguTokens'), now ? compact(now.guguTokens) : null, change('guguTokens'), failed, detail)}
+      {summaryTile(t, 'byok-tokens', t('usage.tiles.byokTokens'), now ? compact(now.byokTokens) : null, change('byokTokens'), failed, detail)}
+      {summaryTile(t, 'runtime', t('usage.tiles.runtime'), now ? duration(now.runSeconds, t) : null, change('runSeconds'), failed)}
     </div>
   )
 }

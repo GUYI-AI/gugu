@@ -5,6 +5,9 @@ import { makeChatClient } from '../supabase';
 import type { SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host';
 import type { NativePublication, NativePublicationContext } from '../session/main/core/sessions/native-publication-journal';
 
+/** The publication receipt as the server returns it: every field is checked before use. */
+interface PublicationReceipt { chat_id?: unknown; already?: unknown; account_revision?: unknown }
+
 export function createNativePublicationTransport(deps: {
   getAuth(): Promise<SessionpageIdentityAuthSnapshot | null>;
   resolveDeviceId: LocalDeviceIdResolver;
@@ -16,7 +19,7 @@ export function createNativePublicationTransport(deps: {
     if (!auth) return null;
     // Admission must work offline for an already registered device. This owner/tier-scoped cache
     // preserves its actual identity; publication still revalidates that identity on the server.
-    const deviceId = await readCachedDeviceId(deps.env, auth.userId).catch(async error => {
+    const deviceId = await readCachedDeviceId(deps.env, auth.userId).catch(async (error: unknown) => {
       if (!String(error).includes('device.json missing')) throw error;
       try {
         return await deps.resolveDeviceId({ reportUnreadable: true });
@@ -45,7 +48,7 @@ export function createNativePublicationTransport(deps: {
       const agent = await localAgentForSession(sessionId, deps.env, auth.userId);
       const chatId = agent?.cache?.sessionpage_direct_chat_id;
       if (typeof chatId !== 'string' || !chatId) return null;
-      const { data, error } = await makeChatClient(auth.accessToken).rpc('list_conversation_memberships', { p_chat_ids: [chatId] });
+      const { data, error }: { data: unknown; error: { message: string } | null } = await makeChatClient(auth.accessToken).rpc('list_conversation_memberships', { p_chat_ids: [chatId] });
       if (error) throw new Error(`Native conversation history state failed: ${error.message}`);
       const own = (data as Array<{ chat_id: string; user_id: string; conversation_cleared_at?: string | null }> | null)
         ?.find(row => row.chat_id === chatId && row.user_id === auth.userId);
@@ -65,7 +68,7 @@ export function createNativePublicationTransport(deps: {
       await requireContext(entry);
       const auth = await deps.getAuth();
       if (auth?.userId !== entry.ownerUserId) throw new Error('Native publication account changed before publishing');
-      const { data, error } = await makeChatClient(auth.accessToken).rpc('publish_native_conversation_message', {
+      const { data, error }: { data: PublicationReceipt | null; error: { message: string } | null } = await makeChatClient(auth.accessToken).rpc('publish_native_conversation_message', {
         p_device_id: entry.deviceId, p_agent_user_id: entry.agentUserId, p_session_id: entry.sessionId,
         p_message_id: entry.id, p_chat_id: entry.chatId, p_occurred_at: entry.occurredAt,
       });

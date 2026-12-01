@@ -26,7 +26,7 @@ const allow = (host: unknown) => {
 
 const connect = net.Socket.prototype.connect;
 lock(net.Socket.prototype, 'connect', function (this: net.Socket, ...args: unknown[]) {
-  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
+  const first: unknown = Array.isArray(args[0]) ? args[0][0] : args[0];
   if (first && typeof first === 'object') {
     const options = first as { host?: unknown; path?: unknown };
     if (options.path !== undefined) deny('cannot use Unix sockets');
@@ -47,7 +47,7 @@ for (const key of ['send', 'connect'] as const) {
 for (const target of [dns, dns.promises, dns.Resolver.prototype, dns.promises.Resolver.prototype]) {
   for (const key of ['lookup', 'lookupService', 'resolve', 'resolve4', 'resolve6', 'resolveAny', 'resolveTxt', 'resolveMx',
     'resolveNs', 'resolveSrv', 'resolveCname', 'resolvePtr', 'resolveNaptr', 'resolveSoa', 'resolveCaa', 'reverse', 'setServers']) {
-    const original = Reflect.get(target, key);
+    const original: unknown = Reflect.get(target, key);
     if (typeof original !== 'function') continue;
     lock(target, key, function (this: unknown, ...args: unknown[]) {
       if (key === 'setServers') deny('cannot replace the DNS servers');

@@ -31,7 +31,7 @@ vi.mock('@main/core/extensions/extension-session', () => ({
   extensionIdForSession: () => 'calendar',
   isExtensionSessionConfigured: () => true,
 }));
-vi.mock('@main/core/extensions/extension-background', () => ({ extensionBackgroundWebContentsId: () => BACKGROUND }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => BACKGROUND }));
 vi.mock('@main/core/extensions/extensions-root', () => ({
   extensionsService: () => ({
     grantedCapabilities: () => [],

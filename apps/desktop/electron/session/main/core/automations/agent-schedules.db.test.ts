@@ -3,8 +3,9 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
-import { executeAgentDelivery, MAX_SCHEDULE_DELIVERY_RECOVERIES, type AgentScheduleDeliveryDeps } from './actions/deliverToAgent';
-import { agentScheduleChangeText, runAgentScheduleAction, tellAgentScheduleChanged } from './agent-schedules';
+import { executeAgentDelivery, MAX_SCHEDULE_DELIVERY_RECOVERIES, setAgentScheduleDelivery, type AgentScheduleDeliveryDeps } from './actions/deliverToAgent';
+import { runAgentScheduleAction } from './agent-schedules';
+import { agentScheduleChangeText, tellAgentScheduleChanged } from './agent-schedule-notice';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
 import { archiveSession } from '@main/core/sessions/archiveSession';
 import { sessionEvents } from '@main/core/sessions/session-events';
@@ -32,7 +33,6 @@ vi.mock('@main/core/sessions/archiveSession', () => ({ archiveSession: vi.fn() }
 vi.mock('./actions/sessionCreate', () => ({ executeSessionCreate: vi.fn() }));
 vi.mock('@main/core/sessions/session-orchestration', () => ({
   messageSessionFrom: mocks.messageSessionFrom,
-  messageSessionDeliveryFrom: mocks.messageSessionFrom,
 }));
 
 /** 云电脑管家睡前算「下一次到期」的那条查询,逐字(夜间统筹转来的硬约束)。新的这一类必须被它看见。 */
@@ -88,6 +88,7 @@ function recordingCallbacks() {
 }
 
 beforeEach(async () => {
+  setAgentScheduleDelivery(mocks.messageSessionFrom);
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   fixture = await openFixture('empty');

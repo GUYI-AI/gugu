@@ -619,24 +619,7 @@ export class RemoteHostsStore {
     this.reconciling = true;
     for (const device of devices) {
       seen.add(device.id);
-      const current = this.hosts.get(device.id);
-      if (!current) changed = true;
-      const cameBack = cameBackOnline(current, device);
-      runInAction(() => {
-        if (current) current.device = device;
-        else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
-        // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
-        if (!remoteHostReachable(device)) this.dials.delete(device.id);
-        // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
-        if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
-      });
-      if (!current) this.watch(device.id);
-      else this.applyAccountProjects(device.id);
-      // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
-      if (remoteHostReachable(device)) {
-        const client = machineClient(device.id);
-        if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
-      }
+      if (this.reconcileDevice(device)) changed = true;
     }
     for (const deviceId of [...this.hosts.keys()]) if (!seen.has(deviceId)) this.forget(deviceId);
     this.reconciling = false;
@@ -644,6 +627,27 @@ export class RemoteHostsStore {
       if (bridge.devicesRead?.() !== false) this.rosterRead = true;
       appState.navigation.revalidate();
     }
+  }
+
+  private reconcileDevice(device: RemoteHostDevice): boolean {
+    const current = this.hosts.get(device.id);
+    const cameBack = cameBackOnline(current, device);
+    runInAction(() => {
+      if (current) current.device = device;
+      else this.hosts.set(device.id, { device, link: machineLinkState(device.id), synced: false });
+      // 读成离线了:这一轮重连到此为止(提示换成「离线」,不带第几次);回来之后从第一次数起。
+      if (!remoteHostReachable(device)) this.dials.delete(device.id);
+      // Only confirmed awake state clears a terminal failure; repeated waking snapshots do not restart a timed-out wait.
+      if (device.cloudComputer === 'awake' && this.wakes.get(device.id)?.status === 'failed') this.wakes.delete(device.id);
+    });
+    if (!current) this.watch(device.id);
+    else this.applyAccountProjects(device.id);
+    // 心跳说它在(远程 SSH:设备连接没报问题)就连;刚从离线回来的不等退避。
+    if (remoteHostReachable(device)) {
+      const client = machineClient(device.id);
+      if (client && linkNeedsReopen(device, machineLinkState(device.id), client, cameBack)) reconnectMachine(device.id, { automatic: true });
+    }
+    return !current;
   }
 
   private watch(deviceId: string): void {

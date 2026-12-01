@@ -260,27 +260,32 @@ function normalizeDeviceActions<T extends DeviceActionSummary>(
     if (!isRecord(item)) continue
     const name = typeof item.name === 'string' ? item.name : ''
     if (!name) continue
-    const risk = item.risk === 'low' || item.risk === 'high' ? item.risk : 'medium'
-    const confirm = item.confirm === 'always' || item.confirm === 'on_conflict' ? item.confirm : 'never'
-    const reason = item.unavailable_reason === 'not_granted' || item.unavailable_reason === 'os_permission' || item.unavailable_reason === 'unsupported'
-      ? item.unavailable_reason
-      : undefined
-    actions.push(readAction(item, {
-      name,
-      group: typeof item.group === 'string' ? item.group : name.split('.')[0] ?? name,
-      title: typeof item.title === 'string' ? item.title : name,
-      risk,
-      confirm,
-      available: item.available === true,
-      ...(reason ? { unavailable_reason: reason } : {}),
-      ...(typeof item.unavailable_detail === 'string' && item.unavailable_detail ? { unavailable_detail: item.unavailable_detail } : {}),
-    }))
+    actions.push(readAction(item, readActionSummary(item, name)))
   }
   return {
     v,
     ...(typeof raw.timezone === 'string' && raw.timezone ? { timezone: raw.timezone } : {}),
     actions,
     ...withSwitchedOff(raw.switched_off),
+  }
+}
+
+/** One listed action's summary: each field read from the item, with its default when absent or unknown. */
+function readActionSummary(item: Record<string, unknown>, name: string): DeviceActionSummary {
+  const risk = item.risk === 'low' || item.risk === 'high' ? item.risk : 'medium'
+  const confirm = item.confirm === 'always' || item.confirm === 'on_conflict' ? item.confirm : 'never'
+  const reason = item.unavailable_reason === 'not_granted' || item.unavailable_reason === 'os_permission' || item.unavailable_reason === 'unsupported'
+    ? item.unavailable_reason
+    : undefined
+  return {
+    name,
+    group: typeof item.group === 'string' ? item.group : name.split('.')[0] ?? name,
+    title: typeof item.title === 'string' ? item.title : name,
+    risk,
+    confirm,
+    available: item.available === true,
+    ...(reason ? { unavailable_reason: reason } : {}),
+    ...(typeof item.unavailable_detail === 'string' && item.unavailable_detail ? { unavailable_detail: item.unavailable_detail } : {}),
   }
 }
 

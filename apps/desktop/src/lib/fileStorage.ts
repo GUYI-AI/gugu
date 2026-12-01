@@ -1,3 +1,4 @@
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { readOwnSettings, updateOwnSettingsKey } from './ownSettings'
 import { DEVICE_FILE_UPLOAD_KEY, parseFileStorage, type FileStorage } from '@gugu/core/shared/fileStorage'
 import { chatDb } from './supabase'
@@ -39,7 +40,7 @@ export type FileStorageOverview = {
 }
 
 export async function readFileStorageOverview(): Promise<FileStorageOverview> {
-  const { data, error } = await chatDb.rpc('file_storage_overview_as')
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('file_storage_overview_as')
   if (error) throw new Error(error.message)
   if (!data || typeof data !== 'object' || !('expiry' in data)) throw new Error('The storage overview has no expiry policy: the backend is older than this app')
   return data as FileStorageOverview
@@ -50,7 +51,7 @@ type FileStorageRef = { message_id: string } | { item_id: string } | { class: Fi
 
 /** The uploader marks copies temporary, kept (permanent) or clears them now (release); the server refuses anyone else's. */
 export async function markFileStorage(refs: FileStorageRef[], action: 'temporary' | 'permanent' | 'release'): Promise<number> {
-  const { data, error } = await chatDb.rpc('file_storage_mark_as', { p_refs: refs, p_action: action })
+  const { data, error }: PostgrestSingleResponse<number> = await chatDb.rpc('file_storage_mark_as', { p_refs: refs, p_action: action })
   if (error) throw new Error(error.message)
   return data as number
 }

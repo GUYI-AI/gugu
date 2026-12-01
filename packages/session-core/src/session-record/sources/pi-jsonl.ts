@@ -108,11 +108,11 @@ function decode(entry: TreeNode): RecordEntry[] {
 
   if (message.role !== 'assistant') return [];
   const blocks = Array.isArray(message.content) ? message.content : [];
-  blocks.forEach((value, index) => {
+  blocks.forEach((value: unknown, index) => {
     const event = assistantBlock(asRecord(value), key(index));
     if (event) out.push({ key: key(index), ...stamp, event });
   });
-  const boundary = boundaryOf(message.stopReason, blocks.some((block) => asRecord(block)?.type === 'toolCall'));
+  const boundary = boundaryOf(message.stopReason, blocks.some((block: unknown) => asRecord(block)?.type === 'toolCall'));
   if (boundary) {
     // A Gugu credit refusal is said by its typed card; any other failure keeps what Pi recorded the provider saying.
     const failed = boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null;
