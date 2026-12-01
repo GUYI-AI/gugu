@@ -4,19 +4,16 @@ import { rendererLogger } from './log'
 import { ingestMessages } from './messageIngest'
 import { messageRevisionWrites } from './messageRevisionWrites'
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
+import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
+import type { AccountRevisionOperation } from './accountRevisionOperations'
 
-export const ACCOUNT_REVISION_CURSOR_KEY = 'account-revision-cursor'
+export { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
+export type { AccountRevisionOperation } from './accountRevisionOperations'
 const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 const DEFAULT_PAGE_SIZE = 100
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
 export const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
-
-export type AccountRevisionOperation = {
-  revision: string
-  event: string
-  payload: unknown
-}
 
 export type AccountRevisionPage = {
   operations: AccountRevisionOperation[]

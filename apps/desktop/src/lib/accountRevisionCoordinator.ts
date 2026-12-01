@@ -7,9 +7,23 @@ import {
   type AccountRevisionSource,
   type AccountRevisionScheduling,
 } from './accountRevisionRuntime'
+import {
+  ACCOUNT_REVISION_EVENTS,
+  readMessageCreatedRevision,
+  readRevisionResourceKey,
+  type AccountRevisionEvent,
+} from './accountRevisionOperations'
 import { imSelectors, type AccountImRepository } from './imRepository'
 import { rendererLogger } from './log'
 import { noteAttachmentChanged } from './attachmentChanges'
+
+export {
+  ACCOUNT_REVISION_EVENTS,
+  readMemberRosterRevision,
+  readMessageCreatedRevision,
+  readRevisionResourceKey,
+} from './accountRevisionOperations'
+export type { AccountRevisionEvent } from './accountRevisionOperations'
 
 const coordinatorLog = rendererLogger('chat/account-revision')
 
@@ -17,58 +31,8 @@ const OPERATION_VIEW_PREFIX = 'account-revision-operation:'
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 export const PRESENCE_TRAILING_DRAIN_MS = 2100
 
-export const ACCOUNT_REVISION_EVENTS = [
-  'agent_changed',
-  'chat_changed',
-  'chat_members_changed',
-  'chat_meta_changed',
-  'delivery_changed',
-  'device_changed',
-  'friend_requests_changed',
-  'friendship_changed',
-  'group_collab_changed',
-  'group_invitations_changed',
-  'gugu_decision_event',
-  'member_read_changed',
-  'member_stream_read_changed',
-  'message_created',
-  'message_deleted',
-  'message_file_changed',
-  'presence_changed',
-  'reaction_changed',
-  'workspace_changed',
-] as const
-
-export type AccountRevisionEvent = typeof ACCOUNT_REVISION_EVENTS[number]
 type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
 export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>
-
-export function readRevisionResourceKey(
-  payload: unknown,
-  event: AccountRevisionEvent,
-): { chatId: string; entityId: string | null } {
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new Error(`${event} revision payload is malformed`)
-  }
-  const key = payload as { chat_id?: unknown; entity_id?: unknown; user_id?: unknown }
-  if (typeof key.chat_id !== 'string' || !key.chat_id) {
-    throw new Error(`${event} revision payload requires chat_id`)
-  }
-  if (key.entity_id !== undefined && (typeof key.entity_id !== 'string' || !key.entity_id)) {
-    throw new Error(`${event} revision payload has malformed entity_id`)
-  }
-  // @@@membership-resource-key - Row-trigger revisions name the member with user_id; broadcasts use entity_id.
-  if (event === 'chat_members_changed' && key.user_id !== undefined) {
-    if (typeof key.user_id !== 'string' || !key.user_id) {
-      throw new Error(`${event} revision payload has malformed user_id`)
-    }
-    if (key.entity_id !== undefined && key.entity_id !== key.user_id) {
-      throw new Error(`${event} revision payload has conflicting member ids`)
-    }
-    return { chatId: key.chat_id, entityId: key.user_id }
-  }
-  return { chatId: key.chat_id, entityId: key.entity_id ?? null }
-}
 
 // @@@5649 member_read_changed 的 resource_key 自迁移 20260915083000 起带 last_read_seq(读者读到哪),
 // 客户端直接推进水位,不再为一条回执多跑一次 REST。迁移前落库的旧行没有这个键 ⇒ lastReadSeq 为 null,调用方按旧路补拉。
@@ -98,20 +62,6 @@ export function readWorkspaceChanges(payloads: readonly unknown[]): { chatId: st
     byChat.set(key.chatId, ids)
   }
   return [...byChat].map(([chatId, ids]) => ({ chatId, itemIds: [...ids] }))
-}
-
-// chat_members_changed distinguishes roster mutations from the row owner's private state.
-// Revisions written before kind was introduced retain roster semantics.
-// sync_since 给每条 payload 并上 tombstone(= TG_OP 'DELETE'),这是分辨「退出」与「加入/行更新」的唯一依据。
-// memberId 为 null = 不知道是谁变了(调用方按整读处理)。
-export function readMemberRosterRevision(
-  payload: unknown,
-): { chatId: string; memberId: string | null; left: boolean; own: boolean } {
-  const key = readRevisionResourceKey(payload, 'chat_members_changed')
-  const { tombstone, kind } = payload as { tombstone?: unknown; kind?: unknown }
-  if (kind !== undefined && kind !== 'roster' && kind !== 'own') throw new Error('chat_members_changed revision has unknown kind')
-  if (typeof tombstone !== 'boolean') throw new Error('chat_members_changed revision requires boolean tombstone')
-  return { chatId: key.chatId, memberId: key.entityId, left: tombstone, own: kind === 'own' }
 }
 
 // agent_changed names whose account changed (agent_user_id: an agent's row to its owner; anyone's name, face or bio to the
@@ -156,33 +106,6 @@ export function readDeliveryRevision(
     throw new Error('delivery_changed revision has malformed receipt')
   }
   return { chatId: key.chatId, messageId: key.entityId, receipt: { deviceId: raw.device_id, status: raw.status } }
-}
-
-// @@@5649 message_created 的 payload 自迁移 20260915083000 起由 sync_since 带上消息行本身(messages_view 同形,键 message),
-// 客户端直接追加进窗口,不再跑一次「断线补洞」。旧行 / 行已硬删 ⇒ message 为 null,调用方按旧路补洞。
-export function readMessageCreatedRevision(
-  payload: unknown,
-): { chatId: string; messageId: string; message: RawMessageRow | null } {
-  const key = readRevisionResourceKey(payload, 'message_created')
-  if (!key.entityId) throw new Error('message_created revision requires entity_id')
-  const raw = (payload as { message?: unknown }).message
-  if (raw === undefined || raw === null) return { chatId: key.chatId, messageId: key.entityId, message: null }
-  if (typeof raw !== 'object' || Array.isArray(raw) || (raw as { id?: unknown }).id !== key.entityId) {
-    throw new Error('message_created revision has malformed message')
-  }
-  return { chatId: key.chatId, messageId: key.entityId, message: raw as RawMessageRow }
-}
-
-/** An additive chat_changed fact refreshes an existing body without announcing another arrival. */
-export function readMessageRefreshRevision(payload: unknown): { chatId: string; messageId: string; message: RawMessageRow | null } | null {
-  const key = readRevisionResourceKey(payload, 'chat_changed')
-  const raw = payload as { message_id?: unknown; message?: unknown }
-  if (raw.message_id === undefined) return null
-  if (typeof raw.message_id !== 'string' || !raw.message_id) throw new Error('chat_changed revision has malformed message_id')
-  if (raw.message === undefined || raw.message === null) return { chatId: key.chatId, messageId: raw.message_id, message: null }
-  if (typeof raw.message !== 'object' || Array.isArray(raw.message) || (raw.message as RawMessageRow).id !== raw.message_id
-    || (raw.message as RawMessageRow).chat_id !== key.chatId) throw new Error('chat_changed revision has malformed message')
-  return { chatId: key.chatId, messageId: raw.message_id, message: raw.message as RawMessageRow }
 }
 
 export type AccountRevisionCoordinator = {
