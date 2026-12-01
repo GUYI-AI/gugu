@@ -13,31 +13,32 @@ function loadInboxWiring() {
   const kickAgentInboxPull = vi.fn()
   const fetchThreadMessagesViaRest = vi.fn()
   const globals = {
-    authProvider: { getAuth },
     loadEmdashBridge: () => ({ sessionBootTasks: { record }, drainSessionMessageOutboxById }),
     getSessionpageLocalDelivery: () => ({ sessionLive }),
     kickInboxWhenAuthed,
     kickAgentInboxPull,
     agentInboxDepsFromBridge: (deps: unknown) => deps,
     createDeviceSessionpageBridge: () => ({}),
-    resolveGuguIdsForInbox: vi.fn(),
+    resolveGuguIds: vi.fn(),
     fetchThreadMessagesViaRest,
     createLogger: () => ({ warn: vi.fn(), info: vi.fn(), error: vi.fn() }),
     process: { env: {} },
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const inbox = main.indexOf('function kickInboxForAgent(')
-  const inboxEnd = main.indexOf('const inheritedOwnerTimeZone', inbox)
-  const live = main.indexOf('function onSessionpageSessionLive(')
-  const liveEnd = main.indexOf('function runLocalSessionAction(', live)
-  expect(inbox).toBeGreaterThanOrEqual(0)
-  expect(inboxEnd).toBeGreaterThan(inbox)
-  expect(live).toBeGreaterThan(inboxEnd)
-  expect(liveEnd).toBeGreaterThan(live)
-  const { outputText } = ts.transpileModule(main.slice(inbox, inboxEnd) + main.slice(live, liveEnd), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/inbox-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const host = runInNewContext(`${outputText}\n({ kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive })`, globals) as {
+  const host = runInNewContext(`${outputText}\nexports.createSessionInboxHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: {
+      getAuth,
+      loadEmdashBridge: globals.loadEmdashBridge,
+      getSessionpageLocalDelivery: globals.getSessionpageLocalDelivery,
+      createDeviceSessionpageBridge: globals.createDeviceSessionpageBridge,
+    },
+  }) as {
     kickInboxForAgent: (agent: string, trigger: string, bootTaskId?: string) => void
     settleSessionLifeSources: (
       rows: { sources: { agentUserId: string; row: string }[] }[],
