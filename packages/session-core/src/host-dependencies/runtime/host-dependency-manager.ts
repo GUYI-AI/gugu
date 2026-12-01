@@ -8,6 +8,7 @@ import type { HostDependencyLedger } from './ledger';
 import { createInstallMethodDetector, type InstallMethodDetector } from './method-detection';
 import {
   defaultProbeStatus,
+  isMissingMacDeveloperTool,
   isNodeScript,
   resolveAllCommandPaths,
   resolveCommandPath,
@@ -1430,22 +1431,24 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
    * The one discovery order: PATH hits of each command name (stopping at the first name that has an
    * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
    * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
-   * CLI at the known path (`programKind`).
+   * CLI at the known path (`programKind`). macOS's `/usr/bin/git` stub without the developer tools is skipped the same
+   * way, without running it (`isMissingMacDeveloperTool`).
    */
   private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
     // Discovery and version probes share the host's current environment. A worker's
     // inherited PATH predates installations completed after it was started (#465).
     const probeEnv = await this.resolveProbeEnv(descriptor);
     for (const command of descriptor.commands) {
-      const hits = await this.programPaths(descriptor, await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv));
+      const hits = await this.programPaths(descriptor, await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv), probeEnv);
       if (hits.length > 0) return hits;
     }
-    return this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv));
+    return this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv), probeEnv);
   }
 
-  private async programPaths(descriptor: DependencyDescriptor, paths: string[]): Promise<string[]> {
-    if (descriptor.programKind !== 'node-script') return paths;
-    const keep = await Promise.all(paths.map((candidate) => isNodeScript(candidate, this.ctx, this.platform)));
+  private async programPaths(descriptor: DependencyDescriptor, paths: string[], env?: Record<string, string>): Promise<string[]> {
+    const keep = await Promise.all(paths.map(async (candidate) =>
+      !await isMissingMacDeveloperTool(candidate, this.ctx, this.platform, env) &&
+      (descriptor.programKind !== 'node-script' || await isNodeScript(candidate, this.ctx, this.platform))));
     return paths.filter((_, index) => keep[index]);
   }
 
