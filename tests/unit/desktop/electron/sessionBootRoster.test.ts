@@ -32,14 +32,21 @@ function setup() {
     SESSION_CACHE_KEY: 'session',
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    sessionpageAgentRehydration = emdashBoot.then')
+  const start = source.indexOf('    startSessionBootRoster({')
   const end = source.indexOf('    // The boot OK line', start)
   if (start < 0 || end < 0) throw new Error('Missing session roster boot wiring')
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/boot-roster.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const startSessionBootRoster = runInNewContext(`${helperJs}\nexports.startSessionBootRoster`, {
+    ...globals, exports: {}, require: () => globals,
+  })
   function run(emdashBoot: Promise<void>): Promise<void> {
     const { outputText } = ts.transpileModule(`let sessionpageAgentRehydration;\n${source.slice(start, end)}\nsessionpageAgentRehydration`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     })
-    return runInNewContext(outputText, { ...globals, emdashBoot, require: () => globals })
+    return runInNewContext(outputText, { ...globals, emdashBoot, startSessionBootRoster })
   }
   return {
     run, registerExistingSessionpageAgents, unregisterForeignSessionpageAgents, bootOwnerWithin,
