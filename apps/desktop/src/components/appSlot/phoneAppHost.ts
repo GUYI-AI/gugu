@@ -12,20 +12,13 @@ import { openLinkTarget, type LinkSource } from '../../lib/guguLinks'
 import { resourceChatIdOf } from '../../session/shared/extensions/app-files-core'
 import { readCachedDevices } from '../../store/devicesCache'
 import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
-import { rendererLogger } from '../../lib/log'
 import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
-import { getRendererAccessToken } from '../../lib/sessionPublication'
-import { AppFileError, contentTypeOf, createAppFiles, rosterMoved, tooLargeError, viewedAmongOf, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
-import { AppSendError, chatSelectionPills, dispatchFromApp, type AppSendPlatform } from '../../session/shared/extensions/app-send-core'
+import { AppFileError, contentTypeOf, rosterMoved, tooLargeError, viewedAmongOf, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
+import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
 import { pickDispatchTarget } from '@/lib/chatDispatchAsk'
-import { chatOf, createAppMessages } from '../../session/shared/extensions/app-messages-core'
-import { createAppCloud, type CloudChannel } from '../../session/shared/extensions/app-cloud-core'
-import { dataClient } from '../../lib/supabase'
-import { subscribeAuthenticatedRealtimeChannel, unsubscribeAuthenticatedRealtimeChannel } from '../../lib/realtimeChannel'
-import { FileSyncRelay, webSocketUrl, type PageSync } from '../../session/shared/extensions/file-sync-core'
-import { userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider'
+import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
   APP_FILE_MAX_BYTES,
   APP_FRAME_MARKER,
@@ -68,12 +61,9 @@ import {
 } from '../../session/shared/extensions/bridge-protocol'
 import { coalescedReads } from '../../session/shared/extensions/coalesced-reads'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
-import { claimantOf, openerChoice, placeFor, placeLink, requireOwnTabChoice, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
-import { opensInChats, withCoveredCapabilities, type ExtensionCapability, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import { readDisplayIdentities } from '../../lib/identityReadAdapter'
-import { memberFaces } from '../../lib/memberFaces'
-import { fetchInstalledApps, peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/extensions/installed-extensions'
-import { fileIconKey } from '../../session/shared/extensions/app-icon'
+import { openerChoice, placeFor, placeLink, requireOwnTabChoice, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
+import { opensInChats, withCoveredCapabilities, type ExtensionManifest } from '../../session/shared/extensions/manifest'
+import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
 import { appFrameChannel } from './appOrigin'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { cachedPhoneAgents, phoneDispatch } from './phoneDispatch'
@@ -83,15 +73,15 @@ import { callOnComputer } from './phoneProgramCall'
 import { isImplicitSessionHomeProjectId } from '../../session/shared/core/projects/session-home-project'
 import { openPhoneWorkingCopyFile, type ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
-import { rendererFileServiceUrl } from '../../lib/chatFolder'
-import { AppModalSessions, type AppModalFocus } from '../../session/shared/extensions/app-modal'
-import { closeAppModal, focusAppModalClose, showAppModal } from '../appModal/appModal'
+import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
+import { focusAppModalClose, showAppModal } from '../appModal/appModal'
 import { APP_FORWARD_FILES_EVENT, APP_SESSION_FRAME_NAME } from '../../session/shared/extensions/app-runtime-protocol'
 import { appToast } from '../../session/shared/extensions/app-toast'
 import { parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference } from '../../session/shared/extensions/file-selection'
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
+import { log, frames, phoneModals, relay, installedNow, appsHereNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
+export type { PhoneAppBinding } from './phoneHostState'
 
-const log = rendererLogger('app-slot/phone-host')
 
 /**
  * The host of an App on the phone (真源 §2.2): the outer gugu page, around the App's sandboxed
@@ -115,157 +105,12 @@ export function phoneRuns(manifest: ExtensionManifest): boolean {
   return opensInChats(manifest)
 }
 
-export interface PhoneAppBinding {
-  widget?: import('../../session/shared/extensions/app-runtime-protocol').AppWidget
-  modal?: { id: string; data?: unknown }
-  extensionId: string
-  /** The slot drawing it. */
-  tabId: string
-  viewState?: Record<string, unknown>
-  navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean }
-  tabName: string
-  /** The conversation it is in (`AppWhere`): the chat it is drawn for; in a session's tab, the person's private chat with its agent. */
-  chatId: string | null
-  /**
-   * owner 10-16 The session it is drawn in, on one of the person's computers (the phone has none of its own): what its
-   * context says, and where its `callProgram` runs.
-   */
-  session?: { id: string; deviceId: string; deviceLabel: string | null; projectId?: string; online?: boolean }
-  itemId?: string
-  /** What the App's manifest declares (preinstalled: reviewed with gugu, no consent asked). */
-  capabilities: readonly ExtensionCapability[]
-  locale: string
-  themeMode: 'light' | 'dark'
-  /** The signed-in person's own 咕咕号 (`operator.guguNumber`): absent before their profile is read. */
-  guguNumber?: number | null
-}
-
-interface HostedFrame {
-  frame: HTMLIFrameElement
-  binding: PhoneAppBinding
-  /** Its open files with the relay, once it opened a file: the port went to its document. */
-  syncPage(): PageSync
-  deliver(event: ExtensionHostEvent): void
-}
-
-const frames = new Map<number, HostedFrame>()
-const phoneModals = new AppModalSessions<PhoneAppBinding>((modal) => { closeAppModal(modal.id) })
 let nextPageId = 1
 /** How long the browser keeps a transient activation (Chromium's `kActivationLifespan`): a command's gesture, the same. */
 const ACTIVATION_LIFETIME_MS = 5000
 
 /** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
-
-const relay = new FileSyncRelay({
-  serviceUrl: () => webSocketUrl(rendererFileServiceUrl()),
-  connect(url, protocols, events) {
-    const ws = new WebSocket(url, protocols)
-    ws.binaryType = 'arraybuffer'
-    ws.onopen = () => events.open()
-    ws.onmessage = (event) => {
-      if (event.data instanceof ArrayBuffer) events.message(new Uint8Array(event.data))
-    }
-    ws.onclose = (event) => events.close(event.code, event.reason)
-    ws.onerror = () => events.error('connection error')
-    return {
-      send: (frame) => ws.send(frame as Uint8Array<ArrayBuffer>),
-      close: (code, reason) => ws.close(code, reason),
-      // A browser WebSocket has no ping of its own; the service pings (Hocuspocus Ping) and the
-      // relay answers. A dead network closes the socket, and the providers retry.
-      ping: () => false,
-      terminate: () => ws.close(),
-    }
-  },
-  token: async () => getRendererAccessToken(),
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
-  warn: (message, data) => log.warn(data ?? {}, message),
-})
-
-/** What is installed, as an App's call is answered (one moment): a call meeting it unread is refused loudly. */
-function installedNow(): InstalledApps {
-  const installed = peekInstalledApps(PHONE_HOST)
-  if (!installed) throw new Error('The Apps on this phone are not read yet')
-  return installed
-}
-
-function appsHereNow(): ExtensionManifest[] {
-  const installed = installedNow()
-  return installed.manifests.filter((manifest) => installed.isEnabled(manifest.id))
-}
-
-/** `gugu.dispatch` (15): the desktop's answer (`app-send-core.ts`), as the person signed in to this page. */
-const sendPlatform: AppSendPlatform = {
-  async account() {
-    const token = getRendererAccessToken()
-    const userId = token ? userIdFromSupabaseAccessToken(token) : null
-    if (!token || !userId) throw new AppSendError('failed', 'Not signed in')
-    return { token, userId }
-  },
-}
-/** `gugu.messages`: the desktop's answer (`app-messages-core.ts`), as the person signed in to this page. */
-const messagesForApp = createAppMessages(sendPlatform)
-/** A cloud channel on this page's realtime client (signed in as the person; re-subscribed when it drops). */
-const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
-  const channel = subscribeAuthenticatedRealtimeChannel(
-    () => dataClient
-      .channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } })
-      .on('broadcast', { event }, (message) => onPayload((message.payload ?? {}) as Record<string, unknown>)),
-    `cloud:${topic}`,
-    { onSubscribed, reconnectWhenIdle: false },
-  )
-  return () => {
-    void unsubscribeAuthenticatedRealtimeChannel(channel)
-  }
-}
-/** `gugu.cloud`: the desktop's answer (`app-cloud-core.ts`), as the person signed in to this page. */
-const cloudForApp = createAppCloud({ account: () => sendPlatform.account(), channel: cloudChannel })
-
-const files = createAppFiles({
-  async resolveFile(ref, actorId, options) {
-    if (options.localOnly) return null;
-    if (!('id' in ref)) throw new AppFileError('invalid', 'A stored file must be resolved by its id');
-    const { resolveFile, fileReader, fileReadSignal } = await import('../../lib/fileAccess');
-    return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
-  },
-  // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
-  async claimant(typedName) {
-    const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
-    if (!candidate) return null
-    // The icon it declared for this kind of file (`fileIcons`), as this page re-encoded it (app-icon.ts) — as main does on the desktop.
-    const installed = installedNow()
-    const icon = installed.icons[fileIconKey(candidate.tabKind, candidate.suffix)] ?? null
-    return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, installed.locale).name, icon } }
-  },
-  async account() {
-    const token = getRendererAccessToken()
-    const userId = token ? userIdFromSupabaseAccessToken(token) : null
-    if (!token || !userId) throw new AppFileError('failed', 'Not signed in')
-    return { token, userId }
-  },
-  hasCapability: (extensionId, capability) =>
-    [...frames.values()].some((hosted) => hosted.binding.extensionId === extensionId && hosted.binding.capabilities.includes(capability)),
-  // Who people are, read the way the rest of this page reads them (the IM's one identity reader).
-  identities: async (_token, ids) =>
-    (await readDisplayIdentities(ids)).map((identity) => ({ id: identity.id, name: identity.display_name, avatar: identity.avatar, kind: identity.type })),
-  // Drawn here, as this page draws every face.
-  faces: memberFaces,
-  filesUrl: rendererFileServiceUrl,
-  warn: (message, data) => log.warn(data ?? {}, message),
-  sync: {
-    onPageRelease: (listener) => relay.onPageRelease(listener),
-    ensureFor: (asAgent) => { relay.ensureFor(asAgent) },
-    pageFor: (pageId) => {
-      const hosted = frames.get(pageId)
-      if (!hosted) throw new AppFileError('failed', 'This surface is gone')
-      return hosted.syncPage()
-    },
-    grant: (page, grant) => relay.grant(page, grant),
-    ungrant: (pageId, docName) => relay.ungrant(pageId, docName),
-    revoke: (pageId, reason, docNames) => relay.revoke(pageId, reason, docNames),
-  },
-})
 
 /** A chat document's place and the files its page names beside it, for its preview (chat-folder-preview-registration.ts). */
 export function chatDocumentPlace(itemId: string) {
@@ -1104,7 +949,6 @@ export function hostAppFrame(
     },
   }
 }
-
 
 declare const __GUGU_TIER__: string
 export const phoneLinkScheme = () => guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'undefined' ? undefined : __GUGU_TIER__, devLaunch: false })
