@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDevicesStore } from '../../store/devicesContext'
-import { useDisplayDevices } from '@/hooks/useAssistantHomeLabel'
+import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { partitionContactsByDevice, type ContactsDeviceScope } from './contactsByDevice'
 
 // #5019 通讯录的分组:本机 → 其他设备(各成一组) → (设备表未到时的)Agent → 个人 → 群组。只有我自己的 agent(myAgents)。

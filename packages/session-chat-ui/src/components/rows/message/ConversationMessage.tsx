@@ -133,20 +133,28 @@ export function ConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; 
   </Show>;
 }
 
+function conversationSenderTargetFor(
+  data: ChatMessage,
+  commands: ReturnType<typeof useCommands>,
+  self: ReturnType<typeof useSelfIdentity>,
+): MessageSenderTarget | null {
+  if (data.role === 'assistant') {
+    return conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() });
+  }
+  const facts = data.guguDelivery?.segments[0]?.facts;
+  return messageSenderTarget(facts) ?? (!facts && self()?.userId ? { kind: 'sender', userId: self()!.userId } : null);
+}
+
 function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   const self = useSelfIdentity();
   const commands = useCommands();
   const translate = useChatTranslator();
   const chatName = useChatName();
-  const facts = () => props.data.guguDelivery?.segments[0]?.facts;
   const subject = () => props.data.role === 'assistant';
   const measuredCtx = () => ({ ...props.ctx.measureCtx!(), selfIdentity: self(), commands: commands(), translate, chatName });
   const name = () => conversationSenderName(props.data, measuredCtx());
   const head = createMemo(() => headerLayout(props.data, measuredCtx()));
-  const senderTarget = (): MessageSenderTarget | null => {
-    if (subject()) return conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() });
-    return messageSenderTarget(facts()) ?? (!facts() && self()?.userId ? { kind: 'sender', userId: self()!.userId } : null);
-  };
+  const senderTarget = () => conversationSenderTargetFor(props.data, commands, self);
   const quoteLabel = (quote: NonNullable<ChatMessage['conversationReply']>) => replySenderLabel(quote, measuredCtx());
   const reference = () => <Show when={messageQuote(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
     head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;

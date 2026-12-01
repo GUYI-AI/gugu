@@ -18,7 +18,7 @@ import '@gugu/session-ui/theme/semantic.css';
 import '@gugu/session-ui/styles/base.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
-import '@/session/renderer/features/assistant/assistant-today.css';
+import '@/session/renderer/features/apps/app-conversation.css';
 import '@/mobile/phone-look.css';
 
 const TURN: TranscriptTurn = {

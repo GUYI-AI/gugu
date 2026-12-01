@@ -396,6 +396,10 @@ export async function ensureClaudeVault(root: string): Promise<void> {
   await mkdir(root, { recursive: true, mode: 0o700 });
 }
 
+function restoredVaultAccountMismatch(saved: Account | null, recorded: LiveState): boolean {
+  return (saved && saved.identity !== recorded.identity) || (!saved && !recorded.nativeVaultCleanup);
+}
+
 async function cleanRestoredClaudeVault(paths: ClaudeAuthSlotPaths, recorded: LiveState): Promise<boolean> {
   if (!recorded.identity) return false;
   const retries = paths.lockRetries ?? DEFAULT_LOCK_RETRIES;
@@ -419,7 +423,7 @@ async function cleanRestoredClaudeVault(paths: ClaudeAuthSlotPaths, recorded: Li
       const live = await readAccount(paths.nativeGlobalConfig);
       const saved = await readAccount(config);
       if (live?.identity !== recorded.identity || !oauthOf(await paths.store.read(native(paths))) ||
-        (saved && saved.identity !== recorded.identity) || (!saved && !recorded.nativeVaultCleanup)) return unverified();
+        restoredVaultAccountMismatch(saved, recorded)) return unverified();
       await paths.store.updateExisting(legacy, withoutOauth);
       if (saved) await mergeAccount(config, null, retries);
       if (recorded.nativeVaultCleanup) await recordLiveState(paths, { connectionId: NATIVE, identity: recorded.identity });

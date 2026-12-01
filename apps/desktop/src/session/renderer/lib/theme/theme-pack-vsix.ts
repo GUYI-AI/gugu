@@ -33,7 +33,7 @@ async function readJsonc(zip: JSZip, path: string): Promise<Record<string, unkno
   const file = zip.file(path);
   if (!file) throw new Error(`the extension package has no ${path}`);
   const errors: ParseError[] = [];
-  const value = parseJsonc(await file.async('string'), errors, { allowTrailingComma: true });
+  const value: unknown = parseJsonc(await file.async('string'), errors, { allowTrailingComma: true });
   if (!value || typeof value !== 'object') throw new Error(`${path} is not a JSON object`);
   return value as Record<string, unknown>;
 }

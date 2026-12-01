@@ -11,7 +11,7 @@ import { IconButton } from '@/components/ui/IconButton'
 import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Sheet } from '@/components/ui/Sheet'
-import { withoutAssistantHome } from '@/lib/assistantHome'
+import { withoutCloudComputer } from '@/lib/cloudComputerDevice'
 import { ChevronLeft } from '@/lib/icons'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
@@ -41,7 +41,7 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   const homeId = cloudSnapshotOf(useCloudComputer())?.deviceId ?? null
   const { desktopDevices, thisPhone } = useMemo(() => {
     const endpoints = [...devices, ...(phones ?? [])]
-    const desktopDevices = deviceMachines(withoutAssistantHome(endpoints.filter(device => !isPhoneDevice(device)), homeId))
+    const desktopDevices = deviceMachines(withoutCloudComputer(endpoints.filter(device => !isPhoneDevice(device)), homeId))
       .map(machine => machine.device)
     return { desktopDevices, thisPhone: endpoints.find(device => device.is_current_device && isPhoneDevice(device)) ?? null }
   }, [devices, phones, homeId])

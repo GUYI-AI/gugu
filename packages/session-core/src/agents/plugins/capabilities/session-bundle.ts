@@ -83,7 +83,6 @@ export {
 } from './session-bundle-extension';
 export {
   MODEL_CONFIG_DIALECT,
-  MODEL_CONFIG_DIALECTS,
   type ModelConfigDialect,
   type PlatformCallableRoutes,
   type SessionAutonomyCapability,

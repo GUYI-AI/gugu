@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { SessionpageSessionSendRequest } from '@gugu/session-core/session-record/contract';
 import type { TurnAnnotation, PromptAttachment } from '@gugu/session-core/acp/client';
+import type { SessionMessageDelivery } from '@shared/core/sessions/sessions';
 import { readAcceptedMessage } from '../sessions/sendMessage';
 import { runtimeForkInput } from '../sessions/session-life-forks';
 import { inspectCreationInputCustody, type CreationCustodyEvidence } from './creation-attachment-recovery';
@@ -23,6 +24,13 @@ export function sameInput(a: InputAdmissionPayload, b: InputAdmissionPayload): b
     && isDeepStrictEqual(a.annotations ?? [], b.annotations ?? []);
 }
 
+/** Message metadata as written by the send path (`sourceInput`) and the pending queue (`delivery`). */
+type ReceiptMetadata = {
+  kind: string;
+  sourceInput?: { text: string; files?: SessionMessageDelivery['files']; attachments?: SessionMessageDelivery['attachments']; annotations?: SessionMessageDelivery['annotations'] };
+  delivery?: SessionMessageDelivery;
+};
+
 /** A lost ACK cannot undo custody. Check the original receipt before refusing a replay. */
 export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 'uncertain' | null {
   if (!input.clientMessageId) return null;
@@ -32,7 +40,7 @@ export function priorInputAdmission(input: InputAdmissionPayload): 'accepted' | 
   const receipt = readAcceptedMessage(input.clientMessageId);
   if (!receipt) return null;
   if (receipt.sessionId !== input.conversationId || receipt.sender !== 'user') return 'uncertain';
-  const metadata = receipt.metadata ? JSON.parse(receipt.metadata) : null;
+  const metadata: ReceiptMetadata | null = receipt.metadata ? JSON.parse(receipt.metadata) : null;
   if (metadata?.kind !== 'ordinary-message' && metadata?.kind !== 'session-direct') return 'uncertain';
   const original = metadata.sourceInput ?? { text: receipt.content, files: metadata.delivery?.files, attachments: metadata.delivery?.attachments, annotations: metadata.delivery?.annotations };
   return sameInput(input, { ...input, ...original, steerIfBusy: metadata.delivery?.steerIfBusy }) ? 'accepted' : 'uncertain';

@@ -2,11 +2,12 @@ import { useContext, useEffect, useRef, type RefObject, type CSSProperties, type
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
+import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
-import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
+import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -46,7 +47,7 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
-  const managedFile = (meta.source.kind === 'item' || meta.source.kind === 'message' || meta.source.kind === 'attachment') && !isRenderableImage(meta.fileName, meta.mimeType)
+  const managedFile = isManagedAttachmentFile(meta)
   const near = useNearViewport(box, managedFile)
   const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(meta.source), meta.source] : null, { read: near })
   const metadata = { data: reading.state === 'value' ? reading.value : undefined, isError: reading.state === 'error' }
@@ -56,20 +57,11 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   useEffect(() => { if (changed) void attachmentState.refresh(sourceKey) }, [changed, sourceKey])
   const upload = useAttachmentUploadProgress(messageId)
   const caption = meta.caption ? <Markdown trust="chat" content={meta.caption} onAccent={isMine} /> : null
-  if (metadata.data?.status === 'pending' || metadata.data?.status === 'failed') return <div ref={box} className={FIT_BUBBLE} data-attachment-pending={metadata.data.status === 'pending' || undefined}>
-    <FileAttachmentCard file={meta} isMine={isMine} onOpen={upload?.failed ? upload.retry : undefined}
-      details={failedReason(upload, t) ?? t(upload?.failed && upload.retry ? 'attachmentView.uploadFailed' : metadata.data.status === 'failed' ? 'attachmentView.senderUploadFailed' : pendingLabel(isMine, upload))} />{caption}</div>
-  if (metadata.data?.status === 'missing') return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileMissing')} />{caption}</div>
-  if (metadata.data?.status === 'expired') return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><ExpiredAttachmentCard meta={meta} messageId={messageId} isMine={isMine} />{caption}</div>
-  if (metadata.data?.status === 'gone' || metadata.isError) return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine}
-    details={t(metadata.isError ? 'attachmentView.fileUnavailable' : 'attachmentView.fileGone')} />{caption}</div>
+  const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
+  if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
-  // A row not delivered yet reads the file this device sent, while it uploads and if it failed. A preview this run did not
-  // make (a row restored after a restart) has no bytes behind it any more.
-  if (meta.source.kind === 'url' && meta.source.url.startsWith('blob:')) {
-    if (!sentFileCopy(meta.source)) return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileUnavailable')} />{caption}</div>
-    if (!renderable) return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} onOpen={() => onOpenFile?.(meta)} />{caption}</div>
-  }
+  const fromLocalPreview = localPreviewCard({ meta, isMine, box, caption, renderable, onOpenFile, t })
+  if (fromLocalPreview) return fromLocalPreview
   // App 包:按这条消息装(发布者就是发送者,装的时候由宿主读这条消息)。
   if (isExtensionBundle(meta) && meta.source.kind !== 'gone' && meta.source.kind !== 'attachment' && meta.source.kind !== 'session-file') return <div ref={box} className={FIT_BUBBLE}><ExtensionBundleCard meta={meta} card={{ source: meta.source, messageId }} isMine={isMine} senderName={senderName} chatId={chatId} />{caption}</div>
   if (meta.source.kind === 'gone') {
@@ -82,7 +74,62 @@ export function MediaAttachmentBubble({ meta, messageId, isMine, onOpenFile, sen
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} versionLabel={versionLabel} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
 
-function InlineImage({ meta, messageId, chatId, isMine }: { meta: ParsedAttachment; messageId: string; chatId?: string; isMine: boolean }) {
+function isManagedAttachmentFile(meta: ParsedAttachment) {
+  return (meta.source.kind === 'item' || meta.source.kind === 'message' || meta.source.kind === 'attachment') && !isRenderableImage(meta.fileName, meta.mimeType)
+}
+
+function uploadCardDetails(status: 'pending' | 'failed', isMine: boolean, upload: AttachmentUploadProgress | undefined, t: TFunction<'messaging'>) {
+  return failedReason(upload, t) ?? t(upload?.failed && upload.retry ? 'attachmentView.uploadFailed' : status === 'failed' ? 'attachmentView.senderUploadFailed' : pendingLabel(isMine, upload))
+}
+
+interface AttachmentCardContext {
+  meta: ParsedAttachment
+  isMine: boolean
+  box: RefObject<HTMLDivElement | null>
+  caption: ReactNode
+  t: TFunction<'messaging'>
+}
+
+function attachmentCardFromMetadata({
+  meta, messageId, isMine, box, caption, metadata, upload, t,
+}: AttachmentCardContext & {
+  messageId: string
+  metadata: { data: FileMetadata | undefined; isError: boolean }
+  upload: AttachmentUploadProgress | undefined
+}) {
+  if (metadata.data?.status === 'pending' || metadata.data?.status === 'failed') return <div ref={box} className={FIT_BUBBLE} data-attachment-pending={metadata.data.status === 'pending' || undefined}>
+    <FileAttachmentCard file={meta} isMine={isMine} onOpen={upload?.failed ? upload.retry : undefined}
+      details={uploadCardDetails(metadata.data.status, isMine, upload, t)} />{caption}</div>
+  if (metadata.data?.status === 'missing') return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileMissing')} />{caption}</div>
+  if (metadata.data?.status === 'expired') return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><ExpiredAttachmentCard meta={meta} messageId={messageId} isMine={isMine} />{caption}</div>
+  if (metadata.data?.status === 'gone' || metadata.isError) return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine}
+    details={t(metadata.isError ? 'attachmentView.fileUnavailable' : 'attachmentView.fileGone')} />{caption}</div>
+  return null
+}
+
+function localPreviewCard({
+  meta, isMine, box, caption, renderable, onOpenFile, t,
+}: AttachmentCardContext & {
+  renderable: boolean
+  onOpenFile?: (meta: ParsedAttachment) => void
+}) {
+  // A row not delivered yet reads the file this device sent, while it uploads and if it failed. A preview this run did not
+  // make (a row restored after a restart) has no bytes behind it any more.
+  if (meta.source.kind === 'url' && meta.source.url.startsWith('blob:')) {
+    if (!sentFileCopy(meta.source)) return <div ref={box} className={FIT_BUBBLE} data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileUnavailable')} />{caption}</div>
+    if (!renderable) return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} onOpen={() => onOpenFile?.(meta)} />{caption}</div>
+  }
+  return null
+}
+
+interface InlineImageProps {
+  meta: ParsedAttachment
+  messageId: string
+  chatId?: string
+  isMine: boolean
+}
+
+function InlineImage({ meta, messageId, chatId, isMine }: InlineImageProps) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   // Observed in either state: a sending row is drawn from its local preview without ever being pending.
@@ -106,8 +153,6 @@ function InlineImage({ meta, messageId, chatId, isMine }: { meta: ParsedAttachme
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sourceKey 就是 meta.source 的身份
   }, [ready, sourceKey, meta.fileName, meta.mimeType, chatId, messageId, size?.width, size?.height])
 
-  if (view.status === 'gone') return <span className="contents" data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} /></span>
-  if (view.status === 'missing') return <FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileMissing')} />
   const picture = (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) =>
     <Button ref={box as RefObject<HTMLButtonElement>} variant="ghost" size="icon" onClick={(e) => onClick(e.currentTarget.querySelector('img') as HTMLImageElement)} style={{ display: 'block', width: 'auto', minHeight: 0, padding: 0, border: 'none', background: arrived ? 'var(--muted)' : 'none', cursor: 'zoom-in', position: 'relative', ...imageStyle }}>
       <img
@@ -118,13 +163,37 @@ function InlineImage({ meta, messageId, chatId, isMine }: { meta: ParsedAttachme
         className={arrived ? 'chat-inline-image chat-inline-image--arrived' : 'chat-inline-image'}
         style={imageStyle ? { position: 'absolute', inset: 0, width: '100%', height: '100%' } : undefined}
         // The sending row's own preview paints with its bubble (as before); fetched thumbnails decode off the main thread.
-        decoding={'link' in view && view.link ? 'async' : 'sync'}
+        decoding={inlineImageDecoding(view)}
       />
       {children}
     </Button>
+  const fallback = unavailableInlineImage({
+    meta, messageId, isMine, view, holder, picture, t,
+    notifyExpired: () => toast(t('attachmentView.originalExpired'), 'info'),
+  })
+  if (fallback) return fallback
+  if (view.status === 'ready') return picture(view.objectUrl, !!view.arrived, openImageFromThumb, isMine && <AttachmentUploadOverlay messageId={messageId} />)
+  if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
+    className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>
+  return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} className="chat-inline-image chat-inline-image--pending" style={imageStyle} />
+}
+
+function inlineImageDecoding(view: AttachmentView) {
+  return 'link' in view && view.link ? 'async' : 'sync'
+}
+
+function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture, t, notifyExpired }: Pick<InlineImageProps, 'meta' | 'messageId' | 'isMine'> & {
+  view: AttachmentView
+  holder: Extract<AttachmentView, { status: 'failed' }>['holder']
+  picture: (objectUrl: string, arrived: boolean, onClick: (image: HTMLImageElement) => void, children?: ReactNode) => ReactNode
+  t: TFunction<'messaging'>
+  notifyExpired: () => void
+}) {
+  if (view.status === 'gone') return <span className="contents" data-attachment-unavailable><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} /></span>
+  if (view.status === 'missing') return <FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileMissing')} />
   // The original's cloud copy expired; its preview did not. Opening it says so.
   if (view.status === 'expired') return <span className="contents" data-attachment-unavailable><ExpiredAttachmentCard meta={meta} messageId={messageId} isMine={isMine}>
-    {view.objectUrl && picture(view.objectUrl, false, () => toast(t('attachmentView.originalExpired'), 'info'))}</ExpiredAttachmentCard></span>
+    {view.objectUrl && picture(view.objectUrl, false, notifyExpired)}</ExpiredAttachmentCard></span>
   if (view.status === 'unsent') return <FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.senderUploadFailed')} />
   if (view.status === 'failed') {
     return (
@@ -135,10 +204,7 @@ function InlineImage({ meta, messageId, chatId, isMine }: { meta: ParsedAttachme
       />
     )
   }
-  if (view.status === 'ready') return picture(view.objectUrl, !!view.arrived, openImageFromThumb, isMine && <AttachmentUploadOverlay messageId={messageId} />)
-  if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
-    className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>
-  return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} className="chat-inline-image chat-inline-image--pending" style={imageStyle} />
+  return null
 }
 
 function fitInline(width: number, height: number): { width: number; height: number } {

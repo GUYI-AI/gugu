@@ -1,4 +1,4 @@
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import type { ExtensionOrigin } from './upgrade';
 
 /**
@@ -53,7 +53,7 @@ export type CloudHeard = { subscribed: true } | { payload: Record<string, unknow
 export function createAppCloud(platform: { account(): Promise<{ token: string }>; channel?: CloudChannel }) {
   async function client() {
     const { token } = await platform.account();
-    return createGuguSupabaseClient({ schema: 'public', headers: { Authorization: `Bearer ${token}` } });
+    return createBearerSupabaseClient(token, 'public');
   }
   const answer = (result: { data: unknown; error: { message: string } | null }) => {
     // The database's reason word is the message: the App says it in its own words.

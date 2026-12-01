@@ -13,7 +13,7 @@ import { importProjectFile } from '../../../../projectFileImport';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
 const fixture = vi.hoisted(() => ({ root: '' }));
-vi.mock('./app-files', () => ({ localRootOf: async () => ({ workspaceRoot: fixture.root, recordedRoot: fixture.root }) }));
+vi.mock('./app-workspace-location', () => ({ localRootOf: async () => ({ workspaceRoot: fixture.root, recordedRoot: fixture.root }) }));
 let root: string;
 let secret: string;
 let surface: LocalSurface;

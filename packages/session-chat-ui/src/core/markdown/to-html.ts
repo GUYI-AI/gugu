@@ -186,9 +186,7 @@ function hasPendingStrong(nodes: readonly Nodes[]): boolean {
   return false;
 }
 
-/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
-/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+function transcriptHast(tree: Root) {
   const artifacts: RootContent[] = [];
   const mentions: MdastMention[] = [];
   const children = tree.children.map((child): RootContent => {
@@ -210,6 +208,13 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       },
     } as never,
   }) as HastRoot;
+  return { artifacts, mentions, hast };
+}
+
+/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
+/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
+export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+  const { artifacts, mentions, hast } = transcriptHast(tree);
   const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
@@ -282,6 +287,19 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
   return toHtml(rehype.runSync(hast as never) as unknown as HastRoot);
 }
 
+function isDisplayMath(node: Element): boolean {
+  return node.tagName === 'pre' && node.children.some((child) =>
+    child.type === 'element' && (child.properties.className as string[] | undefined)?.includes('language-math'));
+}
+
+/** The body's lines, excluding a code block's opening fence and any matching closing fence. */
+function codeBodyLines(lines: readonly string[], { start, end }: NonNullable<Element['position']>, inPre: boolean) {
+  const fence = inPre ? /^(`{3,}|~{3,})/.exec(lines[start.line - 1]?.slice(start.column - 1) ?? '')?.[1] : undefined;
+  const closed = !!fence && end.line > start.line && (lines[end.line - 1]?.trim().startsWith(fence) ?? false);
+  const first = start.line + (fence ? 1 : 0);
+  return { first, last: Math.max(first, end.line - (closed ? 1 : 0)) };
+}
+
 /**
  * `sourceLines`: each top-level block — and each list item and table row in it, the blocks a line is picked in — says
  * the lines of the given text it was written on: `data-line="3-5"` (from 1), so a page can find a line's block and a
@@ -296,8 +314,6 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
  */
 function rehypeSourceLines(lineOf: (line: number) => number, source: string) {
   const lines = source.split(/\r?\n/);
-  const isMath = (node: Element) =>
-    node.tagName === 'pre' && node.children.some((c) => c.type === 'element' && (c.properties.className as string[] | undefined)?.includes('language-math'));
   const sourceMarks = (first: number, last: number) => ({ dataFileSourceStart: lineOf(first), dataFileSourceEnd: lineOf(last) });
   const stamp = (nodes: ElementContent[] | HastRoot['children'], top: boolean, inPre: boolean) => {
     nodes.forEach((node, i) => {
@@ -309,15 +325,13 @@ function rehypeSourceLines(lineOf: (line: number) => number, source: string) {
       if (node.type !== 'element') return;
       if (node.position && (top || node.tagName === 'li' || node.tagName === 'tr')) {
         const dataLine = `${lineOf(node.position.start.line)}-${lineOf(node.position.end.line)}`;
-        if (isMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine, ...sourceMarks(node.position.start.line, node.position.end.line) }, children: [node] };
+        if (isDisplayMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine, ...sourceMarks(node.position.start.line, node.position.end.line) }, children: [node] };
         else node.properties = { ...node.properties, dataLine };
       }
       // Code and math renderers consume their raw text: their element says the lines, their text stays as it is.
       if (node.tagName === 'code' && node.position) {
-        const { start, end } = node.position;
-        const fence = inPre ? /^(`{3,}|~{3,})/.exec(lines[start.line - 1]?.slice(start.column - 1) ?? '')?.[1] : undefined;
-        const closed = !!fence && end.line > start.line && (lines[end.line - 1]?.trim().startsWith(fence) ?? false);
-        const marks = sourceMarks(start.line + (fence ? 1 : 0), Math.max(start.line + (fence ? 1 : 0), end.line - (closed ? 1 : 0)));
+        const { first, last } = codeBodyLines(lines, node.position, inPre);
+        const marks = sourceMarks(first, last);
         // KaTeX replaces an inline formula's `code` whole: its lines go on a span around it.
         if (!inPre && (node.properties.className as string[] | undefined)?.includes('language-math')) nodes[i] = element('span', marks, [node]);
         else node.properties = { ...node.properties, ...marks };

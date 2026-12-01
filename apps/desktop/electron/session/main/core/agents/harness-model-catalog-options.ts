@@ -60,7 +60,7 @@ export function describe(state: HarnessCatalogState): string {
 /** ACP `AvailableCommand`s as the session reducer keeps them (name, description, the input hint). */
 export function toCommands(raw: unknown): SessionCommandDefinition[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry) => {
+  return raw.flatMap((entry: unknown) => {
     const command = entry as { name?: unknown; description?: unknown; input?: { hint?: unknown } | null } | null;
     if (typeof command?.name !== 'string' || !command.name) return [];
     const hint = typeof command.input?.hint === 'string' ? command.input.hint : undefined;

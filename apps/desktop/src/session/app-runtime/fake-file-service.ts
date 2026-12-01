@@ -173,38 +173,7 @@ export class FakeService {
     const type = decoding.readVarUint(decoder);
     const { docName } = splitRoutingKey(key);
     if (type === FRAME_TYPE.Auth) {
-      if (this.refuseAuth) {
-        this.post({ t: 'denied', key, reason: 'key-in-use' });
-        return;
-      }
-      const epoch = this.superseded.get(docName);
-      if (epoch !== undefined) {
-        this.queued.delete(key);
-        this.closedKeys.add(key);
-        this.refusing.add(key);
-        const refusal = encoding.createEncoder();
-        encoding.writeVarString(refusal, key);
-        encoding.writeVarUint(refusal, FRAME_TYPE.Auth);
-        encoding.writeVarUint(refusal, AUTH_PERMISSION_DENIED);
-        encoding.writeVarString(refusal, `stale-epoch:${epoch}`);
-        const data = encoding.toUint8Array(refusal).slice().buffer;
-        // Heard from the moment it is delivered: what the page sends from then on — its reaction too — comes after it.
-        setTimeout(() => {
-          this.refusing.delete(key);
-          this.toPage?.({ data });
-        }, 0);
-        return;
-      }
-      this.keys.add(key);
-      this.closedKeys.delete(key);
-      this.send(key, (e) => {
-        encoding.writeVarUint(e, FRAME_TYPE.Auth);
-        encoding.writeVarUint(e, AUTHENTICATED);
-        encoding.writeVarString(e, 'read-write');
-      });
-      const held = this.queued.get(key) ?? [];
-      this.queued.delete(key);
-      for (const frame of held) this.fromPage(frame);
+      this.answerAuth(key, docName);
       return;
     }
     if (this.refusing.has(key)) return;
@@ -253,6 +222,42 @@ export class FakeService {
       return;
     }
     this.ack(key);
+  }
+
+  /** `fromPage`'s answer to an Auth frame on `key` (of `docName`). */
+  private answerAuth(key: string, docName: string): void {
+    if (this.refuseAuth) {
+      this.post({ t: 'denied', key, reason: 'key-in-use' });
+      return;
+    }
+    const epoch = this.superseded.get(docName);
+    if (epoch !== undefined) {
+      this.queued.delete(key);
+      this.closedKeys.add(key);
+      this.refusing.add(key);
+      const refusal = encoding.createEncoder();
+      encoding.writeVarString(refusal, key);
+      encoding.writeVarUint(refusal, FRAME_TYPE.Auth);
+      encoding.writeVarUint(refusal, AUTH_PERMISSION_DENIED);
+      encoding.writeVarString(refusal, `stale-epoch:${epoch}`);
+      const data = encoding.toUint8Array(refusal).slice().buffer;
+      // Heard from the moment it is delivered: what the page sends from then on — its reaction too — comes after it.
+      setTimeout(() => {
+        this.refusing.delete(key);
+        this.toPage?.({ data });
+      }, 0);
+      return;
+    }
+    this.keys.add(key);
+    this.closedKeys.delete(key);
+    this.send(key, (e) => {
+      encoding.writeVarUint(e, FRAME_TYPE.Auth);
+      encoding.writeVarUint(e, AUTHENTICATED);
+      encoding.writeVarString(e, 'read-write');
+    });
+    const held = this.queued.get(key) ?? [];
+    this.queued.delete(key);
+    for (const frame of held) this.fromPage(frame);
   }
 
   /** The sync frames held back (`holdSync`), handled now in the order they came. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASSISTANT_BINDING_ARGS, pickAssistant } from '@gugu/core/shared/assistantProvision';
+import { ASSISTANT_BINDING_ARGS, pickAssistant } from '@gugu/core/shared/retiredAssistant';
 
 describe('account App binding identity', () => {
   it('reads the one live binding returned by the owner-scoped RPC without a provision marker', () => {

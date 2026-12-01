@@ -13,7 +13,7 @@ export function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOut
   return { kind: 'done', reason: stopReason };
 }
 
-export function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
+function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
   switch (reason) {
     case 'interrupted_for_message':
       return 'cancelled';
