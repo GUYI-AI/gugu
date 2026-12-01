@@ -22,9 +22,15 @@ function setup() {
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-reload-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createSessionReloadHandler = runInNewContext(`${helperJs}\nexports.createSessionReloadHandler`, {
+    Error, exports: {}, require: () => ({ requiredIpcString, codexStartupKind, sessionContextChoiceSchema: { parse } }),
+  })
   runInNewContext(outputText, {
-    Error, handleShellChannel, loadEmdashBridge, requiredIpcString, codexStartupKind,
-    sessionContextChoiceSchema: { parse }, SESSIONPAGE_SESSION_RELOAD_CHANNEL: 'session-reload',
+    handleShellChannel, loadEmdashBridge, createSessionReloadHandler, SESSIONPAGE_SESSION_RELOAD_CHANNEL: 'session-reload',
   })
   const [channel, handler] = handleShellChannel.mock.calls[0]
   return {
