@@ -9,6 +9,8 @@ const MAIN = fileURLToPath(new URL('../../../apps/desktop/electron/main.ts', imp
 const EXTRACTED: Record<string, string> = {
   registerWindowChromeIpcHandlers: './window-chrome-ipc.ts',
   registerAccountSessionIpcHandlers: './account-session-ipc.ts',
+  registerSessionpageShellIpcHandlers: './sessionpage-shell-ipc.ts',
+  registerSessionpageAgentIpcHandlers: './sessionpage-shell-ipc.ts',
 }
 
 describe('main.ts IPC registration sites', () => {
