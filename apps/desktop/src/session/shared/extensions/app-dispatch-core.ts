@@ -58,6 +58,10 @@ export function dispatchTargetOf(to: unknown): DispatchTarget | null {
     if (typeof agent !== 'string' || !USER_ID.test(agent)) return invalid("to.agent is an agent's id, user:<uuid>");
     return named(chat) || named(member) ? invalid(shape) : { agent };
   }
+  return chatTargetOf(chat, member);
+}
+
+function chatTargetOf(chat: unknown, member: unknown): DispatchTarget {
   if (typeof chat !== 'string' || !UUID.test(chat)) return invalid("to.chat is a chat's id, as getContext() gives it");
   if (!named(member)) return { chat };
   if (typeof member !== 'string' || !USER_ID.test(member)) return invalid("to.member is a member's id, user:<uuid> — as gugu.chats.members() gives it");
