@@ -538,7 +538,9 @@ describe('session orchestration', () => {
       const actual = await vi.importActual<typeof import('./sendMessage')>('./sendMessage');
       const { noopLogger } = await import('@gugu/session-shared/logger');
       const { AutomationScheduler } = await import('../automations/automation-scheduler');
+      const { setAgentScheduleDelivery } = await import('../automations/actions/deliverToAgent');
       const { createAgentSchedule, getAutomation } = await import('../automations/repo');
+      setAgentScheduleDelivery(messageSessionDeliveryFrom);
       type Adapter = import('./session-life-adapter').LegAdapter;
       type Stage = import('@gugu/core/local/session-life/types').StageName;
       type Out = import('@gugu/core/local/session-life/types').StageOut;
