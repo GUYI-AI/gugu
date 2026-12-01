@@ -71,7 +71,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       else beat()
     }
     const stopNative = desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, onPublication)
-    const onPhone = (event: Event) => onPublication((event as CustomEvent).detail)
+    const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
     // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
     const unbindProbe = bindBackendProbe(beat)
