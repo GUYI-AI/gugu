@@ -1,10 +1,12 @@
 import type { TaskCard } from '@gugu/core/shared/ui/taskCardModels'
-import { isScreenView } from '../../session/renderer/app/screen-layout-actions'
-import { appState } from '../../session/renderer/lib/stores/app-state'
+import { openSessionWithinChat } from '../../session/renderer/features/sidebar/sidebar-session-item'
 import { followLink } from '../../lib/guguLinks'
 
-/** 任务卡打开它的任务:与其他入口同一条路;本机卡在屏幕视图上并排打开,保留当前布局(只有任务卡这样)。 */
-export function openTaskCardSession(task: Pick<TaskCard, 'projectId' | 'sessionId'>, local = true): void {
-  const beside = local && isScreenView(appState.navigation.currentViewId)
-  followLink({ kind: 'session', sessionId: task.sessionId, ...(local ? { projectId: task.projectId } : {}), ...(beside ? { beside: true } : {}) })
+/**
+ * A task card opens its task the way the agent's row in the chat's inner column does (⌘/Ctrl-click: beside, as that row's).
+ * Another machine's task is found through the link path.
+ */
+export function openTaskCardSession(task: Pick<TaskCard, 'projectId' | 'sessionId'>, local = true, beside = false): void {
+  if (local) openSessionWithinChat(task.projectId, task.sessionId, beside)
+  else followLink({ kind: 'session', sessionId: task.sessionId, ...(beside ? { beside: true } : {}) })
 }

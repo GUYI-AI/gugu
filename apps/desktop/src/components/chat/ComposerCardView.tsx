@@ -88,7 +88,7 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
       title={task ? t('message.taskCard.task') : `${t('message.taskCard.schedule')}: ${card.type === 'schedule' ? card.scheduleLabel : ''}`}
       time={time}
       text={card.text}
-      onOpen={openable ? () => (onOpenTopic ? onOpenTopic() : openTaskCardSession(task, place.local === true)) : undefined}
+      onOpen={openable ? ({ beside } = {}) => (onOpenTopic ? onOpenTopic() : openTaskCardSession(task, place.local === true, beside)) : undefined}
       links={!!onOpenFile}
     >
       {task?.files?.length ? (
@@ -127,8 +127,8 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
   title: string
   time: ReactNode
   text: string
-  /** 给了 = 整张卡可点(打开它的会话、话题或详情)。 */
-  onOpen?: () => void
+  /** 给了 = 整张卡可点(打开它的会话、话题或详情);`beside`:⌘/Ctrl 点。 */
+  onOpen?: (options?: { beside?: boolean }) => void
   /** 分步引导定位这张卡用的锚点。 */
   tour?: string
   /** The card holds its own links (a task's files): so it is not a button element around them. */
@@ -149,7 +149,7 @@ export function ComposerCardFrame({ cardType, mark, title, time, text, onOpen, t
       data-card-type={cardType}
       data-tour={tour}
       title={onOpen ? t('message.taskCard.open') : undefined}
-      onClick={onOpen}
+      onClick={onOpen && (event => onOpen({ beside: event.metaKey || event.ctrlKey }))}
       className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
     >
       <span className="flex h-6 items-center gap-2">

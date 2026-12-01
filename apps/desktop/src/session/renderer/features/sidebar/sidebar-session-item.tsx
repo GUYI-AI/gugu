@@ -106,6 +106,14 @@ export function openSidebarSession(projectId: string, sessionId: string, beside 
   openSessionInSessionWhenReady({ projectId, sessionId });
 }
 
+/**
+ * A session opened from inside a chat — a row of a group's inner column, a task card in the chat — opens the way its row
+ * does, and the screen stays that chat's (screen-layout `entry`).
+ */
+export function openSessionWithinChat(projectId: string, sessionId: string, beside = false): void {
+  screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside));
+}
+
 /** 侧栏里的一条会话(#6264 别的机器上的会话也是这一行:同一张会话表、点开同一个任务视图)。 */
 export const SidebarSessionItem = observer(function SidebarSessionItem({
   projectId,
@@ -198,9 +206,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     manifestsLoaded: installed.state === 'value',
   });
 
-  // A row of the inner column (a group's agents) opens inside that group: the screen stays the group's (screen-layout `entry`).
   const openSession = ({ beside = false }: { beside?: boolean } = {}) =>
-    rowVariant === 'section' ? screenLayout.withinEntry(() => openSidebarSession(projectId, sessionId, beside)) : openSidebarSession(projectId, sessionId, beside);
+    rowVariant === 'section' ? openSessionWithinChat(projectId, sessionId, beside) : openSidebarSession(projectId, sessionId, beside);
 
   const cursor = sessionKeyboardNav.cursor;
   const isCursor = cursor?.kind === 'conversation' && cursor.sessionId === sessionId;

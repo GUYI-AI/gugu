@@ -116,7 +116,7 @@ export function AppMenuEvents() {
           disposers.add(groupEntry);
           return;
         }
-        // A task card on the screen view: beside what is there, the layout kept.
+        // A ⌘/Ctrl-clicked session link on the screen view: beside what is there, the layout kept.
         if (beside && sessionId && isScreenView(appState.navigation.currentViewId)) {
           disposers.add(openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showSessionBeside({ projectId, sessionId }) }));
           return;

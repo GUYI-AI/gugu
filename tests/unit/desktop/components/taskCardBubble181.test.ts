@@ -261,12 +261,15 @@ describe('task card resource access', () => {
     const remote = harness.container.querySelector<HTMLButtonElement>('[data-testid="composer-card"]')!
     expect(remote.tagName).toBe('BUTTON')
     await act(async () => { remote.click() })
-    expect(cardOpen.open).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: CARD.sessionId }), false)
+    expect(cardOpen.open).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: CARD.sessionId }), false, false)
     // Which computer this is comes from the account's device list (its current-device row).
     await act(async () => { devicesModel.set([], [{ device_id: 'device-1', is_current_device: true } as Device]) })
     await renderCard(true)
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="composer-card"]')!.click() })
-    expect(cardOpen.open).toHaveBeenLastCalledWith(CARD, true)
+    expect(cardOpen.open).toHaveBeenLastCalledWith(CARD, true, false)
+    // ⌘/Ctrl-click: beside, as a row's ⌘-click.
+    await act(async () => { harness.container.querySelector('[data-testid="composer-card"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })) })
+    expect(cardOpen.open).toHaveBeenLastCalledWith(CARD, true, true)
   })
 
   it('names the other owner and says it cannot be viewed, without opening a task', async () => {
@@ -337,6 +340,6 @@ describe('task card resource access', () => {
     expect(harness.container.textContent).not.toContain(CARD.machineLabel)
     await act(async () => { devicesModel.set([], [{ device_id: 'device-1', is_current_device: true } as Device]) })
     await act(async () => { harness.container.querySelector<HTMLButtonElement>('[data-testid="composer-card"]')!.click() })
-    expect(cardOpen.open).toHaveBeenLastCalledWith(CARD, true)
+    expect(cardOpen.open).toHaveBeenLastCalledWith(CARD, true, false)
   })
 })

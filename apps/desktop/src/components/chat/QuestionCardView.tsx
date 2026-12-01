@@ -95,7 +95,7 @@ export function QuestionCardView({ card, chatId, messageId, agentUserId, time, m
       data-testid="composer-card"
       data-card-type="question"
       title={openable ? t('message.taskCard.open', { ns: 'messaging' }) : undefined}
-      onClick={openable ? () => openTaskCardSession(card) : undefined}
+      onClick={openable ? event => openTaskCardSession(card, true, event.metaKey || event.ctrlKey) : undefined}
       className="box-border flex w-[300px] max-w-full flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-primary)] p-3 text-left data-[openable]:cursor-pointer data-[openable]:hover:border-[var(--border-strong)]"
     >
       <span className="flex h-6 items-center gap-2">
