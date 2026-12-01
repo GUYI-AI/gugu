@@ -9,7 +9,7 @@ import type { ComposerNotification, NotificationMember } from './composerNotific
 import './composer-notification.css'
 
 function Face({ member, size = 20 }: { member: NotificationMember; size?: number }) {
-  return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} still />
+  return <Avatar name={member.name} seed={member.id} avatarUrl={member.avatar} isAgent={member.type === 'agent'} size={size} />
 }
 
 export function ComposerNotificationControl({ preview, onMention }: {
