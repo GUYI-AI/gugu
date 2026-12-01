@@ -75,7 +75,7 @@ function PromptRow({
 }
 
 /** An App's prompt: edit the person's own version, hide it, or go back to the App's. One row for the library page and the App's settings page. */
-export function AppPromptListRow({ prompt, actions, disabled }: { prompt: AppPromptRow; actions: PromptLibraryActions; disabled: boolean }) {
+function AppPromptListRow({ prompt, actions, disabled }: { prompt: AppPromptRow; actions: PromptLibraryActions; disabled: boolean }) {
   return <MultiLineListItem className="py-3"><AppPromptBody prompt={prompt} actions={actions} disabled={disabled} /></MultiLineListItem>;
 }
 

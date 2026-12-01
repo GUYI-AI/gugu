@@ -22,7 +22,7 @@ export interface BrowserState {
   ephemeral?: true;
 }
 
-export interface BrowserOpenArgs {
+interface BrowserOpenArgs {
   initialUrl?: string;
   workspaceStart?: true;
 }

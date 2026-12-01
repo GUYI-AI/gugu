@@ -29,7 +29,7 @@ import { rendererLogger } from '@/lib/log';
  *  · 跑这家「不靠回跳」的登录方式(设备码 / 把码贴回终端)—— 浏览器在这台电脑上,回跳到不了那台机器;
  *  · 这家没有这种登录方式时,不起终端,如实说「到那台机器的终端里敲哪条命令」。
  */
-export type AgentSignInRemoteTarget = {
+type AgentSignInRemoteTarget = {
   deviceId: string;
   deviceLabel: string;
   /** 这家声明了不靠回跳的登录方式(`headlessArgs`)。 */
@@ -39,7 +39,7 @@ export type AgentSignInRemoteTarget = {
 };
 
 /** 一步登录:哪个方法、哪个程序、怎么登。 */
-export type AgentSignInStep = {
+type AgentSignInStep = {
   methodId: string;
   /**
    * 登哪个程序(#6335)。缺席 = 主程序;给了 = 那个伴随程序(Antigravity 终端腿的 `agy`)——
@@ -53,7 +53,7 @@ export type AgentSignInStep = {
   transport?: 'terminal' | 'acp-authenticate';
 };
 
-export type AgentSignInModalArgs = {
+type AgentSignInModalArgs = {
   /**
    * 登进哪个连接、读哪个连接的登录态:Claude / Codex 的账号连接;其余有连接的家登它 CLI 自己那一份时是
    * `native`(#2507,选着 API Key 时主读数是那把 key,❌ 拿它判这一趟登没登上)。Antigravity 的

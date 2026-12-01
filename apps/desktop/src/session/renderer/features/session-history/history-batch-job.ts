@@ -6,11 +6,11 @@
 
 export const HISTORY_BATCH_SIZE = 50;
 /** 一批里同时在路上的条数:归档要停 agent、改身份,一条几百毫秒;一次全发出去会把那台机器压住。 */
-export const HISTORY_BATCH_CONCURRENCY = 5;
+const HISTORY_BATCH_CONCURRENCY = 5;
 
 export type BatchFailure<T> = { item: T; reason: string };
 
-export type BatchJobResult<T, R> = {
+type BatchJobResult<T, R> = {
   done: Array<{ item: T; result: R }>;
   failed: Array<BatchFailure<T>>;
   /** 停止后没轮到的。 */

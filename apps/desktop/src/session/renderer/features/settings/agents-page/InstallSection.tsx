@@ -59,7 +59,7 @@ export type AgentInstallationHeader = {
   check: () => Promise<void>;
 };
 
-export type InstallSectionProps = {
+type InstallSectionProps = {
   agentId: string;
   /** Full agent payload used to hydrate the hook before the first probe. */
   agentPayload: AgentPayload | undefined;

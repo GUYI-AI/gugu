@@ -32,7 +32,7 @@ const STATION_VIEWS: ReadonlySet<string> = new Set(['home', 'new-session', 'proj
 
 
 /** How long the first ⌃X stays armed before the archive silently disarms itself. */
-export const ARCHIVE_CONFIRM_WINDOW_MS = 3_000;
+const ARCHIVE_CONFIRM_WINDOW_MS = 3_000;
 
 /**
  * Focus the composer of whatever the main area currently shows. Mirrors the `session.focusComposer` command.
@@ -55,7 +55,7 @@ export function focusSessionComposer(within: ParentNode = document): boolean {
  * ❌ 用 offsetParent 判「可见」来代替限定:卸载的终端是被搬进屏幕外宿主(position:fixed;left:-10000px),
  * 不是 display:none,offsetParent 照样非空,那条判据根本不成立。
  */
-export function focusSessionTerminal(): boolean {
+function focusSessionTerminal(): boolean {
   const input = document.querySelector<HTMLElement>(
     '[data-region="session-terminal"] .xterm-helper-textarea'
   );

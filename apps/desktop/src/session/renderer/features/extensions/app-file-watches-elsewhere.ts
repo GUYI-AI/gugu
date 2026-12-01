@@ -10,9 +10,9 @@ import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protoco
  */
 export type AppFileWatchRequest = { key: string; sessionId: string; on: boolean } & ({ file: string } | { folder: string });
 export type AppFileHeard = { key: string; change: ExtensionFileChangeBatch };
-export type WatchedWorkspace = { projectId: string; workspaceId: string; root: CanonicalPath };
+type WatchedWorkspace = { projectId: string; workspaceId: string; root: CanonicalPath };
 
-export type AppFileWatchDeps = {
+type AppFileWatchDeps = {
   onRequest: (handler: (request: AppFileWatchRequest) => void) => () => void;
   reply: (heard: AppFileHeard) => void;
   /** The session's working copy as this window has it; null: this window does not hold it. */

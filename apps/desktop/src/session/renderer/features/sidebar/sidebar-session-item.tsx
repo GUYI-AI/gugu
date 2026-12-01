@@ -68,7 +68,7 @@ import { rowPinOf } from './row-pin';
 // 那句「会话行不显示 provider 图标」)。标的是**跑这条会话的 harness**(Claude Code / Codex /
 // …),不是模型 —— 一眼看出这条会话归谁跑。图标随 agent 元数据来,拿不到就整个不渲染:不留占位
 // 方块,也就不会在元数据还没到时先撑出一列、到了再塌回去。
-export type SidebarSessionItemProps = {
+type SidebarSessionItemProps = {
   projectId: string;
   sessionId: string;
   /** 'tree' nests under a project; 'section' rows (Pinned / Tasks) sit flush left. */

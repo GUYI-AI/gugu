@@ -3,8 +3,8 @@ import { isAssistantSession, type ListedSession } from '@renderer/features/assis
 import { rowOpens } from '@/session/shared/remote-sessions/session-directory';
 import { rankPaletteMatches } from './palette-rank';
 
-export type PaletteTask = SearchItem & { deviceId?: string; deviceLabel?: string };
-export type ListedPaletteTask = ListedSession & { deviceLabel: string };
+type PaletteTask = SearchItem & { deviceId?: string; deviceLabel?: string };
+type ListedPaletteTask = ListedSession & { deviceLabel: string };
 
 /** The existing local recall and device directory share one recent/title list. */
 export function paletteTasks(local: readonly SearchItem[], listed: readonly ListedPaletteTask[], query: string, assistantId: string | null, recent: readonly string[] = []): PaletteTask[] {

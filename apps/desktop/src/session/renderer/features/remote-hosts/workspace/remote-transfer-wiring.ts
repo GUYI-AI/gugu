@@ -30,7 +30,7 @@ function joinPath(dir: string, name: string): string {
 }
 
 /** 传输要的三件事,落到那台机器的路由表动词上。 */
-export function machineTransferRpc(deviceId: string, projectId: string, workspaceId: string): TransferRpc {
+function machineTransferRpc(deviceId: string, projectId: string, workspaceId: string): TransferRpc {
   return {
     async listWorkspace(_deviceId, request) {
       const result = await rpcOn(deviceId).files.browseDirectory({ type: 'local', path: request.path ?? '' });

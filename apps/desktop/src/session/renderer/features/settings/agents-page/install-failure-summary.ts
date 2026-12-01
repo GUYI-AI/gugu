@@ -2,7 +2,7 @@ import type { AgentInstallErrorPresentation, Translate } from './agent-install'
 import type { HostDependencyInstallation } from '@renderer/lib/stores/use-agent-installation-statuses'
 
 /** The dialog shows a short cause; full host messages and paths stay in details. */
-export function installFailureSummary(
+function installFailureSummary(
   failure: AgentInstallErrorPresentation,
   translate: Translate,
   updating = false

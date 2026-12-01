@@ -28,7 +28,7 @@ function formatSize(bytes: number): string {
  * 按**文件路径**取（每行唯一）：同一个会话 id 可能出现在两个文件里（拷贝过的 transcript），
  * 用 sessionId 当身份会让两行同时高亮、而导入的却只是其中一条。
  */
-export function sessionOptionId(filePath: string): string {
+function sessionOptionId(filePath: string): string {
   return `import-session-option-${filePath}`;
 }
 

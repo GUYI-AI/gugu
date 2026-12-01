@@ -7,7 +7,7 @@ import { type InstallConsentAsk, installConsentPrompt } from '../install-consent
 import { consentPrompt } from '../extension-consent';
 import { useMarketDetailConfirmation } from './market-detail-dialog';
 
-export type ConfirmMarketInstall = (
+type ConfirmMarketInstall = (
   ask: InstallConsentAsk, asks: boolean, target?: { machine: string; offeredVersion: string },
 ) => Promise<boolean>;
 

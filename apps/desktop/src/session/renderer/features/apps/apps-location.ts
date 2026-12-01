@@ -26,7 +26,7 @@ export type AppsLocation = {
   detail?: { page?: 'manage' | 'market'; extensionId: string; variant?: string; fromApp?: boolean };
 };
 
-export const APPS_HOME: AppsLocation = { tab: 'agents' };
+const APPS_HOME: AppsLocation = { tab: 'agents' };
 
 export function appsLocation(params: { location?: AppsLocation } | undefined): AppsLocation {
   return params?.location ?? APPS_HOME;

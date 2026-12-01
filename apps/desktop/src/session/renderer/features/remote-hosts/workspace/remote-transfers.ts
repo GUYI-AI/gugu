@@ -26,10 +26,10 @@ export type UploadItem = {
   slice(start: number, end: number): Promise<Uint8Array>;
 };
 
-export type TransferKind = 'upload';
-export type TransferStatus = 'running' | 'done' | 'failed' | 'cancelled';
+type TransferKind = 'upload';
+type TransferStatus = 'running' | 'done' | 'failed' | 'cancelled';
 
-export class RemoteTransfer {
+class RemoteTransfer {
   status: TransferStatus = 'running';
   done = 0;
   total = 0;
@@ -78,7 +78,7 @@ export type TransferRpc = {
   ): Promise<{ path: string }>;
 };
 
-export type RemoteTransfersDeps = {
+type RemoteTransfersDeps = {
   rpc: () => TransferRpc;
   sessionId: string;
   deviceId: string;

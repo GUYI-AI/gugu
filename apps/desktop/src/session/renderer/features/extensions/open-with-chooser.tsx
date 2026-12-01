@@ -5,9 +5,9 @@ import { DialogContentArea, DialogFooter, DialogHeader, DialogTitle } from '@ren
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 /** What the person picked: an App's tab, or the built-in editor (`null`); and whether to always. */
-export type OpenWithChoice = { tabKind: string | null; always: boolean };
+type OpenWithChoice = { tabKind: string | null; always: boolean };
 
-export type OpenWithChooserArgs = {
+type OpenWithChooserArgs = {
   fileName: string;
   candidates: { tabKind: string; tabTitle: string; appName: string; onlyTab: boolean }[];
 };

@@ -88,7 +88,7 @@ export type SessionNavKeyEvent = Pick<
   'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing'
 >;
 
-export interface SessionNavLookupOptions {
+interface SessionNavLookupOptions {
   platform?: 'mac' | 'windows' | 'linux';
   /**
    * Whether the composer's caret sits at the very start with nothing selected — the one position
