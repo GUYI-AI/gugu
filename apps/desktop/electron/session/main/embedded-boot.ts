@@ -254,7 +254,7 @@ import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } fr
 import { adoptLegacyTaskNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
-import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
+import { answerAppCall } from '@main/core/extensions/app-call-from-machine'
 export { spawnAgentForExtension } from '@main/core/extensions/extension-agents'
 export { answerAppMessage, answerAppCall, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
