@@ -164,12 +164,14 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       return;
     }
     if (frame.t !== 'call') return;
-    if (!bridge) {
+    const programBridge = bridge;
+    if (!programBridge) {
       post({ m: APP_FRAME_MARKER, t: 'result', id: frame.id, ok: false, code: 'failed', message: 'App program bridge is not wired' });
       return;
     }
     const caller = callerFor(typeof frame.call === 'string' ? frame.call : undefined);
-    void bridge.answerCall(caller, frame.method, (frame.args ?? {}) as Record<string, unknown>)
+    void Promise.resolve()
+      .then(() => programBridge.answerCall(caller, frame.method, (frame.args ?? {}) as Record<string, unknown>))
       .then((answer) =>
         post(
           answer.ok
@@ -213,7 +215,7 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       calls.clear();
       programCalls.delete(calls);
       fileSync.pageGone(pageId);
-      bridge?.stopPageWatches(pageId);
+      void Promise.resolve().then(() => bridge?.stopPageWatches(pageId));
       closing = (async () => {
         const results = await Promise.allSettled([extensionProjections.closeProgram(pageId), closeProgramResources(pageId)]);
         const failures = results.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
