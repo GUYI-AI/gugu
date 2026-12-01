@@ -1,8 +1,7 @@
-import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { buildExtensionEnvelope, formatDeliveryTimestamp } from '@gugu/core/local/agent/deliveryEnvelope';
 import { extensionsService } from '@main/core/extensions/extensions-root';
-import { currentAccountAccessToken } from '@main/core/extensions/account-token';
-import { AppSendError, chatSelectionPills, dispatchFromApp, type DispatchHere } from '@shared/extensions/app-send-core';
+import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extensions/app-send-core';
+import { account } from './app-account';
 import { createAppMessages } from '@shared/extensions/app-messages-core';
 import { createAppCloud, type CloudChannel } from '@shared/extensions/app-cloud-core';
 import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
@@ -28,16 +27,7 @@ const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'faile
  */
 
 export { AppSendError };
-
-async function account(): Promise<{ token: string; userId: string }> {
-  const token = await currentAccountAccessToken();
-  const userId = token ? userIdFromSupabaseAccessToken(token) : null;
-  if (!token || !userId) throw new AppSendError('failed', 'Not signed in');
-  return { token, userId };
-}
-
-/** A chat folder's file as its pill, read as the person (`chatSelectionPills`, the phone's too): how a selection names it. */
-export const chatSelectionPillsForApp = (chatId: string, refs: unknown) => chatSelectionPills({ account }, chatId, refs);
+export { chatSelectionPillsForApp } from './app-account';
 
 /** `gugu.messages`: a chat's messages, read with the same account (the shared answer, `app-messages-core.ts`, the phone's too). */
 export const messagesForApp = createAppMessages({ account });
