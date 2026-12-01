@@ -11,7 +11,6 @@ import type {
 } from '@gugu/session-chat-ui';
 import { connectSession, createChatState, pendingPromptLanded, pinTopMode, runningBackgroundTaskIds, turnDiscardedId } from '@gugu/session-chat-ui';
 import {
-  attachmentRefSchema,
   permissionTitle,
   permissionDescription,
   type HistoryCursor,
@@ -80,6 +79,7 @@ import { bindSessionTerminalOutputs } from './acp-terminal-output-binding';
 import { recordedContextUsage } from './recorded-context-usage';
 import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
 import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
+import * as editRevert from './acp-chat-store-edit';
 
 /**
  * 起会话途中到那台机器的线断了,先等它这么久:换线(开机时咕咕云 → 隧道)、几秒的抖动都在这里面悄悄重开,
@@ -287,8 +287,9 @@ export class AcpChatStore {
   /**
    * 每次开场 +1。在途的翻页 / 重读回来时对不上号就丢弃结果 —— 否则重挂之前发出去的请求
    * 会把上一轮的状态写回来(评审 #4)。
+   * @internal Also bumped by `revertMessage` in acp-chat-store-edit.ts.
    */
-  private _historyGeneration = 0;
+  _historyGeneration = 0;
   /** A side chat's older runtime pages, oldest first, and the cursor of the next one (`null` = the top). */
   private _olderHistoryTurns: TranscriptTurn[] = [];
   private _olderCursor: number | null | undefined = undefined;
@@ -667,23 +668,10 @@ export class AcpChatStore {
     if (!same) this._runtimeBackgroundTaskIds = next;
   }
 
-  private revertMessageItem(itemId: string) {
-    return this.chatState.transcript.state.committedTurns.flatMap((turn) => turn.items)
-      .find((item) => item.kind === 'message' && item.role === 'user' && item.id === itemId);
-  }
+  // Edit / revert group: the bodies live in acp-chat-store-edit.ts; these delegates keep the annotations and `this`.
+  get canRevertHistory(): boolean { return editRevert.canRevertHistory(this); }
 
-  get canRevertHistory(): boolean {
-    return !!this.session && this.session.config.current().canRevert && !this.reverting && !this.affordances.isBusy
-      && this.session.sessionState.current().lifecycle === 'ready'
-      && !this.affordances.hasPendingPermission && !(this.runningBackgroundTaskIds?.length)
-      && !this.session.sessionState.current().queuedPrompts.length;
-  }
-
-  canRevertMessage(itemId: string): boolean {
-    if (this.isRejectedInput(itemId)) return true;
-    const item = this.revertMessageItem(itemId);
-    return this.canRevertHistory && item?.kind === 'message' && !!item.revertAnchor;
-  }
+  canRevertMessage(itemId: string): boolean { return editRevert.canRevertMessage(this, itemId); }
 
   isRejectedInput(itemId: string): boolean {
     return queuedSessionInputs(this.runtimeSessionId).some(input => input.id === itemId && input.admission === 'rejected');
@@ -700,86 +688,27 @@ export class AcpChatStore {
       : discardSessionLifeRow(this.runtimeSessionId, itemId));
   }
 
-  beginMessageEdit(itemId: string): void {
-    const input = queuedSessionInputs(this.runtimeSessionId).find(input => input.id === itemId && input.admission === 'rejected');
-    if (input) { this.messageEdit = { itemId, text: input.text }; return; }
-    const item = this.revertMessageItem(itemId);
-    if (!this.canRevertMessage(itemId) || item?.kind !== 'message') return;
-    this.messageEdit = { itemId, text: item.text };
-  }
+  beginMessageEdit(itemId: string): void { editRevert.beginMessageEdit(this, itemId); }
 
-  changeMessageEdit(itemId: string, text: string): void {
-    if (this.messageEdit?.itemId === itemId && !this.reverting) this.messageEdit = { ...this.messageEdit, text };
-  }
+  changeMessageEdit(itemId: string, text: string): void { editRevert.changeMessageEdit(this, itemId, text); }
 
   /** Whether reverting to this message can also restore the files changed from it on (the provider says so per message). */
-  canRestoreFiles(itemId: string): boolean {
-    const item = this.revertMessageItem(itemId);
-    return item?.kind === 'message' && item.revertFiles === true;
-  }
+  canRestoreFiles(itemId: string): boolean { return editRevert.canRestoreFiles(this, itemId); }
 
-  changeMessageEditRestoreFiles(itemId: string, restoreFiles: boolean): void {
-    if (this.messageEdit?.itemId === itemId && !this.reverting) this.messageEdit = { ...this.messageEdit, restoreFiles };
-  }
+  changeMessageEditRestoreFiles(itemId: string, restoreFiles: boolean): void { editRevert.changeMessageEditRestoreFiles(this, itemId, restoreFiles); }
 
-  cancelMessageEdit(itemId: string): void {
-    if (this.messageEdit?.itemId === itemId && !this.reverting) this.messageEdit = null;
-  }
+  cancelMessageEdit(itemId: string): void { editRevert.cancelMessageEdit(this, itemId); }
 
-  async sendMessageEdit(itemId: string): Promise<void> {
-    const edit = this.messageEdit;
-    if (edit?.itemId === itemId && edit.text.trim() && this.isRejectedInput(itemId) && !this.reverting) {
-      this.reverting = true;
-      try {
-        await this._messageAction(itemId, async () => {
-          await changeRejectedSessionInput(itemId, { kind: 'edit', text: edit.text });
-          runInAction(() => { this.messageEdit = null; });
-          await changeRejectedSessionInput(itemId, { kind: 'retry' });
-        });
-      } finally { runInAction(() => { this.reverting = false; }); }
-      return;
-    }
-    const item = this.revertMessageItem(itemId);
-    if (!edit || edit.itemId !== itemId || !edit.text.trim() || item?.kind !== 'message' || !this.canRevertMessage(itemId)) return;
-    // Validate and retain the original immutable image references before truncating history.
-    let attachments: AcpPromptAttachment[];
-    try {
-      attachments = (item.attachments ?? []).map((attachment) => ({ ref: { type: 'attachment', ...attachmentRefSchema.parse(attachment) } }));
-    } catch (error) { this._toastError('acpFailure.attachment', error); return; }
-    const session = this.session;
-    if (!await this.revertMessage(itemId, false, edit.restoreFiles === true && this.canRestoreFiles(itemId)) || this.session !== session) return;
-    runInAction(() => { this.messageEdit = null; });
-    // History is already cut back: a send that fails keeps the edited words in the draft. Its comments go again with it.
-    await this.submitPrompt(edit.text, attachments, item.files, undefined, item.annotations).catch(() => this.setDraftText([edit.text, this.draftText].filter(Boolean).join('\n')));
-  }
+  sendMessageEdit(itemId: string): Promise<void> { return editRevert.sendMessageEdit(this, itemId); }
 
-  async revertMessage(itemId: string, restoreDraft = true, restoreFiles = false): Promise<boolean> {
-    const item = this.revertMessageItem(itemId);
-    const session = this.session;
-    if (!session || item?.kind !== 'message' || !item.revertAnchor || !this.canRevertMessage(itemId)) return false;
-    const draftBefore = this.draftText;
-    const generation = ++this._historyGeneration;
-    runInAction(() => { this.reverting = true; });
-    try {
-      const result = await session.revertSession(item.revertAnchor, restoreFiles);
-      if (!result.success) { this._toastError('acpFailure.revert', result.error); return false; }
-      if (this.session !== session || generation !== this._historyGeneration) return false;
-      if (!await this._readRevertedHistory(generation, session)) return false;
-      runInAction(() => {
-        this.chatState.session.setPendingPrompt(null);
-        if (restoreDraft && this.draftText === draftBefore) this.setDraftText(item.text);
-        this._syncMessageCount();
-      });
-      return true;
-    } catch (error) { this._toastError('acpFailure.revert', error); return false; }
-    finally { runInAction(() => { this.reverting = false; }); }
-  }
+  revertMessage(itemId: string, restoreDraft = true, restoreFiles = false): Promise<boolean> { return editRevert.revertMessage(this, itemId, restoreDraft, restoreFiles); }
 
   /**
    * A confirmed revert is in the record (a rewind line) and the journal: the timeline drops those turns as it reads
    * them, and this asks for that read now. A side chat reads its runtime's page again: its old cursors are void.
+   * @internal Called by `revertMessage` in acp-chat-store-edit.ts.
    */
-  private async _readRevertedHistory(generation: number, session: AcpLiveSession): Promise<boolean> {
+  async _readRevertedHistory(generation: number, session: AcpLiveSession): Promise<boolean> {
     if (this._history) {
       await this._history.catchUp();
       return !this._disposed && this.session === session && generation === this._historyGeneration;
@@ -3029,7 +2958,8 @@ export class AcpChatStore {
     }));
   }
 
-  private _syncMessageCount(): void {
+  /** @internal Also called by `revertMessage` in acp-chat-store-edit.ts. */
+  _syncMessageCount(): void {
     const state = this.chatState.transcript.state;
     const committedCount = state.committedTurns.reduce(
       (count, turn) => count + turn.items.length,
@@ -3041,14 +2971,20 @@ export class AcpChatStore {
     this.transcriptRevision += 1;
   }
 
-  /** Every failed message action has the native row's identity, including a later retry from another view. */
-  private async _messageAction(id: string, action: () => Promise<unknown>): Promise<boolean> {
+  /**
+   * Every failed message action has the native row's identity, including a later retry from another view.
+   * @internal Also called by `sendMessageEdit` in acp-chat-store-edit.ts.
+   */
+  async _messageAction(id: string, action: () => Promise<unknown>): Promise<boolean> {
     return runNativeInputAction(this.runtimeSessionId, id, machineRegistry.machineOf(this.runtimeSessionId), action,
       (error, attempt) => this._toastError('acpFailure.sendMessage', error, undefined, attempt));
   }
 
-  /** Input actions show repair copy; their complete causes stay in the existing diagnostic log. */
-  private _toastError(title: AcpFailureTitle, error: unknown, displayReason?: string, attempt?: MessageFailureAttempt): void {
+  /**
+   * Input actions show repair copy; their complete causes stay in the existing diagnostic log.
+   * @internal Also called by the edit / revert group in acp-chat-store-edit.ts.
+   */
+  _toastError(title: AcpFailureTitle, error: unknown, displayReason?: string, attempt?: MessageFailureAttempt): void {
     const cause = describeFailureCause(error);
     const errorType = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
     log.error('ACP chat action failed', { sessionId: this.sessionId, title, errorType, error: cause });
