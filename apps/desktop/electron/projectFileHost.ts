@@ -1,7 +1,7 @@
 import { openAsBlob } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FileRef, type FileRevision } from '@gugu/core/shared/fileResolver'
-import { inWorkspace, readWorkspaceChunk, streamFileRange } from './session/main/core/files/workspace-transfer'
+import { inWorkspace, readWorkspaceChunk, streamFileRange } from './sessionpage/host-api/project-files'
 import { readProjectFile, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
 import { nextPartBytes, SMALLEST_PART_BYTES } from '@shared/extensions/working-copy-upload'
 
