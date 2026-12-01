@@ -69,8 +69,7 @@ const FIELD_SCHEMA: Record<(typeof EDIT_FIELDS)[number], Record<string, unknown>
 const entriesOf = (args: Args, key: string): Record<string, unknown>[] => (Array.isArray(args[key]) ? (args[key] as Record<string, unknown>[]) : [])
 const valueOf = (entry: Record<string, unknown>) => (typeof entry.value === 'string' ? entry.value.trim() : '')
 
-/** create / update 共用的字段检查(助手里还会再判一遍,这里先把明显的错挡在开工前)。 */
-function checkFields(args: Args): string | null {
+function contactFieldShapeProblem(args: Args): string | null {
   for (const key of STRING_FIELDS) {
     if (args[key] !== undefined && typeof args[key] !== 'string') return `${key} must be a string`
   }
@@ -81,6 +80,13 @@ function checkFields(args: Args): string | null {
     if (list.length > 50) return `${key}: at most 50 entries`
     if (list.some((item: unknown) => !item || typeof item !== 'object' || Array.isArray(item))) return `${key}: every entry must be an object`
   }
+  return null
+}
+
+/** create / update 共用的字段检查(助手里还会再判一遍,这里先把明显的错挡在开工前)。 */
+function checkFields(args: Args): string | null {
+  const shapeProblem = contactFieldShapeProblem(args)
+  if (shapeProblem) return shapeProblem
   const badEmail = entriesOf(args, 'emails').find((e) => !EMAIL.test(valueOf(e)))
   if (badEmail) return `emails: "${valueOf(badEmail)}" is not an email address`
   if (entriesOf(args, 'phones').some((e) => !/\d/.test(valueOf(e)))) return 'phones: every entry needs a value with digits'
