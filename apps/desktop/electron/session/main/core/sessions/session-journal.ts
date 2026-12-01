@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -148,6 +148,40 @@ export function revertJournal(sessionId: string, anchor: string, startedAt: numb
     const last = kept.findLastIndex((line) => !line.recorded && !line.turn.items.some((item) => item.kind === 'message' && item.ownerNotification));
     if (last >= 0 && removed > 0) kept[last] = { ...kept[last]!, turn: markHistoryReverted(kept[last]!.turn, removed, Date.now()) };
     await rewrite(sessionId, kept);
+  });
+}
+
+const RESTART = 'restart@';
+
+/**
+ * A restart moved the session's history here (`keepHistoryAcrossRestart`). Asked only of a session on no agent session
+ * yet, whose journal is not empty: a session that never started can have lines too (a start that failed, `recorded`).
+ */
+export function journalHoldsRestart(sessionId: string): boolean {
+  let text: string;
+  try { text = readFileSync(fileOf(sessionId), 'utf8'); } catch { return false; }
+  return text.includes(`\n{"id":"${RESTART}`);
+}
+
+/**
+ * The session goes on in a new agent session (`restartSession`), so the record it read until now is read no more. The
+ * history it showed (`turns`: that record's turns with this journal's own among them) becomes this journal, whole, each
+ * turn under the id it had, and a turn saying the agent starts from nothing (`context-reset`) follows. The new record's
+ * turns start after it, so the timeline places them below. Whole: what the journal held is in `turns` already.
+ */
+export function keepHistoryAcrossRestart(sessionId: string, turns: readonly TranscriptTurn[], reason: string, at = Date.now()): Promise<void> {
+  return queued(sessionId, async () => {
+    let last = 0;
+    const lines: JournalLine[] = turns.map((turn) => {
+      last = Math.max(last, turn.startedAt ?? last);
+      return { id: turn.id, at: turn.startedAt ?? last, turn };
+    });
+    const id = `${RESTART}${at}`;
+    const reset: TranscriptTurn = { id, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
+      items: [{ kind: 'context-reset', id: `${id}:context-reset`, seq: 0, reason, at }] };
+    lines.push({ id, at, turn: reset });
+    await mkdir(root(), { recursive: true });
+    await rewrite(sessionId, lines);
   });
 }
 

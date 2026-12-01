@@ -9,8 +9,8 @@ import { log } from '@main/lib/logger';
 import {
   sessionChangedChannel,
 } from '@shared/core/sessions/sessionEvents';
-import { readSessionRow, recordReadable } from './session-rows';
-import { acquire, entries, evict, fail, onRecordSourceFailed, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
+import { locateRow, readSessionRow, recordReadable } from './session-rows';
+import { acquire, entries, evict, fail, onRecordSourceFailed, readsRecord, release, type SessionTimelineResult, type TimelineEntry } from './timeline-entries';
 
 /** 正文订阅:接上、跟着行换记录、记录源失败时的出口。 */
 
@@ -126,10 +126,9 @@ export async function subscribe(
     if (channel !== sessionChangedChannel.name || !attached) return;
     const { sessionId, changes } = data as { sessionId?: string; changes?: { providerSessionId?: unknown } };
     if (sessionId !== input.conversationId) return;
-    const next = changes?.providerSessionId;
     const moved = attached.standIn
       ? recordReadable(input.conversationId)
-      : typeof next === 'string' && !!attached.providerSessionId && next !== attached.providerSessionId;
+      : !!changes && 'providerSessionId' in changes && recordMoved(input.conversationId, attached.providerSessionId);
     if (!moved) return;
     void attach({ epoch: 'record-moved', seq: 0 }).then((result) => {
       // A record that is not there yet keeps its stand-in, which goes on asking (`recordAvailable`).
@@ -158,4 +157,10 @@ export function unsubscribe(subscriptionId: string): void {
 /** 频道断了：那一头的订阅一个都不再可达 —— 全清，❌ 不留着「以为还有人在看」的引用。 */
 export function unsubscribeAll(): void {
   for (const subscriptionId of [...subscriptions.keys()]) unsubscribe(subscriptionId);
+}
+
+/** The row now locates another agent record than the one `reading` (null: none, the journal only). */
+function recordMoved(conversationId: string, reading: string | null): boolean {
+  const row = readSessionRow(conversationId);
+  return !!row && readsRecord(locateRow(row)) !== reading;
 }
