@@ -224,6 +224,7 @@ import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { installAssistantHome } from './assistant-home'
+import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageFilePath, requiredSessionpageLeg } from './ipc-args'
 import { installProcessAssistantRules } from './assistant-rules-root'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
@@ -2455,16 +2456,6 @@ app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop()
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
 // The renderer's harness selectors consume this exact main-process reachability decision.
 ipcMain.handle('agent-creation-tools:list', () => listAgentCreationTools())
-function requiredIpcString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} is required`)
-  return value.trim()
-}
-
-function requiredSessionpageLeg(value: unknown): 'acp' | 'tui' {
-  if (value === 'acp' || value === 'tui') return value
-  throw new Error('surface must be acp or tui')
-}
-
 // #6264 别的电脑经设备连接打开这台机器上的会话时,壳那几条(device-session-host.ts 的 REMOTE_SHELL_CHANNELS)
 // 问的是这里注册的同一个 handler。Electron 的 ipcMain 不交出已注册的 handler ⇒ 注册时另记一份。
 const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
@@ -4180,20 +4171,6 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: Fee
   sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
   return true
 })
-
-function requiredSessionpageAgentId(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('Agent id 无效，无法解析任务会话')
-  }
-  return value.trim()
-}
-
-function requiredSessionpageFilePath(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('文件路径无效，无法打开任务文件')
-  }
-  return value
-}
 
 async function ensureSessionpageSessionReady(
   sessionId: string,
