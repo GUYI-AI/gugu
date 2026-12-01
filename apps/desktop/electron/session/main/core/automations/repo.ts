@@ -32,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -60,7 +60,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;

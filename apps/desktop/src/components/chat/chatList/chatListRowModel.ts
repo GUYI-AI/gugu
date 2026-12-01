@@ -1,4 +1,4 @@
-// Shared by ChatListPanel and chatList/ChatRow; a plain module so the component files export only components
+// Shared by ChatListPanel and chat/chatList/ChatRow; a plain module so the component files export only components
 // (react-refresh/only-export-components).
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 

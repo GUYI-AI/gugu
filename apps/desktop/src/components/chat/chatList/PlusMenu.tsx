@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { UserRound, Users, X, Zap } from '@/lib/icons'
-import { MenuItem } from '../ui/Menu'
-import { IconButton } from '../ui/IconButton'
-import { AddFriendSearch } from '../AddFriendSearch'
-import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { platform } from '../../platform'
+import { MenuItem } from '../../ui/Menu'
+import { IconButton } from '../../ui/IconButton'
+import { AddFriendSearch } from '../../AddFriendSearch'
+import { AUTOMATION_TEST_IDS } from '../../../lib/automationDom'
+import { platform } from '../../../platform'
 
 const PLUS_MENU_ITEM_STYLE_DESKTOP: React.CSSProperties = { minHeight: 'var(--control-h-lg)', fontSize: 'var(--font-body)' }
 const PLUS_MENU_ITEM_STYLE_TOUCH: React.CSSProperties = { minHeight: 'var(--control-h-touch)', fontSize: 'var(--font-title)' }
