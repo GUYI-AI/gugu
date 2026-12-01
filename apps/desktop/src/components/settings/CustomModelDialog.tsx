@@ -7,7 +7,7 @@ import {
   customModelThinks, modelProtocolSchema, normalizeModelBaseUrl, proposedDefaultEffort,
   type CustomModelConnection, type CustomModelEffortLevel, type CustomModelEntry, type CustomModelMeta, type CustomModelRoute, type ModelProtocol,
 } from '@gugu/session-core/models/custom-model';
-import { providerPresets } from '@gugu/session-core/models/provider-presets';
+import { providerPresets, type ProviderPreset } from '@gugu/session-core/models/provider-presets';
 import { vendorName } from '@/i18n/vendorName';
 import { Button } from '@renderer/lib/ui/button';
 import { Checkbox } from '@renderer/lib/ui/checkbox';
@@ -18,8 +18,8 @@ import {
   Combobox, ComboboxTrigger, ComboboxContent, ComboboxInput, ComboboxList, ComboboxGroup,
   ComboboxCollection, ComboboxItem, ComboboxEmpty,
 } from '@renderer/lib/ui/combobox';
-import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@renderer/lib/agent-config/runtime-client';
+import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
 import { ModelNameField, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
@@ -105,6 +105,125 @@ const SAVE_REFUSALS: readonly (readonly [string, SessionMessageLookupKey])[] = [
   ['An API key is required on this device', 'customModels.saveRefused.keyMissing'],
   ['API key is unavailable on this device', 'customModels.saveRefused.keyMissing'],
 ];
+
+/** The key a check or a save reads with: the one typed here, else the one the saved connection holds. */
+type KeySource = { apiKey: string } | { connectionId: string };
+
+/** Fast is a request field of the OpenAI protocols: whether what an address speaks carries it. */
+const fastCarried = (known: CustomModelMeta['endpoints']) => known.some(({ protocol }) => FAST_PROTOCOLS.includes(protocol));
+
+/** A model as it is saved: without the models.dev levels read alongside it. */
+const stored = ({ effortCatalog: _catalog, ...rest }: CustomModelEntry) => rest;
+
+/** What Test connection asks: a custom address which protocols it takes, else the provider's endpoints; either about the checked model. */
+function connectionTestRequest(keySource: KeySource, address: string | null, endpoints: CustomModelMeta['endpoints'], modelId: string | undefined) {
+  const named = modelId ? { modelId } : {};
+  return address
+    ? { kind: 'detect' as const, input: { ...keySource, baseUrl: address, ...named } }
+    : { kind: 'test' as const, input: { ...keySource, endpoints, ...named } };
+}
+
+/** What saving asks an address no check has answered yet: about the model it saves (`modelId` is there even when unset). */
+const saveCheckRequest = (keySource: KeySource, baseUrl: string, modelId: string | undefined) => ({ ...keySource, baseUrl, modelId });
+
+/**
+ * What a save keeps of its own check of the address: the protocols it took; else, unverified, the first path that answered
+ * refusing the key or the model (it exists), or OpenAI Chat at the address as typed, with why it stays unverified.
+ */
+function checkedOnSave(found: CustomModelProtocolProbe | null, address: string, modelId: string | undefined): {
+  endpoints: CustomModelMeta['endpoints']; unverifiedReason?: NonNullable<CustomModelMeta['unverifiedReason']>;
+} {
+  const endpoints = found?.endpoints ?? [];
+  if (endpoints.length) return { endpoints };
+  return {
+    endpoints: [found?.unserved?.[0] ?? found?.refused?.[0] ?? { protocol: 'openai-chat-completions', baseUrl: address }],
+    unverifiedReason: { reason: found ? uncheckedReason(found) : 'unchecked', modelId },
+  };
+}
+
+/** The dialog as Save reads it, once the endpoints it saves are known. */
+type SaveForm = {
+  connection: CustomModelConnection | undefined;
+  preset: ProviderPreset | undefined;
+  /** The connection's models are set together (managing them, or a new connection) rather than one model's. */
+  catalog: boolean;
+  address: string | null;
+  /** What a check found the address takes, else the form's own endpoints. */
+  endpoints: CustomModelMeta['endpoints'];
+  unverified: boolean | undefined;
+  unverifiedReason: NonNullable<CustomModelMeta['unverifiedReason']> | undefined;
+  typedKey: string;
+  advanced: Advanced;
+  routes: CustomModelRoute[];
+  editedModel: CustomModelEntry | undefined;
+  model: string;
+  limits: Record<LimitKey, number | undefined>;
+  limitText: Record<LimitKey, string>;
+  enabledModels: string[];
+  modelEdits: ReadonlyMap<string, CustomModelEntry>;
+  catalogEntries: ReadonlyMap<string, CustomModelEntry>;
+  limitDrafts: Partial<Record<LimitKey, string>>;
+};
+
+/**
+ * What Save sends, or the first thing it refuses (thrown in the person's words), checked in this order: a route that needs
+ * its own address, a limit it cannot read, a max context over the input limit, then a connection's models.
+ */
+function buildCustomModelRequest(form: SaveForm, translate: SessionTranslate): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
+  const { connection, preset, catalog, address, endpoints: saved, unverified, unverifiedReason, typedKey, advanced, routes, editedModel, model,
+    limits, limitText, enabledModels, modelEdits, catalogEntries, limitDrafts } = form;
+  // Unchecking the custom protocol only hides the routes; saving while it is unchecked removes them (said under its box).
+  const savedRoutes = (advanced.customProtocol ? routes : []).map((route) => customModelRouteSchema.parse({
+    ...route,
+    baseUrl: route.baseUrl?.trim() || undefined,
+    modelId: !catalog && route.modelId === editedModel?.id ? model : route.modelId,
+  }));
+  if (savedRoutes.some(({ outgoing, baseUrl }) => !baseUrl && !saved.some(endpoint => endpoint.protocol === outgoing))) {
+    throw new Error(translate('customModels.routeAddressRequired'));
+  }
+  const { customProtocol: _shown, efforts, defaultEffort, ...declared } = advanced;
+  declared.fast = declared.fast && fastCarried(saved);
+  if (Object.values(limitText).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
+  // The menu offers 300K / 600K / 900K under the window plus the window itself, 300K first (owner 11-27 02:35).
+  const { maxContext } = limits;
+  if (maxContext && limits.contextWindow && maxContext > limits.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
+  const context = maxContext ? contextTierChoice(maxContext) : undefined;
+  const entry = {
+    ...(editedModel && stored(editedModel)), ...declared, id: model,
+    efforts: advanced.thinking ? efforts : undefined,
+    defaultEffort: advanced.thinking ? defaultEffort ?? undefined : undefined,
+    contextWindow: limits.contextWindow ?? maxContext, maxOutput: limits.maxOutput,
+    contextLengths: context?.contextLengths, defaultContextLength: context?.defaultContextLength,
+  };
+  // The edited model keeps its place; the connection's other models are saved as they are.
+  const models = (connection?.models ?? []).flatMap(item => item.id === editedModel?.id ? [entry] : item.id === model ? [] : [stored(item)]);
+  // Managing the connection: the models on, in the order chosen, and the rest kept off with their settings.
+  if (catalog && Object.values(limitDrafts).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
+  // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
+  const catalogStored = (id: string) => {
+    const item = stored(catalogEntries.get(id) ?? { id });
+    if (!modelEdits.has(id)) return item;
+    const max = maxContextOf(item);
+    if (max && item.contextWindow && max > item.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
+    return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved) };
+  };
+  const catalogModels = enabledModels.map(catalogStored);
+  const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
+  if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
+  return {
+    ...(connection ? { id: connection.id } : {}),
+    name: connection?.name || preset?.name || new URL(saved[0]!.baseUrl).host,
+    preset: preset?.id ?? null, endpoints: saved,
+    ...(catalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
+    routes: savedRoutes,
+    harnessProtocols: connection?.harnessProtocols,
+    ...(unverified === undefined ? {} : { unverified }),
+    ...(unverifiedReason ? { unverifiedReason } : {}),
+    ...(typedKey ? { apiKey: typedKey } : {}),
+    models: catalog ? catalogModels : editedModel ? models : [entry, ...models],
+    ...(catalog ? { disabledModels: catalogDisabled } : {}),
+  };
+}
 
 export function CustomModelDialog({ machine, connection, modelId, group = providerPresets.find(preset => preset.id === connection?.preset)?.group ?? 'custom',
   initialAccount, initialRoute, manageCatalog = false, onClose }: {
@@ -254,7 +373,6 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   }, [catalogResult, lookupId]);
 
   // Fast is a request field of the OpenAI protocols: unavailable once the address is known to speak neither.
-  const fastCarried = (known: CustomModelMeta['endpoints']) => known.some(({ protocol }) => FAST_PROTOCOLS.includes(protocol));
   const fastSupported = !routeEndpoints.length || fastCarried(routeEndpoints);
   const check = (key: 'toolCall' | 'image' | 'thinkingOnly' | 'thinkingOptional' | 'fast', checked: boolean) =>
     setAdvanced(current => ({ ...current, [key]: checked }));
@@ -293,10 +411,10 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     setTest({ kind: 'testing' });
     try {
       const client = await getAgentConfigRuntimeClient(machine);
-      const named = checkedModel ? { modelId: checkedModel } : {};
-      if (address) {
+      const request = connectionTestRequest(keySource, address, normalized, checkedModel);
+      if (request.kind === 'detect') {
         // The host ends its own check at the deadline; a host that does not answer at all is not waited for past it either.
-        const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, ...named }), CUSTOM_MODEL_PROBE_DEADLINE_MS + 5_000);
+        const probe = await within(client.detectCustomModelProtocols(request.input), CUSTOM_MODEL_PROBE_DEADLINE_MS + 5_000);
         if (probe === LATE) { setTest({ kind: 'failed', message: probeTimeout }); return; }
         if (!probe.success) throw new Error(errorText(probe.error));
         // What this test found is what the line under the address says, the same as the background check (gugu-dev#1617).
@@ -311,7 +429,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
                 : { kind: 'failed', message: translate(connectionProbeMessageKey(reason, Boolean(preset))) });
         return;
       }
-      const result = await client.testCustomModel({ ...keySource, endpoints: normalized, ...named });
+      const result = await client.testCustomModel(request.input);
       if (!result.success) throw new Error(errorText(result.error));
       setTest(result.data.kind !== 'unlisted' ? { kind: 'ok' } : {
         kind: 'failed',
@@ -347,69 +465,22 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           // it?"): a chat with a model that does not work says so itself. A check slower than SAVE_CHECK_MS is not waited for. The format is not asked:
           // the first path that answered, refusing the key (401/403) or the model, exists, so it is that one, else OpenAI Chat at
           // the address as typed. The connection stays unverified until a save the address answers.
-          const probe = await within(client.detectCustomModelProtocols({ ...keySource, baseUrl: address, modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
+          const probe = await within(client.detectCustomModelProtocols(saveCheckRequest(keySource, address, checkedModel)), SAVE_CHECK_MS).catch(() => null);
           const found = probe && probe !== LATE && probe.success ? probe.data : null;
-          saved = found?.endpoints ?? [];
-          if (!saved.length) {
-            saved = [found?.unserved?.[0] ?? found?.refused?.[0] ?? { protocol: 'openai-chat-completions', baseUrl: address }];
+          const outcome = checkedOnSave(found, address, checkedModel);
+          saved = outcome.endpoints;
+          if (outcome.unverifiedReason) {
             unverified = true;
-            unverifiedReason = { reason: found ? uncheckedReason(found) : 'unchecked', modelId: checkedModel };
+            unverifiedReason = outcome.unverifiedReason;
           }
         }
         unverified ??= false;
       }
-      // Unchecking the custom protocol only hides the routes; saving while it is unchecked removes them (asked above).
-      const savedRoutes = (advanced.customProtocol ? routes : []).map((route) => customModelRouteSchema.parse({
-        ...route,
-        baseUrl: route.baseUrl?.trim() || undefined,
-        modelId: !catalog && route.modelId === editedModel?.id ? model : route.modelId,
-      }));
-      if (savedRoutes.some(({ outgoing, baseUrl }) => !baseUrl && !saved.some(endpoint => endpoint.protocol === outgoing))) {
-        throw new Error(translate('customModels.routeAddressRequired'));
-      }
-      const { customProtocol: _shown, efforts, defaultEffort, ...declared } = advanced;
-      declared.fast = declared.fast && fastCarried(saved);
-      const stored = ({ effortCatalog: _catalog, ...rest }: CustomModelEntry) => rest;
-      if (Object.values(limitText).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
-      // The menu offers 300K / 600K / 900K under the window plus the window itself, 300K first (owner 11-27 02:35).
-      const { maxContext } = limits;
-      if (maxContext && limits.contextWindow && maxContext > limits.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
-      const context = maxContext ? contextTierChoice(maxContext) : undefined;
-      const entry = {
-        ...(editedModel && stored(editedModel)), ...declared, id: model,
-        efforts: advanced.thinking ? efforts : undefined,
-        defaultEffort: advanced.thinking ? defaultEffort ?? undefined : undefined,
-        contextWindow: limits.contextWindow ?? maxContext, maxOutput: limits.maxOutput,
-        contextLengths: context?.contextLengths, defaultContextLength: context?.defaultContextLength,
-      };
-      // The edited model keeps its place; the connection's other models are saved as they are.
-      const models = (connection?.models ?? []).flatMap(item => item.id === editedModel?.id ? [entry] : item.id === model ? [] : [stored(item)]);
-      // Managing the connection: the models on, in the order chosen, and the rest kept off with their settings.
-      if (catalog && Object.values(limitDrafts).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
-      // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
-      const catalogStored = (id: string) => {
-        const item = stored(catalogEntries.get(id) ?? { id });
-        if (!modelEdits.has(id)) return item;
-        const max = maxContextOf(item);
-        if (max && item.contextWindow && max > item.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
-        return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved) };
-      };
-      const catalogModels = enabledModels.map(catalogStored);
-      const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
-      if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
-      const saving = client.saveCustomModel({
-        ...(connection ? { id: connection.id } : {}),
-        name: connection?.name || preset?.name || new URL(saved[0]!.baseUrl).host,
-        preset: preset?.id ?? null, endpoints: saved,
-        ...(catalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
-        routes: savedRoutes,
-        harnessProtocols: connection?.harnessProtocols,
-        ...(unverified === undefined ? {} : { unverified }),
-        ...(unverifiedReason ? { unverifiedReason } : {}),
-        ...(typedKey ? { apiKey: typedKey } : {}),
-        models: catalog ? catalogModels : editedModel ? models : [entry, ...models],
-        ...(catalog ? { disabledModels: catalogDisabled } : {}),
-      });
+      const request = buildCustomModelRequest({
+        connection, preset, catalog, address, endpoints: saved, unverified, unverifiedReason, typedKey, advanced, routes, editedModel, model,
+        limits, limitText, enabledModels, modelEdits, catalogEntries, limitDrafts,
+      }, translate);
+      const saving = client.saveCustomModel(request);
       const result = await within(saving, SAVE_ANSWER_MS);
       if (result === LATE) {
         // A slow settings process may still store it after this says it did not answer: the list rereads when it does.
