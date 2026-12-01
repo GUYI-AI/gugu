@@ -39,7 +39,7 @@ import { isOneListProjectLine, ONE_LIST_AVATAR_PX, oneListAgentRows, oneListShow
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { readShellSlots } from '../lib/shellSlots'
-import { installOneListNeighbour, oneListProjectSlotKey, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { installOneListNeighbour, oneListProjectSlotKey, readOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarNotificationsOpen, useSidebarPinnedAgents, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -897,7 +897,26 @@ export function ChatListPanel({
   const walksListKeys = inSidebar ? agentHomes !== null && tasksShown : chatsShown
   // The keys are commands (session.next/previous, chat.select1–9) answered by the one dispatcher; this list is their
   // handler while it is the one on screen. A key the list has nothing to do with right now returns false and passes on.
-  const walkTo = (pick: (ids: readonly string[]) => string | null): boolean => {
+  // #2548 the one list's order: its pinned agents, these rows, then its tasks without an agent and the sample (the task page
+  // publishes those ends, sidebarChatsBridge). Each row opens and lights itself as its click does; ❌ a chats-only order that
+  // skips the rest and, with one of them open, starts over from an end.
+  type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: (focus: 'composer' | 'sidebar') => void }
+  const walkRows = (): WalkRow[] => {
+    const rows: WalkRow[] = visibleChats.map((chat) => ({ id: chat.id, chat, lit: () => chat.id === selectedChatId, open: (focus) => {
+      selectChat(chat, focus)
+      if (focus === 'sidebar') focusChatRow(chat.id)
+    } }))
+    if (!oneList) return rows
+    const { head, tail } = readOneListEnds()
+    const end = (row: OneListEndRow): WalkRow => ({ id: row.id, lit: row.lit, open: () => row.open() })
+    return [...head.map(end), ...rows, ...tail.map(end)]
+  }
+  /** The lit row: a pinned agent / task / sample row lit by its open page first (the chat list may still hold a chat lit). */
+  const litAt = (rows: readonly WalkRow[]) => {
+    const own = rows.findIndex((row) => !row.chat && row.lit())
+    return own >= 0 ? own : rows.findIndex((row) => row.lit())
+  }
+  const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined): boolean => {
     if (readSidebarNotificationsOpen()) return false
     const focused = deepActiveElement()
     const path = focused instanceof HTMLElement ? focused : null
@@ -908,13 +927,17 @@ export function ChatListPanel({
     if (!insideChatComposer && path?.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) return false
     const listbox = path?.closest('[role="listbox"]')
     if (listbox && listbox !== listboxRef.current) return false
-    const targetId = pick(visibleChatIds)
-    const target = targetId ? chats.find((chat) => chat.id === targetId) : undefined
+    const rows = walkRows()
+    const target = pick(rows, litAt(rows))
     if (!target) return false
-    const focusTarget = insideChatComposer ? 'composer' : 'sidebar'
-    selectChat(target, focusTarget)
-    if (focusTarget === 'sidebar') focusChatRow(targetId)
+    target.open(insideChatComposer ? 'composer' : 'sidebar')
     return true
+  }
+  /** One step along the order; with nothing lit, from the end the step comes from. */
+  const step = (direction: 1 | -1, accepts: (row: WalkRow) => boolean = () => true) => (rows: readonly WalkRow[], at: number) => {
+    const start = at === -1 && direction === -1 ? rows.length : at
+    for (let i = start + direction; i >= 0 && i < rows.length; i += direction) if (accepts(rows[i]!)) return rows[i]
+    return undefined
   }
   const unreadIds = useMemo(() => new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id)), [visibleChats, lineCalls])
   useCommandProvider({
@@ -922,12 +945,12 @@ export function ChatListPanel({
     surface: 'shell',
     isActive: () => walksListKeys,
     getCommands: () => [
-      { id: 'chat.nextUnread', execute: () => walkTo(ids => nextChatId(ids, selectedChatId, 1, id => unreadIds.has(id))) },
-      { id: 'chat.previousUnread', execute: () => walkTo(ids => nextChatId(ids, selectedChatId, -1, id => unreadIds.has(id))) },
-      { id: 'session.next', execute: () => walkTo((ids) => nextChatId(ids, selectedChatId, 1)) },
-      { id: 'session.previous', execute: () => walkTo((ids) => nextChatId(ids, selectedChatId, -1)) },
+      { id: 'chat.nextUnread', execute: () => walkTo(step(1, (row) => unreadIds.has(row.id))) },
+      { id: 'chat.previousUnread', execute: () => walkTo(step(-1, (row) => unreadIds.has(row.id))) },
+      { id: 'session.next', execute: () => walkTo(step(1)) },
+      { id: 'session.previous', execute: () => walkTo(step(-1)) },
       ...([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).map((n) => ({
-        id: `chat.select${n}` as const, execute: () => walkTo((ids) => ids[n - 1] ?? null),
+        id: `chat.select${n}` as const, execute: () => walkTo((rows) => rows[n - 1]),
       })),
     ],
   })
@@ -935,11 +958,11 @@ export function ChatListPanel({
   // #2548 ⌃X⌃X on the task page archives the open task, then opens the row after the lit one as ⌘↓ does (the one before it
   // at the end); false = no other row, and the task page goes to New task (sidebarChatsBridge.installOneListNeighbour).
   const openNeighbour = useStableHandler((): boolean => {
-    const index = selectedChatId ? visibleChatIds.indexOf(selectedChatId) : -1
-    const targetId = index === -1 ? undefined : visibleChatIds[index + 1] ?? visibleChatIds[index - 1]
-    const target = targetId ? chats.find((chat) => chat.id === targetId) : undefined
+    const rows = walkRows()
+    const at = litAt(rows)
+    const target = at === -1 ? undefined : rows[at + 1] ?? rows[at - 1]
     if (!target) return false
-    selectChat(target, 'sidebar')
+    target.open('sidebar')
     return true
   })
   useEffect(() => (oneList ? installOneListNeighbour(openNeighbour) : undefined), [oneList, openNeighbour])

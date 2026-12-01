@@ -27,7 +27,11 @@ import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 
 const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
-vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
+vi.mock('@/lib/guguLinks', () => ({
+  followLink: (target: unknown) => { remote.opened.push(target); return true },
+  openLinkTarget: async (target: unknown) => { remote.opened.push(target) },
+  besideLink: (raw: string) => ({ link: raw, beside: true }),
+}))
 // The group roster replica's answer (ids only, as the server sends it): fixed here. The names come from the identity
 // directory the panel reads, and the order from the @ ranking, both for real.
 const roster = vi.hoisted(() => ({ humans: [] as { id: string; type: 'human' }[], agents: [] as { id: string; type: 'agent' }[] }))
@@ -119,6 +123,9 @@ afterEach(async () => {
 
 // The typed words are asked at once (no debounce); the two queries answer on the next turns.
 const settle = async () => { for (let round = 0; round < 3; round++) await act(async () => { await vi.advanceTimersByTimeAsync(120) }) }
+/** A result row's name (the face before it draws a group's initials). */
+const rowTitle = (row: Element) => row.querySelector('.gg-list-row-title')?.textContent ?? null
+
 async function render(text: string, tasks = true) {
   await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
   await act(async () => updateSearchSession({ text }))
@@ -608,7 +615,7 @@ describe('names in global search', () => {
   it('lists the groups and people the words name above the messages; a group opens its conversation', async () => {
     publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
     await render('设计', false)
-    expect(nameRows().map((row) => row.textContent)).toEqual(['设计组', '设计师小林'])
+    expect(nameRows().map(rowTitle)).toEqual(['设计组', '设计师小林'])
     await act(async () => nameRows()[0]!.click())
     expect(remote.opened).toEqual([conversationLink(OTHER)])
     expect(closed).toBe(1)
@@ -621,23 +628,33 @@ describe('names in global search', () => {
     ])
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP, contentOnly: true }] })
     await render('设计')
-    expect(nameRows().map(row => row.textContent)).toEqual(['设计定稿'])
+    expect(nameRows().map(rowTitle)).toEqual(['设计定稿'])
     expect(sessionSnapshot()?.chips).toEqual([{ kind: 'in', chatId: GROUP, contentOnly: true }])
     const input = host.querySelector<HTMLInputElement>('[data-testid=global-search-input]')!
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(remote.opened).toEqual([conversationLink(OTHER)])
   })
 
-  it('a person opens their contact details without creating a conversation', async () => {
-    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }])
+  it('a person or my agent opens their 1:1 (beside on Ctrl/Cmd), as their avatar does; someone else\'s agent its profile', async () => {
+    publishContactSummaries([{ id: 'person-1', name: '设计师小林' }, { id: 'mine-1', name: '设计助手' }, { id: 'theirs-1', name: '设计机器人' }])
+    publishIdentityDirectory({
+      'mine-1': displayIdentity('mine-1', { type: 'agent', display_name: '设计助手', owner_user_id: 'me-1' }),
+      'theirs-1': displayIdentity('theirs-1', { type: 'agent', display_name: '设计机器人', owner_user_id: 'someone-else' }),
+    }, ensureIdentity)
     const openContact = vi.fn()
     window.addEventListener(UI_EVENTS.openContact, openContact)
+    const row = (name: string) => nameRows().find((candidate) => rowTitle(candidate) === name)!
     try {
-      await render('小林', false)
-      await act(async () => nameRows()[0]!.click())
-      expect((openContact.mock.calls[0]![0] as CustomEvent).detail).toBe('person-1')
-      expect(remote.opened).toEqual([])
-    } finally { window.removeEventListener(UI_EVENTS.openContact, openContact) }
+      await render('设计', false)
+      await act(async () => row('设计师小林').click())
+      await act(async () => row('设计助手').dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })))
+      expect(remote.opened).toEqual([{ kind: 'sender', userId: 'person-1' }, { kind: 'sender', userId: 'mine-1', beside: true }])
+      await act(async () => row('设计机器人').click())
+      expect((openContact.mock.calls[0]![0] as CustomEvent).detail, 'someone else\'s agent has no 1:1 of mine').toBe('theirs-1')
+      expect(remote.opened, 'its profile, no 1:1').toHaveLength(2)
+    } finally {
+      window.removeEventListener(UI_EVENTS.openContact, openContact)
+    }
   })
 
   it('a name alone is not "nothing found"; explicitly scoped searches omit names and the desktop includes them', async () => {
@@ -674,7 +691,7 @@ describe('quick-filter kinds', () => {
 describe('picking a sender or a conversation', () => {
   const people = [{ id: 'u2', name: '小林', type: 'human' as const }, { id: 'u1', name: '阿威', type: 'human' as const }, { id: 'a1', name: 'Codex 1', type: 'agent' as const }]
   const candidates = () => [...host.querySelectorAll<HTMLElement>('[data-testid=global-search-scope-candidates] [data-testid=global-search-name]')]
-  const names = () => candidates().map((row) => row.textContent)
+  const names = () => candidates().map(rowTitle)
   beforeEach(() => {
     roster.humans = [{ id: 'u2', type: 'human' }, { id: 'u1', type: 'human' }, { id: 'me-1', type: 'human' }]
     roster.agents = [{ id: 'a1', type: 'agent' }]

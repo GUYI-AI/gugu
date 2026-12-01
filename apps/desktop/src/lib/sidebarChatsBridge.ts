@@ -229,6 +229,24 @@ export function openOneListNeighbour(): boolean {
   return read<() => boolean>(ONE_LIST_NEIGHBOUR_KEY)?.() ?? false
 }
 
+/**
+ * #2548 会话页 → 壳: the one list's rows that are not the chat list's: the pinned agents above it (`head`) and the tasks
+ * without an agent and the sample after it (`tail`), in the order drawn. With the chat list's rows between them they are
+ * the one list's order, the one ⌘↑/⌘↓ and ⌘1–9 walk; each row opens and lights itself as its click does.
+ */
+export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
+export type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
+const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const NO_ENDS: OneListEnds = { head: [], tail: [] }
+
+export function publishOneListEnds(ends: OneListEnds | null): void {
+  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+}
+
+export function readOneListEnds(): OneListEnds {
+  return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
+}
+
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }
 
