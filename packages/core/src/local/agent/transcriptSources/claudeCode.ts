@@ -247,6 +247,27 @@ function recordedFileChange(value: unknown): ClaudeFileChange | undefined {
   return { path, hunks }
 }
 
+function readClaudeAssistantMessage(record: ClaudeRecord, entry: Record<string, unknown>, message: Record<string, unknown>): void {
+  record.messageId = nonEmptyString(message.id) ?? null
+  record.items = readItems(message.content, 'assistant', false)
+  record.end = readStopReason(message.stop_reason)
+  // 被拒那一行也带 isApiErrorMessage:先认 refusal,其余带它的才是报错(claude 合成那一行,stop_reason 是 stop_sequence)。
+  if (record.end !== 'refusal' && entry.isApiErrorMessage === true) {
+    record.end = 'error'
+    const said = record.items.find((item) => item.kind === 'text')
+    record.failure = nonEmptyString(entry.errorDetails) ?? (said?.kind === 'text' ? said.text : undefined)
+  }
+}
+
+function linkRecordedFileChange(record: ClaudeRecord, entry: Record<string, unknown>): void {
+  // The top-level result belongs to one tool result. Multiple result blocks provide no unambiguous owner.
+  const results = record.items.filter((item): item is Extract<ClaudeRecordItem, { kind: 'tool_result' }> => item.kind === 'tool_result')
+  if (results.length === 1 && !results[0]!.isError) {
+    const fileChange = recordedFileChange(entry.toolUseResult)
+    if (fileChange) results[0]!.fileChange = fileChange
+  }
+}
+
 export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
   const uuid = nonEmptyString(entry.uuid) ?? null
   const record: ClaudeRecord = {
@@ -287,15 +308,7 @@ export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
     // Claude Code's own answer to its own meta line ("No response requested." after a resume's "Continue from where you
     // left off."): no model said it, and it ends nothing. Its other synthetic lines are API errors, read below.
     if (message.model === '<synthetic>' && entry.isApiErrorMessage !== true) return record
-    record.messageId = nonEmptyString(message.id) ?? null
-    record.items = readItems(message.content, 'assistant', false)
-    record.end = readStopReason(message.stop_reason)
-    // 被拒那一行也带 isApiErrorMessage:先认 refusal,其余带它的才是报错(claude 合成那一行,stop_reason 是 stop_sequence)。
-    if (record.end !== 'refusal' && entry.isApiErrorMessage === true) {
-      record.end = 'error'
-      const said = record.items.find((item) => item.kind === 'text')
-      record.failure = nonEmptyString(entry.errorDetails) ?? (said?.kind === 'text' ? said.text : undefined)
-    }
+    readClaudeAssistantMessage(record, entry, message)
   } else if (isInterruptMarker(message.content)) {
     record.end = 'aborted'
   } else {
@@ -303,12 +316,7 @@ export function readClaudeRecord(entry: Record<string, unknown>): ClaudeRecord {
     // 压缩后的摘要（"This session is being continued…"）是写给模型的续写上下文，终端腿和 ACP 腿都这样记。
     record.items = readItems(message.content, 'user', entry.isMeta === true || entry.isCompactSummary === true)
   }
-  // The top-level result belongs to one tool result. Multiple result blocks provide no unambiguous owner.
-  const results = record.items.filter((item): item is Extract<ClaudeRecordItem, { kind: 'tool_result' }> => item.kind === 'tool_result')
-  if (results.length === 1 && !results[0]!.isError) {
-    const fileChange = recordedFileChange(entry.toolUseResult)
-    if (fileChange) results[0]!.fileChange = fileChange
-  }
+  linkRecordedFileChange(record, entry)
   return record
 }
 
