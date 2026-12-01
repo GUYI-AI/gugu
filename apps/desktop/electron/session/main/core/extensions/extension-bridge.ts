@@ -1950,7 +1950,210 @@ const pageDispatchHandlers = {
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
+async function dispatchMessages(
+  caller: BridgeCaller,
+  method: 'messagesHistory' | 'messagesSearch',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { messagesForApp } = await import('@main/core/extensions/extension-send');
+  // Read as whoever reads this chat's files for this caller: the person, or the agent the page or the call works for.
+  const place = { chat: typeof args.chat === 'string' ? args.chat.toLowerCase() : '' };
+  const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
+  return await (method === 'messagesHistory' ? messagesForApp.history : messagesForApp.search)(args, { asAgent: asAgent ?? null });
+}
+
+async function dispatchPrompts(
+  caller: BridgeCaller,
+  method: 'promptsList' | 'promptsSave' | 'promptsDelete',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { extensionId } = caller;
+  const { promptsForApp } = await import('@main/core/extensions/app-prompts');
+  return await promptsForApp(method, args, extensionId);
+}
+
+async function dispatchCredentialRequest(
+  caller: BridgeCaller,
+  method: 'credentialsRead' | 'credentialsWrite',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { extensionId } = caller;
+  // A page an agent works never sends the person's credential: a write was handed to the agent before here (toAgent);
+  // a read is refused, so an App's credential is never a way around the agent's own.
+  if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are used only on a page the person works'), { code: 'unavailable' });
+  const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
+  return await appCredentials.request(extensionId, args, method === 'credentialsWrite');
+}
+
+async function dispatchCloudCall(
+  caller: BridgeCaller,
+  method: 'cloudRead' | 'cloudWrite' | 'cloudProgramWrite',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { cloudForApp: cloud } = await import('@main/core/extensions/extension-send');
+  const given = (args.args ?? {}) as Record<string, unknown>;
+  return method === 'cloudRead' ? await cloud.read(cloudAppOf(caller), args.name, given) : await cloud.write(cloudAppOf(caller), args.name, given);
+}
+
+async function dispatchCloudWatch(
+  caller: BridgeCaller,
+  method: 'cloudSubscribe' | 'cloudUnsubscribe',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  await watchCloud(caller, args.topic, args.event, method === 'cloudSubscribe');
+  return undefined;
+}
+
+const appDispatchHandlers = {
+  async dispatch(caller, args) {
+    const { extensionId } = caller;
+    // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
+    // sheet, composers and agents. As whoever works the page (owner 10-14): its agent writes to a chat as itself, and is
+    // the one telling or starting an agent. The sheet lists the page's chat and who is in it, the page's session first.
+    const page = caller.binding;
+    // #1927 A binding is the person's, as for its files: only a page the person works puts a draft into it.
+    const to = args.to as { binding?: unknown } | null | undefined;
+    if (to && typeof to === 'object' && Object.hasOwn(to, 'binding') && page?.operator.kind !== 'person') {
+      throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
+    }
+    const { dispatchForApp } = await import('@main/core/extensions/extension-send');
+    const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
+    const operator = page?.operator;
+    return await dispatchForApp(
+      extensionId,
+      args,
+      {
+        chat: drawnIn?.chat ? { id: drawnIn.chat.id, name: drawnIn.chat.name, members: page && contextHasMembers(page) ? drawnIn.members! : [] } : null,
+        ...(page && drawnIn?.chat && !contextHasMembers(page) ? { readMembers: async () => {
+          const { chatMembersOf } = await import('@main/core/extensions/app-files');
+          return chatMembersOf(drawnIn.chat!.id, { asAgent: operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null });
+        } } : {}),
+        session: page ? sessionOfBinding(page) : null,
+        ...(page?.conversation && page.resourceChat ? { conversation: { chat: page.conversation, files: page.resourceChat } } : {}),
+        folders: drawnIn?.chat?.folders ?? [],
+        ...(operator?.kind === 'agent' ? { as: operator.id.replace(/^user:/, '') } : {}),
+      },
+      {
+        pick: async (ask) => {
+          const { pickDispatchTarget } = await import('@main/core/extensions/extension-bridge-relay');
+          return pickDispatchTarget(thePage(caller).embedderId, ask);
+        },
+        draftInChat: async (detail) => { await deliver(thePage(caller), { kind: 'compose', detail }); },
+        draftInSession: async (session, text) => {
+          // Opened the one way a session is opened, then the draft in its composer.
+          const opened = await (await import('./gugu-links')).openLink({ kind: 'session', sessionId: session.id, projectId: session.projectId });
+          if (opened.kind === 'failed') throw new Error(`The session did not open: ${opened.reason}${opened.detail ? ` (${opened.detail})` : ''}`);
+          await deliver(thePage(caller), { kind: 'compose', sessionId: session.id, text });
+        },
+        from: await operatorSession(caller),
+      },
+    );
+  },
+  messagesHistory(caller, args) { return dispatchMessages(caller, 'messagesHistory', args); },
+  messagesSearch(caller, args) { return dispatchMessages(caller, 'messagesSearch', args); },
+  async chatsList(caller) {
+    const files = await import('@main/core/extensions/app-files');
+    // The chats whoever reads is in: an agent's call lists its agent's alone (none known: none), a page an agent works
+    // its agent's, anything else the person's.
+    if (caller.callingAgent === null) throw Object.assign(new Error('This call has no agent to list chats as'), { code: 'denied' });
+    return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
+  },
+  async projectsList() {
+    const [{ getProjects }, { isImplicitSessionHomeProjectId }] = await Promise.all([
+      import('@main/core/projects/operations/getProjects'),
+      import('@shared/core/projects/session-home-project'),
+    ]);
+    return { projects: (await getProjects()).filter((project) => !isImplicitSessionHomeProjectId(project.id)).map(({ id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
+  },
+  promptsList(caller, args) { return dispatchPrompts(caller, 'promptsList', args); },
+  promptsSave(caller, args) { return dispatchPrompts(caller, 'promptsSave', args); },
+  promptsDelete(caller, args) { return dispatchPrompts(caller, 'promptsDelete', args); },
+  credentialsRead(caller, args) { return dispatchCredentialRequest(caller, 'credentialsRead', args); },
+  credentialsWrite(caller, args) { return dispatchCredentialRequest(caller, 'credentialsWrite', args); },
+  async credentialsChoose(caller, args) {
+    const { extensionId } = caller;
+    // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
+    if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
+    const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
+    return await appCredentials.choose(extensionId, extensionsService().get(extensionId).manifest.name, args, thePage(caller));
+  },
+  cloudRead(caller, args) { return dispatchCloudCall(caller, 'cloudRead', args); },
+  cloudWrite(caller, args) { return dispatchCloudCall(caller, 'cloudWrite', args); },
+  cloudProgramWrite(caller, args) { return dispatchCloudCall(caller, 'cloudProgramWrite', args); },
+  cloudSubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudSubscribe', args); },
+  cloudUnsubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudUnsubscribe', args); },
+  async pickAgent(caller, args) {
+    const [{ pickDispatchTarget }, { pickAgentAsk, answerAgentPick }, { cloudForApp: cloud }] = await Promise.all([
+      import('@main/core/extensions/extension-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/extensions/extension-send'),
+    ]);
+    return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
+  },
+  async chatsMembers(caller, args) {
+    const [files, { chatOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-messages-core')]);
+    // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
+    const place = { chat: chatOf(args) };
+    const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
+    return { members: await files.chatMembersOf(place.chat, { asAgent: asAgent ?? null }) };
+  },
+  async stopAgent(caller, args) {
+    const { extensionId } = caller;
+    const { visibleAgentsForExtension, stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
+    // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
+    // 进程启起来——一次范围检查不该有那种副作用。
+    const scope = agentScope(extensionId, 'agents:control');
+    const visibleAgents = await visibleAgentsForExtension({ scope, extensionId });
+    const agentId = String(args.agentId ?? '');
+    // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
+    if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
+      throw new Error(`${agentId} is not an agent on this computer — stopAgent acts only here (messageAgent reaches your other computers)`);
+    }
+    await stopAgentForExtension({ agentId, visibleAgents, bySession: await operatorSession(caller) });
+    return undefined;
+  },
+  async readAgentHistory(caller, args) {
+    const { extensionId } = caller;
+    // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
+    // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
+    const { visibleAgentsForExtension, readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
+    const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
+    // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
+    // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
+    const before = args.before;
+    if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
+    return await readAgentHistoryForExtension({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+  },
+  async listAgents(caller, args) {
+    const { extensionId } = caller;
+    // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
+    // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
+    const { listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
+    const scope = agentScope(extensionId, 'agents:read');
+    const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
+    // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
+    for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
+    // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
+    if (args.report === true) {
+      const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
+      return agentReport(agents, unreached, devices);
+    }
+    return agents;
+  },
+  async notify(caller, args) {
+    const { extensionId } = caller;
+    // What a click opens is the call's to say (`open`), wherever the page that posts it is.
+    const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
+    return await showExtensionNotification({ extensionId, request: args });
+  },
+  async linkTo(caller, args) {
+    const { extensionId } = caller;
+    const { linkTo } = await import('./gugu-links');
+    const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
+    return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
 const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+  ...appDispatchHandlers,
   ...pageDispatchHandlers,
   ...bindingDispatchHandlers({
     thePage,
@@ -2022,180 +2225,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
         const service = extensionsService(); service.get(id);
         if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
       } });
-    }
-
-    case 'dispatch': {
-      // 15: the one way an App hands something to someone (app-dispatch-core.ts) — the shared answer with this computer's
-      // sheet, composers and agents. As whoever works the page (owner 10-14): its agent writes to a chat as itself, and is
-      // the one telling or starting an agent. The sheet lists the page's chat and who is in it, the page's session first.
-      const page = caller.binding;
-      // #1927 A binding is the person's, as for its files: only a page the person works puts a draft into it.
-      const to = args.to as { binding?: unknown } | null | undefined;
-      if (to && typeof to === 'object' && Object.hasOwn(to, 'binding') && page?.operator.kind !== 'person') {
-        throw Object.assign(new Error('A binding is the person\'s: a page an agent works puts no draft into it'), { code: 'denied' });
-      }
-      const { dispatchForApp } = await import('@main/core/extensions/extension-send');
-      const drawnIn = page?.resourceChat ? chatsDrawnIn.get(page.resourceChat) : undefined;
-      const operator = page?.operator;
-      return await dispatchForApp(
-        extensionId,
-        args,
-        {
-          chat: drawnIn?.chat ? { id: drawnIn.chat.id, name: drawnIn.chat.name, members: page && contextHasMembers(page) ? drawnIn.members! : [] } : null,
-          ...(page && drawnIn?.chat && !contextHasMembers(page) ? { readMembers: async () => {
-            const { chatMembersOf } = await import('@main/core/extensions/app-files');
-            return chatMembersOf(drawnIn.chat!.id, { asAgent: operator?.kind === 'agent' ? operator.id.replace(/^user:/, '') : null });
-          } } : {}),
-          session: page ? sessionOfBinding(page) : null,
-          ...(page?.conversation && page.resourceChat ? { conversation: { chat: page.conversation, files: page.resourceChat } } : {}),
-          folders: drawnIn?.chat?.folders ?? [],
-          ...(operator?.kind === 'agent' ? { as: operator.id.replace(/^user:/, '') } : {}),
-        },
-        {
-          pick: async (ask) => {
-            const { pickDispatchTarget } = await import('@main/core/extensions/extension-bridge-relay');
-            return pickDispatchTarget(thePage(caller).embedderId, ask);
-          },
-          draftInChat: async (detail) => { await deliver(thePage(caller), { kind: 'compose', detail }); },
-          draftInSession: async (session, text) => {
-            // Opened the one way a session is opened, then the draft in its composer.
-            const opened = await (await import('./gugu-links')).openLink({ kind: 'session', sessionId: session.id, projectId: session.projectId });
-            if (opened.kind === 'failed') throw new Error(`The session did not open: ${opened.reason}${opened.detail ? ` (${opened.detail})` : ''}`);
-            await deliver(thePage(caller), { kind: 'compose', sessionId: session.id, text });
-          },
-          from: await operatorSession(caller),
-        },
-      );
-    }
-    case 'messagesHistory':
-    case 'messagesSearch': {
-      const { messagesForApp } = await import('@main/core/extensions/extension-send');
-      // Read as whoever reads this chat's files for this caller: the person, or the agent the page or the call works for.
-      const place = { chat: typeof args.chat === 'string' ? args.chat.toLowerCase() : '' };
-      const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
-      return await (method === 'messagesHistory' ? messagesForApp.history : messagesForApp.search)(args, { asAgent: asAgent ?? null });
-    }
-
-    case 'chatsList': {
-      const files = await import('@main/core/extensions/app-files');
-      // The chats whoever reads is in: an agent's call lists its agent's alone (none known: none), a page an agent works
-      // its agent's, anything else the person's.
-      if (caller.callingAgent === null) throw Object.assign(new Error('This call has no agent to list chats as'), { code: 'denied' });
-      return { chats: await files.chatsOf({ asAgent: caller.callingAgent ?? caller.filePage({}).asAgent ?? null }) };
-    }
-
-    case 'projectsList': {
-      const [{ getProjects }, { isImplicitSessionHomeProjectId }] = await Promise.all([
-        import('@main/core/projects/operations/getProjects'),
-        import('@shared/core/projects/session-home-project'),
-      ]);
-      return { projects: (await getProjects()).filter((project) => !isImplicitSessionHomeProjectId(project.id)).map(({ id, name }) => ({ id, name, workspace: projectWorkspace(id) })) };
-    }
-
-    case 'promptsList':
-    case 'promptsSave':
-    case 'promptsDelete': {
-      const { promptsForApp } = await import('@main/core/extensions/app-prompts');
-      return await promptsForApp(method, args, extensionId);
-    }
-
-    case 'credentialsRead':
-    case 'credentialsWrite': {
-      // A page an agent works never sends the person's credential: a write was handed to the agent before here (toAgent);
-      // a read is refused, so an App's credential is never a way around the agent's own.
-      if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are used only on a page the person works'), { code: 'unavailable' });
-      const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
-      return await appCredentials.request(extensionId, args, method === 'credentialsWrite');
-    }
-
-    case 'credentialsChoose': {
-      // The person's own dialog, in the window that draws the page they clicked; never on a page an agent works.
-      if (caller.binding?.operator.kind === 'agent') throw Object.assign(new Error('Saved credentials are chosen only on a page the person works'), { code: 'unavailable' });
-      const { appCredentials } = await import('@main/core/extensions/app-credentials-instance');
-      return await appCredentials.choose(extensionId, extensionsService().get(extensionId).manifest.name, args, thePage(caller));
-    }
-
-    case 'cloudRead':
-    case 'cloudWrite':
-    case 'cloudProgramWrite': {
-      const { cloudForApp: cloud } = await import('@main/core/extensions/extension-send');
-      const given = (args.args ?? {}) as Record<string, unknown>;
-      return method === 'cloudRead' ? await cloud.read(cloudAppOf(caller), args.name, given) : await cloud.write(cloudAppOf(caller), args.name, given);
-    }
-
-    case 'cloudSubscribe':
-    case 'cloudUnsubscribe':
-      await watchCloud(caller, args.topic, args.event, method === 'cloudSubscribe');
-      return undefined;
-
-    case 'pickAgent': {
-      const [{ pickDispatchTarget }, { pickAgentAsk, answerAgentPick }, { cloudForApp: cloud }] = await Promise.all([
-        import('@main/core/extensions/extension-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/extensions/extension-send'),
-      ]);
-      return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
-    }
-
-    case 'chatsMembers': {
-      const [files, { chatOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-messages-core')]);
-      // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
-      const place = { chat: chatOf(args) };
-      const { asAgent } = asCallingAgent(caller, caller.filePage({ place }), { place });
-      return { members: await files.chatMembersOf(place.chat, { asAgent: asAgent ?? null }) };
-    }
-
-    case 'stopAgent': {
-      const { visibleAgentsForExtension, stopAgentForExtension } = await import('@main/core/extensions/extension-agents');
-      // 只要 id 集,不要整份视图:后者会去读 ACP 活会话摘要,而那一步会把运行时
-      // 进程启起来——一次范围检查不该有那种副作用。
-      const scope = agentScope(extensionId, 'agents:control');
-      const visibleAgents = await visibleAgentsForExtension({ scope, extensionId });
-      const agentId = String(args.agentId ?? '');
-      // 停只在这台电脑上:`:all-machines` 让 messageAgent 够到别的电脑,❌ 让一条别处的 agent 在这里报成「看不见」。
-      if (scope === 'all-machines' && !visibleAgents.has(agentId)) {
-        throw new Error(`${agentId} is not an agent on this computer — stopAgent acts only here (messageAgent reaches your other computers)`);
-      }
-      await stopAgentForExtension({ agentId, visibleAgents, bySession: await operatorSession(caller) });
-      return undefined;
-    }
-
-    case 'readAgentHistory': {
-      // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
-      // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-      const { visibleAgentsForExtension, readAgentHistoryForExtension } = await import('@main/core/extensions/extension-agents');
-      const visibleAgents = await visibleAgentsForExtension({ scope: agentScope(extensionId, 'agents:history'), extensionId });
-      // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
-      // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
-      const before = args.before;
-      if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-      return await readAgentHistoryForExtension({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
-    }
-
-    case 'listAgents': {
-      // 范围在这里定,而且只在这里定:门禁查的是窄的那个词,宽窄之差不体现为「能不能调」,而体现为「答得多宽」。
-      // 惰性 import:静态引它会把会话/DB/日志整条栈拖进桥的模块图;桥是每次 IPC 都要过的路,它的依赖越少越好。
-      const { listAgentsForExtension } = await import('@main/core/extensions/extension-agents');
-      const scope = agentScope(extensionId, 'agents:read');
-      const { agents, unreached } = await listAgentsForExtension({ scope, extensionId });
-      // 问不到的机器(离线、太旧、没回话)不在清单里,记一条,❌ 静默。
-      for (const machine of unreached) log.warn('listAgents: another machine was not read', { extensionId, ...machine });
-      // Monitoring must distinguish an unreachable computer from a removed agent. Scope and rows stay the same.
-      if (args.report === true) {
-        const devices = scope === 'all-machines' ? await (await import('@main/core/sessions/session-family')).otherMachines().devices() : [];
-        return agentReport(agents, unreached, devices);
-      }
-      return agents;
-    }
-
-    case 'notify': {
-      // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-      const { showExtensionNotification } = await import('@main/core/extensions/extension-notifications');
-      return await showExtensionNotification({ extensionId, request: args });
-    }
-
-    case 'linkTo': {
-      const { linkTo } = await import('./gugu-links');
-      const { linkTargetOf } = await import('@gugu/core/shared/ui/guguLink');
-      return linkTo(linkTargetOf(args, extensionsService().get(extensionId).manifest), args.external === true);
     }
 
     case 'filesOpen':
