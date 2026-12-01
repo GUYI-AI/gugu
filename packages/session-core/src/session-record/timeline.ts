@@ -1,6 +1,6 @@
 import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
-import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnNameMiss } from './host-prompts';
+import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnHandover } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionLiveReply } from './live-reply';
 import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-turn-end';
@@ -126,10 +126,10 @@ export type SessionTimelineDeps = {
   /** Which turn each prompt the host sent was sent in (`@@@turn-identity`), kept by the host with its receipt. */
   promptTurns?: PromptTurnReceipts;
   /**
-   * A running turn gave way to the record's copy of it under another name (`@@@turn-identity`): that turn's rows are
-   * drawn again. `reason` says why the copy kept the record's name; the host logs it and counts it.
+   * A running turn gave way to the record's copy of it (`@@@turn-identity`): `kept` when the copy took the runtime's name;
+   * else why it kept the record's own, and that turn's rows are drawn again. The host counts each and logs the misses.
    */
-  onTurnRenamed?: (reason: TurnNameMiss) => void;
+  onTurnHandedOver?: (outcome: TurnHandover) => void;
   /** Called after every applied batch, including the initial read (before `createSessionTimeline` returns). A fill drains here. */
   onApplied?: (timeline: SessionTimeline) => void;
   /** Where the source starts when no archive is restored (a fill from the tail, `SessionRecordSource.startingAt`). */
@@ -1033,9 +1033,10 @@ class RecordTimeline implements SessionTimeline {
     const copy = recorded.find((turn) => !held.before.has(turn.id) && same(turn));
     if (!copy) return;
     if (copy.id !== held.turn.id) {
-      this.deps.onTurnRenamed?.(this.sent.missOf(copy.id) ?? 'no-receipt');
+      this.deps.onTurnHandedOver?.(this.sent.missOf(copy.id) ?? 'no-receipt');
       return;
     }
+    this.deps.onTurnHandedOver?.('kept');
     const ids = adoptedItemIds(held.turn, copy);
     if (ids.size > 0) this.adoptedIds.set(copy.id, ids);
   }
