@@ -82,7 +82,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     checkConfiguredConnections: async () => (await read()).configured,
     checkAllConnections: async () => (await read()).statuses,
     accounts: async provider => Promise.all((await accounts(provider)).map(async row => {
-      const data = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
+      const data: { connectedAt?: unknown } = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
       if (typeof data.connectedAt !== 'number') throw new Error('Saved account metadata is unavailable')
       return { accountId: String(row.data.accountId),displayName: String(row.data.displayName ?? ''),connectedAt: data.connectedAt,isDefault: row.data.isDefault === true,fields: {} }
     })),
@@ -147,7 +147,7 @@ export function connectionLibraryHost(base: LibraryHost, panel: ConnectionMetada
     const rows = await accounts('github')
     const requested = rows.filter(row => row.data.isDefault === true).sort((a,b) => BigInt(a.revision) > BigInt(b.revision) ? -1 : 1)[0]
     return Promise.all(rows.map(async row => {
-      const data = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
+      const data: { host?: unknown; login?: unknown; avatarUrl?: unknown; credentialSource?: unknown } = JSON.parse(new TextDecoder().decode(await requirePanel().body(row)))
       if (typeof data.host !== 'string' || typeof data.login !== 'string') throw new Error('Saved GitHub account metadata is unavailable')
       return { accountId: String(row.data.accountId),host: data.host,login: data.login,avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
         credentialSource: data.credentialSource === 'cli' ? 'cli' : data.credentialSource === 'device_flow' ? 'device_flow'
