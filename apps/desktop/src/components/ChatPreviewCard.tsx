@@ -8,7 +8,7 @@ import { useChatStore } from '../store/chatContext'
 import { ChatLineScope } from '../store/chatLineScope'
 import { useMessageMemberProfiles } from '../hooks/useMessageMemberProfiles'
 import { topicsBySourceMessage, topicsOfChat, topicsSourceChatId } from '../hooks/useTopics'
-import { useTaskChatRows } from './assistant/useTaskChatRows'
+import { useChatRows } from './chat/chatRows'
 import { MessageList } from './chat/MessageList'
 import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { readOnlyRowProps } from './chat/readOnlyRowProps'
@@ -46,7 +46,7 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const { toast } = useToast()
   const line = useChatStore('identitiesById', 'messages', 'messageWindow', 'loadingMessages', 'messagesError', 'refreshMessages', 'unreadEntry',
     'setFollowingTail', 'loadMessageAnchor', 'loadOlderMessages', 'loadNewerMessages', 'returnToLatestMessages')
-  const { rows, listedMessages, threeParty } = useTaskChatRows(line.messages, user?.id, chat.peer_user_id)
+  const { rows, listedMessages } = useChatRows(line.messages)
   const listRef = useRef<FlowListHandle | null>(null)
   const isAtBottomRef = useRef(true)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -58,8 +58,8 @@ function ChatPreviewList({ chat }: { chat: ChatItem }) {
   const source = topicsSourceChatId(chat)
   const topics = source ? topicsOfChat.peekValue(source) : undefined
   const topicAnchors = useMemo(() => topics && topicsBySourceMessage(topics), [topics])
-  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isGroupChat: isRoomChat(chat.kind), threeParty, memberProfiles, topicAnchors }),
-    [chat.kind, listedMessages, memberProfiles, rows, threeParty, topicAnchors])
+  const rowProps = useMemo(() => readOnlyRowProps({ rows, messages: listedMessages, isGroupChat: isRoomChat(chat.kind), memberProfiles, topicAnchors }),
+    [chat.kind, listedMessages, memberProfiles, rows, topicAnchors])
   if (line.messagesError && rows.length === 0) return <MessageLoadFailure error={line.messagesError} inline={false} onRetry={() => line.refreshMessages(chat.id)} />
   if (rows.length === 0) return <p className="px-4 py-3 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t(line.loadingMessages ? 'chatPreview.loading' : 'chatPreview.empty')}</p>
   return <MessageList readOnly rows={rows} rowProps={rowProps} resetKey={resetKey} listRef={listRef} scrollerRef={viewport.setScrollerRef}

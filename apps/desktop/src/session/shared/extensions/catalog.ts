@@ -3,7 +3,7 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from './manifest';
-import { ASSISTANT_APP_ID } from './assistant-entry';
+import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
 import { queryScore, queryWords } from './query-score';
 
 /**

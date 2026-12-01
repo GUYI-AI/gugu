@@ -18,7 +18,7 @@ export type ConnectionSnapshot = { version: 1; revision: string } & (
   { state: 'ready'; items: ConnectionItem[]; application: ConnectionApplication[] }
   | { state: 'not-ready'; items: ConnectionItem[] | null; application: ConnectionApplication[] | null }
 )
-type ConnectionOperation = 'save' | 'remove' | 'enable' | 'disable' | 'prepared' | 'error'
+export type ConnectionOperation = 'save' | 'remove' | 'enable' | 'disable' | 'prepared' | 'error'
 export type ConnectionChange = {
   operationId: string; requestHash: string; scopeKey: string; resourceKey: string; deviceId: string | null
   revision: string; expectedItemRevision: string; operation: ConnectionOperation; payload: Record<string, unknown>

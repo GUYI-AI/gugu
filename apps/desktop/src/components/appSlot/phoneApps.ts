@@ -103,7 +103,7 @@ interface InstalledRecord {
   publisher: Publisher
   /**
    * Where in the market its code was, as the market recorded it when this version was installed from there (none: from a
-   * chat, or installed before it was kept). What the assistant's place trusts (assistant-entry.ts), as the desktop's record.
+   * chat, or installed before it was kept). Kept as the desktop's record.
    */
   marketSource?: MarketCodeSource
   sha256: string
@@ -1043,7 +1043,7 @@ export const phoneApps = {
   marketUpdates,
   /**
    * The record of an App installed here (null: not installed, or shipped): where it came from, where in the market its code
-   * was, and the digest of its manifest — what the assistant's place and the binding on this phone check (phoneAppBindings).
+   * was, and the digest of its manifest.
    */
   installRecord: (id: string): PhoneInstallRecord | null => {
     const record = index.installed[id]

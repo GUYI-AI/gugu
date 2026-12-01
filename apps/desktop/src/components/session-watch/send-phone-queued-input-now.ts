@@ -1,6 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { ConversationQueueTarget } from '@/components/chat/useConversationQueue'
-import { assistantTimelineClient, changeConversationQueue } from '@/components/assistant/assistantTimelineClient'
+import { sessionTimelineClient, changeConversationQueue } from '@/components/session-watch/sessionTimelineClient'
 import { releaseQueuedSessionInput, sessionInputTaken, state } from '@/lib/outbox/kinds/sessionInput'
 import { withSessionInputDeadline } from '@/lib/sessionInput'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
@@ -19,7 +19,7 @@ export async function sendPhoneQueuedInputNow(target: ConversationQueueTarget, t
   catch { throw new Error(sessionInputFailureText(state().rows.find(row => row.id === id)?.failure ?? { code: 'phone-unconfirmed' })) }
   if (!current()) throw new Error('Session input account changed')
   if (steers) return
-  await prioritizeHostedInput(target, id, target.phoneHost ? phoneTimelineClient : assistantTimelineClient(target.local), current)
+  await prioritizeHostedInput(target, id, target.phoneHost ? phoneTimelineClient : sessionTimelineClient(target.local), current)
 }
 
 /** Admission may finish before its runtime queue/native echo is published. Watch that exact identity. */

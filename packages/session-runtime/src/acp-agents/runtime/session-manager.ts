@@ -89,7 +89,7 @@ import {
   type SessionsListModel,
 } from '../state/live-models';
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
-import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
+import { CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
 import type { HistoryPage, SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
 import { closedSessionState, initialLastSynced, sameQueuedPrompts } from './session-state-shapes';
@@ -1671,7 +1671,6 @@ export class SessionManager implements InboundRouter {
   ): SessionRecord {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
-    const assistant = input.sessionMeta?.guguAssistant;
     const callbacks: SessionCellCallbacks = {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
       onSessionStateChanged: () => this.syncRecord(record),
@@ -1763,18 +1762,14 @@ export class SessionManager implements InboundRouter {
       lastSynced: initialLastSynced(cell),
     });
     this.cells.set(input.sessionId, record);
-    if (isRecord(assistant) && assistant.idleCompaction === true) {
-      record.idleCompaction = this.idleCompactionFor(record, cell, 'assistant', ASSISTANT_IDLE_COMPACTION);
-    } else if (input.providerId === 'claude') {
-      this.armClaudeIdleCompaction(record, cell);
-    }
+    if (input.providerId === 'claude') this.armClaudeIdleCompaction(record, cell);
     return record;
   }
 
   private idleCompactionFor(
     record: SessionRecord,
     cell: SessionCell,
-    kind: 'assistant' | 'claude',
+    kind: 'claude',
     policy: IdleCompactionPolicy,
     beforeCompact: () => Promise<string | null> = async () => null,
   ): IdleCompaction {

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { rpc } from '@renderer/lib/ipc';
-import { useAssistantPanelAccountId } from '@/lib/assistantPanelBridge';
+import { useShellIdentity } from '@/lib/shellIdentity';
 import type { PromptLibrary, PromptLibraryPrompt, PromptOverride } from '@shared/prompt-library';
 
 /**
@@ -74,7 +74,7 @@ export const deletePrompt = (id: string) => change(() => rpc.promptLibrary.delet
 export const overridePrompt = (key: string, override: PromptOverride | null) => change(() => rpc.promptLibrary.override(key, override));
 
 export function usePromptLibrary() {
-  const account = useAssistantPanelAccountId();
+  const account = useShellIdentity()?.ownerId ?? null;
   useEffect(() => follow(account), [account]);
   const snapshot = useSyncExternalStore(
     (listener) => {
