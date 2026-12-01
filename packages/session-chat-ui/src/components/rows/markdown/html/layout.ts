@@ -16,6 +16,7 @@ import '@gugu/session-shared/markdown.css';
 import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
+import './tail-room.css';
 
 export type HtmlMetrics = { height: number; width: number };
 
@@ -25,7 +26,13 @@ const proseLineCache = new Map<string, number>();
 let measureHost: HTMLElement | null = null;
 
 export function htmlBlockClass(block: HtmlBlock): string {
-  return block.flat ? 'gg-md gg-md--compact gg-md--transcript gg-md--flat' : 'gg-md gg-md--compact gg-md--transcript';
+  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md--tail-room' : ''}`;
+}
+
+/** The room `tailRoom` keeps, on the element that is measured and the one that is painted alike. */
+export function applyTailRoom(el: HTMLElement, block: HtmlBlock): void {
+  if (block.tailRoom) el.style.setProperty('--gg-md-tail-room', `${block.tailRoom}px`);
+  else el.style.removeProperty('--gg-md-tail-room');
 }
 
 /**
@@ -59,6 +66,7 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMet
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
+  applyTailRoom(el, block);
   el.innerHTML = block.html;
   const host = getMeasureHost();
   host.appendChild(el);
@@ -75,7 +83,7 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMet
 
 export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme): HtmlMetrics {
   const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
-  const key = `${block.flat ? 'f' : 'b'}\u0000${width}\u0000${type}\u0000${block.html}`;
+  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {
     metricsCache.delete(key);

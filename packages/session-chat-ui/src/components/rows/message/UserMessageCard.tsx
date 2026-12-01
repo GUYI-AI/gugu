@@ -30,6 +30,7 @@ import { useChatTranslator } from '@session-chat/localization';
 import { conversationDestinationLayout } from './conversation-destination';
 import { ConversationDestination } from './ConversationDestination';
 import { UserMessageActions } from './UserMessageActions';
+import { REPLY_MARK_SIZE, replyMarkBlocks } from './reply-mark-room';
 import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 import { UserMessageEditor } from './UserMessageEditor';
 import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
@@ -47,7 +48,7 @@ import {
   userMessageExpandRow,
 } from './user-message.css';
 
-export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars; conversation?: boolean; sender?: () => string | null; footerReference?: () => JSX.Element }) {
+export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars; conversation?: boolean; sender?: () => string | null; bubbleReference?: () => JSX.Element }) {
   const translate = useChatTranslator();
   const commands = useCommands();
   const [textRoot, setTextRoot] = createSignal<HTMLDivElement>();
@@ -110,10 +111,13 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const ctx = mCtx(), messages = props.data.sentMessages;
     return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
   });
+  /** The reply mark's room in the bubble (`replyMarkBlocks`): the same call the row's measure makes. */
+  const markRoom = (ctx: MeasureCtx) => replyMarkBlocks(parse(ctx), Boolean(props.bubbleReference) && ctx.replyMarkInBubble);
+  const markLine = () => (props.bubbleReference && mCtx()?.replyMarkInBubble ? REPLY_MARK_SIZE : 0);
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
     if (!ctx || sent()) return null;
-    const blocks = parse(ctx);
+    const { blocks } = markRoom(ctx);
     if (blocks.length === 0) return null;
     const innerCtx = { ...ctx, width: innerWidth() };
     return layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
@@ -129,13 +133,13 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     if (!ctx) return v.collapsedMaxH;
     const innerW = userInnerWidth(availableWidth(), v);
     const bodies = sent();
-    if (bodies) return bodies.height + 2 * v.userCardPadY + 2 * v.cardBorder;
-    const blocks = parse(ctx);
+    if (bodies) return bodies.height + markLine() + 2 * v.userCardPadY + 2 * v.cardBorder;
+    const { blocks, extra } = markRoom(ctx);
     // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
+    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + markLine() + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
     const innerCtx = { ...ctx, width: innerW };
     const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-    return s.height + 2 * v.userCardPadY + 2 * v.cardBorder;
+    return s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
   });
 
   const edit = () => {
@@ -256,6 +260,12 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
       <Show when={!isExpanded() && isOverflowing()}>
         <div class={cardFadeOverlay} style={destination() ? { bottom: `${destination()!.height + vars().userCardPadY}px` } : undefined} />
       </Show>
+      {/* The reply mark in the bubble's bottom-right corner, on the room its last line keeps (a chat bubble's place for it). */}
+      <Show when={markLine() > 0 && props.bubbleReference}>{reference =>
+        <span data-bubble-reply-mark style={{ position: 'absolute', right: `${vars().userCardPadX}px`, display: 'inline-flex',
+          bottom: `${vars().userCardPadY + (destination()?.height ?? 0)}px`, height: `${mCtx()!.theme.fonts.body.lineHeight}px`, 'align-items': 'center' }}>
+          {reference()()}
+        </span>}</Show>
       <Show when={destination()}>{target => <ConversationDestination text={target().text} width={target().width} />}</Show>
       <Show when={showStop()}>
         <button
@@ -284,9 +294,9 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
           data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
       </div>
     </Show>
-    <Show when={!props.conversation || conversationTailLane(props.data, canCollapse(), Boolean(props.footerReference)) !== 'none'}>
+    <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
     <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
-      reference={props.footerReference} gap={actionGap(layout())}
+      gap={actionGap(layout())}
       collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
       generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
     </Show>

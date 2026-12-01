@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { Show, type JSX } from 'solid-js';
+import { Show } from 'solid-js';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { IconCheck, IconCopy, IconEdit } from '@session-chat/components/primitives/icons';
 import { createClipboard } from '@session-chat/components/primitives/use-clipboard';
@@ -17,7 +17,6 @@ export function UserMessageActions(props: {
   vars: Pick<MessageVars, 'footerH'>;
   gap?: number;
   collapse?: { bubbleKey: string; anchorId: string };
-  reference?: () => JSX.Element;
 }) {
   const commands = useCommands();
   const translate = useChatTranslator();
@@ -29,7 +28,7 @@ export function UserMessageActions(props: {
   };
 
   return (
-    <div data-user-message-actions={props.itemId} data-conversation-reference-footer={props.reference ? 'true' : undefined} class={userMessageActions}
+    <div data-user-message-actions={props.itemId} class={userMessageActions}
       style={{ height: `${userMessageActionsHeight(props.vars, props.gap)}px`, 'padding-top': `${props.gap ?? USER_MESSAGE_ACTION_GAP}px` }}>
       <Show when={props.collapse}>{target => <button type="button" class={userMessageExpand}
         title={translate('transcript.collapseFullText')} data-collapse-id={target().bubbleKey}
@@ -39,7 +38,6 @@ export function UserMessageActions(props: {
           {formatClock(date(), locale())}
         </time>}
       </Show>
-      {props.reference?.()}
       {/* Virtual rows are reused: copy feedback belongs to this message ID. */}
       <Show when={props.itemId} keyed>
         {(itemId) => {
