@@ -150,6 +150,7 @@ export type AcpPromptAttachment = {
 };
 
 /** 弹窗标题:没做成的那件事(`acpFailure.*`,双语)。 */
+type BootstrapOptions = { attachOnly?: boolean; retry?: boolean };
 type AcpFailureTitle = Extract<SessionMessageKey, `acpFailure.${string}`>;
 
 type PermissionQueueItem = {
@@ -1494,7 +1495,7 @@ export class AcpChatStore {
    * 所以「明明不需要建立却传了 start 输入」不是冗余,是**副作用**。谁已经建立好了,谁就该被附着,
    * ❌ 不再建立一次。
    */
-  private async _runBootstrap(options?: { attachOnly?: boolean; retry?: boolean }): Promise<void> {
+  private async _runBootstrap(options?: BootstrapOptions): Promise<void> {
     runInAction(() => {
       this._bootstrapsInFlight += 1;
     });
@@ -1722,9 +1723,7 @@ export class AcpChatStore {
     );
   }
 
-  private async _runBootstrapInner(options?: { attachOnly?: boolean; retry?: boolean }): Promise<void> {
-    let providerId: string | undefined;
-    let bootstrapSession: AcpLiveSession | undefined;
+  private _beginBootstrap(attachOnly: boolean | undefined) {
     this._closedByHost = false;
     this._reopenOnRetry = false;
     this._storedQueue = [];
@@ -1732,31 +1731,169 @@ export class AcpChatStore {
     this._watchMachineLink();
     const openingAtStart = this._linkOpenings;
     // A side chat attached again goes on from its runtime cursor; a timeline already read goes on as it is.
-    const resuming = options?.attachOnly && this._runtimeCursor != null;
+    const resuming = attachOnly && this._runtimeCursor != null;
     const keepHistory = this._history?.opened === true;
     if (resuming || keepHistory) this._historyGeneration += 1;
     else this._resetHistoryState();
     const generation = this._historyGeneration;
     this._attachmentAbort?.abort();
     const attachmentAbort = this._attachmentAbort = new AbortController();
-    try {
-      // #5381 先把时间线画出来,不等引擎。侧边对话没有时间线:它是运行时分叉,没有自己的记录,历史由它的运行时供给。
-      //
-      // ⚠️ 读失败**不许**把会话拖垮。spec session-history-replay:「会话能用 > 历史完整」——
-      // 绝不能把「少了旧消息」升级成「这个会话打不开」:报出来,照常往下走。
-      //
-      // 读到就地上屏(不等下面任何一步),所以哪怕起引擎这一路整条失败,用户仍然看得到自己说过的话。
-      const storedHistoryReady = !this._history || keepHistory
-        ? Promise.resolve()
-        : this._openHistory(generation).catch((error: unknown) => this._toastError('acpFailure.refreshHistory', error));
+    return { openingAtStart, resuming, keepHistory, generation, attachmentAbort };
+  }
 
-      const session = sessionRegistry
-        .get(this.sessionId)
-        ?.sessions.get(this.sessionId)?.data;
+  private _readBootstrapHistory(generation: number, keepHistory: boolean): Promise<void> {
+    // #5381 先把时间线画出来,不等引擎。侧边对话没有时间线:它是运行时分叉,没有自己的记录,历史由它的运行时供给。
+    //
+    // ⚠️ 读失败**不许**把会话拖垮。spec session-history-replay:「会话能用 > 历史完整」——
+    // 绝不能把「少了旧消息」升级成「这个会话打不开」:报出来,照常往下走。
+    //
+    // 读到就地上屏(不等下面任何一步),所以哪怕起引擎这一路整条失败,用户仍然看得到自己说过的话。
+    return !this._history || keepHistory
+      ? Promise.resolve()
+      : this._openHistory(generation).catch((error: unknown) => this._toastError('acpFailure.refreshHistory', error));
+  }
+
+  private _acceptBootstrapResume(
+    clientSession: AcpLiveSession,
+    generation: number,
+    delta: Awaited<ReturnType<AcpChatStore['_mergeRuntimeChanges']>>,
+  ): 'stale' | 'reset' | 'ready' {
+    if (this._disposed || generation !== this._historyGeneration) {
+      clientSession.dispose();
+      return 'stale';
+    }
+    if (delta && 'reset' in delta) {
+      // Like the phone timeline, a different host epoch invalidates the cursor.
+      clientSession.dispose();
+      this._runtimeCursor = null;
+      return 'reset';
+    }
+    if (delta) throw resultError(delta.error);
+    return 'ready';
+  }
+
+  private _acceptBootstrapHistory(
+    clientSession: AcpLiveSession,
+    history: Awaited<ReturnType<AcpLiveSession['getHistory']>> | null,
+    session: ReturnType<AcpChatStore['_sessionRecord']>,
+    providerId: string | undefined,
+    generation: number,
+  ): boolean {
+    if (history && !history.success) throw resultError(history.error);
+    // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
+    // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
+    // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
+    const childSession = session?.spawnedBySessionId;
+    const stateAfterLoad = clientSession.sessionState.current();
+    const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
+    if (
+      childSession
+      && (providerId !== 'codex' || this._history?.opened)
+      && session?.firstUtterance
+      && turnCount === 0
+      && stateAfterLoad.lifecycle === 'ready'
+      && !stateAfterLoad.isGenerating
+      && stateAfterLoad.queuedPrompts.length === 0
+    ) {
+      throw new Error('Spawned session is ready but its ACP transcript is empty; reload the session to recover provider history.');
+    }
+    // `reattachAfterHostReload()` 不看「上一次开场跑完没有」就重跑一次开场(#5550 那条路本来
+    // 就该重挂)⇒ 慢的那次会在快的那次**之后**回到这里。没有这道代次闸的话,它会把自己那份
+    // 陈的 history + 陈的 session handle 提交进 `this.session`,而界面上选中的是新的那条。
+    if (this._disposed || generation !== this._historyGeneration) {
+      clientSession.dispose();
+      return false;
+    }
+    if (this._visualEvidenceOverride) {
+      clientSession.dispose();
+      return false;
+    }
+    if (history) this._takeRuntimePage(history.data);
+    return true;
+  }
+
+  private _mountBootstrapSession(clientSession: AcpLiveSession): void {
+    runInAction(() => {
+      this.session?.dispose();
+      this.session = clientSession;
+      // With the session in place: its running turn is the session's to draw, not the timeline's copy of it.
+      this.chatState.transcript.history.seed(this._composedHistory());
+      this._subscribeLiveSession(clientSession);
+      this._resumeDraftSync(clientSession);
+      this._applyDraftSnapshot(clientSession.draft.current());
+      this.historyLoading = false;
+      this.loadError = null;
+      this._syncMessageCount();
+    });
+  }
+
+  private _acceptBootstrapFailure(generation: number, bootstrapSession: AcpLiveSession | undefined): boolean {
+    if (this._disposed || generation !== this._historyGeneration) {
+      if (generation !== this._historyGeneration) bootstrapSession?.dispose();
+      return false;
+    }
+    if (this._visualEvidenceOverride) {
+      bootstrapSession?.dispose();
+      return false;
+    }
+    return true;
+  }
+
+  private _resumeAfterBootstrapLink(
+    back: boolean,
+    generation: number,
+    bootstrapSession: AcpLiveSession | undefined,
+    machine: string | null,
+    options: BootstrapOptions | undefined,
+  ): boolean {
+    if (this._disposed || generation !== this._historyGeneration) {
+      bootstrapSession?.dispose();
+      return true;
+    }
+    if (!back) return false;
+    log.info('ACP chat machine link came back within the grace; starting the session again', { sessionId: this.sessionId, machine });
+    bootstrapSession?.dispose();
+    void this._runBootstrap(options);
+    return true;
+  }
+
+  private _recordBootstrapFailure(error: unknown, loadError: AcpLoadError, machine: string | null, providerId: string | undefined): void {
+    const details = {
+      sessionId: this.sessionId,
+      projectId: this.projectId,
+      error,
+    };
+    if (loadError.kind === 'provider_session_missing') {
+      log.info('ACP provider session is missing', details);
+    } else if (loadError.kind === 'connection_lost') {
+      log.warn('ACP chat bootstrap lost the machine link; starting again once it reconnects', { ...details, machine });
+    } else {
+      log.error('ACP chat bootstrap failed', details);
+    }
+    runInAction(() => {
+      this.historyLoading = false;
+      this.loadError = loadError;
+      this._syncMessageCount();
+    });
+    this._refreshBootstrapAuth(providerId);
+  }
+
+  private _refreshBootstrapAuth(providerId: string | undefined): void {
+    if (this.loadError?.kind === 'auth_required' && providerId) void this._refreshAuthStatus(providerId);
+  }
+
+  private async _runBootstrapInner(options?: BootstrapOptions): Promise<void> {
+    let providerId: string | undefined;
+    let bootstrapSession: AcpLiveSession | undefined;
+    const { attachOnly, retry } = options ?? {};
+    const { openingAtStart, resuming, keepHistory, generation, attachmentAbort } = this._beginBootstrap(attachOnly);
+    try {
+      const storedHistoryReady = this._readBootstrapHistory(generation, keepHistory);
+      const session = this._sessionRecord();
       // Opening a session whose engine record is gone only shows why; the person's retry (reconnect to the original
       // engine session) goes on to session-life, which loads the recorded id again and fails the same way if it is
       // still gone.
-      if (session?.providerSessionState === 'missing' && options?.retry !== true) {
+      if (session?.providerSessionState === 'missing' && retry !== true) {
         // provider 那侧的会话引用永久失效了。会话**照常打开**,时间线照常上屏 ——
         // 失效的是「接着聊」这件事,不是「看看我说过什么」。
         //
@@ -1777,8 +1914,8 @@ export class AcpChatStore {
       // host says it is ready (one start owner).
       providerId = session?.providerId;
       // Not ready = failed: the page says why from the view (`loadError`).
-      if (!options?.attachOnly && !await this._startThroughLife(options?.retry === true)) {
-        if (this.loadError?.kind === 'auth_required' && providerId) void this._refreshAuthStatus(providerId);
+      if (!attachOnly && !await this._startThroughLife(retry === true)) {
+        this._refreshBootstrapAuth(providerId);
         return;
       }
       // 起引擎与读历史**并行**:两件事互不依赖。❌ 不许把 spawn 排在一次读之后 ——
@@ -1797,107 +1934,24 @@ export class AcpChatStore {
 
       if (resuming) {
         const delta = await this._mergeRuntimeChanges(clientSession, generation);
-        if (this._disposed || generation !== this._historyGeneration) {
-          clientSession.dispose();
-          return;
-        }
-        if (delta && 'reset' in delta) {
-          // Like the phone timeline, a different host epoch invalidates the cursor.
-          clientSession.dispose();
-          this._runtimeCursor = null;
-          return this._runBootstrapInner(options);
-        }
-        if (delta) throw resultError(delta.error);
+        const outcome = this._acceptBootstrapResume(clientSession, generation, delta);
+        if (outcome === 'stale') return;
+        if (outcome === 'reset') return this._runBootstrapInner(options);
       } else {
         const history = this._history ? null : await clientSession.getHistory(undefined, 100);
-        if (history && !history.success) throw resultError(history.error);
-        // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
-        // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
-        // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
-        const childSession = session?.spawnedBySessionId;
-        const stateAfterLoad = clientSession.sessionState.current();
-        const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
-        if (
-          childSession
-          && (providerId !== 'codex' || this._history?.opened)
-          && session?.firstUtterance
-          && turnCount === 0
-          && stateAfterLoad.lifecycle === 'ready'
-          && !stateAfterLoad.isGenerating
-          && stateAfterLoad.queuedPrompts.length === 0
-        ) {
-          throw new Error('Spawned session is ready but its ACP transcript is empty; reload the session to recover provider history.');
-        }
-        // `reattachAfterHostReload()` 不看「上一次开场跑完没有」就重跑一次开场(#5550 那条路本来
-        // 就该重挂)⇒ 慢的那次会在快的那次**之后**回到这里。没有这道代次闸的话,它会把自己那份
-        // 陈的 history + 陈的 session handle 提交进 `this.session`,而界面上选中的是新的那条。
-        if (this._disposed || generation !== this._historyGeneration) {
-          clientSession.dispose();
-          return;
-        }
-        if (this._visualEvidenceOverride) {
-          clientSession.dispose();
-          return;
-        }
-        if (history) this._takeRuntimePage(history.data);
+        if (!this._acceptBootstrapHistory(clientSession, history, session, providerId, generation)) return;
       }
-      runInAction(() => {
-        this.session?.dispose();
-        this.session = clientSession;
-        // With the session in place: its running turn is the session's to draw, not the timeline's copy of it.
-        this.chatState.transcript.history.seed(this._composedHistory());
-        this._subscribeLiveSession(clientSession);
-        this._resumeDraftSync(clientSession);
-        this._applyDraftSnapshot(clientSession.draft.current());
-        this.historyLoading = false;
-        this.loadError = null;
-        this._syncMessageCount();
-      });
+      this._mountBootstrapSession(clientSession);
     } catch (error) {
-      if (this._disposed || generation !== this._historyGeneration) {
-        if (generation !== this._historyGeneration) bootstrapSession?.dispose();
-        return;
-      }
-      if (this._visualEvidenceOverride) {
-        bootstrapSession?.dispose();
-        return;
-      }
+      if (!this._acceptBootstrapFailure(generation, bootstrapSession)) return;
       const machine = machineRegistry.machineOf(this.runtimeSessionId);
       const loadError = this._loadErrorOf(error, openingAtStart);
       // 线断了:先在宽限里等它回来,回来了就悄悄再开一次(换线 / 几秒的抖动 ❌ 出那一行);等满了才说。
       if (loadError.kind === 'connection_lost') {
         const back = await this._awaitMachineLink(loadError.deviceId, openingAtStart);
-        if (this._disposed || generation !== this._historyGeneration) {
-          bootstrapSession?.dispose();
-          return;
-        }
-        if (back) {
-          log.info('ACP chat machine link came back within the grace; starting the session again', { sessionId: this.sessionId, machine });
-          bootstrapSession?.dispose();
-          void this._runBootstrap(options);
-          return;
-        }
+        if (this._resumeAfterBootstrapLink(back, generation, bootstrapSession, machine, options)) return;
       }
-      const details = {
-        sessionId: this.sessionId,
-        projectId: this.projectId,
-        error,
-      };
-      if (loadError.kind === 'provider_session_missing') {
-        log.info('ACP provider session is missing', details);
-      } else if (loadError.kind === 'connection_lost') {
-        log.warn('ACP chat bootstrap lost the machine link; starting again once it reconnects', { ...details, machine });
-      } else {
-        log.error('ACP chat bootstrap failed', details);
-      }
-      runInAction(() => {
-        this.historyLoading = false;
-        this.loadError = loadError;
-        this._syncMessageCount();
-      });
-      if (this.loadError?.kind === 'auth_required' && providerId) {
-        void this._refreshAuthStatus(providerId);
-      }
+      this._recordBootstrapFailure(error, loadError, machine, providerId);
     }
   }
 
