@@ -82,6 +82,7 @@ import { appState } from './lib/stores/app-state';
 import { restoreSavedScreenSessionLocations, savedScreenSessionIds } from './features/sessions/restore-session-projects';
 import { SessionLocalizationProvider } from './localization/localization-provider';
 import { publishSessionPageEntry } from '@/session/shared/lib/session-page-entry';
+import { wireSharedPreviewViews } from '@/components/wire-shared-preview-views';
 
 declare global {
   interface Window {
@@ -316,6 +317,7 @@ function unmountSessionPage(): void {
 
 let commandsReady = false;
 let hmrReevaluated = false;
+wireSharedPreviewViews();
 wireProcess();
 publishSessionPageEntry({ mountSessionPage, unmountSessionPage });
 // Opened on its own (session-embedded.html, no host): there is no account lifetime around it, so it mounts at once.

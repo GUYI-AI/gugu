@@ -1,12 +1,17 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState, type ComponentType } from 'react';
 import { Button } from '@/session/renderer/lib/ui/button';
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages';
 
-// Session menus load without IM, auth or attachment preview modules. Fetch those only on demand.
-const HistoryDialog = lazy(() => import('./LegacyDmHistory').then(module => ({ default: module.LegacyDmHistoryDialog })));
+type HistoryDialogProps = { sessionId?: string; onClose: () => void };
 
-export function LegacyDmHistoryDialog({ sessionId, onClose }: { sessionId?: string; onClose: () => void }) {
-  return <Suspense fallback={null}><HistoryDialog sessionId={sessionId} onClose={onClose} /></Suspense>;
+let HistoryDialog: ComponentType<HistoryDialogProps> | undefined;
+
+export function setLegacyDmHistoryView(view: ComponentType<HistoryDialogProps>): void {
+  HistoryDialog = view;
+}
+
+export function LegacyDmHistoryDialog({ sessionId, onClose }: HistoryDialogProps) {
+  return <Suspense fallback={null}>{HistoryDialog && <HistoryDialog sessionId={sessionId} onClose={onClose} />}</Suspense>;
 }
 
 /** A separate archive; opening it never selects a chat or a native session. */

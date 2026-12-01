@@ -43,9 +43,11 @@ import { installPerfCounterResponder } from './lib/perfCounterResponder'
 import { installErrorSummaryConsent } from './lib/errorSummaryConsent'
 import { installReadOnReturn } from './lib/foregroundReturn'
 import { setPhoneHostLoader } from './lib/phoneHost'
+import { wireSharedPreviewViews } from './components/wire-shared-preview-views'
 
 // The phone's App host stays a lazy chunk; lib/ loads it through this (lib/phoneHost.ts).
 setPhoneHostLoader(() => import('./components/appSlot/phoneAppHost'))
+wireSharedPreviewViews()
 
 // Before the first render: the phone's system font size decides how large text is drawn (textScale.ts).
 installTextScale()
