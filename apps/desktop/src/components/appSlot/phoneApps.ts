@@ -245,13 +245,13 @@ const DISABLED_KEY = 'gugu.phoneApps.disabled'
 function lastDisabled(): string[] | null {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(DISABLED_KEY) ?? 'null')
-    return Array.isArray(parsed) && parsed.every((id) => typeof id === 'string') ? parsed : null
+    return Array.isArray(parsed) && parsed.every((id: unknown) => typeof id === 'string') ? parsed : null
   } catch {
     return null
   }
 }
 
-const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id) => typeof id === 'string'))
+const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id: unknown) => typeof id === 'string'))
 
 /** The index read as it is stored; a part that is not what it should be makes the whole unreadable (thrown). */
 function parseIndex(stored: string): Index {
