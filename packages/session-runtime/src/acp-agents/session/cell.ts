@@ -1833,48 +1833,15 @@ export class SessionCell {
             if (effect.cancelled) this.permissions.cancel(effect.requestId);
             break;
           case 'closed':
-            this.deps.callbacks?.onClosed?.(effect.exitCode);
-            break;
           case 'agentEvent':
-            this.deps.callbacks?.onAgentEvent?.(effect.phase);
+            this.notifyLifecycleEffect(effect);
             break;
           case 'settleAgents':
             this.settleRunningAgents(effect.scope, effect.status);
             break;
-          case 'sendPrompt': {
-            const outgoing = this.composeQueuedBatch(effect.sources);
-            void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-              // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-              // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-              // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-              // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-              // 不是有读数的路径 —— 它红不了,别把它当判据。
-              if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
-                // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
-                // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
-                // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
-                // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
-                // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
-                // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
-                this.deps.logger.error(
-                  'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
-                  {
-                    sessionId: this.sessionId,
-                    promptIds: effect.sources.map((prompt) => prompt.id),
-                    error: result.success
-                      ? new Error('queued send was re-queued instead of starting a turn')
-                      : result.error,
-                  }
-                );
-              } else if (result.data.requeuedAfterTokenBoundary) {
-                this.deps.logger.warn(
-                  'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
-                  { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
-                );
-              }
-            });
+          case 'sendPrompt':
+            this.sendQueuedPromptEffect(effect);
             break;
-          }
           case 'promptSteered':
             // 标记性 effect:发送由发起这次 dispatch 的 sendPromptInternal 同步接手(与 started 判定
             // 同型),这里不做事 —— 在这儿再发一次就是双投。
@@ -1890,6 +1857,45 @@ export class SessionCell {
       this.interpretingEffects = false;
     }
     if (stateChanged) this.deps.callbacks?.onSessionStateChanged?.();
+  }
+
+  private notifyLifecycleEffect(effect: Extract<Effect, { type: 'closed' | 'agentEvent' }>): void {
+    if (effect.type === 'closed') this.deps.callbacks?.onClosed?.(effect.exitCode);
+    else this.deps.callbacks?.onAgentEvent?.(effect.phase);
+  }
+
+  private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
+    const outgoing = this.composeQueuedBatch(effect.sources);
+    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
+      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
+      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
+      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
+      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
+      // 不是有读数的路径 —— 它红不了,别把它当判据。
+      if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
+        // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
+        // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
+        // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
+        // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
+        // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
+        // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
+        this.deps.logger.error(
+          'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
+          {
+            sessionId: this.sessionId,
+            promptIds: effect.sources.map((prompt) => prompt.id),
+            error: result.success
+              ? new Error('queued send was re-queued instead of starting a turn')
+              : result.error,
+          }
+        );
+      } else if (result.data.requeuedAfterTokenBoundary) {
+        this.deps.logger.warn(
+          'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
+          { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
+        );
+      }
+    });
   }
 
   /**
