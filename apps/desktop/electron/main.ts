@@ -110,7 +110,7 @@ import './scheduled-tasks-runner' // load order only: used by ./device-runtime-s
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
 import './wechat/store' // load order only: used by ./wechat/handoff-host
 import './device-command-wake' // load order only: used by ./device-runtime-start
-import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
+import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import {
@@ -256,7 +256,7 @@ import './sessionpage/host-api/app-market' // load order only: used by ./session
 import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
-import { createConnectionRuntime } from './sessionpage/connection-runtime'
+import './sessionpage/connection-runtime' // load order only: used by ./sessionpage/desktop-owner-connections
 import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
 import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
@@ -414,6 +414,7 @@ import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
+import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -2020,15 +2021,8 @@ app.whenReady().then(async () => {
     const sessionpageIdentityDeps = sessionpageIdentityHost.provisionDeps
     await emdash.setTaskNameOwner(signedInAccountId())
     const { adoptTaskNames, nativeInbox } = startSessionIdentityPublication(emdash, sessionpageIdentityHost)
-    const ownerConnections = createConnectionRuntime({
-      getAuth: getSessionpageAuth,
-      instanceId: () => deviceRuntimeHost?.instanceId ?? null,
-      deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
-      local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
-      subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
-        warn: message => createLogger('owner-connections').warn({},message),
-        topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
-      failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
+    const ownerConnections = createDesktopOwnerConnectionRuntime({
+      emdash, getSessionpageAuth, getDeviceRuntimeHost: () => deviceRuntimeHost, localDeviceId,
     })
     watchOwnerConnections = ownerConnections.watch
     emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)

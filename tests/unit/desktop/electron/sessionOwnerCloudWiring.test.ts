@@ -45,7 +45,14 @@ function setup() {
   const { outputText } = ts.transpileModule(source.slice(start, end) + source.slice(projectStart, projectEnd), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, scope)
+  const ownerConnections = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-owner-connections.ts', import.meta.url), 'utf8')
+  const { outputText: ownerJs } = ts.transpileModule(ownerConnections, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopOwnerConnectionRuntime = runInNewContext(`${ownerJs}\nexports.createDesktopOwnerConnectionRuntime`, {
+    process: scope.process, exports: {}, require: () => scope,
+  })
+  runInNewContext(outputText, Object.assign(scope, { createDesktopOwnerConnectionRuntime }))
   return { scope, connection, auth }
 }
 
