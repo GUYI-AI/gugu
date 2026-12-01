@@ -27,16 +27,23 @@ export const mobileError = style({
   },
 });
 
+/** Desktop keeps the chip as the grid item; a phone tile stacks its quality action under the picture. */
+export const mobileCell = style({
+  display: 'contents',
+  selectors: {
+    [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: { display: 'flex', flexDirection: 'column', gap: '0.25rem', minWidth: 0 },
+  },
+});
+
 export const mobileQuality = style({
   display: 'none',
   selectors: {
     [`${composerRoot}[data-mobile] &, [data-phone-shell] &`]: {
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      position: 'absolute', left: '0.125rem', bottom: '0.125rem',
-      width: '1.25rem', height: '1.25rem', padding: 0,
-      backgroundColor: vars.surfaceBase, color: vars.foregroundMuted, borderRadius: tokenVars.radiusSm,
+      display: 'block', padding: 0, border: 'none', background: 'none', font: 'inherit',
+      fontSize: tokenVars.textTiny, lineHeight: tokenVars.textTinyLineHeight, color: vars.link,
+      whiteSpace: 'nowrap', textAlign: 'center', cursor: 'pointer',
     },
-    '&:disabled': { opacity: 0.5 },
+    '&:disabled': { opacity: 0.5, cursor: 'default' },
     '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.border1}` },
   },
 });

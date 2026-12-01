@@ -80,11 +80,15 @@ describe('real mobile composer attachment grid', () => {
     const tile = harness.container.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')[1]!
     const imageBox = tile.querySelector('img')!.getBoundingClientRect()
     expect(imageBox.width).toBeCloseTo(tile.getBoundingClientRect().width, 1)
+    // Only the cancel × is on the picture; the quality action sits under the tile, where it cannot take a tap meant for the preview.
     const buttons = [...tile.querySelectorAll<HTMLButtonElement>('button')].filter(button => button.getBoundingClientRect().width > 0)
-    expect(buttons).toHaveLength(2)
-    await act(async () => buttons[0]!.click())
+    expect(buttons).toHaveLength(1)
+    const qualityButton = tile.closest('[data-slot="composer-attachment-cell"]')!.querySelector<HTMLButtonElement>(':scope > button')!
+    expect(qualityButton.textContent).toBe('Send original')
+    expect(qualityButton.getBoundingClientRect().top).toBeGreaterThanOrEqual(tile.getBoundingClientRect().bottom)
+    await act(async () => qualityButton.click())
     expect(quality).toHaveBeenCalledWith('image')
-    await act(async () => buttons[1]!.click())
+    await act(async () => buttons[0]!.click())
     expect(changed.mock.calls.at(-1)![0]).toEqual([failed(0)])
     expect(viewed).not.toHaveBeenCalled()
   })
