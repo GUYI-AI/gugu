@@ -75,7 +75,7 @@ const dataFields = new Set(['providerId','accountId','displayName','description'
 function publicData(value: unknown, fields: Set<string>): value is Record<string, unknown> {
   return object(value) && Object.entries(value).every(([key, field]) => fields.has(key) && (key === 'catalog'
     ? object(field) && typeof field.categoryId === 'string' && Object.keys(field).every(key => key === 'categoryId' || key === 'aliases')
-      && (field.aliases === undefined || Array.isArray(field.aliases) && field.aliases.every(alias => typeof alias === 'string'))
+      && (field.aliases === undefined || Array.isArray(field.aliases) && field.aliases.every((alias: unknown) => typeof alias === 'string'))
     : field === null || ['string','boolean'].includes(typeof field) || typeof field === 'number' && Number.isFinite(field)))
 }
 function parseItem(value: unknown): ConnectionItem {
@@ -172,7 +172,7 @@ export function createConnectionClient(transport: ConnectionTransport, accountId
       if (!object(value) || value.operationId !== input.operationId || !revision(value.revision) || !Array.isArray(value.receipts)
         || value.receipts.length !== input.operations.length) return invalid()
       const expected = new Set(input.operations.map(row => row.operationId))
-      const receipts = value.receipts.map(entry => {
+      const receipts = value.receipts.map((entry: unknown) => {
         if (!object(entry) || typeof entry.operationId !== 'string' || !expected.delete(entry.operationId)) return invalid()
         const receipt = parseReceipt(entry,entry.operationId)
         if (!object(entry) || !scope(entry.scopeKey) || typeof entry.resourceKey !== 'string' || !entry.resourceKey) return invalid()
