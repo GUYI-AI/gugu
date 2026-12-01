@@ -139,10 +139,8 @@ import { installerFailureLogPath, reportInstallerFailures } from './installer-fa
 import { detectLocalSigning, downloadDmg, pickMacDmgFile, shouldUseDmgPath } from './macDmgUpdater'
 import type { LocalSigning } from './macDmgUpdater'
 import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
-import { isOAuthCallback } from '../shared/oauth-callback'
-import { isTeamInvitationLink } from '../shared/team-invitation-link'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
-import { OpenedLinkMailbox } from './opened-link-mailbox'
+import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import {
   cleanupRemoteFileDirectory,
@@ -457,7 +455,7 @@ import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { setExtensionCheckAvailable } from './mcp/gugu-extension-tool'
 import { setGuideLookPicture } from './mcp/gugu-guide-tool'
-import { guguLinkScheme, tierSuffix } from '@gugu/core/shared/ui/guguLink'
+import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 import { agentAppsOf, extensionAgentPrograms } from './extension-session-mcp'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
@@ -3299,81 +3297,12 @@ app.on('will-quit', () => {
   killEnginesOnCrash('will-quit')
 })
 
-app.on('second-instance', (_event, argv) => {
-  // A re-launch while running (e.g. `open -a 咕咕`, double-click) hits this instead of starting a new
-  // process — bring the hidden-to-tray window back.
-  focusMainWindow()
-  // #6387 Windows / Linux 上点一条咕咕链接 = 系统用链接当参数再启动一次咕咕,链接就在 argv 里。
-  const link = argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
-  if (link) handleGuguLink(link)
+// #6387 Registers second-instance and open-url, so it stays before app ready (macOS hands a cold-start link to open-url).
+const { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks } = installDeepLinkHost({
+  mainWindow: () => mainWindow,
+  emdashBridge: () => emdashBridge,
+  focusMainWindow,
 })
-
-// #6387 macOS 把链接交给 open-url(冷启动时也是,所以要在 ready 之前就挂上)。
-app.on('open-url', (event, url) => {
-  event.preventDefault()
-  handleGuguLink(url)
-})
-
-/**
- * #6387 这个版本认的链接前缀:正式版 gugu://,Beta gugu-beta://,源码起的开发版 gugu-dev://。
- * 与 electron-builder.cjs 的 protocols、扩展侧 linkTo 用的是同一条规则(core 的 linkScheme.mjs)。
- */
-const GUGU_LINK_SCHEME = guguLinkScheme({ tier: process.env.GUGU_TIER, devLaunch: Boolean(process.defaultApp) })
-// Every link the OS hands this app is also shown to the main renderer (its opened-links stream: login takes the OAuth
-// callbacks, the product watches every link). Opening a link stays here (handleGuguLink).
-const openedLinks = new OpenedLinkMailbox(() => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('opened-links:available')
-})
-// A cold Windows/Linux link must reach the renderer even if the session-page host cannot boot.
-const coldOpenedLink = process.argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
-if (coldOpenedLink) openedLinks.push(coldOpenedLink)
-/** 会话页后端还没起来时到的链接,起来后按到达顺序处理。 */
-const pendingGuguLinks: string[] = []
-let guguLinksReady = false
-
-function handleGuguLink(url: string): void {
-  if (!url.startsWith(`${GUGU_LINK_SCHEME}://`)) return
-  openedLinks.push(url)
-  if (isOAuthCallback(url) || isTeamInvitationLink(url)) {
-    focusMainWindow()
-    return
-  }
-  if (!guguLinksReady || !emdashBridge) {
-    pendingGuguLinks.push(url)
-    return
-  }
-  focusMainWindow()
-  void emdashBridge.openEmdashLink(url).then(
-    (outcome) => {
-      if (outcome.kind !== 'failed') return
-      // 人点了链接、在等:打不开要当面说清为什么,❌ 只记日志。
-      const copy = hostCopy().extensionLinks
-      const template = {
-        'not-installed': copy.notInstalled,
-        disabled: copy.disabled,
-        'no-such-tab': copy.noSuchTab,
-        'no-session': copy.noSession,
-        'open-failed': copy.openFailed,
-      }[outcome.reason]
-      const detail = hostText(template, { name: outcome.name, detail: outcome.detail ?? '' })
-      const options = { type: 'warning' as const, message: copy.title, detail }
-      void (mainWindow && !mainWindow.isDestroyed()
-        ? dialog.showMessageBox(mainWindow, options)
-        : dialog.showMessageBox(options))
-    },
-    (error: unknown) => {
-      createLogger('extension-link').error({ err: error, url }, 'opening an extension link failed')
-    },
-  )
-}
-
-function flushPendingGuguLinks(): void {
-  guguLinksReady = true
-  // Windows / Linux 冷启动:链接是这一次启动的参数。
-  const coldStart = process.argv.find((arg) => arg.startsWith(`${GUGU_LINK_SCHEME}://`))
-  if (coldStart && !isOAuthCallback(coldStart) && !isTeamInvitationLink(coldStart)) pendingGuguLinks.push(coldStart)
-  for (const url of pendingGuguLinks.splice(0)) handleGuguLink(url)
-}
 
 // The bundled session-page bridge owns its database, workers, and task runtime lifecycle. Its type is the module itself
 // (B2, 10-17): a hand-written shape beside it drifted, and the compiler checks the real exports at every call.
