@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 import type { AgentAuthContext, ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { readAgentHomeRecord, writeAgentHomeRecord, checkAgentHomeImportSpace, streamImportFile } from '@gugu/session-core/agents/plugins/helpers';
@@ -42,7 +43,7 @@ function inside(root: string, path: string) {
 function parent(meta: Meta) {
   return typeof meta.source === 'object' ? meta.source?.subagent?.thread_spawn?.parent_thread_id : undefined;
 }
-async function logicalStream(path: string) {
+async function logicalStream(path: string): Promise<Pick<Readable, 'destroy'> & AsyncIterable<Buffer>> {
   const handle = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   const input = handle.createReadStream({ autoClose: true });
   if (!path.endsWith('.zst')) return input;
@@ -293,7 +294,7 @@ export async function relocateNativeCodexHistory(options: NativeHistoryOptions):
             signal?.throwIfAborted();
             const source = resolve(home.userConfigRoot, file.path), destination = resolve(home.configRoot, file.path);
             await safePath(home.userConfigRoot, source); await safePath(home.configRoot, destination);
-            if (!await fs.lstat(destination).then(() => true, error => { if (missing(error)) return false; throw error; })) {
+            if (!await fs.lstat(destination).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; })) {
               const created: CreatedFile = { path: file.path };
               entry.created.push(created); await save();
               await fs.mkdir(dirname(destination), { recursive: true });
@@ -308,7 +309,7 @@ export async function relocateNativeCodexHistory(options: NativeHistoryOptions):
         for (const file of entry.files) {
           const source = resolve(home.userConfigRoot, file.path), destination = resolve(home.configRoot, file.destination);
           await safePath(home.userConfigRoot, source); await safePath(home.configRoot, destination);
-          if (await fs.lstat(source).then(() => true, error => { if (missing(error)) return false; throw error; }))
+          if (await fs.lstat(source).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; }))
             await verifyNativeHistoryPrefix(source, destination, signal);
         }
         await withCodexAppServer(managedCtx, async managed => {

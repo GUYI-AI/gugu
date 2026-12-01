@@ -64,7 +64,7 @@ type JsonConfigOutcome =
 // 截断带 error 7、垃圾带 error 1,故都不落 empty;null/[]/标量 errors 空但根非对象 → corrupt)。
 function classifyJsonConfig(content: string): JsonConfigOutcome {
   const errors: ParseError[] = [];
-  const parsed = parseJsonc(content, errors, { allowTrailingComma: true });
+  const parsed: unknown = parseJsonc(content, errors, { allowTrailingComma: true });
   if (parsed === undefined && errors.every((e) => e.error === ParseErrorCode.ValueExpected)) {
     return { kind: 'empty' };
   }
@@ -164,12 +164,12 @@ export async function stripManagedJsonHooks(
   configPath: string,
   ownership: JsonConfigOwnership
 ): Promise<void> {
-  const config = await readJsonConfig(fs, configPath, ownership);
+  const config: Record<string, unknown> & { hooks?: Record<string, unknown> } = await readJsonConfig(fs, configPath, ownership);
   const hooks = config.hooks;
   if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) return;
 
   const stripped: Record<string, unknown> = {};
-  for (const [key, entries] of Object.entries(hooks)) {
+  for (const [key, entries] of Object.entries<unknown>(hooks)) {
     stripped[key] = Array.isArray(entries)
       ? filterUserHooks(entries as Record<string, unknown>[])
       : entries;

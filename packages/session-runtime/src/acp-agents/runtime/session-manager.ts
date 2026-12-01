@@ -619,7 +619,7 @@ export class SessionManager implements InboundRouter {
             toSerializedError(new Error(`Provider '${input.providerId}' does not support ACP session/fork`))
           );
         }
-        let response;
+        let response: Awaited<ReturnType<NonNullable<typeof connection.agent.unstable_forkSession>>>;
         const request = this.buildForkSessionRequest(input, input.forkFromProviderSessionId, true, connection);
         try {
           response = await connection.agent.unstable_forkSession(request);
@@ -767,7 +767,7 @@ export class SessionManager implements InboundRouter {
         // Own the startup queue in the runtime from the moment the adapter connection exists.
         // The provider session id is not known yet, but queued prompts do not need an ACP address
         // until SessionReady drains them. This removes the renderer-side handoff window.
-        let response;
+        let response: Awaited<ReturnType<typeof connection.agent.newSession>>;
         // 走 `session/new` 分叉的那一家:把它那份 `_meta` 并进来。
         // ⚠️ 底仍然是 `ephemeralForkMeta(...)` —— 分叉**不落库**这件事对两条路都成立,
         //    只在 fork 这条路上把它漏掉,分叉就会在用户的 harness 里留下一条会话。

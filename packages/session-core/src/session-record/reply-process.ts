@@ -162,7 +162,7 @@ export function agentSendOf(item: TranscriptItem, turn?: TranscriptTurn): AgentS
 /** Every recipient must have a successful delivery receipt; partial failures remain readable as tool output. */
 export function successfulSessionSend(item: ToolCallItem): { text: string; id: string; messageIds: string[] } | null {
   if (!isRootGuguTool(item, 'session_message') || item.status !== 'done') return null;
-  const output = sendReceipt(item.rawOutput || item.outputText);
+  const output: { recipients?: { status: string; message_id?: unknown }[] } | null = sendReceipt(item.rawOutput || item.outputText);
   if (!Array.isArray(output?.recipients) || !output.recipients.length) return null;
   const messageIds: string[] = [];
   for (const recipient of output.recipients) {
@@ -234,7 +234,7 @@ export function sentMessageId(item: McpToolCall): string | null {
       try { return parse(JSON.parse(raw)); } catch { return null; }
     }
     if (!raw || typeof raw !== 'object') return null;
-    const value = raw as Record<string, unknown>;
+    const value: Record<string, unknown> & { content?: { type?: unknown; text?: unknown }[] } = raw as Record<string, unknown>;
     if (value.isError === true) return null;
     if (typeof value.message_id === 'string') return value.message_id;
     if (Array.isArray(value.content)) {
