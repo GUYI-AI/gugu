@@ -87,13 +87,17 @@ function parseItem(value: unknown): ConnectionItem {
     || !nullableString(value.observedAt) || typeof value.updatedAt !== 'string') return invalid()
   return value as ConnectionItem
 }
+function invalidApplicationAdmission(value: Record<string, unknown>): boolean {
+  return !nullableString(value.startedAt) || value.admissionId !== null && !uuid(value.admissionId)
+    || value.status === 'started' && (value.admissionId === null || value.startedAt === null)
+}
+
 function parseApplication(value: unknown): ConnectionApplication {
   if (!object(value) || !uuid(value.operationId) || !scope(value.scopeKey) || typeof value.resourceKey !== 'string' || !value.resourceKey
     || !revision(value.revision) || !['pending','started','failed'].includes(String(value.status))
     || !digest(value.requestHash) || !revision(value.expectedItemRevision) || !operations.includes(String(value.operation))
     || !nullableString(value.deviceId) || (value.scopeKey === 'platform' ? value.deviceId !== null : value.scopeKey !== `device:${value.deviceId}`)
-    || !nullableString(value.startedAt) || value.admissionId !== null && !uuid(value.admissionId)
-    || value.status === 'started' && (value.admissionId === null || value.startedAt === null)
+    || invalidApplicationAdmission(value)
     || !nullableString(value.errorCode) || typeof value.terminal !== 'boolean') return invalid()
   return value as ConnectionApplication
 }
