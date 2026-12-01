@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
-import { receivePhoneDeviceFile } from '../../desktop/electron/phone-device-file.ts'
+import { receivePhoneDeviceFile } from '../../desktop/shared/phone-device-file.ts'
 import { commitAttachment, declareAttachment, finishDeclaredAttachment } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { parseAttachmentContent } from '../../../packages/core/src/shared/ui/attachmentModels.ts'
 import { groupFileLink, parseGroupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'

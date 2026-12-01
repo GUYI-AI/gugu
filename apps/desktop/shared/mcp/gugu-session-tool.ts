@@ -25,7 +25,7 @@ import {
   listWindowShape,
   matchesAgentStatus,
   pinnedFilterSchema,
-} from '../../electron/mcp/list-window.mjs'
+} from '@gugu/core/shared/listWindow.mjs'
 
 export type { SessionDispatcher } from './sessionpage-tool-registrar'
 

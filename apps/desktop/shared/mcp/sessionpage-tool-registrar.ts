@@ -16,7 +16,7 @@ import { encodeResult, withPictures } from './sessionpage-tool-result'
 export { withPictures } from './sessionpage-tool-result'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import type { GuguMcpRequestTracker } from '../../electron/gugu-mcp-host'
-import { windowResult, withoutListArgs, type ListSpec } from '../../electron/mcp/list-window.mjs'
+import { windowResult, withoutListArgs, type ListSpec } from '@gugu/core/shared/listWindow.mjs'
 
 /** 分派一次工具调用。计时不在这里:整次调用交给宿主的 trackRequest(registerGuguTool),社交域也是它。 */
 export type SessionDispatcher = (action: unknown, signal: AbortSignal) => Promise<unknown>

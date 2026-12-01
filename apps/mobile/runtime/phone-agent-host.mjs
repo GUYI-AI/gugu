@@ -28,7 +28,7 @@ import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/ph
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
 import { phoneFileTools, phoneTurnFiles } from './phone-agent-files.mjs'
 import { phoneWebTool } from './phone-agent-web.mjs'
-import { cleanupStaleRemoteFileDirectories } from '../../desktop/electron/remoteFileOpen.ts'
+import { cleanupStaleRemoteFileDirectories } from '../../../packages/core/src/local/files/remoteFileOpen.ts'
 import { phoneMemoryTools } from './phone-agent-memory.mjs'
 import { createPhoneSessionTools } from './phone-agent-sessions.mjs'
 import { createPhoneActionRuntime } from './phone-actions.mjs'
