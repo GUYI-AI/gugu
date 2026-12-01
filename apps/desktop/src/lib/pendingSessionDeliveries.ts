@@ -5,10 +5,23 @@ import { lifeHoldIsFailure } from '@/session/shared/core/sessions/session-life'
 import { sessionInputBaseline } from './pendingSessionInput'
 import { messageForUser } from './userFacingError'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
 
 // Existing-session human sends also use session-direct; only envelopes identify an agent delivery.
 export function isTranscriptDelivery(input: Pick<LifeView['pending']['items'][number], 'kind' | 'state' | 'text'>): boolean {
   return input.kind === 'inbox-batch' || input.kind === 'session-direct'
+}
+
+const heldRow = (row: Pick<LifeView['pending']['items'][number], 'state'>): boolean => row.state === 'queued' || row.state === 'dispatching'
+
+/** The host holds this session's input for the person's choice (`LifeView.awaitsPerson`): nothing failed, nothing is running. */
+export function awaitsChoice(view: Pick<LifeView, 'hold' | 'awaitsPerson'> | null | undefined): boolean {
+  return view?.hold === 'start-failed' && view.awaitsPerson === true
+}
+
+/** How an input held for that choice is drawn: waiting, pointing at the choice in the session's condition row. */
+export function awaitingChoiceDelivery(): NonNullable<PendingPrompt['delivery']> {
+  return { state: 'waiting', reason: translateSessionMessage('transcript.waitingForEngineChoice') }
 }
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
@@ -21,7 +34,9 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
   turns: readonly TranscriptTurn[], starting?: PendingPrompt['starting']): PendingPrompt[] {
   if (!view) return previous.filter(input => (input.delivery?.state !== 'accepted' && input.delivery?.state !== 'receiving')
     || (!input.nativeEcho && !pendingPromptLanded(input, turns)));
-  const rows = view?.pending.items.filter(isTranscriptDelivery) ?? []
+  // Held for the person's choice, every held row is drawn here as waiting: the person's first message too, which a failure
+  // draws as a failed turn instead (acp-chat-store `_drawQueuedTurns`).
+  const rows = view?.pending.items.filter(row => isTranscriptDelivery(row) || (awaitsChoice(view) && heldRow(row))) ?? []
   const ids = new Set([...previous.map(input => input.id), ...rows.map(row => row.messageId)])
   return [...ids].flatMap(id => {
     const prior = previous.find(input => input.id === id)
@@ -33,10 +48,11 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
       hostSequence: row!.seq, baselineMessageIds: sessionInputBaseline(turns).baseline,
       afterTurnId: turns.at(-1)?.id, held: true,
       position: pendingInputPosition(turns.at(-1)) }
-    const failedStart = view !== null && lifeHoldIsFailure(view.hold) && (row?.state === 'queued' || row?.state === 'dispatching')
+    const failedStart = view !== null && lifeHoldIsFailure(view.hold) && !!row && heldRow(row)
     const stopped = view?.hold === 'user-stop' && row?.state === 'queued'
     const delivery: NonNullable<PendingPrompt['delivery']> = row?.state === 'unknown'
       ? { state: 'unknown', retryable: row.resendable === true, error: row.failure ? messageForUser(row.failure) : undefined }
+      : failedStart && awaitsChoice(view) ? awaitingChoiceDelivery()
       : row?.state === 'failed' || failedStart
         ? { state: 'failed', retryable: failedStart || row?.resendable === true, error: messageForUser(row?.failure ?? view?.failure?.message ?? '') }
         : row?.state === 'accepted' || (!row && view) ? { state: 'receiving' }

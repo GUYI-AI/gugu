@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   sqlite: undefined as unknown,
   calls: [] as string[],
   enqueued: [] as EnqueuePending[],
+  history: 'no-record' as unknown[] | 'no-record',
+  kept: [] as { sessionId: string; turns: unknown[]; providerSessionId: unknown }[],
 }));
 vi.mock('@main/db/client', () => ({
   get db() {
@@ -21,8 +23,14 @@ vi.mock('@main/db/client', () => ({
 // The session index is what these read; the tests write it themselves.
 vi.mock('../session-timeline/service', async () => {
   const { indexedTurnCount } = await import('../session-index/session-index');
-  return { sessionHasRecordedTurn: async (id: string) => indexedTurnCount(id) > 0 };
+  return { sessionHasRecordedTurn: async (id: string) => indexedTurnCount(id) > 0, recordTurns: async () => mocks.history };
 });
+vi.mock('../session-timeline/archive-store', () => ({ dropTimelineArchive: vi.fn(async (id: string) => { mocks.calls.push(`drop-archive:${id}`); }) }));
+vi.mock('./session-journal', () => ({ keepHistoryAcrossRestart: vi.fn(async (sessionId: string, turns: unknown[]) => {
+  // What a timeline opened at this moment would locate: the history has to be in the journal by then.
+  const row = (mocks.sqlite as import('better-sqlite3').Database).prepare('SELECT provider_session_id AS p FROM sessions WHERE id = ?').get(sessionId) as { p: unknown };
+  mocks.kept.push({ sessionId, turns, providerSessionId: row.p });
+}) }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const restartStatus = vi.hoisted(() => vi.fn(async () => {}));
@@ -43,7 +51,7 @@ import { restartSession } from './restart-session';
 describe('restartSession on a session-life session', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   beforeEach(async () => {
-    mocks.calls = []; mocks.enqueued = [];
+    mocks.calls = []; mocks.enqueued = []; mocks.history = 'no-record'; mocks.kept = [];
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
     mocks.sqlite = fixture.sqlite;
@@ -109,4 +117,22 @@ describe('restartSession on a session-life session', () => {
     expect(restartStatus).toHaveBeenLastCalledWith({ sessionId: 's', projectId: 'p' }, false);
   });
 
+  // The new engine session's record holds none of what was on screen: it goes to the journal, which the timeline reads
+  // beside the new record, with the line that says the agent starts again from nothing.
+  it('keeps the history on screen in the journal, written once the row has left the old record', async () => {
+    const turns = [{ id: 'codex:t1', seq: 0, initiator: 'user', startedAt: 1, items: [] }];
+    mocks.history = turns;
+    fixture.sqlite.prepare('INSERT INTO session_index_turns (session_id, turn_id, initiator) VALUES (?, ?, ?)').run('s', 't0', 'user');
+    await restartSession('p', 's');
+    expect(mocks.kept).toEqual([{ sessionId: 's', turns, providerSessionId: null }]);
+    expect(mocks.calls).toEqual(['drop-archive:s', 'reconfigure:s', 'forget:s']);
+  });
+
+  it('writes nothing when there was no history to keep', async () => {
+    await restartSession('p', 's');
+    mocks.history = [];
+    await restartSession('p', 's');
+    expect(mocks.kept).toEqual([]);
+    expect(mocks.calls).not.toContain('drop-archive:s');
+  });
 });

@@ -13,12 +13,13 @@ import {
   dropTimelineArchive,
 } from './archive-store';
 import { type SessionStateWatch } from './live-permissions';
-import { ensureJournal, journalLocator } from '../sessions/session-journal';
+import { ensureJournal, journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { creationMessageId } from '@main/core/sessions/session-life-creation';
 import { attachInteractive } from './live-feed';
 import { timelineFactory } from './record-timeline';
+import { type SessionRecordLocation } from './locate';
 import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
@@ -120,9 +121,10 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
   let cached = entries.get(conversationId);
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
-  // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
-  const providerSessionId = row.providerSessionId?.trim();
-  if (cached?.providerSessionId && providerSessionId && cached.providerSessionId !== providerSessionId) {
+  // (reloadEmdashSession), and a restart leaves the row on none until the new session opens one (`restartSession`);
+  // the cached timeline still reads the old one and would never show the next turn.
+  const location = locateRow(row);
+  if (cached && !cached.standIn && cached.providerSessionId !== readsRecord(location)) {
     evict(cached);
     cached = undefined;
   }
@@ -135,9 +137,9 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
     return { ok: true, value: cached };
   }
 
-  const location = locateRow(row);
-  // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads.
-  const journal = summaryRuntime(row.runtime) === 'acp' ? journalLocator(conversationId) : null;
+  // An ACP session's journal holds the turns gugu adds to it, and all its turns when its agent keeps no record gugu reads;
+  // any session's, the history of the records it read before a restart.
+  const journal = summaryRuntime(row.runtime) === 'acp' || journalHasTurns(conversationId) ? journalLocator(conversationId) : null;
   if (!location.supported && !(journal && journalOnly(row))) {
     // 没有记录可读也要打得开(spec session-always-openable):给一个只含第一句话的替身,
     // 为什么、怎么再试由各端按会话摘要画在转录末尾。❌ 回 record_unsupported 让它变成一行点不开的灰字。
@@ -184,7 +186,7 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
       pendingWatch: null,
       runtimeRequests: [],
       disposed: false,
-      providerSessionId: location.supported ? location.locator.providerSessionId : null,
+      providerSessionId: readsRecord(location),
     };
     entries.set(conversationId, entry);
     try {
@@ -202,6 +204,11 @@ export async function acquire(conversationId: string): Promise<SessionTimelineRe
   } finally {
     if (opening.get(conversationId) === promise) opening.delete(conversationId);
   }
+}
+
+/** The agent session whose record a timeline opened at `location` reads; null = journal only. */
+export function readsRecord(location: SessionRecordLocation): string | null {
+  return location.supported ? location.locator.providerSessionId : null;
 }
 
 /** 会话行上的建立时间(SQLite `CURRENT_TIMESTAMP`,UTC)→ epoch ms;读不出来 = 不知道。 */

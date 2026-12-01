@@ -12,7 +12,7 @@ import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { locateSessionRecord, sessionRecordHarnessForProvider, type SessionRecordLocation } from './locate';
-import { journalHasTurns, journalLocator } from '../sessions/session-journal';
+import { journalHasTurns, journalHoldsRestart, journalLocator } from '../sessions/session-journal';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
 /** 会话行 → 记录在哪:读行、判运行时、找这条会话的记录与索引源。 */
@@ -165,9 +165,14 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
   });
 }
 
-/** Its agent keeps no record gugu reads, and gugu's journal has its turns. */
+/**
+ * Gugu's journal has its turns and there is no agent record to read beside it: its agent keeps none gugu reads, or a
+ * restart left it on none until the new agent session opens one (the journal holds the history before).
+ */
 export function journalOnly(row: SessionRow): boolean {
-  return summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null && journalHasTurns(row.id);
+  if (!journalHasTurns(row.id)) return false;
+  if (summaryRuntime(row.runtime) === 'acp' && sessionRecordHarnessForProvider(row.provider) === null) return true;
+  return !row.providerSessionId?.trim() && journalHoldsRestart(row.id);
 }
 
 /** The session has a record to read by now: a stand-in for it gives way to the timeline of that record. */
@@ -181,7 +186,7 @@ export function indexSource(row: SessionRow, location: SessionRecordLocation): I
   const acp = summaryRuntime(row.runtime) === 'acp';
   return {
     locator,
-    journal: acp && journalHasTurns(row.id) ? journalLocator(row.id) : null,
+    journal: journalHasTurns(row.id) ? journalLocator(row.id) : null,
     ...(!acp && locator ? { hostEnds: ptyTurnEnds(row.id, locator.providerSessionId).read() } : {}),
   };
 }

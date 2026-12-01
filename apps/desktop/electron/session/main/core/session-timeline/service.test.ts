@@ -81,10 +81,12 @@ vi.mock('./native-preview-events', () => ({
     return () => { previewListeners.delete(listener); };
   },
 }));
-// The journal lives under the app's data directory; these sessions keep none.
+// The journal lives under the app's data directory; these sessions keep none, unless a case says a restart filled it.
+const restartedJournals = vi.hoisted(() => new Set<string>());
 vi.mock('../sessions/session-journal', () => ({
   ensureJournal: async () => undefined,
-  journalHasTurns: () => false,
+  journalHasTurns: (id: string) => restartedJournals.has(id),
+  journalHoldsRestart: (id: string) => restartedJournals.has(id),
   journalLocator: (sessionId: string) => ({ harness: 'gugu', providerSessionId: sessionId, roots: [] }),
 }));
 vi.mock('../extensions/extension-bridge-relay', () => ({ requestExtensionInstallConsent: vi.fn(), closeExtensionInstallConsent: vi.fn() }));
@@ -1180,6 +1182,35 @@ describe('session timeline service', () => {
     expect(opened.size).toBe(2);
     service.unsubscribe('sub-1');
     expect(opened.get('sess-2')!.timeline.listenerCount()).toBe(0);
+  });
+
+  // A restart leaves the row on no agent session until the new one opens; the history is in the journal by then.
+  it('follows a restarted session onto its journal, then onto the new record read beside it, never the old record', async () => {
+    const opened = new Map<string, ReturnType<typeof makeTimeline>>();
+    const journals: Array<string | undefined> = [];
+    service.setSessionTimelineFactory(async ({ locator, journal }) => {
+      const fake = makeTimeline();
+      opened.set(locator?.providerSessionId ?? 'journal', fake);
+      journals.push(journal?.providerSessionId);
+      return fake.timeline;
+    });
+    state.rows = [row({ provider: 'codex', providerSessionId: 'thread-old', config: { type: 'acp', firstUtterance: 'hi' } })];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, () => {});
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+
+    restartedJournals.add('conv-1');
+    state.rows = [row({ provider: 'codex', providerSessionId: null, config: { type: 'acp', firstUtterance: 'hi' } })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionState: null, providerSessionId: null } });
+    await awaitFact('journal attached', () => opened.get('journal')?.timeline.listenerCount() === 1 || undefined);
+    expect(opened.get('thread-old')!.timeline.disposed).toBe(1);
+
+    state.rows = [row({ provider: 'codex', providerSessionId: 'thread-new', config: { type: 'acp', firstUtterance: 'hi' } })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionId: 'thread-new' } });
+    await awaitFact('new record attached', () => opened.get('thread-new')?.timeline.listenerCount() === 1 || undefined);
+    expect(opened.get('journal')!.timeline.disposed).toBe(1);
+    expect(journals).toEqual(['conv-1', 'conv-1', 'conv-1']);
+    service.unsubscribe('sub-1');
+    restartedJournals.clear();
   });
 
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {
