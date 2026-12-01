@@ -1,5 +1,5 @@
 import { sessionLife } from './session-life';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { assertSessionSurfaceDeclared } from '@main/core/agents/session-runtime-compatibility';
 import { db } from '@main/db/client';
@@ -14,6 +14,7 @@ import {
   type SessionRuntime,
 } from '@shared/core/sessions/sessions';
 import { dehydrateSession } from './dehydrateSession';
+import { sessionRowInProject } from './session-row-in-project';
 
 /**
  * 把**已经存在的这条会话**换成另一种展示重开(spec session-runtime-switch):
@@ -53,17 +54,7 @@ export async function switchSessionRuntime(
   sessionId: string,
   runtime: SessionRuntime
 ): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.id, sessionId),
-        eq(sessions.projectId, projectId),
-      )
-    )
-    .limit(1);
-  if (!row) throw new Error('Session not found');
+  const row = await sessionRowInProject(projectId, sessionId);
   if (!row.config) throw new Error(`Session has no config: ${sessionId}`);
 
   // 缺席按 pty 读 —— 与 `mapSessionRowToSession` 同一把尺子。

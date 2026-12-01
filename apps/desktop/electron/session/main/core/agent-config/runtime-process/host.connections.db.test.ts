@@ -53,6 +53,7 @@ vi.mock('@main/core/pty/pty-env', () => ({
 }));
 vi.mock('@main/core/agents/agent-home', () => ({ resolveAgentHomeEnv: async () => ({}) }));
 vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocalAgentCli: async () => state.cli }));
+vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async () => state.cli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => undefined } }));
 // 切换本身(停会话、交还)由 subscription-switch.test.ts 管;这里只记它被怎么叫、在忙时照它拒,不忙就真换。

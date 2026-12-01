@@ -13,6 +13,7 @@ import { readCurrentTurnIdentity } from './session-activity-source';
 import { nativePublicationContext } from './native-publication-host';
 import { prepareNativePublicationTurn } from './native-publication-turn';
 import { appendJournalTurn, journalTurns } from './session-journal';
+import { keyedSerialQueue } from './keyed-serial-queue';
 
 type OwnerNotificationInput = {
   request_id: string; agent_user_id: string; text: string;
@@ -45,14 +46,7 @@ async function snapshotFile(root: string, input: OwnerNotificationInput): Promis
 }
 
 // One session's notifications commit one after another: the retry of a request finds the first one written.
-const tails = new Map<string, Promise<unknown>>();
-function serially<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-  const next = (tails.get(sessionId) ?? Promise.resolve()).then(task, task);
-  const tail = next.then(() => undefined, () => undefined);
-  tails.set(sessionId, tail);
-  void tail.then(() => { if (tails.get(sessionId) === tail) tails.delete(sessionId); });
-  return next;
-}
+const serially = keyedSerialQueue();
 
 const notificationOf = (turn: TranscriptTurn) => {
   const item = turn.items[0];

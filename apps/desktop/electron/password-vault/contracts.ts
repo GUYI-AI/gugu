@@ -1,10 +1,6 @@
 /** Main-process contracts only. Do not expose this service through Agent/MCP/device RPC. */
-export type VaultCode = 'SYSTEM_STORAGE_UNAVAILABLE' | 'LOCKED' | 'UNAVAILABLE' | 'INVALID_INPUT' | 'NOT_INITIALIZED' | 'ALREADY_EXISTS'
-  | 'DATA_MISSING' | 'DATA_DAMAGED' | 'WRONG_ACCOUNT' | 'WRONG_INSTALLATION' | 'CANNOT_UNLOCK'
-  | 'RECOVERY_INVALID' | 'STALE_REFERENCE' | 'STORAGE_FAILED' | 'AUDIT_FAILED' | 'CANCELLED'
-export class VaultError extends Error {
-  constructor(readonly code: VaultCode) { super(code); this.name = 'VaultError' }
-}
+import type { VaultCode } from '../foundation/password-vault/vault-error'
+export { VaultError, type VaultCode } from '../foundation/password-vault/vault-error'
 export interface CredentialReference { id: string; version: number; epoch: string }
 export interface CredentialGrant { subject: string; level: 'read' | 'write' }
 /** Values marked non-secret are included (`account`, a field's `value`); secret ones never are. */
