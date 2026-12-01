@@ -362,7 +362,7 @@ import { SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shar
 import { sessionpageAgentProvisionedEvent, sessionpageBirthGroupJoinEvent } from '../src/session/shared/lib/ipc/sessionpage-identity-contract'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
 import { createSessionpageProjectGroupHost, ensureProjectNoticeAccess } from './sessionpage/sessionpage-project-group-binding'
 import { prepareProjectAgentNotice } from './sessionpage/project-agent-notice'

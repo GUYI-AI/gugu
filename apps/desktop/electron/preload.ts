@@ -13,7 +13,7 @@ import {
   type RendererCommandDomain,
 } from '../shared/renderer-command-protocol'
 import { UI_EVENTS } from '../shared/ui-events'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
