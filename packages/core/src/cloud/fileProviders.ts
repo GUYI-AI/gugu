@@ -47,6 +47,9 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
   const settled = new Set<number>()
   const failing = new Promise<never>((_, reject) => { failed = reject }); failing.catch(() => undefined)
   const apply = (signed: SignedDownload) => { lease = signed.lease; origin = signed.direct }
+  // Only a genuinely expired lease can be renewed. Other lanes may have renewed it already.
+  const shouldRenewLease = (response: Response, used: Download | undefined, expires: number) =>
+    response.status === 403 && lease === used && !renewal && Number.isFinite(expires) && expires <= serverNow()
   const target = () => ({ stage: origin || lease?.bucket_id === 'temporary' ? 'oss' as const : 'cdn' as const, url: lease!.url })
   const length = (index: number) => Math.min(FILE_CHUNK_BYTES, size - index * FILE_CHUNK_BYTES)
   const done = (index: number) => {
@@ -59,6 +62,11 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, buffered: Uint8Array = new Uint8Array(), next = -1, interrupted = false
     const reset = async () => { transport.cancel(reader); reader = undefined; buffered = new Uint8Array() }
     const open = (offset: number) => transport.open({ headers: stopByte !== size ? { Range: `bytes=${offset}-${stopByte - 1}` } : offset ? { Range: `bytes=${offset}-` } : {} })
+    const hasExpectedRange = (response: Response, offset: number): response is Response & { body: NonNullable<Response['body']> } => {
+      const ranged = offset || stopByte !== size
+      return response.status === (ranged ? 206 : 200) && !!response.body
+        && (!ranged || response.headers.get('content-range') === `bytes ${offset}-${stopByte - 1}/${size}`)
+    }
     const chunk = async (index: number): Promise<Uint8Array> => {
       stopping.throwIfAborted()
       const offset = index * FILE_CHUNK_BYTES, bytes = new Uint8Array(length(index))
@@ -76,14 +84,13 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
             const expires = Date.parse(used!.expires_at ?? '')
             // A valid capability's 403 is a refusal. Only an actually expired lease may be renewed, once per read; a lane
             // whose lease another lane already renewed reopens with the new one.
-            if (response.status === 403 && lease === used && !renewal && Number.isFinite(expires) && expires <= serverNow()) renewal = sign(true, origin).then(apply)
+            if (shouldRenewLease(response, used, expires)) renewal = sign(true, origin).then(apply)
             if (response.status === 403 && renewal) {
               void response.body?.cancel().catch(() => undefined)
               await renewal
               if (lease !== used) response = await open(offset)
             }
-            const ranged = offset || stopByte !== size
-            if (response.status !== (ranged ? 206 : 200) || !response.body || ranged && response.headers.get('content-range') !== `bytes ${offset}-${stopByte - 1}/${size}`) {
+            if (!hasExpectedRange(response, offset)) {
               void response.body?.cancel().catch(() => undefined)
               return transport.refuse(Object.assign(new Error(`Invalid file range response (HTTP ${response.status})`), { status: response.status }))
             }
