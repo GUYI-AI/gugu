@@ -1,0 +1,17 @@
+// The front door through which the desktop main process (main.ts) reaches the session backend for session state services (settings, MCP, provider accounts, integrations, session events, questions).
+// Re-exports only: root code imports these names from here, never from ../session directly.
+export type { MessagePreviewHostDeps } from '../../session/main/core/session-timeline/preview-rpc'
+export type { PendingRow } from '../../session/main/core/sessions/session-life-adapter'
+export { allAgentQuestionRecords, markPublicQuestionCardSynced, onAgentQuestionRecordsChanged, rememberPublicQuestionCard } from '../../session/main/core/sessions/agent-question-store'
+export { providerSessionIdForSession } from '../../session/main/core/sessions/provider-session-id'
+export { sessionEvents } from '../../session/main/core/sessions/session-events'
+export { applyGeneratedTitle, sessionTitleIsFallback } from '../../session/main/core/sessions/renameSession'
+export { appSettingsService } from '../../session/main/core/settings/settings-service'
+export { mcpService } from '../../session/main/core/mcp/services/McpService'
+export { connectedSessionIntegrations } from '../../session/main/core/integrations/session-integrations'
+export { providerAccountRegistry } from '../../session/main/core/provider-accounts/provider-account-registry-instance'
+export { platformCredentials } from '../../session/main/core/integrations/platform-credentials-instance'
+export { connectedCliSkills } from '../../session/main/core/integrations/cli/cli-integrations'
+export { integrationCredentialStore } from '../../session/main/core/integrations/integration-credential-store-instance'
+export { listAgentCreationTools } from '../../session/main/core/agents/plugin-registry'
+export type { EmdashSessionStartInfo, SessionPromptDelivery } from '../../session/main/core/acp/emdash-mcp-injector'

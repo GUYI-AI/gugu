@@ -2,8 +2,14 @@ import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config
 import { createTeamPaymentCheckout } from './team-payment-checkout'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
-import { releaseCustomModelForwarders } from './session/main/core/agents/custom-model-forwarder'
-import { releaseConversionRouters } from './session/main/core/agents/conversion-routers'
+import {
+  releaseCustomModelForwarders,
+  releaseConversionRouters,
+  sessionPlatformModel,
+  emdashPlatformReleaseIntent,
+  loadContextThreshold,
+  loadCustomModels,
+} from './sessionpage/host-api/platform-models'
 import { inspectHtmlPreviewAnnotation } from './session/main/core/browser/html-preview-annotation'
 import { HTML_PREVIEW_ANNOTATION_CHANNEL, type HtmlPreviewAnnotationRequest } from '../src/session/shared/preview/html-preview-annotation'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -47,7 +53,15 @@ import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
 import { writeTaskCopy } from './projectFilePublication'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { linkProjectDevice } from './session/main/core/projects/project-device-link'
-import { killAllMiseProcessesSync } from './session/main/core/dependencies/mise-process'
+import {
+  killAllMiseProcessesSync,
+  captureReading,
+  currentReading,
+  historyReading,
+  setMacFootprintReader,
+  clearTraceLeftovers,
+  writeSharedUserDataPointer,
+} from './sessionpage/host-api/resources'
 import {
   app,
   // @@@5747 Electron 自带的那个 autoUpdater(Squirrel 的直接封装),与 electron-updater 的同名导出
@@ -77,9 +91,6 @@ import { listAgents, listDevices, listReapedAgents, provisionSessionpageAgentOne
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
 import { askForCapability } from './device-actions/capability-ask'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
-import { captureReading, currentReading, historyReading } from './session/main/core/resource-monitor/reading'
-import { setMacFootprintReader } from './session/main/core/resource-monitor/footprint'
-import { clearTraceLeftovers } from './session/main/core/resource-monitor/capture'
 import { createScreenCapture } from './device-actions/screen-capture'
 import { applyNativeThemePreference } from './native-appearance'
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -173,7 +184,28 @@ import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadc
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
-import type { MessagePreviewHostDeps } from './session/main/core/session-timeline/preview-rpc'
+import {
+  type MessagePreviewHostDeps,
+  type PendingRow as SessionLifePendingRow,
+  allAgentQuestionRecords,
+  markPublicQuestionCardSynced,
+  onAgentQuestionRecordsChanged,
+  rememberPublicQuestionCard,
+  providerSessionIdForSession,
+  sessionEvents,
+  applyGeneratedTitle,
+  sessionTitleIsFallback,
+  appSettingsService,
+  mcpService,
+  connectedSessionIntegrations,
+  providerAccountRegistry,
+  platformCredentials,
+  connectedCliSkills,
+  integrationCredentialStore,
+  listAgentCreationTools,
+  type EmdashSessionStartInfo as EmdashStartInfo,
+  type SessionPromptDelivery,
+} from './sessionpage/host-api/session-state'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import { createDeviceLinkHost } from './server/device-link-host'
 import { desktopServerChannel } from './server/server-names'
@@ -250,7 +282,6 @@ import {
   type AgentInboxReaderDeps,
   type AgentInboxSource,
 } from '@gugu/core/local/agent/agentInboxReader'
-import type { PendingRow as SessionLifePendingRow } from './session/main/core/sessions/session-life-adapter'
 import { displayStatus } from '@shared/core/sessions/session-life'
 import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
@@ -262,7 +293,6 @@ import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unif
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
-import { allAgentQuestionRecords, markPublicQuestionCardSynced, onAgentQuestionRecordsChanged, rememberPublicQuestionCard } from './session/main/core/sessions/agent-question-store'
 import {
   emdashAgentRegistry,
   type LocalSessionPeer,
@@ -380,17 +410,12 @@ import {
   sessionpagePlatformCatalog,
   sessionpagePlatformGate,
 } from './sessionpage/sessionpage-platform-catalog'
-import { sessionPlatformModel } from './session/main/core/sessions/platform-model-selection'
-import { providerSessionIdForSession } from './session/main/core/sessions/provider-session-id'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { createSessionTitleNamer } from './session-title-namer'
 import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
-import { sessionEvents } from './session/main/core/sessions/session-events'
-import { applyGeneratedTitle, sessionTitleIsFallback } from './session/main/core/sessions/renameSession'
-import { appSettingsService } from './session/main/core/settings/settings-service'
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   claudeSessionDelivery,
@@ -414,7 +439,6 @@ import {
   setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
-import { mcpService } from './session/main/core/mcp/services/McpService'
 import { toolsRuntimePath } from './session/main/core/extensions/app-runtime-dir'
 import { cloudExtensionMarket } from './session/main/core/extensions/market-catalog-root'
 import { buildExtensionGateway, createExtensionCatalog, createExtensionGatewayHost, forgetSessionAppScope, inScopeOf, setSessionAppScope, type ExtensionGatewayHost } from './extension-gateway'
@@ -424,11 +448,6 @@ import {
   createIntegrationMcpHost,
   type IntegrationMcpHost,
 } from './integration-mcp-bridge'
-import { connectedSessionIntegrations } from './session/main/core/integrations/session-integrations'
-import { providerAccountRegistry } from './session/main/core/provider-accounts/provider-account-registry-instance'
-import { platformCredentials } from './session/main/core/integrations/platform-credentials-instance'
-import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
-import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
@@ -461,7 +480,6 @@ import { agentAppsOf, extensionAgentPrograms } from './extension-session-mcp'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
 import type { AgentEvent } from '../src/session/shared/core/agents/agentEvents'
-import { listAgentCreationTools } from './session/main/core/agents/plugin-registry'
 
 // @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
 // <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
@@ -543,11 +561,6 @@ import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@g
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
-import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
-import type {
-  EmdashSessionStartInfo as EmdashStartInfo,
-  SessionPromptDelivery,
-} from './session/main/core/acp/emdash-mcp-injector'
 import { createRuntimeBeforeQuitHandler, runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 import { createProjectionDeviceRuntime } from './projection-device-runtime'
 import { openProjectionDevicePipe } from './projection-device-transport'
@@ -588,7 +601,6 @@ import { HOST_SYSTEM_LANGUAGES_CHANNEL, hostText, updateRestartCopy } from '../s
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
-import { writeSharedUserDataPointer } from './session/headless/shared-user-data'
 import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { enterUserDataDirectory } from './working-directory'
@@ -2765,7 +2777,7 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
 // A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
 ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
   if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
-  return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
+  return (await loadCustomModels()).readCustomModelKey(connectionId)
 })
 let mainRendererDocument = 0
 const identityMigrationPause = new IdentityMigrationPause({
@@ -5303,7 +5315,7 @@ app.whenReady().then(async () => {
       // A session binds its own custom provider independently of harness account defaults.
       // 动态 import:连接那一层在加载时读库,与 agent-run-context 里同一个理由。
       connectionModel: async ({ providerId, surface, sessionId, sourceSessionId }) => {
-        const { resolveCustomModelLaunch } = await import('./session/main/core/agents/custom-models')
+        const { resolveCustomModelLaunch } = await loadCustomModels()
         const connection = await resolveCustomModelLaunch(providerId, sessionId, sourceSessionId)
         if (!connection) return null
         const { connectionModelLaunch } = await import('./sessionpage/connection-model-launch')
@@ -6462,7 +6474,7 @@ app.whenReady().then(async () => {
           return { ...gateway, skills, apps }
         })
         setSessionContextThresholdReader(async (id) => {
-          const { sessionContextThreshold } = await import('./session/main/core/agents/context-threshold')
+          const { sessionContextThreshold } = await loadContextThreshold()
           return sessionContextThreshold(id)
         })
         // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、
