@@ -23,7 +23,6 @@ import { assertConfinedProgramBundle } from './extension-validate';
 
 import { z } from 'zod';
 import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type ConversationBindingAction, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
-import type { ResourceBindingAction } from '@shared/extensions/agent-resources';
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type ExtensionVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
@@ -132,8 +131,8 @@ const isReleaseProof = (value: unknown) => !!value && typeof value === 'object'
   && ['keyId', 'manifest', 'signature'].every((key) => typeof (value as Record<string, unknown>)[key] === 'string');
 /**
  * Who made each conversation binding (#1927), as `{ [<owner>/<publisher>/<id>]: 'person' | { host: handle | null } }`: the
- * person in the App's permissions (their chooser, a pick or a removal), or the host itself for the trusted assistant App
- * (assistant-app-entry.ts), with the handle it wrote. A binding the host did not write — the person's, or one from before
+ * person in the App's permissions (their chooser, a pick or a removal), or the host itself for the retired assistant's App,
+ * with the handle it wrote (records from before the retirement). A binding the host did not write — the person's, or one from before
  * this record — is the person's choice, and the host never writes over it (owner: automation never overrides an explicit
  * choice). Pruned on uninstall and when another publisher's App replaces it, like the bindings.
  */
@@ -197,9 +196,6 @@ function stampOf(stamps: Map<string, { scope: string; value: string }>, extensio
 function bindingDeclaration(bindings: NonNullable<ExtensionManifest['permissions']>['bindings']): string {
   return JSON.stringify(bindings?.map((binding) => ({
     ...binding, actions: [...binding.actions].sort(),
-    // #1927 (42): its resource domains are not what the person chose the conversation for; more of them is asked as a
-    // permission when the update lands (upgrade.ts `addedPermissions`), fewer asks nothing, and the choice stays.
-    domains: undefined,
   })) ?? null);
 }
 
@@ -276,7 +272,7 @@ export class ExtensionsService {
 
   /**
    * Host-only (#1927): the same binding, for one more of its actions — declared on it, and that action's own capability
-   * still granted (`chat:files`, `chat:draft`, `chat:surface`, `chat:work`) on top of everything the unread grant needs. Refused
+   * still granted (`chat:files`, `chat:draft`, `chat:surface`) on top of everything the unread grant needs. Refused
    * otherwise, as that is.
    */
   conversationBinding(ownerId: string, extensionId: string, name: string, action: Exclude<ConversationBindingAction, 'unread'>): StoredUnreadBinding | null {
@@ -286,18 +282,6 @@ export class ExtensionsService {
       throw Object.assign(new Error(`This App has no "${action}" grant for this binding`), { code: 'denied' });
     }
     return this.conversationUnreadBinding(ownerId, extensionId, name);
-  }
-
-  /**
-   * Host-only (#1927, 42): the binding for a resource action on one domain — the action declared and granted as above, and
-   * the domain listed for it in the manifest. Refused otherwise; null: nobody chose the conversation yet.
-   */
-  conversationResourceBinding(ownerId: string, extensionId: string, name: string, action: ResourceBindingAction, domain: string): StoredUnreadBinding | null {
-    const binding = this.conversationBinding(ownerId, extensionId, name, action);
-    if (!(this.get(extensionId).manifest.permissions?.bindings?.[0]?.domains?.[action] ?? []).includes(domain)) {
-      throw Object.assign(new Error(`This App has no "${action}" grant for the ${domain} domain`), { code: 'denied' });
-    }
-    return binding;
   }
 
   /**
@@ -653,8 +637,7 @@ export class ExtensionsService {
     const manifest = this.get(id).manifest;
     const identity = this.identityOf(id);
     const permissions = identity ? this.grantsFile.read()[appKey(identity)] : undefined;
-    // #1927 (42): the installed version's binding, its resource domains included, was approved when it landed (an update
-    // listing more is asked: upgrade.ts `addedPermissions`), so what is new is measured against it.
+    // The installed version's binding was approved when it landed, so what is new is measured against it.
     const bindings = manifest.permissions?.bindings;
     return permissions ? { ...manifest, permissions: { ...permissions, ...(bindings ? { bindings } : {}) } } : manifest;
   }
@@ -990,11 +973,8 @@ export class ExtensionsService {
     }
     // A binding's other grants (#1927) change what a pending selection authorizes: a chooser drawn before must ask again.
     // The selection itself stays: it is `chat:unread`'s, and each of these is checked again on every call.
-    if (permission === 'chat:files' || permission === 'chat:draft' || permission === 'chat:work') this.unreadAuthorities.delete(extensionId);
+    if (permission === 'chat:files' || permission === 'chat:draft') this.unreadAuthorities.delete(extensionId);
     if (permission === 'chat:surface') this.forgetAuthorities(extensionId);
-    // #1925 / #1927 The assistant's and the agent resources' grants likewise.
-    if (permission === 'assistant:status' || permission === 'assistant:open' || permission === 'assistant:rename') this.unreadAuthorities.delete(extensionId);
-    if (permission === 'chat:resources' || permission === 'chat:resources:write' || permission === 'chat:voice-notes:record' || permission === 'chat:voice-notes:manage') this.unreadAuthorities.delete(extensionId);
     if (permission === 'chat:schedules' || permission === 'chat:schedules:control') this.unreadAuthorities.delete(extensionId);
     this.revocationsFile.write(revocations);
     this.bindingAuthorityChanged(extensionId);

@@ -666,10 +666,6 @@ export default {
     "sendFailed": "发送失败，请重试",
     "verifyFailed": "验证失败，请重试"
   },
-  "assistantRules": {
-    "stuckTitle": "咕咕暂时无法启动",
-    "stuckBody": "咕咕需要「咕咕助理」应用，该应用未能安装或已停用。连接网络或重新启用后将自动继续。"
-  },
   "brand": {
     "name": "咕咕"
   },

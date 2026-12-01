@@ -47,6 +47,20 @@ export const OPENCODE_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
   ],
 };
 
+/**
+ * OpenCode v2 (npm `@opencode/cli`, 2.0.0 onward) installs the same `opencode` command but is a different program for
+ * Gugu: its `acp` rejects `--pure` (the model-catalog probe's flag), and it keeps sessions in new tables
+ * (`session_v2` / `session_message` / `session_part`) that Gugu's transcript reader does not read, so a started
+ * session answers but its reply never reaches the chat page (measured on gpu2 2026-12-01, 2.0.0 and 2.4.3).
+ * Refuse it at the version gate, before a session or a catalog probe starts, and say what to install instead.
+ */
+const OPENCODE_V2_UNSUPPORTED = {
+  unsupportedFrom: '2.0.0',
+  unsupportedHint: 'OpenCode 2.x (npm @opencode/cli) is not supported yet. Switch back to OpenCode 1.x:'
+    + ' run `npm uninstall -g @opencode/cli` (or delete or rename that opencode file if you did not install it with npm),'
+    + ' then `npm install -g opencode-ai`, and restart Gugu.',
+} as const;
+
 export const opencodeSessionBundleDescriptor = {
   injectionMode: 'runtime',
   platform: harnessPlatform,
@@ -129,7 +143,7 @@ export const opencodeSessionBundleDescriptor = {
     },
   },
   runtimeCompatibility: {
-    'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', versionArgs: ['--version'] },
+    'acp': { kind: 'semver-supported-floor', supportedFloor: '1.18.0', ...OPENCODE_V2_UNSUPPORTED, versionArgs: ['--version'] },
     // Fork endpoint provenance: upstream commit 6417edf99806b5aa93625622ba1726feae1a11fd
     // (https://github.com/anomalyco/opencode/commit/6417edf99806b5aa93625622ba1726feae1a11fd,
     // 2025-10-06, "Add todo list and session forking API endpoints") first added
@@ -138,7 +152,7 @@ export const opencodeSessionBundleDescriptor = {
     // changelog entry is only the TUI slash-command. 1.18.23 is still the first
     // serve/attach runtime measured by Gugu; its floor is higher than the fork endpoint's
     // floor, so installs below 1.18.23 remain disabled for the complete sessionpage contract.
-    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', versionArgs: ['--version'] },
+    'tui': { kind: 'semver-supported-floor', supportedFloor: '1.18.23', ...OPENCODE_V2_UNSUPPORTED, versionArgs: ['--version'] },
   },
   /**
    * spec `mcp-session-toggle` —— 这家怎么在会话级关掉一台 MCP server。

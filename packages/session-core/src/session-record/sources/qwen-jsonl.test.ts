@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { awaitFact } from '../../../../../tests/support/awaitFact';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import { nativePromptMeta, type PromptTurn } from '../../acp/native-prompt';
+import type { TurnHandover } from '../host-prompts';
 import { createSessionTimeline } from '../timeline';
 import { createQwenJsonlSource } from './qwen-jsonl';
 
@@ -27,7 +28,7 @@ const checkpoint = (uuid: string, parent: string) => JSON.stringify({
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
-async function open(lines: string, byNative: Record<string, PromptTurn> = {}) {
+async function open(lines: string, byNative: Record<string, PromptTurn> = {}, handovers: TurnHandover[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'qwen-jsonl-'));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const dir = join(root, 'tmp-project', 'chats');
@@ -35,7 +36,7 @@ async function open(lines: string, byNative: Record<string, PromptTurn> = {}) {
   const file = join(dir, `${SESSION}.jsonl`);
   await writeFile(file, lines);
   const timeline = await createSessionTimeline(createQwenJsonlSource({ harness: 'qwen', providerSessionId: SESSION, roots: [root] }),
-    { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] } });
+    { sessionId: 'qwen-read', promptTurns: { byReceipt: () => [], byNativeId: (id) => byNative[id] }, onTurnHandedOver: outcome => handovers.push(outcome) });
   cleanups.push(async () => timeline.dispose());
   return { file, timeline };
 }
@@ -73,7 +74,8 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
       ] } as TranscriptTurn);
     // The same words were sent before: their receipt alone cannot tell the two turns apart, only Qwen's id can.
     const earlier = `${SESSION}########2`;
-    const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'));
+    const handovers: TurnHandover[] = [];
+    const { file, timeline } = await open(user('u-0', null, 'again', earlier) + assistant('a-0', 'u-0', 'ok') + checkpoint('c-0', 'a-0'), {}, handovers);
     timeline.syncActiveTurn(live(6, earlier, 'ok'));
     timeline.syncActiveTurn(null);
     await awaitFact('the earlier turn', () => timeline.getSnapshot().turns.map(turn => turn.id).join() === 'S:turn:6' ? true : undefined);
@@ -89,5 +91,7 @@ describe('a Qwen record names the person\'s message by its promptId', () => {
     const turns = timeline.getSnapshot().turns;
     expect(turns.map(turn => turn.id)).toEqual(['S:turn:6', 'S:turn:7']);
     expect(turns[1]!.items.map(item => item.kind === 'message' ? item.text : null)).toEqual(['again', 'hi']);
+    // Each handover is reported once, under the runtime's name: what the host counts.
+    expect(handovers).toEqual(['kept', 'kept']);
   });
 });

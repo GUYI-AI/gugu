@@ -176,7 +176,7 @@ const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')
 const FocusedBlock = observer(function FocusedBlock() {
   useHomeColumnSwitch(isScreenView(state.live.pageViewId));
   const id = screenLayout.focusedBlockId;
-  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)} anchor={{}}>{null}</BlockHomeColumn> : null;
+  return id ? <BlockHomeColumn key={id} blockId={id} content={screenLayout.blocks.get(id)}>{null}</BlockHomeColumn> : null;
 });
 const render = () => act(async () => root.render(<FocusedBlock />));
 // Folded = the block's column is away (its slot goes to 0 on the track, its expand button is up).
@@ -194,7 +194,14 @@ function ShellProbe() {
   return null;
 }
 
+// jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
+// about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
+const reducedMotion = (query: string) => ({
+  matches: query.includes('prefers-reduced-motion: reduce'), media: query, onchange: null,
+  addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+}) as unknown as MediaQueryList;
 beforeEach(() => {
+  vi.stubGlobal('matchMedia', reducedMotion);
   vi.stubGlobal('ResizeObserver', InitialResizeObserver);
   installShellSlots();
   runInAction(() => {
@@ -595,7 +602,7 @@ describe('inner sidebar', () => {
 describe('each block folds its own column (@@@block-fold)', () => {
   const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }] as const;
   const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
-    <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }} anchor={{}}>{null}</BlockHomeColumn></div>)}</>
+    <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }}>{null}</BlockHomeColumn></div>)}</>
   );
   const drawBlocks = (blocks: ReadonlyArray<[string, string]>) => act(async () => root.render(<Blocks blocks={blocks} />));
   const press = (id: string, selector: string) => act(async () => host.querySelector<HTMLElement>(`[data-test-block="${id}"] ${selector}`)!.click());

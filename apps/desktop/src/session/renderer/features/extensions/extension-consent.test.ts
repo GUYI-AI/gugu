@@ -164,17 +164,16 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
   });
 });
 
-// #1925 (API 46): the assistant's work on the binding — its own row in the consent, the switches and the detail sheet.
-describe('chat:work says what the App sees and what it does not', () => {
-  it('the tasks the assistant handed out, a task shown in its panel, and that the App cannot see that conversation', () => {
+// Withdrawn 12-01 with the assistant's work ledger (retired-words.ts): an App that still declares `chat:work` is consented
+// to without it.
+describe('a retired capability is neither consented to nor granted', () => {
+  it('drops chat:work and the work action before the consent reads the manifest', () => {
     const working = parseExtensionManifest({
       id: 'tasks', name: 'Tasks', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'], entry: 'index.html',
       permissions: { capabilities: ['chat:unread', 'chat:work'], bindings: [{ name: 'main', kind: 'conversation', actions: ['unread', 'work'] }] },
       contributes: { tabs: [{ name: 'main', title: 'Tasks' }] },
     });
-    expect(describeCapability('chat:work', working, translate)).toBe('extensions.permissionsChatWork');
-    expect(describePermissions(working, translate).split('\n')).toEqual(['extensions.permissionsChatUnread', 'extensions.permissionsChatWork']);
-    expect(zhCNMessages['extensions.permissionsChatWork']).toBe('查看你的助理分派的任务（标题和进度），并在其面板中显示某个任务的对话；应用无法查看该对话');
-    expect(enUSMessages['extensions.permissionsChatWork']).toBe('See the tasks your assistant handed out, their titles and progress, and show a task\'s conversation in its panel; the App cannot see that conversation');
+    expect(working.permissions?.capabilities).toEqual(['chat:unread']);
+    expect(describePermissions(working, translate).split('\n')).toEqual(['extensions.permissionsChatUnread']);
   });
 });

@@ -32,10 +32,8 @@ const state = vi.hoisted(() => ({
   told: [] as string[],
   rosterReads: 0,
   onTell: undefined as (() => void) | undefined,
-  provisions: [] as unknown[],
   thisDevice: '',
 }));
-const { boundRows } = await vi.hoisted(async () => await import('./test-support/binding-rpc'));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: async (id: string) => id === state.thisDevice }) }));
 vi.mock('@main/db/client', () => ({ get db() { if (!state.db) throw new Error('Test database not initialized'); return state.db; } }));
 vi.mock('@main/lib/events', () => ({
@@ -62,7 +60,6 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
         if (state.cloud.error) return { data: null, error: { message: 'down' } };
         if (table === 'chats') return { data: state.cloud.kind ? { kind: state.cloud.kind } : null, error: null };
         if (table === 'active_members') return { data: state.cloud.members.map((user_id) => ({ user_id })), error: null };
-        if (table === 'agent_provisions') return { data: state.provisions, error: null };
         return { data: state.cloud.owned ? { id: AGENT } : null, error: null };
       };
       const query = {
@@ -72,17 +69,8 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
       };
       return query;
     },
-    rpc: (name: string, args: Record<string, unknown>) => ({
-      abortSignal: async () => {
-        if (name !== 'my_app_agent') throw new Error(`unexpected ${name} ${JSON.stringify(args)}`);
-        return { data: boundRows(state.provisions as never[]), error: null };
-      },
-    }),
   }),
 }));
-
-const HOME_DEVICE = '55000000-0000-4000-8000-000000000005';
-const K1 = 'a1000000-0000-4000-8000-0000000000a1';
 
 const { appBoundSchedules, appBoundScheduleControl, watchBoundSchedules, SCHEDULES_HEARD_AFTER_MS } = await import('./app-bound-schedules');
 const { automationsService } = await import('@main/core/automations/automations-service');
@@ -142,7 +130,6 @@ beforeEach(async () => {
     cloud: { kind: 'dm', members: [OWNER, AGENT], owned: true, error: false },
     roster: [{ gugu_user_id: AGENT, status: 'active', cache: { emdash_session_id: SESSION, sessionpage_owner_user_id: OWNER } }] });
   state.taps.clear();
-  state.provisions = [];
   state.thisDevice = 'this-computer';
   installApp();
 });
@@ -443,40 +430,5 @@ describe('lifecycle is the host\'s', () => {
     await vi.waitFor(() => expect(second).toHaveBeenCalledOnce(), { timeout: SCHEDULES_HEARD_AFTER_MS * 40 });
     keep();
     expect(state.taps.size).toBe(0);
-  });
-});
-
-describe('the person\'s assistant living on another computer or in the cloud', () => {
-  const assistantElsewhere = () => {
-    state.roster = [];
-    state.provisions = [{ agent_user_id: AGENT, device_id: HOME_DEVICE, member_key: 'assistant', phase: 'completed', created_at: '2026-11-01T00:00:00Z', agent: { removed_at: null } }];
-  };
-  const s1 = `schedule:${K1}`;
-
-  it('is elsewhere: listed as such, a change and a watch refused as elsewhere — nothing is read of a copy its home no longer keeps', async () => {
-    assistantElsewhere();
-    expect(await list()).toEqual({ name: 'main', state: 'elsewhere' });
-    await expect(control({ operationId: op(), op: 'pause', scheduleId: s1, revision: '11' })).rejects.toMatchObject({ code: 'elsewhere' });
-    await expect(control({ operationId: op(), op: 'register', prompt: 'x', cron: '0 8 * * *' })).rejects.toMatchObject({ code: 'elsewhere' });
-    await expect(watchBoundSchedules(ID, { name: 'main' }, vi.fn(), vi.fn())).rejects.toMatchObject({ code: 'elsewhere' });
-    expect(rows()).toEqual([]);
-  });
-
-  it('still listed on this computer after a move away: elsewhere, never the schedules left here; listed and at home here: the store', async () => {
-    const left = await own('Left behind');
-    const { revision } = await current(left);
-    assistantElsewhere();
-    state.roster = [{ gugu_user_id: AGENT, status: 'active', cache: { emdash_session_id: SESSION, sessionpage_owner_user_id: OWNER } }];
-    expect(await list()).toEqual({ name: 'main', state: 'elsewhere' });
-    for (const action of ['pause', 'resume', 'remove']) {
-      await expect(control({ operationId: op(), op: action, scheduleId: left, revision })).rejects.toMatchObject({ code: 'elsewhere' });
-    }
-    expect(rows()).toEqual([{ id: left.slice('schedule:'.length), enabled: 1, deleted_at: null }]);
-    // Its home is this computer: the schedule store here.
-    state.thisDevice = HOME_DEVICE;
-    vi.setSystemTime(NOW + 1000);
-    expect(await list()).toMatchObject({ state: 'ready', schedules: [expect.objectContaining({ id: left })] });
-    expect(await control({ operationId: op(), op: 'pause', scheduleId: left, revision: (await current(left)).revision })).toMatchObject({ status: 'applied', scheduleId: left });
-    expect(rows()).toEqual([{ id: left.slice('schedule:'.length), enabled: 0, deleted_at: null }]);
   });
 });

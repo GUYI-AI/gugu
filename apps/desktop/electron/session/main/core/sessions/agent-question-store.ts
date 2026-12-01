@@ -7,7 +7,6 @@ import type { PendingRequest, Settlement } from '@gugu/session-core/session-reco
 import { restoredAgentQuestion } from './agent-question-delivery';
 import { log } from '@main/lib/logger';
 import { activitySignal } from '../activity/signals';
-import { registerAssistantQuestion, settleAssistantQuestion } from '../../../../sessionpage/assistant-work';
 import type { PublicQuestionCard } from './agent-question-model';
 
 const changes = new Set<() => void>();
@@ -80,8 +79,6 @@ export function rememberAgentQuestion(sessionId: string, question: PendingReques
   const items = readAgentQuestionRecords(sessionId);
   if (items.some(item => item.itemId === pending.itemId)) return;
   writeRecords(sessionId, [...items, pending]);
-  const payload = pending.origin?.payload as { sourceLink?: string } | undefined;
-  registerAssistantQuestion(sessionId, pending.itemId, payload?.sourceLink);
   activitySignal({ event_id: `question.pending:${pending.itemId}`, kind: 'question.pending',
     session_id: sessionId, object_id: pending.itemId, occurred_at: Date.now() });
 }
@@ -94,7 +91,6 @@ export function settleAgentQuestionRecord(sessionId: string, itemId: string, res
   if (current.state !== 'pending') throw new Error('This question is already settled');
   writeRecords(sessionId, items.map(item => item.itemId === itemId
     ? { ...item, state: result.state, optionId: result.optionId, resolvedBy: result.by, resolvedAt: Date.now() } : item));
-  settleAssistantQuestion(sessionId, itemId);
   activitySignal({ event_id: `question.${result.state}:${itemId}`, kind: `question.${result.state}`,
     session_id: sessionId, object_id: itemId, occurred_at: Date.now() });
 }

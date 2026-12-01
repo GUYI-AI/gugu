@@ -147,10 +147,12 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   // The tools' strip follows the design's .tab: 34px tall, 9px corners.
   expect(chip.getBoundingClientRect().height).toBe(34);
   expect(getComputedStyle(chip).borderBottomLeftRadius).toBe('9px');
-  // Side by side the tools are a card of their own: its 46px strip (the design's .strip) carries the view buttons.
+  // Side by side the tools are the right half of one card: its 46px strip (the design's .strip) carries the view buttons, and
+  // its corner on the line to the conversation is square.
   expect(hideButton.getBoundingClientRect()).toMatchObject({ width: 28, height: 28, y: 9 });
   expect(hideButton.closest('[data-chat-tool-strip]')).not.toBeNull();
-  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopLeftRadius).toBe('12px');
+  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopLeftRadius).toBe('0px');
+  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopRightRadius).toBe('12px');
   expect(inside('[data-chat-tool-card]')).not.toBeNull();
   expect(getComputedStyle(hideButton).borderRadius).toBe('8px');
   expect(hideButton.getAttribute('aria-pressed')).toBe('true');
@@ -314,9 +316,15 @@ it('a move held back by a long frame goes on from where it was drawn, ❌ skippe
 });
 
 it('the conversation keeps its look through a move: a title, narrow or not by its width at rest, ❌ as drawn mid-move', async () => {
-  const { inside, width, mode, chat, tool } = await mountWorkspace();
+  const { inside, width, mode, chat, tool, draw } = await mountWorkspace();
   await userEvent.click(page.getByRole('button', { name: '打开测试工具' }));
   await mode('split');
+  await untilStable('the split comes to rest', () => width(chat()));
+  // Drawn again from nothing with the tools beside it (the way into a chat that has them open): the strip's host is put in its
+  // cell after the strip is mounted.
+  await act(() => draw(false));
+  await new Promise(requestAnimationFrame);
+  await act(() => draw());
   await untilStable('the split comes to rest', () => width(chat()));
   const bar = () => inside('[data-chat-workspace-chat-header] .session-tab-bar');
   // At rest beside the tools the conversation strip is narrow (under 600 px here), alone it is not.
@@ -559,8 +567,8 @@ it('resizes and previews each collapse before release, and restores the split on
   expect(workspace.paneSizes[0]).toBeCloseTo(324 / 799 * 100);
   await userEvent.click(page.getByRole('button', { name: '退出完整视图' }));
   await mode('split');
-  // Side by side the conversation is a card that gives its half of the 10px gutter (5px) out of its share.
-  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 5)) < 2);
+  // Side by side the conversation fills its share up to the line (no gutter).
+  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - 324) < 2);
 
   await begin();
   await mouse('mouseMoved', 749, y, true);
@@ -570,8 +578,7 @@ it('resizes and previews each collapse before release, and restores the split on
   await mode('hidden');
   await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
   await mode('split');
-  // (The conversation card is 5px inside its share: half the 10px gutter.)
-  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 5)) < 2);
+  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - 475) < 2);
   expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
 });
 
@@ -610,12 +617,11 @@ it('puts the view toggle on the header in the frame the tools are hidden, while 
   workspace.open('tool', { id: 'file' }, { from: null, intent: 'newTab' });
   await mode('split');
   await untilStable('the tools have landed', () => inside('[data-chat-tool-strip]')?.getBoundingClientRect().left);
+  // The capsule row's buttons float at the workspace's top right, over the heads of its cells.
   const onHeader = () => {
-    const header = inside('[data-chat-workspace-header]')!.getBoundingClientRect();
-    return [...inside('[data-chat-workspace-header]')!.querySelectorAll('button[aria-pressed]')].some((button) => {
-      const box = button.getBoundingClientRect();
-      return !button.closest('[data-chat-tool-strip]') && box.width > 0 && box.right <= header.right + 0.5;
-    });
+    const workspace = inside('[data-chat-tool-workspace]')!.getBoundingClientRect();
+    const box = inside('[data-chat-capsule-actions] button[aria-pressed]')?.getBoundingClientRect();
+    return !!box && box.width > 0 && box.right <= workspace.right + 0.5 && box.top < workspace.top + 56;
   };
   workspace.setChatToolLayout('hidden');
   // The first animation frame after hiding, before the tools' track lands: no gap without the toggle.
@@ -631,7 +637,7 @@ it('keeps the view toggle where it lands from the first frame the tools are hidd
   await untilStable('the tools have landed', () => inside('[data-chat-tool-strip]')?.getBoundingClientRect().left);
   const header = inside('[data-chat-workspace-header]')!;
   const toggle = () => {
-    const box = header.querySelector('button[aria-pressed]')!.getBoundingClientRect();
+    const box = inside('[data-chat-capsule-actions] button[aria-pressed]')!.getBoundingClientRect();
     return `${box.x},${box.y}`;
   };
   workspace.setChatToolLayout('hidden');

@@ -26,8 +26,6 @@ import { membershipSettingsSection } from '../../lib/billing/settingsDestination
 import { rendererLogger } from '../../lib/log'
 import { installShellSlots } from '../../lib/shellSlots'
 import { platform } from '../../platform'
-import { assistantRulesState, useAssistantRulesStuckNotice } from '../../lib/assistantRulesState'
-import { useReplica } from '../../lib/replica'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { openAssistantPageInApp } from '../../lib/assistantEntry'
 import { useAuth } from '../../store/auth'
@@ -149,8 +147,6 @@ export function AssistantShellHost() {
   const member = teamAccount ? null : isMember(spending)
   // 云上正在开 = 管家说 provisioning。
   const preparing = !contact && snapshot?.state === 'provisioning'
-  const rules = useReplica(assistantRulesState, [])
-  useAssistantRulesStuckNotice(rules.state === 'value' && rules.value.stuck)
   // 引导走到哪一步(记在这台电脑上):还没有它 = 前半(欢迎 → 起名 → 称呼 → 安家);安好之后接着连应用 → 一切就绪。
   const storedStep = useSyncExternalStore(
     subscribeSetupStep,
@@ -176,9 +172,8 @@ export function AssistantShellHost() {
       setup,
       member: teamAccount ? true : member,
       preparing,
-      rulesPending: rules.state === 'value' && rules.value.pending,
     })
-  }, [deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user?.nickname, user?.id, user?.avatarUrl, dm.chatId, dm.failed, home, setup, member, teamAccount, preparing, rules])
+  }, [deviceCount, cloud, localDeviceId, snapshot, contact, assistantState, user?.nickname, user?.id, user?.avatarUrl, dm.chatId, dm.failed, home, setup, member, teamAccount, preparing])
 
   return null
 }

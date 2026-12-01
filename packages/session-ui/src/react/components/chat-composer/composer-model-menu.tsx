@@ -482,7 +482,10 @@ export function ComposerModelMenu({
     const target = initial ?? panelEl.querySelector<HTMLElement>('[data-testid="composer-model-manage"]');
     if (!target) return;
     focusListOnOpen.current = false;
-    target.focus();
+    // @@@open-focus-no-scroll - the panel is not placed or height-limited yet, so a scrolling focus on a row far down
+    // a long list scrolls the clipping frame instead, the panel is placed below the trigger with no room, and the
+    // combobox keeps that side. The list scrolls the selected row into view itself once the panel is placed.
+    target.focus({ preventScroll: true });
   }, [modelPanelOpen, panelEl, selectedRowId, modelItems.length]);
 
   if (panel.kind !== 'shown') return null;
