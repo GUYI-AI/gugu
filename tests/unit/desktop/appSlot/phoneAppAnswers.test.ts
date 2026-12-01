@@ -46,14 +46,14 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  host = hostAppFrame(frame, { extensionId: 'notes', tabId: 'app-page:notes.index', tabName: 'notes', chatId: CHAT, capabilities: [], locale: 'en-US', themeMode: 'light' }, {
+  host = hostAppFrame(frame, { extensionId: 'notes', tabId: 'app-page:notes.index', tabName: 'notes', chatId: CHAT, capabilities: ['files:read'], locale: 'en-US', themeMode: 'light' }, {
     showMessage: vi.fn(),
     showSession: () => ({ shown: true }),
     openWith,
     peek,
     chrome: vi.fn(),
   })
-  window.dispatchEvent(new MessageEvent('message', { data: { m: APP_FRAME_MARKER, t: 'hello' }, source: frame.contentWindow, origin: ORIGIN }))
+  hello()
 })
 afterEach(() => {
   host.dispose()
@@ -62,6 +62,10 @@ afterEach(() => {
 })
 
 let nextId = 1
+function hello() {
+  window.dispatchEvent(new MessageEvent('message', { data: { m: APP_FRAME_MARKER, t: 'hello' }, source: frame.contentWindow, origin: ORIGIN }))
+}
+
 /** One call from the App's page, as its runtime makes it, and the host's answer to it. */
 async function call(method: string, args: Record<string, unknown>, gesture = false): Promise<Record<string, unknown>> {
   const id = nextId++
@@ -153,5 +157,37 @@ describe('file actions from an App page in a phone chat', () => {
     expect(await call('filesOpenWith', { ref, peek: true }, true)).toMatchObject({ ok: true })
     expect(peek).toHaveBeenCalledWith({ kind: 'chat', detail })
     expect(openWith).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('phone app file watches', () => {
+  const watch = { watchId: 'notes-watch', place: { chat: CHAT } }
+  const change = [{ chatId: CHAT, itemIds: [REF.id] }]
+
+  it('rejects a duplicate subscription and stops reads when it is removed', async () => {
+    vi.spyOn(files, 'resourceChat').mockResolvedValue(CHAT)
+    const read = vi.spyOn(files, 'groupChange').mockResolvedValue({ entries: [], gone: [] })
+    expect(await call('filesWatch', watch)).toMatchObject({ ok: true })
+    expect(await call('filesWatch', watch)).toMatchObject({ ok: false, code: 'invalid', message: 'This file watch is already registered' })
+    await host.filesChanged(change)
+    expect(read).toHaveBeenCalledTimes(1)
+
+    expect(await call('filesWatch', { ...watch, on: false })).toMatchObject({ ok: true })
+    await host.filesChanged(change)
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a pending subscription if a new document starts while the chat is being resolved', async () => {
+    const chat = Promise.withResolvers<string>()
+    const resourceChat = vi.spyOn(files, 'resourceChat').mockReturnValue(chat.promise)
+    const read = vi.spyOn(files, 'groupChange')
+
+    const reply = call('filesWatch', watch)
+    expect(resourceChat).toHaveBeenCalledWith(CHAT)
+    hello()
+    chat.resolve(CHAT)
+    expect(await reply).toMatchObject({ ok: true })
+    await host.filesChanged(change)
+    expect(read).not.toHaveBeenCalled()
   })
 })
