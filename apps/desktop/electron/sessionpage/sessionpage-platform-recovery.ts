@@ -58,6 +58,16 @@ interface SessionpagePlatformRecoveryDeps {
   currentGeneration?(sessionId: string): string | null
 }
 
+/** A `failed` state left by an older generation, which this non-failing observation of a newer one retires. */
+function isStaleFailure(
+  current: SessionpagePlatformRecoveryState | undefined,
+  observation: PlatformCredentialRuntimeObservation,
+): boolean {
+  return current?.status === 'failed'
+    && current.credentialGeneration !== observation.generation
+    && observation.outcome !== 'failure'
+}
+
 /**
  * Host-owned wall-clock credential recovery state machine.
  *
@@ -121,9 +131,7 @@ export class SessionpagePlatformRecoveryCoordinator {
     // generation it replaced: the credential that failed is gone, a valid one is current, so the state goes back to
     // `live` instead of only gaining an observation under a still-`failed` status. ❌ a `failure` observation never
     // clears failed, and a same-generation `failed` is untouched (that lease really did fail — retry owns it).
-    const staleFailure = current?.status === 'failed'
-      && current.credentialGeneration !== observation.generation
-      && observation.outcome !== 'failure'
+    const staleFailure = isStaleFailure(current, observation)
     const nextTarget = staleFailure && target.credentialGeneration !== observation.generation
       ? { ...target, credentialGeneration: observation.generation }
       : target
