@@ -205,6 +205,8 @@ import {
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
   type SessionPromptDelivery,
+  setAccountAccessTokenReader,
+  setAccountFileResolver,
 } from './sessionpage/host-api/session-state'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import { createDeviceLinkHost } from './server/device-link-host'
@@ -555,7 +557,6 @@ import {
   sshTargetOf,
   findSshMachine,
 } from './server/ssh-machines'
-import { setAccountAccessTokenReader, setAccountFileResolver } from '@main/core/extensions/account-token'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'

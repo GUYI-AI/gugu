@@ -1,4 +1,4 @@
-// The front door through which the desktop main process (main.ts) reaches the session backend for session state services (settings, MCP, provider accounts, integrations, session events, questions).
+// The front door through which the desktop main process (main.ts) reaches the session backend for session state services (settings, MCP, provider accounts, integrations, session events, questions, the account token and file resolver hooks).
 // Re-exports only: root code imports these names from here, never from ../session directly.
 export type { MessagePreviewHostDeps } from '../../session/main/core/session-timeline/preview-rpc'
 export type { PendingRow } from '../../session/main/core/sessions/session-life-adapter'
@@ -15,3 +15,4 @@ export { connectedCliSkills } from '../../session/main/core/integrations/cli/cli
 export { integrationCredentialStore } from '../../session/main/core/integrations/integration-credential-store-instance'
 export { listAgentCreationTools } from '../../session/main/core/agents/plugin-registry'
 export type { EmdashSessionStartInfo, SessionPromptDelivery } from '../../session/main/core/acp/emdash-mcp-injector'
+export { setAccountAccessTokenReader, setAccountFileResolver } from '../../session/main/core/extensions/account-token'
