@@ -54,7 +54,7 @@ describe('desktop session identity lookup wiring', () => {
     expect(await f.ports.envelopeSenderIdentities('sender', 'token')).toBe(f.identity)
     expect(f.resolveGuguIdsForInbox).toHaveBeenCalledExactlyOnceWith(['sender'], 'token')
     f.resolveGuguIdsForInbox.mockRejectedValueOnce(new Error('offline'))
-    await expect(f.ports.envelopeSenderIdentities('sender')).resolves.toEqual(new Map())
+    expect((await f.ports.envelopeSenderIdentities('sender')).size).toBe(0)
     expect(f.warn).toHaveBeenCalledExactlyOnceWith(
       { senderUserId: 'sender', err: 'offline' },
       'envelope sender identity lookup failed; delivering with from_id only',

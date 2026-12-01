@@ -23,7 +23,7 @@ function setup() {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const menuCloseRouting = createMenuCloseRouting()')
-  const end = source.indexOf('/** Resolve the host', start)
+  const end = source.indexOf('const {\n  publishSessionHostLocale,', start)
   if (start < 0 || end < 0) throw new Error('Missing application menu wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
     refresh: refreshApplicationMenu,
