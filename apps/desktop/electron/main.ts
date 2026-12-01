@@ -53,7 +53,6 @@ import {
   Notification,
   protocol,
   powerMonitor,
-  webContents
 } from 'electron'
 import { listAgents, type RuntimeAuthProvider } from '@gugu/core'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
@@ -79,8 +78,8 @@ import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
-import { existsSync, readFileSync } from 'fs'
-import { dirname, join } from 'path'
+import { existsSync } from 'fs'
+import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
@@ -95,7 +94,7 @@ import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge
 import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
-import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn'
+import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import '../shared/team-account-claims' // load order only: used by ./cloud-computer-client-host
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
@@ -421,6 +420,7 @@ import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
 import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
+import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -931,50 +931,6 @@ function loadMainWindowContents(): void {
     // renderer output 打包在 app root 的 dist/,由 whenReady 里的 protocol.handle 供给。
     mainWindow.loadURL('gugu-app://app/index.html')
   }
-}
-
-/**
- * @@@touchid-passkey 内置浏览器的 Touch ID 通行密钥(前提与边界见 macWebAuthn.ts 头注释)。只在包里嵌着描述文件时打开;
- * 要在界面语言定下之后调用 —— 系统指纹框里那句「正在尝试…」用的是它。
- */
-function enableMacTouchIdPasskeys(): void {
-  if (process.platform !== 'darwin' || !app.isPackaged) return
-  const logger = createLogger('webauthn')
-  const profilePath = join(dirname(process.execPath), '..', 'embedded.provisionprofile')
-  // 描述文件是 CMS 包着的 plist,按 latin1 读,里面那段 XML 原样可见(只取 ASCII 的应用 ID)。
-  const keychainAccessGroup = webAuthnKeychainGroup(existsSync(profilePath) ? readFileSync(profilePath, 'latin1') : null)
-  if (!keychainAccessGroup) {
-    logger.info('包里没有嵌描述文件(开发版 / 验收包 / ad-hoc 包),不开 Touch ID 通行密钥')
-    return
-  }
-  // 指纹框里那句交给系统后就定了,改界面语言要下次启动才跟上;选账号的对话框每次弹时现取(见下)。
-  app.configureWebAuthn({ touchID: { keychainAccessGroup, promptReason: hostCopy().webAuthn.touchIdReason } })
-  logger.info({ keychainAccessGroup }, 'Touch ID 通行密钥已开')
-
-  // 同一网站存着多把:不接这个事件,请求就被当成取消(恰好回调一次、看不见就不问,见 createSelectAccountHandler)。
-  // 事件挂在 session 上,而内置浏览器每个档案一个 session、用到才建 ⇒ 默认那个现在挂,之后建的在 session-created 里挂。
-  const handle = createSelectAccountHandler<BrowserWindow, Electron.WebFrameMain>({
-    parentFor: (frame) => {
-      const contents = frame ? webContents.fromFrame(frame) : undefined
-      if (!contents || contents.isDestroyed()) return null
-      // 内置浏览器的网页是摆在咕咕窗口上(或停在看不见的停放窗里)的 view ⇒ 由会话页说它此刻露在哪扇窗上;
-      // 其余网页(咕咕自己的窗口)就是拥有它的那扇窗。
-      const page = loadEmdashBridge()?.emdashVisibleHostOfPage(contents)
-      if (page !== undefined) return page
-      const owner = BrowserWindow.fromWebContents(contents)
-      return owner && !owner.isDestroyed() && owner.isVisible() && !owner.isMinimized() ? owner : null
-    },
-    copy: () => hostCopy().webAuthn.chooseAccount,
-    ask: async (parent, options) => (await dialog.showMessageBox(parent, { type: 'question', ...options, defaultId: 0 })).response,
-    warn: (message, error) => logger.warn({ err: error }, message),
-  })
-  const onSelectAccount = (
-    _event: Electron.Event,
-    details: Electron.SelectWebauthnAccountDetails,
-    callback: (credentialId?: string | null) => void,
-  ): void => handle(details, callback)
-  session.defaultSession.on('select-webauthn-account', onSelectAccount)
-  app.on('session-created', (created) => created.on('select-webauthn-account', onSelectAccount))
 }
 
 /**
@@ -2016,7 +1972,7 @@ app.whenReady().then(async () => {
   }
   installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
   try {
-    enableMacTouchIdPasskeys()
+    enableMacTouchIdPasskeys(loadEmdashBridge)
   } catch (error) {
     createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
   }

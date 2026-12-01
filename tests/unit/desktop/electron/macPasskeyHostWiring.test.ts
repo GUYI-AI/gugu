@@ -33,14 +33,13 @@ function install(options: { packaged?: boolean; profile?: boolean; platform?: st
     webContents: { fromFrame: () => contents },
     dialog: { showMessageBox },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function enableMacTouchIdPasskeys()')
-  const end = source.indexOf('/**\n * 连着崩到上限', start)
-  if (start < 0 || end < 0) throw new Error('Missing macOS passkey host wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nenableMacTouchIdPasskeys()`, {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/mac-webauthn-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  runInNewContext(`${outputText}\nexports.enableMacTouchIdPasskeys(loadEmdashBridge)`, {
+    ...globals, exports: {}, require: () => globals,
+  })
   return { ...globals, showMessageBox, handle, owner, emdashVisibleHostOfPage, setReason(text: string) { reason = text } }
 }
 
