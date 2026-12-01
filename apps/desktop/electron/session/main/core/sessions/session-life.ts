@@ -805,68 +805,82 @@ export class SessionLife {
     }
   }
 
-  private async effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
+  private effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
     switch (effect.e) {
-      case 'run-stage': {
-        if (!run || !same(run.gen, effect.gen)) throw new Error('Stage has no matching lifecycle lease');
-        if (run.abort.signal.aborted) return;
-        // #3884 A start that begins during the quit (a settle with rows waiting, an engine exit during the teardown) runs
-        // no stage: it holds for the next host like the starts beginHostQuit stopped.
-        if (this.quitting) { this.holdForNextHost(sessionId); return; }
-        let out: StageResult;
-        try {
-          const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
-            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch((error: unknown) => this.ports.failed(sessionId, error)); });
-          if (aborted === ABORTED) return;
-          out = aborted;
-        } catch (error) {
-          if (run.abort.signal.aborted) return;
-          // A start that cannot proceed is a failure of this session: say it at the failure level. The transition line
-          // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
-          this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
-          this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
-            ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}) });
-          return;
-        }
-        if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
-        if (out.at === 'process') run.unlisten = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
-        this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
+      case 'run-stage': return this.runStageEffect(sessionId, run, effect);
+      case 'dispatch': return this.dispatchEffect(sessionId, entry, run, effect);
+      default: return this.applyFollowUpEffect(sessionId, run, effect);
+    }
+  }
+
+  private async runStageEffect(sessionId: string, run: Run | null, effect: RunStageEffect): Promise<void> {
+    if (!run || !same(run.gen, effect.gen)) throw new Error('Stage has no matching lifecycle lease');
+    if (run.abort.signal.aborted) return;
+    // #3884 A start that begins during the quit (a settle with rows waiting, an engine exit during the teardown) runs
+    // no stage: it holds for the next host like the starts beginHostQuit stopped.
+    if (this.quitting) { this.holdForNextHost(sessionId); return; }
+    let out: StageResult;
+    try {
+      const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
+        late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch((error: unknown) => this.ports.failed(sessionId, error)); });
+      if (aborted === ABORTED) return;
+      out = aborted;
+    } catch (error) {
+      if (run.abort.signal.aborted) return;
+      // A start that cannot proceed is a failure of this session: say it at the failure level. The transition line
+      // below is info, under the hosts' default level, so without this a rejected stage left no line at all.
+      this.ports.failed(sessionId, new Error(`Start stage '${effect.at}' failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+      this.send(sessionId, { k: 'stage-fail', gen: run.gen, at: effect.at, cause: toSerializedError(error),
+        ...((error as { awaitsPerson?: unknown }).awaitsPerson === true ? { awaitsPerson: true as const } : {}) });
+      return;
+    }
+    if (run.abort.signal.aborted) { await run.adapter.teardown({ [out.at]: out.value }, { gen: run.gen }); return; }
+    if (out.at === 'process') run.unlisten = run.adapter.onExit({ process: out.value }, exit => this.send(sessionId, { k: 'exit', gen: run.gen, exit }));
+    this.send(sessionId, { k: 'stage-ok', gen: run.gen, out });
+    return;
+  }
+
+  private async dispatchEffect(
+    sessionId: string, entry: Entry, run: Run | null, effect: Extract<Effect, { e: 'dispatch' }>,
+  ): Promise<void> {
+    if (!run) throw new Error('Dispatch has no lifecycle lease');
+    // A stop may have overtaken a queued IO effect. No provider byte was sent in that case.
+    if (entry.life.kind !== 'ready' || !same(entry.life.gen, run.gen)) {
+      this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'rejected-before-admission', nativeReceiptId: null,
+        cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } });
+      return;
+    }
+    let result: Awaited<ReturnType<LegAdapter['dispatch']>>;
+    try {
+      result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq), { gen: run.gen, signal: run.abort.signal });
+    } catch (error) {
+      // @@@dispatch-throw - bytes may have left: the channel is no longer a proven admission path.
+      // Exit records this row as unknown (never replayed) and restarts only for the rows behind it.
+      this.send(sessionId, { k: 'exit', gen: run.gen, exit: { cause: toSerializedError(error), code: null, signal: null } });
+      return;
+    }
+    switch (result.result) {
+      case 'accepted':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'accepted', nativeReceiptId: result.nativeReceiptId });
+        return;
+      case 'rejected-before-admission':
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: result.result, cause: result.cause, nativeReceiptId: null });
+        return;
+      case 'channel-lost': {
+        // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
+        const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
+        this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
+          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
         return;
       }
-      case 'dispatch': {
-        if (!run) throw new Error('Dispatch has no lifecycle lease');
-        // A stop may have overtaken a queued IO effect. No provider byte was sent in that case.
-        if (entry.life.kind !== 'ready' || !same(entry.life.gen, run.gen)) {
-          this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'rejected-before-admission', nativeReceiptId: null,
-            cause: { name: 'AdmissionCancelled', message: 'The session stopped before dispatch' } });
-          return;
-        }
-        let result: Awaited<ReturnType<LegAdapter['dispatch']>>;
-        try {
-          result = await run.adapter.dispatch(entry.life.have, this.ports.store(sessionId).row(sessionId, effect.seq), { gen: run.gen, signal: run.abort.signal });
-        } catch (error) {
-          // @@@dispatch-throw - bytes may have left: the channel is no longer a proven admission path.
-          // Exit records this row as unknown (never replayed) and restarts only for the rows behind it.
-          this.send(sessionId, { k: 'exit', gen: run.gen, exit: { cause: toSerializedError(error), code: null, signal: null } });
-          return;
-        }
-        switch (result.result) {
-          case 'accepted':
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: 'accepted', nativeReceiptId: result.nativeReceiptId });
-            return;
-          case 'rejected-before-admission':
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, result: result.result, cause: result.cause, nativeReceiptId: null });
-            return;
-          case 'channel-lost': {
-            // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
-            const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
-            this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
-              result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
-            return;
-          }
-        }
-        return;
-      }
+    }
+    return;
+  }
+
+  private async applyFollowUpEffect(
+    sessionId: string, run: Run | null, effect: Exclude<Effect, { e: 'run-stage' | 'dispatch' }>,
+  ): Promise<void> {
+    switch (effect.e) {
       case 'teardown':
         if (!run) throw new Error('Teardown has no lifecycle lease');
         run.unlisten?.(); run.unlisten = null;
