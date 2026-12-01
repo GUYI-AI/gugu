@@ -94,7 +94,6 @@ export const HOST_CALLS = {
   'assistant.open': { verb: 'assistantOpen', pack: (name: string, screen: string) => ({ name, screen }) },
   'assistant.advanceSetup': { verb: 'assistantAdvanceSetup', pack: (name: string, next: string) => ({ name, next }) },
   'assistant.rename': { verb: 'assistantRename', pack: (name: string, text: string) => ({ name, text }) },
-  'assistant.figure': { verb: 'assistantFigure', pack: (name: string, figure: unknown = null) => ({ name, figure }) },
   'assistant.connect': { verb: 'assistantConnect', pack: (name: string, id: string) => ({ name, id }) },
   // #1925 (46, `chat:work`): the assistant's work, by the binding's name, and one row's conversation by the handle it came with.
   'bindings.work': { verb: 'bindingsWork', pack: (name: string) => ({ name }) },
