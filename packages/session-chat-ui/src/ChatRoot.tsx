@@ -1,6 +1,5 @@
 /** @jsxImportSource solid-js */
 import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
-import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
  * ChatRoot — the Solid component that implements the chat transcript renderer.
  *
@@ -33,10 +32,8 @@ import { latestViewerInput, resetActivityOnInput } from './state/activity-bounda
 
 import {
   createEffect,
-  createComputed,
   createMemo,
   createSignal,
-  on,
   onCleanup,
   onMount,
   untrack,
@@ -52,16 +49,15 @@ import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { DebugContext } from './components/contexts/debug-context';
 import { createFrameScheduler } from './components/engine/frame-scheduler';
 import { createTweenRegistry } from './components/engine/tween-registry';
-import { createActivityGeometry } from './components/engine/activity-geometry';
 import { UNIT_REGISTRY } from './components/engine/unit-registry';
-import { CONVERSATION_PREVIEW_MAX_H } from './components/engine/row-metrics';
-import { conversationBubbleKey, latestConversationBubbleId } from './components/rows/message/conversation-body';
+import { latestConversationBubbleId } from './components/rows/message/conversation-body';
 import type { ChatCaches } from './core/caches';
 import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
 import { itemBlockInView, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
+import { hoveredConversationUtterance, watchActivityGeometry, watchActivityInput, watchHeldBubble } from './chat-root/viewport-activity';
 import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
 import { createOlderPageLoading, snapshotViewport, watchCommittedRebuild } from './chat-root/viewport-history';
@@ -74,11 +70,11 @@ import {
   abortViewportSmoothScroll, createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage,
   scrollItemEdgeIndex, scrollViewportToBottom, scrollViewportToItem, scrollViewportToTop,
 } from './chat-root/viewport-scroll';
-import { keepUnchangedUnits, unitReservedHeight } from './core/units';
+import { keepUnchangedUnits } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import type { ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
+import { latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
 import { isEmptyAgentTurn } from './state/turn-fold';
 import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
@@ -463,8 +459,7 @@ export function ChatRoot(props: ChatRootProps) {
   const activityLaneRanges = createMemo(() => joinedActivityLanes(committedActivityLanes(), activeUnits(), committedUnits().length));
 
   const [hoveredUtterance, setHoveredUtterance] = createSignal<string>();
-  const utteranceAt = (target: EventTarget | null) => target instanceof Element && outerEl?.contains(target)
-    ? target.closest<HTMLElement>('[data-conversation-utterance]')?.dataset.conversationUtterance : undefined;
+  const utteranceAt = (target: EventTarget | null) => hoveredConversationUtterance(target, outerEl);
   const latestConversationMessageId = createMemo(() => latestConversationBubbleId(units(), { theme: theme() }));
   const pendingBubbleMeasures = new Set<string>();
 
@@ -681,49 +676,10 @@ export function ChatRoot(props: ChatRootProps) {
   const measurement = { viewShown, units, viewState, measureContext, virt, onHeightChanged };
   const measureUnitAt = (index: number) => measureViewportUnit(measurement, index);
 
-  // @@@fold-out-of-view — a bubble that stops being the newest folds (#1012), but not under the reader's eyes: sending a
-  // line under a long reply you are reading folded it in that frame, and the tail pin then showed its head instead of
-  // the lines you were on (owner 11-14 「发出去之后…上漂一段距离,再往下」). So the one bubble that just lost "newest"
-  // while on screen, and is long enough to fold, keeps the reader's expansion; the frame it is out of view, the expansion
-  // is dropped and the fold lands as a size change there — above the view, where the above-row compensation keeps what is
-  // drawn still. Only that one: the next long bubble to take its place folds the held one, so history never piles up
-  // unfolded. Computed, not an effect: the hold must be in place before the rows render this change, or they draw one
-  // folded frame first.
-  let heldOpen: { key: string; bubbleId: string } | null = null;
-  // The bubble's own unit: the first unit holding its item can be the lane around it (the sticky own-message lane).
-  const bubbleUnitIndex = (bubbleId: string) => {
-    const us = units();
-    let index = unitIndexOf(bubbleId.replace(/:batch-\d+$/, ''));
-    while (index >= 0 && index < us.length && !(us.at(index)!.kind === 'message' && (us.at(index)!.data as ChatMessage).id === bubbleId)) index++;
-    return index < us.length ? index : -1;
-  };
-  const unitInView = (index: number) => {
-    if (!scrollEl || frame.skipped || index < 0) return false;
-    const top = virt.top(index) + padTop(), st = scrollEl.scrollTop;
-    return top < st + viewHeight() && top + virt.size(index) > st;
-  };
-  const foldHeld = () => {
-    if (!heldOpen) return;
-    viewState().setCollapsed(heldOpen.key, false);
-    pendingBubbleMeasures.add(heldOpen.bubbleId.replace(/:batch-\d+$/, ''));
-    heldOpen = null;
-  };
-  createComputed(on(latestConversationMessageId, (next, previous) => {
-    if (!previous || previous === next) return;
-    untrack(() => {
-      const index = bubbleUnitIndex(previous);
-      const item = index >= 0 ? units().at(index)!.data as ChatMessage : undefined;
-      const key = item && conversationBubbleKey(item);
-      if (key && !viewState().isCollapsed(key) && virt.size(index) > CONVERSATION_PREVIEW_MAX_H && unitInView(index)) {
-        foldHeld();
-        viewState().setCollapsed(key, true);
-        heldOpen = { key, bubbleId: previous };
-        return;
-      }
-      pendingBubbleMeasures.add(previous.replace(/:batch-\d+$/, ''));
-    });
-  }));
-  const foldHeldOutOfView = () => { if (heldOpen && !unitInView(bubbleUnitIndex(heldOpen.bubbleId))) foldHeld(); };
+  const foldHeldOutOfView = watchHeldBubble({
+    frame, scroller: () => scrollEl, units, virt, unitIndexOf, padTop, viewHeight, viewState,
+    latestConversationMessageId, pendingBubbleMeasures,
+  });
 
   const frameReads = {
     frame, scroller: () => scrollEl, virt, anchor, units, padTop, maxScrollTop, applyAboveCompensation, emitAtBottom,
@@ -752,17 +708,8 @@ export function ChatRoot(props: ChatRootProps) {
     requestFrame: () => scheduler.request(),
   });
 
-  const activityGeometry = createActivityGeometry(virt, tweenRegistry, onHeightChanged);
-  onCleanup(() => activityGeometry.dispose());
-  createEffect(() => {
-    const us = units(), ranges = activityLaneRanges(), current = state();
-    const open = new Map(ranges.map(range => [range.id, viewState().isCollapsed(range.id)]));
-    untrack(() => activityGeometry.sync(current, us, ranges, id => open.get(id) ?? false, unit => {
-      const def = UNIT_REGISTRY[unit.kind];
-      const ctx = estimateContext();
-      ctx.width = Math.max(0, ctx.width - 2 * (unit.chrome?.insetX ?? 0));
-      return unitReservedHeight(unit, def?.estimate?.(unit.data, ctx, def.vars ?? {}) ?? 80);
-    }));
+  const activityGeometry = watchActivityGeometry({
+    virt, tweenRegistry, onHeightChanged, state, units, activityLaneRanges, viewState, estimateContext,
   });
 
   // ── Invalidation bridge — the single reactive input list ─────────────────
@@ -813,20 +760,9 @@ export function ChatRoot(props: ChatRootProps) {
   const doScrollToTop: EngineControls['scrollToTop'] = (opts) => scrollViewportToTop(scrollActions, opts);
   const doScrollToBottom: EngineControls['scrollToBottom'] = (opts) => scrollViewportToBottom(scrollActions, opts);
 
-  const committedViewerInput = createMemo(() => latestViewerInput(projectedCommitted(), props.context.selfIdentity()?.userId));
-  createEffect(() => {
-    if (!theme().layout.agentConversation) return;
-    const inputs = projectedInputs();
-    const turn = activeTurnWithInputs(inputs.active, state().session.state.pendingPrompt, inputs.waiting, state().transcript.state.committedTurns);
-    const input = turn ? latestViewerInput([turn], props.context.selfIdentity()?.userId, committedViewerInput()) : committedViewerInput();
-    untrack(() => {
-      if (resetActivityOnInput(state(), input, viewState())) {
-        // Received/reconciled inputs may update folds, never the reader's scroll intent.
-        // The host's local send action selects its scroll mode before asynchronous work.
-        frame.needsProject = true;
-        scheduler.request();
-      }
-    });
+  watchActivityInput({
+    context: () => props.context, state, theme, projectedCommitted, projectedInputs, viewState, frame,
+    requestFrame: () => scheduler.request(),
   });
 
   const doScrollToItem: EngineControls['scrollToItem'] = (id, opts) => scrollViewportToItem(scrollActions, id, opts);
