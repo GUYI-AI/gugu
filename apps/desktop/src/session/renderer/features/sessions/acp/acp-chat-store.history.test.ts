@@ -232,6 +232,36 @@ describe('#7304 原地回退后的历史对账', () => {
     expect(session.revertSession).toHaveBeenCalledTimes(1);
     expect(custody).toHaveBeenCalledTimes(1);
   });
+
+  it('offers restoring files only on a message the provider marks, and an edit sends that choice with its revert', async () => {
+    const { store, session, turns } = await setup();
+    Object.assign(turns[1]!.items[0]!, { revertFiles: true });
+    expect(store.canRestoreFiles('m1')).toBe(true);
+    expect(store.canRestoreFiles('m0')).toBe(false);
+    expect(store.canRestoreFiles('missing')).toBe(false);
+    store.beginMessageEdit('m1');
+    store.changeMessageEditRestoreFiles('m0', true);
+    expect(store.messageEdit).toEqual({ itemId: 'm1', text: 'text-1' });
+    store.changeMessageEditRestoreFiles('m1', true);
+    expect(store.messageEdit).toEqual({ itemId: 'm1', text: 'text-1', restoreFiles: true });
+    store.changeMessageEdit('m1', 'edited B');
+    await store.sendMessageEdit('m1');
+    expect(session.revertSession).toHaveBeenCalledExactlyOnceWith('native-1', true);
+  });
+
+  it('asks for file restore only when the edited message allows it', async () => {
+    const { store, session } = await setup();
+    store.beginMessageEdit('m1');
+    store.changeMessageEditRestoreFiles('m1', true);
+    store.changeMessageEdit('m1', 'edited B');
+    await store.sendMessageEdit('m1');
+    expect(session.revertSession).toHaveBeenCalledExactlyOnceWith('native-1', false);
+  });
+
+  it('a committed message with no refusal and no settled host row cannot be let go', async () => {
+    const { store } = await setup();
+    expect(store.canDiscardSend('m1')).toBe(false);
+  });
 });
 
 describe('@@@history-change-cursor:侧边聊天每提交一轮只取改动游标之后的那几轮', () => {
