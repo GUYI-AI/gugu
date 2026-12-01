@@ -551,14 +551,17 @@ describe('an open topic follows its summary for every reader, member or not', ()
     })
   }
   const refreshLine = vi.fn<(chatId: string) => Promise<unknown>>()
+  const createTopic = vi.fn(async () => null)
+  const onCreateFailed = vi.fn()
   let lineMessages: MessageItem[]
   let surface: ReturnType<typeof useTopicSurface> | null
-  function Probe({ chat }: { chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'> }) {
-    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled: true, refreshLine, subscribeAccountRevision, onCreateFailed: vi.fn() })
+  type Chat = Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>
+  function Probe({ chat, lineSettled }: { chat: Chat; lineSettled: boolean }) {
+    surface = useTopicSurface({ chat, messages: lineMessages, lineSettled, refreshLine, subscribeAccountRevision, onCreateFailed })
     return null
   }
-  async function mount(chat: Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>) {
-    await renderWithAppProviders(harness, createNode(Probe, { chat }), { chat: chatWindowStub() })
+  async function mount(chat: Chat, lineSettled = true) {
+    await renderWithAppProviders(harness, createNode(Probe, { chat, lineSettled }), { chat: { ...chatWindowStub(), createTopic } })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
   }
   beforeEach(() => {
@@ -566,6 +569,8 @@ describe('an open topic follows its summary for every reader, member or not', ()
     lineMessages = []
     surface = null
     refreshLine.mockReset().mockResolvedValue(undefined)
+    createTopic.mockClear()
+    onCreateFailed.mockClear()
   })
 
   it('refreshes the open topic once for a newer summary, however often the source line repeats it', async () => {
@@ -587,5 +592,38 @@ describe('an open topic follows its summary for every reader, member or not', ()
     await mount({ id: 'chat-A', kind: 'group', source_chat_id: null })
     await emit('chat_changed', 'chat-A', { entity_id: 'topic-1' })
     expect(refreshLine).not.toHaveBeenCalled()
+  })
+
+  it('waits for the topic line to settle and compares only confirmed messages', async () => {
+    const chat: Chat = { id: 'topic-1', kind: 'topic', source_chat_id: 'chat-A' }
+    lineMessages = [
+      message({ id: 'confirmed', seq: 1, created_at: '2026-09-18T00:00:00.000Z' }),
+      message({ id: 'pending', seq: 0, created_at: '2026-09-18T00:02:00.000Z' }),
+    ]
+    listTopicsOfChat.mockResolvedValue([topic({ last_message_at: '2026-09-18T00:01:00.000Z' })])
+
+    await mount(chat, false)
+    expect(refreshLine).not.toHaveBeenCalled()
+    await mount(chat)
+
+    expect(refreshLine).toHaveBeenCalledExactlyOnceWith('topic-1')
+  })
+
+  it('reports a missing source and passes the current text to topic creation', async () => {
+    const chat: Chat = { id: 'chat-A', kind: 'group', source_chat_id: null }
+    listTopicsOfChat.mockResolvedValue([])
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(onCreateFailed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: 'Topic source message is not in the current message window',
+    }))
+    expect(createTopic).not.toHaveBeenCalled()
+
+    lineMessages = [message({ id: 'new-source', chat_id: chat.id, content: 'Latest source text' })]
+    await mount(chat)
+    await act(async () => { await surface!.openTopicFromMessage('new-source') })
+    expect(createTopic).toHaveBeenCalledExactlyOnceWith({
+      sourceChatId: chat.id, sourceMessageId: 'new-source', name: 'Latest source text',
+    })
   })
 })
