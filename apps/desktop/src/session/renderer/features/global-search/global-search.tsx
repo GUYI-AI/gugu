@@ -15,7 +15,6 @@ import { askTaskReveal } from '@/hooks/useSourceMessageReveal'
 import { askFlashWords } from '@/lib/sourceMessageReveal'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
-import { matchRanges } from '@shared/core/search'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { cn } from '@renderer/utils/utils'
@@ -23,7 +22,7 @@ import { Unknown } from '@/components/ui/Unknown'
 import { EVERYWHERE, forgetSearches, recentSearches, rememberSearch, updateSearchSession, useSearchSession, type SearchChip, type SearchFacet, type SearchKind } from './search-session'
 import { firstMessageOn, instant, SEARCH_LIMIT, useGlobalSearch, type SearchHit } from './use-global-search'
 import { scopeTokenAt, useScopeCandidates, type ScopeCandidate } from './search-token-candidates'
-import { ChatFace, FIELD_INPUT_CLASS, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow } from './search-panel-parts'
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow } from './search-panel-parts'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
 import { openConversation, openIdentity, useNameMatches } from '../command-palette/palette-chats'
 import { isImeComposing } from '@/lib/ime'
@@ -52,18 +51,6 @@ function hitHeight(text: string, list: HTMLElement | null): number {
   let width = 0
   for (const char of text) width += char.codePointAt(0)! >= 0x2e80 ? 14 : 7
   return list && width > list.clientWidth - 62 ? 78 : 58
-}
-
-function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
-  const parts: ReactNode[] = []
-  let at = 0
-  for (const { start, end } of matchRanges(text, query)) {
-    if (start > at) parts.push(text.slice(at, start))
-    parts.push(<mark key={start} className="rounded-[2px] bg-[var(--accent-tint-row)] px-px text-inherit">{text.slice(start, end)}</mark>)
-    at = end
-  }
-  parts.push(text.slice(at))
-  return parts
 }
 
 const NAMED_LIMIT = 5

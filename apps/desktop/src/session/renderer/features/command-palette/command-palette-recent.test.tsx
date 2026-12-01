@@ -291,6 +291,8 @@ describe('palette search reading', () => {
     await vi.waitFor(() => expect(answers).toHaveLength(1));
     await act(async () => answers[0]!(fixture.results.slice(0, 3)));
     await vi.waitFor(() => expect(taskRows()).toHaveLength(3));
+    // The typed words are marked in a row's name, as in the search panel's rows (one panel, one Highlighted).
+    expect([...host.querySelectorAll('[data-testid="go-to-row"][data-id^="task:"] mark')].map((mark) => mark.textContent.toLowerCase())).toContain('f');
 
     const counts: number[] = [];
     const watch = new MutationObserver(() => { counts.push(taskRows().length); });
