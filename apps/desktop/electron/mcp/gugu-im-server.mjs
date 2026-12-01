@@ -2788,6 +2788,65 @@ async function ownerNotificationFile(args, deps) {
   return { path: filePath, name, mime_type: mime }
 }
 
+function attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption }) {
+  const said = String(caption ?? '').trim()
+  return {
+    to_user_ids: toUserIds ?? [],
+    thread_root_id: threadRootId,
+    ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+    ...(said ? { caption: said } : {}),
+  }
+}
+
+function attachmentCommitOptions(args, folderFile, isWhisper) {
+  return {
+    ...(isWhisper ? { is_whisper: true } : {}),
+    // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
+    ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
+    // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
+    ...(args.temporary === true ? { keep: 'temporary' } : {}),
+  }
+}
+
+function attachmentUploadFailure(error) {
+  const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
+  const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
+  const refused = error instanceof AttachmentsError && error.status !== 401 && error.code !== 'upload_not_found' && !retryableAttachmentError(error)
+  return mismatch || tooLarge
+    ? { upload: 'failed', reason: mismatch ? 'upload_mismatch' : 'too_large', note: mismatch
+      ? 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.'
+      : 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }
+    : refused
+      ? { upload: 'failed', reason: error.code, note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }
+      : retryableAttachmentError(error) || error instanceof AttachmentsError && (error.status === 401 || error.code === 'upload_not_found')
+        ? { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }
+        : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
+}
+
+function publishAttachmentMessage(local, args, deps, refused, { chatId, messageId, meta, isWhisper, folderFile }) {
+  return publishHere(local, deps, chatId, {
+    message_id: messageId,
+    chat_id: chatId,
+    sender_user_id: deps.context.agentId,
+    ...meta,
+    ...(isWhisper ? { is_whisper: true } : {}),
+  }).catch(async (error) => {
+    const reason = String(error?.message ?? error)
+    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
+    await refused(error)
+  })
+}
+
+function sentAttachmentFields(message) {
+  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
+    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }), version: message.file_version }
+    : {}
+  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
+  const sent = parseAttachmentContent(String(message.content ?? ''), message)
+  const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
+  return { pinned, card }
+}
+
 /**
  * One file message into a chat, its caption the message's text: a folder file by reference, a project chat's file
  * published from this machine, or uploaded bytes. Who it goes to, the thread, whisper and the gates (group rules,
@@ -2797,8 +2856,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   const folderFile = folderFileArg(args.file)
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
-  const said = String(caption ?? '').trim()
-  const meta = { to_user_ids: toUserIds ?? [], thread_root_id: threadRootId, ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}), ...(said ? { caption: said } : {}) }
+  const meta = attachmentMessageMeta({ toUserIds, threadRootId, replyToMessageId, caption })
   let message
   let fileName
   let uploadReceipt = {}
@@ -2812,11 +2870,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       sender_user_id: deps.context.agentId, ...meta,
     }).catch(refused)
     fileName = attachmentNameOf(message)
-  } else if (!local.documentBytes && (message = (await publishHere(local, deps, chatId, { message_id: messageId, chat_id: chatId,
-    sender_user_id: deps.context.agentId, ...meta, ...(isWhisper ? { is_whisper: true } : {}) }).catch(async (error) => {
-    const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
-    await refused(error)
+  } else if (!local.documentBytes && (message = (await publishAttachmentMessage(local, args, deps, refused, {
+    chatId, messageId, meta, isWhisper, folderFile,
   }))?.message)) {
     fileName = local.fileName
   } else {
@@ -2838,11 +2893,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       file_name: fileName,
       content_type: contentType,
       ...meta,
-      ...(isWhisper ? { is_whisper: true } : {}),
-      // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
-      ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
-      // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
-      ...(args.temporary === true ? { keep: 'temporary' } : {}),
+      ...attachmentCommitOptions(args, folderFile, isWhisper),
     }
     try { message = await commitWithReplay(() => commitAttachment(endpoint, commit)) } catch (error) {
       if (!(error instanceof AttachmentsError) || retryableAttachmentError(error)) {
@@ -2855,27 +2906,11 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       await refused(error)
     }
     if (message?.id) await uploaded.catch((error) => {
-      const mismatch = error instanceof AttachmentsError && error.code === 'upload_mismatch'
-      const tooLarge = error instanceof AttachmentsError && (error.code === 'too_large' || error.status === 413)
-      const refused = error instanceof AttachmentsError && error.status !== 401 && error.code !== 'upload_not_found' && !retryableAttachmentError(error)
-      uploadReceipt = mismatch || tooLarge
-        ? { upload: 'failed', reason: mismatch ? 'upload_mismatch' : 'too_large', note: mismatch
-          ? 'The message was sent, but the file changed after declaration. Do not resend the same message; send the new file version if needed.'
-          : 'The message was sent, but the file exceeds the storage limit and cannot upload. Do not resend the same message.' }
-        : refused
-          ? { upload: 'failed', reason: error.code, note: 'The message was sent, but its attachment was refused. Do not send the same message again.' }
-          : retryableAttachmentError(error) || error instanceof AttachmentsError && (error.status === 401 || error.code === 'upload_not_found')
-            ? { upload: 'retrying', note: 'The attachment is pending and can resume from this machine. Do not send it again.' }
-            : { upload: 'unverified', note: 'The message was sent, but its attachment recovery could not be verified. Do not send the same message again.' }
+      uploadReceipt = attachmentUploadFailure(error)
     })
   }
   if (!message?.id) throw new Error('message_send: the server did not confirm the send')
-  const pinned = typeof message.file_item_id === 'string' && Number.isInteger(message.file_version)
-    ? { file: groupFileLink(message.file_item_id, { version: message.file_version }), version: message.file_version }
-    : {}
-  // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
-  const sent = parseAttachmentContent(String(message.content ?? ''), message)
-  const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
+  const { pinned, card } = sentAttachmentFields(message)
   const delivery = await readSendReceipt(deps, chatId, message.id, true)
   return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...pinned, ...uploadReceipt, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
