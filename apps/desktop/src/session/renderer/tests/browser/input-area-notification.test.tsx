@@ -17,8 +17,9 @@ const agents: GroupAgentItem[] = members.map(member => ({ id: member.id, type: '
 let harness: ReturnType<typeof createReactHarness>
 let preferences: ReturnType<typeof readDevicePreferences>
 const send = vi.fn(async (_text: string, _options?: { toUserIds?: string[] | null }) => {})
-// The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro).
-const account = vi.hoisted(() => ({ row: {} as Record<string, unknown>, writes: [] as unknown[] }))
+// The explanation's "seen" is a key of the account's own `user` settings row (lib/composerNotificationIntro), which the
+// replica holds for the signed-in account: sign `user-1` in before the replica module loads.
+const account = vi.hoisted(() => (localStorage.setItem('gugu.readModel.v1.account', 'user-1'), { row: {} as Record<string, unknown>, writes: [] as unknown[] }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(),
   readUserSettingsConfig: async () => account.row,
   updateUserSettingsKey: async (_client: unknown, userId: string, scope: string, key: string, edit: (value: unknown) => unknown) => {
