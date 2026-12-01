@@ -1,7 +1,7 @@
 import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config'
-import { createTeamPaymentCheckout } from './team-payment-checkout'
+import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
-import { openTeamPaymentWindow } from './team-payment-window'
+import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -86,7 +86,7 @@ import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'fs'
-import { homedir, hostname, platform } from 'os'
+import { homedir } from 'os'
 import { dirname, join, resolve } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
@@ -146,12 +146,11 @@ import { ensureServerTunnelEndpointStarted, runServerTunnelEndpointStart } from 
 import './server/tunnel-machines' // load order only: used by ./ssh-machines-host
 import type { TunnelMachines } from './server/tunnel-machines'
 import '../shared/tunnel-machines' // load order only: used by ./ssh-machines-host
-import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
+import '@gugu/core/device/machineDisplayName' // load order only: used by ./device-self-host
 import {
   stopRuntimeHostWithTimeout,
   runtimeAuthFromSupabaseTokens,
   clearHumanAuthSession,
-  detectDeviceCapabilities,
   resolveGuguHome,
   writeHumanAuthSession,
   findLocalAgentByUserId,
@@ -159,12 +158,13 @@ import {
   engineIdForAgentType,
   setLocalAgentModelSelection,
   type AgentModelSelection,
-  type DeviceCapabilities,
   type DeviceRuntimeHost,
   type RuntimeAuth,
   setCoreLoggerFactory
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { createDeviceSelfHost } from './device-self-host'
+import { registerTeamPaymentHost } from './team-payment-host'
 import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
@@ -1439,25 +1439,10 @@ const heartbeatRowSources = {
   deviceActions: () => deviceActionsRuntime().capability(),
 }
 
-// @@@cached-capabilities - Probing terminal/runtime availability forks several subprocesses
-let cachedLocalCapabilities: Promise<DeviceCapabilities> | null = null
-function localCapabilitiesOnce(): Promise<DeviceCapabilities> {
-  // 只记成功的那次:探测超时 / 失败时下一次重探,❌ 把一次失败钉成这个进程的永久结论(心跳会从此写不进去)。
-  return (cachedLocalCapabilities ??= detectDeviceCapabilities().catch((error: unknown) => {
-    cachedLocalCapabilities = null
-    throw error
-  }))
-}
-
-interface LocalDeviceSelfSnapshot {
-  device_id: string
-  label: string
-  hostname: string
-  platform: string
-  status: 'online'
-  last_seen_at: string
-  capabilities: DeviceCapabilities
-}
+const { localCapabilitiesOnce, getLocalDeviceSelfSnapshot } = createDeviceSelfHost({
+  runtimeReady: () => !!deviceRuntimeHost,
+  localDeviceId: () => localDeviceId(),
+})
 
 // 本机在当前账号下的设备 id:按 owner 记一次,第一次先登记心跳(createLocalDeviceIdResolver)。设备自查、会话页身份供给、
 // 设备动作、跨机器、server 隧道都问这一个;❌ 先等设备运行时一轮 tick(#4181 / #4320② 的等待环)。
@@ -1475,23 +1460,6 @@ const localDeviceId = announceLocalDeviceIdentity(resolveLocalDeviceId, (deviceI
     if (!window.isDestroyed()) window.webContents.send('device:self-identified', deviceId)
   }
 })
-
-async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | null> {
-  if (!deviceRuntimeHost) return null
-  const deviceId = await localDeviceId()
-  if (!deviceId) return null
-  return {
-    device_id: deviceId,
-    label: machineDisplayName(),
-    hostname: hostname(),
-    platform: platform(),
-    status: 'online',
-    last_seen_at: new Date().toISOString(),
-    // @@@fleet-version (#663) - self 快照会在 listDevices 里整行盖掉云端行（label 除外），不带
-    // app_version 的话本机行永远显示「版本未知」——本机版本恰恰是最确定的，直接取运行时真值。
-    capabilities: { ...(await localCapabilitiesOnce()), app_version: app.getVersion() },
-  }
-}
 
 // The window chrome's IPC (badge, title bar, app focus and presence, tone, system languages, first frame): window-chrome-ipc.ts.
 const { appPresence } = registerWindowChromeIpcHandlers({
@@ -1530,21 +1498,11 @@ registerAppServicesIpcHandlers({
   installUpdate,
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = createTeamPaymentCheckout({
-  auth: () => desktopAuthProvider().getAuth(), url: getSupabaseUrl, anonKey: getSupabaseAnonKey, fetch: egress.fetch,
-  open: input => {
-    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('TEAM_PAYMENT_WINDOW_UNAVAILABLE')
-    return openTeamPaymentWindow(mainWindow, hostCopy().teamPaymentTitle, input)
-  },
-  report: error => createLogger('team/payment').warn({ error: String(error) }, 'Team payment browser failed'),
+const teamPaymentCheckout = registerTeamPaymentHost({
+  auth: () => desktopAuthProvider().getAuth(),
+  getWindow: () => mainWindow,
+  title: () => hostCopy().teamPaymentTitle,
 })
-ipcMain.handle('team-payment:open', (event, input: unknown) => {
-  const window = mainWindow
-  if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame)
-    return { ok: false, error: { code: 'forbidden' } }
-  return teamPaymentCheckout.request(input)
-})
-app.on('before-quit', () => teamPaymentCheckout.close())
 registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
 const remoteFileOpenDirectories = new Set<string>()
