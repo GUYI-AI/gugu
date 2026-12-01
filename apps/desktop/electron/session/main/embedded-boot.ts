@@ -117,7 +117,7 @@ import { loadHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-ro
 import { closeDatabase, db, sqlite } from '@main/db/client'
 import { flushViewState } from '@main/core/view-state/view-state-service'
 import { resolveDatabasePath } from '@main/db/path'
-import { backupBeforeTaskToSession, runTaskToSessionOnce } from '../../migrations/task-to-session'
+import { backupBeforeTaskToSession, runTaskToSessionOnce } from './migrations/task-to-session'
 import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/session-naming'
 import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
 import { sessions, projects as projectsTable, workspaces as workspacesTable } from '@main/db/schema'

@@ -25,7 +25,6 @@ import { createLogger } from '../lib/logger'
 
 const log = () => createLogger('sessionpage/tmux-backend')
 
-export { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps }
 export type { TmuxBackendDeps }
 
 type TmuxBackendKind = 'codex-app-server' | 'opencode-serve' | 'droid-daemon'
