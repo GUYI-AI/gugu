@@ -16,12 +16,12 @@ function claudeContext(entry: Record<string, unknown>, record: ClaudeRecord): Co
   if (attachment?.type === 'instructions') {
     const rendering = entry.rendered ?? attachment.rendered
     const blocks = typeof rendering === 'string' ? [rendering] : Array.isArray(rendering)
-      ? rendering.flatMap((value) => { const content = asRecord(value)?.content; return typeof content === 'string' ? [content] : [] }) : null
+      ? rendering.flatMap((value: unknown) => { const content = asRecord(value)?.content; return typeof content === 'string' ? [content] : [] }) : null
     const rendered = blocks?.join('') ?? null
     const warnings = rendered?.split('\n').filter((line) => /WARNING[^\n]*(?:truncat|limit|too long)/i.test(line)) ?? []
     const files = Array.isArray(attachment.files) ? attachment.files : []
-    const paths = files.flatMap((value) => { const path = asRecord(value)?.path; return typeof path === 'string' ? [path] : [] })
-    context.loaded = files.flatMap((value) => {
+    const paths = files.flatMap((value: unknown) => { const path = asRecord(value)?.path; return typeof path === 'string' ? [path] : [] })
+    context.loaded = files.flatMap((value: unknown) => {
       const file = asRecord(value)
       return file && typeof file.path === 'string' && typeof file.content === 'string'
         ? [{ path: file.path, kind: 'instruction-file' as const, scope: typeof file.type === 'string' ? file.type : null, chars: file.content.length, truncated: warnings.some((line) => line.includes(file.path as string) || (!paths.some((path) => line.includes(path)) && line.includes((file.path as string).split(/[\\/]/).at(-1)!))), at: record.timestamp }]
@@ -172,7 +172,7 @@ function queuedPrompt(entry: Record<string, unknown>): { content: unknown; isMet
 }
 
 function readItems(content: unknown, role: 'user' | 'assistant', isMeta: boolean): ClaudeRecordItem[] {
-  const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
+  const blocks: unknown[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : []
   const items: ClaudeRecordItem[] = []
   for (const raw of blocks) {
     const block = asRecord(raw)
@@ -241,7 +241,7 @@ function recordedFileChange(value: unknown): ClaudeFileChange | undefined {
   for (const value of result.structuredPatch) {
     const hunk = asRecord(value)
     if (!hunk || !['oldStart', 'oldLines', 'newStart', 'newLines'].every(key => Number.isInteger(hunk[key]) && Number(hunk[key]) >= 0)
-      || !Array.isArray(hunk.lines) || !hunk.lines.every(line => typeof line === 'string')) return undefined
+      || !Array.isArray(hunk.lines) || !hunk.lines.every((line: unknown) => typeof line === 'string')) return undefined
     hunks.push({ oldStart: Number(hunk.oldStart), oldLines: Number(hunk.oldLines), newStart: Number(hunk.newStart), newLines: Number(hunk.newLines), lines: hunk.lines })
   }
   return { path, hunks }
