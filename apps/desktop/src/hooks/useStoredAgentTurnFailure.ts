@@ -10,7 +10,7 @@ import { replica, useReplica } from '../lib/replica'
 const log = rendererLogger('agent/stored-turn-failure')
 
 /** Agents' persisted turn failures per scope and agent set. Signal tier; a failed read is retried with backoff (1 s … 30 s). */
-export const storedAgentTurnFailures = replica({
+const storedAgentTurnFailures = replica({
   name: 'storedAgentTurnFailures',
   scope: 'account',
   read: async (_owner: string, scopeKey: string, idsKey: string): Promise<StoredAgentTurnFailure[]> =>
@@ -32,7 +32,7 @@ function loadDismissals(userId: string | undefined): AgentTurnFailureDismissals 
   }
 }
 
-export const AGENT_DELIVER_CHANGED = 'agent_deliver_changed'
+const AGENT_DELIVER_CHANGED = 'agent_deliver_changed'
 
 /** 宿主本机事件之外，从同一条命令的持久结果读失败；私有广播只提示失效，不广播错误原文。 */
 export function useStoredAgentTurnFailure(scope: StoredFailureScope | null, agentIds: readonly string[]) {
