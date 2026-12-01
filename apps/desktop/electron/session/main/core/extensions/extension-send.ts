@@ -9,8 +9,7 @@ import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
 import { log } from '@main/lib/logger';
-import { supabase } from '../../../../supabase';
-import { subscribeAuthenticatedElectronRealtimeChannel, type ElectronManagedRealtimeChannel } from '../../../../realtime-channel';
+import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
@@ -36,24 +35,12 @@ export const messagesForApp = createAppMessages({ account });
 const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
   let stop: (() => Promise<void>) | null = null;
   let stopped = false;
-  const create = () =>
-    (supabase.channel(topic, { config: { private: true, broadcast: { self: false, ack: true } } }) as unknown as {
-      on(kind: 'broadcast', filter: { event: string }, fn: (message?: { payload?: Record<string, unknown> }) => void): ElectronManagedRealtimeChannel;
-    }).on('broadcast', { event }, (message) => onPayload(message?.payload ?? {}));
   void (async () => {
     await account();
-    const unsubscribe = await subscribeAuthenticatedElectronRealtimeChannel(
-      { realtime: supabase.realtime, removeChannel: (channel) => supabase.removeChannel(channel as never) },
-      create(),
-      {
-        label: `cloud:${topic}`,
-        createChannel: create,
-        onStatus: (status) => {
-          const name = subscribeStatusName(status);
-          if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
-        },
-      },
-    );
+    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, (status) => {
+      const name = subscribeStatusName(status);
+      if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
+    });
     if (stopped) await unsubscribe();
     else stop = unsubscribe;
   })().catch((error: unknown) => log.error({ topic, err: error instanceof Error ? error.message : String(error) }, 'cloud channel did not subscribe'));

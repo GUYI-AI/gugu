@@ -24,7 +24,7 @@ import {
 } from './harness-model-catalog';
 import { getPlugin } from './plugin-registry';
 import { scrubCodexProbeTrustEntries } from './codex-probe-trust-scrub';
-import { createLogger } from '../../../../lib/logger';
+import { createLogger } from '../../../../foundation/lib/logger';
 
 const log = createLogger('harness-model-catalog');
 
