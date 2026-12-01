@@ -12,7 +12,7 @@ import { Avatar } from './Avatar'
 import { useLongPress } from '../hooks/useLongPress'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { resolveAgentRunningDisplayName } from '../lib/agentRunningStatusModels'
-import type { AgentRunningStateKey } from '../lib/agentRunningVerb'
+import type { RunningToken } from '../lib/runningToken'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import { Popover } from './ui/Popover'
 import { RowHoverCard } from './ui/RowHoverCard'
@@ -23,19 +23,7 @@ import type { MemberProfileChatTarget } from './MemberProfileCard'
 import { useAgentSessionEntry } from './session-watch/useAgentSessionRow'
 import { useRowFit } from '../hooks/useRowFit'
 
-export interface RunningToken {
-  id: string
-  name: string
-  avatarUrl: string | null
-  avatarSeed: string
-  /** Stable semantic key; visible copy is resolved here against the current locale. */
-  stateKey: AgentRunningStateKey
-  /** 本回合工具调用次数；DM=liveStream.toolCount，群聊=近 5 分钟 actions.length（近似）；0=不显计数行。 */
-  toolCount: number
-  lastActiveAt: string | null
-  /** The viewer owns this agent: +N groups its panel into Mine / Others. */
-  mine?: boolean
-}
+export type { RunningToken } from '../lib/runningToken'
 
 interface RunningTokenBarProps {
   tokens: RunningToken[]
