@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
-import lockfile from './session/main/lib/proper-lockfile'
+import { lockfile } from './sessionpage/host-api/lockfile'
 import { TeamFundingError } from './team-model-funding'
 
 export interface TeamIssueSlot {

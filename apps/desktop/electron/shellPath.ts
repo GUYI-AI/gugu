@@ -5,13 +5,13 @@ import { promisify } from 'node:util'
 import {
   buildExternalToolEnv,
   SHELL_ENV_CAPTURE_GUARD,
-} from './session/main/utils/childProcessEnv'
+} from './sessionpage/host-api/shell-env'
 import {
   getWindowsEnvValue,
   getWindowsPathEnvKey,
   mergeWindowsPath,
   prependWindowsPathEntry,
-} from './session/main/utils/windows-env'
+} from './sessionpage/host-api/shell-env'
 
 const FIELD_DELIMITER = '\x1f'
 const ENV_RECORD_DELIMITER = '\x1e'

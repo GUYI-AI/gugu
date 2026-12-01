@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js'
 import { onErrorEvent } from '@gugu/session-shared'
 import { createLogger } from './lib/logger'
-import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './session/main/lib/stable-endpoint'
+import { agentEndpointServer, listenStable, type EndpointLog, type EndpointPorts, type PersistedRecords } from './sessionpage/host-api/main-utilities'
 import { defaultServicePermissionRuntime } from './permissions/default-runtime'
 import { permissionTransport } from './permissions/transport'
 import type { ServicePermissionRuntime } from './permissions/runtime'
