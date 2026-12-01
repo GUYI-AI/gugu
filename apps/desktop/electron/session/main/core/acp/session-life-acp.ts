@@ -377,9 +377,7 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
   const turn = delivery?.files?.length ? await turnFileText(sessionId, delivery.files, true, delivery.attachments) : null;
   // A stop during file preparation still precedes every provider byte. Use Life's existing refusal receipt.
   if (signal.aborted) return stopped;
-  const images = [...(delivery?.attachments ?? []), ...(turn?.images ?? [])];
-  const attachments = { ...(images.length ? { attachments: images } : {}), ...(turn?.files?.length ? { files: turn.files } : {}),
-    ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}) };
+  const attachments = acpTurnFiles(delivery, turn);
   let sent: AcpAdmission;
   switch (pending.turn.kind) {
     case 'prompt':
@@ -390,6 +388,12 @@ async function admitAcpPendingTurn(attempt: AcpAttempt, have: StageOut, pending:
       break;
   }
   return acpDispatchReceipt(attempt, pending, sent);
+}
+
+function acpTurnFiles(delivery: PendingRow['message']['delivery'], turn: Awaited<ReturnType<typeof turnFileText>> | null): AcpTurnFiles {
+  const images = [...(delivery?.attachments ?? []), ...(turn?.images ?? [])];
+  return { ...(images.length ? { attachments: images } : {}), ...(turn?.files?.length ? { files: turn.files } : {}),
+    ...(delivery?.annotations?.length ? { annotations: delivery.annotations } : {}) };
 }
 
 function sendAcpPrompt(
