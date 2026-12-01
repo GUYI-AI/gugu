@@ -3376,6 +3376,21 @@ describe('native in-place conversation revert', () => {
     expect(cell.history().committed).toHaveLength(1);
   });
 
+  it('a prompt response naming the person\'s message gives that message the agent\'s id, on its own turn only', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    const ids = ['native-1', undefined, 'native-3'];
+    let n = 0;
+    agent.prompt = vi.fn().mockImplementation(async () => {
+      const id = ids[n++];
+      return { stopReason: 'end_turn', ...(id ? { userMessageId: id } : {}) };
+    });
+    for (const text of ['one', 'two', 'three']) await cell.prompt({ text });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(3));
+    const users = cell.history().committed.map(turn => turn.items.find((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user'));
+    expect(users.map(item => item?._meta?.guguNativeMessageId)).toEqual(['native-1', undefined, 'native-3']);
+  });
+
   it('a point reported again by the next turn stays with the turn it came from', async () => {
     const agent = new FakeAcpAgent();
     const revert = { point: vi.fn(async () => ({ before: 'only-point' })), revert: vi.fn(async () => {}) };

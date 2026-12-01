@@ -601,7 +601,7 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta);
+      this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
       const request = this.requests.get(event.requestId);
       if (event.error && request) this.promptEchoes.settle(request, event.error);
       if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
@@ -1651,8 +1651,13 @@ export class SessionCell {
     } else settle();
   }
 
-  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta']): void {
+  private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
     const request = this.requests.get(requestId);
+    // A prompt response that names the person's message (ACP `userMessageId`) gives the same id its record keeps.
+    if (request && nativeMessageId) {
+      this.transcript.setNativeMessageId(request.messageId, nativeMessageId);
+      this.emitTranscriptChanged();
+    }
     // Only a harness that can revert gets revert points: no hook, no entry.
     const point = this.deps.revert ? guguRevertPoint(meta) : null;
     if (request && point) {
