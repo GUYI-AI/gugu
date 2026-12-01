@@ -491,6 +491,7 @@ import {
   describeReapSummary,
 } from './enginePidReap'
 import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
+import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
 import { ensureUtf8Locale } from './server/server-locale'
 import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
@@ -787,6 +788,11 @@ let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
+const mainAccount = createAccountAuth({
+  provider: () => authProvider,
+  adopt: (created) => { authProvider = created },
+  createProvider: () => createPushedRuntimeAuthProvider(() => pushedHumanAuth),
+})
 // server 模式下没有渲染进程可问:登录态由主进程持有,四处 `authProvider ??= …` 因此直接拿到它。
 let serverAuth: ServerAuthProvider | null = null
 const projectionDeviceRuntime = createProjectionDeviceRuntime({
@@ -820,9 +826,7 @@ if (SERVER_MODE) {
 let pushedHumanAuth: PushedRuntimeAuth = undefined
 let humanAuthRevision = 0
 
-function desktopAuthProvider(): RuntimeAuthProvider {
-  return (authProvider ??= createPushedRuntimeAuthProvider(() => pushedHumanAuth))
-}
+function desktopAuthProvider(): RuntimeAuthProvider { return mainAccount.provider() }
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
 const questionCardSync = createQuestionCardSync({
@@ -3110,11 +3114,7 @@ function deviceActionCaller(): DeviceActionCaller {
   return (deviceActionCallerInstance = caller)
 }
 
-async function requireAuth() {
-  const auth = await desktopAuthProvider().getAuth()
-  if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕')
-  return auth
-}
+function requireAuth(): Promise<RuntimeAuth> { return mainAccount.requireAuth() }
 
 /**
  * A machine this desktop reaches over a device link: one it added over SSH, or one a remote tunnel links. Everything
@@ -4350,12 +4350,7 @@ app.whenReady().then(async () => {
     // archiving groups whose project is gone. Runs at boot (so removals made while gugu was closed still
     // converge) and on every session-page removal trigger. The reap itself is fail-loud/aggregated; here we only
     // log, because a failed reconcile must not take down the app — the next trigger retries it.
-    const getSessionpageAuth = async () => {
-      const auth = await authProvider?.getAuth()
-      return auth?.accessToken && auth.userId
-        ? { accessToken: auth.accessToken, refreshToken: auth.refreshToken ?? '', userId: auth.userId }
-        : null
-    }
+    const getSessionpageAuth = mainAccount.sessionpageAuth
     if (process.env.GUGU_SERVER_MODE === '1') {
       // 「本机送」: no vault on a server; each password step asks the account's desktop (password-vault/server-agent.ts).
       bindPasswordBetaAgent(emdash.createServerPasswordAgent({
