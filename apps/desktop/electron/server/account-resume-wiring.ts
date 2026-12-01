@@ -3,6 +3,16 @@ import { createLogger } from '../lib/logger'
 import { createHostResumeHandler } from './host-resume'
 export { installNativeSleepActivity } from './host-resume'
 
+type SleepRecordBridge = Pick<typeof import('../sessionpage/emdash-main-bridge'), 'recordConfirmedDeviceSleep'>
+
+export function createDesktopSleepRecorder(loadEmdashBridge: () => SleepRecordBridge | null) {
+  return (sleep: Parameters<SleepRecordBridge['recordConfirmedDeviceSleep']>[0]): void => {
+    try { loadEmdashBridge()?.recordConfirmedDeviceSleep(sleep) } catch (error) {
+      createLogger('host-resume').error({ error }, 'confirmed sleep could not be recorded')
+    }
+  }
+}
+
 export function createAccountResumeHandler(deps: {
   kickInbox: (agentUserId: string, trigger: string) => void
   agentsWithInbox: (agentUserIds: string[]) => Promise<string[]>

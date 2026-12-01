@@ -102,7 +102,7 @@ import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
-import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
+import { createAccountResumeHandler, createDesktopSleepRecorder, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
 import './wechat/handoff' // load order only: used by ./wechat/handoff-host
@@ -1335,11 +1335,7 @@ const resumeAccountMessaging = createAccountResumeHandler({
   notifyCommands: () => deviceRuntimeHost?.notifyCommandsChanged(),
 })
 
-function recordDeviceSleep(sleep: { since: number; until: number; source: 'native-power' | 'fc-confirmed' }): void {
-  try { loadEmdashBridge()?.recordConfirmedDeviceSleep(sleep) } catch (error) {
-    createLogger('host-resume').error({ error }, 'confirmed sleep could not be recorded')
-  }
-}
+const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
 
 function runLocalSessionAction(
   auth: RuntimeAuth,

@@ -14,13 +14,20 @@ function setup() {
   const createLogger = vi.fn(() => ({ error }))
   const globals = { loadEmdashBridge, createLogger }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function recordDeviceSleep(')
+  const start = source.indexOf('const recordDeviceSleep =')
   const end = source.indexOf('function runLocalSessionAction(', start)
   if (start < 0 || end < 0) throw new Error('Missing host sleep record wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nrecordDeviceSleep`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const recordDeviceSleep = runInNewContext(outputText, globals) as (sleep: Sleep) => void
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/account-resume-wiring.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopSleepRecorder = runInNewContext(`${helperJs}\nexports.createDesktopSleepRecorder`, {
+    exports: {}, require: () => globals,
+  })
+  const recordDeviceSleep = runInNewContext(outputText, { ...globals, createDesktopSleepRecorder }) as (sleep: Sleep) => void
   return { ...globals, recordDeviceSleep, recordConfirmedDeviceSleep, error }
 }
 
