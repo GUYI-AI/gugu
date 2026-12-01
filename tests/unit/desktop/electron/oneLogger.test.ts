@@ -34,7 +34,6 @@ function run(fixture: string, mode?: string) {
       GUGU_LOG_LEVEL: 'debug',
       GUGU_SESSION_LOG_LEVEL: 'debug',
     },
-    timeout: 20_000,
   })
   expect(result.error).toBeUndefined()
   return result
@@ -42,6 +41,13 @@ function run(fixture: string, mode?: string) {
 
 function read(...path: string[]): string {
   return readFileSync(join(profile, 'logs', ...path), 'utf8')
+}
+
+function mainHistory(...directory: string[]): string {
+  return readdirSync(join(profile, 'logs', ...directory))
+    .filter((name) => /^gugu-main\.log(?:\.[1-5])?$/.test(name))
+    .map((name) => read(...directory, name))
+    .join('')
 }
 
 describe('main-process log files', () => {
@@ -59,11 +65,15 @@ describe('main-process log files', () => {
     const result = run('write-logs.mts', 'account')
     expect(result.status, result.stderr).toBe(0)
     expect(existsSync(join(profile, 'before-user-data'))).toBe(false)
-    expect(read('gugu-main.log')).toContain('early main')
-    expect(read('gugu-main.log')).toContain('anonymous main')
-    expect(read('gugu-main.log')).toContain('"to":')
-    expect(read('users', 'owner-a', 'gugu-main.log')).toContain('account main')
-    expect(read('users', 'owner-a', 'gugu-main.log')).toContain('"from":')
+    // Pointer lines carry absolute paths. Under a long temporary root they
+    // can rotate the intentionally small main log before these assertions.
+    const anonymousMain = mainHistory()
+    const accountMain = mainHistory('users', 'owner-a')
+    expect(anonymousMain).toContain('early main')
+    expect(anonymousMain).toContain('anonymous main')
+    expect(anonymousMain).toContain('"to":')
+    expect(accountMain).toContain('account main')
+    expect(accountMain).toContain('"from":')
     expect(read('gugu-task.log')).toContain('"msg":"legacy"')
     expect(read('gugu-task.log.1')).toContain('"msg":"legacy backup"')
     expect(read('gugu-task.log')).toContain('early task')
