@@ -2,7 +2,7 @@ import { sessionBootTasks } from '../boot-tasks';
 import { and, eq } from 'drizzle-orm';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { recordLocalSessionDeliveryFailureForTest } from '@main/core/sessionpage/local-session-delivery';
-import { resolveSession } from '@main/core/projects/utils';
+import { resolveSession } from '@main/core/projects/resolve-session';
 import { db } from '@main/db/client';
 import { sessions, messages } from '@main/db/schema';
 import { log } from '@main/lib/logger';
