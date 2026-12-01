@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** Locates the browser used to run any App's background HTML, without browser-control tools or a visible page. */
-export const CHROME_CANDIDATES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome'];
+const CHROME_CANDIDATES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'chrome'];
 
-export type ChromeFs = Pick<typeof fs, 'statSync'>;
+type ChromeFs = Pick<typeof fs, 'statSync'>;
 
 function isExecutable(file: string, fsImpl: ChromeFs): boolean {
   try {

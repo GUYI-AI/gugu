@@ -41,7 +41,7 @@ function isTerminalPiece(piece: unknown): boolean {
  * 白名单,只认会话页宿主帧里的终端输入与输出。❌ 心跳、状态轮询(taskhost.call)、打开窗口、订阅、别的调用、机器推来的变动
  * —— 那些是「光连着」(总控 2026-10-15 定)。请求(帧在 payload.frames)与推送(帧在 frames)两种形状都认。纯函数。
  */
-export function isTunnelUse(envelope: unknown): boolean {
+function isTunnelUse(envelope: unknown): boolean {
   if (!envelope || typeof envelope !== 'object') return false
   const e = envelope as { type?: unknown; payload?: unknown; frames?: unknown }
   if (e.type !== SESSION_HOST_RPC.frame && e.type !== SESSION_HOST_FRAME_EVENT) return false
@@ -49,7 +49,7 @@ export function isTunnelUse(envelope: unknown): boolean {
   return Array.isArray(frames) && frames.some(isTerminalPiece)
 }
 
-export type DeviceLinkSession = { handle(message: unknown): void; dispose(): void }
+type DeviceLinkSession = { handle(message: unknown): void; dispose(): void }
 
 /**
  * A request answered with a stream of bytes (only a device link can carry them: `D` frames beside its messages). It names its
@@ -65,12 +65,12 @@ export type DeviceLinkSession = { handle(message: unknown): void; dispose(): voi
  */
 /** Before the reader has said how fast it takes them: about one second of a fast line. */
 export const STREAM_FIRST_WINDOW_BYTES = 1024 * 1024
-export const STREAM_MIN_WINDOW_BYTES = 256 * 1024
-export const STREAM_MAX_WINDOW_BYTES = 32 * 1024 * 1024
+const STREAM_MIN_WINDOW_BYTES = 256 * 1024
+const STREAM_MAX_WINDOW_BYTES = 32 * 1024 * 1024
 
-export type StreamVersion = { size: number; etag: string }
+type StreamVersion = { size: number; etag: string }
 
-export type DeviceLinkStream = (payload: unknown, context: {
+type DeviceLinkStream = (payload: unknown, context: {
   userId: string
   /** The version this stream is of, said once before its first `write`. */
   head(version: StreamVersion): void

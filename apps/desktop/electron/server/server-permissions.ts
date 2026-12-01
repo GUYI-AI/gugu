@@ -38,11 +38,11 @@ const SECRET_FILE = /(\.enc|\.key|\.pem|secret[^/]*|token[^/]*|credentials[^/]*|
 /** 不往下走的目录名:第三方包、版本库。 */
 const NO_DESCEND = new Set(['node_modules', '.git'])
 
-export type PermissionChange = { path: string; from: number; to: number }
+type PermissionChange = { path: string; from: number; to: number }
 
-export type TightenFs = Pick<typeof fs, 'lstatSync' | 'readdirSync' | 'chmodSync' | 'existsSync'>
+type TightenFs = Pick<typeof fs, 'lstatSync' | 'readdirSync' | 'chmodSync' | 'existsSync'>
 
-export type TightenOptions = {
+type TightenOptions = {
   /** 只动这个 uid 的东西(默认当前进程);别人的一律不碰。 */
   uid?: number | null
   fs?: TightenFs

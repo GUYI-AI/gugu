@@ -94,7 +94,7 @@ function hasCrontab(): boolean {
  * 规则见 systemd.service(5)「Command lines」与 systemd.unit(5)「Specifiers」:双引号包住、`\\` 与 `"` 转义,
  * `%` 写成 `%%`(否则当成说明符展开);ExecStart 里 `$` 写成 `$$`(否则当成变量展开)。
  */
-export function systemdQuote(value: string, options: { execLine?: boolean } = {}): string {
+function systemdQuote(value: string, options: { execLine?: boolean } = {}): string {
   let s = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')
   // 替换串里 `$$` 表示一个 `$`,所以两个 `$` 要写四个。
   if (options.execLine) s = s.replace(/\$/g, '$$$$')
@@ -102,7 +102,7 @@ export function systemdQuote(value: string, options: { execLine?: boolean } = {}
 }
 
 /** crontab 一行里的 shell 单引号值:`'` 照 sh 规矩拆开,`%` 在 crontab 里是换行,要写成 `\%`(crontab(5))。 */
-export function cronQuote(value: string): string {
+function cronQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`).replace(/%/g, '\\%')}'`
 }
 
@@ -249,7 +249,7 @@ function lingerEnabled(user: string): boolean {
  * #6264 起的是看门人(server-keeper.ts):守护进程崩了、被 OOM 杀了由它再拉起,❌ 以前那样起一次就没人管。
  * extraEnv.GUGU_SERVER_WAIT_PID:第一轮先等这个旧进程退干净。返回看门人的进程号。
  */
-export function startDetached(executable: string, extraEnv: NodeJS.ProcessEnv = {}): number | undefined {
+function startDetached(executable: string, extraEnv: NodeJS.ProcessEnv = {}): number | undefined {
   const home = serverHome()
   const waitPid = Number(extraEnv.GUGU_SERVER_WAIT_PID)
   const hasCurrent = fs.existsSync(path.join(home, 'current', 'bin', 'gugu-server'))
@@ -391,7 +391,7 @@ async function registerLaunchd(out: Out, executable: string, home: string): Prom
 // ── 此刻在跑的那一个 ─────────────────────────────────────────────────────────────
 
 /** 此刻在跑的守护进程:单实例锁里的进程号,加上从它自己的环境 / 命令行里读出的版本与托管方。 */
-export type RunningServer = {
+type RunningServer = {
   pid: number
   version: string | null
   /** 控制器启动的受控云电脑,从活进程环境读取。 */
@@ -405,7 +405,7 @@ export type RunningServer = {
  * GUGU_TASK_HOST_VERSION,并以 `pwd -P` 解开软链 —— 命令行里是 versions/<版本>/node/bin/node 这样的真实路径,
  * 所以读不到环境时(macOS)从命令行也能认出版本。
  */
-export function describeProcess(pid: number, environ: string | null, cmdline: string | null): RunningServer {
+function describeProcess(pid: number, environ: string | null, cmdline: string | null): RunningServer {
   const env = new Map<string, string>()
   for (const entry of (environ ?? '').split('\0')) {
     const eq = entry.indexOf('=')
@@ -452,9 +452,9 @@ export function readRunningServer(): RunningServer | null {
  *   —— ❌ 另起一个后台进程或写 crontab:那会跟 systemd 那一份抢单实例锁;
  * - fallback:没有 systemd 用户会话,后台进程 + crontab @reboot。
  */
-export type ServiceMode = 'launchd' | 'systemd' | 'systemdUnreachable' | 'fallback'
+type ServiceMode = 'launchd' | 'systemd' | 'systemdUnreachable' | 'fallback'
 
-export function chooseServiceMode(input: { platform: NodeJS.Platform; systemdReachable: boolean; unitExists: boolean }): ServiceMode {
+function chooseServiceMode(input: { platform: NodeJS.Platform; systemdReachable: boolean; unitExists: boolean }): ServiceMode {
   if (input.platform === 'darwin') return 'launchd'
   if (input.systemdReachable) return 'systemd'
   return input.unitExists ? 'systemdUnreachable' : 'fallback'
@@ -464,7 +464,7 @@ export function chooseServiceMode(input: { platform: NodeJS.Platform; systemdRea
 const CONFIRM_TIMEOUT_MS = 75_000
 const CONFIRM_POLL_MS = 500
 
-export type InstallServiceDeps = {
+type InstallServiceDeps = {
   mode: ServiceMode
   /** 这次要跑起来的版本(= 执行这条命令的这一份);开发构建为 null,不比版本。 */
   targetVersion: string | null

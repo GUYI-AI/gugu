@@ -10,7 +10,7 @@ import { parseStatusJson, type StatusReport } from './server-status'
 import { sshBatchArgs } from './ssh-batch'
 import { desktopServerChannel, remoteServerPaths } from './server-names'
 
-export function signInStateFrom(report: StatusReport | null, userId: string): SshSignInState {
+function signInStateFrom(report: StatusReport | null, userId: string): SshSignInState {
   if (!report) return { state: 'unknown' }
   const account = report.accounts.find((a) => a.userId === userId)
   if (!account) return { state: 'signedOut' }
@@ -20,7 +20,7 @@ export function signInStateFrom(report: StatusReport | null, userId: string): Ss
   return { state: 'signedOut' }
 }
 
-export type SpawnStatusSsh = (args: string[]) => ChildProcessWithoutNullStreams
+type SpawnStatusSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 export function sshSignInState(options: {
   target: SshTarget

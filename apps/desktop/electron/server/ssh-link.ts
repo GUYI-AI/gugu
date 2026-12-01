@@ -46,7 +46,7 @@ const ACCOUNT_ID = /^[A-Za-z0-9_-]{1,128}$/
 const UNKNOWN_COMMAND = unknownCommandLine('link')
 
 /** 从起进程到那边说「接上了」最多等多久(握手 + 登录 shell 的 rc + 起 CLI)。 */
-export const LINK_OPEN_TIMEOUT_MS = 30_000
+const LINK_OPEN_TIMEOUT_MS = 30_000
 
 /** 标记之前的字节(用户 rc 打的横幅)最多留多少:再多就不是我们的协议了。 */
 const MAX_PREAMBLE_BYTES = 256 * 1024
@@ -105,9 +105,9 @@ export function linkProtocolFromPreamble(preamble: Buffer): number | null {
 }
 
 /** via = tunnel:经远程隧道的中转连过去的(tunnel-machines.ts),不是这台电脑用远程 SSH 添加的。 */
-export type SshLinkMachine = { target: SshTarget; accountUserId: string; via?: 'ssh' | 'tunnel'; deviceLinkPaused?: true }
+type SshLinkMachine = { target: SshTarget; accountUserId: string; via?: 'ssh' | 'tunnel'; deviceLinkPaused?: true }
 
-export type SpawnLinkSsh = (args: string[]) => ChildProcessWithoutNullStreams
+type SpawnLinkSsh = (args: string[]) => ChildProcessWithoutNullStreams
 
 const systemSpawn: SpawnLinkSsh = (args) => spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
 
