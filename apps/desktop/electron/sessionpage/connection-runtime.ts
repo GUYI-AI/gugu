@@ -1,5 +1,5 @@
 import { createConnectionClient, ConnectionError, type ConnectionChange, type NativeConnectionAuthorization,type NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient'
 import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation'
 import type { connectionLocal } from '../session/main/core/app/connection-local'
 import { createConnectionOperationApplication, ConnectionEffectRefused, type ConnectionEffect } from './connection-operation-application'
@@ -43,7 +43,7 @@ export function createConnectionRuntime(input: {
     }
     const rawCloud = createConnectionClient(async (name,args) => {
       const value = await auth()
-      const result = await createGuguSupabaseClient({ schema: 'identity',headers: { Authorization: `Bearer ${value.accessToken}` } })
+      const result = await createBearerSupabaseClient(value.accessToken, 'identity')
         .rpc(name,args).abortSignal(AbortSignal.timeout(10_000))
       await auth()
       return result

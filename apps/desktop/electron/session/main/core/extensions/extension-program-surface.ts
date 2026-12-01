@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { APP_FRAME_MARKER, fileRefOf, isWorkspace, placeOf, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
 import { currentAccountAccessToken } from '@main/core/extensions/account-token';
 import { log } from '@main/lib/logger';
@@ -267,7 +267,7 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
 async function signedInChatClient(what: string) {
   const token = await currentAccountAccessToken();
   if (!token || !userIdFromSupabaseAccessToken(token)) throw new Error(`Not signed in, so no ${what} can be handed over`);
-  return createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } });
+  return createBearerSupabaseClient(token, 'chat');
 }
 
 /**
