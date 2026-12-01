@@ -24,7 +24,7 @@ import { ICON_PIXELS, iconSizeRefusal, iconTypeRefusal } from '@shared/extension
  * the decode/encode round trip is sharp's, as the server's image previews are (core local/files/nodeImagePreview).
  */
 
-export interface ExtensionIconFailure {
+interface ExtensionIconFailure {
   reason: string;
 }
 

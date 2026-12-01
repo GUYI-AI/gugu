@@ -67,7 +67,7 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
 export const cloudForApp = createAppCloud({ account, channel: cloudChannel });
 
 /** What the bridge brings to one call: the window's sheet, its composers, and the agent working the page (its session). */
-export interface DesktopDispatchEffects {
+interface DesktopDispatchEffects {
   pick(ask: DispatchAsk): Promise<DispatchPicked>;
   draftInChat(detail: AppComposeDetail): Promise<void>;
   draftInSession(session: { id: string; projectId: string }, text: string): Promise<void>;
