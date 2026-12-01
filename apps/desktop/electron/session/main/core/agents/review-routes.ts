@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CredentialProxyDivert } from '../../../../sessionpage/platform-credential-proxy';
+import type { CredentialProxyDivert } from '../../../../foundation/platform-credential/platform-credential-proxy';
 
 /**
  * The Auto mode reviewer a user picked on one of their own connections, reviewing a session that runs elsewhere
