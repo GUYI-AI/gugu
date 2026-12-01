@@ -1,4 +1,4 @@
-// Root server/** (gugu-server CLIs, device link, ssh) reaches the session backend only through this file; the shim and the App background host have server-shim.ts and server-extension-background.ts.
+// Root server/** (gugu-server CLIs, device link, ssh) reaches the session backend only through this file; the shim has server-shim.ts.
 export { assertCredentialWebsite } from '../../session/main/core/browser/credential-website'
 export {
   AGENT_HOME_CALL,
