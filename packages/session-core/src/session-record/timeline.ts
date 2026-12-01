@@ -834,24 +834,12 @@ class RecordTimeline implements SessionTimeline {
           this.prunedDrops += 1;
           continue;
         }
-        const origins = entry.imageOrigins;
-        if (origins && entry.event.kind === 'tool_update' && entry.event.images) {
-          entry.event.images.forEach((image, index) => {
-            const origin = origins[index];
-            if (origin) this.imageOrigins.set(image.data, origin);
-          });
-        }
+        this.keepImageOrigins(entry, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
         this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
-        const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
-        if (held < 0) this.turnStarts.length += held;
-        // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-        const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
-          : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
-            timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
-        for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
+        this.holdTurnStarts(entry, before, boundaryBefore, at);
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
         this.trackSettlement(entry.event, at);
       }
@@ -859,6 +847,26 @@ class RecordTimeline implements SessionTimeline {
     }
     if (changed) this.publish();
     this.deps.onApplied?.(this);
+  }
+
+  private keepImageOrigins(entry: RecordEntry, event: NormalizedEvent): void {
+    const origins = entry.imageOrigins;
+    if (origins && event.kind === 'tool_update' && event.images) {
+      event.images.forEach((image, index) => {
+        const origin = origins[index];
+        if (origin) this.imageOrigins.set(image.data, origin);
+      });
+    }
+  }
+
+  private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
+    const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
+    if (held < 0) this.turnStarts.length += held;
+    // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
+    const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
+      : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
+        timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
+    for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
   }
 
   heldStarts(): ReadonlyArray<TurnStart | null> {
