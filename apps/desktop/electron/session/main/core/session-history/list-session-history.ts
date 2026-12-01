@@ -29,6 +29,7 @@ import {
 import { sessionParentId } from '@main/core/sessions/utils';
 import { taskName } from '@main/core/sessions/task-name';
 import { createLocalGroupOf } from './local-session-group';
+import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 
 // spec session-page「会话历史」(#6083):把咕咕自己的会话(活跃 + 已归档)与本机引擎磁盘上还没导入的会话
 // 合成**一张表**,筛 / 排全在这里做完再切页;目录视图(默认)= 同一份筛选结果按节聚合 —— 在项目群里的按
@@ -45,18 +46,8 @@ import { createLocalGroupOf } from './local-session-group';
 
 const DEFAULT_LIMIT = 200;
 
-/**
- * SQLite `CURRENT_TIMESTAMP` 落的是 `YYYY-MM-DD HH:MM:SS`(UTC、无时区标记);渲染层写回的字段
- * (如 `last_interacted_at`)是 ISO 串。两种都认;认不出的当「没有」而不是 NaN 参与排序。
- */
-export function toEpochMs(text: string | null | undefined): number | null {
-  if (!text) return null;
-  const raw = text.trim();
-  if (!raw) return null;
-  const normalized = /[TZ+]/.test(raw) ? raw : `${raw.replace(' ', 'T')}Z`;
-  const ms = Date.parse(normalized);
-  return Number.isNaN(ms) ? null : ms;
-}
+/** SQLite text time or ISO string → ms; one that does not parse is "none", never NaN in a sort. */
+export { toEpochMs };
 
 type GuguJoinedRow = {
   session: typeof sessions.$inferSelect;

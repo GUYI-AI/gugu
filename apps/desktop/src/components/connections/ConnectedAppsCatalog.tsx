@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '@/store/auth'
 import { ChevronLeft, ChevronRight } from '@/lib/icons'

@@ -24,6 +24,8 @@ jobs:
   # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
   # e2e specs.
   # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
+  # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
+  # the helper in the Mac build job.
   # Manual diagnostic runs always build and test everything.
   changes:
     name: Detect changed areas
@@ -36,6 +38,7 @@ jobs:
       tests: ${{ steps.classify.outputs.tests }}
       android: ${{ steps.classify.outputs.android }}
       full: ${{ steps.classify.outputs.full }}
+      native: ${{ steps.classify.outputs.native }}
     steps:
       # A pull_request run checks out the merge commit; its first parent is the base branch tip,
       # so HEAD^1..HEAD is exactly what the PR changes.
@@ -56,6 +59,7 @@ jobs:
           android=true
           tests=true
           full=true
+          native=true
           # Preserve the approved exact same-repository integration full-validation window.
           if [ "$EVENT_NAME" = pull_request ] && {
             [ "$GITHUB_REPOSITORY" != GUYI-AI/gugu ] ||
@@ -68,6 +72,7 @@ jobs:
             android=false
             tests=false
             full=false
+            native=false
             changed=$(git diff --name-only HEAD^1 HEAD)
             # An empty/unavailable change list must never silently exempt a source PR.
             test -n "$changed"
@@ -98,7 +103,12 @@ jobs:
                   android=true
                   ;;
               esac
+              # The Swift mac helper and the script that compiles it also compile the helper in the Mac build.
               case "$file" in
+                apps/desktop/native/mac-helper/*|scripts/build/build-mac-native.mjs)
+                  desktop_mac=true
+                  native=true
+                  ;;
                 apps/desktop/native/*|apps/desktop/session-tooling/node-deps/*)
                   desktop_mac=true
                   ;;
@@ -119,8 +129,9 @@ jobs:
             echo "android=$android"
             echo "tests=$tests"
             echo "full=$full"
+            echo "native=$native"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native"
   policy:
     name: Source checks
     runs-on: ubuntu-24.04
@@ -168,7 +179,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin b97314c509105b6b16bf2e3d98e738200f6103b5
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin f97750b20dfad4d2503bfc0e896cdd16a7e344db
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 1d2825340664d2bee0f0e5526a4ff47226a69987
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -251,9 +262,10 @@ jobs:
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@f97750b20dfad4d2503bfc0e896cdd16a7e344db
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@1d2825340664d2bee0f0e5526a4ff47226a69987
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
+      native-required: ${{ needs.changes.outputs.native }}
   android-build:
     name: Android debug build
     needs: changes

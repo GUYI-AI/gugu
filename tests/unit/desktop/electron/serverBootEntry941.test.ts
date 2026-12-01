@@ -79,7 +79,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     } },
     './core/agents/custom-models': { migrateCustomModelConnections: () => database?.migrate() },
     '@main/core/editor/editor-buffer-service': { editorBufferService: database?.editorBufferService ?? stub },
-    '../../migrations/task-to-session': { runTaskToSessionOnce: async () => null },
+    './migrations/task-to-session': { runTaskToSessionOnce: async () => null },
     './migrations/session-naming': { runSessionNamingOnce: async () => null },
     '@main/core/sessions/attachments/session-attachment-store': { sweepOrphanSessionAttachmentDirectories: async () => 0 },
     '@main/core/data-dir-occupancy': { dataDirHeldByAnotherHost: () => ({ held: false }) },

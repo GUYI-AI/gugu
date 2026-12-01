@@ -1,4 +1,4 @@
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import '@/i18n/registerSettingsCatalog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'

@@ -36,9 +36,10 @@ import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEven
 import { installAsks } from '../../session/shared/extensions/upgrade'
 import { firstRunRecordSchema, type FirstRunRecord } from '../../session/shared/extensions/first-run'
 import { phoneMarket } from './phoneMarket'
-import feeds from '../../../electron/updateFeeds.json'
 
 declare const __APP_VERSION__: string
+/** The market's base URL, baked from electron/updateFeeds.json (`market`) by vite.config.mts and vitest.config.ts. */
+declare const __GUGU_MARKET_URL__: string
 
 const log = rendererLogger('app-slot/phone-apps')
 
@@ -642,7 +643,7 @@ const market = phoneMarket(
     },
   },
   (error) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'App market index not refreshed; the one in hand stays'),
-  (relativePath) => new URL(relativePath, feeds.market).href,
+  (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */

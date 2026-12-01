@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
 import type { rpc } from '@renderer/lib/ipc'
 import { replica, useReplica } from '@/lib/replica'

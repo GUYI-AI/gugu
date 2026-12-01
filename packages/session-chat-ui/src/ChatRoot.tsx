@@ -72,6 +72,9 @@ import { conversationBubbleKey, latestConversationBubbleId } from './components/
 import type { ChatCaches } from './core/caches';
 import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
+import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
+import type { FrameState } from './chat-root/frame-state';
+import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
 import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
@@ -123,12 +126,6 @@ const DEFAULT_CONTENT_CLASS = defaultContentClass;
 
 // Vertical breathing room added above the first row and below the last row.
 const TRANSCRIPT_VERTICAL_PADDING = 32;
-
-// Symmetric overscan used when idle or velocity unknown
-const OVERSCAN_BASE = 12;
-// Leading buffer in the direction of scroll; trailing buffer behind it
-const OVERSCAN_LEADING = 20;
-const OVERSCAN_TRAILING = 8;
 
 // Idle-time prefetch: how many rows beyond the overscan window to pre-measure
 // during requestIdleCallback slices. Rows ahead in scroll direction get a
@@ -542,8 +539,27 @@ export function ChatRoot(props: ChatRootProps) {
     active ? latestTurnId() : committedLatestTurnId());
 
   let itemScrollGeneration = 0;
-  // Row height deltas waiting for above-viewport scroll compensation (applyAboveCompensation).
-  let pendingSizeDeltas: Array<readonly [number, number]> = [];
+  // The plain per-frame state (chat-root/frame-state.ts, one field per former `let`). Declared here, before the
+  // committed-tier computation below, which clears `frame.pendingSizeDeltas` on its first, synchronous run.
+  const frame: FrameState = {
+    totalDirty: false,
+    needsProject: false,
+    pendingSizeDeltas: [],
+    shadowScrollTop: 0,
+    shadowViewHeight: 600,
+    expectedScrollTop: 0,
+    aboveResidue: 0,
+    lastTopUnitIndex: -1,
+    skipped: false,
+    smoothScrolling: false,
+    smoothScrollTarget: undefined,
+    lastUserScrollAt: 0,
+    activityCollapse: null,
+    reachStartFired: false,
+    reachStartRows: '',
+    lastActiveUserVisible: undefined,
+    lastLayout: null,
+  };
   onCleanup(() => { itemScrollGeneration++; });
   // An incremental append only reads the new tail's fold keys. Keep the full
   // fold snapshot reactive so older headers still rebuild their hidden rows.
@@ -666,12 +682,12 @@ export function ChatRoot(props: ChatRootProps) {
         while (at >= 0 && !build.indexById.has(previous.units[at]!.itemId)) at--;
       }
       // A collapse in flight projects its shrinking geometry and the viewport together (see applyAboveCompensation).
-      const collapsing = activityCollapse?.model === build.state && m.kind === 'anchor' && activityCollapse.itemId === m.itemId;
+      const collapsing = frame.activityCollapse?.model === build.state && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId;
       rebuiltUnder = at >= 0 && !collapsing ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
     }
     if (previous) snapshotInto(previous.state, previous.units);
     virt.setCount(0, () => 0);
-    pendingSizeDeltas = [];
+    frame.pendingSizeDeltas = [];
   }));
   // ── Older page in flight ───────────────────────────────────────────────────
   // The host's page request, as returned by onReachStart. A request that settles within OLDER_PAGE_LOADING_DELAY_MS
@@ -888,17 +904,6 @@ export function ChatRoot(props: ChatRootProps) {
   // reconciles only on actual changes.
   const [visible, setVisible] = createSignal<number[]>([], { equals: sameRange });
 
-  // Shadow geometry captured at the START of each read phase (before any DOM
-  // write). computeVisible/computePin consume these inside the write phase so
-  // they never force a layout read in the middle of a write sequence.
-  let shadowScrollTop = 0;
-  let shadowViewHeight = 600;
-
-  // needsProject: set by onHeightChanged / count-sync whenever geometry changes
-  // mid-stream so that a single projectAnchor runs in the write phase instead
-  // of one per measured row (the layout-thrash regression fix).
-  let needsProject = false;
-
   // appliedTop: the last placement written for each row element, so commit()
   // skips the DOM write when it hasn't changed.
   const appliedTop = new Map<number, string>();
@@ -910,9 +915,6 @@ export function ChatRoot(props: ChatRootProps) {
     appliedTop.set(idx, key);
     el.style.transform = `translateY(${top}px)`;
   };
-
-  // lastLayout: previous LayoutSnapshot so commit() can diff field-by-field.
-  let lastLayout: LayoutSnapshot | null = null;
 
   // lastVisibleStart/End: mirrors of the last derived visible range, used by
   // the idle prefetch slice (which runs outside the reactive scheduler).
@@ -1001,10 +1003,10 @@ export function ChatRoot(props: ChatRootProps) {
       const now = moved ? committedBuild()!.indexById.get(moved.itemId) : undefined;
       // A scroller that is not drawn keeps the offset the browser froze (@@@skipped-scroller); its next drawn frame
       // projects the anchor, which names a surviving row.
-      if (moved && now !== undefined && !skipped) shiftScrollBy(virt.top(now) - moved.top);
+      if (moved && now !== undefined && !frame.skipped) shiftScrollBy(virt.top(now) - moved.top);
       // Defer projection to the write phase: projectAnchor will fire once per
       // frame (not once per row) preventing layout thrashing on streaming updates.
-      needsProject = true;
+      frame.needsProject = true;
     });
   });
 
@@ -1064,43 +1066,19 @@ export function ChatRoot(props: ChatRootProps) {
   // These functions read virt, shadow values, and Solid signals lazily (signals
   // are never subscribed inside a rAF callback — they just return cached values).
   // They must NOT write any signals or DOM nodes.
+  // The arithmetic lives in chat-root/chat-root-geometry.ts; these wrappers read the frame's inputs in order.
 
   /**
    * Computes the list of unit indices that should be rendered, using the
    * direction-aware asymmetric overscan and the current shadow scroll geometry.
    */
-  /** `next` plus the rows mounted now that still name a sized unit — a set that mounts without unmounting. */
-  function keepMounted(current: readonly number[], next: readonly number[]): number[] {
-    const n = units().length;
-    const all = new Set(next);
-    for (const i of current) if (i < n && virt.size(i) > 0) all.add(i);
-    return [...all].sort((a, b) => a - b);
-  }
-
   function computeVisible(): number[] {
-    const st = shadowScrollTop;
-    const vh = shadowViewHeight;
-    const v = scrollVelocity();
-    let before: number;
-    let after: number;
-    if (v > 0) {
-      before = OVERSCAN_TRAILING;
-      after = OVERSCAN_LEADING;
-    } else if (v < 0) {
-      before = OVERSCAN_LEADING;
-      after = OVERSCAN_TRAILING;
-    } else {
-      before = OVERSCAN_BASE;
-      after = OVERSCAN_BASE;
-    }
-    const { start, end } = virt.range(Math.max(0, st - padTop()), vh, before, after);
+    const { start, end } = overscanRange(virt, frame.shadowScrollTop, frame.shadowViewHeight, scrollVelocity(), padTop());
     const n = units().length;
     const visEnd = Math.min(end, n - 1);
     lastVisibleStart = start;
     lastVisibleEnd = visEnd;
-    const arr: number[] = [];
-    for (let i = start; i <= visEnd; i++) if (virt.size(i) > 0) arr.push(i);
-    return arr;
+    return sizedRows(virt, start, visEnd);
   }
 
   /**
@@ -1111,19 +1089,7 @@ export function ChatRoot(props: ChatRootProps) {
   function computeActiveUserVisible(st: number, vh: number, pt: number): boolean {
     const idx = lastUserUnitIdx();
     if (idx < 0) return true; // no user message yet — nothing to chase
-    const us = units();
-    const itemId = us.at(idx)?.itemId;
-    if (!itemId) return true;
-    let height = 0;
-    for (let ui = idx; ui < us.length; ui++) {
-      const u = us.at(ui);
-      if (!u || u.itemId !== itemId) break;
-      height += virt.size(ui);
-    }
-    const top = virt.top(idx) + pt;
-    const bottom = top + height;
-    // Visible if the block intersects the viewport [st, st+vh].
-    return top < st + vh && bottom > st;
+    return itemBlockInView(units(), idx, virt, st, vh, pt);
   }
 
   // ── Scroll intent (ScrollMode) ────────────────────────────────────────────
@@ -1154,23 +1120,13 @@ export function ChatRoot(props: ChatRootProps) {
   const [anchor, setAnchorSignal] = createSignal<ScrollMode>(untrack(state).scroll.get(), {
     equals: sameScrollMode,
   });
-  let activityCollapse: { model: ChatState; id: string; itemId: string } | null = null;
 
   // Persist intent to ChatState and update the local signal atomically.
   const setAnchor = (m: ScrollMode) => {
-    activityCollapse = null;
+    frame.activityCollapse = null;
     setAnchorSignal(m);
     state().scroll.set(m);
   };
-
-  // Last scrollTop we wrote. Seeded to 0; adopted from browser-clamped value
-  // after each write so clamped positions are never counted as user movement.
-  let expectedScrollTop = 0;
-  // The last frame found the scroller skipped, not drawn (@@@skipped-scroller).
-  let skipped = false;
-  // Sub-pixel remainder of the last above-size compensation that the browser's
-  // pixel grid did not store; carried into the next one (see @@@above-compensation).
-  let aboveResidue = 0;
 
   const writeScrollTop = (top: number) => {
     if (!scrollEl) return;
@@ -1183,8 +1139,8 @@ export function ChatRoot(props: ChatRootProps) {
     // USER_SCROLL_EPSILON filters any sub-pixel divergence in readPhase.
     const clamped = Math.max(0, Math.min(top, maxScrollTop()));
     scrollEl.scrollTop = clamped;
-    expectedScrollTop = clamped;
-    aboveResidue = 0;
+    frame.expectedScrollTop = clamped;
+    frame.aboveResidue = 0;
     // Arm the scheduler so the write phase re-derives the visible set for the
     // new scroll position (the scroll event may not fire for programmatic sets).
     scheduler.request();
@@ -1228,11 +1184,11 @@ export function ChatRoot(props: ChatRootProps) {
       if (i >= 0) {
         const rowTop = virt.top(i) + padTop();
         const offset = m.offset;
-        if (activityCollapse) {
+        if (frame.activityCollapse) {
           // The reader's row holds still through the content-height tween, including offscreen children.
-          const collapse = activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
+          const collapse = frame.activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
           if (!(collapse.model === state() && collapse.itemId === m.itemId && m.edge === 'top' && lane)
-            || virt.top(lane.end) - virt.top(lane.index + 1) < 0.5) activityCollapse = null;
+            || virt.top(lane.end) - virt.top(lane.index + 1) < 0.5) frame.activityCollapse = null;
         }
         const target =
           m.edge === 'top' ? rowTop + offset : rowTop + virt.size(i) - viewHeight() + padBottom() + offset;
@@ -1243,7 +1199,7 @@ export function ChatRoot(props: ChatRootProps) {
         // Compare against expectedScrollTop (our last written value) rather than
         // reading scrollEl.scrollTop to preserve the no-DOM-read-in-write-phase
         // invariant established by Option B.
-        if (Math.abs(next - expectedScrollTop) < 1) return;
+        if (Math.abs(next - frame.expectedScrollTop) < 1) return;
         writeScrollTop(next);
         return;
       }
@@ -1256,91 +1212,22 @@ export function ChatRoot(props: ChatRootProps) {
   };
 
   // ── Per-frame height coalescing ───────────────────────────────────────────
-  let totalDirty = false;
-
-  const queueTotalFlush = () => {
-    if (totalDirty) return;
-    totalDirty = true;
-    scheduler.request();
-  };
-
-  // ── onHeightChanged — deferred (no per-row DOM read) ─────────────────────
-  // Sets needsProject instead of calling projectAnchor synchronously so that
-  // N row-height changes during a scroll sweep produce at most ONE projectAnchor
-  // (and thus at most ONE forced reflow) in the write phase per rAF frame.
-  // This collapses the per-row layout-thrash regression from the scroll rework.
-  const onHeightChanged = (index: number, delta: number) => {
-    if (delta === 0) return;
-    pendingSizeDeltas.push([index, delta]);
-    queueTotalFlush();
-    needsProject = true;
-    scheduler.request();
-  };
-
-  // @@@above-compensation (#6401) — 视口之上的尺寸变化只做等量 scrollTop 补偿,与原生 scroll anchoring 同语义。
-  // 它不是意图重判定 / 重投影:不改 anchor,不受 SCROLL_SETTLE_MS 闸(落定窗口只管 tail/锚的重新判定)。
-  // 从前窗口内晚到的量高(视口之上、渲染窗口之外)没人补,读者看到内容整块跳一下,约 120ms 后投影才补回
-  // (负载下实测 426px)。补偿在 commit 新 canvas 高度的同一帧、绘制之前写 ⇒ 没有一帧画出「已长高未补偿」。
-  // 仍只经 writeScrollTop 写(同时更新 expectedScrollTop ⇒ readPhase 不会把它误读成用户滚动)。
-  // 参照行:行锚那一行;其余(tail)取上一帧画在视口上沿的那一行 —— 贴底读者补偿后仍在底部,读者刚往上滚、这一帧还没读到时也不跳。
-  // 窗口过后 projectAnchor 的目标恰随补偿平移,被 <1px no-op 守卫跳过 —— 与 #3992 的逐输入重投影交换。
-  // 尺寸变化在三处进来,各自在「坐标被读或被画」之前结清:两帧之间(预取、展开)→ readPhase 在判定用户滚动、
-  // 从当前 virt 重取锚之前;animate 相的 tween → writePhase 开头、投影之前;setVisible 新挂载的行同步量高 →
-  // 挂载之后、写任何 transform / pin 之前。漏掉任一处,那一帧就画出位移,或把位移后的布局记成用户的锚。
-  // 浏览器把 scrollTop 存在自己的像素栅格上(实测 DPR 1 时 10946.231 → 10946),补偿量却是小数(tween 高度)。
-  // 所以写完要读回浏览器真存下的值:expectedScrollTop 以它为准(否则被舍掉的那点残差会在下一次拖动时被算成
-  // 用户位移、被锚吸收,逐帧累加 —— CI 实撞 6 帧累计 2px),残差带进下一次补偿(读者那一行误差 < 1 个像素栅格、不累加)。
-  // `pendingSizeDeltas` is declared next to the committed-tier computation, which clears it on a reseed.
-  let lastTopUnitIndex = -1;
-
-  const applyAboveCompensation = () => {
-    if (pendingSizeDeltas.length === 0) return;
-    const deltas = pendingSizeDeltas;
-    pendingSizeDeltas = [];
-    if (!scrollEl) return;
-    const m = anchor();
-    // The collapse projects both shrinking geometry and the viewport together. An additional
-    // above-row compensation here would first pull it to the conclusion in the same frame.
-    if (activityCollapse?.model === state() && m.kind === 'anchor' && activityCollapse.itemId === m.itemId) return;
-    const ref = m.kind === 'anchor' ? unitIndexOf(m.itemId, m.edge) : lastTopUnitIndex;
-    if (ref < 0) return;
-    let aboveDelta = 0;
-    for (const [i, d] of deltas) if (i < ref) aboveDelta += d;
-    shiftScrollBy(aboveDelta);
-  };
-
-  function shiftScrollBy(delta: number): void {
-    if (delta === 0 || !scrollEl) return;
-    // 平移,不是改写:用户还没被 readPhase 读到的那段移动(live − expected)原样保留,仍会被判成用户滚动。
-    const live = scrollEl.scrollTop;
-    const unread = live - expectedScrollTop;
-    const carried = aboveResidue;
-    writeScrollTop(live + delta + carried);
-    const stored = scrollEl.scrollTop;
-    aboveResidue = expectedScrollTop - stored;
-    expectedScrollTop = stored - unread;
-    // 平滑滚动的目标是文档坐标:上方长高,目标随之平移,否则落点差一个 delta(之后再被投影拽一下)。
-    if (smoothScrolling && smoothScrollTarget !== undefined) {
-      smoothScrollTarget += delta;
-      scrollEl.scrollTo({ top: smoothScrollTarget, behavior: 'smooth' });
-      aboveResidue = 0;
-    }
-    shadowScrollTop = stored;
-  }
+  // queueTotalFlush, onHeightChanged, applyAboveCompensation and shiftScrollBy live in chat-root/height-coalesce.ts.
+  // `scheduler` and `scrollEl` are read when those functions run: the scheduler is created below, the scroll element
+  // is set by its ref on mount.
+  const { onHeightChanged, applyAboveCompensation, shiftScrollBy } = createHeightCoalescer(frame, {
+    get scheduler() { return scheduler; },
+    get scrollEl() { return scrollEl; },
+    anchor,
+    state,
+    unitIndexOf,
+    writeScrollTop,
+  });
 
   // ── Frame scheduler — created EAGERLY (before onMount) ───────────────────
   //
   // Hoisted to component scope so tween arming (from UnitRow createEffects)
   // never hits a null reference. Phases guard on scrollEl for pre-mount safety.
-  let reachStartFired = false;
-  // @@@reach-start-rearm (#2403) — a page shorter than the viewport cannot scroll, so "scrolled away" never re-arms
-  // reach-start: the reader would sit above blank space after one page. New rows re-arm it; an empty older page adds
-  // none, so an exhausted history stops asking.
-  let reachStartRows = '';
-  // Cache to avoid emitting onActiveUserMessageVisibilityChange on every frame.
-  // `undefined` means "not yet emitted" — forces an emit on the first writePhase
-  // and after every model swap.
-  let lastActiveUserVisible: boolean | undefined;
   let lastAtBottom: boolean | undefined;
   let protectionDisposed = false;
   let lastProtection: { model: ChatState; callback: NonNullable<ChatCommands['onViewportProtection']>; value: ViewportProtection } | undefined;
@@ -1348,7 +1235,7 @@ export function ChatRoot(props: ChatRootProps) {
   const emitViewportProtection = (indices: readonly number[]): void => {
     const callback = commands().onViewportProtection;
     if (!callback) { lastProtection = undefined; return; }
-    if (!scrollEl || shadowViewHeight <= 0) return;
+    if (!scrollEl || frame.shadowViewHeight <= 0) return;
     const model = state(), renderedUnits = units();
     const value = collectViewportProtection(indices, index => renderedUnits.at(index), anchor());
     if (lastProtection?.model === model && lastProtection.callback === callback
@@ -1357,7 +1244,7 @@ export function ChatRoot(props: ChatRootProps) {
     // Let a host trim its resident model after this geometry commit has finished.
     queueMicrotask(() => {
       if (protectionDisposed || lastProtection !== report) return;
-      if (skipped || !scrollEl || shadowViewHeight <= 0) { lastProtection = undefined; return; }
+      if (frame.skipped || !scrollEl || frame.shadowViewHeight <= 0) { lastProtection = undefined; return; }
       if (state() !== model || units() !== renderedUnits || commands().onViewportProtection !== callback
         || !sameScrollMode(anchor(), value.anchor)) {
         lastProtection = undefined;
@@ -1368,26 +1255,13 @@ export function ChatRoot(props: ChatRootProps) {
     });
   };
 
-  // Smooth-scroll suppression: when a smooth-scroll animation is in flight,
-  // intermediate scrollTop updates are browser-driven and must not be treated
-  // as user input. While `smoothScrolling` is true, readPhase keeps
-  // expectedScrollTop in sync and skips intent re-derivation.
-  let smoothScrolling = false;
-  let smoothScrollTarget: number | undefined;
-
   // An instant scroll aborts the browser's smooth scroll where it stands; a step it already queued may still land
   // (see the readPhase smooth branch), so `smoothScrolling` stays on without a target until the reader's own input.
   const abortSmoothScroll = () => {
-    if (smoothScrolling && scrollEl) { const at = scrollEl.scrollTop; scrollEl.scrollTop = at; expectedScrollTop = scrollEl.scrollTop; }
-    smoothScrollTarget = undefined;
-    lastUserScrollAt = 0;
+    if (frame.smoothScrolling && scrollEl) { const at = scrollEl.scrollTop; scrollEl.scrollTop = at; frame.expectedScrollTop = scrollEl.scrollTop; }
+    frame.smoothScrollTarget = undefined;
+    frame.lastUserScrollAt = 0;
   };
-
-  // performance.now() of the last real user scroll or smooth-scroll animation
-  // frame. Projection (projectAnchor) is suppressed until SCROLL_SETTLE_MS ms
-  // after this timestamp — covering the whole gesture, not just one frame.
-  // Initialised to 0 so the first write-phase call (no prior scroll) is settled.
-  let lastUserScrollAt = 0;
 
   const emitAtBottom = (value: boolean): void => {
     if (value === lastAtBottom) return;
@@ -1430,7 +1304,7 @@ export function ChatRoot(props: ChatRootProps) {
     return index < us.length ? index : -1;
   };
   const unitInView = (index: number) => {
-    if (!scrollEl || skipped || index < 0) return false;
+    if (!scrollEl || frame.skipped || index < 0) return false;
     const top = virt.top(index) + padTop(), st = scrollEl.scrollTop;
     return top < st + viewHeight() && top + virt.size(index) > st;
   };
@@ -1465,13 +1339,13 @@ export function ChatRoot(props: ChatRootProps) {
     // reads nor writes it then: its frozen scrollTop against the grown model would read as the reader scrolling up, and
     // the tail would turn into an anchor at the spot they left. No reader input reaches a skipped scroller, so the first
     // drawn frame takes the browser's scrollTop as written and projects the intent the reader had.
-    const wasSkipped = skipped;
+    const wasSkipped = frame.skipped;
     // WebView < 105 has no checkVisibility (this runs every frame): there, only a scroller without a box counts as skipped.
-    skipped = !viewShown() || !(typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0);
-    if (skipped) return;
+    frame.skipped = !viewShown() || !(typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0);
+    if (frame.skipped) return;
     if (wasSkipped) {
-      expectedScrollTop = el.scrollTop;
-      needsProject = true;
+      frame.expectedScrollTop = el.scrollTop;
+      frame.needsProject = true;
     }
     foldHeldOutOfView();
     for (const id of pendingBubbleMeasures) {
@@ -1485,16 +1359,16 @@ export function ChatRoot(props: ChatRootProps) {
     const st = el.scrollTop;
     // Capture shadow values for the write phase. These are stable for the
     // entire frame: computeVisible/computePin consume them without re-reading.
-    shadowScrollTop = st;
-    shadowViewHeight = viewHeight();
+    frame.shadowScrollTop = st;
+    frame.shadowViewHeight = viewHeight();
     // @@@clamp-is-not-a-reader — the position we left is past the end: content got shorter, or the end rounds below it, and the
     // browser put scrollTop at the end. Nobody scrolled. A reader's step up from a position that still exists is a step up.
-    if (st < expectedScrollTop) {
+    if (st < frame.expectedScrollTop) {
       const end = el.scrollHeight - el.clientHeight;
       // `end` is scrollHeight rounded to a whole CSS pixel, so a position within half a pixel of it may still exist.
-      if (expectedScrollTop > end + 0.5 && st >= end - 1) expectedScrollTop = st;
+      if (frame.expectedScrollTop > end + 0.5 && st >= end - 1) frame.expectedScrollTop = st;
     }
-    const userDelta = st - expectedScrollTop;
+    const userDelta = st - frame.expectedScrollTop;
     setScrollVelocity(userDelta);
 
     // Smooth-scroll suppression: while a smooth scroll animation is in flight
@@ -1502,29 +1376,29 @@ export function ChatRoot(props: ChatRootProps) {
     // sync so we don't misread intermediate frames as user scrolls.
     // Treat animation frames identically to user scrolls for settle-window
     // purposes so projectAnchor never fights an in-flight animation.
-    const target = smoothScrollTarget;
-    if (smoothScrolling && target !== undefined) {
-      lastUserScrollAt = performance.now();
-      expectedScrollTop = st;
-      if (Math.abs(st - target) < 1) { smoothScrollTarget = undefined; needsProject = true; }
+    const target = frame.smoothScrollTarget;
+    if (frame.smoothScrolling && target !== undefined) {
+      frame.lastUserScrollAt = performance.now();
+      frame.expectedScrollTop = st;
+      if (Math.abs(st - target) < 1) { frame.smoothScrollTarget = undefined; frame.needsProject = true; }
       schedulePrefetch();
       return;
     }
 
-    if (smoothScrolling) {
+    if (frame.smoothScrolling) {
       // No target = aborted by a model swap (#6578): the browser may still land the aborted animation's step on any
       // later frame. Such a delta is absorbed and the new intent re-projected, until the reader's own input (onReaderInput).
       if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
-        expectedScrollTop = st;
-        needsProject = true;
+        frame.expectedScrollTop = st;
+        frame.needsProject = true;
       }
     } else if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
-      activityCollapse = null;
+      frame.activityCollapse = null;
       // Only re-derive intent when the user actually moved the scrollbar.
       // Use USER_SCROLL_EPSILON to filter sub-pixel self-write rounding so the
       // arithmetic clamp in writeScrollTop is never misread as a user scroll.
-      lastUserScrollAt = performance.now();
-      expectedScrollTop = st;
+      frame.lastUserScrollAt = performance.now();
+      frame.expectedScrollTop = st;
       const nowAtBottom = userDelta > 0 && maxScrollTop() - st <= SCROLL_END_EPSILON_PX;
       const prevAnchor = anchor();
       const prevAtBottom = prevAnchor.kind === 'tail';
@@ -1550,19 +1424,19 @@ export function ChatRoot(props: ChatRootProps) {
 
     const rendered = units();
     const rows = `${rendered.length}\u0000${rendered.at(0)?.id ?? ''}`;
-    if (rows !== reachStartRows) { reachStartRows = rows; reachStartFired = false; }
+    if (rows !== frame.reachStartRows) { frame.reachStartRows = rows; frame.reachStartFired = false; }
     // @@@older-pages-for-a-reader — the pages above are for a reader who goes up. One who stays on the newest end
     // (just opened, following the tail) asks for none; over a device link that page is half a megabyte competing with
     // the first screen. Rows that do not fill the viewport still ask: there is nothing to scroll (#2403).
     // Fill is read from the canvas (estimates included), not scrollHeight: before the first layout that equals the viewport.
-    const readingUp = anchor().kind !== 'tail' || (rendered.length > 0 && virt.total() <= shadowViewHeight);
-    if (readingUp && st <= Math.max(REACH_START_THRESHOLD_PX, OLDER_PAGE_AHEAD_SCREENS * shadowViewHeight)) {
-      if (!reachStartFired) {
-        reachStartFired = true;
+    const readingUp = anchor().kind !== 'tail' || (rendered.length > 0 && virt.total() <= frame.shadowViewHeight);
+    if (readingUp && st <= Math.max(REACH_START_THRESHOLD_PX, OLDER_PAGE_AHEAD_SCREENS * frame.shadowViewHeight)) {
+      if (!frame.reachStartFired) {
+        frame.reachStartFired = true;
         showOlderPageLoading(props.onReachStart?.());
       }
     } else {
-      reachStartFired = false;
+      frame.reachStartFired = false;
     }
 
     schedulePrefetch();
@@ -1579,7 +1453,7 @@ export function ChatRoot(props: ChatRootProps) {
   //   - Zero signal writes on stable frames (snapshot diff + equals guards).
 
   function commit(next: LayoutSnapshot, nextVisible: number[]): void {
-    const prev = lastLayout;
+    const prev = frame.lastLayout;
 
     // Canvas height — write only when changed.
     if (!prev || prev.canvasHeight !== next.canvasHeight) {
@@ -1596,13 +1470,13 @@ export function ChatRoot(props: ChatRootProps) {
       if (el) placeRow(el, idx, virt.top(idx) + pt);
     }
 
-    lastLayout = next;
+    frame.lastLayout = next;
   }
 
   const writePhase = (): boolean => {
-    if (skipped) return false; // @@@skipped-scroller
-    if (totalDirty) {
-      totalDirty = false;
+    if (frame.skipped) return false; // @@@skipped-scroller
+    if (frame.totalDirty) {
+      frame.totalDirty = false;
       setTotalHeight(virt.total());
     }
     applyAboveCompensation();
@@ -1618,14 +1492,14 @@ export function ChatRoot(props: ChatRootProps) {
     // projection fires after the window without any further events.
     // request() does not increment the converge counter, so it cannot trip
     // the MAX_CONVERGE halt in the frame scheduler.
-    if (needsProject) {
-      const settled = performance.now() - lastUserScrollAt > SCROLL_SETTLE_MS;
+    if (frame.needsProject) {
+      const settled = performance.now() - frame.lastUserScrollAt > SCROLL_SETTLE_MS;
       if (settled) {
-        needsProject = false;
+        frame.needsProject = false;
         projectAnchor(anchor());
         // projectAnchor flushed canvas height and wrote scrollTop; re-capture
         // shadow scrollTop so computeVisible/computePin use the projected value.
-        if (scrollEl) shadowScrollTop = scrollEl.scrollTop;
+        if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
       } else {
         scheduler.request();
       }
@@ -1639,18 +1513,18 @@ export function ChatRoot(props: ChatRootProps) {
     // tail, the rows are mounted first without unmounting any (a row unmounted and mounted again in one flush
     // loses its node, #2296), the total and the tail are settled, and only then the set is trimmed.
     // An anchor needs none of this: rows above it are settled by the above-compensation, its own row does not move.
-    const followingTail = anchor().kind === 'tail' && performance.now() - lastUserScrollAt > SCROLL_SETTLE_MS;
+    const followingTail = anchor().kind === 'tail' && performance.now() - frame.lastUserScrollAt > SCROLL_SETTLE_MS;
     // Rows mounting here measure synchronously; settle their deltas before any
     // row position is computed from the new geometry.
-    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible) : nextVisible);
+    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible, units().length, virt) : nextVisible);
     applyAboveCompensation();
     if (followingTail) {
-      if (totalDirty && needsProject) {
-        totalDirty = false;
+      if (frame.totalDirty && frame.needsProject) {
+        frame.totalDirty = false;
         setTotalHeight(virt.total());
-        needsProject = false;
+        frame.needsProject = false;
         projectAnchor(anchor());
-        if (scrollEl) shadowScrollTop = scrollEl.scrollTop;
+        if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
         nextVisible = computeVisible();
       }
       setVisible(nextVisible);
@@ -1665,14 +1539,14 @@ export function ChatRoot(props: ChatRootProps) {
     commit(next, nextVisible);
     emitViewportProtection(nextVisible);
 
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - shadowScrollTop <= SCROLL_END_EPSILON_PX);
-    lastTopUnitIndex = virt.findIndex(Math.max(0, shadowScrollTop - pt));
+    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
+    frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
 
     // Emit active-user-message visibility change when the state flips.
     if (props.onActiveUserMessageVisibilityChange) {
-      const visible = computeActiveUserVisible(shadowScrollTop, shadowViewHeight, pt);
-      if (visible !== lastActiveUserVisible) {
-        lastActiveUserVisible = visible;
+      const visible = computeActiveUserVisible(frame.shadowScrollTop, frame.shadowViewHeight, pt);
+      if (visible !== frame.lastActiveUserVisible) {
+        frame.lastActiveUserVisible = visible;
         props.onActiveUserMessageVisibilityChange(visible);
       }
     }
@@ -1741,7 +1615,7 @@ export function ChatRoot(props: ChatRootProps) {
     finalReplyId();
     latestConversationMessageId();
     backgroundAttachment();
-    needsProject = true;
+    frame.needsProject = true;
     scheduler.request();
   });
 
@@ -1819,8 +1693,8 @@ export function ChatRoot(props: ChatRootProps) {
       setAnchor({ kind: 'anchor', itemId: firstUnit.itemId, edge: 'top', offset: -padTop() });
     }
     if (opts?.behavior === 'smooth') {
-      smoothScrolling = true;
-      smoothScrollTarget = 0;
+      frame.smoothScrolling = true;
+      frame.smoothScrollTarget = 0;
       el.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
       writeScrollTop(0);
@@ -1835,8 +1709,8 @@ export function ChatRoot(props: ChatRootProps) {
     // Already there: no animation. A smooth scroll of zero length still opened the settle window, and the rows of the
     // send that asked for it (the composer returns the reader to the end) waited it out below the view, ~120 ms.
     if (opts?.behavior === 'smooth' && target - el.scrollTop > SCROLL_END_EPSILON_PX) {
-      smoothScrolling = true;
-      smoothScrollTarget = target;
+      frame.smoothScrolling = true;
+      frame.smoothScrollTarget = target;
       el.scrollTo({ top: target, behavior: 'smooth' });
     } else {
       writeScrollTop(target);
@@ -1853,7 +1727,7 @@ export function ChatRoot(props: ChatRootProps) {
       if (resetActivityOnInput(state(), input, viewState())) {
         // Received/reconciled inputs may update folds, never the reader's scroll intent.
         // The host's local send action selects its scroll mode before asynchronous work.
-        needsProject = true;
+        frame.needsProject = true;
         scheduler.request();
       }
     });
@@ -1916,8 +1790,8 @@ export function ChatRoot(props: ChatRootProps) {
     }
 
     if (behavior === 'smooth') {
-      smoothScrolling = true;
-      smoothScrollTarget = t0;
+      frame.smoothScrolling = true;
+      frame.smoothScrollTarget = t0;
       el.scrollTo({ top: t0, behavior: 'smooth' });
     } else {
       writeScrollTop(t0);
@@ -2014,7 +1888,7 @@ export function ChatRoot(props: ChatRootProps) {
     // including after landing or a model swap, and must not replace the current reading intent.
     const doc = el.ownerDocument;
     const onReaderInput = () => {
-      if (smoothScrolling) { abortSmoothScroll(); smoothScrolling = false; }
+      if (frame.smoothScrolling) { abortSmoothScroll(); frame.smoothScrolling = false; }
     };
     const readerInputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
     for (const type of readerInputs) doc.addEventListener(type, onReaderInput, { capture: true, passive: true });
@@ -2032,8 +1906,8 @@ export function ChatRoot(props: ChatRootProps) {
     // in between is drawn short of the bottom by the change (the phone composer arriving under a conversation that
     // is reopened: one frame 90 px short, then a jump). A reader following the tail is settled here, in this frame.
     const settleTailNow = () => {
-      if (skipped || anchor().kind !== 'tail' || props.stickToBottom === false) return;
-      if (smoothScrolling || performance.now() - lastUserScrollAt <= SCROLL_SETTLE_MS) return;
+      if (frame.skipped || anchor().kind !== 'tail' || props.stickToBottom === false) return;
+      if (frame.smoothScrolling || performance.now() - frame.lastUserScrollAt <= SCROLL_SETTLE_MS) return;
       writeScrollTop(maxScrollTop());
     };
     // @@@view-height-at-mount (#6578) — read now: the RO's first delivery lands after rAF, i.e. after attach() below projected against the 600 seed.
@@ -2124,7 +1998,7 @@ export function ChatRoot(props: ChatRootProps) {
               : [units().at(activity.index)?.itemId ?? id, headerOffset];
             abortSmoothScroll();
             setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
-            if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) activityCollapse = { model: state(), id, itemId };
+            if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
           }
           else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
           viewState().toggleCollapsed(id);
@@ -2151,7 +2025,7 @@ export function ChatRoot(props: ChatRootProps) {
       const onVisibilityChange = () => {
         if (!document.hidden) {
           scheduler.forceReconcile(() => {
-            totalDirty = true;
+            frame.totalDirty = true;
           });
         }
       };
@@ -2180,14 +2054,14 @@ export function ChatRoot(props: ChatRootProps) {
         (next) => {
           // Reset visibility cache so the next writePhase re-emits for the new
           // conversation, even if the boolean value happens to be the same.
-          lastActiveUserVisible = undefined;
+          frame.lastActiveUserVisible = undefined;
           lastAtBottom = undefined;
           setAnchorSignal(next.scroll.get());
           // A gesture or smooth scroll on the outgoing model must not hold this projection back.
           abortSmoothScroll();
-          needsProject = true;
+          frame.needsProject = true;
           scheduler.forceReconcile(() => {
-            totalDirty = true;
+            frame.totalDirty = true;
           });
         },
         { defer: true }
@@ -2196,7 +2070,7 @@ export function ChatRoot(props: ChatRootProps) {
 
     // Force an initial reconcile pass so the scheduler runs once on attach.
     scheduler.forceReconcile(() => {
-      totalDirty = true;
+      frame.totalDirty = true;
     });
   });
 

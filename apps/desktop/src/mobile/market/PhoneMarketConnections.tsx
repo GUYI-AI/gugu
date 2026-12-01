@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { UNKNOWN } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'

@@ -6,9 +6,9 @@ import { connectionBridge, connectionRoute } from '@/lib/connectionBridge'
 import { refreshTag, refreshTagOn, replica, useReplica, type Reading } from '@/lib/replica'
 import { isTooOld, libraryHostOf } from '@/session/renderer/features/library/library-host'
 import type { rpc } from '@/session/renderer/lib/ipc'
-import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { connectionNeedsConfirmation } from './connection-application-status'
-import { connectionReadDelay } from './connection-read-policy'
+import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { CONNECTIONS_CHANGED } from './owner-connection-metadata'
 
 /**

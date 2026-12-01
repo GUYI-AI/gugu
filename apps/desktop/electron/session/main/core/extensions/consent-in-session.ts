@@ -21,11 +21,11 @@ import { closeExtensionInstallConsent, requestExtensionInstallConsent } from './
  */
 export const IN_USE_IDLE_SECONDS = 60;
 
-type SessionTimelineService = typeof import('@main/core/asks');
+type SessionTimelineService = Pick<typeof import('@main/core/asks'), 'ask'> & Pick<typeof import('@main/core/session-timeline/service'), 'respond'>;
 
 interface ConsentInSessionDependencies {
   /** The session timeline's `ask` and `respond`: the one place the ask is kept and every surface's answer settles it. */
-  timeline: () => Promise<Pick<SessionTimelineService, 'ask' | 'respond'>>;
+  timeline: () => Promise<SessionTimelineService>;
   /** Seconds since the last keyboard or mouse input on this computer. */
   idleSeconds: () => number;
   /** This computer's window; null on a Gugu server (no window — the session's approval is the only ask). */
@@ -46,7 +46,10 @@ function inUseTestHook(): InUseTestHook | null {
 }
 
 const defaults: ConsentInSessionDependencies = {
-  timeline: () => import('@main/core/asks'),
+  timeline: async () => {
+    const [a, s] = await Promise.all([import('@main/core/asks'), import('@main/core/session-timeline/service')]);
+    return { ask: a.ask, respond: s.respond };
+  },
   idleSeconds: () => inUseTestHook()?.idleSeconds ?? powerMonitor.getSystemIdleTime(),
   // A Gugu server (GUGU_SERVER_MODE, embedded-boot's HEADLESS_SERVER) has no window to draw it in.
   window: process.env.GUGU_SERVER_MODE === '1'

@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { WORKSPACE_WRITE_FORCE } from '@gugu/session-core/session-record/contract';
 import { createWorkspaceUploads } from '../files/workspace-transfer';
+import { FOLDER_PACKAGE_MAX_BYTES } from '@shared/extensions/host-actions';
 
 /**
  * #7290 An App package the owner's other machine sends here for `app_install { device, source_dir }`: its bytes come
@@ -12,7 +13,6 @@ import { createWorkspaceUploads } from '../files/workspace-transfer';
  * It stays for both install calls (the ask, then the install of what the person agreed to) and goes once the install
  * is answered; anything left (the person declined) is swept after an hour, when the next package starts arriving.
  */
-export const FOLDER_PACKAGE_MAX_BYTES = 25 * 1024 * 1024;
 const KEPT_MS = 60 * 60 * 1000;
 const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

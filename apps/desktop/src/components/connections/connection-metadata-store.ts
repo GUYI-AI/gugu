@@ -1,5 +1,5 @@
 import { ConnectionError } from '@gugu/core/cloud/connections'
-import type { ConnectionMetadataChange, ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataChange, ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 
 export type ConnectionMetadataCache = {
   peek(): ConnectionMetadataSnapshot | undefined

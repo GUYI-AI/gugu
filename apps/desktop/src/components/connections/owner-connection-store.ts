@@ -1,5 +1,5 @@
 import { ConnectionError, type ConnectionClient, type ConnectionSnapshot } from '@gugu/core/cloud/connections'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from './connection-metadata'
+import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 import { createConnectionMetadataStore, type ConnectionMetadataCache } from './connection-metadata-store'
 import { assertConnectionApplicationAvailable } from './connection-action-guard'
 

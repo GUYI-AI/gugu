@@ -17,7 +17,6 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionMcpServer,
-  SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 import { extensionSkillFolderName } from '@gugu/session-core/agents/plugins';
 import { stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
@@ -27,6 +26,7 @@ import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
+import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
 const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
 const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
@@ -384,14 +384,6 @@ export const claudeSessionBundleDescriptor = {
     // cron 落回基类:咕咕这边找不到接通的证据。
   },
 } satisfies SessionBundleDescriptor;
-
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function deliveredPromptBlocks(blocks: SessionPromptBlocks): (keyof SessionPromptBlocks)[] {
-  return (['platform', 'identity'] as const).filter((key) => Boolean(blocks[key]));
-}
 
 /**
  * 终端腿的系统提示载体 —— 正文落盘,argv 上**只有一条路径**。

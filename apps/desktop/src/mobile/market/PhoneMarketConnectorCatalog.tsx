@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { useTranslation } from 'react-i18next'
 import type { ConnectedApp } from '@/components/connections/connected-apps'
 import { connectedAppsCatalog, type AppCategoryId } from '@/components/connections/connected-app-catalog'

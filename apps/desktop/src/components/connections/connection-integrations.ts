@@ -1,6 +1,6 @@
 import { integrationIcons } from '@gugu/session-plugins/integration-icons'
 import { builtinIntegrationSummary, readIntegrationCatalogMetadata } from '@gugu/session-plugins/integration-summaries'
-import { connectionMetadataCollection, type ConnectionMetadataStore, type ConnectionMetadataItem, type ConnectionMetadataSnapshot } from '../connections/connection-metadata'
+import { connectionMetadataCollection, type ConnectionMetadataStore, type ConnectionMetadataItem, type ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 import { ConnectionError } from '@gugu/core/cloud/connections'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { connectionMetadataView } from '../connections/connection-metadata-view'

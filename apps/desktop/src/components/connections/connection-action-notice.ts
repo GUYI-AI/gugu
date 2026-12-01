@@ -1,5 +1,5 @@
 import { notify } from '@/lib/notices'
-import './connection-copy'
+import '@/lib/connection-copy'
 
 let sequence = 0
 const reported = new WeakMap<object,{ sequence: number; key: string }>()

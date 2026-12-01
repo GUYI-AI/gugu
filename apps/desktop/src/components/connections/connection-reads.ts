@@ -1,7 +1,7 @@
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { replica } from '@/lib/replica'
 import { withConnectionReadDeadline } from '@gugu/core/cloud/connectionRead'
-import { connectionMetadataKey, type ConnectionMetadataStore } from './connection-metadata'
+import { connectionMetadataKey, type ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { peekConnectionIntegration, readConnectionIntegration } from './connection-integrations'
 
 // Live stores the key-only replicas below find by key; an unregistered key is a failed read (❌ a hang).

@@ -1,4 +1,4 @@
-import type { ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { builtinIntegrationSummary } from '@gugu/session-plugins/integration-summaries'
 import { useReplicas } from '@/lib/replica'
