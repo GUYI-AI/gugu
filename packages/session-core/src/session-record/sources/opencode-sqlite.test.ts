@@ -186,6 +186,22 @@ describe('opencode sqlite 记录源', () => {
     expect(userTexts[0]).not.toBe(agentTexts[0]);
   });
 
+  it("numbers the agent's messages as its ACP agent streams them live: text by message id, reasoning by part id", async () => {
+    // opencode 1.19.6 `handlePartDelta`: agent_message_chunk carries the part's `messageID`, agent_thought_chunk its `partID`.
+    const { dbPath, fixture } = await stage((fixture) => {
+      const text = fixture.parts.find(row => JSON.parse(row.data).type === 'text' && fixture.messages.some(m => m.id === row.message_id && JSON.parse(m.data).role === 'assistant'))!;
+      fixture.parts.push({ ...text, id: 'prt_reasoning_1', data: JSON.stringify({ type: 'reasoning', text: 'thinking it over' }) });
+    });
+    const entries = await start(createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: fixture.session.id, roots: [dbPath] }));
+    const agent = fixture.messages.find(row => JSON.parse(row.data).role === 'assistant' && fixture.parts.some(part => part.message_id === row.id && JSON.parse(part.data).type === 'text'))!;
+    const ids = entries.map(entry => entry.event).filter(event => event.kind === 'message' || event.kind === 'thinking')
+      .map(event => [event.kind === 'message' ? event.role : 'thinking', (event as { messageId: string }).messageId]);
+    expect(ids).toContainEqual(['assistant', agent.id]);
+    expect(ids).toContainEqual(['thinking', 'prt_reasoning_1']);
+    // The person's message id never reaches ACP; their parts keep the record's own.
+    expect(ids.filter(([role]) => role === 'user').every(([, id]) => id!.startsWith('opencode:prt_'))).toBe(true);
+  });
+
   describe('接到 timeline 上', () => {
     const POLL_INTERVAL_MS = 100;
 
@@ -490,7 +506,8 @@ describe('mimocode 库(opencode 族)', () => {
     disposers.push(() => timeline.dispose());
     const turns = timeline.getSnapshot().turns;
     expect(turns).toHaveLength(1);
-    expect(turns[0].outcome?.kind).toBe('error');
+    const error = (JSON.parse(assistant.data) as { error: { data: { message: string; statusCode: number } } }).error.data;
+    expect(turns[0].outcome).toMatchObject({ kind: 'error', said: `${error.message} (HTTP ${error.statusCode})` });
   });
 
   it('主 agent 每一轮都有结局', async () => {
@@ -533,7 +550,11 @@ describe('mimocode 库(opencode 族)', () => {
     const all = await startAll(
       createOpencodeSqliteSource({ harness: 'opencode', providerSessionId: sessions[1].session.id, agentId: 'main', roots: [dbPath] })
     );
-    expect(boundaryEntries(all).map((entry) => entry.boundary)).toEqual([{ kind: 'turn_failed' }]);
+    // The rebuilt turn keeps what the gateway said and the status it answered with, as the live failure does.
+    const assistant = sessions[1].messages.find((row) => (JSON.parse(row.data) as { role: string }).role === 'assistant')!;
+    const said = (JSON.parse(assistant.data) as { error: { data: { message: string; statusCode: number } } }).error.data;
+    expect(boundaryEntries(all).map((entry) => entry.boundary))
+      .toEqual([{ kind: 'turn_failed', detail: said.message, status: said.statusCode }]);
   });
 });
 

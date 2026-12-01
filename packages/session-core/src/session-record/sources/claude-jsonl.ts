@@ -5,7 +5,7 @@ import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
-import { readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
+import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readClaudeRecord, type ClaudeRecordItem } from '@gugu/core/local/agent/transcriptSources/claudeCode';
 
 import {
   type RecordEntry,
@@ -42,8 +42,8 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。 */
-const CLAUDE_RESUME_VERSION = 7;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
+const CLAUDE_RESUME_VERSION = 9;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -58,6 +58,10 @@ type ClaudeResumeData = {
   consumedFiles?: Array<[string, number]>;
   /** The conversation tree's forks and newest line (`record-tree.ts`). */
   forks?: RecordFork[];
+  /** A compaction the person asked for, held for their `/compact` line, or that line held for its output (`withCompaction`). */
+  compaction?: RecordEntry | null;
+  /** An automatic compaction's summary line → that compaction (`withCompaction`). */
+  summaries?: Record<string, string>;
   leaf?: string | null;
 };
 
@@ -86,13 +90,17 @@ export function createClaudeJsonlSource(
 }
 
 /** The decoder state a fill read notes before each line (`RecordEntry.state`) and a fill from there restores. */
-type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots'>;
+type ClaudeFillState = Pick<ClaudeResumeData, 'lastUuid' | 'launches' | 'childRoots' | 'compaction' | 'summaries'>;
 
 /** Entries per delivery while releasing the initial read, so one delivery stays short. */
 
 class ClaudeJsonlSource implements SessionRecordSource {
   private readonly warn: RecordSourceWarn;
   private launches: Record<string, Launch> = {};
+  /** See `withCompaction`. */
+  private compaction: RecordEntry | null = null;
+  /** See `withCompaction`. Replaced, never changed in place: a fill read's per-line state shares it. */
+  private summaries: Record<string, string> = {};
   /** 这份记录里起过的后台命令的任务 id:它们的 `<task-notification>` 才写成「跑完了」。 */
   private backgroundTasks = new Set<string>();
   childRoots: Record<string, string[]> = {};
@@ -168,6 +176,9 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.openReader(path, events);
       this.resetTree();
       this.held = [];
+      // A whole read starts with nothing held (fullRead itself is frozen legacy-read debt).
+      this.compaction = null;
+      this.summaries = {};
       await this.fullRead(path);
       if (!this.tree.fresh || this.stopped) return;
     }
@@ -197,6 +208,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 先清去重表再转发：TailReader 在 onRestart 之后紧接着把整份文件当"新行"送进来，
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.launches = {};
+          this.compaction = null;
+          this.summaries = {};
           this.childRoots = {};
           this.seenUuids = new Set();
           this.lastUuid = null;
@@ -237,6 +250,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
+    this.compaction = data.compaction ?? null;
+    this.summaries = data.summaries ?? {};
     this.childRoots = data.childRoots;
     this.seenUuids = new Set(data.seenUuids);
     this.lastUuid = data.lastUuid;
@@ -273,6 +288,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
       seenUuids: [...this.seenUuids],
       lastUuid: this.lastUuid,
       launches: this.launches,
+      compaction: this.compaction,
+      summaries: this.summaries,
       childRoots: this.childRoots,
       consumedFiles: [...this.consumedFiles],
       forks: this.tree.forks,
@@ -371,7 +388,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     const path = this.reader?.currentPath;
     emitJsonLines(lines, 'claude', this.warn, (entries) => this.held ? this.held.push(entries) : events.onEntries(entries), this.options?.fill ? (record) => {
       // A fill read: every entry carries the state its line was decoded from, so a later read can start at that line.
-      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots };
+      const before: ClaudeFillState = { lastUuid: this.lastUuid, launches: this.launches, childRoots: this.childRoots, compaction: this.compaction, summaries: this.summaries };
       const entries = this.decodeLine(record);
       for (const entry of entries) entry.state = before;
       return entries;
@@ -401,6 +418,66 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.held = null;
     const pause = readSlices();
     for (const batch of held) await deliverInSlices(batch, (slice) => events.onEntries(slice), () => this.stopped, pause);
+  }
+
+  /**
+   * The person's `/compact` as one turn: Claude writes the compaction it ran first (a manual `compact_boundary`, the
+   * summary), then their command line. The compaction is held for that line, which then opens the turn, holds the
+   * compaction and ends it. A held compaction that meets anything else is let out where it was. A `/compact` line no
+   * compaction came before is one Claude turned down ("Not enough messages to compact."): the line is held for the
+   * command's output, which ends the turn as a failed compaction (that output is why); a line that meets anything else
+   * first stays unread.
+   * A compaction's summary is its own, not a line of the conversation: an automatic one's by the line its boundary names
+   * (`summaries`), a held one's as the next summary line. That line lets out nothing, or the held compaction would leave
+   * its turn early.
+   */
+  private withCompaction(record: Record<string, unknown>, uuid: string, entries: RecordEntry[]): RecordEntry[] {
+    const compaction = entries.find((entry) => entry.event?.kind === 'compaction');
+    const anchor = claudeCompactAnchor(record);
+    if (anchor && compaction?.event?.kind === 'compaction') this.summaries = { ...this.summaries, [anchor]: compaction.event.compactionId };
+    const summary = claudeCompactSummary(record);
+    if (summary !== null) {
+      const named = this.summaries[uuid];
+      const at = parseTimestamp(record.timestamp);
+      if (named) return [{ key: `claude:${uuid}`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction_summary_chunk', compactionId: named, text: summary } }];
+      const holding = this.compaction;
+      if (holding?.event?.kind === 'compaction') {
+        const event: NormalizedEvent = { ...holding.event, summary };
+        this.compaction = { key: holding.key, ...(holding.at !== undefined ? { at: holding.at } : {}), ...(holding.position !== undefined ? { position: holding.position } : {}), event };
+        return [];
+      }
+    }
+    if (compaction?.event?.kind === 'compaction' && compaction.event.trigger === 'manual') {
+      this.compaction = compaction;
+      return entries.filter((entry) => entry !== compaction);
+    }
+    const held = this.compaction;
+    if (claudeCompactCommand(record) !== null) {
+      if (held?.event?.kind !== 'compaction') {
+        this.compaction = entries.find((entry) => entry.event?.kind === 'message') ?? null;
+        return [];
+      }
+      this.compaction = null;
+      const at = parseTimestamp(record.timestamp);
+      // The person sent it when the compaction began: its end, less how long it took (`compactMetadata.durationMs`).
+      const took = held.event?.kind === 'compaction' ? held.event.durationMs : undefined;
+      const sent = held.at !== undefined && took !== undefined ? held.at - took : undefined;
+      return [...entries.map((entry) => (sent !== undefined && entry.event?.kind === 'message' ? { ...entry, at: sent } : entry)), { ...held, key: `claude:${uuid}#compaction` },
+        boundaryEntry(`claude:${uuid}`, at, { kind: 'turn_end', stopReason: 'end_turn', messageId: uuid })];
+    }
+    if (held?.event?.kind === 'message') {
+      this.compaction = null;
+      const output = localCommandOutput(record);
+      if (output === null) return entries;
+      const at = parseTimestamp(record.timestamp);
+      // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak).
+      const failed: RecordEntry = { key: `claude:${uuid}#compaction`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction',
+        compactionId: held.event.messageId ?? uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
+      return [held, failed, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(held.event.messageId ? { messageId: held.event.messageId } : {}) })];
+    }
+    if (!held || entries.length === 0) return entries;
+    this.compaction = null;
+    return [held, ...entries];
   }
 
   private decodeRecord(record: Record<string, unknown>): RecordEntry[] {
@@ -439,7 +516,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     }
     // The launch result supplies the native identity; keep its call paired until then,
     // as the Codex source does for collaboration calls and activity records.
-    const decoded = decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid);
+    const decoded = this.withCompaction(record, uuid, decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid));
     return [...decoded.flatMap((entry): RecordEntry[] => {
       const event = entry.event;
       if (!event || (event.kind !== 'tool_call' && event.kind !== 'tool_update')) return [entry];
@@ -678,6 +755,10 @@ function toEvent(item: ClaudeRecordItem, messageId: string | null, steering = fa
       return item.text ? { kind: 'message', role: item.role, messageId, text: item.text, ...(steering && item.role === 'user' ? { steering: true } : {}) } : { kind: 'ignored' };
     case 'thinking':
       return item.text ? { kind: 'thinking', messageId, text: item.text } : { kind: 'ignored' };
+    case 'compaction':
+      return { kind: 'compaction', compactionId: item.id, status: 'completed', trigger: item.trigger,
+        ...(item.preTokens !== undefined ? { preTokens: item.preTokens } : {}), ...(item.postTokens !== undefined ? { postTokens: item.postTokens } : {}),
+        ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) };
     case 'tool_use':
       return toolCallStart(item.id, item.name, claudeToolKind(item.name), item.input);
     case 'tool_result': {
@@ -746,4 +827,16 @@ function withRevertPoint(entries: RecordEntry[], node: RecordNode): RecordEntry[
   if (node.kind !== 'prompt' || node.parent === null) return entries;
   return entries.map((entry) => hasEvent(entry) && entry.event.kind === 'message' && entry.event.role === 'user'
     ? { ...entry, event: { ...entry.event, revertAnchor: node.id, revertFiles: true as const } } : entry);
+}
+
+/**
+ * A local command's output line: Claude's `system` `local_command` line, or a person line holding
+ * `<local-command-stdout>`. Its text without the tags, or null for any other line.
+ */
+function localCommandOutput(record: Record<string, unknown>): string | null {
+  const message = record.message as { content?: unknown } | undefined;
+  const raw = record.type === 'system' ? record.content : message?.content;
+  const content = typeof raw === 'string' ? raw : Array.isArray(raw) ? (raw as Array<{ text?: unknown }>).map((part) => (typeof part.text === 'string' ? part.text : '')).join('') : '';
+  if (record.type === 'system' ? record.subtype !== 'local_command' : record.type !== 'user' || !content.trimStart().startsWith('<local-command-stdout>')) return null;
+  return content.replace(/<\/?local-command-std(?:out|err)>/g, '').trim();
 }

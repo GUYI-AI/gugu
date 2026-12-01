@@ -37,7 +37,7 @@ function openDatabase(indexedDb: IDBFactory): Promise<IDBDatabase> {
     }
     if (event.oldVersion < 2) db.createObjectStore(RETIRED_ACCOUNTS, { keyPath: 'accountId' })
     if (event.oldVersion < 3) {
-      // The desktop's session migration 0061, the same step: coverage stored before event numbers is as of none
+      // The desktop's session migration 0062, the same step: coverage stored before event numbers is as of none
       // (im-message-store @@@range-ev), and my agents' names move to their own overlay (@@@mine-overlay).
       if (event.oldVersion >= 1) opening.transaction!.objectStore('ranges').clear()
       db.createObjectStore('overlays', { keyPath: ['accountId', 'chatId', 'messageId'] })

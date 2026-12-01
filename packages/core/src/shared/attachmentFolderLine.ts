@@ -3,12 +3,19 @@ import { groupFileLink } from './ui/guguLink'
 
 /**
  * What an agent reads about an attachment that is a file of its chat's folder — in a delivery, message_history and
- * message_download_file alike: which file and version it is, and how to send it again or send a changed one, so a
- * change becomes that file's next version and never a new copy.
+ * message_download_file alike: which file it is, and how to send it again or send a changed one, so a change becomes that
+ * file's next version and never a new copy. With a version it is that snapshot (a message's attachment stays what was
+ * sent); a change starts from the file as it is now, whose link carries the stamp file_put hands back (gugu-dev#1865).
+ * With a stamp it is the file as it was just read: its link is the one a change goes back with.
  */
-export function attachmentFolderLine(itemId: string, version: number): string {
+export function attachmentFolderLine(itemId: string, version?: number, stamp?: string): string {
+  if (stamp) {
+    const file = groupFileLink(itemId, { stamp })
+    return `[Folder file ${file}, as it is now — changed it: file_put {file: "${file}", file_path} makes your file its next version (message_send with the same file and file_path also posts it), never a new copy; refused if someone changed it since you read it]`
+  }
   const file = groupFileLink(itemId, { version })
-  return `[Folder file ${file} — show it again: message_send {file: "${file}"}; changed it: file_put {file: "${file}", file_path} makes your file its next version (message_send with the same file and file_path also posts it), never a new copy]`
+  const now = groupFileLink(itemId)
+  return `[Folder file ${file} — show it again: message_send {file: "${file}"}; to change the file: message_download_file {file: "${now}"} gives it as it is now and the link file_put takes for your next version, never a new copy]`
 }
 
 /**

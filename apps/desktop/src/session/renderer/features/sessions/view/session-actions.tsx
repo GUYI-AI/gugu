@@ -98,7 +98,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           pinned: session.data.isPinned === true,
           setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
         });
-        const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: session.data.parentSessionId, isPinnedToSidebar: session.data.isPinnedToSidebar });
+        const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: session.data.isPinnedToSidebar });
         const harness = agents?.find((agent) => agent.id === session.data.providerId);
         const run: Partial<Record<SessionMenuAction, () => void>> = {
           pin: () => pin.setPinned(!pin.pinned),

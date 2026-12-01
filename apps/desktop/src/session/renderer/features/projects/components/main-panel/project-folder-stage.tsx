@@ -16,10 +16,10 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { foldersInScope, machineOfKey, scopeKey, useProjectRunMachine } from './project-run-machine';
-import { ProjectFolderCard, shortHome, type AttachMachine, type FolderCardMachine } from './project-folder-card';
+import { ProjectFolderCard, shortHome, type AttachMachine, type FolderCardMachine, type FolderCardHeader } from './project-folder-card';
 import { linkFolderOnMachine, planAttach } from '@shared/core/projects/project-attach-flow';
 import { projectLinkDeps } from '@renderer/features/projects/project-link-deps';
-import { MAX_PROJECT_FOLDERS, useProjectFolders, type AttachResult } from './project-folders';
+import { MAX_PROJECT_FOLDERS, useProjectFolders, type AttachResult, type ShownFolder } from './project-folders';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 
@@ -28,17 +28,20 @@ import { log } from '@renderer/utils/logger';
  * 新任务从哪个文件夹开工。项目首页摆着它;项目块里点「新任务」时它浮到群聊上面(gugu-dev#181)—— 两处是同一张卡、
  * 同一个选择,❌ 各写一份。
  */
-export function useProjectFolderStage(projectId: string, { floating = false, onChosen }: {
+export function useProjectFolderStage(projectId: string, { floating = false, onChosen, header }: {
   /** 浮在群聊上面(项目块里开新任务):卡一浮出来就摊开。 */
   floating?: boolean;
   /** 在卡上点中了一张(浮着的卡据此让开)。 */
-  onChosen?: () => void;
+  onChosen?: (folder: ShownFolder) => void;
+  header?: FolderCardHeader & { chatId: string; name: string };
 } = {}) {
   const { translate } = useSessionMessages();
-  const displayName = projectDisplayName(getProjectStore(projectId)) ?? '';
+  const displayName = header?.name ?? projectDisplayName(getProjectStore(projectId)) ?? '';
   // #7341 第二步:这个项目在各台机器上的本地项目(绑在同一个项目群上)。点进来的若是被并进别的行的那一个,按那一行看。
-  const rowId = sidebarStore.rowProjectIdOf(projectId);
-  const memberIds = sidebarStore.projectMembersOf(rowId);
+  const memberIds = header
+    ? (accountProjectsStore.project(header.chatId)?.bindings ?? []).map((binding) => binding.localProjectId)
+    : sidebarStore.projectMembersOf(sidebarStore.rowProjectIdOf(projectId));
+  const rowId = header ? memberIds[0] ?? header.chatId : sidebarStore.rowProjectIdOf(projectId);
   const folders = useProjectFolders(rowId, memberIds);
   const thisComputer: AttachMachine = { id: null, label: translate('task.deviceLocal'), online: true, kind: 'computer' };
   const describeMachine = (deviceId: string): AttachMachine => {
@@ -82,7 +85,7 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
     ?? projectId;
   // 这一页画的项目和新会话要建进去的项目(选了别的机器上的文件夹时是那台上的本地项目)都要挂上:
   // 发送要它的会话列表,「在…中打开」要它的路径。
-  useEnsureMounted([projectId, targetProjectId]);
+  useEnsureMounted(header ? memberIds : [projectId, targetProjectId]);
   useEffect(() => remoteHostsStore.start(), []);
   const machineContext = useMachineCreateContext(executionDevice ? { deviceId: executionDevice, projectId: targetProjectId } : null);
   const machineLabel = (machine: string | null) => (machine ? describeMachine(machine).label : thisComputer.label);
@@ -141,7 +144,7 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
   };
 
   // 那台机器上还没有这个项目:在那台把文件夹认成项目(并进来的就用那一个),绑到这个项目的群上(product spec,owner 选 A)。
-  const linkDeps = projectLinkDeps(displayName, sessionCountOf);
+  const linkDeps = projectLinkDeps(displayName, sessionCountOf, header ? async () => ({ success: true, data: { chatId: header.chatId } }) : undefined);
   const linkOnMachine = async (machine: string | null, path: string): Promise<boolean> => {
     try {
       const linked = await linkFolderOnMachine(linkDeps, { rowId, machine, path });
@@ -287,11 +290,12 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
     <ProjectFolderCard
       projectId={rowId}
       projectName={displayName}
-      folders={{ ...folders, chosen: scopedFolders.chosen, choose: (workspaceId) => {
+      header={header}
+      folders={{ ...folders, folders: header && accountProjectsStore.status !== 'ready' ? null : folders.folders, loadError: folders.loadError || !!header && accountProjectsStore.status === 'error', chosen: scopedFolders.chosen, choose: (workspaceId) => {
         const folder = folders.folders?.find((item) => item.workspaceId === workspaceId);
         if (folder) runMachine.pick(folder.deviceId);
         folders.choose(workspaceId);
-        onChosen?.();
+        if (folder) onChosen?.(folder);
       } }}
       memberIds={memberIds}
       machines={projectMachines.map((machine) => machine.id)}

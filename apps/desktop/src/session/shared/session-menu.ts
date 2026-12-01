@@ -76,7 +76,6 @@ export const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAc
     'open-chat': 'Clicking the row opens it.',
     'mark-read': 'A task without an identity has no conversation of its own to mark read.',
     pin: 'These rows follow every conversation, newest first (oneListTail): a pin would order nothing.',
-    'sidebar-pin': 'Pin to sidebar keeps an agent\'s row; a task without an identity has no agent.',
     notifications: 'A task without an identity has no conversation of its own to mute.',
     fork: 'Forking is offered on the open task\'s tab, where its engine and runtime are read.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',

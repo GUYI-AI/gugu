@@ -873,6 +873,7 @@ describe('mixed-script inline roles at the 16/24 body (#7333)', () => {
     '中文正文和 English 混排:**加粗 bold** 与 *斜体 italic*,一个[链接 link](https://example.test),' +
       '行内代码 `inlineCode()`,提及 @file.ts 和命令 /deploy,宽度变化时它们一起换行,量出来的高度要和画出来的一致。'
   )
+  const CHIPS = '.gg-md :not(pre) > code, .gg-md .gg-md-mention:not([data-mention-tone="command"])'
   const readMixed: ContractInspector = (host) => {
     const runEl = host.querySelector<HTMLElement>('.gg-md')
     const style = runEl ? getComputedStyle(runEl) : null
@@ -887,10 +888,17 @@ describe('mixed-script inline roles at the 16/24 body (#7333)', () => {
       mentions: host.querySelectorAll('.gg-md .gg-md-mention').length,
       commandChips: host.querySelectorAll('.gg-md .gg-md-mention[data-mention-tone="command"]').length,
       // The chips' own type: each must resolve to 14px, and no chip box may stand taller than the 24px line.
-      chipSizeMismatches: [...host.querySelectorAll<HTMLElement>('.gg-md :not(pre) > code, .gg-md .gg-md-mention')]
+      chipSizeMismatches: [...host.querySelectorAll<HTMLElement>(CHIPS)]
         .filter((chip) => px(getComputedStyle(chip).fontSize) !== 14).length,
-      tallestChip: Math.max(0, ...[...host.querySelectorAll<HTMLElement>('.gg-md :not(pre) > code, .gg-md .gg-md-mention')]
+      tallestChip: Math.max(0, ...[...host.querySelectorAll<HTMLElement>(CHIPS)]
         .map((chip) => chip.getBoundingClientRect().height)),
+      // A /command is words of the message: body size, set apart by weight, on no fill of its own.
+      ...(() => {
+        const command = host.querySelector<HTMLElement>('.gg-md .gg-md-mention[data-mention-tone="command"]');
+        const style = command ? getComputedStyle(command) : null;
+        return { commandFontSize: style ? px(style.fontSize) : 0, commandWeight: style ? Number(style.fontWeight) : 0,
+          commandFilled: style && style.backgroundColor !== 'rgba(0, 0, 0, 0)' ? 1 : 0 };
+      })(),
     }
   }
 
@@ -908,6 +916,9 @@ describe('mixed-script inline roles at the 16/24 body (#7333)', () => {
     expect(reading.inspected.mentions, 'the @file and /command chips did not render').toBeGreaterThanOrEqual(2)
     expect(reading.inspected.commandChips, 'the /command chip did not render as its own tone').toBe(1)
     expect(reading.inspected.chipSizeMismatches, 'an inline chip did not resolve to 14px').toBe(0)
+    expect(reading.inspected.commandFontSize, 'the /command is not at the 16px body size').toBe(16)
+    expect(reading.inspected.commandWeight, 'the /command is not set apart by weight').toBe(600)
+    expect(reading.inspected.commandFilled, 'the /command stands on a fill of its own').toBe(0)
     expect(reading.inspected.tallestChip, 'a chip box stands taller than the 24px body line').toBeLessThanOrEqual(24)
   })
 

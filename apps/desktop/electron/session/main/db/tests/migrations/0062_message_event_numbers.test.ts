@@ -9,7 +9,7 @@ vi.mock('@main/db/client', () => ({ db: {}, sqlite: {} }))
  * 0061: coverage is as of the conversation's event number it was read at. Ranges stored before are as of none, so they
  * go (the next open reads them again); the messages stay. My agents' names get their own table, fenced like the rest.
  */
-const MIGRATION = bundledMigrations().find(migration => migration.tag === '0061_message_event_numbers')
+const MIGRATION = bundledMigrations().find(migration => migration.tag === '0062_message_event_numbers')
 
 describe('0061 message event numbers', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>

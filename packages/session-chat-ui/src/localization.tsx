@@ -192,9 +192,6 @@ const fallbackMessages = {
   'transcript.toolRun.commandStopped': '{count} background commands stopped',
   'transcript.toolRun.commandFailedOne': '{count} background command failed',
   'transcript.toolRun.commandFailed': '{count} background commands failed',
-  'transcript.toolRun.compacting': 'compacting the context',
-  'transcript.toolRun.compactOne': 'compacted the context {count} time',
-  'transcript.toolRun.compact': 'compacted the context {count} times',
   'transcript.toolRun.planOne': 'updated the plan {count} time',
   'transcript.toolRun.plan': 'updated the plan {count} times',
   'transcript.toolRun.hookOne': 'triggered {count} hook',
@@ -298,6 +295,10 @@ const fallbackMessages = {
   'transcript.compacting': 'Compacting context…',
   'transcript.compacted': 'Context compacted. The agent keeps a summary of everything above',
   'transcript.compactionFailed': 'Context compaction failed',
+  'transcript.compactedStep': 'Context compacted',
+  'transcript.compactedWhileIdleStep': 'Compacted while you were away',
+  'transcript.compactionTokens': '{label} · {before} → {after}',
+  'transcript.compactionRetry': 'Try again',
   'transcript.compactedWhileIdle': 'Compacted while idle, before the prompt cache expired. The agent keeps a summary of everything above',
   'transcript.contextReset': 'The engine started a new session. It does not have the earlier messages',
   'transcript.sessionNotice.modelUnavailable':
@@ -310,6 +311,9 @@ const fallbackMessages = {
     'The reasoning level picked is not accepted by this model. Running {running} instead',
   'transcript.sessionNotice.modelLeaksToolMarkers':
     '{running} may show raw tool-call markers in its replies. The tools still run; another model avoids them',
+  'transcript.sessionNotice.autoReviewUnavailable':
+    'This model does not support Auto (AI review), so this session runs under another permission. Choose a permission',
+  'transcript.sessionNotice.changePermission': 'Change permission',
   // #6396 会话起来时的名字在登记时已经用过(序号只增不减)⇒ 换成了下一个。行上只说「用过了」:
   // 多数是另一台设备先用了,但刚开 app 一秒内建的会话也可能撞上以前删掉的号,❌ 不断言是哪一种。
   'transcript.sessionNotice.historyReverted': 'Rewound {count} turns',

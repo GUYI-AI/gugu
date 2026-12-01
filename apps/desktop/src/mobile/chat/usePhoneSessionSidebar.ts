@@ -29,11 +29,13 @@ export function usePhoneSessionSidebar({ sessionId, entry }: { sessionId: string
     time: Date.parse(session.lastInteractedAt ?? '') || 0, agentUserId: session.agent?.userId,
     bornInChatId: session.bornInChatId })))
   const projects = accountProjectsStore.projects.filter(project => !project.archived)
-  const projectIds = new Set(projects.flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))))
   const scope = (room: InnerSidebarRoomAnchor): ChatAgentScope => ({ kind: room.kind,
     projectIds: room.kind === 'project' ? projects.filter(project => project.chatId === room.chatId).flatMap(project => project.bindings.map(binding => projectKey(binding.deviceId, binding.localProjectId))) : [],
     bornHere: id => id === room.chatId || summaries.get(id)?.sourceChatId === room.chatId,
-    inProject: id => projectIds.has(id) })
+    isRoom: id => {
+      const kind = summaries.get(id)?.kind
+      return kind === 'group' || kind === 'topic'
+    } })
   const agentAnchor = (id: string) => standaloneAgentAnchor(id, families, rows)
   const entryId = entry?.startsWith('chat:') ? entry.slice(5) : null
   const entryAnchor = entryId ? viewAnchor(chatViewOf(entryId, summaries))

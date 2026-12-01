@@ -451,8 +451,8 @@ export const COMMANDS = defineCommands({
   'session.next': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowDown',
-    label: 'Next Agent',
-    description: 'Move to the next agent in the sidebar and show it',
+    label: 'Next in Sidebar',
+    description: 'Open the next row of the sidebar, in the order it shows them',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,
@@ -460,8 +460,8 @@ export const COMMANDS = defineCommands({
   'session.previous': {
     hideFromPalette: true,
     defaultHotkey: 'Mod+ArrowUp',
-    label: 'Previous Agent',
-    description: 'Move to the previous agent in the sidebar and show it',
+    label: 'Previous in Sidebar',
+    description: 'Open the previous row of the sidebar, in the order it shows them',
     category: 'Navigation',
     ignoreWhenCodeEditorFocused: true,
     ignoreWhenBrowserFocused: true,

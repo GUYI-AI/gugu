@@ -228,6 +228,26 @@ export async function resolveCommandPath(
   }
 }
 
+const NODE_SCRIPT_NAME = /\.[cm]?js$/i;
+
+/**
+ * Whether `candidate` is a Node script (`programKind: 'node-script'`): a `.js`/`.cjs`/`.mjs` file, itself or
+ * behind its symlinks, or a file whose first line is a `node` shebang. Read on the target host. A file we
+ * cannot read is not accepted.
+ */
+export async function isNodeScript(candidate: string, ctx: IExecutionContext, platform?: Platform): Promise<boolean> {
+  if (NODE_SCRIPT_NAME.test(candidate)) return true;
+  if (targetPlatform(platform) === 'windows') return false;
+  const real = await resolveRealpath(candidate, ctx, platform);
+  if (NODE_SCRIPT_NAME.test(real)) return true;
+  try {
+    const { stdout } = await ctx.exec('head', ['-c', '128', real], { timeout: WHICH_TIMEOUT_MS });
+    return /^#![^\n]*\bnode\b/.test(stdout);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves the canonical realpath of a binary by following symlinks.
  * Runs `realpath` on Unix or falls back to the given path on failure/Windows.

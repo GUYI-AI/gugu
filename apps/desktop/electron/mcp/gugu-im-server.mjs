@@ -30,6 +30,7 @@ import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packa
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
+import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { attachmentFolderLine, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
 import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { fileSha256 } from '../../../../packages/core/src/local/agent/sessionFileHandoff'
@@ -684,6 +685,26 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   // The resolver keeps an opaque non-numeric id for injected callers; a host action can only use a real chat's UUID.
   if (!UUID_RE.test(String(resolved))) {
     throw new Error(`chat_id ${chatId} names no conversation; give its UUID (message_conversations id) or its public_id number, nothing around it`)
+  }
+  return resolved
+}
+
+export async function ownerGroupIdsOf(context, injected = {}) {
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
+  return new Set(groups.map((group) => group.chat_id))
+}
+
+/**
+ * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
+ * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.
+ */
+export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
+  const resolved = await resolveChatIdOf(context, chatId, injected)
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'session_spawn')
+  if (!groups.some((group) => group.chat_id === resolved)) {
+    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or pass "${NOT_IN_ANY_CHAT}"`)
   }
   return resolved
 }
@@ -2431,6 +2452,11 @@ async function handleProfile(args, deps) {
 
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
+/** An uploaded file's bytes when it goes up as a document: a next version of one, or a new text file the classifier makes one. */
+async function uploadedDocumentBytes(local, label, args) {
+  return local.documentBytes ?? (local.folderFile ? null : await documentUploadBytes(label, args))
+}
+
 async function documentUploadBytes(label, args) {
   // Only a file within the live text size can be a document: anything larger is never read here.
   const { size } = await uploadTarget(label, args)
@@ -2455,10 +2481,10 @@ async function uploadForSend(args, deps, requestId, send) {
 }
 
 /**
- * A project chat: a file other than an image stays on this machine, through the one publisher the composer uses — with
- * `message`, the message pins it; without, it only goes in the folder. `next` (a folder file and the version it started
- * from) makes it that file's next version, kept here too, an image included. Null when this is not a project chat, the
- * account uploads its files, or for a new image (uploaded when sent): the ordinary upload then decides.
+ * A file kept on this device (its own file storage setting): it stays here, through the one publisher the composer uses —
+ * with `message`, the message pins it; without, it only goes in the folder. `next` (a folder file and the version it
+ * started from) makes it that file's next version, kept here too, an image included. Null when this device uploads what
+ * it sends, or for a new image (uploaded when sent): the ordinary upload then decides.
  */
 async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
@@ -2467,45 +2493,54 @@ async function publishHere(local, deps, chatId, message, parentId = null) {
     message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next, parentId) ?? null
 }
 
-/** A next version that started from a version the file is no longer at: nothing was written, and what to do. */
-function newerVersionRefusal(label, file, version) {
-  return `${label}: someone stored a newer version of ${file} since version ${version}, and nothing was written. Download the current one (message_download_file), make your change on it, and give that version.`
+/**
+ * A next version whose file changed after the agent read it: nothing was written, and what to do. `now`: the file's stamp
+ * now, as the server said it (gugu-dev#1865).
+ */
+function changedSinceRead(label, file, now, said) {
+  // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
+  return `${label}: ${file} changed after you read it${now ? ` (it is at ${now} now)` : ''}, and nothing was written. Download it again (message_download_file), make your change on that copy, and put it back with the link that gives.${said ? ` (The server said: ${said})` : ''}`
 }
 
-/** Read under the agent's membership before choosing a replacement route; SQL checks again at the write. */
-async function replacementTarget(label, args, deps, chatId, file) {
+/**
+ * The folder file a next version goes to, read under the agent's membership: in this chat, a file or a text document (which
+ * decides how its bytes go up). Whether it changed since the agent read it is the server's to say, at the write (the stamp
+ * in the link; a version only from a link that names one).
+ */
+async function replacementTarget(label, deps, chatId, file) {
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, label)
   if (item.chat_id !== chatId) throw new Error(`${label}: the file belongs to another chat; nothing was written`)
   if (item.kind !== 'file' && item.kind !== 'document') throw new Error(`${label}: the target is not a file or text document; nothing was written`)
-  if (!Number.isInteger(item.version) || item.version < 1) throw new Error(`${label}: the server did not confirm the current file version`)
-  if (item.version > file.version) throw new Error(newerVersionRefusal(label, args.file, file.version))
-  if (item.version !== file.version) throw new Error(`${label}: the file is at version ${item.version}, not the supplied version ${file.version}; nothing was written`)
   return item
 }
+
+/** What a next version says it replaces, for the server to check: the stamp the agent read the file at, or (an older link) the version. */
+const nextOf = (file) => ({ itemId: file.itemId, ...(file.stamp ? { expectedAt: file.stamp } : {}), ...(file.version !== undefined ? { expectedVersion: file.version } : {}) })
+/** The place/commit fields for that, as the attachments service takes them. */
+const nextFields = (next) => ({ item_id: next.itemId, ...(next.expectedAt ? { expected_updated_at: next.expectedAt } : {}),
+  ...(next.expectedVersion !== undefined ? { expected_version: next.expectedVersion } : {}) })
 
 /**
  * @@@local-file-into-folder - A file on this computer on its way into a chat's folder: message_send's file_path and
  * file_put's one route, up to whether a message goes with it. Its name (resolveUploadName), its bytes (uploadTarget,
  * read whole only when the shared classifier may make it a text document: documentUploadBytes), its type, and with
- * `file` the folder file it becomes the next version of (replacementTarget, from the version the agent started from).
+ * `file` the folder file it becomes the next version of (replacementTarget; what it replaces is the link's stamp, nextOf).
  */
 async function localFileIntoFolder(label, args, deps, chatId) {
   const folderFile = folderFileArg(args.file, label)
-  if (folderFile && folderFile.version === undefined) {
-    throw new Error(`${label}: file_path as the next version of ${args.file} needs the version you started from: gugu-file://${folderFile.itemId}?v=<n>`)
+  if (folderFile && folderFile.stamp === undefined && folderFile.version === undefined) {
+    throw new Error(`${label}: file_path as the next version of ${args.file} needs the link message_download_file gave (gugu-file://${folderFile.itemId}?stamp=…): it says which content you changed. Nothing was written.`)
   }
-  const replacement = folderFile ? await replacementTarget(label, args, deps, chatId, folderFile) : null
-  // A text file the shared classifier makes a document goes up through the attachments service, where the server makes
-  // it one (as a person's upload does); only stored bytes are published from a project.
-  const documentBytes = replacement?.kind === 'document'
-    ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
-    : !folderFile ? await documentUploadBytes(label, args) : null
+  const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile) : null
+  // The next version of a live text file goes up as a document. A new file is kept on this device when it keeps what it
+  // sends (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
+  const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
   const { target, size } = await uploadTarget(label, args)
   return {
     folderFile, documentBytes, target, size,
     fileName: resolveUploadName(args),
     contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
-    next: folderFile ? { itemId: folderFile.itemId, expectedVersion: folderFile.version } : undefined,
+    next: folderFile ? nextOf(folderFile) : undefined,
   }
 }
 
@@ -2516,20 +2551,21 @@ async function localFileIntoFolder(label, args, deps, chatId) {
  */
 async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
   const local = await localFileIntoFolder(label, args, deps, chatId)
-  // A project chat publishes by the folder's id, made all the way down when it is not there; an upload names its path.
-  const parentId = folder && !local.documentBytes ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
+  // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
+  const parentId = folder && !local.documentBytes && deps.context.publishFile ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
   const published = local.documentBytes ? null : await publishHere(local, deps, chatId, null, parentId)
   if (published) return published
   const endpoint = await deps.attachmentsEndpoint()
-  const bytes = local.documentBytes ? new Uint8Array(local.documentBytes) : await uploadBlob(label, args, local.contentType)
+  const documentBytes = await uploadedDocumentBytes(local, label, args)
+  const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
   const keep = args.temporary === true ? { keep: 'temporary' } : {}
   return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
     (stagingKey) => placeAttachment(endpoint, local.next
-      ? { staging_key: stagingKey, item_id: local.next.itemId, expected_version: local.next.expectedVersion, as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
+      ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
       : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
         ...keep }))
     .catch(async (error) => {
-      if (local.folderFile && error instanceof AttachmentsError && error.code === 'version_conflict') await replacementTarget(label, args, deps, chatId, local.folderFile)
+      if (local.folderFile && error instanceof AttachmentsError && error.code === 'version_conflict') throw new Error(changedSinceRead(label, args.file, error.currentUpdatedAt, error.reason))
       throw error
     })
 }
@@ -2617,20 +2653,22 @@ async function downloadSourceOf(args, deps) {
 }
 
 /**
- * A folder file that is a live text file (a document people and agents edit together): its text now, from the file
- * service — what the Files App's own download reads (app-files-core downloadSource). It has no stored bytes for the
- * resolver to find. Stored files, messages and an earlier version (?v= not its current one): null, the resolver's.
+ * A folder file named without a version that is a live text file: its text now, from the file service (what the Files App's
+ * own download reads), with the stamp of that text (`updated_at`, which file_put hands back to replace it). A link with a
+ * version names that snapshot, read by the resolver whatever the file says now (a message's attachment stays what was
+ * sent; gugu-dev#1865), as stored files and messages are. Null for those.
  */
 async function liveTextOf(source, deps) {
-  if (!('item_id' in source.ref)) return null
+  if (!('item_id' in source.ref) || source.ref.version !== undefined) return null
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: source.ref.item_id }, 'message_download_file')
-  if (item.kind !== 'document' || source.ref.version !== undefined && source.ref.version !== item.version) return null
-  const bytes = new TextEncoder().encode(await deps.readDocument(item.id))
+  if (item.kind !== 'document') return null
+  const now = await deps.readDocument(item.id)
+  const bytes = new TextEncoder().encode(now.text)
   return {
     status: 'ready', purpose: 'file', reader: source.reader,
-    revision: { source: 'managed-object', item_id: item.id, version: item.version, chat_id: item.chat_id, file_name: item.filename,
+    revision: { source: 'managed-object', item_id: item.id, chat_id: item.chat_id, file_name: item.filename,
       content_type: item.content_type || resolveAttachmentMimeType(item.filename, undefined), size_bytes: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex') },
+      sha256: createHash('sha256').update(bytes).digest('hex'), ...(now.updatedAt ? { updated_at: now.updatedAt } : {}) },
     read: async (offset, length) => bytes.slice(offset, offset + length),
     async *stream() { yield bytes },
     dispose: async () => {},
@@ -2672,13 +2710,17 @@ async function downloadFile(args, deps) {
       if (file.status !== 'ready') throw new Error(`message_download_file: this file is no longer readable (${file.status})`)
       const home = typeof deps.context.guguHome === 'string' ? deps.context.guguHome.trim() : ''
       if (!home) { await file.dispose(); throw new Error('gugu MCP context has no guguHome; cannot save the file') }
-      const item = source.item ?? (file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+      // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
+      // which file_put hands back to make the next version (gugu-dev#1865).
+      const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
+      const item = source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
+        : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
       const saved = await saveToFileStore(file, home, file.revision.file_name).catch((error) => {
         // §2.5: the bytes are not the ones their sha names (the uploader's claim). Nothing was saved.
         if (isFileIntegrityError(error)) throw new Error(`message_download_file: integrity_failed — the bytes of ${file.revision.file_name} do not match their SHA-256; nothing was saved`)
         throw error
       })
-      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, { version: item.version }), next: attachmentFolderLine(item.itemId, item.version) } : {}) }
+      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }), next: attachmentFolderLine(item.itemId, item.version, item.stamp) } : {}) }
     })()
     // Registered before any caller's wait, so it runs first: a failure a caller is waiting for goes to that caller; one
     // nobody waits for is kept (never an unhandled rejection) for the next call. A finished read leaves its copy in the
@@ -2730,7 +2772,9 @@ async function ownerNotificationFile(args, deps) {
   const folder = folderFileArg(args.file)
   if (folder && filePath) throw new Error('An owner notification keeps a task-file snapshot; replacing a conversation-folder revision needs that folder\'s file operation')
   if (folder) {
-    const resolved = await deps.resolveFile({ item_id: folder.itemId, ...(folder.version ? { version: folder.version } : {}) })
+    // The file as it is now (no version): a live text file's text, as message_download_file reads it; a version is that snapshot.
+    const ref = { item_id: folder.itemId, ...(folder.version ? { version: folder.version } : {}) }
+    const resolved = await liveTextOf({ ref, reader: deps.context.agentId }, deps) ?? await deps.resolveFile(ref)
     if (resolved.status !== 'ready') throw new Error('The file version for this owner notification is not readable')
     const home = String(deps.context.guguHome ?? '').trim()
     if (!home) { await resolved.dispose(); throw new Error('The native session file cache is unavailable') }
@@ -2771,13 +2815,14 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   } else if (!local.documentBytes && (message = (await publishHere(local, deps, chatId, { message_id: messageId, chat_id: chatId,
     sender_user_id: deps.context.agentId, ...meta, ...(isWhisper ? { is_whisper: true } : {}) }).catch(async (error) => {
     const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) await replacementTarget('message_send', args, deps, chatId, folderFile)
+    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
     await refused(error)
   }))?.message)) {
     fileName = local.fileName
   } else {
     // The message goes with the file's index; its bytes follow it (owner 11-15: one path for every sender).
-    const { target, size, contentType, documentBytes } = local
+    const { target, size, contentType } = local
+    const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
     const endpoint = await deps.attachmentsEndpoint()
     fileName = local.fileName
     if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
@@ -2795,7 +2840,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       ...meta,
       ...(isWhisper ? { is_whisper: true } : {}),
       // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
-      ...(folderFile ? { item_id: folderFile.itemId, expected_version: folderFile.version } : {}),
+      ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
       // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
       ...(args.temporary === true ? { keep: 'temporary' } : {}),
     }
@@ -2806,7 +2851,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
           note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
       }
       await deps.attachments.drop(messageId)
-      if (folderFile && error.code === 'version_conflict') await replacementTarget('message_send', args, deps, chatId, folderFile)
+      if (folderFile && error.code === 'version_conflict') throw new Error(changedSinceRead('message_send', args.file, error.currentUpdatedAt, error.reason))
       await refused(error)
     }
     if (message?.id) await uploaded.catch((error) => {

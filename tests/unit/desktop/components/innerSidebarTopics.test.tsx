@@ -73,7 +73,7 @@ describe('the inner sidebar topics slot', () => {
     setInnerSidebarTopicsAll(null)
   })
   afterEach(() => {
-    act(() => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey('group'), null))
+    act(() => readShellSlots()?.setSlot(innerSidebarTopicsSlotKey('group', 'b'), null))
     harness.cleanup()
   })
   const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-inner-sidebar-topics] [data-topic-row]')).map((row) => row.dataset.topicRow)
@@ -83,7 +83,7 @@ describe('the inner sidebar topics slot', () => {
     const recent = topics.map((row) => (row.id === 'news' ? { ...row, last_message_at: at(0.5) } : row.id === 'calls-me' ? { ...row, last_message_at: at(0.6) } : row))
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...recent] }, contacts: {} })
     const slot = document.body.appendChild(document.createElement('div'))
-    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group'), slot))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
     expect(rows()).toEqual(ids(topicsOfChat(recent, 'group')))
     // #2548 a topic that calls me (3 unread, 1 addressed) says 「@1」 in red; one with news that does not call me (2 unread,
     // 0 addressed) only wears the grey dot, without a number; one with nothing new wears nothing.
@@ -112,7 +112,7 @@ describe('the inner sidebar topics slot', () => {
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], pinChat } })
     const slot = document.body.appendChild(document.createElement('div'))
     try {
-      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group'), slot))
+      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
       const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]')!
       const pin = row.querySelector<HTMLElement>(`button[aria-label="${i18n.t('chatList.pin', { ns: 'messaging' })}"]`)!
       const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
@@ -134,7 +134,7 @@ describe('the inner sidebar topics slot', () => {
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], deleteChat } })
     const slot = document.body.appendChild(document.createElement('div'))
     try {
-      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group'), slot))
+      await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
       const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]')!
       const close = () => row.querySelector<HTMLElement>(`button[aria-label="${i18n.t('chatList.closeTopic', { ns: 'messaging' })}"]`)
       await waitForCondition(() => close() !== null, 'Manager did not get the Close topic action')
@@ -155,7 +155,7 @@ describe('the inner sidebar topics slot', () => {
   it('a topic row drags into the chat area as the topic itself, with the chat list topic sub-row payload', async () => {
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
     const slot = document.body.appendChild(document.createElement('div'))
-    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group'), slot))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
     const button = slot.querySelector<HTMLElement>('[data-topic-row="t1"]')!
     // The row's button must not swallow mousedown, or the browser never starts a native drag.
     const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })

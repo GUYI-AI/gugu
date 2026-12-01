@@ -855,6 +855,57 @@ it('checks the address with the model the person named', async () => {
   await until('the check names the model', () => state.probes.some(probe => (probe as { modelId?: string }).modelId === 'mine'));
 });
 
+// gugu-dev#1866: the name stays free text; the models the address lists are offered as candidates.
+it('offers the models the address lists as candidates for the name, and saves a name it does not list as typed', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: ['model-a', 'model-b'], failures: [] };
+  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await until('the address is read', () => state.probes.length > 0);
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  await expect.element(page.getByRole('option', { name: 'model-b', exact: true })).toBeVisible();
+  expect([...document.querySelectorAll('[role=option]')].map(option => option.textContent)).toEqual(['model-a', 'model-b']);
+  await userEvent.click(page.getByRole('option', { name: 'model-b', exact: true }));
+  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('model-b');
+  // Asking about the named model reads the address again; the list stays offered meanwhile.
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'model');
+  await expect.element(page.getByRole('option', { name: 'model-a', exact: true })).toBeVisible();
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'my-own-model');
+  await expect.element(page.getByText('No matching model')).toBeVisible();
+  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('my-own-model');
+  expect(page.getByTestId('custom-model-name-note').query()).toBeNull();
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models.map(({ id }) => id)).toEqual(['my-own-model']);
+});
+it('a preset offers the models its list read returned as candidates for the name', async () => {
+  state.testResult = { kind: 'listed', models: ['glm-5', 'glm-5-air'] };
+  render(<CustomModelDialog machine={null} group="api" onClose={() => {}} />);
+  expect(document.querySelector('[data-testid=custom-model-address-0]')).toBeNull();
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await until('the preset list is read', () => state.reads.length > 0);
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  await expect.element(page.getByRole('option', { name: 'glm-5-air', exact: true })).toBeVisible();
+  await userEvent.click(page.getByRole('option', { name: 'glm-5-air', exact: true }));
+  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('glm-5-air');
+});
+it('an address that lists no models says so under the name, offers no other address’s list, and the name is typed by hand', async () => {
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://listing.test/v1' }], models: ['model-a'], failures: [] };
+  render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://listing.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  await expect.element(page.getByRole('option', { name: 'model-a', exact: true })).toBeVisible();
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await expect.element(page.getByTestId('custom-model-name-note')).toHaveTextContent('This address does not list its models. Type the model name.');
+  await userEvent.click(page.getByTestId('custom-model-name'));
+  expect(document.querySelector('[role=option]')).toBeNull();
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'typed-model');
+  await expect.element(page.getByTestId('custom-model-name')).toHaveValue('typed-model');
+  expect(document.querySelector('[role=option]')).toBeNull();
+});
+
 it('Test connection fills the line with what it found, and says when the address did not answer in time', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'no-list' }] };
   render(<CustomModelDialog machine={null} group="custom" onClose={() => {}} />);

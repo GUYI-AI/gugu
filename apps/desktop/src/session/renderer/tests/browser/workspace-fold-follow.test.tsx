@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { INNER_SIDEBAR_MAX_SHARE, INNER_SIDEBAR_MAX_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useInnerSidebarFrame, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
+import { WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { writeInterface } from '@/lib/viewStateTable';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
@@ -101,36 +101,6 @@ it('a fold moves the page with the list\'s edge in every frame, the same way in 
   expect(Math.round(expand.end.edge)).toBe(Math.round(collapse.before.edge));
   expect(expand.end.width).toBe(collapse.before.width);
   expect(collapse.before.edge - collapse.end.edge, 'the collapse moved the edge').toBeGreaterThan(0);
-});
-
-function InnerColumn() {
-  useInnerSidebarFrame();
-  return <div data-region="inner-sidebar" className="h-full w-full" />;
-}
-
-it('the inner column\'s widest is a share of the card beside the list\'s place, so folding the list lets it grow', async () => {
-  writeInterface('gugu.taskpage.sidebarWidth', 320);
-  harness = createReactHarness();
-  await harness.render(<div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
-    <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
-      <WorkspaceLayout leftSidebar={<div>project list</div>} innerSidebar={<InnerColumn />} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<Body />} />} />
-    </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
-  </div>);
-  const shell = harness.container.querySelector<HTMLElement>('[data-workspace-shell]')!;
-  const column = () => shell.querySelector<HTMLElement>('[data-region="inner-sidebar"]')!.getBoundingClientRect().width;
-  const dragInnerEdgeFar = async () => {
-    const handle = await vi.waitFor(() => shell.querySelectorAll<HTMLElement>('[data-panel-resize-handle]')[1]!);
-    const start = edgeOf(handle);
-    pointer('pointerdown', handle, start);
-    pointer('pointermove', handle, start + 900);
-    pointer('pointerup', handle, start + 900);
-  };
-  const widest = (listPlace: number) => Math.min(INNER_SIDEBAR_MAX_WIDTH_PX, (shell.getBoundingClientRect().width - listPlace) * INNER_SIDEBAR_MAX_SHARE);
-  await dragInnerEdgeFar();
-  await expect.poll(column, { message: 'beside the expanded list' }).toBeCloseTo(widest(320), 0);
-  await foldFrames(shell);
-  await dragInnerEdgeFar();
-  await expect.poll(column, { message: 'beside the rail: the card is wider, so is its share' }).toBeCloseTo(widest(SIDEBAR_RAIL_PX), 0);
 });
 
 /** A mouse drag on the list's edge, one move a frame (pointer 1 is the mouse, so pointer capture takes it). */

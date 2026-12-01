@@ -34,9 +34,9 @@ export async function attachPhoneProjectFolder(input: {
     if (sessions.length && !await input.confirmMerge(merge.name, sessions.length)) return null
   }
   const rowDevice = input.devices.find((row) => row.device_id === project.homeOf(project.rowId)?.deviceId)
-  if (!rowDevice) throw new Error('project machine not found')
+  if (!project.chatId && !rowDevice) throw new Error('project machine not found')
   const deps: LinkFolderDeps = {
-    ensureGroup: (id) => projectRpcOn(rowDevice).projects.ensureProjectGroup(id),
+    ensureGroup: (id) => project.chatId ? Promise.resolve({ success: true, data: { chatId: project.chatId } }) : projectRpcOn(rowDevice!).projects.ensureProjectGroup(id),
     createProjectOn: async () => {
       // The host answers the project the folder already is (merged in, or detached earlier: it re-attaches the root).
       const id = crypto.randomUUID()

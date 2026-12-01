@@ -680,13 +680,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "view_v": {
-          "name": "view_v",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
@@ -708,60 +701,6 @@
             "chat_id"
           ],
           "name": "im_message_chats_account_id_chat_id_pk"
-        }
-      },
-      "uniqueConstraints": {}
-    },
-    "im_message_overlays": {
-      "name": "im_message_overlays",
-      "columns": {
-        "account_id": {
-          "name": "account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "chat_id": {
-          "name": "chat_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "message_id": {
-          "name": "message_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "agent_sender": {
-          "name": "agent_sender",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "im_message_overlays_chat": {
-          "name": "im_message_overlays_chat",
-          "columns": [
-            "account_id",
-            "chat_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "im_message_overlays_account_id_message_id_pk": {
-          "columns": [
-            "account_id",
-            "message_id"
-          ],
-          "name": "im_message_overlays_account_id_message_id_pk"
         }
       },
       "uniqueConstraints": {}
@@ -800,13 +739,6 @@
         },
         "to_seq": {
           "name": "to_seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "ev": {
-          "name": "ev",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -2470,13 +2402,6 @@
           ],
           "isUnique": false
         },
-        "idx_sessions_agent_status": {
-          "name": "idx_sessions_agent_status",
-          "columns": [
-            "agent_status"
-          ],
-          "isUnique": false
-        },
         "idx_sessions_workspace_id": {
           "name": "idx_sessions_workspace_id",
           "columns": [
@@ -2502,6 +2427,13 @@
           "name": "idx_sessions_spawned_by_session_id",
           "columns": [
             "spawned_by_session_id"
+          ],
+          "isUnique": false
+        },
+        "idx_sessions_agent_status": {
+          "name": "idx_sessions_agent_status",
+          "columns": [
+            "agent_status"
           ],
           "isUnique": false
         }
@@ -2999,6 +2931,6 @@
   "internal": {
     "indexes": {}
   },
-  "id": "7a86df12-8948-45fd-8206-e56c2c190213",
+  "id": "804c8e66-214d-4cc7-b978-85c30b8896cc",
   "prevId": "969578b3-7357-4920-a18f-b57d3073f406"
 }

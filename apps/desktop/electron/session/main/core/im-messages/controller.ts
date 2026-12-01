@@ -13,8 +13,6 @@ export const imMessagesController = createRPCController({
   throughRevision: (accountId: string) => localStore().throughRevision(accountId),
   coverage: (accountId: string, chatId: string) => localStore().coverage(accountId, chatId),
   clearAccount: (accountId: string) => localStore().clearAccount(accountId),
-  search: (accountId: string, chatId: string, query: string, limit: number, fromUserId?: string) =>
-    localStore().search(accountId, chatId, query, limit, fromUserId),
 })
 
 /** Imported only by the native trusted-deleted receiver. The RPC namespace

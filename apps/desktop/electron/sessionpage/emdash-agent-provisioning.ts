@@ -300,10 +300,10 @@ export interface SessionpageProvisionDeps {
   resolveProjectName?: (projectId: string) => Promise<string | null>
   /**
    * The chat a conversation's agent was born in (`session_spawn` chat_id, an App's `spawnAgent` chat), recorded at the
-   * spawn and taken here when its identity is first minted (birth-groups.ts) — once: an agent later removed from the
-   * group, or that left it, is not put back.
+   * spawn on its session row, so the first mint can read it after restart. An agent later removed from the group,
+   * or that left it, is not put back.
    */
-  takeBirthGroup?: (sessionId: string) => Promise<BirthGroup | null | undefined>
+  birthGroupOf?: (sessionId: string) => Promise<BirthGroup | null | undefined>
   /**
    * #4277 老名册行没记 owner:问云端一次「这个 agent 归当前账号吗」。缺席 ⇒ 按「归我」认领(老行为,
    * 单账号机器上永远正确);在场 ⇒ 别家的行被停放、当前账号自己登记一个。
@@ -890,7 +890,7 @@ async function provisionLockedBody(
           afterBinding,
           provisionalLocalRow: false,
           // The creation's cloud send never landed, so this is still its first mint — it still joins where it was born.
-          ...(!info.replacesRemovedIdentity && deps.takeBirthGroup ? { birthGroup: () => deps.takeBirthGroup!(info.sessionId) } : {}),
+          ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
         })
       }
     }
@@ -1138,7 +1138,7 @@ async function provisionFreshLocalFirst(
     groupChatId,
     afterBinding,
     provisionalLocalRow: true,
-    ...(!info.replacesRemovedIdentity && deps.takeBirthGroup ? { birthGroup: () => deps.takeBirthGroup!(info.sessionId) } : {}),
+    ...(!info.replacesRemovedIdentity && deps.birthGroupOf ? { birthGroup: () => deps.birthGroupOf!(info.sessionId) } : {}),
   })
   return { guguAgentUserId, displayName, groupChatId, projectName }
 }

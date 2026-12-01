@@ -88,7 +88,9 @@ async function storeAnswer(url: string, response: Response): Promise<string> {
 export class AttachmentsError extends Error {
   /** `details`: only on recipient_not_member — the refused ids, comma-separated in to_user_ids order (gugu-supabase#242). */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
-  constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number) {
+  /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
+  constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
+    readonly currentUpdatedAt?: string) {
     super(`attachments/${route}: ${reason}`)
   }
 }
@@ -108,11 +110,12 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     let json: unknown = null
     try { json = JSON.parse(text) } catch { /* not json: said below as it is */ }
     if (!response.ok) {
-      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown }
+      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown }
       const retryAfter = typeof said.retry_after === 'string' ? Date.parse(said.retry_after) : NaN
       throw new AttachmentsError(route, response.status, typeof said.error === 'string' ? said.error : 'failed',
         typeof said.message === 'string' ? said.message : `HTTP ${response.status} ${text.slice(0, 200)}`,
-        typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined)
+        typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined,
+        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined)
     }
     return json
   }
@@ -695,9 +698,14 @@ export interface CommitArgs {
   via_app?: string | null
   /** 图配文字:服务端接在信封后面(首尾空白去掉;空的就没有)。 */
   caption?: string
-  /** The upload is this folder file's next version, from expected_version (a newer one stored since ⇒ refused, version_conflict). */
+  /**
+   * The upload is this folder file's next version. `expected_updated_at`: the stamp the writer read it at, as given (a
+   * change since ⇒ refused, version_conflict, with the stamp now); `expected_version` only from a link that names a
+   * version (clients released before the stamp; gugu-dev#1865).
+   */
   item_id?: string
   expected_version?: number
+  expected_updated_at?: string
   /** How long this copy stays: part of its declaration (temporary | permanent); not given, the chat's rule. */
   keep?: FileKeep
   /** #2581 Files sent at once: one id for the send and how many files it holds (2–SEND_GROUP_MAX_FILES). Not given, a file sent on its own. */
@@ -751,7 +759,7 @@ export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: Owner
 
 export type PlaceArgs =
   | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep }
-  | { staging_key: string; item_id: string; expected_version: number; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
+  | { staging_key: string; item_id: string; expected_version?: number; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
 
 /** Puts the upload in a chat's folder — a new file, or (item_id) a new version of one: the item row, as the *_as functions answer. */
 export async function placeAttachment(endpoint: AttachmentsEndpoint, args: PlaceArgs): Promise<Record<string, unknown>> {

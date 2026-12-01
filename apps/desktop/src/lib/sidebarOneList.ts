@@ -78,9 +78,8 @@ export function accountProjectReading(list: readonly Pick<AccountProject, 'bindi
 }
 
 /**
- * A session is in a project when its machine's local project is a project (ProjectReading). Top-level = no parent
- * session. A fork (parent set) is never top-level, also when its parent is not on any machine we can see: forks are not
- * rows of the one list, top-level tasks are (#2548 "one row per top-level task, forks stay under their parent").
+ * A session is in a project when its machine's local project is a project (ProjectReading). A fork with a listed
+ * parent is nested. A fork whose parent is archived or unread keeps a row until its parent is listed.
  */
 export type AgentTaskHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelTask' | 'onlyForks'> & {
   /**
@@ -96,6 +95,7 @@ export function agentTaskHomes(
 ): AgentTaskHomes {
   const inProjects = new Set<string>()
   const withTopLevelTask = new Set<string>()
+  const listed = new Set(machines.flatMap(({ sessions }) => sessions.map((session) => session.conversationId)))
   const topLevel = new Set<string>()
   const forked = new Set<string>()
   const bornIn = new Map<string, Set<string | null>>()
@@ -106,7 +106,7 @@ export function agentTaskHomes(
       if (!agentId) continue
       const inProject = ownProjects ? ownProjects.has(session.projectId) : reading.accountProject(deviceId, session.projectId)
       if (inProject) inProjects.add(agentId)
-      if (session.parentConversationId) {
+      if (session.parentConversationId && listed.has(session.parentConversationId)) {
         forked.add(agentId)
         continue
       }
@@ -153,14 +153,25 @@ export function oneListShows(
  * The rows at the very top of the one list, above everything else: each pinned agent's DM row, in the order of `pins`
  * (the task page's: newest interaction first, pinnedSidebarAgents), with the pin it stands for. An agent with no DM chat yet has no row; nothing is drawn in its place. `shown` = the list's rule.
  */
+const isAgentDm = (kind: string | null, peer: string | null | undefined, agent: string) =>
+  (kind === 'dm' || kind === 'ai') && peer === agent
+
+export function pinsWithoutChat<P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
+  pins: readonly P[],
+  chats: Iterable<{ kind: string | null; peerUserId?: string | null }>,
+): P[] {
+  const rows = [...chats]
+  return pins.filter((pin) => !rows.some((row) => isAgentDm(row.kind, row.peerUserId, pin.agentUserId)))
+}
+
 export function sidebarPinnedRows<C extends Pick<ChatItem, 'kind' | 'peer_user_id'>, P extends Pick<SidebarPinnedAgent, 'agentUserId'>>(
   chats: readonly C[],
   pins: readonly P[],
-  shown: (chat: C) => boolean,
+  matches: ((chat: C) => boolean) | null,
 ): { chat: C; pin: P }[] {
   const rows: { chat: C; pin: P }[] = []
   for (const pin of pins) {
-    const chat = chats.find((candidate) => candidate.kind !== 'group' && candidate.kind !== 'topic' && candidate.peer_user_id === pin.agentUserId && shown(candidate))
+    const chat = chats.find((candidate) => isAgentDm(candidate.kind, candidate.peer_user_id, pin.agentUserId) && (!matches || matches(candidate)))
     if (chat && !rows.some((row) => row.chat === chat)) rows.push({ chat, pin })
   }
   return rows

@@ -3,10 +3,13 @@ import { taskPageFileRefs, type TaskPageFilePayload } from '@shared/extensions/t
 import type { BridgeCaller } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 
-export type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null };
+/** `live`: a live text file, whose content now is its text (no version holds it; gugu-dev#1865). */
+export type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
 export type TaskFileSource = {
   metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<TaskFileMetadata>;
   version(page: DesktopFilePage, ref: { id: string; chat: string }, version: number): Promise<AppFileVersionContent>;
+  /** A live text file's text now (`live` in its metadata). */
+  text(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<string>;
 };
 const refuse = (code: 'denied' | 'invalid' | 'too-large' | 'content-changed' | 'unavailable', message: string) => Object.assign(new Error(message), { code });
 
@@ -46,14 +49,14 @@ export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, 
     authorized.push({ page: { ...page, signal }, ref: { id: handed.id, chat: handed.chat }, expectedVersion: file.expectedVersion ?? versions?.[0] });
   }
   // All per-call grants pass before the first metadata/content request. All sizes pass before any content read.
-  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; metadata: TaskFileMetadata }[] = [];
+  const ready: { page: DesktopFilePage; ref: { id: string; chat: string }; expectedVersion?: number; metadata: TaskFileMetadata }[] = [];
   let total = 0;
   for (const file of authorized) {
     signal.throwIfAborted();
     const metadata = await cancellable(source.metadata(file.page, file.ref), signal);
     if (metadata.id.toLowerCase() !== file.ref.id.toLowerCase() || metadata.chat !== file.ref.chat) throw refuse('denied', 'The file reference changed scope');
     if (!Number.isSafeInteger(metadata.version) || metadata.version < 1
-      || file.expectedVersion !== undefined && metadata.version !== file.expectedVersion) throw refuse('content-changed', 'The file card version changed');
+      || file.expectedVersion !== undefined && metadata.version !== file.expectedVersion && !metadata.live) throw refuse('content-changed', 'The file card version changed');
     if (metadata.size === null || !Number.isSafeInteger(metadata.size) || metadata.size < 0) throw refuse('unavailable', 'The file has no verified upload size');
     total += metadata.size;
     if (total > APP_FILE_MAX_BYTES) throw refuse('too-large', 'File payloads exceed the 25 MiB combined limit');
@@ -63,12 +66,16 @@ export async function readTaskFilePayloads(caller: BridgeCaller, refs: unknown, 
   let actual = 0;
   for (const file of ready) {
     signal.throwIfAborted();
-    const content = await cancellable(source.version(file.page, file.ref, file.metadata.version), signal);
-    if (content.n !== file.metadata.version) throw refuse('content-changed', 'The file snapshot version changed');
+    // A version (a handed card's) is that snapshot. A live text file named without one is its text now (gugu-dev#1865): no
+    // version holds it, and its size is what was just read.
+    const content: AppFileVersionContent = file.metadata.live && file.expectedVersion === undefined
+      ? { n: file.metadata.version, text: await cancellable(source.text(file.page, file.ref), signal) } as AppFileVersionContent
+      : await cancellable(source.version(file.page, file.ref, file.expectedVersion ?? file.metadata.version), signal);
+    if (content.n !== (file.expectedVersion ?? file.metadata.version)) throw refuse('content-changed', 'The file snapshot version changed');
     const size = 'text' in content ? Buffer.byteLength(content.text, 'utf8') : content.bytes.byteLength;
     actual += size;
     if (actual > APP_FILE_MAX_BYTES) throw refuse('too-large', 'File payloads exceed the 25 MiB combined limit');
-    if (size !== file.metadata.size) throw refuse('content-changed', 'The file snapshot size changed');
+    if (!file.metadata.live && size !== file.metadata.size) throw refuse('content-changed', 'The file snapshot size changed');
     const bytes = 'text' in content ? new TextEncoder().encode(content.text).buffer : content.bytes.slice(0);
     payloads.push({ name: file.metadata.name, mimeType: file.metadata.contentType, bytes, version: content.n });
   }
@@ -89,5 +96,10 @@ export async function taskFilePayloadSource(): Promise<TaskFileSource> {
   return {
     metadata: (page, ref) => files.appFilePayloadMetadata(page, { ref }),
     version: (page, ref, n) => files.readAppFileVersion(page, { ref, n }),
+    text: async (page, ref) => {
+      const now = await files.appFileNow(page, { ref });
+      if (now.kind !== 'text') throw new Error(`${now.name} is not a live text file`);
+      return now.text;
+    },
   };
 }

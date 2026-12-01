@@ -116,7 +116,6 @@ INSERT INTO im_messages VALUES ('account', 'retained', '{"content":"retained bod
     applyMigrations(sql, [migration])
     expect(store.page('account', { chatId: 'chat', limit: 10 }).rows).toEqual([retained])
     expect(store.throughRevision('account')).toBe('12')
-    expect(await store.search('account', 'chat', 'orchid', 10)).toEqual([retained])
     expect(sql.prepare('SELECT value FROM kv WHERE key=?').get('existing-session-state')).toEqual({ value: 'kept' })
     expect(sql.pragma('foreign_key_check')).toEqual([])
   })

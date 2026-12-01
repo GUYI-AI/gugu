@@ -1,11 +1,14 @@
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import { parseHookNotice, processHookNotice } from '@session-chat/lib/hook-notice';
+import { replyRoleOf } from '@gugu/session-core/session-record/turn-reply';
+import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage } from '@session-chat/model';
 
-/** An assistant text the agent said itself (not a message_send projection, a delivery, silence or a hook notice). */
+/**
+ * An assistant text the agent said itself: `replyRoleOf` (session-core, the one rule) says `spoken`, and it is not a
+ * message_send projection (`:sent:`, drawn from a confirmed send by `sent-replies.ts`).
+ */
 function isSpoken(item: ChatItem): item is ChatMessage {
-  return item.kind === 'message' && item.role === 'assistant' && !item.id.includes(':sent:')
-    && !('guguDelivery' in item && item.guguDelivery) && !!item.text.trim() && !isGuguSilence(item.text) && !parseHookNotice(item.text);
+  return item.kind === 'message' && !item.id.includes(':sent:') && replyRoleOf(item) === 'spoken';
 }
 
 /**

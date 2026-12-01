@@ -41,7 +41,7 @@ it('the head band and the tab strip line up, and the fold button is the expand b
       <SessionLocalizationProvider>
         <div style={{ width: 260 }} data-head-column="">
           <InnerHeadRowLayout headKey="room" name="产品讨论群" avatar={<span className="block size-6" />} active onOpen={() => {}} trailingButtons={1}>
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
         <div style={{ position: 'relative', flex: 1 }}>
@@ -87,7 +87,7 @@ it('the two-line group button covers the avatar and lower row, with independent 
             avatar={<span data-proof-avatar="" className="block size-10" />}
             createAction={{ label: '创建智能体', onClick: create }}
           >
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
       </SessionLocalizationProvider>
@@ -144,7 +144,7 @@ it('pointing at the collapse button lights the button alone, not the group block
             avatar={<span className="block size-10" />}
             createAction={{ label: '创建智能体', onClick: () => {} }}
           >
-            <InnerSidebarFoldButton />
+            <InnerSidebarFoldButton onClick={() => {}} />
           </InnerHeadRowLayout>
         </div>
       </SessionLocalizationProvider>

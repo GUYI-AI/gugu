@@ -10,10 +10,15 @@ export type LinkPlace = { chat: string } | { session: string }
  */
 export type FilePlace = Record<string, string>
 
-/** A file of a group's workspace, and where in it: `version` is the version the place was picked on. */
+/**
+ * A file of a group's workspace, and where in it. With `version` the link names that snapshot (a message's attachment, the
+ * version a place was picked on); without, the file as it is now. `stamp`: the moment its content last changed as the
+ * reader read it (`updated_at`), what a writer hands back to replace it (gugu-dev#1865); an opaque string, never a Date.
+ */
 export interface GroupFileLink {
   itemId: string
   version?: number
+  stamp?: string
   at?: FilePlace
 }
 
@@ -34,7 +39,7 @@ const GROUP_FILE_LINK = new RegExp(`^gugu-file://(${UUID})/?(?:\\?([^#]*))?(?:#(
 export const FILE_LINK_IN_TEXT = /gugu-file:\/\/[^\s()[\]<>"'`]+/gi
 
 /**
- * `gugu-file://<itemId>[?v=<version>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
+ * `gugu-file://<itemId>[?v=<version>][&stamp=<updated_at>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
  * `gugu.dispatch` write it (摩擦单 F10). Its id is unique, and which chat it is in is read from it when it opens (F112 — a chat
  * id in the link was one more thing an agent had to copy, and got wrong). `?v=` and `#` are what an App reference adds:
  * the version it was picked on, and the place in the file (`k=v&k=v`). A query parameter it does not know is let be, as
@@ -45,10 +50,14 @@ export function parseGroupFileLink(href: string): GroupFileLink | null {
   if (!match) return null
   const versionText = /(?:^|&)v=(\d+)(?:&|$)/.exec(match[2] ?? '')?.[1]
   const version = versionText === undefined ? undefined : Number(versionText)
+  const stampText = /(?:^|&)stamp=([^&]+)(?:&|$)/.exec(match[2] ?? '')?.[1]
+  let stamp: string | undefined
+  try { stamp = stampText === undefined ? undefined : decodeURIComponent(stampText) } catch { stamp = undefined }
   const at = match[3] === undefined ? null : placeOf(match[3])
   return {
     itemId: match[1]!.toLowerCase(),
     ...(Number.isSafeInteger(version) && version! > 0 ? { version } : {}),
+    ...(stamp ? { stamp } : {}),
     ...(at && Object.keys(at).length > 0 ? { at } : {}),
   }
 }
@@ -95,11 +104,11 @@ const part = (text: string) => text.replace(NOT_BARE, escaped).replace(/'/g, '%2
  */
 export function groupFileLink(
   itemId: string,
-  place: { version?: number | null; at?: Readonly<Record<string, string | number>> | null } = {},
+  place: { version?: number | null; stamp?: string | null; at?: Readonly<Record<string, string | number>> | null } = {},
 ): string {
-  const version = place.version == null ? '' : `?v=${place.version}`
+  const query = [place.version == null ? null : `v=${place.version}`, place.stamp ? `stamp=${encodeURIComponent(place.stamp)}` : null].filter(Boolean)
   const pairs = Object.entries(place.at ?? {}).map(([key, value]) => `${part(key)}=${part(String(value))}`)
-  return `gugu-file://${itemId}${version}${pairs.length ? `#${pairs.join('&')}` : ''}`
+  return `gugu-file://${itemId}${query.length ? `?${query.join('&')}` : ''}${pairs.length ? `#${pairs.join('&')}` : ''}`
 }
 
 const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i

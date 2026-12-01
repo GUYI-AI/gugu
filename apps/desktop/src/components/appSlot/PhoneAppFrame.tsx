@@ -157,7 +157,8 @@ export function PhoneAppFrame({
       },
       navigate: (delta) => navigateRef.current?.(delta) ?? Promise.resolve(false),
       claimBack: setBackClaimed,
-      openWith: (detail) => onOpenWithRef.current(detail),
+      // Where this page is drawn goes with it: the file shows there when that chat shows its folder (`chatShowingFile`).
+      openWith: (detail) => onOpenWithRef.current(bindingRef.current.chatId ? { ...detail, askedIn: bindingRef.current.chatId } : detail),
       openWorkingCopy: (path, read) => setWorkingCopy({ path, readFileChunk: ({ offset, length }) => read(offset, length) }),
       // The slot this frame is in draws it (AppPeekSlot), as main's peek on the desktop.
       peek: (target) => peekStore.open(null, bindingRef.current.tabId, target),

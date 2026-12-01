@@ -82,6 +82,4 @@ export interface MessageStore {
   /** Every stored range of a chat, each stream's, with the event number it is as of; and the view version they are of. */
   coverage(accountId: string, chatId: string): Promise<ImMessageCoverage>
   clearAccount(accountId: string): Promise<void>
-  /** Only where the platform indexes message text (the desktop's SQLite FTS). */
-  search?(accountId: string, chatId: string, query: string, limit: number, fromUserId?: string): Promise<MessageItem[]>
 }
