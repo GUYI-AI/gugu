@@ -11,22 +11,25 @@ function loadForTest() {
   const hostname = () => 'fixture-host'
   const platform = () => 'linux'
   const app = { getVersion: () => state.version }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let cachedLocalCapabilities:')
-  const cacheEnd = source.indexOf('const resolveLocalDeviceId', start)
-  const snapshot = source.indexOf('async function getLocalDeviceSelfSnapshot(', cacheEnd)
-  const end = source.indexOf("// The window chrome's IPC", snapshot)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(cacheEnd).toBeGreaterThan(start)
-  expect(snapshot).toBeGreaterThan(cacheEnd)
-  expect(end).toBeGreaterThan(snapshot)
-  const { outputText } = ts.transpileModule(source.slice(start, cacheEnd) + source.slice(snapshot, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/device-self-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const host = runInNewContext(`${outputText}\n({ localCapabilitiesOnce, getLocalDeviceSelfSnapshot })`, {
-    get deviceRuntimeHost() { return state.running ? {} : null },
-    detectDeviceCapabilities, localDeviceId, machineDisplayName, hostname, platform, app,
-  }) as { localCapabilitiesOnce: () => Promise<unknown>; getLocalDeviceSelfSnapshot: () => Promise<unknown> }
+  const host = runInNewContext(
+    `${outputText}\nexports.createDeviceSelfHost({ runtimeReady, localDeviceId })`,
+    {
+      exports: {},
+      require: (id: string) => {
+        if (id === 'os') return { hostname, platform }
+        if (id === 'electron') return { app }
+        if (id === '@gugu/core') return { detectDeviceCapabilities }
+        if (id === '@gugu/core/device/machineDisplayName') return { machineDisplayName }
+        throw new Error(`Unexpected device self dependency: ${id}`)
+      },
+      runtimeReady: () => state.running,
+      localDeviceId,
+    },
+  ) as { localCapabilitiesOnce: () => Promise<unknown>; getLocalDeviceSelfSnapshot: () => Promise<unknown> }
   return { host, state, detectDeviceCapabilities, localDeviceId }
 }
 
