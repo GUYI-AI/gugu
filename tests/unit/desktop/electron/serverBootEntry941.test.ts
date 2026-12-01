@@ -17,12 +17,20 @@ import { busyForVersionSwitch, parseAgentStatusView } from '../../../../packages
 import type { Hold } from '../../../../packages/core/src/local/session-life/types'
 import type { EditorBufferService } from '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service'
 import * as installs from '../../../../apps/desktop/electron/session/main/core/agents/install-progress-ledger'
+import type { emdashSessionpageSessionFacts, sessionpageSessionDigest } from '../../../../apps/desktop/electron/session/main/embedded-boot'
 
 vi.mock('../../../../packages/core/src/cloud/remoteTunnel', () => ({ tunnelRelayUp: () => false, tunnelActiveAt: () => null }))
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }))
 
 const requireBuiltin = createRequire(import.meta.url)
 const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session/main/embedded-boot.ts')
+
+interface SessionProjectionSources {
+  getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
+  getProjects: () => Promise<unknown[]>
+  listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
+  agentIdsBySession: () => Promise<Map<string, string>>
+}
 
 /** Execute the real composition root; unrelated service boundaries are inert, not a copied boot sequence. */
 async function boot(fail: string, fatal = false, presenceProbe?: {
@@ -35,7 +43,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   registered?: () => void
   deliveryReady?: () => void
   globalVersionProcessSweep?: () => Promise<void>
-}, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }) {
+}, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }, projection?: SessionProjectionSources) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-entry941-'))
   const tasks = sessionBootTasks
   for (const failure of tasks.snapshot()) tasks.clearTask(failure.taskId)
@@ -60,7 +68,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const overrides: Record<string, Record<string, unknown>> = {
     './core/agents/install-progress-ledger': installs,
     './core/boot-tasks': { sessionBootTasks: tasks },
-    '@main/core/session-timeline/service': { listSessionStates: () => ({ projects: [], sessions: states }), activeSessionStates: () => states },
+    '@main/core/session-timeline/service': { listSessionStates: projection?.listSessionStates ?? (() => ({ projects: [], sessions: states })), activeSessionStates: () => states },
     '@gugu/core/shared/agentStatus': { busyForVersionSwitch, parseAgentStatusView },
     '@main/core/sessions/session-pending': { lifeSessions: () => [...pending.keys()],
       lifePending: () => new Map([...pending].filter(([, rows]) => rows.queued.length > 0 || rows.dispatching.length > 0)), lifeStore: {
@@ -107,6 +115,11 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@shared/lib/ipc/rpc': { registerRPCRouter: registered },
     './host-ws/device-pane-relay': { installDevicePaneRelay: paneRelay },
   }
+  if (projection) {
+    overrides['@main/core/sessions/getSessions'] = { getSessions: projection.getSessions }
+    overrides['@main/core/projects/operations/getProjects'] = { getProjects: projection.getProjects }
+    overrides['@main/core/sessionpage/sessionpage-session-agent'] = { agentIdsBySession: projection.agentIdsBySession }
+  }
   overrides['@main/core/agents/install-progress-ledger'] = installs
   overrides['@main/core/boot-tasks'] = overrides['./core/boot-tasks']
   overrides['@main/core/integrations/integration-connection-service'] = overrides['./core/integrations/integration-connection-service']
@@ -131,6 +144,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     bootEmdashModule: (ipcMain: unknown, discovery?: unknown) => Promise<void>
     sessionpageBootFailures: () => unknown[]
     sessionpageVersionSwitchActivity: () => { busy: boolean; busyAgents: number }
+    emdashSessionpageSessionFacts: typeof emdashSessionpageSessionFacts
+    sessionpageSessionDigest: typeof sessionpageSessionDigest
   } }
   evaluateSource(entry, module.exports)
   presenceProbe?.started?.()
@@ -140,7 +155,11 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   try {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
-    return { paneRelay, tasks, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows, activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures, failures: module.exports.sessionpageBootFailures() }
+    return { paneRelay, tasks, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows,
+      activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures,
+      failures: module.exports.sessionpageBootFailures(), readFacts: module.exports.emdashSessionpageSessionFacts,
+      digest: module.exports.sessionpageSessionDigest,
+    }
   } finally {
     await booting.catch(() => {})
     fs.rmSync(home, { recursive: true, force: true })
@@ -328,5 +347,50 @@ describe('real session host boot entry', () => {
     expect(result.readFailures()).toEqual([{ operation: 'project-open', taskId: 'existing-project', message: 'project refused' }])
     result.rows.projects.length = 0
     expect(result.readFailures()).toEqual([])
+  })
+
+  it('reads archived sidebar facts and omits workspace names', async () => {
+    const getSessions = vi.fn(async () => [
+      { id: 'pinned', projectId: 'project', title: 'Project task', agentStatus: 'idle', isPinned: true },
+      { id: 'archived', projectId: 'workspace', title: 'Archived task', lastInteractedAt: '2026-12-01T00:00:00Z' },
+    ])
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions,
+      getProjects: async () => [
+        { id: 'project', name: 'Project', kind: 'project' },
+        { id: 'workspace', name: 'Home folder', kind: 'workspace' },
+      ],
+      listSessionStates: () => ({ projects: [], sessions: [] }),
+      agentIdsBySession: async () => new Map(),
+    })
+    expect(await result.readFacts()).toEqual([
+      { sessionId: 'pinned', projectId: 'project', title: 'Project task', projectName: 'Project', status: { status: 'idle', detail: null }, isPinned: true, lastInteractedAt: null },
+      { sessionId: 'archived', projectId: 'workspace', title: 'Archived task', projectName: '', status: null, isPinned: false, lastInteractedAt: '2026-12-01T00:00:00Z' },
+    ])
+    expect(getSessions).toHaveBeenLastCalledWith({ includeArchived: true })
+  })
+
+  it('reads a bounded digest and uses the last completed roster read without waiting for it', async () => {
+    const roster = Promise.withResolvers<Map<string, string>>()
+    const agentIdsBySession = vi.fn(() => roster.promise)
+    const listSessionStates = vi.fn(() => ({ projects: [{ id: 'w', kind: 'workspace', name: 'Home' }], sessions: [{
+      nativeInputIdentity: true, projectId: 'w', conversationId: 'task', title: 'Task', harness: 'codex',
+      status: { status: 'working', detail: 'running' }, isPinned: true, isPinnedToSidebar: false, unseen: true,
+    }] }))
+    const result = await boot('', false, undefined, false, undefined, {
+      getSessions: async () => [], getProjects: async () => [], listSessionStates, agentIdsBySession,
+    })
+    const [initial] = result.digest(2)
+    expect(initial).toMatchObject({ conversationId: 'task', projectName: '', status: { status: 'working', detail: 'running' },
+      nativeInputIdentity: true, isPinned: true, isPinnedToSidebar: false, unseen: true, parentConversationId: null,
+    })
+    expect(initial).not.toHaveProperty('agentUserId')
+    expect(result.digest(2)).toEqual([initial])
+    expect(listSessionStates).toHaveBeenLastCalledWith(2, { schedules: false })
+    expect(agentIdsBySession).toHaveBeenCalledOnce()
+    roster.resolve(new Map([['task', 'user:agent-1']]))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(result.digest(2)).toEqual([{ ...initial, agentUserId: 'agent-1' }])
+    expect(agentIdsBySession).toHaveBeenCalledTimes(2)
   })
 })
