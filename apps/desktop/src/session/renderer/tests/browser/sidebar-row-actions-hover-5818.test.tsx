@@ -54,6 +54,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     },
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 /**
  * 键盘光标那套是**真的**(session-keyboard-nav 没被替),它只从这一格取世界:
  *  · `navigation` 要说得出「主区在哪」,否则 `viewNode` 取不到值;点一行走的 `navigation.navigate`(useNavigate 也只是

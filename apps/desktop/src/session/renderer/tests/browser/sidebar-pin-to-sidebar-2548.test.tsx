@@ -37,6 +37,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     }),
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: {
     projects: { projects: new Map() },

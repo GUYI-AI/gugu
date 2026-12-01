@@ -31,6 +31,11 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
     }),
   },
 }))
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry')
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) }
+})
 
 /**
  * 这一格刻意把世界摆成「右键的这一行不在键盘链上、主区停在另一条会话」——验证菜单
