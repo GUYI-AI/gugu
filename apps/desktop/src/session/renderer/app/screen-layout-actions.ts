@@ -5,13 +5,15 @@ import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
-import { peekInstalledApps, peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
+import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { cancelComposerVerb, taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { auxWindows, type TabWindowHome } from './aux-windows';
+import { applyHistoryEntry } from '@renderer/lib/components/nav-buttons';
+import type { HistoryEntry } from '@renderer/lib/stores/navigation-history-store';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
@@ -484,9 +486,18 @@ export function takeAppOffScreen(tabKind: string): void {
 
 // ── 单独成窗(spec session-page「一屏几块」:一整块、一个 App 都能单独成窗;窗口怎么叠交给系统) ──
 
+/** 主窗那屏只剩开去窗里的这条会话:回到它之前看的那一步(标题栏 ← 同一条历史);退无可退回首页。 */
+function backPastSession(sessionId: string): void {
+  const aboutIt = (entry: HistoryEntry) => entry.kind === 'tab'
+    ? entry.sessionId === sessionId
+    : entry.viewId === 'session' && (entry.params as { sessionId?: string }).sessionId === sessionId;
+  if (!appState.history.backTo((entry) => !aboutIt(entry), applyHistoryEntry)) appState.navigation.navigate('home');
+}
+
 /**
- * 在新窗口打开(⋮⋮ 右键、App 页签右键、左栏 App 右键、拖到窗口外):从这屏拿走 —— 那块收掉;它是屏上唯一一块,
- * 这屏留一句「开在单独的窗口里」—— 再开一扇窗装它。已经在窗里 = 把那扇窗提到前面。
+ * 在新窗口打开(⋮⋮ 右键、App 页签右键、左栏 App 右键、双击左栏一行、详情那一格、拖到窗口外):从这屏拿走 —— 那块收掉;
+ * 它是屏上唯一一块,主窗回到之前看的(导航历史后退,跳过还是它的那几步;退无可退回首页),❌ 留一句占位 —— 再开一扇窗装它。
+ * 已经在窗里 = 把那扇窗提到前面。
  * `at`:拖到窗口外松手的那一点(屏幕坐标),新窗开在那里。
  */
 export function openInWindow(content: WindowableContent, at?: { screenX: number; screenY: number }): void {
@@ -496,7 +507,6 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
     return;
   }
   const blockId = blockOf(content);
-  const origin = blockId ? screenLayout.originOf(blockId) : null;
   // 它在收起来的组里(左边那行右键「在新窗口打开」):从那组拿出来 —— 一条会话只在一处。
   if (!blockId) screenLayout.release(content);
   if (content.kind === 'app') {
@@ -504,43 +514,12 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
     if (blockId) takeAppOffScreen(content.tabKind);
   } else if (blockId) {
     if (screenLayout.order.length > 1) closeScreenBlock(blockId);
-    else screenLayout.forgetSession(content.sessionId);
+    else {
+      screenLayout.forgetSession(content.sessionId);
+      backPastSession(content.sessionId);
+    }
   }
-  auxWindows.add(content, at, origin);
-}
-
-/**
- * 窗里那枚「放回咕咕」:回到原来那块的位置(开窗前它挨着的那块还在、屏上也放得下,就贴回那一边 —— 那是人自己拼的并排)。
- * 原处没了(开窗前它就是唯一一块,或挨着的那块已经收掉)= 和点它那一行一样:会话自己一屏(这屏收起来,❌ 被动挤成并排),
- * App 整页打开。导航跟到它。
- */
-export function putBackFromWindow(windowId: string): void {
-  const window = auxWindows.remove(windowId);
-  if (!window) return;
-  const content = window.content;
-  // 一枚页签:回到它那条会话原来那一格,再去看那条会话(它在一块里就是那一块,在窗里就是那扇窗)。
-  if (content.kind === 'tab') {
-    content.home.returnFromWindow(content.paneId, { activate: true });
-    appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
-    return;
-  }
-  // 一个对话的一枚页签:回到那个对话原来那一格(那个对话在屏上就在那一块里看得到)。
-  if (content.kind === 'chat-tab') {
-    content.home.returnFromWindow(content.paneId, { activate: true });
-    return;
-  }
-  // 回到原处:它原来挨着的那块还在,就贴回那一边。
-  const origin = window.origin && screenLayout.blocks.has(window.origin.neighborId) && !screenLayout.isFull ? window.origin : null;
-  if (origin) screenLayout.placeAt(content, origin.neighborId, origin.edge, { even: halfWontFit(origin.neighborId, origin.edge) });
-  if (content.kind === 'session') {
-    if (!origin) screenLayout.show(content);
-    appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
-    return;
-  }
-  if (origin) return;
-  // A placement the person makes, one moment: the App's page opens only for an App the list (read by now) has.
-  const extensionId = peekInstalledApps()?.allTabContributions.find((entry) => entry.kind === content.tabKind)?.extensionId;
-  if (extensionId) appState.navigation.navigate('app', { appId: extensionId });
+  auxWindows.add(content, at);
 }
 
 /** 人把那扇窗关了(红灯、关闭钮):它不在任何地方了 —— 会话仍在左边列表,App 照常启用;这屏空了就摆回最近看过的会话。 */
@@ -549,7 +528,7 @@ export function windowClosed(windowId: string): void {
   if (!window) return;
   // 一枚页签的窗关了:页签回到它原来那一格(❌ 连同终端进程一起没了);要关掉它,点它自己的 ×。
   if (window.content.kind === 'tab' || window.content.kind === 'chat-tab') {
-    window.content.home.returnFromWindow(window.content.paneId, { activate: false });
+    window.content.home.returnFromWindow(window.content.paneId);
     return;
   }
   refillScreen();
@@ -572,7 +551,7 @@ export function forgetSessionOnScreen(sessionId: string): boolean {
   if (windowed) auxWindows.remove(windowed.id);
   for (const window of auxWindows.tabWindowsOfSession(sessionId)) {
     auxWindows.remove(window.id);
-    if (window.content.kind === 'tab') window.content.home.returnFromWindow(window.content.paneId, { activate: false });
+    if (window.content.kind === 'tab') window.content.home.returnFromWindow(window.content.paneId);
   }
   const blockId = screenLayout.blockOfSession(sessionId);
   if (!blockId) return false;

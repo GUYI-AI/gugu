@@ -100,6 +100,24 @@ export class NavigationHistoryStore {
     this.entries[this.index] = entry;
   }
 
+  /**
+   * Back to the nearest earlier step `keep` accepts, the steps it rejects skipped (applied once, as one back). False when
+   * there is none: nothing moves.
+   */
+  backTo(keep: (entry: HistoryEntry) => boolean, apply: (entry: HistoryEntry) => void): boolean {
+    let target = this.index - 1;
+    while (target >= 0 && !keep(this.entries[target]!)) target--;
+    if (target < 0) return false;
+    this.index = target;
+    this.navigating = true;
+    try {
+      apply(this.entries[target]!);
+    } finally {
+      this.navigating = false;
+    }
+    return true;
+  }
+
   back(apply: (entry: HistoryEntry) => void): void {
     if (!this.canGoBack) return;
     this.index--;

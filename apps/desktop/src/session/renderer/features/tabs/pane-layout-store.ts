@@ -592,7 +592,7 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
 
   /**
    * 把 `tabId` 从它那一格拿出来,放进一格只属于一扇窗的格子(资源不重建)。返回那一格的 id;找不到这枚 = null。
-   * 原来那一格因此空了就照常收掉(放回时回到焦点那一格)。
+   * 原来那一格因此空了就照常收掉(关窗时回到焦点那一格)。
    */
   detachToWindow(tabId: string): string | null {
     const source = this.groups.find((g) => g.pane.entries.has(tabId));
@@ -629,21 +629,18 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     return paneId;
   }
 
-  /** 窗里的页签回到主格的页签条。`activate`:「放回咕咕」带到前面;关掉窗只是回去,不抢焦点。 */
-  returnFromWindow(windowPaneId: string, opts?: { activate?: boolean }): void {
+  /** 窗里的页签回到主格的页签条(那扇窗关了):只是回去,不抢焦点。 */
+  returnFromWindow(windowPaneId: string): void {
     const windowPane = this.windowPanes.get(windowPaneId);
     if (!windowPane) return;
-    const activate = opts?.activate ?? true;
     const workspace = this.chatWorkspacePanes;
     const target = workspace?.tools ?? this.mainGroup;
     const returned = [...windowPane.pane.tabOrder];
     for (const tabId of returned) {
       const detached = windowPane.pane.detachTab(tabId);
-      if (detached) target.pane.adoptEntry(detached.entry, detached.resource, { activate, shown: detached.shown });
+      if (detached) target.pane.adoptEntry(detached.entry, detached.resource, { activate: false, shown: detached.shown });
     }
-    if (workspace && returned.length && (activate || !workspace.tools)) {
-      this._selectChatWorkspaceTab(returned[returned.length - 1], activate);
-    } else if (activate) this.activePaneId = target.paneId;
+    if (workspace && returned.length && !workspace.tools) this._selectChatWorkspaceTab(returned[returned.length - 1], false);
     this._dropWindowPane(windowPaneId);
   }
 

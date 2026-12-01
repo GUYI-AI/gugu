@@ -25,12 +25,9 @@ import { DropHighlightLayer, hideDropHighlight } from '@renderer/lib/drop-highli
 import { hasDraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
 import { screenLayout } from './screen-layout';
-import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, putBackFromWindow, setBlockDropPreview } from './screen-layout-actions';
+import { ensureScreenLayoutSync, focusScreenBlock, isScreenView, setBlockDropPreview } from './screen-layout-actions';
 import { auxWindows } from './aux-windows';
 import { followBox, PEEKED_PAGE_STYLE, sessionPeek } from './session-peek';
-import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { Button } from '@renderer/lib/ui/button';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { RETAINED_SURFACE_HIDDEN_STYLE, SurfaceShown, useRetainedHiddenStyle } from '@/lib/retainedSurface';
 import { sessionView } from '@renderer/features/sessions/view';
 import { runInAction } from 'mobx';
@@ -159,31 +156,8 @@ const ScreenArea = observer(function ScreenArea({
           />
         );
       })}
-      {onSessionView && !screenLayout.layout && currentWindow ? <InWindowNotice windowId={currentWindow.id} /> : null}
       <DropHighlightLayer />
       {children}
-    </div>
-  );
-});
-
-/** 这屏唯一那块开到了单独的窗里:这里说一句它在哪,能切过去、能放回来(照原型)。 */
-const InWindowNotice = observer(function InWindowNotice({ windowId }: { windowId: string }) {
-  const { translate } = useSessionMessages();
-  const window = auxWindows.windows.get(windowId);
-  if (!window || window.content.kind !== 'session') return null;
-  const { sessionId } = window.content;
-  const title = sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-foreground-muted" data-in-window-notice="">
-      <span>{translate('screen.inWindow', { title })}</span>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={() => window.handle?.focus()}>
-          {translate('screen.goToWindow')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => putBackFromWindow(windowId)}>
-          {translate('screen.putBackHere')}
-        </Button>
-      </div>
     </div>
   );
 });

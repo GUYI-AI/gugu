@@ -3,7 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { SessionMachineStatus } from './session-machine-status';
 import { useScreenBlock } from '@renderer/app/screen-block-context';
-import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
+import { auxLeadingReserve } from '@renderer/app/aux-window-host';
 import { BlockEdgeActions, BlockFrame } from '@renderer/app/block-grip';
 import { screenLayout, type WindowableContent } from '@renderer/app/screen-layout';
 import {
@@ -218,7 +218,6 @@ const PaneCell = observer(function PaneCell({
 const SessionBlockActions = observer(function SessionBlockActions() {
   const { sessionId: pageSessionId, projectId } = useSessionViewContext();
   const { paneLayout } = useWorkspaceViewModel();
-  const { windowId } = useScreenBlock();
   const sessionId = activeChatSessionId(paneLayout);
   const session = sessionId ? sessionRegistry.get(pageSessionId)?.sessions.get(sessionId) : undefined;
   const startupFailure = useSessionStartupFailure(sessionId ?? null);
@@ -238,8 +237,6 @@ const SessionBlockActions = observer(function SessionBlockActions() {
           notStarted={!session.data.providerSessionId}
         />
       ) : null}
-      {/* 单独成窗时这里是「放回咕咕」。 */}
-      {windowId ? <PutBackButton windowId={windowId} /> : null}
     </BlockEdgeActions>
   );
 });

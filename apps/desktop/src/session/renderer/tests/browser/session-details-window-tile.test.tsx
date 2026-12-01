@@ -8,9 +8,8 @@ import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider'
 import '@renderer/index.css';
 import '@/styles/tokens.css';
 
-// The details page of an agent's conversation, in the main window and in a window of its own: the window tile must
-// follow the same place the window's header reads (ScreenBlockContext.windowId) — popping out again from inside the
-// window is not an action, putting it back is.
+// The details page of an agent's conversation, in the main window and in a window of its own (ScreenBlockContext.windowId):
+// popping out again from inside the window is not an action, so the tile is not there; back to the main window = close it.
 vi.mock('@renderer/features/sessions/session-view-context', () => ({
   useSessionViewContext: () => ({ projectId: 'p1' }),
   useWorkspaceViewModel: () => ({ paneLayout: { openBeside: () => undefined } }),
@@ -56,17 +55,16 @@ async function mount(windowId?: string) {
 it('offers 单独成窗 on the main screen', async () => {
   await mount();
   await expect.element(page.getByTestId('session-details-window')).toHaveTextContent('单独成窗');
-  expect(page.getByTestId('session-details-put-back').query()).toBeNull();
   await page.getByTestId('session-details-window').click();
   expect(auxWindows.windowOfSession('s1')?.content).toEqual({ kind: 'session', projectId: 'p1', sessionId: 's1' });
 });
 
-it('offers 放回咕咕 instead inside a window of its own, doing what the header button does', async () => {
+it('has no window tile inside a window of its own: three tiles, nothing to pop out again', async () => {
   const windowId = auxWindows.add({ kind: 'session', projectId: 'p1', sessionId: 's1' });
   await mount(windowId);
-  await expect.element(page.getByTestId('session-details-put-back')).toHaveTextContent('放回咕咕');
+  await expect.element(page.getByTestId('session-details-search')).toBeVisible();
   expect(page.getByTestId('session-details-window').query()).toBeNull();
-  await page.getByTestId('session-details-put-back').click();
-  // Put back = the window is gone (the header button's putBackFromWindow), ❌ a second window or a no-op focus.
-  expect(auxWindows.windows.size).toBe(0);
+  expect([...document.querySelectorAll('[data-testid^="session-details-"]')].map((tile) => tile.getAttribute('data-testid'))
+    .filter((id) => ['session-details-search', 'session-details-files', 'session-details-apps', 'session-details-window'].includes(id!)))
+    .toEqual(['session-details-search', 'session-details-files', 'session-details-apps']);
 });

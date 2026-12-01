@@ -230,31 +230,6 @@ export class ScreenLayoutStore {
   }
 
   /**
-   * 这一块此刻挨着谁、在它哪一边(拿走之前记下,放回来时回到原处):同一刀里它前面那块 → 在那块的右 / 下边;
-   * 它是第一块 → 在后面那块的左 / 上边。屏上只有它一块 = null。
-   */
-  originOf(blockId: string): { neighborId: string; edge: PaneEdge } | null {
-    const visit = (node: PaneLayoutNode): { neighborId: string; edge: PaneEdge } | null => {
-      if (node.type === 'pane') return null;
-      const at = node.children.findIndex((child) => child.type === 'pane' && child.paneId === blockId);
-      if (at >= 0) {
-        const horizontal = node.orientation === 'horizontal';
-        const before = node.children[at - 1];
-        if (before) return { neighborId: paneOrder(before).at(-1)!, edge: horizontal ? 'right' : 'bottom' };
-        const after = node.children[at + 1];
-        if (after) return { neighborId: paneOrder(after)[0], edge: horizontal ? 'left' : 'top' };
-        return null;
-      }
-      for (const child of node.children) {
-        const found = visit(child);
-        if (found) return found;
-      }
-      return null;
-    };
-    return this.layout ? visit(this.layout) : null;
-  }
-
-  /**
    * 「这样东西此刻是并排着的几块里的一块」的唯一真值(contentKey;一块时为空):侧栏里一行的「取消并排」只认它 ——
    * 会话页自己的行直接读,壳画的行经 sidebarChatView 读同一份。群旁边贴着的那块(group-participant-panes)也算。
    */
