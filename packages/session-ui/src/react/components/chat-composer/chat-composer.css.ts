@@ -1777,36 +1777,6 @@ export const modelDetailSummary = style({
   color: vars.foreground,
 });
 
-/** 事实两列:标签灰、值正文色。 */
-export const modelDetailFacts = style({
-  margin: 0,
-  display: 'grid',
-  gridTemplateColumns: 'auto 1fr',
-  columnGap: '0.75rem',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactLabel = style({ color: vars.foregroundMuted });
-
-/** 「开通会员后可用」那张卡里的模型名:一行一个,好扫。 */
-export const modelDetailList = style({
-  margin: 0,
-  padding: 0,
-  listStyle: 'none',
-  display: 'grid',
-  rowGap: '0.125rem',
-  fontSize: tokenVars.textTiny,
-  lineHeight: tokenVars.textTinyLineHeight,
-});
-
-export const modelDetailFactValue = style({
-  margin: 0,
-  minWidth: 0,
-  overflowWrap: 'anywhere',
-});
-
 /** The custom-model action scrolls with the list, following its divider. */
 export const modelPanelActions = style({
   marginTop: '0.25rem',
@@ -1859,16 +1829,8 @@ export const modelPanelActionRow = style({
   },
 });
 
-/**
- * 「升级解锁更多模型」用 info 前景,与「去登录」同一色:一眼看得出是去路。整行宽,长文案折行不裁(#7123)。
- */
 // 图标位与模型行同一列、同一条中线(`composerPanelItemIcon` 那 3px 下压只属于两段式的行)。
 globalStyle(`${modelPanelActionRow} > ${composerPanelItemIcon}`, { marginTop: 0 });
-
-export const modelPanelUpgrade = style([
-  modelPanelActionRow,
-  { color: vars.surfaceInfoForeground },
-]);
 
 /** 触发器上那枚,不需要 `mt` —— 触发器是单行、垂直居中。 */
 export const modelTriggerIcon = style({
