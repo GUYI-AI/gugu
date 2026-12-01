@@ -102,7 +102,7 @@ import '../shared/update-state' // load order only: used by ./update-host
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
-import { makeChatClient, makeIdentityClient, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
+import { makeIdentityClient, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
@@ -165,7 +165,7 @@ import './unified-session-message' // load order only: used by ./session-message
 import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/question-card' // load order only: used by ./sessionpage/question-card-store
 import './sessionpage/question-card-sync' // load order only: used by ./sessionpage/question-card-store
-import { startQuestionCardSync } from './sessionpage/question-card-store'
+import { startDesktopQuestionCardSync } from './question-card-host'
 import './sessionpage/emdash-agent-registry' // load order only: used by ./sessionpage/life-source-host
 import './sessionpage/session-addressing' // load order only: used by ./sessionpage/desktop-session-identities
 import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
@@ -564,18 +564,7 @@ const cloudComputerClient = createCloudComputerClientHost(desktopAuthProvider)
 const handOffWechatIfAny = createWechatHandoffHost({ serverMode: SERVER_MODE, desktopAuthProvider })
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
-const questionCardSync = startQuestionCardSync({
-  auth: () => desktopAuthProvider().getAuth(),
-  publish: async (auth,messageId,result) => {
-    const { data,error } = await makeChatClient(auth.accessToken).rpc('settle_agent_question_card', {
-      p_message_id: messageId,p_state: result.state,p_answers: 'answers' in result ? result.answers : null,
-    });
-    if (error) throw new Error(`Question card update failed: ${error.message}`);
-    return data;
-  },
-  failed: error => createLogger('question-card/sync').warn({ error: String(error) },'Question card result is waiting to synchronize'),
-})
-onElectronCloudAnswer(questionCardSync.cloudAnswered)
+const questionCardSync = startDesktopQuestionCardSync(() => desktopAuthProvider().getAuth())
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 let primaryGuguMcpHost: DesktopGuguMcpHost | null = null

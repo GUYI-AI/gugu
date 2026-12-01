@@ -27,13 +27,20 @@ function setup() {
   const app = { whenReady: () => ready.promise, once: vi.fn() }
   const globals = { startQuestionCardSync, onElectronCloudAnswer, desktopAuthProvider, makeChatClient, createLogger, app }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const questionCardSync = startQuestionCardSync(')
+  const start = source.indexOf('const questionCardSync = startDesktopQuestionCardSync(')
   const end = source.indexOf('let primaryGuguMcpHost:', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop question card wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/question-card-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const startDesktopQuestionCardSync = runInNewContext(`${helperJs}\nexports.startDesktopQuestionCardSync`, {
+    Error, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, startDesktopQuestionCardSync })
   return {
     ...globals, sync, auth, getAuth, rpc, warn, ready, deps: startQuestionCardSync.mock.calls[0][0],
   }
