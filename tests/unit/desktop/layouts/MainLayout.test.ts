@@ -15,6 +15,7 @@ import { act, useEffect, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDraftWriter } from '../../../../apps/desktop/src/store/chatDraftWrites'
 import { MainLayout } from '../../../../apps/desktop/src/layouts/MainLayout'
+import type { DraftAttachment } from '../../../../apps/desktop/src/store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSummariesBridge'
@@ -285,6 +286,7 @@ const notificationClicks = vi.hoisted(() => ({
   listener: null as ((click: { chatId: string | null }) => void) | null,
   unsubscribe: vi.fn(),
 }))
+const initialDraftAttachments = vi.hoisted((): Record<string, DraftAttachment[]> => ({}))
 const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted(() => ({
   platformMock: {
     kind: 'electron',
@@ -300,7 +302,7 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
   chatStoreMock: {
     chats: [] as Array<{ id: string }>,
     identitiesById: {},
-    draftAttachments: {},
+    draftAttachments: initialDraftAttachments,
     setDraftAttachments: vi.fn(),
     setDraftQuote: vi.fn(),
     setDraftWhisper: vi.fn(),
@@ -379,6 +381,8 @@ beforeEach(() => {
   notificationClicks.unsubscribe.mockClear()
   platformMock.subscribeNotificationClicks.mockClear()
   chatStoreMock.chats = []
+  chatStoreMock.draftAttachments = {}
+  chatStoreMock.setDraftAttachments.mockClear()
   chatStoreMock.activeChatId = null
   chatStoreMock.setActiveChatId.mockReset()
   chatStoreMock.refreshChats.mockReset()
@@ -1449,6 +1453,63 @@ describe('MainLayout: opening a topic on the desktop', () => {
 
 
 describe('MainLayout: an App requested from a topic uses the shared source slot', () => {
+  it('ignores App events without a payload', async () => {
+    const { toast } = await renderMainLayoutWithToast()
+    resourceChat.mockClear()
+    await act(async () => {
+      for (const event of [APP_COMPOSE_EVENT, APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, UI_EVENTS.openApp]) {
+        window.dispatchEvent(new CustomEvent(event))
+      }
+    })
+    expect(chatStoreMock.writeDraft).not.toHaveBeenCalled()
+    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    expect(resourceChat).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('appends a cited file and new image without replacing the existing draft attachment', async () => {
+    const chatId = 'draft-citation-chat'
+    const link = 'gugu-file://0c000000-0000-4000-8000-0000000000a1?v=7'
+    const existing: DraftAttachment = {
+      id: 'existing', kind: 'image', file: new File(['original'], 'existing.png', { type: 'image/png' }),
+    }
+    chatStoreMock.chats = [{ id: chatId }]
+    chatStoreMock.draftAttachments[chatId] = [existing]
+    draftValues.set(chatId, 'Keep this. ')
+    besideApp.add(chatId)
+    try {
+      await renderMainLayoutWithToast()
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
+          chatId, text: '', refs: [{ label: 'Evidence', link }],
+          images: [{ bytes: new ArrayBuffer(3), type: 'image/png', name: 'new.png' }],
+        } }))
+      })
+      expect(draftValues.get(chatId)).toBe(`Keep this. @[Evidence](${link})`)
+      expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledExactlyOnceWith(chatId, [
+        existing, expect.objectContaining({ kind: 'image', file: expect.objectContaining({ name: 'new.png', size: 3 }) }),
+      ])
+      expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    } finally {
+      besideApp.delete(chatId)
+    }
+  })
+
+  it('toasts an App route lookup error without opening a chat', async () => {
+    const chatId = 'failed-app-route'
+    chatStoreMock.activeChatId = chatId
+    chatStoreMock.chats = [{ id: chatId }]
+    resourceChat.mockRejectedValueOnce(new Error('App route failed'))
+    const { toast } = await renderMainLayoutWithToast()
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
+    })
+    expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('App route failed', 'error')
+    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    expect(takeChatAsk(chatId)).toBeNull()
+  })
+
   it.each([UI_EVENTS.openApp, APP_OPEN_IN_CHAT_EVENT])('%s resolves a topic absent from the local list to its source', async (eventName) => {
     chatStoreMock.chats = [{ id: 'source-app', kind: 'group' }] as never
     resourceChat.mockResolvedValueOnce('source-app')
