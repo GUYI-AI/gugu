@@ -37,7 +37,7 @@ vi.mock('@main/core/sessions/getSessions', () => ({
   // As the real reader maps it: the created row, its creation turns included (the launch admits them from it).
   getSessions: async () => [createdSession()],
 }));
-vi.mock('@main/embedded-boot', () => ({
+vi.mock('@main/core/acp/acp-start-input', () => ({
   acpStartInputFor: (session: { id: string }, workspaceId: string, cwd: string) => ({
     sessionId: session.id,
     workspaceId,
