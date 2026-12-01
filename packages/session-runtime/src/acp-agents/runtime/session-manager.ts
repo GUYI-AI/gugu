@@ -46,7 +46,6 @@ import type {
   SessionFailure,
   SessionState,
   SessionSummary,
-  TranscriptItem,
   TerminalState,
   TranscriptTurn,
 } from '@gugu/session-core/acp';
@@ -64,7 +63,6 @@ import {
   runtimeOptionForPlatformModelId,
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
-  recentActionName,
 } from '@gugu/session-core/acp';
 import { resolveUnitDelivery } from '@gugu/session-core/agents/plugins';
 import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
@@ -106,31 +104,12 @@ import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCo
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
 import type { HistoryPage, SessionRecord, SessionRecordBase, StartupNotice, StartupSettingDimension } from './session-manager-record';
 import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
+import { collectToolNodes, type RecentActionState } from './summary-recent-actions';
 
 export type { HistoryPage } from './session-manager-record';
 
 /** 流式正文的显示节拍(毫秒):一拍里的改动合成一次推送。 */
 const TRANSCRIPT_TICK_MS = 100;
-
-type RecentActionState = {
-  entries: Array<{ id: string; name: string; atMs: number }>;
-  seenToolIds: Set<string>;
-  /** The newest tool action ever seen here, kept past the window: `lastActionAt` is that fact, not the window's edge. */
-  lastAtMs: number | null;
-};
-
-function collectToolNodes(nodes: readonly TranscriptItem[], out: Array<{ id: string; name: string }>): void {
-  for (const node of nodes) {
-    if (node.kind === 'message' || node.kind === 'thinking' || node.kind === 'compaction' || node.kind === 'context-reset' || node.kind === 'session-notice') continue
-    if (node.kind === 'tool-group') {
-      collectToolNodes(node.children, out)
-      continue
-    }
-    const name = recentActionName(node)
-    if (name) out.push({ id: node.id, name })
-    if (node.children) collectToolNodes(node.children, out)
-  }
-}
 
 export class SessionManager implements InboundRouter {
   readonly sessionHost: AcpSessionLiveHost = createAcpSessionLiveHost();
