@@ -1,5 +1,5 @@
 import { AssistantPanelError, type AssistantPanelCommit } from '@gugu/core/cloud/assistantPanel'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from './connection-metadata'
+import type { ConnectionMetadataItem, ConnectionMetadataSnapshot, ConnectionMetadataStore } from '@/lib/connection-metadata'
 
 export type ConnectionMetadataCache = {
   peek(): ConnectionMetadataSnapshot | undefined
