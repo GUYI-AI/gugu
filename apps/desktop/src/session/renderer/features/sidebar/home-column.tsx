@@ -252,8 +252,9 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
         {children}
         {away ? <ShellRestoreLane><InnerSidebarFoldButton open={false} onClick={expand} /></ShellRestoreLane> : null}
       </div>
-      {/* The content's tab strip lies over the handle's right half: the guard after it makes that half resize, ❌ drag the window. */}
-      {shown ? <PanelResizeDragGuard anchor={`${edges}-inner`} /> : null}
+      {/* The content's tab strip lies over the handle's right half: the guard after it makes that half resize, ❌ drag the window.
+          It comes and goes in a box that stays, like a slot's edge: ❌ flip the content cell's :last-child on a fold. */}
+      <div className="contents">{shown ? <PanelResizeDragGuard anchor={`${edges}-inner`} /> : null}</div>
     </div>
   );
 });
