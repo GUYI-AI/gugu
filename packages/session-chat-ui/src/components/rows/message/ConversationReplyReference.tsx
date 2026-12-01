@@ -7,19 +7,20 @@ import { conversationQuote, conversationQuotePreview, conversationReference } fr
 import { sourcePreview, mountSourcePreview } from '@session-chat/lib/source-preview';
 import { sourcePreviewBody } from '@session-chat/styles/source-preview.css';
 
-export function ConversationReplyReference(props: { itemId: string; text: string }) {
+/** `head` says who (and where) the quoted message is from; `text` is its words. */
+export function ConversationReplyReference(props: { itemId: string; text: string; head?: string }) {
   const commands = useCommands(), translate = useChatTranslator();
   const [root, setRoot] = createSignal<HTMLSpanElement>();
   const [open, setOpen] = createSignal(false), [touch, setTouch] = createSignal(false);
   const label = () => translate('transcript.showOriginalMessage');
   const navigate = () => commands().onConversationReply?.(props.itemId);
-  const preview = createMemo(() => open() ? sourcePreview(props.text) : null);
+  const preview = createMemo(() => open() ? sourcePreview(props.head ? `${props.head}\n\n${props.text}` : props.text) : null);
   const [previewRoot, setPreviewRoot] = createSignal<HTMLDivElement>();
   createEffect(() => { const root = previewRoot(), content = preview(); if (root && content) onCleanup(mountSourcePreview(root, content.truncated)); });
   createEffect(() => {
-    const element = root(), mount = commands().onTooltipMount, itemId = props.itemId, text = props.text;
+    const element = root(), mount = commands().onTooltipMount, itemId = props.itemId, text = props.text, head = props.head;
     if (!element || !mount) return;
-    const cleanup = mount({ root: element, text, originalLabel: label(), onOpenOriginal: () => commands().onConversationReply?.(itemId) });
+    const cleanup = mount({ root: element, text, ...(head ? { head } : {}), originalLabel: label(), onOpenOriginal: () => commands().onConversationReply?.(itemId) });
     if (cleanup) onCleanup(cleanup);
   });
   return <span ref={setRoot} class={conversationReference} data-slot="conversation-reference"

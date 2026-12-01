@@ -149,7 +149,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
   };
   const quoteLabel = (quote: NonNullable<ChatMessage['conversationReply']>) => replySenderLabel(quote, measuredCtx());
   const reference = () => <Show when={messageQuote(props.data)}>{quote => <ConversationReplyReference itemId={quote().itemId}
-    text={`${quoteLabel(quote()) ? `${quoteLabel(quote())}\n\n` : ''}${quote().text || translate('transcript.showOriginalMessage')}`} />}</Show>;
+    head={quoteLabel(quote()) || undefined} text={quote().text || translate('transcript.showOriginalMessage')} />}</Show>;
   const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), replyMarkInBubble: head().referenceInBubble }) };
   return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart}>
