@@ -12,11 +12,13 @@ import {
   opensAsLink,
   openWithIntentOf,
   openWithTabOf,
+  placeOf,
   workspaceFolder,
   workspaceSession,
   type AppOpenWithDetail,
   type PeekTarget,
 } from '../../session/shared/extensions/app-runtime-protocol'
+import type { CoalescedReads } from '../../session/shared/extensions/coalesced-reads'
 import { openerChoice, placeFor, requireOwnTabChoice } from '../../session/shared/extensions/file-openers'
 import { folderElsewhereRefusal } from '../../session/shared/extensions/machine-call'
 import { holdPlaceForOpeningPage } from './phoneChatFiles'
@@ -50,6 +52,12 @@ export function chatRef(value: unknown): ChatFileRef {
   const ref = fileRefOf(value)
   if (isWorkspace(ref)) refused('not-found', 'A phone has no folders of a computer (session working copies, projects): only chat files')
   return ref as ChatFileRef
+}
+
+export function chatPlace(value: unknown): string {
+  const place = placeOf(value)
+  if (isWorkspace(place)) refused('not-found', 'A phone has no folders of a computer (session working copies, projects): only chat files')
+  return (place as { chat: string }).chat
 }
 
 /** A project folder's machine as the phone knows it: its name for what a refusal says, and whether it is there. */
@@ -142,4 +150,27 @@ export async function answerPhoneAppDownload(args: Record<string, unknown>, surf
     const blob = source.kind === 'file' ? await fileBlob(source.file) : new Blob([source.text], { type: 'text/plain;charset=utf-8' })
     return (await platform.saveFile(blob, source.name)).saved
   })
+}
+
+export type PhoneFileWatches = Map<string, { named: string; source: string }>
+
+export async function answerPhoneAppFileWatch(
+  args: Record<string, unknown>,
+  currentWatches: () => PhoneFileWatches,
+  readFiles: CoalescedReads,
+): Promise<void> {
+  if (typeof args.watchId !== 'string' || !args.watchId) refused('invalid', 'A file watch needs its subscription id')
+  const named = chatPlace(args.place)
+  const watched = currentWatches()
+  if (args.on === false) {
+    const existing = watched.get(args.watchId)
+    watched.delete(args.watchId)
+    if (existing && ![...watched.values()].some(({ source }) => source === existing.source)) readFiles.forget(existing.source)
+  } else {
+    const source = await files.resourceChat(named)
+    if (currentWatches() !== watched) return
+    if (watched.has(args.watchId)) refused('invalid', 'This file watch is already registered')
+    watched.set(args.watchId, { named, source })
+  }
+  return Promise.resolve(undefined)
 }

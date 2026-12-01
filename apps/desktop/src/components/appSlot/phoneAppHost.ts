@@ -17,12 +17,10 @@ import {
   APP_FRAME_MARKER,
   SYNC_PORT_WINDOW_MESSAGE,
   fileSearchOf,
-  isWorkspace,
   sessionWorkspace,
   workspaceFolder,
   workspaceAppFileChunk,
   chatListOptionsOf,
-  placeOf,
   sessionIdOf,
   type AppFileUpload,
   type AppOpenWithDetail,
@@ -67,7 +65,10 @@ import { pickFiles, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
 import { phoneLinkScheme, openPhoneLink } from './phoneLinks'
 export { phoneLinkScheme, openPhoneLink } from './phoneLinks'
-import { answerPhoneAppData, answerPhoneAppDownload, answerPhoneAppOpenWith, chatRef, folderMachine, refused } from './phoneAppAnswers'
+import {
+  answerPhoneAppData, answerPhoneAppDownload, answerPhoneAppFileWatch, answerPhoneAppOpenWith,
+  chatPlace, chatRef, folderMachine, refused, type PhoneFileWatches,
+} from './phoneAppAnswers'
 
 
 /**
@@ -206,7 +207,8 @@ export function hostAppFrame(
     chat = await files.chat(chatId)
   }
   /** The chats this page asked to hear about (`files.onChanged({ chat }, fn)`): a phone has no working copies. */
-  let watched = new Map<string, { named: string; source: string }>()
+  let watched: PhoneFileWatches = new Map()
+  const currentWatches = () => watched
   /** A chat's files read for the page (#7257), one read at a time per chat; a failed one's ids go with the next. */
   const readFiles = coalescedReads((chatId, error) =>
     log.error({ error: error instanceof Error ? error.message : String(error), chatId }, 'reading the files a revision named failed twice; they go with its next read'),
@@ -221,11 +223,6 @@ export function hostAppFrame(
   const peek = (target: PeekTarget) => {
     if (!hooks.peek) refused('invalid', 'Nothing opens beside this page here')
     hooks.peek(target)
-  }
-  const chatPlace = (value: unknown): string => {
-    const place = placeOf(value)
-    if (isWorkspace(place)) refused('not-found', 'A phone has no folders of a computer (session working copies, projects): only chat files')
-    return (place as { chat: string }).chat
   }
   const unread = (error: unknown) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'the chat could not be read')
   const contextOf = (): ExtensionHostContext => ({
@@ -565,22 +562,8 @@ export function hostAppFrame(
         return files.versions(surface(), { ref: chatRef(args.ref) })
       case 'filesReadVersion':
         return files.readVersion(surface(), { ref: chatRef(args.ref), n: Number(args.n) })
-      case 'filesWatch': {
-        if (typeof args.watchId !== 'string' || !args.watchId) refused('invalid', 'A file watch needs its subscription id')
-        const named = chatPlace(args.place)
-        if (args.on === false) {
-          const existing = watched.get(args.watchId)
-          watched.delete(args.watchId)
-          if (existing && ![...watched.values()].some(({ source }) => source === existing.source)) readFiles.forget(existing.source)
-        } else {
-          const documentWatches = watched
-          const source = await files.resourceChat(named)
-          if (watched !== documentWatches) return
-          if (documentWatches.has(args.watchId)) refused('invalid', 'This file watch is already registered')
-          documentWatches.set(args.watchId, { named, source })
-        }
-        return Promise.resolve(undefined)
-      }
+      case 'filesWatch':
+        return answerPhoneAppFileWatch(args, currentWatches, readFiles)
       case 'filesUpload': {
         const chatId = chatPlace(args.place)
         if (args.pick === true) {
