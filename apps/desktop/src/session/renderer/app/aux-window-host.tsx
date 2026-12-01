@@ -3,8 +3,6 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { ArrowLeft } from '@/lib/icons';
-import { readRendererPlatform } from '@/lib/window-chrome';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
@@ -28,13 +26,13 @@ import { installGuestPress } from '@/lib/guest-press';
 import { ShellTitlebarDragRegion } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { rpc } from '@renderer/lib/ipc';
 import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { setAuxLayer } from './aux-layers';
+import { auxLeadingReserve, PutBackButton } from './aux-window-chrome';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { AUX_WINDOW_TRAFFIC_LIGHTS_PX, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
-import { putBackFromWindow, windowClosed, windowFocused } from './screen-layout-actions';
+import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
+import { windowClosed, windowFocused } from './screen-layout-actions';
 
 /**
  * 单独成窗的那几扇窗(spec session-page「一屏几块」,照 VS Code 的浮动编辑器窗口):同一个渲染进程开一扇同源空白窗,
@@ -217,27 +215,6 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
     </div>
   );
 });
-
-/** 窗里那枚「放回咕咕」:回到主窗这屏(照原型窗口标题栏上那颗)。 */
-export function PutBackButton({ windowId }: { windowId: string }) {
-  const { translate } = useSessionMessages();
-  const label = translate('screen.putBack');
-  return (
-    <button
-      type="button"
-      title={label}
-      data-put-back=""
-      className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground"
-      onClick={() => putBackFromWindow(windowId)}
-    >
-      <ArrowLeft className="size-3.5" />
-      {label}
-    </button>
-  );
-}
-
-/** mac 上窗的页签条左端让开红绿灯;别的平台标题栏是系统自己那一行,页签条不用让。 */
-export const auxLeadingReserve = (): number => (readRendererPlatform() === 'mac' ? AUX_WINDOW_TRAFFIC_LIGHTS_PX : 0);
 
 /** 窗里的 App:顶上一条页签条(只有它一枚,右端「放回咕咕」),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {

@@ -1,7 +1,7 @@
 import { DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import type { ReactNode } from 'react';
-import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-host';
+import { auxLeadingReserve, PutBackButton } from '@renderer/app/aux-window-chrome';
 import { auxWindows } from '@renderer/app/aux-windows';
 import { PaneContent } from '@renderer/features/tabs/pane-content';
 import { PaneProvider } from '@renderer/features/tabs/pane-context';
