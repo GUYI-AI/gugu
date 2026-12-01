@@ -344,18 +344,22 @@ export async function getAcpRuntimeClient(): Promise<AcpRuntimeClient> {
   return (await initializeAcpRuntimeProcess()).client;
 }
 
-/**
- * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper) and the two facts
- * that end every session it hosts — a restart, or an exit without restart.
- */
-export async function acpWorkerLease(): Promise<{
+export type AcpWorkerLease = {
   client: AcpRuntimeProcessClient;
+  running(): boolean;
   onGone(listener: (cause: string) => void): () => void;
-}> {
+};
+
+/**
+ * The ACP worker as a session-life process lease: its raw client (no start-owning wrapper), whether its process is
+ * running now, and the two facts that end every session it hosts — a restart, or an exit without restart.
+ */
+export async function acpWorkerLease(): Promise<AcpWorkerLease> {
   rendererWireDispose ??= exposeRendererWire();
   const handle = await acpWorker.get();
   return {
     client: handle.client as AcpRuntimeProcessClient,
+    running: () => handle.process.pid !== undefined,
     onGone(listener) {
       const restarted = handle.onRestarted(() => listener('ACP runtime restarted'));
       const exited = handle.process.onExit(exit => { if (!exit.willRestart) listener('ACP runtime exited'); });
@@ -694,11 +698,13 @@ async function stopAcpWorkerSession(
 /**
  * The one ACP session stop: worker stop (with its deadline) and the tool waits on a person, then — only once the worker no longer
  * owns the process — fork ownership and the platform ticket. Throws while the worker still owns the process.
+ * A worker whose process is gone owns nothing (it died first, e.g. the whole process tree got SIGTERM): it is not asked.
  */
-export async function stopAcpSessionAndSettle(client: ContractClient<AcpRuntimeApiContract>, sessionId: string): Promise<void> {
+export async function stopAcpSessionAndSettle(worker: Pick<AcpWorkerLease, 'client' | 'running'>, sessionId: string): Promise<void> {
   cancelExtensionSessionCalls(sessionId);
-  const [result] = await Promise.all([stopAcpWorkerSession(client, { sessionId }), stopAcpHumanToolWaits(sessionId)]);
-  if (!result.success && await (client as AcpRuntimeProcessClient).adapterProvenance({ sessionId }) !== null) {
+  const [result] = await Promise.all([
+    worker.running() ? stopAcpWorkerSession(worker.client, { sessionId }) : null, stopAcpHumanToolWaits(sessionId)]);
+  if (result && !result.success && worker.running() && await worker.client.adapterProvenance({ sessionId }) !== null) {
     throw new Error(`ACP session ${sessionId} did not stop: ${result.error.message ?? result.error.type}`);
   }
   await closeRuntimeForkOwnershipForRuntimeSession(sessionId);
