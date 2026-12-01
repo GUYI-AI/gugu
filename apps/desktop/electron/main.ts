@@ -243,7 +243,7 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { requiredIpcString, requiredSessionpageAgentId } from './ipc-args'
+import { requiredIpcString } from './ipc-args'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
@@ -3859,32 +3859,6 @@ async function stopSessionpageAgent(agentUserId: string): Promise<void> {
   if (!emdash) throw new Error('任务页运行时不可用')
   await emdash.emdashStopSession(target)
 }
-
-ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown) => {
-  const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-  if (!target) return null
-  const emdash = loadEmdashBridge()
-  // 这里只答「映射到哪条会话」与平台恢复;这个 agent 的状态与审阅门 / 阻塞走按 agent 的流(agent-status-feed),
-  // ❌ 在这里再读一遍 —— 同一件事两条通道就会给出两个答案。
-  // `view` = 这条会话现在以哪种展示开(编程 / 通用):私聊头部的模式按钮把它排前、写「使用中」(#7167)。
-  if (!emdash) return { ...target, view: null, platformRecovery: null, projectionError: hostCopy().hostErrors.taskRuntimeUnavailable }
-  try {
-    const view = await emdash.emdashSessionView(target)
-    return {
-      ...target,
-      view,
-      platformRecovery: sessionpagePlatformRecovery?.stateFor(target.sessionId) ?? null,
-      projectionError: view !== null ? null : hostCopy().hostErrors.linkedSessionMissing,
-    }
-  } catch (error) {
-    return {
-      ...target,
-      view: null,
-      platformRecovery: null,
-      projectionError: error instanceof Error ? error.message : String(error),
-    }
-  }
-})
 
 registerSessionpageAgentIpcHandlers({
   loadEmdashBridge,
