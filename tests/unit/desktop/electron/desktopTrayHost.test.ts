@@ -27,34 +27,25 @@ function loadTrayWiring(platform: NodeJS.Platform) {
     buildOverlayBadgeBitmap,
     process: { platform },
     paintBadgeOnBitmap: vi.fn(),
-    applyNativeThemePreference: vi.fn(),
-    applyHostLocale: vi.fn(),
     hostCopy: () => ({ tray: { tooltip: 'App', show: 'Show', quit: 'Quit' } }),
     Menu: { buildFromTemplate: (template: unknown) => template },
     Tray: vi.fn(function () { return tray }),
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const chrome = main.indexOf('function trayIconPath(')
-  const chromeEnd = main.indexOf('/**\n * @@@5301', chrome)
-  const prefs = main.indexOf('function applyDevicePreferences(')
-  const prefsEnd = main.indexOf('function currentHostLocale(', prefs)
-  const start = main.indexOf('tray = new Tray(loadTrayIcon())')
-  const end = main.indexOf("app.on('activate'", start)
-  expect(chrome).toBeGreaterThanOrEqual(0)
-  expect(chromeEnd).toBeGreaterThan(chrome)
-  expect(prefsEnd).toBeGreaterThan(prefs)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(
-    `let tray = null;\n${main.slice(chrome, chromeEnd)}\n${main.slice(prefs, prefsEnd)}
-      function startTray() { ${main.slice(start, end)} }
-      const setUnreadChatMessages = (count: number) => { unreadChatMessages = count }
-      const setTrayBadgeEnabled = (enabled: boolean) => applyDevicePreferences({ trayBadge: enabled })
-    `,
-    { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
-  )
-  const host = runInNewContext(
-    `${outputText}\n({ startTray, refreshTrayChrome, applyUnreadBadge, setUnreadChatMessages, setTrayBadgeEnabled })`, globals,
-  ) as {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/desktop-tray-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const host = runInNewContext(`${outputText}\nexports.createDesktopTrayHost(options)`, {
+    require: () => globals,
+    process: globals.process,
+    exports: {},
+    options: {
+      mainWindow: () => mainWindow,
+      focusMainWindow,
+      setDockBadge: app.setBadgeCount,
+      setTaskbarBadge: (_window: typeof mainWindow, icon: unknown, label: string) => mainWindow.setOverlayIcon(icon, label),
+    },
+  }) as {
     startTray: () => void
     refreshTrayChrome: () => void
     applyUnreadBadge: () => void
