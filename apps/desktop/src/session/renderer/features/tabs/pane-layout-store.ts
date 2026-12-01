@@ -1141,19 +1141,47 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
    */
   private _openFrom(kind: string, state: unknown, config: TabOpenOptions): string | undefined {
     this._finishClosing();
-    const panes = [...this.groups, ...this.windowPanes.values()];
-    const source = typeof config.from === 'string'
-      ? panes.find((group) => group.pane.entries.has(config.from!))
-      : undefined;
+    const source = this._sourcePaneForOpen(config.from);
     if (typeof config.from === 'string' && !source) return;
     const from = source && config.from ? source.pane.entries.get(config.from) : undefined;
     const intent = config.intent ?? 'navigate';
     const activate = config.activate ?? true;
+    const { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace } =
+      this._resolveOpenPlacement(kind, state, from, source, intent, config.inPlace);
+    if (from && this._canNavigateFromSource(intent, from, conversation, own, pageRemembered, inLayout, open)) {
+      return this._navigateFromSource(source!, from, kind, state, config, activate);
+    }
+
+    const beside = this._opensBesideSource(inLayout, intent, conversation, remembered);
+    this._updateOpenEntry(open, from, conversation, state);
+    // Background results only record their source pair. Revealing one later uses the pane current at that moment.
+    const focused = this.focusedPane.resolvedActiveTabId;
+    const current = !activate && from ? from.tabId : focused;
+    const tabId = open?.tabId || this._openTabForPlacement(kind, state, from, chatWorkspace);
+    if (!tabId) return;
+    this._showOpenedTab(tabId, current, focused, chatWorkspace, from, activate, beside);
+    if (config.viewState) this._groupOf(tabId)?.pane.setPageViewState(tabId, config.viewState);
+    if (activate) this.focusedPane.focusActiveContent();
+    return tabId;
+  }
+
+  private _sourcePaneForOpen(tabId: TabOpenOptions['from']): Pane<R> | WindowPane | undefined {
+    const panes = [...this.groups, ...this.windowPanes.values()];
+    return typeof tabId === 'string'
+      ? panes.find((group) => group.pane.entries.has(tabId))
+      : undefined;
+  }
+
+  private _resolveOpenPlacement(
+    kind: string, state: unknown, from: TabEntry | undefined,
+    source: Pane<R> | WindowPane | undefined,
+    intent: NonNullable<TabOpenOptions['intent']>, inPlace: TabOpenOptions['inPlace'],
+  ) {
     const conversation = from && this._registry.has(from.kind) && this._registry.get(from.kind).conversation === true;
     // How this page was last shown (owner 11-03: separate stays separate, beside stays beside). `inPlace`: a way into this
     // tab's own place, which beside would take the conversation out of the pair for.
     const shownBefore = intent !== 'newTab' ? this._placementMemory.read(this._placementId(kind, state)) : undefined;
-    const remembered = config.inPlace && shownBefore === 'beside' ? undefined : shownBefore;
+    const remembered = inPlace && shownBefore === 'beside' ? undefined : shownBefore;
     // Already open = that tab is shown (spec 「同一页已经开着」, owner 10-24: one resource, one tab); an explicit new tab
     // is a context of its own.
     const key = this._registry.get(kind).resourceKey(state as never);
@@ -1166,33 +1194,56 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const pageRemembered = this._registry.get(kind).placementKey ? undefined : remembered;
     const inLayout = !source || this.groups.includes(source as Pane<R>);
     const chatWorkspace = inLayout ? this.chatWorkspacePanes : undefined;
-    if (intent === 'navigate' && from && !conversation && (own || !pageRemembered || !inLayout) && (!open || open === from)) {
-      source!.pane.navigate(from.tabId, kind, state, config.viewState);
-      if (activate) {
-        if (this.groups.includes(source as Pane<R>) && this.chatWorkspaceMode !== 'hidden') this.activePaneId = source!.paneId;
-        source!.pane.activeTabId = from.tabId;
-        // A resident source guest lives outside the pane DOM. Hand input to its replacement after navigation, never
-        // while close confirmation is pending.
-        if (source!.pane.entries.get(from.tabId) !== from) source!.pane.focusActiveContent();
-      }
-      return from.tabId;
-    }
+    return { conversation, remembered, open, own, pageRemembered, inLayout, chatWorkspace };
+  }
 
+  private _navigateFromSource(source: Pane<R> | WindowPane, from: TabEntry, kind: string, state: unknown, config: TabOpenOptions, activate: boolean): string {
+    source.pane.navigate(from.tabId, kind, state, config.viewState);
+    if (activate) {
+      if (this.groups.includes(source as Pane<R>) && this.chatWorkspaceMode !== 'hidden') this.activePaneId = source.paneId;
+      source.pane.activeTabId = from.tabId;
+      // A resident source guest lives outside the pane DOM. Hand input to its replacement after navigation, never
+      // while close confirmation is pending.
+      if (source.pane.entries.get(from.tabId) !== from) source.pane.focusActiveContent();
+    }
+    return from.tabId;
+  }
+
+  private _canNavigateFromSource(
+    intent: NonNullable<TabOpenOptions['intent']>, from: TabEntry, conversation: boolean | undefined,
+    own: boolean | undefined, pageRemembered: 'separate' | 'beside' | undefined,
+    inLayout: boolean, open: TabEntry | undefined,
+  ): boolean {
+    return intent === 'navigate' && !conversation && (own || !pageRemembered || !inLayout) && (!open || open === from);
+  }
+
+  private _opensBesideSource(
+    inLayout: boolean, intent: NonNullable<TabOpenOptions['intent']>,
+    conversation: boolean | undefined, remembered: 'separate' | 'beside' | undefined,
+  ): boolean | undefined {
     const separate = this.pairDeclined || remembered === 'separate';
-    const beside = inLayout && !separate && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
+    return inLayout && !separate && (intent === 'beside' || (intent === 'navigate' && (conversation || remembered === 'beside')));
+  }
+
+  private _updateOpenEntry(open: TabEntry | undefined, from: TabEntry | undefined, conversation: boolean | undefined, state: unknown): void {
     // Shown again from another page: that page is now its 上一页 (owner 10-24: how it was opened only gives it a Back).
     if (open && from && !conversation && open !== from) open.openerTabId = from.tabId;
     // The same page asked again: the latest ask wins (#7257) — e.g. a newer message carrying the same file.
     if (open && open !== from) open.state = state;
-    // Background results only record their source pair. Revealing one later uses the pane current at that moment.
-    const focused = this.focusedPane.resolvedActiveTabId;
-    const current = !activate && from ? from.tabId : focused;
-    let tabId = open?.tabId;
-    if (!tabId) {
-      const main = (chatWorkspace?.tools ?? this.mainGroup).pane;
-      tabId = main.openWithState(kind, state, { activate: false, after: from && main.entries.has(from.tabId) ? from.tabId : undefined, openerTabId: from?.tabId });
-      if (!tabId) return;
-    }
+  }
+
+  private _openTabForPlacement(
+    kind: string, state: unknown, from: TabEntry | undefined, chatWorkspace: PaneLayoutStore<R>['chatWorkspacePanes'],
+  ): string | undefined {
+    const main = (chatWorkspace?.tools ?? this.mainGroup).pane;
+    return main.openWithState(kind, state, { activate: false, after: from && main.entries.has(from.tabId) ? from.tabId : undefined, openerTabId: from?.tabId });
+  }
+
+  private _showOpenedTab(
+    tabId: string, current: string | undefined, focused: string | undefined,
+    chatWorkspace: PaneLayoutStore<R>['chatWorkspacePanes'],
+    from: TabEntry | undefined, activate: boolean, beside: boolean | undefined,
+  ): void {
     const target = this._groupOf(tabId)!;
     const onScreen = target.pane.resolvedActiveTabId === tabId;
     if (chatWorkspace && tabId !== this.primaryChatTabId) {
@@ -1206,9 +1257,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       // A narrow view draws one pane: an explicit open must reveal its destination there.
       if (activate && beside && this.narrow) this.activePaneId = this._groupOf(tabId)!.paneId;
     }
-    if (config.viewState) this._groupOf(tabId)?.pane.setPageViewState(tabId, config.viewState);
-    if (activate) this.focusedPane.focusActiveContent();
-    return tabId;
   }
 
   isOpen(kind: string, key: string): boolean {
