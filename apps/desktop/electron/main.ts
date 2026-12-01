@@ -233,19 +233,16 @@ import {
 import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   sweepStalePlatformSettingsFiles,
-  configurePlatformRelayPersistence,
-  configurePlatformCredentialRefusalSink,
   clearPlatformIssueBackoff,
-  configurePlatformMembershipListener,
   restorePlatformRelaySessions,
 } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
 import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
-import { createSessionpagePlatformHooks, type SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
+import './sessionpage/sessionpage-platform-hooks' // load order only: used by ./sessionpage-platform-boot
+import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-signal'
-import {
-  SessionpagePlatformRecoveryCoordinator,
-} from './sessionpage/sessionpage-platform-recovery'
+import './sessionpage/sessionpage-platform-recovery' // load order only: used by ./sessionpage-platform-boot
+import type { SessionpagePlatformRecoveryCoordinator } from './sessionpage/sessionpage-platform-recovery'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
@@ -408,7 +405,8 @@ import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes,
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
 import { showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
-import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, sessionpagePlatformHooksOptions, sessionpagePlatformRecoveryOptions } from './sessionpage-platform-recovery-host'
+import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
+import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
@@ -2175,51 +2173,21 @@ app.whenReady().then(async () => {
       createLogger('assistant-project-cleanup').error({ error: String(error) }, 'Project cleanup remains pending')) })
     onProjectGroupMappingChanged(({ projectId }) => emdash.notifyProjectGroupBindingChanged(projectId))
     setSessionpageAgentCardRevoker(revokeAgentCards)
-    // @@@task-shell-port (#5057) 「咕咕自营模型」那五个钩子的实现与网页版无头宿主共用一份
-    // (sessionpage-platform-hooks.ts)。❌ 别把实现搬回这里:网页版就是因为实现只住在这个文件里,
-    // 才整整缺了这一层,而它的缺席是静默的。
-    // #6264 宿主供给凭据的终端会话活过宿主进程重启:端口、口令、会话行落在本账号数据目录(见 sessionpage-platform-model)。
-    {
-      const relayLog = createLogger('stable-endpoint')
-      configurePlatformRelayPersistence({
-        dataDir: app.getPath('userData'),
-        log: {
-          info: (message, fields) => relayLog.info(fields ?? {}, message),
-          warn: (message, fields) => relayLog.warn(fields ?? {}, message),
-        },
-      })
-    }
-    // 会话中途签不出票时 agent 界面上那一句,跟宿主语言走(现读:用户中途切语言也跟着变)。
-    // #7103 取票被咕咕拒:先把原因递进那条通用形态会话进行中的那一轮,再回 403(见 tellCredentialRefusal)。
-    configurePlatformCredentialRefusalSink((sessionId, code) =>
-      loadEmdashBridge()?.announceEmdashSession({ sessionId, credentialRefusal: code }) ?? Promise.resolve())
-    // #7056 会员中途到期:续期发现这条会话的模型被收掉了 ⇒ 告诉任务页,它刷新目录、在下一轮之前停下说清。
-    configurePlatformMembershipListener((change) => {
-      mainWindow?.webContents.send('session:platform-membership-changed', change)
-    })
-    const sessionpagePlatformHooks = createSessionpagePlatformHooks(sessionpagePlatformHooksOptions({
-      // #5092 现读:这一格在 `startDeviceRuntimeWhenRendererReady()` 之前构造,当场取值只会取到 null,
-      // 而且是**永久**的 —— 下拉列得出咕咕模型(那条 IPC 在 handler 体内现读)、一开会话必报
-      // 「platform model token requires authenticated Supabase runtime auth」。
+    const { sessionpagePlatformHooks, reconcile } = installSessionpagePlatformRecovery({
+      emdash,
+      // Both the runtime auth and PTY provisioning arrive later.
       authProvider: () => authProvider,
       provisionDeps: sessionpageIdentityDeps,
-      // PTY 那腿多挂 onTurnLifecycle,与 ACP 那份不是同一个对象;它定义得比这里晚,故惰性取。
       ptyProvisionDeps: () => sessionpageProvisionDeps,
       sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
-    }))
-    sessionpagePlatformRecoveryHooks = sessionpagePlatformHooks
-    const recovery = new SessionpagePlatformRecoveryCoordinator(sessionpagePlatformRecoveryOptions({
-      emdash,
       sessionpagePlatformRecoveryHooks: () => sessionpagePlatformRecoveryHooks,
+      setHooks: (hooks) => { sessionpagePlatformRecoveryHooks = hooks },
+      setRecovery: (recovery) => { sessionpagePlatformRecovery = recovery },
       mainWindow: () => mainWindow,
       loadEmdashBridge,
       getSessionpageLocalDelivery,
-    }))
-    sessionpagePlatformRecovery = recovery
-    const recoveryBridge = loadEmdashBridge()
-    if (!recoveryBridge) throw new Error('任务页运行时不可用，无法安装平台恢复 gate')
-    recoveryBridge.setPlatformRecoveryReadyGate((sessionId, trigger) => recovery.ensureReady(sessionId, trigger))
-    reconcileSessionpagePlatformOnResume = createReconcileSessionpagePlatformOnResume({ sessionpagePlatformHooks, recovery })
+    })
+    reconcileSessionpagePlatformOnResume = reconcile
     const landChatPageFirstTurn = createLandChatPageFirstTurn({
       getSessionpageAuth,
       localDeviceId,
