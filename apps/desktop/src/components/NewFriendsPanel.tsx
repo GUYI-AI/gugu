@@ -16,7 +16,8 @@ import { Avatar } from './Avatar'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { SegmentedTabs } from './ui/SegmentedTabs'
 import { useTranslation } from 'react-i18next'
-import { useChatStore } from '../store/chatContext'
+import type { TFunction } from 'i18next'
+import { useChatStore, type ChatContextValue } from '../store/chatContext'
 import { chatService } from '../lib/chat'
 import { rendererLogger } from '../lib/log'
 import type { ManagedGroupJoinRequest } from '../lib/groupJoinRequests'
@@ -127,6 +128,20 @@ function FriendRequestItem({
 // @@@6418 我管理的群收到的入群申请(#858)。「谁想进哪个群」写在说明行里;有附言时附言跟在后面。
 // 同意/拒绝走 decide_group_join —— 库里会按当下事实重判(人数上限、发起人是否还在群里),
 // 被拒的原因已由 chatService 翻成产品文案(groupJoinError),这里原样展示,其余失败给通用文案。
+function groupJoinRequestPresentation(
+  request: ManagedGroupJoinRequest,
+  requestedBy: ChatContextValue['identitiesById'][string] | undefined,
+  groupName: string,
+  t: TFunction<'contacts'>,
+) {
+  const joinLine = request.requester_type === 'agent' && request.requested_by_user_id
+    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(requestedBy?.display_name, `agent join requested by ${request.requested_by_user_id}`), group: groupName })
+    : t('groupJoinRequests.wantsToJoin', { group: groupName })
+  const note = request.message?.trim() || null
+  const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
+  return { joinLine, note, status }
+}
+
 function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoinRequest; onDecided: () => Promise<void> }) {
   const { t } = useTranslation('contacts')
   const { identitiesById } = useChatStore('identitiesById')
@@ -136,11 +151,7 @@ function GroupJoinRequestItem({ request, onDecided }: { request: ManagedGroupJoi
   const requester = identitiesById[request.requester_user_id]
   const requestedBy = request.requested_by_user_id ? identitiesById[request.requested_by_user_id] : undefined
   const groupName = useGroupDisplayName(request.group)
-  const joinLine = request.requester_type === 'agent' && request.requested_by_user_id
-    ? t('groupJoinRequests.agentRequestedBy', { owner: resolveOrLoud(requestedBy?.display_name, `agent join requested by ${request.requested_by_user_id}`), group: groupName })
-    : t('groupJoinRequests.wantsToJoin', { group: groupName })
-  const note = request.message?.trim() || null
-  const status = request.status === 'pending' ? null : t(request.status === 'accepted' ? 'groupJoinRequests.statusAccepted' : 'groupJoinRequests.statusRejected')
+  const { joinLine, note, status } = groupJoinRequestPresentation(request, requestedBy, groupName, t)
 
   const decide = async (accept: boolean) => {
     if (loading) return
