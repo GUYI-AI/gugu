@@ -80,7 +80,7 @@ export function GroupNameInlineEdit({
         className={`flex min-w-0 items-center [overflow-wrap:anywhere] gap-[6px] rounded-[var(--radius-document)] px-1 ${card ? 'text-left' : 'text-center'} text-[length:var(--font-heading)] leading-[22px] font-semibold ${canStartEditing ? 'cursor-text hover:bg-row-hover' : ''}`}>
         <div className={`grid min-w-0 ${card ? 'flex-1' : ''}`}>
           {/* Keep the wrapped name and pencil in the layout so the editor shares the same text center. */}
-          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name : undefined}>{resolveOrLoud(name, 'group details title')}</span>
+          <span className={`col-start-1 row-start-1 min-w-0 ${card ? 'truncate' : ''} ${editor ? 'invisible' : ''}`} title={card ? name ?? undefined : undefined}>{resolveOrLoud(name, 'group details title')}</span>
           {editor}
         </div>
         {canEdit ? <ButtonPrimitive data-testid="group-name-edit" aria-label={labels?.editHint ?? t('group.editName')}
