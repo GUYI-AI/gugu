@@ -22,11 +22,14 @@ function section(startMarker: string, endMarker: string): string {
 type Action = (auth: unknown, context: unknown, action: unknown, signal: AbortSignal) => Promise<unknown>
 
 function dispatchHost() {
-  const state = section('let localSessionActionDispatcher:', 'let crossMachineRequester:')
-  const entry = section('function runLocalSessionAction(', '// @@@fail-loud')
-  return runInNewContext(compile(`${state}\n${entry}
-    ;({ run: runLocalSessionAction, set: (dispatcher) => { localSessionActionDispatcher = dispatcher } })
-  `)) as { run: Action; set: (dispatcher: Action | null) => void }
+  const state = section('const { run: runLocalSessionAction,', 'let crossMachineRequester:')
+  const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
+  const createLocalSessionActionPort = runInNewContext(`${helper}\nexports.createLocalSessionActionPort`, {
+    exports: {}, require: () => ({}),
+  })
+  return runInNewContext(compile(`${state}
+    ;({ run: runLocalSessionAction, set: setLocalSessionActionDispatcher })
+  `), { createLocalSessionActionPort }) as { run: Action; set: (dispatcher: Action | null) => void }
 }
 
 function addressHost() {
@@ -40,7 +43,7 @@ function addressHost() {
   const createResolvePrefixes = runInNewContext(`${routeJs}\nexports.createResolvePrefixes`, {
     exports: {}, require: () => ({}),
   })
-  const resolvePrefixes = runInNewContext(compile(`${section('    const localAddressRows', '    const unifiedSessionMessage')}\nresolvePrefixes`), {
+  const resolvePrefixes = runInNewContext(compile(`${section('    const resolvePrefixes', '    const unifiedSessionMessage')}\nresolvePrefixes`), {
     createResolvePrefixes, crossMachine, emdash: { listLocalSessions },
   }) as (input: object, signal: AbortSignal) => Promise<unknown>
   return { resolvePrefixes, listLocalSessions, resolveIdPrefixes }

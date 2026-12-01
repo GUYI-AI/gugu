@@ -111,7 +111,6 @@ import './device-command-wake' // load order only: used by ./device-runtime-star
 import './owned-agent-changes' // load order only: used by ./sessionpage/desktop-owner-connections
 import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
-import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
 import { registerAgentCreationToolsIpc } from './sessionpage/agent-creation-tools-ipc'
 import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
@@ -355,7 +354,7 @@ import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-hos
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
-import { createLocalSessionActionDispatcher } from './local-session-actions'
+import { createLocalSessionActionDispatcher, createLocalSessionActionPort } from './local-session-actions'
 import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { startSessionBootRoster } from './sessionpage/boot-roster'
@@ -1251,33 +1250,6 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // Shapes this file hands the bridge, read off the bridge's own parameters (same reason: no second copy to drift).
 let sessionpageLocalSessionSource: HostLocalSessionSource | null = null
 
-/**
- * 起会话时那一侧递过来的全部事实 —— **认真身,不再手抄**(#5192)。
- *
- * ## 为什么这里只剩两行别名
- *
- * 这两个类型曾是 `emdash-mcp-injector.ts` 里那份的**手抄副本**,而副本会静默停在旧形状:
- * 真身加了字段、副本不加,**typecheck 照样绿** —— 属性是**展开**进去的(`{ ...info }`),
- * 而 TS 的多余属性检查只管对象字面量、不管展开。这个坑咬过三次:
- *   ① `EmdashPlatformInjection` 的副本漏了 `contextWindow`;
- *   ② `mcpDisabledServers` 加进真身、副本没加 ⇒ `/mcp` 关掉的那台照样被装载,
- *      端到端症状是「界面说关了、工具表纹丝不动」;
- *   ③ 删这份副本时才发现它**当时已经又停在旧形状**:真身有 `permissionMode`,副本没有。
- * 副本旁边一直有一条写着上一次事故的警告,它没挡住第二次 —— 因为那条警告长在**副本**旁,
- * 而加字段的人眼睛在**真身**上。⇒ 唯一关得掉这个坑的是删掉副本。
- *
- * ## 为什么是 `Omit<…, 'lifecycle'>` 而不是直接用真身
- *
- * 真身里 `lifecycle` 是**必填**,而本文件的 `ptySessionCallerContext()` 只投影六个 id 字段
- * (它构造的是「PTY 那条腿的调用方坐标」,那时还没有 lifecycle 这回事)。
- * 直接用真身会让那个投影编译不过 —— 而它不该被迫编一个 lifecycle 出来。
- */
-type EmdashSessionStartInfo = Omit<EmdashStartInfo, 'lifecycle'>
-// ❌ 这里曾是 EmdashPlatformInjection 的一份手抄副本。它与 emdash-platform-injector 的真身、与
-// acpPlatformInjectionSchema 三处各写一遍同一个载荷,而副本停在了旧字段集上 —— 本 PR 给载荷加
-// `contextWindow` 时就漏了它,typecheck 照样绿:属性是**展开**进去的,而 TS 的多余属性检查只管
-// 字面量、不管展开,所以那条边界上一个编译期保护都没有。删掉副本、认真身,才谈得上「加字段会被编译器拦住」。
-type LocalSessionBridgeContext = EmdashSessionStartInfo
 let emdashBridge: EmdashBridgeModule | null = null
 let reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null = null
 let sessionpagePlatformRecovery: SessionpagePlatformRecoveryCoordinator | null = null
@@ -1286,12 +1258,7 @@ let sessionpagePlatformRecoveryHooks: SessionpagePlatformHooks | null = null
 // closeBundle 里另起 esbuild 的外部产物。它在 app.whenReady 里被动态 import 一次、存到这里;
 // 之后 loadEmdashBridge 同步取用。类型就是模块本身(typeof import),「桥过期」由编译器在每个调用点判。
 let emdashBridgeModule: EmdashBridgeModule | null = null
-let localSessionActionDispatcher: ((
-  auth: RuntimeAuth,
-  context: LocalSessionBridgeContext,
-  action: unknown,
-  signal: AbortSignal,
-) => Promise<unknown>) | null = null
+const { run: runLocalSessionAction, set: setLocalSessionActionDispatcher } = createLocalSessionActionPort()
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
 
 // Agent native actions, built on first use and kept: ./cross-machine-host.
@@ -1336,16 +1303,6 @@ const resumeAccountMessaging = createAccountResumeHandler({
 })
 
 const recordDeviceSleep = createDesktopSleepRecorder(loadEmdashBridge)
-
-function runLocalSessionAction(
-  auth: RuntimeAuth,
-  context: LocalSessionBridgeContext,
-  action: unknown,
-  signal: AbortSignal,
-): Promise<unknown> {
-  if (!localSessionActionDispatcher) throw new Error('local session actions are unavailable')
-  return localSessionActionDispatcher(auth, context, action, signal)
-}
 
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
@@ -1421,7 +1378,7 @@ function stopDesktopOwnedResources(): Promise<void> {
     projectionDeviceRuntime,
     reportShutdownPhase,
     remoteFileOpenDirectories,
-    setLocalSessionActionDispatcher: (value) => { localSessionActionDispatcher = value },
+    setLocalSessionActionDispatcher,
     primaryGuguMcpHost: () => primaryGuguMcpHost,
     setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
     deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
@@ -1552,18 +1509,14 @@ app.whenReady().then(async () => {
     const senderBinding = createSenderBinding()
     const localSessionsOfAgents = createLocalSessionsOfAgents({ localDelivery })
     const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
-    // Owner 2026-11-15: a session id / Agent ID written as its first 8+ characters — every addressing entry resolves it
-    // through crossMachine().resolveIdPrefixes, with this machine's session list as the local half.
-    const localAddressRows = async () => (await emdash.listLocalSessions()).sessions
-      .map((session) => ({ sessionId: session.conversationId, agentUserId: session.agent?.userId ?? null, title: session.title }))
-    const resolvePrefixes = createResolvePrefixes({ crossMachine, localAddressRows })
+    const resolvePrefixes = createResolvePrefixes({ crossMachine, emdash })
     const unifiedSessionMessage = createUnifiedSessionMessage({
       emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes,
     })
-    localSessionActionDispatcher = createLocalSessionActionDispatcher({
+    setLocalSessionActionDispatcher(createLocalSessionActionDispatcher({
       emdash, authProvider: () => authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,
       crossMachine, deviceActionCaller, deviceActionsRuntime, getSessionpageLocalDelivery, localSessionPeers,
-    })
+    }))
     installCrossMachineSessionHost({
       emdash,
       desktopAuthProvider,
