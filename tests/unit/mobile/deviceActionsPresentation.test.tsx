@@ -1,4 +1,3 @@
-import { useAssistantPanelPage } from '../../../apps/desktop/src/lib/assistantPanelPage'
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useState } from 'react'
@@ -68,17 +67,10 @@ it('shows one failure for a failed permission write and does not emit a success 
   expect(mocks.reload).toHaveBeenCalledTimes(1)
 })
 
-it('uses the panel toolbar for desktop device navigation and keeps one current title', async () => {
-  const toolbar = createReactHarness(), back = vi.fn()
-  function Toolbar() { const page = useAssistantPanelPage(); return page ? <button onClick={page.back}>返回</button> : null }
-  try {
-    await toolbar.render(<Toolbar />)
-    await h.render(<ThisDeviceActions panelNavigation onBack={back} />)
-    expect(h.container.querySelectorAll('h1')).toHaveLength(1)
-    expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
-    await clickElement(toolbar.container.querySelector('button')!)
-    expect(back).toHaveBeenCalledTimes(1)
-  } finally { toolbar.cleanup() }
+it('keeps one current title for desktop device navigation inside a panel', async () => {
+  await h.render(<ThisDeviceActions panelNavigation onBack={vi.fn()} />)
+  expect(h.container.querySelectorAll('h1')).toHaveLength(1)
+  expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
 })
 
 it('shows only granted capabilities in device pages and points to the one permission manager', async () => {

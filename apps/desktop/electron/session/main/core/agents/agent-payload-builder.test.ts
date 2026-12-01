@@ -68,6 +68,11 @@ describe('whether session start accepts the copy in use reaches the installation
     // Negative control: a harness that declares nothing is let through, as session start does.
     expect(status('cursor', '1.0.0').versionSupported).toBe(true);
   });
+  it('a version too new for one surface is not too old: OpenCode 2.x is kept, 1.17 is outdated', () => {
+    // The terminal leg refuses 2.x (`unsupportedFrom`), but no update fixes that; first run must not replace it.
+    expect(status('opencode', '2.4.3').versionSupported).toBe(true);
+    expect(status('opencode', '1.17.0').versionSupported).toBe(false);
+  });
   it('judges the copy the person selected, not whichever is first on PATH', () => {
     const copy = (realpath: string, version: string) => ({ id: realpath, realpath, pathEntry: realpath, isActive: false, manageable: false,
       provenance: { kind: 'path', confidence: 'inferred' }, status: 'available', version });

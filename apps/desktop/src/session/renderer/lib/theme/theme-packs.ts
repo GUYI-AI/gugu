@@ -176,13 +176,18 @@ function raiseContrast(color: string, surfaces: string[], min: number, mode: The
   return next;
 }
 
-/**
- * 补齐 + 表面阶梯 + 对比度兜底。
- * 大面积的面先过 @@@theme-surface。阶梯照咕咕默认那套的形状:page(窗口底层)比 bg(内容)低一档;card(浮层、分组卡)深色时比 bg 亮、浅色时不比 bg 暗;
- * muted(填充面)与 card 分得开。上游不满足这个形状时由 bg 推,❌ 让浮层陷进内容里。
- */
-export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalette {
-  const fg = raw.fg;
+function resolveMutedLayer(
+  raw: RawPalette, mode: ThemeMode, fg: string, card: string, bg: string, layer: string | undefined,
+  surface: (value: string) => string,
+): string {
+  // 填充面比 card 再往前景走一档(深色更亮、浅色更暗),上游的 input 底常常就是 bg 本身或全透明;再看主题自己的「低一档」,都不够才由 fg 推。
+  const stepped = (value: string | undefined) => !!value
+    && Math.min(...[card, bg].map((s) => (mode === 'dark' ? lighterBy(value, s) : lighterBy(s, value)))) >= 0.025;
+  const rawMuted = raw.muted && surface(raw.muted);
+  return stepped(rawMuted) ? rawMuted! : stepped(layer) ? layer! : tameChroma(mixOklab(card, fg, mode === 'dark' ? 0.07 : 0.06), mode);
+}
+
+function paletteLayers(raw: RawPalette, mode: ThemeMode, fg: string) {
   const lift = mode === 'light' ? Math.max(0, LIGHT_BG_MIN_LIGHTNESS - lightness(raw.bg)) : 0;
   const surface = (value: string) => shiftLightness(tameChroma(value, mode), lift);
   const bg = surface(raw.bg);
@@ -195,11 +200,12 @@ export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalett
   const card = mode === 'dark'
     ? (rawCard && lighterBy(rawCard, bg) >= 0.02 ? rawCard : shiftLightness(bg, 0.035))
     : (rawCard && lighterBy(rawCard, bg) >= 0 ? rawCard : bg);
-  // 填充面比 card 再往前景走一档(深色更亮、浅色更暗),上游的 input 底常常就是 bg 本身或全透明;再看主题自己的「低一档」,都不够才由 fg 推。
-  const stepped = (value: string | undefined) => !!value
-    && Math.min(...[card, bg].map((s) => (mode === 'dark' ? lighterBy(value, s) : lighterBy(s, value)))) >= 0.025;
-  const rawMuted = raw.muted && surface(raw.muted);
-  const muted = stepped(rawMuted) ? rawMuted! : stepped(layer) ? layer! : tameChroma(mixOklab(card, fg, mode === 'dark' ? 0.07 : 0.06), mode);
+  const muted = resolveMutedLayer(raw, mode, fg, card, bg, layer, surface);
+  return { page, bg, card, muted, rawPage, layer, belowBg };
+}
+
+function paletteSurfaces(raw: RawPalette, mode: ThemeMode, fg: string) {
+  const { page, bg, card, muted, rawPage, layer, belowBg } = paletteLayers(raw, mode, fg);
   const groundBase = [rawPage, layer].find(belowBg) ?? bg;
   const g0 = mode === 'light' ? shiftLightness(groundBase, Math.min(0, lightness(bg) - GROUND.depth - lightness(groundBase))) : page;
   const ground = mode === 'light' ? GROUND.stops.map((amount) => mixOklab(g0, bg, amount)) : [page];
@@ -207,6 +213,17 @@ export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalett
   const surfaces: Record<PaletteSurface, string> = {
     page, bg, card, muted, ground: g0, groundSelected: g0, topicMark,
   };
+  return { page, bg, card, muted, g0, ground, topicMark, surfaces };
+}
+
+/**
+ * 补齐 + 表面阶梯 + 对比度兜底。
+ * 大面积的面先过 @@@theme-surface。阶梯照咕咕默认那套的形状:page(窗口底层)比 bg(内容)低一档;card(浮层、分组卡)深色时比 bg 亮、浅色时不比 bg 暗;
+ * muted(填充面)与 card 分得开。上游不满足这个形状时由 bg 推,❌ 让浮层陷进内容里。
+ */
+export function resolvePalette(raw: RawPalette, mode: ThemeMode): ResolvedPalette {
+  const fg = raw.fg;
+  const { page, bg, card, muted, g0, ground, topicMark, surfaces } = paletteSurfaces(raw, mode, fg);
   const guard = (role: PaletteRole, color: string): string => {
     const { min, on } = CONTRAST_FLOORS[role];
     return raiseContrast(color, on.map((k) => surfaces[k]), min, mode);

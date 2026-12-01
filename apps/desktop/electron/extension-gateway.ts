@@ -179,6 +179,30 @@ async function callProgram(programs: ExtensionPrograms, program: ExtensionProgra
   }, caller.agentId)
 }
 
+/** The skills of the Apps this session reaches now (`appAccess`), asked in their order. */
+async function skillsReached(deps: { programs: () => ExtensionPrograms; skills?: () => readonly ExtensionSkill[] }, session: string): Promise<ExtensionSkill[]> {
+  const programs = deps.programs()
+  const found: ExtensionSkill[] = []
+  for (const skill of deps.skills?.() ?? []) {
+    if ((await appAccess(programs, session, skill.extensionId)).ok) found.push(skill)
+  }
+  return found
+}
+
+/** The installed Apps' rows with the market's dates, then the market's Apps not installed here; a market not reached is said, never dropped. */
+async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]> },
+  installed: readonly CatalogInstalledApp[], apps: AppSearchHit[]): Promise<{ apps: AppSearchHit[]; market?: string }> {
+  try {
+    const market = await deps.market()
+    // An installed App the market carries sorts by the market's dates too (newest / updated).
+    const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
+    const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
+    return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
+  } catch (error) {
+    return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
+  }
+}
+
 /**
  * Extension tools a session reaches through catalog_* (D-10): every allowed extension, under the names native
  * entries use, at the version installed now. Read live, so an extension installed or upgraded mid-session is
@@ -243,12 +267,7 @@ export function createExtensionCatalog(deps: {
      * Every one is listed, also those the opening already gave: a resumed session is not given its platform block again.
      */
     async skills(session: string): Promise<ExtensionSkill[]> {
-      const programs = deps.programs()
-      const found: ExtensionSkill[] = []
-      for (const skill of deps.skills?.() ?? []) {
-        if ((await appAccess(programs, session, skill.extensionId)).ok) found.push(skill)
-      }
-      return found
+      return await skillsReached(deps, session)
     },
     /**
      * Every installed App with what this session can do with it now, read like the programs: off (the person's switch),
@@ -275,15 +294,7 @@ export function createExtensionCatalog(deps: {
       }
       const apps: AppSearchHit[] = await Promise.all(installed.map(async (app) => ({ manifest: app.manifest, version: app.manifest.version, ...(await stateOf(app)) })))
       if (!withMarket) return { apps }
-      try {
-        const market = await deps.market()
-        // An installed App the market carries sorts by the market's dates too (newest / updated).
-        const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
-        const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
-        return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
-      } catch (error) {
-        return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
-      }
+      return await withMarketApps(deps, installed, apps)
     },
     /**
      * `agentId` is the calling session here, `agentUserId` its agent's gugu id (`_meta['gugu/agent']`). The programs start

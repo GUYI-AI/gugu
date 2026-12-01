@@ -46,7 +46,7 @@ export function pickFiles(): Promise<AppFileUpload[]> {
 }
 
 export type Result<T> = { success: true; data: T } | { success: false; error: string }
-export const failure = (error: unknown): { success: false; error: string } => ({ success: false, error: error instanceof Error ? error.message : String(error) })
+const failure = (error: unknown): { success: false; error: string } => ({ success: false, error: error instanceof Error ? error.message : String(error) })
 
 /**
  * App 引用 pill: places pills point at, each for the page about to open its file in that chat (`groupFileOpener`), handed

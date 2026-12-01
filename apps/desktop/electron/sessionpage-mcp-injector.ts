@@ -24,9 +24,10 @@ import {
   providerUsesSessionProcessConfig,
 } from './capability-bundle'
 import { applySessionMaterialization } from './session-materialization'
+import { requireRuntimeAuth } from '@gugu/core/cloud/runtimeAuthProvider'
+import { isRetiredAssistantAgent } from './sessionpage/retired-assistant'
 import {
   buildAgentIdentityBootstrap,
-  isPersonalAssistant,
   buildSessionOnlyBridge,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
@@ -382,7 +383,7 @@ export function createSessionpageMcpInjector(deps: SessionpageMcpInjectorDeps): 
           provisioned.guguAgentUserId,
           provisioned.agentIdentityFacts,
         )),
-        timed('assistant-role', isPersonalAssistant({ authProvider: authProvider()!, env: process.env }, provisioned.guguAgentUserId)),
+        timed('assistant-role', requireRuntimeAuth(authProvider()!, 'retired assistant check').then(auth => isRetiredAssistantAgent(auth, provisioned.guguAgentUserId))),
       ])
       injectMark('platform-model+mcp-list+identity-block')
       // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.

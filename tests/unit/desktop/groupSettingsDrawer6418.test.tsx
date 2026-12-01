@@ -433,3 +433,39 @@ describe('the first page after the header cleanup', () => {
     expect(picker()).toBeNull()
   })
 })
+
+it('keeps the mobile description draft after a failed save and retries only that field', async () => {
+  shell.mobile = true
+  getSettings.mockResolvedValue(settingsRow({ description: 'Before editing' }))
+  updateSettings.mockRejectedValueOnce(new Error('Write failed')).mockResolvedValueOnce(settingsRow({ description: 'After editing' }))
+  await renderDrawer('owner-1')
+  await click(q('[data-testid="group-settings-description"]'))
+  const textarea = q('textarea') as HTMLTextAreaElement
+  expect(textarea.value).toBe('Before editing')
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+    setter?.call(textarea, '  After editing  ')
+    textarea.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click(buttonByText('完成'))
+  await waitForCondition(() => q('[role="alert"]')?.textContent?.includes('Write failed') === true, 'description error')
+  expect(page()).toBe('description')
+  expect(textarea.value).toBe('  After editing  ')
+  await click(buttonByText('完成'))
+  await waitForCondition(() => page() === 'main', 'returned after retry')
+  expect(updateSettings.mock.calls).toEqual([
+    ['chat-1', { description: 'After editing' }],
+    ['chat-1', { description: 'After editing' }],
+  ])
+})
+
+it('shows a saved description to a mobile group member without a write action', async () => {
+  shell.mobile = true
+  await renderDrawer('member-1', {}, true, { description: 'Saved group description' })
+  await click(q('[data-testid="group-settings-description"]'))
+  expect(page()).toBe('description')
+  expect(q('[data-group-settings-page]')?.textContent).toContain('Saved group description')
+  expect(q('textarea')).toBeNull()
+  expect(buttonByText('完成')).toBeUndefined()
+  expect(updateSettings).not.toHaveBeenCalled()
+})

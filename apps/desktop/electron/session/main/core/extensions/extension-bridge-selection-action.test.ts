@@ -44,6 +44,8 @@ const ROOTS: Record<string, string> = { 'session:bound-task': '/home/me/task', '
 vi.mock('./app-files', async (original) => ({
   ...await original<object>(),
   openAppFile: async (_page: unknown, args: { ref: Record<string, unknown> }) => ({ entry: { ...args.ref, name: 'a.md' }, docName: 'doc', access: 'rw', self: { userId: 'me', name: 'Me' } }),
+}));
+vi.mock('./app-workspace-location', () => ({
   localRootOf: async ({ workspace }: { workspace: string }) => {
     if (!ROOTS[workspace]) throw Object.assign(new Error('not here'), { code: 'not-found' });
     return { workspaceRoot: ROOTS[workspace], projectId: 'p-1', workspaceId: null };
@@ -57,7 +59,7 @@ vi.mock('electron', () => ({
   webContents: { fromId: (id: number) => ({ id, isDestroyed: () => false, hostWebContents: { id: 42 }, session: {}, once: vi.fn(), on: vi.fn(), send: vi.fn() }) },
 }));
 vi.mock('@main/core/extensions/extension-session', () => ({ extensionIdForSession: () => 'workspace', isExtensionSessionConfigured: () => true }));
-vi.mock('@main/core/extensions/extension-background', () => ({ extensionBackgroundWebContentsId: () => null }));
+vi.mock('@main/core/extensions/extension-background-registry', () => ({ extensionBackgroundWebContentsId: () => null }));
 vi.mock('@main/core/extensions/extensions-root', () => ({ extensionsService: () => ({
   grantedCapabilities: () => [],
   hasCapability: () => false,

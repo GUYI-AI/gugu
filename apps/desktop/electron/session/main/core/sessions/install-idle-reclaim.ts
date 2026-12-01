@@ -19,7 +19,7 @@ import {
   type SessionFacts,
   type LiveSession,
 } from './idle-reclaim';
-import { stopExactSessionpageSession } from './session-orchestration';
+import { stopExactSessionpageSession } from './session-transport-stop';
 import { sessionOnScreen } from './sessions-on-screen';
 import { tuiResumesExactly } from './tui-resume-exactness';
 import { mapSessionRowToSession } from './utils';

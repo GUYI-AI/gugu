@@ -26,7 +26,7 @@ export interface AvatarProps {
   imageMatteColor?: string
 }
 
-const SIZE_MAP = { xs: 18, sm: 32, md: 40, lg: 64 } as const
+export const AVATAR_PX = { xs: 18, sm: 32, md: 40, lg: 64 } as const
 // @@@avatar-status-corner - an agent's one status mark, in the avatar's bottom-right corner (AgentContactStatusMark).
 // The running glyph sits on a small see-through round backing so it covers little of the face; the solid marks
 // (needs you, error, offline — AgentMarkGlyph) are opaque shapes and have no backing.
@@ -58,11 +58,7 @@ export function Avatar({
   const theme = useAvatarTheme()
   const [imgFailed, setImgFailed] = useState(false)
   const identityKey = (seed ?? '').trim()
-  const identity = useAvatarIdentity(isAgent === undefined && variant !== 'group' ? identityKey : '')
-  const agent = isAgent ?? (identity ? identity.type === 'agent' : undefined)
-  // Which face this is: lib/identityFace.ts decides it for every surface; this component only draws it.
-  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human' })
-  const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar', theme) : null
+  const { agent, face, url } = useAvatarFace(identityKey, avatarUrl, variant, isAgent, theme)
   // @@@1482 url 变化时在 render 期重置加载失败态（React 官方「按 prop 变化调整 state」模式，非 useEffect）：
   // 新 url 的第一帧就不带上一张图的失败态，不会先闪一下空态。
   const [trackedUrl, setTrackedUrl] = useState(url)
@@ -70,7 +66,7 @@ export function Avatar({
     setTrackedUrl(url)
     setImgFailed(false)
   }
-  const px = typeof size === 'number' ? size : SIZE_MAP[size]
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
   // Every identity uses the same circular picture, matte and unavailable state.
   const radius = '50%'
 
@@ -93,6 +89,50 @@ export function Avatar({
     justifyContent: 'center',
   }
 
+  // One object per face: a new `__html` object makes React write the markup again, and a press that spans that write
+  // loses its click.
+  const groupFace = face.kind === 'group'
+  const groupFaceMarkup = useMemo(() => (groupFace ? { __html: groupAvatarSvg({ ...groupAvatarThemeColors(groupAvatarColorIndex(identityKey)), text: groupAvatarDefaultText(name), px, label: name }) } : undefined), [groupFace, identityKey, name, px])
+
+  return (
+    <div style={frameStyle} data-agent={agent ? '' : undefined}>
+      {avatarPortrait({ face, url, imgFailed, setImgFailed, name, px, radius, imageMatteColor, groupFace, groupFaceMarkup })}
+      {agentStatus ? (
+        <AgentStatusCorner status={agentStatus} avatarSize={px} />
+      ) : null}
+    </div>
+  )
+}
+
+function useAvatarFace(
+  identityKey: string,
+  avatarUrl: AvatarProps['avatarUrl'],
+  variant: NonNullable<AvatarProps['variant']>,
+  isAgent: AvatarProps['isAgent'],
+  theme: ReturnType<typeof useAvatarTheme>,
+) {
+  const identity = useAvatarIdentity(isAgent === undefined && variant !== 'group' ? identityKey : '')
+  const agent = isAgent ?? (identity ? identity.type === 'agent' : undefined)
+  // Which face this is: lib/identityFace.ts decides it for every surface; this component only draws it.
+  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human' })
+  const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar', theme) : null
+  return { agent, face, url }
+}
+
+function avatarPortrait({
+  face, url, imgFailed, setImgFailed, name, px, radius, imageMatteColor, groupFace, groupFaceMarkup,
+}: {
+  face: ReturnType<typeof identityFace>
+  url: string | null
+  imgFailed: boolean
+  setImgFailed: (failed: boolean) => void
+  name: string
+  px: number
+  radius: string
+  imageMatteColor: AvatarProps['imageMatteColor']
+  groupFace: boolean
+  groupFaceMarkup: { __html: string } | undefined
+}) {
   const imgStyle: React.CSSProperties = {
     width: px,
     height: px,
@@ -128,11 +168,6 @@ export function Avatar({
   const showImg = !!url && !imgFailed
   // 自定义头像坏掉（加载失败 / 非法串）才是错误；没设置头像不是错误。
   const avatarError = imgFailed || (face.kind === 'unavailable' && face.reason === 'invalid')
-  // One object per face: a new `__html` object makes React write the markup again, and a press that spans that write
-  // loses its click.
-  const groupFace = face.kind === 'group'
-  const groupFaceMarkup = useMemo(() => (groupFace ? { __html: groupAvatarSvg({ ...groupAvatarThemeColors(groupAvatarColorIndex(identityKey)), text: groupAvatarDefaultText(name), px, label: name }) } : undefined), [groupFace, identityKey, name, px])
-
   // 脸(上传图 / 默认脸 / 空态)一律不挂原生 title:头像常被放进别人的悬停浮层(账号 Hint、
   // 运行中 agent 的预览卡),名字由外层自己说,挂了就是两个浮层叠在一起。读屏的名字在 alt。
   const img = showImg ? (
@@ -145,24 +180,17 @@ export function Avatar({
       onError={() => { console.error(`[Avatar] failed to load canonical avatar for "${name || 'unknown'}"`); setImgFailed(true) }}
     />
   ) : null
-  return (
-    <div style={frameStyle} data-agent={agent ? '' : undefined}>
-      {img ? (
-        imageMatteColor && face.kind === 'picture' ? <span data-avatar-matte style={matteStyle}>{img}</span> : img
-      ) : groupFace ? (
-        <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
-          dangerouslySetInnerHTML={groupFaceMarkup} />
-      ) : (
-        <span
-          data-avatar-empty
-          data-avatar-error={avatarError ? '' : undefined}
-          aria-label={`${name || 'Avatar'} unavailable`}
-          style={emptyStyle}
-        />
-      )}
-      {agentStatus ? (
-        <AgentStatusCorner status={agentStatus} avatarSize={px} />
-      ) : null}
-    </div>
+  return img ? (
+    imageMatteColor && face.kind === 'picture' ? <span data-avatar-matte style={matteStyle}>{img}</span> : img
+  ) : groupFace ? (
+    <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
+      dangerouslySetInnerHTML={groupFaceMarkup} />
+  ) : (
+    <span
+      data-avatar-empty
+      data-avatar-error={avatarError ? '' : undefined}
+      aria-label={`${name || 'Avatar'} unavailable`}
+      style={emptyStyle}
+    />
   )
 }

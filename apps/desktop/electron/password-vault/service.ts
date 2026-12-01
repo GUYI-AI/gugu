@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import type { AuditInput, AuditReceipt, AuditRecord, CredentialGrant, CredentialInput, CredentialReference, CredentialSecrets, CredentialSummary, CredentialUseResult, VaultFillPlan, VaultUseBinding, VaultUseCapability, LockReason, VaultDependencies, VaultState, VaultInstallationIdentity } from './contracts'
+import type { AuditInput, AuditReceipt, AuditRecord, CredentialGrant, CredentialInput, CredentialReference, CredentialSecrets, CredentialSummary, CredentialUseResult, VaultFillPlan, VaultFillValue, VaultUseBinding, VaultUseCapability, LockReason, VaultDependencies, VaultState, VaultInstallationIdentity } from './contracts'
 import { VaultError } from './contracts'
 import { EncryptedVaultAudit } from './audit'
 import { sealedJson } from './crypto'
@@ -379,8 +379,8 @@ export class LocalPasswordVault {
   useCredential(capability: VaultUseCapability, useBinding: VaultUseBinding, plan: VaultFillPlan): Promise<CredentialUseResult> {
     const sink = this.#browser
     if (!sink || !plan || !Array.isArray(plan.values) || !plan.values.length || plan.values.length > 16) return Promise.resolve({ status: 'unavailable', retry: false, retainIsolatedLogin: true })
-    const wanted = Object.freeze(plan.values.map(entry => Object.freeze({ ...entry }))), elsewhere = plan.elsewhere === true
-    const typed = Object.freeze(plan.values.map((_entry, index) => { const text = plan.typed?.[index]; return typeof text === 'string' && text ? text : undefined }))
+    const wanted = Object.freeze(plan.values.map((entry: VaultFillValue) => Object.freeze({ ...entry }))), elsewhere = plan.elsewhere === true
+    const typed = Object.freeze(plan.values.map((_entry: VaultFillValue, index: number) => { const text = plan.typed?.[index]; return typeof text === 'string' && text ? text : undefined }))
     const transient = plan.transient === true
     // Nothing saved: every value must have been typed for this use, and none may name a stored one.
     if (transient && wanted.some((entry, index) => entry.kind !== 'typed' || !typed[index])) return Promise.resolve({ status: 'unavailable', retry: false, retainIsolatedLogin: true })

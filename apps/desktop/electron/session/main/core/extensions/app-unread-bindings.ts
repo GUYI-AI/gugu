@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { CONVERSATION_SURFACE_PANEL_INSET, boundEntryOf, boundPathOf, type AppBindingSurface, type AppBoundList, type AppBoundRead, type AppUnreadBinding, type GrantedSurfaceBinding, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { DEFAULT_TEXT_MAX_BYTES, type AppComposeDetail, type AppComposeRef } from '@shared/extensions/app-runtime-protocol';
@@ -23,7 +23,7 @@ export async function current(ownerId: string) {
   if ((await account()).ownerId !== ownerId) throw denied('Account changed');
 }
 export async function member(token: string, ownerId: string, chatId: string) {
-  const client = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } });
+  const client = createBearerSupabaseClient(token, 'chat');
   const { data, error } = await client.from('active_members').select('chat_id').eq('user_id', ownerId).eq('chat_id', chatId).maybeSingle();
   if (error) throw Object.assign(new Error('Could not verify conversation membership'), { code: 'failed' });
   if (!data) throw denied('This account is not an active member of the conversation');
@@ -340,7 +340,7 @@ async function grantedBindings<T extends StoredUnreadBinding>(
       if ((error as { code?: string }).code !== 'denied') throw error;
     }
   }
-  const client = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${token}` } });
+  const client = createBearerSupabaseClient(token, 'chat');
   const memberships = await fetchInChunks([...new Set(candidates.map(({ binding }) => binding.chatId))], async ids => {
     const { data, error } = await client.from('active_members').select('chat_id').eq('user_id', ownerId).in('chat_id', ids);
     if (error) throw Object.assign(new Error('Could not verify unread source membership'), { code: 'failed' });

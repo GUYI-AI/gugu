@@ -197,6 +197,10 @@ function clickedPlan({ candidate, publisher, installed }: AttachmentInstallReque
   // A first install: the click is the consent for what asks nothing (it can come from anyone in a chat, so what does
   // ask waits for the person).
   if (!installed && declaredPermissions(candidate).length === 0) return { kind: 'install' };
+  return consentPlanFor(installed, publisher, installedPublisher);
+}
+
+function consentPlanFor(installed: InstalledApp | undefined, publisher: string, installedPublisher: string | null): AttachmentInstallPlan {
   // From someone else than the one installed (摩擦单 F66, 统筹 06:16): not an update of what the person trusted but
   // another publisher's App under the same id — asked in full, saying who, however little it asks for (anyone could
   // otherwise replace a trusted App by sending a higher version). Its own publisher's asking for more: only that.

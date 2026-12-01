@@ -71,7 +71,7 @@ export function sameShallow(a: unknown, b: unknown): boolean {
 }
 
 function plainOrArray(value: object): boolean {
-  const proto = Object.getPrototypeOf(value)
+  const proto: unknown = Object.getPrototypeOf(value)
   return Array.isArray(value) || proto === Object.prototype || proto === null
 }
 

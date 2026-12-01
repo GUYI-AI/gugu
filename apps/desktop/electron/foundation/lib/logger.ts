@@ -1,27 +1,17 @@
-// @@@logging (#2382) - 主进程的结构化日志基座。
-//
-// 为什么要有它:此前全仓 95 处裸 `console.*`,打包后一行都落不了盘 —— 用户端出问题拿不到证据,
-// 开发期排障也只能靠猜。实测代价:会话页 codex 那条腿 agent 一轮跑完零输出,而 gugu 侧一条日志都没有,
-// 最后只能去翻 codex 自己的 rollout 才定位到。
-//
-// 选型 = pino:与会话页(apps/desktop/electron/session/)的 logger 同引擎,
-// 两半的日志是同一种 JSON 行,可以合并成一条时间线查
-// (会话页尤其需要:主进程与会话页 bridge 交替出现)。❌ 不用 electron-log(默认非结构化,量一大查不动)。
-//
-// 两条纪律:
-// ① **不用 pino transport / worker**:Electron 主进程里 worker_threads 起 transport 容易在打包后炸,
-//    这里用 multistream + 普通可写流,进程内同步写,行为可预期。
-// ② **落盘前脱敏**:token / key / password / authorization / service_role 一律打码(CLAUDE.md 红线),
-//    既走 pino 的字段级 redact,也对自由文本做正则打码 —— 密钥经常是拼在 URL 或错误消息里的。
-import { closeSync, mkdirSync, openSync, renameSync, statSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+// Main-process logging has two output formats and one implementation for writing
+// to disk. The root logger writes gugu-main.log and optionally echoes to stdout.
+// The session serializer writes gugu-task.log and installs the session log context.
+// Keep both destinations in-process for packaged Electron and the headless host.
+import { closeSync, fstatSync, mkdirSync, openSync, renameSync, statSync, writeSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
-import pino, { multistream, type Logger as PinoLogger } from 'pino'
-import { writeLogSync } from '@gugu/session-shared/logger/node'
+import pino, { multistream, type DestinationStream, type Logger as PinoLogger } from 'pino'
+import { createVariadicAdapter, redactAll, redactSecrets } from '@gugu/session-shared/logger'
+import { initProcessLogging, writeLogSync } from '@gugu/session-shared/logger/node'
 
-/** 单文件上限,超了就轮转;保留 KEEP 份历史。日志是给人发回来看的,别让它无限长。 */
+/** 单文件上限,超了就轮转;保留 KEEP 份历史。日志是给人发回来看的,别让它无限长。两份文件同一套。 */
 const MAX_BYTES = 5 * 1024 * 1024
-const KEEP = 3
+export const LOG_FILE_RETENTION = 5
 
 export interface LoggerOptions {
   /** 日志目录;缺省用 Electron 的 userData/logs(拿不到 electron 时退到 GUGU_LOG_DIR / 不落盘)。 */
@@ -36,7 +26,11 @@ export interface LoggerOptions {
 // ── 脱敏 ────────────────────────────────────────────────────────────────
 // 字段名匹配到就整值打码;自由文本里的常见密钥形态也打码(它们常拼在 URL / 错误消息里)。
 // ⚠ 这张表是**允许有漏网的**:名字没命中就落明文。加字段前先想一遍新形态(cookie / 私钥 / 签名都曾不在表内)。
-const SECRET_KEY = /^(.*(token|secret|password|passwd|passphrase|authorization|credential|cookie|api[-_]?key|private[-_]?key|service[-_]?role|anon[-_]?key|signature).*)$/i
+const SECRET_KEY = /token|authorization|credential|cookie|api[-_]?key|service[-_]?role|anon[-_]?key|signature/i
+const ALWAYS_SECRET_KEY = /password|passwd|passphrase|secret|private[-_ ]?key/i
+const PIN_OR_OTP_TEXT = /pin|otp/i
+const PIN_OR_OTP_KEY = /(?:^|[^a-z0-9])(?:pin|otp)(?:tokens)?(?=$|[^a-z])/i
+const COUNT_KEY = /(?:tokens|Tokens|_count|Count)$/
 const SECRET_TEXT: Array<[RegExp, string]> = [
   // 私钥块放在最前是**防御性**的:它是这张表里唯一跨行的规则,先跑一遍就不必去想「后面某条
   // 单行规则会不会咬进块体、让收尾的 -----END----- 配不上」。
@@ -62,6 +56,12 @@ const SECRET_TEXT: Array<[RegExp, string]> = [
   [/((?:token|api[-_]?key|secret|password|passwd)["'\s:=]+)([A-Za-z0-9._-]{8,})/gi, '$1«redacted»'],
 ]
 
+// A serialized line without escapes can skip the structural pass when none of
+// the additional rules can match. Derive the check from the same rule table.
+const ROOT_RULE_INPUT = new RegExp([
+  SECRET_KEY.source, ALWAYS_SECRET_KEY.source, PIN_OR_OTP_TEXT.source, ...SECRET_TEXT.map(([rule]) => rule.source),
+].join('|'), 'i')
+
 /**
  * 命令行数组里「上一个元素是取密钥的开关、下一个元素就是密钥」的形状。
  *
@@ -73,10 +73,59 @@ const SECRET_TEXT: Array<[RegExp, string]> = [
 // 「用的哪把钥匙」这条排查线索一起删了,而路径本身不是秘密。
 const SECRET_FLAG = /^-{1,2}(?:[a-z0-9-]*-)?(?:token|password|passwd|secret|api[-_]?key)$/i
 
-function redactText(text: string): string {
+// One redaction pipeline, a rule list per file. Secret rules (both sets) apply to both files; the PII rules
+// (IP, email, home path, MAC) stay on `gugu-task.log` only, as before, because `gugu-main.log` needs its ports,
+// paths and versions for support. Each file runs its own rules first, so a secret either set already caught keeps
+// the marker it had; the other set only adds what the first one missed.
+function rootSecretText(text: string): string {
   let out = text
   for (const [re, to] of SECRET_TEXT) out = out.replace(re, to)
   return out
+}
+
+/** Redaction markers either rule set writes. A later rule set never touches them (it would only re-mark a secret). */
+const MARKER = /(«(?:private-key|jwt|sk-key|gh-token|aws-key|redacted|token)»|\[REDACTED(?:_[A-Z_]+)?\])/
+const WHOLE_MARKER = new RegExp(`^${MARKER.source}$`)
+const AUTHORIZATION_HEADER = /\bauthorization[ \t]*[:=]/i
+const AUTHORIZATION_VALUE = /(\bauthorization[ \t]*[:=][ \t]*)(?:((?:basic|bearer)[ \t]+)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',}]+)|(digest[ \t]+)?[^\r\n]+)/gi
+
+function redactAuthorization(text: string): string {
+  // Basic and Bearer have one credential. Digest may contain several quoted
+  // parameters, so redact through the end of the header line.
+  return text.replace(AUTHORIZATION_VALUE, (_match, header: string, tokenScheme?: string, digestScheme?: string) => {
+    const scheme = tokenScheme ?? digestScheme ?? ''
+    const marker = /^bearer/i.test(scheme) ? '«token»' : '[REDACTED]'
+    return header + scheme + marker
+  })
+}
+
+/** Apply `rules` to the parts of `text` that are not already a redaction marker. */
+function outsideMarkers(text: string, rules: (part: string) => string): string {
+  if (!MARKER.test(text)) return rules(text)
+  const parts = text.split(MARKER)
+  return parts.map((part, index) => {
+    if (index % 2 === 1) return part
+    // The following marker already replaced the credential.
+    const prefix = index < parts.length - 1
+      ? part.match(/\bauthorization[ \t]*[:=][ \t]*(?:(?:basic|bearer|digest)[ \t]+)?$/i)?.[0]
+      : undefined
+    return prefix ? rules(part.slice(0, -prefix.length)) + prefix : rules(part)
+  }).join('')
+}
+
+/** `gugu-main.log` text: its own secret rules, then the session secret rules (no PII rules). */
+function redactText(text: string): string {
+  return outsideMarkers(rootSecretText(redactAuthorization(text)), redactSecrets)
+}
+
+function shouldRedactField(key: string, value: unknown): boolean {
+  if (ALWAYS_SECRET_KEY.test(key)) return true
+  if (PIN_OR_OTP_TEXT.test(key)) {
+    // Treat PIN and OTP as key components, including in devicePIN and otpCount.
+    const components = key.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g, '_')
+    if (PIN_OR_OTP_KEY.test(components)) return true
+  }
+  return SECRET_KEY.test(key) && !(typeof value === 'number' && COUNT_KEY.test(key))
 }
 
 /**
@@ -90,21 +139,21 @@ function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): u
   if (typeof value === 'string') return redactText(value)
   if (!value || typeof value !== 'object') return value
   if (depth >= MAX_DEPTH) return '«too-deep»'
-  if (seen.has(value as object)) return '«circular»'
+  if (seen.has(value)) return '«circular»'
   // ⚠ 这些类型不能走 Object.entries:Date/Map/Set 会被拍成 `{}`(时间戳直接没了),
   // Buffer/TypedArray 会被展开成「一个字节一个键」—— 一条 1MB 的 buffer 就是 100 万个键(review 指出)。
   if (value instanceof Date) return value.toISOString()
-  if (value instanceof RegExp) return String(value)
+  if (value instanceof RegExp) return redactText(String(value))
   if (Buffer.isBuffer(value)) return `«buffer ${value.length}B»`
   if (ArrayBuffer.isView(value)) return `«${value.constructor?.name ?? 'typedarray'} ${(value as { length?: number }).length ?? '?'}»`
   if (value instanceof Map) return { '«map»': value.size }
   if (value instanceof Set) return { '«set»': value.size }
   if (value instanceof Error) {
-    return { name: value.name, message: redactText(value.message), stack: redactText(value.stack ?? '') }
+    return { name: redactText(value.name), message: redactText(value.message), stack: redactText(value.stack ?? '') }
   }
   // seen 只该记「当前这条路径」:同一个对象被引用两次(DAG,不是环)不该被打成 «circular» —— 那会把真正
   // 要看的载荷抹掉,还谎报了一个不存在的环。所以递归完要退出来。
-  seen.add(value as object)
+  seen.add(value)
   try {
     if (Array.isArray(value)) {
       return value.map((v, i) => (
@@ -115,38 +164,71 @@ function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): u
     }
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SECRET_KEY.test(k) ? '«redacted»' : redactValue(v, seen, depth + 1)
+      out[k] = shouldRedactField(k, v) ? '«redacted»' : redactValue(v, seen, depth + 1)
     }
     return out
   } finally {
-    seen.delete(value as object)
+    seen.delete(value)
   }
 }
 
 // ── 目的地 ──────────────────────────────────────────────────────────────
-/** 文件当前大小(不存在算 0)。 */
-function fileSize(file: string): number {
+/** Redact newly covered values without re-encoding existing lines that did not change. */
+function redactTaskLine(raw: string): string {
+  // Decode authorization first so quoted Digest parameters cannot be mistaken
+  // for JSON syntax, and legacy text rules cannot consume the scheme alone.
+  let redactLeaves = AUTHORIZATION_HEADER.test(raw)
+  const line = redactLeaves ? raw : redactAll(raw)
+  if (!redactLeaves && line === raw && !raw.includes('\\') && !ROOT_RULE_INPUT.test(raw)) return raw
+  let record: unknown
   try {
-    return statSync(file).size
+    record = JSON.parse(line)
   } catch {
-    return 0
-  }
-}
-
-/** 把 a.log → a.log.1 → a.log.2 …,只保留 KEEP 份。 */
-function rotateNow(file: string): void {
-  for (let i = KEEP - 1; i >= 1; i -= 1) {
+    // If a redaction overlapped JSON syntax, run the same rules on decoded values.
     try {
-      renameSync(`${file}.${i}`, `${file}.${i + 1}`)
+      record = JSON.parse(raw)
+      redactLeaves = true
     } catch {
-      /* 没有就跳过 */
+      return ''
     }
   }
-  try {
-    renameSync(file, `${file}.1`)
-  } catch {
-    /* 轮转失败不该让 app 起不来 */
+
+  let changed = redactLeaves
+  function visit(value: unknown): unknown {
+    if (typeof value === 'string') {
+      const hasAuthorization = AUTHORIZATION_HEADER.test(value)
+      let text = hasAuthorization ? redactAuthorization(value) : value
+      if (redactLeaves) text = hasAuthorization ? outsideMarkers(text, redactAll) : redactAll(text)
+      const safe = outsideMarkers(text, rootSecretText)
+      changed ||= safe !== value
+      return safe
+    }
+    if (Array.isArray(value)) {
+      return value.map((item, index) => {
+        const previous: unknown = value[index - 1]
+        if (typeof item === 'string' && !WHOLE_MARKER.test(item)
+          && typeof previous === 'string' && SECRET_FLAG.test(previous)) {
+          changed = true
+          return '«redacted»'
+        }
+        return visit(item)
+      })
+    }
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, field]: [string, unknown]) => {
+        if (shouldRedactField(key, field)
+          && !(typeof field === 'string' && WHOLE_MARKER.test(field))) {
+          changed = true
+          return [key, '«redacted»']
+        }
+        return [key, visit(field)]
+      }))
+    }
+    return value
   }
+
+  const safe = visit(record)
+  return changed ? `${JSON.stringify(safe)}\n` : line
 }
 
 const LEVEL_LABEL: Record<number, string> = { 10: 'trace', 20: 'debug', 30: 'info', 40: 'warn', 50: 'error', 60: 'fatal' }
@@ -155,7 +237,7 @@ const LEVEL_LABEL: Record<number, string> = { 10: 'trace', 20: 'debug', 30: 'inf
  * 直接 `writeSync(1)`,❌ 不走 `process.stdout.write`:测试框架/宿主会替换 stdout,在一个 Writable 里
  * 再调它会绕回自己 —— 实测在 vitest 下直接死锁(整个用例挂住,不报错)。写 fd 是最短、最不会打架的路。
  */
-// stdout 开关是**运行期可变**的:模块级 createLogger 必然早于 main.ts 那次 initLogging(见 LateFileSink),
+// stdout 开关是**运行期可变**的:模块级 createLogger 必然早于 main.ts 那次 initLogging(见 LogFileSink),
 // 所以 stdout 不能在建流时定死 —— 否则调用方传的 `stdout:false` 永远不生效(review 指出,单测里也确实没生效)。
 let stdoutEnabled = process.env.GUGU_LOG_STDOUT === '1' || process.env.GUGU_LOG_STDOUT === undefined
 
@@ -196,116 +278,150 @@ function resolveDir(explicit?: string): string | null {
   return explicit ?? process.env.GUGU_LOG_DIR ?? null
 }
 
-/**
- * 「目录会迟到」的文件目的地。
- *
- * 为什么必须这样:`acp-host.ts` / `acp-bridge-impl.ts` 在**模块级**就 `createLogger(...)`,而 main.ts 要等
- * `app.setPath('userData')` 之后才知道日志目录 —— import 求值早于导入方的函数体,所以"没目录"的那次 init
- * **必然先跑**。早期版本在这里幂等早退,结果整个 app 一行都不落盘、还一声不响(单测先调 initLogging,照不出来)。
- *
- * 现在:文件流迟到期间先在内存里攒(有上限),目录一到就把攒下的补写进去 —— 启动崩溃恰恰爱发生在这一段。
- * 落盘彻底没戏(目录建不出来)→ 转成往 fd 1 直吐,❌ 不静默吞。
- */
 const MAX_BUFFER_BYTES = 256 * 1024
-class LateFileSink extends Writable {
-  private fd: number | null = null
-  private path: string | null = null
-  private bytes = 0
+
+/** Both log formats use sync append and rotate before a line crosses the limit. */
+class LogFileSink {
+  private file: { fd: number; path: string; device: number; inode: number; bytes: number } | null = null
   private maxBytes = MAX_BYTES
   private buffered: string[] = []
   private bufferedBytes = 0
   private dropped = 0
   private echoToStdout = false
 
-  get attached(): boolean {
-    return this.fd !== null
+  constructor(private readonly sharedPath = false) {}
+
+  get path(): string | null {
+    return this.file?.path ?? null
   }
 
-  override _write(chunk: Buffer | string, _enc: unknown, cb: (e?: Error | null) => void): void {
-    const line = chunk.toString()
-    if (this.fd !== null) this.write2file(line)
-    else if (this.echoToStdout) writeStdout(line)
-    else if (this.bufferedBytes + line.length <= MAX_BUFFER_BYTES) {
+  write(line: string): void {
+    if (!line) return
+    if (this.file) {
+      try {
+        this.append(line)
+      } catch {
+        if (this.echoToStdout) writeStdout(line)
+      }
+      return
+    }
+    if (this.echoToStdout) {
+      writeStdout(line)
+      return
+    }
+    // The root log directory becomes available only after Electron sets userData.
+    if (this.bufferedBytes + line.length <= MAX_BUFFER_BYTES) {
       this.buffered.push(line)
       this.bufferedBytes += line.length
-    } else {
-      this.dropped += 1
-      // ❌ 不能静默丢:没目录时 attach() 永远不跑,那条「丢了 N 行」的告警也就永远不会发出来(review 指出)。
-      if (this.dropped === 1) {
-        writeSync(2, `[logger] 日志缓冲已满(${MAX_BUFFER_BYTES} 字节)且还没拿到落盘目录 —— 后续行将被丢弃。`
-          + `请给 initLogging({dir}) 或设 GUGU_LOG_DIR。\n`)
+      return
+    }
+    this.dropped += 1
+    if (this.dropped === 1) {
+      writeLogSync(2, `[logger] 日志缓冲已满(${MAX_BUFFER_BYTES} 字节)且还没拿到落盘目录 —— 后续行将被丢弃。`
+        + '请给 initLogging({dir}) 或设 GUGU_LOG_DIR。\n')
+    }
+  }
+
+  private open(path: string) {
+    const fd = openSync(path, 'a')
+    try {
+      const stat = fstatSync(fd)
+      return { fd, path, device: stat.dev, inode: stat.ino, bytes: stat.size }
+    } catch (error) {
+      this.close(fd)
+      throw error
+    }
+  }
+
+  private close(fd: number): void {
+    try {
+      closeSync(fd)
+    } catch {
+      // Logging never throws on file I/O.
+    }
+  }
+
+  private append(line: string): void {
+    const previous = this.file
+    if (!previous) return
+    let file = previous
+    if (this.sharedPath) {
+      // Desktop and the windowless host can use the same task log. If the
+      // other process rotated it, reopen the active path before appending.
+      const current = statSync(file.path, { throwIfNoEntry: false })
+      if (current && current.dev === file.device && current.ino === file.inode) {
+        file.bytes = current.size
+      } else {
+        file = this.open(file.path)
+        this.file = file
+        this.close(previous.fd)
       }
     }
-    cb()
-  }
 
-  /**
-   * 落盘用**同步** `writeSync(fd)`,❌ 不用 createWriteStream。
-   * 实测踩过:WriteStream 的 open 是异步的,一串日志同步刷完时磁盘上文件还没建 → 轮转的 `renameSync`
-   * 报 ENOENT(被 catch 吞掉)、轮转形同没做。fd + writeSync 让"写了多少 / 现在轮转"变成确定的事。
-   * 量级也撑得住:主进程日志是人和 agent 的事件速率,一行几百字节写进 page cache 是微秒级。
-   *
-   * 运行期也守上限:app 常开好几天,一个爱说话的 agent 循环能把单文件写到几个 G ——
-   * 只在启动时轮转,「5MB 轮转」就是句假话,最后是用户的磁盘替我们兜。
-   */
-  private write2file(line: string): void {
-    if (this.fd === null) return
-    try {
-      writeSync(this.fd, line)
-    } catch {
-      return // 盘满/fd 坏:❌ 不能把调用方拖崩
+    const bytes = Buffer.from(line)
+    if (file.bytes && file.bytes + bytes.length > this.maxBytes) {
+      this.file = null
+      this.close(file.fd)
+      try {
+        this.rotate(file.path)
+      } catch {
+        // Another process may have rotated the task file first.
+      }
+      try {
+        file = this.open(file.path)
+        this.file = file
+      } catch (error) {
+        this.giveUp(!this.sharedPath)
+        throw error
+      }
+      if (file.bytes && file.bytes + bytes.length > this.maxBytes) return
     }
-    this.bytes += Buffer.byteLength(line)
-    if (this.bytes < this.maxBytes || !this.path) return
-    const path = this.path
-    try {
-      closeSync(this.fd)
-      rotateNow(path)
-      this.fd = openSync(path, 'a')
-      this.bytes = 0
-    } catch {
-      this.fd = null // 轮转塌了 → 当作落盘没戏,而不是继续写一个越来越大的文件
-      logFilePath = null
-      this.giveUp(true)
+    for (let offset = 0; offset < bytes.length;) {
+      const written = writeSync(file.fd, bytes, offset, bytes.length - offset)
+      if (written === 0) break
+      offset += written
+      file.bytes += written
     }
   }
 
-  /** 目录到位:接上真文件,并把等待期间攒的行补写进去。 */
-  attach(fd: number, path: string, maxBytes = MAX_BYTES): void {
-    this.fd = fd
-    this.path = path
+  private rotate(path: string): void {
+    for (let i = LOG_FILE_RETENTION - 1; i >= 1; i -= 1) {
+      try {
+        renameSync(`${path}.${i}`, `${path}.${i + 1}`)
+      } catch {
+        // Missing backups are normal.
+      }
+    }
+    renameSync(path, `${path}.1`)
+  }
+
+  /** Open the new file before emitting an outgoing pointer or releasing the old descriptor. */
+  useFile(path: string, maxBytes = MAX_BYTES, note?: (direction: 'to' | 'from', path: string) => void): void {
+    const previous = this.file
+    if (previous?.path === path) return
+    mkdirSync(dirname(path), { recursive: true })
+    const next = this.open(path)
+    if (previous) {
+      note?.('to', path)
+      // Writing the note can rotate the previous file.
+      if (this.file) this.close(this.file.fd)
+    }
+    this.file = next
     this.maxBytes = maxBytes
-    this.bytes = fileSize(path)
+    this.echoToStdout = false
     const pending = this.buffered
     const dropped = this.dropped
     this.reset()
-    for (const line of pending) this.write2file(line)
+    for (const line of pending) this.write(line)
     if (dropped) {
-      this.write2file(`${JSON.stringify({
+      this.write(`${JSON.stringify({
         level: 40, time: Date.now(), scope: 'logger',
         msg: `日志目录到位前缓冲已满,丢了 ${dropped} 行(上限 ${MAX_BUFFER_BYTES} 字节)`,
       })}\n`)
     }
+    if (previous) note?.('from', previous.path)
   }
 
-  /** #4277 换目标文件(按账号分文件):关旧、接新。攒下的行此时为空,attach 的补写逻辑照走无害。 */
-  reattach(fd: number, path: string, maxBytes = MAX_BYTES): void {
-    this.closeFile()
-    this.attach(fd, path, maxBytes)
-  }
-
-  /** 单测/退出用:关掉当前文件。 */
-  closeFile(): void {
-    if (this.fd === null) return
-    try {
-      closeSync(this.fd)
-    } catch {
-      /* noop */
-    }
-    this.fd = null
-  }
-
-  /** 落盘没戏了:`echo=true` 时把攒下的和后续都往 fd 1 吐(stdout 那路已经有人打就别打两遍)。 */
   giveUp(echo: boolean): void {
     this.echoToStdout = echo
     if (echo) for (const line of this.buffered) writeStdout(line)
@@ -320,29 +436,20 @@ class LateFileSink extends Writable {
 }
 
 let root: PinoLogger | null = null
-let sink: LateFileSink | null = null
-let logFilePath: string | null = null
-/** 落盘根目录(userData/logs);按账号分文件时用户目录挂在它下面。 */
+const mainSink = new LogFileSink()
 let logBaseDir: string | null = null
 let logMaxBytes: number | undefined
 
-/**
- * 有目录就把真文件接到 sink 上(幂等:已接过就不动)。
- * 失败**不抛** —— 只读盘/没权限不该让 app 起不来,但要响亮说明原因,并让日志改走 stdout。
- */
+/** Attach after the caller has resolved userData. */
 function attachFile(dirOption: string | undefined, echoOnFailure: boolean, maxBytes?: number): void {
   const dir = resolveDir(dirOption)
-  if (!sink || sink.attached || !dir) return
+  if (mainSink.path || !dir) return
   try {
-    mkdirSync(dir, { recursive: true })
-    const file = join(dir, 'gugu-main.log')
-    if (fileSize(file) >= (maxBytes ?? MAX_BYTES)) rotateNow(file)
-    sink.attach(openSync(file, 'a'), file, maxBytes)
-    logFilePath = file
+    mainSink.useFile(join(dir, 'gugu-main.log'), maxBytes)
     logBaseDir = dir
     logMaxBytes = maxBytes
   } catch (error) {
-    sink.giveUp(echoOnFailure)
+    mainSink.giveUp(echoOnFailure)
     root?.warn(
       { dir, err: error instanceof Error ? error.message : String(error) },
       '日志落盘失败,只打 stdout —— 排障时拿不到文件,请检查该目录权限',
@@ -350,36 +457,95 @@ function attachFile(dirOption: string | undefined, echoOnFailure: boolean, maxBy
   }
 }
 
-/**
- * #4277 日志按账号分文件:登录确立后切到 `<logs>/users/<ownerUserId>/gugu-main.log`,退出(null)切回根文件。
- * 启动到登录之间那一段留在根文件 —— 那时还不知道是谁。两边各写一行指路,排障时顺着走。
- * 返回切换后的文件路径;没落盘 / 已在目标文件上 → 原样返回当前路径。失败不抛:日志不该让 app 起不来。
- */
+/** Point both files at each other when changing the owner of the main log. */
 export function switchLogFileForOwner(ownerUserId: string | null): string | null {
-  if (!sink || !sink.attached || !logBaseDir) return logFilePath
+  if (!mainSink.path || !logBaseDir) return mainSink.path
   const dir = ownerUserId ? join(logBaseDir, 'users', ownerUserId) : logBaseDir
-  const file = join(dir, 'gugu-main.log')
-  if (file === logFilePath) return logFilePath
-  const from = logFilePath
   try {
-    mkdirSync(dir, { recursive: true })
-    root?.info({ scope: 'logger', to: file }, `#4277 日志切到账号文件:${file}`)
-    if (fileSize(file) >= (logMaxBytes ?? MAX_BYTES)) rotateNow(file)
-    sink.reattach(openSync(file, 'a'), file, logMaxBytes)
-    logFilePath = file
-    root?.info({ scope: 'logger', from }, `#4277 日志从 ${from} 接续`)
+    mainSink.useFile(join(dir, 'gugu-main.log'), logMaxBytes, (direction, path) => {
+      const msg = direction === 'to' ? `#4277 日志切到账号文件:${path}` : `#4277 日志从 ${path} 接续`
+      root?.info({ scope: 'logger', [direction]: path }, msg)
+    })
   } catch (error) {
     root?.warn(
       { dir, err: error instanceof Error ? error.message : String(error) },
       '#4277 按账号切日志文件失败,继续写原文件',
     )
   }
-  return logFilePath
+  return mainSink.path
 }
 
-/** 日志文件在哪(给「反馈」入口/排障提示用);没落盘则 null。 */
 export function currentLogFile(): string | null {
-  return logFilePath
+  return mainSink.path
+}
+
+const taskSink = new LogFileSink(true)
+let taskLogger: ReturnType<typeof createVariadicAdapter> | undefined
+let finishTaskBootstrap: (() => void) | undefined
+
+/** The session adapter supplies the existing lazy Electron and headless path resolution. */
+export function taskLogDestination(resolvePath: () => string | undefined, deferFirstPath: () => boolean): DestinationStream {
+  let initialWrite = true
+  const pending: string[] = []
+  function writeReady(line: string): void {
+    try {
+      if (!taskSink.path) {
+        const path = resolvePath()
+        if (!path) return
+        taskSink.useFile(path)
+      }
+      taskSink.write(line)
+    } catch {
+      // A log directory can be unavailable during bootstrap or after I/O failure.
+    }
+  }
+  function finish(): void {
+    if (finishTaskBootstrap !== finish) return
+    finishTaskBootstrap = undefined
+    initialWrite = false
+    for (const line of pending.splice(0)) writeReady(line)
+  }
+
+  return {
+    write(line: string): void {
+      const redacted = redactTaskLine(line)
+      if (!redacted) return
+      const safe = redacted.endsWith('\n') ? redacted : `${redacted}\n`
+      // Module-level logs can precede main.ts setting Electron's userData.
+      if (finishTaskBootstrap || (initialWrite && !taskSink.path && deferFirstPath())) {
+        pending.push(safe)
+        if (!finishTaskBootstrap) {
+          finishTaskBootstrap = finish
+          queueMicrotask(finish)
+        }
+        return
+      }
+      initialWrite = false
+      writeReady(safe)
+    },
+  }
+}
+
+export function flushTaskLogWrites(): void {
+  finishTaskBootstrap?.()
+}
+
+export function createTaskLogger(destination: DestinationStream): ReturnType<typeof createVariadicAdapter> {
+  taskLogger ??= createVariadicAdapter(initProcessLogging({
+    name: 'gugu-session',
+    env: process.env,
+    debugFlag: process.argv.includes('--debug-logs'),
+    destination,
+  }))
+  return taskLogger
+}
+
+export function switchTaskLogFile(from: string, to: string): void {
+  flushTaskLogWrites()
+  if (taskLogger && !taskSink.path) taskSink.useFile(from)
+  taskSink.useFile(to, MAX_BYTES, (direction, path) => {
+    taskLogger?.warn('Task log switched files', { [direction]: path })
+  })
 }
 
 /**
@@ -389,7 +555,7 @@ export function currentLogFile(): string | null {
 export function initLogging(options: LoggerOptions = {}): PinoLogger {
   // stdout 是运行期开关(见 stdoutEnabled):晚到的调用方也能真正关掉它
   if (options.stdout !== undefined) stdoutEnabled = options.stdout
-  // 已经建过根 logger:**不能**就这么早退 —— 真实启动顺序里目录是迟到的(见 LateFileSink)。
+  // 已经建过根 logger:**不能**就这么早退 —— 真实启动顺序里目录是迟到的(见 LogFileSink)。
   // 这次带了目录就把文件接上;级别也允许后手调整。
   if (root) {
     if (options.level) root.level = options.level
@@ -400,11 +566,10 @@ export function initLogging(options: LoggerOptions = {}): PinoLogger {
   // Electron 也不设),于是生产会一路走成 dev 分支。生产/开发由**调用方**判(main.ts 用 app.isPackaged),
   // 这里只认显式选项与环境变量。
   const level = (options.level ?? (process.env.GUGU_LOG_LEVEL as pino.Level | undefined) ?? 'debug') as pino.Level
-  sink = new LateFileSink()
   // ⚠ 每条流都必须显式带 level:pino 的 multistream 对**没写 level 的流**默认 30(info)—— 根 logger 放行了
   // debug,流这一层照样丢掉,整个 debug 档位等于死的(review 实测)。
-  const streams: Array<{ level?: pino.Level; stream: NodeJS.WritableStream }> = [
-    { level, stream: sink },
+  const streams: Array<{ level: pino.Level; stream: DestinationStream }> = [
+    { level, stream: mainSink },
     { level, stream: humanStream() },
   ]
   root = pino(
@@ -417,12 +582,12 @@ export function initLogging(options: LoggerOptions = {}): PinoLogger {
         logMethod(args, method) {
           // ❌ 这里不能没有 try:redactValue 走 Object.entries 会触发任意 getter,一个会抛的 getter 就能让
           // `log.error(...)` 抛出去 —— 而它可能正在 uncaughtException 处理器里跑,那样连收引擎进程组的兜底
-          // 都不会执行(@@@2125①)。脱敏失败就退化成原样打,❌ 不能把调用方拖崩。
+          // 都不会执行(@@@2125①)。脱敏失败也不能把调用方拖崩。
           let safe: unknown[]
           try {
             safe = args.map((a) => (typeof a === 'string' ? redactText(a) : redactValue(a)))
           } catch {
-            safe = ['«redact-failed»', ...args.map((a) => (typeof a === 'string' ? a : '«unserializable»'))]
+            safe = ['«redact-failed»', ...args.map((a) => (typeof a === 'string' ? redactText(a) : '«unserializable»'))]
           }
           return method.apply(this, safe as Parameters<typeof method>)
         },

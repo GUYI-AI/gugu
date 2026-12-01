@@ -103,7 +103,7 @@ interface InstalledRecord {
   publisher: Publisher
   /**
    * Where in the market its code was, as the market recorded it when this version was installed from there (none: from a
-   * chat, or installed before it was kept). What the assistant's place trusts (assistant-entry.ts), as the desktop's record.
+   * chat, or installed before it was kept). Kept as the desktop's record.
    */
   marketSource?: MarketCodeSource
   sha256: string
@@ -245,13 +245,13 @@ const DISABLED_KEY = 'gugu.phoneApps.disabled'
 function lastDisabled(): string[] | null {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(DISABLED_KEY) ?? 'null')
-    return Array.isArray(parsed) && parsed.every((id) => typeof id === 'string') ? parsed : null
+    return Array.isArray(parsed) && parsed.every((id: unknown) => typeof id === 'string') ? parsed : null
   } catch {
     return null
   }
 }
 
-const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id) => typeof id === 'string'))
+const isIdList = (value: unknown): value is string[] | undefined => value === undefined || (Array.isArray(value) && value.every((id: unknown) => typeof id === 'string'))
 
 /** The index read as it is stored; a part that is not what it should be makes the whole unreadable (thrown). */
 function parseIndex(stored: string): Index {
@@ -1043,7 +1043,7 @@ export const phoneApps = {
   marketUpdates,
   /**
    * The record of an App installed here (null: not installed, or shipped): where it came from, where in the market its code
-   * was, and the digest of its manifest — what the assistant's place and the binding on this phone check (phoneAppBindings).
+   * was, and the digest of its manifest.
    */
   installRecord: (id: string): PhoneInstallRecord | null => {
     const record = index.installed[id]
