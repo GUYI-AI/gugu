@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
-import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { writeFileHandle } from '@gugu/core/local/files/fileSnapshots';
 import { editorBufferService } from '@main/core/editor/editor-buffer-service';
@@ -157,7 +157,7 @@ async function signedIn(): Promise<{ token: string; userId: string } | null> {
  * (`fetchInChunks`, @@@1666): past ~88 ids one `.in()` answers 502, so a group that big had no members at all.
  */
 async function accounts(token: string, ids: readonly string[]) {
-  const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } });
+  const client = createBearerSupabaseClient(token, 'identity');
   return fetchInChunks([...new Set(ids)], async (chunk) => {
     const { data, error, status } = await client.from('users').select('id, display_name, avatar, type, owner_user_id').in('id', chunk);
     if (error) throw dbFailure({ error, status });
@@ -225,7 +225,7 @@ export const packageReads: PackageReads = {
   async message(messageId, reader) {
     const me = await signedIn();
     if (!me) throw new AppFileError('failed', 'Not signed in');
-    const client = createGuguSupabaseClient({ schema: 'chat', headers: { Authorization: `Bearer ${me.token}` } });
+    const client = createBearerSupabaseClient(me.token, 'chat');
     const { data, error } = await client.rpc('messages_by_id_as', { p_as: reader ?? me.userId, p_id: messageId });
     if (error) throw new AppFileError('failed', error.message);
     return ((data as unknown as PackageMessageRow[] | null) ?? [])[0] ?? null;
