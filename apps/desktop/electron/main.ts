@@ -4,8 +4,8 @@ import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
-import { createAttachmentUploadHost } from './attachmentUploadHost'
-import { egress } from '@gugu/core/shared/egress'
+import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
+import '@gugu/core/shared/egress' // load order only: used by ./sessionpage/desktop-file-host
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
@@ -26,18 +26,18 @@ import { noteExitReason } from './lib/exit-reason'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './sessionpage/content-context-menu'
 import { registerHostLayer } from './host-layer'
-import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
+import '@gugu/core/cloud/attachmentsApi' // load order only: used by ./sessionpage/desktop-file-host
 import '@gugu/core/local/agent/firstTurnRender' // load order only: used by ./sessionpage-pty-start
-import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
-import { loadAppFiles, loadFileSync } from './sessionpage/host-api/app-host'
-import { loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
-import { remoteFileStreams } from './projectFileSsh'
-import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
-import { rendererImagePreview } from './imagePreview'
-import { createNativeFileHost, registerNativeFileIpc } from './nativeFileHost'
+import './desktopFileAccess' // load order only: used by ./sessionpage/desktop-file-host
+import './sessionpage/host-api/app-host' // load order only: used by ./sessionpage/desktop-file-host
+import './sessionpage/host-api/file-streams' // load order only: used by ./sessionpage/desktop-file-host
+import './projectFileSsh' // load order only: used by ./sessionpage/desktop-file-host
+import '@gugu/core/local/files/nodeImagePreview' // load order only: used by ./sessionpage/desktop-file-host
+import './imagePreview' // load order only: used by ./sessionpage/desktop-file-host
+import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file-host
 import { registerExternalImportIpc } from './external-import/ipc'
 import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
-import { writeTaskCopy } from './projectFilePublication'
+import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
@@ -48,7 +48,6 @@ import {
   app,
   session,
   BrowserWindow,
-  shell,
   ipcMain,
   Tray,
   Menu,
@@ -97,7 +96,7 @@ import {
   setupRendererCommandIpcHandlers,
 } from './ipc-bridge'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
-import { readDocumentNow } from '@shared/extensions/chat-folder-text'
+import '@shared/extensions/chat-folder-text' // load order only: used by ./sessionpage/desktop-file-host
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
@@ -106,10 +105,7 @@ import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
-import {
-  cleanupStaleRemoteFileDirectories,
-  trackRemoteFileDirectory,
-} from './remoteFileOpen'
+import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
 import '../shared/update-state' // load order only: used by ./update-host
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
@@ -179,7 +175,6 @@ import {
   SessionpageLocalDeliveryRouter,
 } from './sessionpage/session-injection'
 import {
-  agentInboxDepsFromBridge,
   resolveGuguIds as resolveGuguIdsForInbox,
   type AgentRosterRemovalReason,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -187,13 +182,10 @@ import {
   agentsWithInbox,
   discloseInboxRowsFailed,
   DisclosedFailure,
-  kickAgentInboxPull,
   markInboxRowsRead,
-  type AgentInboxReaderDeps,
-  type AgentInboxSource,
 } from '@gugu/core/local/agent/agentInboxReader'
 import '@shared/core/sessions/session-life' // load order only: used by ./local-session-actions
-import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
+import '@gugu/core/cloud/threadMessagesRest' // load order only: used by ./sessionpage/inbox-host
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
 import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import './unified-session-message' // load order only: used by ./session-message-routing
@@ -208,7 +200,7 @@ import {
 import {
   resolveSessionpageSessionPeers,
 } from './sessionpage/session-addressing'
-import { kickInboxWhenAuthed } from './sessionpage/agent-inbox-kick'
+import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
 import { relayTurnLifecycleEvent, type TurnLifecycleEdge } from './sessionpage/turn-lifecycle-relay'
@@ -307,7 +299,6 @@ import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
   createDesktopGuguMcpHost,
-  type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
 import { startDeviceRuntime } from './device-runtime-start'
@@ -437,6 +428,7 @@ import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
+import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -663,6 +655,12 @@ let deviceProjectsPublisher: DeviceProjectsPublisher | null = null
 // @@@local-device-truth (#777) - retained so localDeviceId can resolve this machine's device id
 // instead of returning null → misrouting. Same provider the host ticks with.
 let authProvider: RuntimeAuthProvider | null = null
+const { kickInboxForAgent, settleSessionLifeSources, onSessionpageSessionLive } = createSessionInboxHost({
+  getAuth: () => authProvider?.getAuth(),
+  loadEmdashBridge,
+  getSessionpageLocalDelivery,
+  createDeviceSessionpageBridge,
+})
 const mainAccount = createAccountAuth({
   provider: () => authProvider,
   adopt: (created) => { authProvider = created },
@@ -1508,88 +1506,17 @@ const teamPaymentCheckout = registerTeamPaymentHost({
   title: () => hostCopy().teamPaymentTitle,
 })
 registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
-const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
-const remoteFileOpenDirectories = new Set<string>()
-const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot,
-  rpc: signedInFileRpc(readAuth, makeChatClient),
-  fetch: egress.fetch, links: () => sshLinks,
-  root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
-  deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+const {
+  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge,
+} = installDesktopFileHost({
+  readAuth,
+  requireAuth,
+  links: () => sshLinks,
+  linkReaches,
+  loadEmdashBridge,
+  hasEmdashBridge: () => !!emdashBridge,
+  extensionActionsFor,
 })
-// A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
-setMachineFileStreams(remoteFileStreams(() => sshLinks ?? null, async () => (await requireAuth()).userId, linkReaches))
-function drainProjectFiles() { void desktopFiles.drain().catch(error => createLogger('files').warn({ error: String(error) }, 'Project transfer reconciliation failed')) }
-// Every image main uploads (the composer's, an agent's, an App's, a project publication) offers a preview. The decoder
-// belongs to the runtime: the desktop is Electron, and its window's renderer draws (main never decodes a photo on its own
-// thread); the headless server is plain Node with no window and draws with sharp. sharp is never loaded into Electron:
-// its libvips clashes with the glib Electron loads on Linux.
-drawImagePreviews({ draw: process.versions.electron ? rendererImagePreview : nodeImagePreview, warn: error => createLogger('files/image-preview').warn({ error: String(error) }, 'Image preview offer failed') })
-const attachmentUploads = createAttachmentUploadHost({
-  account: async () => {
-    const auth = await readAuth()
-    if (!auth?.userId || !auth.accessToken) return null
-    return { id: auth.userId, home: resolveGuguHome(process.env), endpoint: async () => {
-      const current = await readAuth()
-      if (current?.userId !== auth.userId || !current.accessToken) throw new Error('Attachment upload account changed')
-      return accountAttachmentsEndpoint({
-        supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => current.accessToken,
-      })
-    } }
-  },
-  result: result => createLogger('files/attachment-uploads')[result.outcome === 'failed' ? 'warn' : 'info'](result, 'Attachment upload outcome'),
-  progress: event => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('attachments:progress', event) },
-  warn: error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Attachment upload failed; pending bytes remain on this device'),
-})
-const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
-// Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
-subscribeBackendRecovered(resumeDeclaredUploads)
-const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
-  owner: async () => (await readAuth())?.userId ?? null,
-  alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-  local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
-  openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
-  stored: sha256 => desktopFiles.here(sha256),
-  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
-  serve: async (sha256, contentType, file) => {
-    const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
-    const { url, previewId } = createBytesPreview(sha256, contentType, file)
-    return { url, release: () => releasePreview(previewId) }
-  },
-  cloud: { ...desktopFiles.cloud,
-    download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-      async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
-  },
-})
-/**
- * The one social bridge every session surface wires (an ACP session, its side-chat fork, a terminal session): the same
- * file resolver and publisher, uploads and session actions, so no surface loses a tool another has. `ownerReads` says what
- * the owner reads of the session: its record (`session`), its terminal (`terminal`), or neither (a side chat).
- */
-function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAction: BuildSocialBridgeDeps['runHostAction'],
-  ownerReads?: BuildSocialBridgeDeps['ownerReads']): BuildSocialBridgeDeps {
-  return {
-    host,
-    ...(ownerReads ? { ownerReads } : {}),
-    resolveFile: desktopFiles.resolve,
-    // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
-    readDocument: async (itemId, accessToken, actorId) => {
-      const { fileServiceUrl } = await loadFileSync()
-      return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
-    },
-    publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
-    attachments: attachmentUploads,
-    grantKey: sessionpageSurfaceKey(sessionId),
-    nativeSessionId: sessionId,
-    runHostAction: runAction,
-    runSessionAction: runAction,
-    // @@@2374 No auth: writing files and installing Apps call no cloud API for the person. Without the bridge this leg
-    // is not wired, so gugu_session's app_* actions fail when called rather than look usable.
-    ...(emdashBridge ? { runExtensionAction: extensionActionsFor(sessionId) } : {}),
-  }
-}
-registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
-app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop().catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed')) })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
@@ -2207,62 +2134,6 @@ async function cloudComputerClient() {
   })
 }
 
-/**
- * S2b 读者触发装配:四个触发(nudge 在 device runtime 里;这里接②回合结束/③唤醒完成/④开机扫)
- * 都收敛到同一个 core 读者入口。deps 每次现装(token 会轮换);没登录就不拉(loud debug,不静默)。
- */
-function kickInboxForAgent(agentUserId: string, trigger: string, bootTaskId = ''): void {
-  // #7225 不等它的一脚:拿不到登录态(含续期被拒的 RuntimeAuthExpiredError)由 kickInboxWhenAuthed 记一行收掉。
-  void kickInboxWhenAuthed({
-    agentUserId,
-    trigger,
-    onFailure: trigger === 'boot-scan' ? error => loadEmdashBridge()?.sessionBootTasks.record('inbox-wake', bootTaskId, error) : undefined,
-    getAuth: () => authProvider?.getAuth(),
-    log: createLogger('agent-inbox'),
-    kick: (auth) => kickAgentInboxPull(agentUserId, inboxDepsFor(auth, trigger), trigger),
-  })
-}
-
-/** The reader's deps for one signed-in account, assembled fresh each time (tokens rotate). */
-function inboxDepsFor(auth: { accessToken: string; userId: string }, trigger: string) {
-  const accessToken = auth.accessToken
-  return agentInboxDepsFromBridge({
-    accessToken,
-    ownerUserId: auth.userId,
-    env: process.env,
-    runtimeBridge: createDeviceSessionpageBridge(),
-    resolveGuguIds: resolveGuguIdsForInbox,
-    fetchThreadMessages: (chatId, threadRootId) => fetchThreadMessagesViaRest(chatId, threadRootId, accessToken),
-    overrides: {
-      onBatch: ({ agentUserId: batchAgentUserId, rows, units }) => {
-        if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
-          createLogger('agent-inbox').info({
-            agentUserId: batchAgentUserId,
-            rows,
-            units,
-            trigger,
-          }, 'injectBatch')
-        }
-      },
-    },
-  })
-}
-
-/**
- * session-life's pending inbox batches settle their cloud rows here, through the reader's own settle and disclosure:
- * marked read once the agent accepted the batch, told in their chats once it could not be delivered.
- */
-/** The part of a session-life pending row this reads: its inbox sources, each with the agent it was for. */
-type SessionLifePendingRow = { readonly sources: readonly (AgentInboxSource & { readonly agentUserId: string })[] }
-async function settleSessionLifeSources(rows: readonly SessionLifePendingRow[], settle: (agentUserId: string, sources: AgentInboxSource[], deps: AgentInboxReaderDeps) => Promise<void>): Promise<void> {
-  if (!rows.some(row => row.sources.length)) return
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken) throw new Error('session-life: the inbox rows of a pending batch cannot be settled while signed out')
-  const byAgent = new Map<string, AgentInboxSource[]>()
-  for (const { agentUserId, ...source } of rows.flatMap(row => row.sources)) byAgent.set(agentUserId, [...byAgent.get(agentUserId) ?? [], source])
-  for (const [agentUserId, sources] of byAgent) await settle(agentUserId, sources, inboxDepsFor(auth, 'session-life'))
-}
-
 const inheritedOwnerTimeZone = ownerTimeZoneFromEnvironment()
 if (inheritedOwnerTimeZone) applyOwnerTimeZoneContext(inheritedOwnerTimeZone)
 
@@ -2282,35 +2153,6 @@ function recordDeviceSleep(sleep: { since: number; until: number; source: 'nativ
   try { loadEmdashBridge()?.recordConfirmedDeviceSleep(sleep) } catch (error) {
     createLogger('host-resume').error({ error }, 'confirmed sleep could not be recorded')
   }
-}
-
-/**
- * spec delivery-routing「session-live 的产地」(#4896):一条会话转为**可投递就绪**时宿主只做这两件事 ——
- * 读者拉一次(云端账本)+ 排一次该会话的本机 outbox(本机账本)。两份账本、同一个就绪时刻;各腿在各自的
- * 就绪点调它(ACP:运行时启动成功;local-session:PTY 注册 live;claude:gugu MCP 送出 tools/list),身份就绪
- * (provisioned)时再调一次,❌ 各配一套。
- * 预算到点(claude overdue)也走这里:让在等的消息经同一条路响亮失败,而不是静默 queued。
- *
- * 为什么 outbox 也要在这里排:收件箱那一脚**够不到用户刚打的那句话**——本机投影只捞 `session-direct` 行,
- * 而新建任务的第一句是 `ordinary`,躺在这条会话的 outbox 里等一次 drain。以前那次 drain 排在 startSession
- * **之后**(session-orchestration),对 codex 就成了死锁 —— 它的 startSession 要等首轮投递到达才返回,
- * 而投递首轮的人排在它后面,双方互等,90s 超时(实测 outbox 里 `{kind:"ordinary",state:"pending"}` 一直没动)。
- * ❌ 不能用收件箱那一脚代替:两者取的不是同一批行。
- */
-function onSessionpageSessionLive(agentUserId: string, sessionId: string, trigger = 'session-live'): void {
-  if (trigger === 'session-live') getSessionpageLocalDelivery().sessionLive(sessionId)
-  kickInboxForAgent(agentUserId, trigger)
-  void (async () => {
-    const emdash = loadEmdashBridge()
-    if (!emdash) return
-    await emdash.drainSessionMessageOutboxById(sessionId)
-  })().catch((error: unknown) => {
-    // 排不动就是首轮送不出去 = 会话会僵在启动态。❌ 不静默吞。
-    createLogger('sessionpage/deliver').error(
-      { sessionId, agentUserId, trigger, err: error instanceof Error ? error.message : String(error) },
-      '会话可用时排 outbox 失败:排队的首轮送不出去,这条会话会僵在启动态',
-    )
-  })
 }
 
 function runLocalSessionAction(
