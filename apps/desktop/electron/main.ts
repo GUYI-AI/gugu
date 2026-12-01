@@ -362,7 +362,7 @@ import { createSessionpageBootContinuation } from './sessionpage-boot-continuati
 import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopSessionAdmission } from './account-closure-host'
+import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopClosureAuthMutation, createDesktopSessionAdmission } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
@@ -968,15 +968,11 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     leave: (source, next, qualify) => sessionLifeBooted
       ? bootedSessionLife().leaveForAuthChange(source, next, qualify) : qualify(),
   }),
-  async mutate(nextOwner, operation) {
-    if (SERVER_MODE) return operation()
-    await desktopClosureReady.promise
-    const closure = desktopClosureHost()
-    return closure.underAuth(async () => {
-      if (nextOwner) await closure.requireAuthWrite(nextOwner)
-      return operation()
-    })
-  },
+  mutate: createDesktopClosureAuthMutation({
+    serverMode: SERVER_MODE,
+    ready: () => desktopClosureReady.promise,
+    desktopClosureHost,
+  }),
 })
 let mainRendererDocument = 0
 const identityMigrationPause = new IdentityMigrationPause({

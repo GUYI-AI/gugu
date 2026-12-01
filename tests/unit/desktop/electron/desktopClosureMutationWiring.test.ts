@@ -23,8 +23,13 @@ function setup(serverMode = false) {
   const end = source.indexOf('\n})', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop closure auth mutation')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
+  const helperStart = helper.indexOf('export function createDesktopClosureAuthMutation(')
+  if (helperStart < 0) throw new Error('Missing desktop closure mutation helper')
+  const helperJs = ts.transpileModule(helper.slice(helperStart), config).outputText
+  const createDesktopClosureAuthMutation = runInNewContext(`${helperJs}\nexports.createDesktopClosureAuthMutation`, { exports: {} })
   const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\nhumanAuthSessionIpc`, config)
-  const mutate = runInNewContext(outputText, globals) as Mutation
+  const mutate = runInNewContext(outputText, { ...globals, createDesktopClosureAuthMutation }) as Mutation
   return { boot, mutate, desktopClosureHost, requireAuthWrite, underAuth, operation }
 }
 

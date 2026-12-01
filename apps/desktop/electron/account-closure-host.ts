@@ -192,3 +192,20 @@ export function createDesktopSessionAdmission(deps: {
     return { text, accepted: async () => {} }
   }
 }
+
+export function createDesktopClosureAuthMutation(deps: {
+  serverMode: boolean
+  ready: () => Promise<void>
+  desktopClosureHost: () => Pick<DesktopClosureService, 'underAuth' | 'requireAuthWrite'>
+}) {
+  const { serverMode, ready, desktopClosureHost } = deps
+  return async <T>(nextOwner: string | null, operation: () => Promise<T>): Promise<T> => {
+    if (serverMode) return operation()
+    await ready()
+    const closure = desktopClosureHost()
+    return closure.underAuth(async () => {
+      if (nextOwner) await closure.requireAuthWrite(nextOwner)
+      return operation()
+    })
+  }
+}

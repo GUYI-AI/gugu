@@ -20,8 +20,9 @@ function setup(serverMode = false) {
   }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
   const helperStart = helper.indexOf('export function createDesktopSessionAdmission(')
-  if (helperStart < 0) throw new Error('Missing desktop closure admission helper')
-  const helperJs = ts.transpileModule(helper.slice(helperStart), {
+  const helperEnd = helper.indexOf('\n}\n', helperStart)
+  if (helperStart < 0 || helperEnd < 0) throw new Error('Missing desktop closure admission helper')
+  const helperJs = ts.transpileModule(helper.slice(helperStart, helperEnd + 2), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText
   const createDesktopSessionAdmission = runInNewContext(`${helperJs}\nexports.createDesktopSessionAdmission`, {
