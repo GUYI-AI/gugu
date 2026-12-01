@@ -29,7 +29,14 @@ function setup(SERVER_MODE: boolean) {
     ${source.slice(start, end)}
     ;({ authProvider, serverAuth })
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const bindings = runInNewContext(outputText, globals) as { authProvider: unknown; serverAuth: unknown }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopServerAuth = runInNewContext(`${helperJs}\nexports.createDesktopServerAuth`, {
+    exports: {}, require: () => globals, process, setTimeout,
+  })
+  const bindings = runInNewContext(outputText, { ...globals, createDesktopServerAuth }) as { authProvider: unknown; serverAuth: unknown }
   return { ...globals, ...bindings, provider, invalidate, error }
 }
 

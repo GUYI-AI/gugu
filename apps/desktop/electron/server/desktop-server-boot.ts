@@ -1,10 +1,12 @@
 import { app } from 'electron'
 import { join } from 'path'
+import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import { createLogger } from '../lib/logger'
 import { supabase } from '../supabase'
 import { createServerActivityHost } from './activity-host'
 import { startServerUsageSync } from './usage-sync'
-import type { ServerAuthProvider } from './server-auth'
+import { createServerAuthProvider, type ServerAuthProvider } from './server-auth'
 import { killAccountTmuxServer } from './server-layout'
 
 type ServerSessionBridge = typeof import('../sessionpage/emdash-main-bridge')
@@ -74,4 +76,17 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
         setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500)
       })
   }
+}
+
+export function createDesktopServerAuth(invalidateProjection: () => void): ServerAuthProvider {
+  return createServerAuthProvider({
+    supabaseUrl: getSupabaseUrl(),
+    anonKey: getSupabaseAnonKey(),
+    onAuthExpired: (message) => {
+      invalidateProjection()
+      // 登录态已清掉;这个账号的进程退出,守护进程看到它没有登录态就不再拉起(重新登录即恢复)。
+      createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
+      setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1_000)
+    },
+  })
 }

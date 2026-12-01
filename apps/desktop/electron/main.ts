@@ -118,7 +118,7 @@ import '@gugu/session-core/session-record/message-preview' // load order only: u
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
 import '@gugu/core/cloud/serverConnectVia' // load order only: used by ./device-heartbeat-host
-import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
+import '@gugu/core/cloud/remoteTunnel' // load order only: used by ./server/desktop-server-boot
 import './server/tunnel-endpoint' // load order only: used by ./server-tunnel-host
 import './server/frpc-runner' // load order only: used by ./server-tunnel-host
 import { createServerTunnelHost } from './server-tunnel-host'
@@ -135,7 +135,7 @@ import {
   type RuntimeAuth,
   setCoreLoggerFactory
 } from '@gugu/core'
-import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import '@gugu/core/cloud/config' // load order only: used by ./server/desktop-server-boot
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
 import '@gugu/core/cloud/cloudComputer' // load order only: used by ./cloud-computer-client-host, ./wechat/handoff-host
@@ -290,7 +290,8 @@ protocol.registerSchemesAsPrivileged([
 import './enginePidReap' // load order only: used by ./desktop-startup-maintenance
 import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
 import { createAccountAuth } from './foundation/account'
-import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
+import './server/server-auth' // load order only: used by ./server/desktop-server-boot'
+import type { ServerAuthProvider } from './server/server-auth'
 import { ensureUtf8Locale } from './server/server-locale'
 import { SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
@@ -372,7 +373,7 @@ import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-start
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
-import { serverDeviceRemovedHandler, startDesktopServerRuntime } from './server/desktop-server-boot'
+import { createDesktopServerAuth, serverDeviceRemovedHandler, startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
@@ -500,16 +501,7 @@ const projectionDeviceRuntime = createDesktopProjectionHost({
   loadEmdashBridge,
 })
 if (SERVER_MODE) {
-  serverAuth = createServerAuthProvider({
-    supabaseUrl: getSupabaseUrl(),
-    anonKey: getSupabaseAnonKey(),
-    onAuthExpired: (message) => {
-      projectionDeviceRuntime.invalidate()
-      // 登录态已清掉;这个账号的进程退出,守护进程看到它没有登录态就不再拉起(重新登录即恢复)。
-      createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
-      setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1_000)
-    },
-  })
+  serverAuth = createDesktopServerAuth(() => projectionDeviceRuntime.invalidate())
   authProvider = serverAuth
 }
 // F33 渲染进程推来的会话(见下面 human-auth-session:write / clear)。桌面模式的 getAuth 平时就用它。
