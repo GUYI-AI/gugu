@@ -37,14 +37,21 @@ function setup() {
     stopServerActivity: vi.fn(),
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    // 心跳 = 这个账号进程真的起来了')
+  const start = source.indexOf('    await startDesktopServerRuntime({')
   const end = source.indexOf('    return\n  }\n  trayHost.startTray()', start)
   if (start < 0 || end < 0) throw new Error('Missing server startup wiring')
   const { outputText } = ts.transpileModule(`(async () => {\n${source.slice(start, end)}\n})()`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const startDesktopServerRuntime = runInNewContext(`${helperJs}\nexports.startDesktopServerRuntime`, {
+    process: globals.process, exports: {}, require: () => ({ ...globals, markServerReady, ownsHomeLock }),
+  })
   const run = (sessionHostBoot?: Promise<void>): Promise<void> => runInNewContext(outputText, {
-    ...globals, sessionHostBoot, require: () => ({ markServerReady, ownsHomeLock }),
+    ...globals, sessionHostBoot, startDesktopServerRuntime,
   })
   return { run, ...globals, logger, getAuth, stopUsage, startActivity, stopActivity, usageLocalDaily, markServerReady, ownsHomeLock, bridge }
 }

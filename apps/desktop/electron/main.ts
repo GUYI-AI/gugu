@@ -19,7 +19,7 @@ import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
-import { startServerUsageSync } from './server/usage-sync'
+import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
 import { createSelfGuguNumber } from './self-gugu-number'
 import { readStateFile, writeStateFile } from './app-state'
 import { noteExitReason } from './lib/exit-reason'
@@ -355,7 +355,7 @@ import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
 import { createFatalExit, createNativeLegReap } from './process-exit'
-import { createServerActivityHost } from './server/activity-host'
+import './server/activity-host' // load order only: used by ./server/desktop-server-boot
 import {
   installDevtoolsLock,
   isDevtoolsLocked,
@@ -413,6 +413,7 @@ import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-start
 import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
+import { startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -2391,43 +2392,18 @@ app.whenReady().then(async () => {
     .catch((err) => { console.error('[sessionpage] stale settings sweep failed:', err) })
 
   if (SERVER_MODE) {
-    // 心跳 = 这个账号进程真的起来了(守护进程据此判新版本站稳):后端没起完、或起不来,❌ 先报心跳。
-    if (!sessionHostBoot) throw new Error('Session backend boot was not started')
-    await sessionHostBoot
-    createLogger('server').info({ userData: app.getPath('userData'), signedInAs: serverAuth?.signedInUserId() ?? null }, '咕咕 server 已启动')
-    const usageLog = createLogger('server/usage-sync')
-    app.once('will-quit', startServerUsageSync({
-      userData: app.getPath('userData'),
-      identity: async () => {
-        const auth = await serverAuth?.getAuth()
-        const deviceId = await localDeviceId()
-        const reason = !auth?.userId ? 'signed-out'
-          : auth.userId !== process.env.GUGU_SERVER_ACCOUNT ? 'account-mismatch'
-            : !deviceId ? 'device-unavailable' : null
-        if (reason) { usageLog.info({ reason }, 'Usage sync deferred'); return null }
-        return { userId: auth!.userId, deviceId: deviceId! }
+    await startDesktopServerRuntime({
+      sessionHostBoot,
+      get serverAuth() { return serverAuth },
+      localDeviceId,
+      loadEmdashBridge,
+      stopping: signalExit.stopping,
+      reap: killEnginesOnCrash,
+      bindActivity: ({ stop, start }) => {
+        stopServerActivity = stop
+        startServerActivity = start
       },
-      snapshot: request => {
-        const bridge = loadEmdashBridge()
-        if (!bridge) throw new Error('Session backend unavailable for usage sync')
-        return bridge.emdashRpcRouter.usage.localDaily(request)
-      },
-      client: supabase.schema('public'),
-      report: (result, error) => error
-        ? usageLog.warn({ reason: error instanceof Error ? error.name : 'unknown' }, 'Usage sync failed; next scheduled run will retry')
-        : usageLog.info({ result }, 'Usage sync completed'),
-    }))
-    loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
-    // Status and legacy readers retain this activity projection; the updater reads live session activity directly.
-    // tmux 里的终端会话不随账号进程重启断,不拦换版(busyForVersionSwitch)。
-    const activityFile = join(app.getPath('userData'), 'activity.json')
-    const { markServerReady, ownsHomeLock } = await import('./server/server-startup')
-    const activity = createServerActivityHost({
-      activityFile, stopping: signalExit.stopping, loadEmdashBridge, reap: killEnginesOnCrash, markServerReady, ownsHomeLock,
     })
-    stopServerActivity = activity.stop
-    startServerActivity = activity.start
-    startServerActivity()
     return
   }
   trayHost.startTray()
