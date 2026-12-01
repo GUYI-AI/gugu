@@ -65,8 +65,8 @@ describe('session summary recent actions', () => {
       await client.sessionEvent({ sessionId: providerSessionId, event: decodeSessionUpdate({
         sessionUpdate: 'tool_call_update', toolCallId: 'run-1', status: 'completed',
       } as SessionUpdate) });
-      // The sync that publishes the completed row also rebuilds the summary (same `syncRecord` pass).
-      await vi.waitFor(() => expect(toolStatus(live.states.activeTurn.snapshot().data, 'run-1')).toBe('completed'));
+      // The sync that publishes the completed row (status 'done') also rebuilds the summary (same `syncRecord` pass).
+      await vi.waitFor(() => expect(toolStatus(live.states.activeTurn.snapshot().data, 'run-1')).toBe('done'));
       expect(summary()?.recentActions).toEqual(['Bash', 'Search']);
       expect(summary()?.lastActionAt).toBe(stamped);
     } finally {
