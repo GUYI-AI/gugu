@@ -19,19 +19,11 @@ function loadSessionControls() {
     sessionService: { ensureSessionMounted: vi.fn(async (_id: string) => {}) },
     hydrateSession: vi.fn(async (_project: string, _session: string) => {}),
   }
-  const boot = readFileSync(new URL('../../../../apps/desktop/electron/session/main/embedded-boot.ts', import.meta.url), 'utf8')
-  const start = boot.indexOf('const SESSION_WAKE_BUDGET_MS')
-  const wakeEnd = boot.indexOf('// `reloadEmdashSession`', start)
-  const announce = boot.indexOf('export async function announceEmdashSession(', wakeEnd)
-  const end = boot.indexOf('export { applyEmdashSessionModelSelection }', announce)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(wakeEnd).toBeGreaterThan(start)
-  expect(announce).toBeGreaterThan(wakeEnd)
-  expect(end).toBeGreaterThan(announce)
-  const { outputText } = ts.transpileModule(boot.slice(start, wakeEnd) + boot.slice(announce, end), {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/session/main/core/sessions/host-session-controls.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const host = runInNewContext(`${outputText}\nexports`, { ...globals, exports: {} }) as {
+  const host = runInNewContext(`${outputText}\nexports.createHostSessionControls(options)`, { options: globals, exports: {} }) as {
     cancelEmdashTurn: (id: string) => Promise<boolean>
     ensureEmdashSession: (id: string) => Promise<void>
     announceEmdashSession: (input: { sessionId: string; caption: string }) => Promise<{ delivered: boolean }>
