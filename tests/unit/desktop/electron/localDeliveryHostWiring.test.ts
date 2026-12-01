@@ -38,11 +38,21 @@ function setup() {
   const start = source.indexOf('function getSessionpageLocalDelivery()')
   const end = source.indexOf('function createDeviceSessionpageBridge()', start)
   if (start < 0 || end < 0) throw new Error('Missing local session delivery host wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\ngetSessionpageLocalDelivery`, {
+  const init = source.indexOf('const localDeliveryHost = createDesktopLocalDeliveryHost')
+  const initEnd = source.indexOf('// 开机重注册那一份 promise', init)
+  if (init < 0 || initEnd < 0) throw new Error('Missing local delivery host construction')
+  const { outputText } = ts.transpileModule(`${source.slice(init, initEnd)}\n${source.slice(start, end)}\ngetSessionpageLocalDelivery`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const scope = { ...globals, SessionpageLocalDeliveryRouter }
-  const getSessionpageLocalDelivery = runInNewContext(outputText, scope) as () => SessionpageLocalDeliveryRouter
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-local-delivery-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopLocalDeliveryHost = runInNewContext(`${helperJs}\nexports.createDesktopLocalDeliveryHost`, {
+    exports: {}, require: () => scope,
+  })
+  const getSessionpageLocalDelivery = runInNewContext(outputText, Object.assign(scope, { createDesktopLocalDeliveryHost })) as () => SessionpageLocalDeliveryRouter
   return { scope, getSessionpageLocalDelivery, emdash, targets, rehydration }
 }
 

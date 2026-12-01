@@ -158,9 +158,8 @@ import { requiredIpcString } from './ipc-args'
 import './phone-device-file' // load order only: used by ./local-session-actions
 import '@gugu/session-plugins/agents' // load order only: used by ./session-test-hooks, ./sessionpage-platform-recovery-host
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
-import {
-  SessionpageLocalDeliveryRouter,
-} from './sessionpage/session-injection'
+import './sessionpage/session-injection' // load order only: used by ./sessionpage/desktop-local-delivery-host
+import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -201,9 +200,7 @@ import {
 } from './sessionpage/emdash-agent-provisioning'
 import './sessionpage/sessionpage-rename-announcement' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
-import {
-  sessionpageDeliveryTargets,
-} from './sessionpage/sessionpage-delivery-owner-registry'
+import './sessionpage/sessionpage-delivery-owner-registry' // load order only: used by ./sessionpage/desktop-local-delivery-host
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
 import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
@@ -416,6 +413,7 @@ import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-h
 import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopHostPresentation } from './desktop-host-presentation'
+import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -658,7 +656,13 @@ const {
   emdashBridge: () => emdashBridge,
 })
 let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
-let sessionpageLocalDelivery: SessionpageLocalDeliveryRouter | null = null
+const localDeliveryHost = createDesktopLocalDeliveryHost({
+  sessionpageAgentRehydration: () => sessionpageAgentRehydration,
+  sessionpageArchival: () => sessionpageArchival,
+  isQuitting: () => isQuitting,
+  loadEmdashBridge,
+  kickInboxForAgent,
+})
 // 开机重注册那一份 promise。一开始就**挂着**,boot 开始那一刻(见 `bootEmdashModule` 之后)接上真正的那一份:
 // 开机期间进来的投递、重启前那些卡的认回都等它,❌ 在它真开始之前就当成「已就绪」放过去。
 let startSessionpageAgentRehydration!: (rehydration: Promise<void>) => void
@@ -682,24 +686,7 @@ function noteQuitIntent(): void {
 }
 
 function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
-  // spec session-injection「认领者是注册表」:targets 来自注册表(内核角色由 owner-registry 登记,
-  // 各家原生认领者在自己的模块里自注册)—— 这里不再手拼每家一行。
-  return (sessionpageLocalDelivery ??= new SessionpageLocalDeliveryRouter(sessionpageDeliveryTargets(), {
-    waitUntilReady: () => sessionpageAgentRehydration,
-    archivalState: (sessionId) => loadEmdashBridge()?.emdashSessionArchivalState(sessionId) ?? null,
-    confirmedRevision: (agentId, state) => sessionpageArchival?.sync.confirmedRevision(agentId, state) ?? -1,
-    messageRefused: (sessionId, messageId, createdAt, revision) => loadEmdashBridge()?.emdashSessionMessageRefused(sessionId, messageId, createdAt, revision) ?? false,
-    wakeSession: async (sessionId) => {
-      if (isQuitting) throw new Error('session-page host is shutting down; cannot wake a session')
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('session-page session lifecycle is unavailable')
-      await emdash.ensureEmdashSession(sessionId)
-    },
-    // 引擎进程还在跑 = 唤醒什么也起不了(唯一事实在会话页 bundle 的 session-process)。桥没加载 = 没有进程。
-    processRunning: (sessionId) => loadEmdashBridge()?.sessionProcess(sessionId) != null,
-    runtimeUpgradeRequired: (sessionId) => loadEmdashBridge()?.getRuntimeUpgradeRequirement(sessionId) != null,
-    onWakeComplete: (agentUserId) => kickInboxForAgent(agentUserId, 'wake-complete'),
-  }))
+  return localDeliveryHost()
 }
 
 function createDeviceSessionpageBridge() {
