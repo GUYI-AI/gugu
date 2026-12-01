@@ -90,7 +90,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
 
   /**
    * 页签右键「在新窗口打开」:App 那枚 = 这个 App,别的附页 = 这一枚单独成窗。要打开的那枚正在某扇窗里 = 把那扇窗提到前面。
-   * 会话自己那枚没有这一项:整个会话单独成窗只在内层侧栏它那一行的右键里(一处入口)。
+   * 会话自己那枚没有这一项:整个会话单独成窗在左栏它那一行(右键「在新窗口打开」、双击)和它的详情页那一格。
    */
   useEffect(() => {
     paneLayout.setWindowOpener((tabId) => {
