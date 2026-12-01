@@ -1,5 +1,5 @@
 import { unsupportedAccountClosureV2 } from './desktopAccountClosureV2'
-import { unsupportedAccountClosure } from './accountClosure'
+import { unsupportedAccountClosure } from '../../shared/account-closure'
 import type { AppPlatform } from './types'
 import { unavailableCapability } from './errors'
 

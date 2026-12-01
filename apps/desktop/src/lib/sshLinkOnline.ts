@@ -3,7 +3,7 @@
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { SshLinkFailure, SshLinkState } from './sshLink'
+import type { SshLinkFailure, SshLinkState } from '../../shared/ssh-link'
 
 // An update already observed on the host takes precedence over a pending local protocol probe.
 // Authentication, transport errors and explicit attempt failures keep their own cause.

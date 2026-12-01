@@ -2,8 +2,6 @@ import { useTranslation } from 'react-i18next'
 import { Chip } from '../ui/Chip'
 import { Button } from '../ui/Button'
 import { useAuth } from '../../store/auth'
-import { useAssistantLook } from '../assistantFigure/useAssistantLook'
-import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
 import { memberNameHue } from '../../lib/memberNameHue'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { ActiveMemberProfile, MemberProfileHandle } from '../memberProfileModels'
@@ -48,7 +46,7 @@ function ownerLabelOverflows(row: HTMLElement): boolean {
 /** 群里收到的消息、组首那一条:名字 + 归属小标签(「我的 agent」「Alice 的 agent」),标签悬停在这条消息上才浮出(设计稿 #67)。
  *  已移除的身份:名字本身一直带「（已移除）」(#4028),不靠悬停标签说。
  *  桌面上点名字和点头像一样,打开这个人的名片(名片里写着主人);手机上点名字仍是原来的跳转。
- *  色相来自头像实际身体色;助理沿已保存的形象,亮度/彩度随主题(tokens.css)。 */
+ *  色相是这个身份的颜色(默认脸的那一个);亮度/彩度随主题(tokens.css)。 */
 export function BubbleSender({ member, displayName, senderId, replyMark, profile, webhook }: { member: MemberProfileCardModel | null; displayName?: string; senderId: string | null; replyMark?: ReactNode; profile?: { handle: MemberProfileHandle; payload: ActiveMemberProfile } | null; webhook?: { chatId: string; id: string } | null }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
@@ -56,9 +54,7 @@ export function BubbleSender({ member, displayName, senderId, replyMark, profile
   const rowRef = useRef<HTMLDivElement>(null)
   const hasReply = Boolean(replyMark)
   const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
-  const assistant = useIsAssistantAvatar(senderId ?? '')
-  const assistantLook = useAssistantLook(assistant ? senderId ?? '' : '', undefined, member?.avatar)
-  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue({ id: senderId, avatar: member?.avatar, isAgent: member?.type === 'agent', assistantLook: assistant ? assistantLook : undefined })
+  const hue = webhook ? WEBHOOK_NAME_HUE : memberNameHue(senderId)
   const tag = webhook || member?.removedAt || member?.type !== 'agent' ? null
     : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
     : member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })

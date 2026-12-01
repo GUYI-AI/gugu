@@ -53,7 +53,7 @@ import {
 } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { readSshConfigHosts } from '../../../../apps/desktop/electron/server/ssh-install/ssh-config-hosts'
 import { parseSshMachines } from '../../../../apps/desktop/electron/server/ssh-machines'
-import type { ServerSshInstallState } from '../../../../apps/desktop/src/lib/serverSshInstall'
+import type { ServerSshInstallState } from '../../../../apps/desktop/shared/server-ssh-install'
 import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../../packages/core/src/cloud/serverMachineHealth'
 
 import { formatStatusJson } from '../../../../apps/desktop/electron/server/server-status'

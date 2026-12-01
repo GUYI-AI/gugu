@@ -22,7 +22,7 @@ import {
   type CreateSelection,
 } from './create-session-form'
 import { createModelOptions } from './session-model-menu'
-import { allGuguHidden, offeredInCreateMenu } from '@/lib/createModelDefault'
+import { allGuguHidden, offeredInCreateMenu } from '../../../shared/create-model-default'
 import { PhoneComposerChoice } from '../../mobile/composer/PhoneComposerChoice'
 import { ModelMenuFooter } from './ModelMenuFooter'
 import { phoneModelDescription, phoneModelName } from './phone-model-copy'

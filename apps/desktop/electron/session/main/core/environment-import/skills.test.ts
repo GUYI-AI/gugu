@@ -34,7 +34,9 @@ async function fixture() {
     await write(join(path, 'SKILL.md'), '---\nname: ' + name + '\ndescription: "Use for ' + name + '"\n---\nPrivate instructions stay in files.\n');
     return path;
   };
-  return { root, home, codex, agents, write, skill };
+  // #1800 Copies land in the skill library's imported folder, not in Codex's managed home.
+  const target = join(root, 'gugu', 'skill-library', 'imported');
+  return { root, home, codex, agents, target, write, skill };
 }
 const selection = (items: CodexSkillItem[]) => items.flatMap(({ localSourceId, fingerprint }) =>
   fingerprint ? [{ localSourceId, fingerprint }] : []);
@@ -48,7 +50,7 @@ it('finds 83 custom skills from 85 - 2 aliases in the Codex folder, excluding bu
   await fs.symlink('codex-1', join(f.codex, 'alias-b'), 'dir');
   for (let i = 0; i < 5; i++) await f.skill(join(f.codex, '.system'), 'builtin-' + i);
   for (let i = 0; i < 157; i++) await f.skill(join(f.home.userConfigRoot, 'plugins', 'cache', 'plugin', 'skills'), 'plugin-' + i);
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(scan.counts).toEqual({ codex: 85, duplicates: 2, custom: 83 });
   expect(scan.items).toHaveLength(83);
   expect(scan.items.every(({ status }) => status === 'ready')).toBe(true);
@@ -62,7 +64,7 @@ it('does not copy a shared skill that a Codex skill folder links to', async () =
   const f = await fixture();
   await f.skill(f.agents, 'shared');
   await fs.symlink('../../.agents/skills/shared', join(f.codex, 'shared'), 'dir');
-  expect((await scanCodexSkills({ home: f.home })).items).toEqual([expect.objectContaining({ status: 'skipped', reason: 'excluded' })]);
+  expect((await scanCodexSkills({ home: f.home, targetRoot: f.target })).items).toEqual([expect.objectContaining({ status: 'skipped', reason: 'excluded' })]);
 });
 
 it('publishes complete native skill trees, preserves links/modes/assets, and leaves the home marker and source intact', async () => {
@@ -77,9 +79,9 @@ it('publishes complete native skill trees, preserves links/modes/assets, and lea
   await fs.symlink('../../../external.txt', join(source, 'external'));
   await fs.symlink('missing.txt', join(source, 'dangling'));
   await f.write(join(f.home.shadowHome, '.gugu-agent-home.json'), '{"sourceRoot":"original-home-marker"}');
-  const before = await scanCodexSkills({ home: f.home });
+  const before = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   const sourceHash = await streamImportFile(join(source, 'SKILL.md'));
-  const result = await importCodexSkills({ home: f.home, selection: selection(before.items) });
+  const result = await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(before.items) });
   expect(result.items[0]!.status).toBe('imported');
   const target = result.items[0]!.target;
   expect((await fs.lstat(target)).isSymbolicLink()).toBe(true);
@@ -91,10 +93,10 @@ it('publishes complete native skill trees, preserves links/modes/assets, and lea
   expect(await fs.readlink(join(target, 'dangling'))).toBe('missing.txt');
   expect(await fs.readFile(join(f.home.shadowHome, '.gugu-agent-home.json'), 'utf8')).toBe('{"sourceRoot":"original-home-marker"}');
   expect(await streamImportFile(join(source, 'SKILL.md'))).toBe(sourceHash);
-  const after = await scanCodexSkills({ home: f.home });
+  const after = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(after.items[0]).toMatchObject({ status: 'exists', fingerprint: before.items[0]!.fingerprint,
     resources: { hasScripts: true, externalLinks: 1 } });
-  expect((await importCodexSkills({ home: f.home, selection: selection(before.items) })).items[0]!.status).toBe('exists');
+  expect((await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(before.items) })).items[0]!.status).toBe('exists');
 });
 
 it.runIf(process.platform === 'darwin')('preserves differing dangling resource link modes independently of the destination umask', async () => {
@@ -106,9 +108,9 @@ it.runIf(process.platform === 'darwin')('preserves differing dangling resource l
     await fs.symlink('missing-resource', path);
     await fs.lchmod(path, mode);
   }
-  const before = await scanCodexSkills({ home: f.home });
+  const before = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(before.items[0]!.status).toBe('ready');
-  const result = await importCodexSkills({ home: f.home, selection: selection(before.items) });
+  const result = await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(before.items) });
   expect(result.items[0]!.status).toBe('imported');
   for (const [name, mode] of Object.entries(modes)) {
     const path = join(result.items[0]!.target, name);
@@ -117,7 +119,7 @@ it.runIf(process.platform === 'darwin')('preserves differing dangling resource l
     await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await fs.lstat(join(source, name))).mode & 0o777).toBe(mode);
   }
-  expect((await scanCodexSkills({ home: f.home })).items[0]).toMatchObject({
+  expect((await scanCodexSkills({ home: f.home, targetRoot: f.target })).items[0]).toMatchObject({
     status: 'exists', fingerprint: before.items[0]!.fingerprint,
   });
 });
@@ -128,9 +130,9 @@ it('preserves large skill bodies and streams large top-level resources through t
   await fs.truncate(join(source, 'SKILL.md'), 2 * 1024 * 1024);
   await f.write(join(source, 'asset.bin'), '');
   await fs.truncate(join(source, 'asset.bin'), 51 * 1024 * 1024);
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(scan.items[0]!.status).toBe('ready');
-  const result = await importCodexSkills({ home: f.home, selection: selection(scan.items) });
+  const result = await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(scan.items) });
   expect(result.items[0]!.status).toBe('imported');
   expect((await fs.stat(join(result.items[0]!.target, 'SKILL.md'))).size).toBe(2 * 1024 * 1024);
   // Publication deliberately uses a visible directory link. The strict stream verifier takes
@@ -150,7 +152,7 @@ it('reports invalid YAML, dangling/cyclic roots, cyclic resources and credential
   const sensitive = await f.skill(f.codex, 'sensitive');
   await f.write(join(f.home.osHomeDir, '.ssh', 'fixture'), 'never copy');
   await fs.symlink(join(f.home.osHomeDir, '.ssh'), join(sensitive, 'credentials'), 'dir');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(Object.fromEntries(scan.items.map(({ name, reason }) => [name, reason]))).toEqual({
     invalid: 'invalid-skill', dangling: 'unreadable', cycle: 'cyclic-link',
     'nested-cycle': 'cyclic-link', sensitive: 'sensitive-link',
@@ -163,7 +165,7 @@ it('does not peel a plugin-cache skill out through a user skill alias', async ()
   const f = await fixture();
   const plugin = await f.skill(join(f.home.userConfigRoot, 'plugins', 'cache', 'one'), 'plugin');
   await fs.symlink(plugin, join(f.codex, 'plugin'), 'dir');
-  expect((await scanCodexSkills({ home: f.home })).items[0]).toMatchObject({ status: 'skipped', reason: 'excluded' });
+  expect((await scanCodexSkills({ home: f.home, targetRoot: f.target })).items[0]).toMatchObject({ status: 'skipped', reason: 'excluded' });
 });
 
 it('matches native metadata limits while allowing spaced names and long or block descriptions', async () => {
@@ -172,7 +174,7 @@ it('matches native metadata limits while allowing spaced names and long or block
   await f.write(join(f.codex, 'spaced', 'SKILL.md'), '---\nname: Friendly Skill\ndescription: Description\n---\n');
   await f.write(join(f.codex, 'long-description', 'SKILL.md'), '---\nname: long-description\ndescription: ' + 'x'.repeat(1025) + '\n---\n');
   await f.write(join(f.codex, 'long-name', 'SKILL.md'), '---\nname: ' + 'n'.repeat(65) + '\ndescription: Description\n---\n');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(scan.count).toBe(3);
   expect(scan.items.find(({ name }) => name === 'block')).toMatchObject({ status: 'ready', description: 'First line second line' });
   expect(scan.items.find(({ name }) => name === 'Friendly Skill')).toMatchObject({ status: 'ready' });
@@ -183,26 +185,26 @@ it('keeps distinct same-name sources as conflicts and protects a differently nam
   const f = await fixture();
   await f.skill(f.codex, 'first', 'same-name');
   await f.skill(f.codex, 'second', 'same-name');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   expect(scan.items).toHaveLength(2);
   expect(new Set(scan.items.map(({ localSourceId }) => localSourceId)).size).toBe(2);
   expect(scan.items.every(({ status, reason }) => status === 'conflict' && reason === 'same-name')).toBe(true);
   await fs.rm(join(f.codex, 'second'), { recursive: true });
-  await f.skill(join(f.home.configRoot, 'skills'), 'user-folder', 'same-name');
-  expect((await scanCodexSkills({ home: f.home })).items[0]).toMatchObject({ status: 'conflict', reason: 'same-name' });
+  await f.skill(f.target, 'user-folder', 'same-name');
+  expect((await scanCodexSkills({ home: f.home, targetRoot: f.target })).items[0]).toMatchObject({ status: 'conflict', reason: 'same-name' });
 });
 
 it('rejects changed source fingerprints and leaves edited targets alone', async () => {
   const f = await fixture();
   const source = await f.skill(f.codex, 'edit');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   await f.write(join(source, 'resource.txt'), 'added after preview');
-  expect((await importCodexSkills({ home: f.home, selection: selection(scan.items) })).items[0])
+  expect((await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(scan.items) })).items[0])
     .toMatchObject({ status: 'conflict', reason: 'source-changed' });
-  const fresh = await scanCodexSkills({ home: f.home });
-  await importCodexSkills({ home: f.home, selection: selection(fresh.items) });
+  const fresh = await scanCodexSkills({ home: f.home, targetRoot: f.target });
+  await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(fresh.items) });
   await f.write(join(fresh.items[0]!.target, 'resource.txt'), 'user edited target');
-  expect((await importCodexSkills({ home: f.home, selection: selection(fresh.items) })).items[0])
+  expect((await importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(fresh.items) })).items[0])
     .toMatchObject({ status: 'conflict', reason: 'target-differs' });
   expect(await fs.readFile(join(fresh.items[0]!.target, 'resource.txt'), 'utf8')).toBe('user edited target');
 });
@@ -210,7 +212,7 @@ it('rejects changed source fingerprints and leaves edited targets alone', async 
 it('rejects cancellation with the original reason and removes every unpublished staging directory', async () => {
   const f = await fixture();
   await f.skill(f.codex, 'cancel');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   const controller = new AbortController();
   const aborted = new Error('fixture cancellation');
   const original = fs.mkdtemp.bind(fs);
@@ -219,18 +221,18 @@ it('rejects cancellation with the original reason and removes every unpublished 
     controller.abort(aborted);
     return created;
   }) as typeof fs.mkdtemp);
-  await expect(importCodexSkills({ home: f.home, signal: controller.signal, selection: selection(scan.items) })).rejects.toBe(aborted);
-  expect(await fs.readdir(join(f.home.configRoot, 'skills'))).toEqual([]);
-  await expect(scanCodexSkills({ home: f.home, signal: controller.signal })).rejects.toBe(aborted);
+  await expect(importCodexSkills({ home: f.home, targetRoot: f.target, signal: controller.signal, selection: selection(scan.items) })).rejects.toBe(aborted);
+  expect(await fs.readdir(f.target)).toEqual([]);
+  await expect(scanCodexSkills({ home: f.home, targetRoot: f.target, signal: controller.signal })).rejects.toBe(aborted);
 });
 
 it('checks the whole selected batch and existing staging budget before writing on low disk space', async () => {
   const f = await fixture();
   await f.skill(f.codex, 'one');
   await f.skill(f.codex, 'two');
-  const scan = await scanCodexSkills({ home: f.home });
+  const scan = await scanCodexSkills({ home: f.home, targetRoot: f.target });
   vi.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 0, bsize: 4096 } as never);
-  await expect(importCodexSkills({ home: f.home, selection: selection(scan.items) }))
+  await expect(importCodexSkills({ home: f.home, targetRoot: f.target, selection: selection(scan.items) }))
     .rejects.toMatchObject({ code: 'AGENT_HOME_INSUFFICIENT_SPACE', space: { availableBytes: 0 } });
-  await expect(fs.lstat(join(f.home.configRoot, 'skills'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(fs.lstat(f.target)).rejects.toMatchObject({ code: 'ENOENT' });
 });

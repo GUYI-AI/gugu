@@ -117,6 +117,8 @@ export const EXTENSION_WIDGET_IDENTITY_API_VERSION = 33;
 // `gugu.assistant.open(name, screen)` — one of the host's own screens for it, a closed list — and `advanceSetup`), and
 // `assistant-rename` (`assistant:rename`: `gugu.assistant.rename`). The panel's own pages (settings, projects)
 // open as one host layer over the App's panel (`app-host-layer.ts`). Any page: `gugu.toast(text)`, the host's toast.
+// Withdrawn 12-01 with the assistant's figure: `gugu.assistant.figure` and the `look` screen (no App calls the figure;
+// gugu-assistant's customize button now gets an error) and the status `tint` (its bird's colour). The number stays.
 // 45 (#1931): `contributes.assistantRules`, the personal assistant's product rules as text/data files the host reads at its
 // own read points (assistantRulesFormat.ts); never run, and honoured only for the App the host trusts as their provider.
 export const EXTENSION_ASSISTANT_RULES_API_VERSION = 45;
@@ -986,8 +988,6 @@ export const BRIDGE_VERBS = {
   assistantOpen: { needs: 'assistant:open', only: 'page', gesture: true },
   assistantAdvanceSetup: { needs: 'assistant:open', only: 'page', gesture: true },
   assistantRename: { needs: 'assistant:rename', only: 'page', gesture: true },
-  /** #1925 (44) The assistant's moving figure drawn by the host over the page (`gugu.assistant.figure`): what status shows, moving. */
-  assistantFigure: { needs: 'assistant:status', only: 'page' },
   /** #1925 (44) The connect step's click (`gugu.assistant.connect`): that service's connect dialog, for the assistant's home. */
   assistantConnect: { needs: 'assistant:open', only: 'page', gesture: true },
   /**

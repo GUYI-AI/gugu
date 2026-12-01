@@ -3,7 +3,7 @@ import { nativeIOSAccountClosure } from '@/platform/iosAccountClosure'
 import { composePhoneAccountClosure, type AccountClosureRequestActions } from '@/components/settings/accountDeletion/accountClosureComposition'
 import { createAccountClosureJournal } from '@/components/settings/accountDeletion/accountClosureJournal'
 import type { AccountClosureJournal } from '@/components/settings/accountDeletion/accountClosureLocalCleanup'
-import type { AccountClosureNative } from '@/platform/accountClosure'
+import type { AccountClosureNative } from '../../../shared/account-closure'
 import type { PhoneCloseAcknowledgement } from '@/components/settings/accountDeletion/phoneAccountClosureFlow'
 import { cancelIOSSignOut, iosOwnerClient, prepareIOSSignOut } from './iosOwnerClient'
 

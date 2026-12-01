@@ -139,7 +139,7 @@ function RunningTokenItem({
         onClick={() => onTokenClick?.(token.id)}
       >
         <Chip appearance="filled" className="rtb-pill" data-chat-dock-obstacle="">
-          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={overflow ? 16 : 'xs'} isAgent statusLabel="running" />
+          <Avatar name={displayName} avatarUrl={token.avatarUrl} seed={token.avatarSeed} size={overflow ? 16 : 'xs'} isAgent />
           <span className="rtb-nm">{displayName}</span>
           <span className="rtb-state"><CLISpinner className="rtb-glyph" /></span>
         </Chip>

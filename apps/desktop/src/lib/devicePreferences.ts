@@ -7,7 +7,7 @@ import {
   type SettingsMeta,
 } from '@renderer/features/settings/app-settings-client'
 import { applyLocalePreference, getLocaleSnapshot } from '@/i18n/runtime'
-import type { LocalePreference } from '@/i18n/locale'
+import type { LocalePreference } from '../../shared/locale'
 import {
   DEVICE_PREFERENCES_FACTORY,
   documentStorage,

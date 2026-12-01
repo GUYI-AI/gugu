@@ -143,6 +143,7 @@ export const piSessionBundleDescriptor = {
   },
   // ACP 腿恒跑在咕咕自有的配置根上(见 `units.env` 注释:这条腿的 BYOK 是 env-only)。
   // 模型目录探针据此指到同一份根,于是「自己的模型」一档列的就是这条腿看得见的那些(#6211)。
+  skills: { configRoot: ['skills'], project: ['.pi/skills'], evidence: 'Pi reads <agent dir>/skills and <project>/.pi/skills.' },
   acpConfigRoot: {
     envVar: PI_AGENT_DIR_ENV,
     guguHomePath: [PI_CONFIG_DIR_NAME, PI_AGENT_DIR_LEAF['acp']],

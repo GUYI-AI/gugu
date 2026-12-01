@@ -31,7 +31,7 @@ import {
   sshLinkArgs,
 } from '../../../../apps/desktop/electron/server/ssh-link'
 import { classifySignInExit, openOutcome, registerSshLinkIpc } from '../../../../apps/desktop/electron/server/ssh-link-ipc'
-import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/src/lib/sshLink'
+import { SSH_LINK_CHANNELS } from '../../../../apps/desktop/shared/ssh-link'
 import { writeServerConnectVia, type ServerAccount } from '../../../../apps/desktop/electron/server/server-layout'
 import { readServerConnectVia, serverDeviceLabel } from '../../../../packages/core/src/cloud/serverConnectVia'
 import { REMOTE_PROTOCOL_VERSION, SERVER_UPDATE_CONTROL_RPCS } from '../../../../packages/core/src/cloud/serverMachineHealth'

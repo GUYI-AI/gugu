@@ -1,5 +1,5 @@
 import { platform } from '@/platform';
-import { rendererCommandEventName } from '@/lib/rendererCommandProtocol';
+import { rendererCommandEventName } from '../../../../../shared/renderer-command-protocol';
 import { handleRendererRpcEvent } from '@/rpc-renderer/rendererRpc';
 import { extensionHostActionHandlers } from './host-action-handlers';
 

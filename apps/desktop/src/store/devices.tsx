@@ -25,7 +25,7 @@ import { withSshLinkOnline } from '../lib/sshLinkOnline'
 import { useSshLinkProblems, useSshMachineIds } from '../hooks/useSshLinkProblems'
 import { desktopIpc } from '../platform/desktopIpc'
 import { platform } from '../platform'
-import { SERVER_SSH_MACHINES_CHANNELS } from '../lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS } from '../../shared/server-ssh-machines'
 import {
   cloudComputer,
   cloudComputerPollMs,
