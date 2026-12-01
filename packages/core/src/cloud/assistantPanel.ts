@@ -33,28 +33,39 @@ const nullableString = (value: unknown) => value === null || typeof value === 's
 const domains: readonly string[] = ['tasks','schedules','memory','personality','integrations','voice-notes','capabilities','device-notes','files','skills']
 const invalid = (): never => { throw new AssistantPanelError('invalid-response','Assistant panel data could not be read') }
 
+function badPanelItemFields(item: Record<string, unknown>, ownerId: string, assistantId: string): boolean {
+  return item.assistant_user_id !== assistantId || item.owner_user_id !== ownerId
+    || !domains.includes(String(item.domain)) || typeof item.resource_key !== 'string' || !revision(item.revision) || !record(item.data)
+    || !nullableString(item.device_id) || !nullableString(item.body_item_id) || !nullableString(item.body_sha256)
+    || item.stale_at !== undefined && !nullableString(item.stale_at)
+    || !nullableString(item.deleted_at) || !nullableString(item.observed_at) || typeof item.updated_at !== 'string'
+}
+
+function badPanelItemState(item: Record<string, unknown>): boolean {
+  return item.deletion_source !== undefined && item.deletion_source !== null && !['panel','runtime'].includes(String(item.deletion_source))
+    || item.deletion_runtime_instance_id !== undefined && !nullableString(item.deletion_runtime_instance_id)
+    || item.deletion_source === 'runtime' && (typeof item.deletion_runtime_instance_id !== 'string' || !item.deletion_runtime_instance_id)
+    || item.deletion_source !== 'runtime' && item.deletion_runtime_instance_id != null
+    || item.deleted_at === null && item.deletion_source != null
+    || (item.body_item_id !== null && item.body_sha256 === null)
+    || (typeof item.body_sha256 === 'string' && !/^[0-9a-f]{64}$/.test(item.body_sha256))
+}
+
+function badPanelApplication(application: unknown): boolean {
+  return !record(application) || !revision(application.revision) || typeof application.operationId !== 'string'
+    || typeof application.domain !== 'string' || typeof application.resourceKey !== 'string'
+    || !['pending','failed'].includes(String(application.status)) || !nullableString(application.errorCode)
+    || application.terminal !== undefined && typeof application.terminal !== 'boolean'
+}
+
 export function parseAssistantPanelSnapshot(value: unknown, ownerId: string, assistantId: string): AssistantPanelSnapshot {
   if (!record(value) || value.version !== 1 || !revision(value.revision) || !Array.isArray(value.items) || !Array.isArray(value.application)) return invalid()
   for (const item of value.items) {
-    if (!record(item) || item.assistant_user_id !== assistantId || item.owner_user_id !== ownerId
-      || !domains.includes(String(item.domain)) || typeof item.resource_key !== 'string' || !revision(item.revision) || !record(item.data)
-      || !nullableString(item.device_id) || !nullableString(item.body_item_id) || !nullableString(item.body_sha256)
-      || item.stale_at !== undefined && !nullableString(item.stale_at)
-      || !nullableString(item.deleted_at) || !nullableString(item.observed_at) || typeof item.updated_at !== 'string'
-      || item.deletion_source !== undefined && item.deletion_source !== null && !['panel','runtime'].includes(String(item.deletion_source))
-      || item.deletion_runtime_instance_id !== undefined && !nullableString(item.deletion_runtime_instance_id)
-      || item.deletion_source === 'runtime' && (typeof item.deletion_runtime_instance_id !== 'string' || !item.deletion_runtime_instance_id)
-      || item.deletion_source !== 'runtime' && item.deletion_runtime_instance_id != null
-      || item.deleted_at === null && item.deletion_source != null
-      || (item.body_item_id !== null && item.body_sha256 === null)
-      || (typeof item.body_sha256 === 'string' && !/^[0-9a-f]{64}$/.test(item.body_sha256))) return invalid()
+    if (!record(item) || badPanelItemFields(item, ownerId, assistantId) || badPanelItemState(item)) return invalid()
   }
   if (new Set(value.items.map((item: AssistantPanelItem) => `${item.domain}\0${item.resource_key}`)).size !== value.items.length) return invalid()
   for (const application of value.application) {
-    if (!record(application) || !revision(application.revision) || typeof application.operationId !== 'string'
-      || typeof application.domain !== 'string' || typeof application.resourceKey !== 'string'
-      || !['pending','failed'].includes(String(application.status)) || !nullableString(application.errorCode)
-      || application.terminal !== undefined && typeof application.terminal !== 'boolean') return invalid()
+    if (badPanelApplication(application)) return invalid()
   }
   return value as AssistantPanelSnapshot
 }
