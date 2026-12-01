@@ -6,7 +6,6 @@ import './sessionpage/host-api/platform-models' // load order only: used by ./se
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
 import { egress } from '@gugu/core/shared/egress'
-import { localFileResponse } from './lib/file-response'
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
@@ -87,9 +86,9 @@ import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'fs'
 import { homedir, hostname, platform } from 'os'
-import { dirname, join, resolve, sep } from 'path'
+import { dirname, join, resolve } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
@@ -113,7 +112,7 @@ import {
   trackRemoteFileDirectory,
 } from './remoteFileOpen'
 import '../shared/update-state' // load order only: used by ./update-host
-import { createBuiltRendererRootResolver } from './rendererRoot'
+import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime, createElectronRealtimeClient } from './supabase'
@@ -128,12 +127,7 @@ import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
-  sessionEvents,
-  applyGeneratedTitle,
-  sessionTitleIsFallback,
   appSettingsService,
-  connectedSessionIntegrations,
-  providerAccountRegistry,
   platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
@@ -169,7 +163,6 @@ import {
   type DeviceCapabilities,
   type DeviceRuntimeHost,
   type RuntimeAuth,
-  requireRuntimeAuth,
   setCoreLoggerFactory
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -232,7 +225,6 @@ import {
 import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
 import { releaseAgentLocalFootprint } from './sessionpage/agent-local-footprint'
 import {
-  awaitSessionpageCloudIdentity,
   onSessionpageAgentProvisioned,
   cacheString,
   SESSION_CACHE_KEY,
@@ -297,7 +289,7 @@ import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-cata
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
-import { createSessionTitleNamer } from './session-title-namer'
+import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import {
@@ -308,11 +300,7 @@ import './capability-bundle' // load order only: used by ./sessionpage-mcp-injec
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
 import { createExtensionGatewayHost, inScopeOf, type ExtensionGatewayHost } from './extension-gateway'
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
-import {
-  buildIntegrationBridge,
-  createIntegrationMcpHost,
-  type IntegrationMcpHost,
-} from './integration-mcp-bridge'
+import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
@@ -320,7 +308,6 @@ import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
   createDesktopGuguMcpHost,
-  type AcpMcpServer,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
@@ -381,7 +368,7 @@ import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
 import { ensureUtf8Locale } from './server/server-locale'
 import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
-import { EXIT_CONFIG, EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
+import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater, serverUpdateRpcHandlers } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
@@ -411,7 +398,8 @@ import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
-import { createFatalExit, createNativeLegReap, stopOnLostLock } from './process-exit'
+import { createFatalExit, createNativeLegReap } from './process-exit'
+import { createServerActivityHost } from './server/activity-host'
 import {
   installDevtoolsLock,
   isDevtoolsLocked,
@@ -756,45 +744,11 @@ function stableMcpPersistence(name: string): GuguMcpHostPersistence {
     },
   })
 }
-let integrationMcpHost: IntegrationMcpHost | null = null
-// No credentials in notifications: each request re-reads authenticated connections.
-providerAccountRegistry.onChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
-platformCredentials.onConnectionChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
-
-/**
- * 这条会话该带哪些**已连接集成**的 MCP server。
- *
- * 集成 ≠ MCP:十二家里只有走托管 MCP 授权的那几家能这样递(见 session-integrations)。
- * 递过去的地址是咕咕自己的转发口,❌ 不是对方的地址加用户令牌 —— 理由见 integration-mcp-bridge。
- *
- * 一家都没连也带常驻 server,以后连接时通知工具变化;取不到身份时不带:agent 少一台 server
- * 是能用的,起不来是不能用的。
- */
-async function integrationMcpServersFor(grantKey: string, subjectId: string): Promise<AcpMcpServer[]> {
-  if (!authProvider) return []
-  try {
-    const entries = await connectedSessionIntegrations()
-    // 一条会话到底带了哪几家,日志里要看得见 —— 「没带」和「带了但对方连不上」是两个不同的故障,
-    // 没有这一行就只剩 agent 那句「没有 Linear 工具」,指不到成因。
-    integrationMcpLogger.info(
-      { grantKey, integrations: entries.map((entry) => entry.integrationId) },
-      'integrations available to this session',
-    )
-    const { userId } = await requireRuntimeAuth(authProvider, 'gugu integration MCP bridge')
-    integrationMcpHost ??= createIntegrationMcpHost(stableMcpPersistence('integration-mcp'))
-    return await buildIntegrationBridge(integrationMcpHost, grantKey, userId, subjectId, async () => {
-      const auth = await requireRuntimeAuth(authProvider!, 'gugu integration MCP bridge')
-      if (auth.userId !== userId) throw new Error('This session belongs to a different signed-in account.')
-      return connectedSessionIntegrations()
-    })
-  } catch (error) {
-    integrationMcpLogger.warn(
-      { error: (error as Error).message },
-      'integration MCP bridge skipped for this session',
-    )
-    return []
-  }
-}
+const integrationMcp = installSessionIntegrationMcp({
+  getAuthProvider: () => authProvider,
+  persistence: () => stableMcpPersistence('integration-mcp'),
+  logger: integrationMcpLogger,
+})
 let extensionGatewayHost: ExtensionGatewayHost | null = null
 
 /** #6615 扩展网关:会话经它调 main 托管的扩展程序。 */
@@ -895,7 +849,7 @@ async function disposeSessionpageAgentFromRoster(agent: {
  * 第 19 条开户失败撤掉的身份,在那条会话下一次铸身份时(emdash-agent-provisioning)。
  */
 async function revokeAgentCards(agentUserId: string): Promise<void> {
-  await Promise.all([primaryGuguMcpHost, integrationMcpHost, extensionGatewayHost].map((host) => host?.revokeSubject(agentUserId)))
+  await Promise.all([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost].map((host) => host?.revokeSubject(agentUserId)))
 }
 
 /**
@@ -1456,7 +1410,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
     primaryGuguMcpHost: () => primaryGuguMcpHost,
     setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
     stableMcpPersistence,
-    integrationMcpServersFor,
+    integrationMcpServersFor: integrationMcp.serversFor,
     integrationMcpLogger,
     loadEmdashBridge,
     deviceRuntimeHost: () => deviceRuntimeHost,
@@ -2576,24 +2530,7 @@ function sendSessionpageIdentityEvent<T extends object>(event: EventDefinition<T
   mainWindow?.webContents.send(event.name, payload)
   emdashBridge?.broadcastDeviceSessionHostEvent(event.name, payload)
 }
-// #7337 咕咕给新会话起名:建会话时记下,这条会话拿到 agent 身份(签票要挂在它名下)时以它的名义找设置里的模型要一个短名。
-// 自动名先到先得:harness 先起了名 / 人先改了名,落库那一刻就不收(applyGeneratedTitle)。
-const sessionTitleNamer = createSessionTitleNamer({
-  authProvider: () => desktopAuthProvider(),
-  awaitAgentIdentity: awaitSessionpageCloudIdentity,
-  titleSettings: async () => {
-    const sessions = await appSettingsService.get('sessions')
-    return { model: sessions.titleModel, instructions: sessions.titleInstructions }
-  },
-  titleState: sessionTitleIsFallback,
-  applyTitle: applyGeneratedTitle,
-})
-sessionEvents.on('session:created', (session) => sessionTitleNamer.sessionCreated(session))
-onSessionpageAgentProvisioned((event) => {
-  void sessionTitleNamer.agentProvisioned(event.sessionId, event.agentUserId).catch((error: unknown) => {
-    createLogger('session-title-namer').error({ sessionId: event.sessionId, err: error }, 'session title: namer crashed')
-  })
-})
+installSessionTitleNaming(desktopAuthProvider)
 
 onSessionpageAgentProvisioned((event) => {
   sendSessionpageIdentityEvent(sessionpageAgentProvisionedEvent, {
@@ -2700,8 +2637,7 @@ app.whenReady().then(async () => {
     void primaryGuguMcpHost.start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '咕咕 MCP 没能提前绑回端口'))
   }
   if (hasPersistedMcpGrants('integration-mcp')) {
-    integrationMcpHost ??= createIntegrationMcpHost(stableMcpPersistence('integration-mcp'))
-    void integrationMcpHost.start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '集成转发口没能提前绑回端口'))
+    void integrationMcp.ensureHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '集成转发口没能提前绑回端口'))
   }
   if (hasPersistedMcpGrants('extension-gateway')) {
     void getExtensionGatewayHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '扩展网关没能提前绑回端口'))
@@ -2753,24 +2689,7 @@ app.whenReady().then(async () => {
   } catch (error) {
     console.error('[codex-app-server] retired capability run cleanup failed:', error)
   }
-  // @@@gugu-app-scheme — serve the built renderer (dist/) over gugu-app://app/…; the local file response on the
-  // file URL supplies correct Content-Type per extension (module scripts require a JS MIME).
-  // 路径越界直接 403,找不到的文件由本地文件适配报 404 — fail loud,无兜底页。
-  // 解析惰性执行:注册不碰磁盘,第一次真有人请求才解析(#2795)。dev 从 VITE_DEV_SERVER_URL
-  // 取渲染层、永不请求本 scheme,所以不该被生产产物的存在性检查挡住启动。
-  const builtRendererRoot = createBuiltRendererRootResolver({
-    appPath: app.getAppPath(),
-    mainEntryPath: __filename,
-  })
-  protocol.handle('gugu-app', (request) => {
-    const rendererRoot = builtRendererRoot()
-    const url = new URL(request.url)
-    const filePath = join(rendererRoot, decodeURIComponent(url.pathname))
-    if (url.host !== 'app' || !filePath.startsWith(rendererRoot + sep)) {
-      return new Response('forbidden', { status: 403 })
-    }
-    return localFileResponse(filePath)
-  })
+  installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
   // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
   // #6387 前缀按版本区分(见 GUGU_LINK_SCHEME):同机的正式版、Beta、开发版各认各的链接。
   if (!IS_TEST_MODE) {
@@ -3208,7 +3127,7 @@ app.whenReady().then(async () => {
       info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
     /** 订阅要在起引擎进程之前(注入器返回之后才起),错不过那几次 `tools/list`;等与预算在开通道那一步。 */
     const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
-      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcpHost, extensionGatewayHost], servers, sessionId)
+      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost], servers, sessionId)
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => authProvider,
       primaryGuguMcpHost: () => primaryGuguMcpHost,
@@ -3502,51 +3421,11 @@ app.whenReady().then(async () => {
     // tmux 里的终端会话不随账号进程重启断,不拦换版(busyForVersionSwitch)。
     const activityFile = join(app.getPath('userData'), 'activity.json')
     const { markServerReady, ownsHomeLock } = await import('./server/server-startup')
-    // Already shipped watchdogs still read this PID-bound version and start time during the transition.
-    const activityStartedAt = Date.now()
-    let activityStopped = false
-    const reportActivity = (): void => {
-      if (activityStopped || signalExit.stopping()) return
-      stopOnLostLock({
-        singleRun: isSingleServerRun,
-        ownsHomeLock: () => ownsHomeLock(process.env.GUGU_SERVER_HOME!),
-        logger: createLogger('server'),
-        reap: killEnginesOnCrash,
-        exit: (code) => process.exit(code),
-        exitCode: EXIT_CONFIG,
-      })
-      const activity = loadEmdashBridge()?.sessionpageVersionSwitchActivity?.()
-      try {
-        writeFileSync(activityFile, JSON.stringify({
-          busy: activity?.busy ?? false,
-          busyAgents: activity?.busyAgents,
-          bootFailures: loadEmdashBridge()?.sessionpageBootFailures(),
-          at: Date.now(),
-          version: process.env.GUGU_TASK_HOST_VERSION ?? null,
-          pid: process.pid,
-          startedAt: activityStartedAt,
-        }))
-        if (isSingleServerRun()) markServerReady(process.env.GUGU_SERVER_HOME!)
-      } catch (error) {
-        createLogger('server').warn({ err: error }, '忙闲写不进去')
-      }
-    }
-    let unsubscribeActivity: (() => void) | undefined
-    let activityTimer: ReturnType<typeof setInterval> | undefined
-    stopServerActivity = () => {
-      activityStopped = true
-      if (activityTimer) clearInterval(activityTimer)
-      activityTimer = undefined
-      unsubscribeActivity?.(); unsubscribeActivity = undefined
-    }
-    startServerActivity = () => {
-      if (signalExit.stopping() || activityTimer) return
-      activityStopped = false
-      unsubscribeActivity = loadEmdashBridge()?.onSessionpageAuthorizationActivityChange?.(reportActivity)
-      activityTimer = setInterval(reportActivity, 10_000)
-      activityTimer.unref()
-      reportActivity()
-    }
+    const activity = createServerActivityHost({
+      activityFile, stopping: signalExit.stopping, loadEmdashBridge, reap: killEnginesOnCrash, markServerReady, ownsHomeLock,
+    })
+    stopServerActivity = activity.stop
+    startServerActivity = activity.start
     startServerActivity()
     return
   }
