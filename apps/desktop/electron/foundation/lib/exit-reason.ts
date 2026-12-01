@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-export type ExitReason = 'update' | 'restart'
+type ExitReason = 'update' | 'restart'
 /** 开机时读到的:`unclean` = 上一次没留话。 */
 export type LastExit = { reason: ExitReason; at: number } | { reason: 'unclean'; at: null }
 

@@ -116,7 +116,7 @@ export function raiseWindowLayers(host: BrowserWindow): void {
  * 谁来接哪种名字的层:agent 浮层归会话页主进程那边(browser-page-views.ts)。它是另一个入口、启动后才加载,
  * 宿主这边不直接引它 ⇒ 那边加载时在这里登记,宿主的 window.open 处理按名字来问。
  */
-export type WindowLayerServer = {
+type WindowLayerServer = {
   /** 认不认这个名字。 */
   accepts: (frameName: string) => boolean
   /** 这份内容的网页设置(window.open 放行时一并给出)。 */

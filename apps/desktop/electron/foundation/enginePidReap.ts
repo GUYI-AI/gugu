@@ -52,7 +52,7 @@ export function enginePidDir(): string {
 }
 
 /** 按会话隔离三元组(agent, conversation, thread)哈希出稳定文件名;写/删两侧同源。 */
-export function enginePidfileName(agentUserId: string, conversationId: string, threadRootId: string | null | undefined): string {
+function enginePidfileName(agentUserId: string, conversationId: string, threadRootId: string | null | undefined): string {
   const key = JSON.stringify([agentUserId, conversationId, threadRootId ?? null])
   return `${createHash('sha256').update(key).digest('hex').slice(0, 40)}.json`
 }
@@ -114,7 +114,7 @@ export function markEngineSpawned(): void {
 }
 
 /** 回收注入依赖(可测)。 */
-export interface ReapDeps {
+interface ReapDeps {
   currentMainPid: number
   listPidfiles: () => Promise<string[]>
   readPidfile: (name: string) => Promise<string>
@@ -135,7 +135,7 @@ export interface ReapDeps {
   log?: (msg: string) => void
 }
 
-export interface ReapSummary {
+interface ReapSummary {
   scanned: number
   reaped: number
   cleaned: number
@@ -275,7 +275,7 @@ export async function writeEnginePidfile(record: EnginePidRecord): Promise<void>
  * 老实例的 exit handler 若无条件删,就删掉了新实例的 pidfile:新实例一旦被 SIGKILL/断电孤儿化,下次启动扫不到它 →
  * 进程组永久泄漏。故删前先核 pgid 一致(仍是我这轮 spawn 的组)才删。
  */
-export function pidfileBelongsToPgid(rec: EnginePidRecord | null, expectedPgid: number): boolean {
+function pidfileBelongsToPgid(rec: EnginePidRecord | null, expectedPgid: number): boolean {
   return rec != null && rec.pgid === expectedPgid
 }
 
@@ -379,7 +379,7 @@ function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }
 
-export interface CreateReapDepsOptions {
+interface CreateReapDepsOptions {
   platform?: NodeJS.Platform
   readWindowsCmdline?: (pid: number) => Promise<string | null>
   killWindowsTree?: (pid: number) => void
