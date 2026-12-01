@@ -1,8 +1,12 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
   EXTENSION_BRIDGE_CHANNEL,
+  EXTENSION_THEME_CHANNEL,
   type ExtensionBridgeResponse,
 } from '@shared/extensions/bridge-protocol';
 import type { DispatchAsk } from '@shared/extensions/app-dispatch-core';
@@ -10,6 +14,7 @@ import type { AgentReach, ExtensionCapability } from '@shared/extensions/manifes
 import type { ExtensionHostAction } from '@shared/extensions/host-actions';
 import type { LinkOpenOutcome } from '@shared/extensions/open-link';
 import type { BridgeCaller } from './extension-bridge-types';
+import type { onExtensionProgramNotification } from './extension-programs';
 import type { dispatchForApp } from './extension-send';
 
 const APP = 'notebook';
@@ -17,6 +22,7 @@ const PAGE = 7;
 const CHECK_PAGE = 8;
 const OTHER_PAGE = 9;
 const BACKGROUND = 10;
+const MODAL_PAGE = 11;
 const WINDOW = 42;
 const CHAT = '00000000-0000-4000-8000-000000000001';
 const TOPIC = '00000000-0000-4000-8000-000000000002';
@@ -26,11 +32,16 @@ const member = { id: AGENT, name: 'Notes agent', kind: 'agent' };
 const contents = new Map<number, ReturnType<typeof makeContents>>();
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>>();
 
+type ThemeRequest = { sender: { id: number }; returnValue?: unknown };
+const themeHandlers = new Map<string, (request: ThemeRequest) => void>();
+const programListeners: Parameters<typeof onExtensionProgramNotification>[0][] = [];
+
 function makeContents(id: number, extensionId: string, embedderId?: number) {
   return {
     id,
     session: { extensionId },
     hostWebContents: embedderId === undefined ? null : { id: embedderId },
+    getURL: vi.fn(() => 'gugu://test-page'),
     isDestroyed: vi.fn(() => false),
     isFocused: vi.fn(() => true),
     once: vi.fn(),
@@ -43,6 +54,7 @@ const hooks = vi.hoisted(() => ({
   capabilities: new Set<ExtensionCapability>(),
   apiVersion: 26,
   background: true,
+  appRoot: '',
   shell: vi.fn(),
   clipboard: vi.fn(),
   send: vi.fn<typeof dispatchForApp>(),
@@ -94,7 +106,10 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
-  ipcMain: { handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler), on: vi.fn() },
+  ipcMain: {
+    handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler),
+    on: (channel: string, handler: (request: ThemeRequest) => void) => themeHandlers.set(channel, handler),
+  },
   webContents: { fromId: (id: number) => contents.get(id) ?? null },
   shell: { openExternal: hooks.shell },
   clipboard: { writeText: hooks.clipboard },
@@ -109,7 +124,7 @@ vi.mock('./extension-background', () => ({
 }));
 vi.mock('./extensions-root', () => ({
   extensionsService: () => ({
-    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion } }),
+    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
@@ -184,9 +199,14 @@ vi.mock('./app-programs-elsewhere', async (load) => ({
   callOnSessionMachine: hooks.remoteMachine,
 }));
 
+vi.mock('./extension-programs', async (load) => ({
+  ...await load<typeof import('./extension-programs')>(),
+  onExtensionProgramNotification: (listener: Parameters<typeof onExtensionProgramNotification>[0]) => programListeners.push(listener),
+}));
+
 const {
   answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge,
-  setExtensionBridgeHost, unbindExtensionSurface,
+  setExtensionBridgeHost, showAgentPageInTheme, unbindExtensionSurface,
 } = await import('./extension-bridge');
 
 registerExtensionBridge();
@@ -212,6 +232,7 @@ beforeEach(() => {
   hooks.capabilities.clear();
   hooks.apiVersion = 26;
   hooks.background = true;
+  hooks.appRoot = '';
   hooks.enabled = true;
   hooks.reach = 'own';
   deliver.mockResolvedValue(undefined);
@@ -230,7 +251,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE]) unbindExtensionSurface(id);
+  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindExtensionSurface(id);
   setExtensionBridgeHost(null);
   contents.clear();
 });
@@ -306,6 +327,90 @@ describe('binding an App surface', () => {
       await expect(earlier).rejects.toThrow('That surface binding changed');
     }
     expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+  });
+});
+
+describe('extension bridge registration', () => {
+  it('answers an early runtime call once its page is bound', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = call(PAGE, 'getContext');
+      await bind(PAGE);
+      await expect(first).resolves.toMatchObject({ ok: true, value: { tabId: 'notes' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails an early runtime call after the binding wait expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = call(PAGE, 'getContext');
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(first).resolves.toEqual({ ok: false, code: 'failed', message: 'This page is not bound yet' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers a program notification to its local page and background', async () => {
+    await bind(PAGE);
+    expect(programListeners).toHaveLength(1);
+    programListeners[0]!(APP, 'notes-server', { method: 'notes/changed', params: { count: 2 } });
+
+    const event = { type: 'programNotification', server: 'notes-server', method: 'notes/changed', params: { count: 2 } };
+    expect(contents.get(PAGE)?.send).toHaveBeenCalledWith(expect.any(String), event);
+    expect(contents.get(BACKGROUND)?.send).toHaveBeenCalledWith(expect.any(String), event);
+  });
+
+  it('uses the host palette at first paint and the assigned palette for an agent page', async () => {
+    const colors = { background: '#f8f9fb' };
+    setExtensionBridgeHost({
+      deliver, selfGuguNumber: () => undefined,
+      presentation: () => ({ locale: 'en', themeMode: 'light', themeColors: colors, fullscreen: false, windowFocused: true }),
+    });
+    const readTheme = (id: number) => {
+      const event: ThemeRequest = { sender: { id } };
+      themeHandlers.get(EXTENSION_THEME_CHANNEL)!(event);
+      return event.returnValue;
+    };
+    expect(readTheme(PAGE)).toEqual({ theme: 'light', themeColors: colors });
+
+    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    showAgentPageInTheme(CHECK_PAGE, 'dark');
+    expect(readTheme(CHECK_PAGE)).toEqual({ theme: 'dark' });
+  });
+
+  it('routes modal binding, focus, and dismissal through the window drawing it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gugu-modal-registration-'));
+    const id = 'note-details';
+    let opening: Promise<ExtensionBridgeResponse> | undefined;
+    try {
+      await writeFile(join(root, 'details.html'), '<title>Details</title>');
+      hooks.appRoot = root;
+      contents.set(WINDOW, makeContents(WINDOW, ''));
+      contents.set(MODAL_PAGE, makeContents(MODAL_PAGE, APP, WINDOW));
+      await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
+      opening = call(PAGE, 'modalOpen', { id, entry: 'details.html', title: 'Details', data: { note: 'draft' } });
+      await Promise.race([
+        vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.anything(),
+          expect.objectContaining({ kind: 'openAppModal', page: expect.objectContaining({ id }) }))),
+        opening.then(response => { throw new Error(`Modal closed before binding: ${JSON.stringify(response)}`); }),
+      ]);
+
+      expect(await call(WINDOW, 'modalHost', { type: 'bind', id, webContentsId: MODAL_PAGE })).toEqual(ok());
+      expect(extensionSurfaceBindingForTests(MODAL_PAGE)).toMatchObject({
+        conversation: TOPIC, resourceChat: CHAT, modal: { id, data: { note: 'draft' } }, operator: { kind: 'person' },
+      });
+      expect(await call(WINDOW, 'modalHost', { type: 'focus', id, edge: 'last' })).toEqual(ok());
+      expect(contents.get(MODAL_PAGE)?.send).toHaveBeenCalledWith(expect.any(String), { type: 'modalFocus', edge: 'last' });
+      expect(await call(WINDOW, 'modalHost', { type: 'dismiss', id })).toEqual(ok());
+      await expect(opening).resolves.toEqual(ok(null));
+    } finally {
+      unbindExtensionSurface(PAGE);
+      await opening;
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
