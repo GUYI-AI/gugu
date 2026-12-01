@@ -823,13 +823,21 @@ export function suppressBrowserLaunch(
   return { ...env, BROWSER: 'true' };
 }
 
-async function stopProbeProcess(probe: OwnedChild): Promise<void> {
+/**
+ * @@@probe-teardown-not-reading - 收树失败是这棵树的事,不是这次读数的事:它只记日志,❌ 不改探针的结论。
+ * 读数在进程答完那一刻就定了;停不下来的树(Windows 上 taskkill /F 已成功、根进程 4s 内仍没退,
+ * 用户机 0.3.13 实撞)换成 `unavailable` 只会把一份读好的目录作废,界面再说成「Codex 启动失败」,
+ * 而「重试」是再起一棵同样停不下来的树,永远出不来。
+ */
+async function stopProbeProcess(probe: OwnedChild, pluginId: string): Promise<void> {
   try {
-    signalEngineTree(probe, 'SIGKILL', defaultEngineTreeOps());
-    await probe.stop();
+    try {
+      signalEngineTree(probe, 'SIGKILL', defaultEngineTreeOps());
+    } finally {
+      await probe.stop();
+    }
   } catch (error) {
-    // 清理工具的 ENOENT 不代表 harness 没安装。
-    throw new Error(`ACP model probe cleanup failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    log.error({ error, pid: probe.child.pid }, `${pluginId}: 模型目录探针的进程树没能停下(读数照用)`);
   }
 }
 
@@ -902,7 +910,7 @@ async function probeOnce(
         // 真 harness 二进制是 adapter 的**孙**进程。不开进程组，超时后 kill 只杀得掉 adapter，
         // 孙进程留成孤儿；失败态 30s 重探一次，孤儿会一直累积。
         detached: true,
-        // 终身出口;首个错误另由下面的 processFailed 变成这次探测的结论,收树失败由 finally 的 stop() 报出。
+        // 终身出口;首个错误另由下面的 processFailed 变成这次探测的结论,收树失败由 finally 的 stopProbeProcess 记日志。
         onError: (error) => log.warn({ error }, `${pluginId}: 模型目录探针进程错误`),
       }) as OwnedChild<ChildProcessWithoutNullStreams>;
       const child = probe.child;
@@ -957,7 +965,7 @@ async function probeOnce(
       }
     } finally {
       stopPreparation();
-      if (probe) await stopProbeProcess(probe);
+      if (probe) await stopProbeProcess(probe, pluginId);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
