@@ -116,7 +116,7 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/chatMessageRevalidation.ts",
+    "file": "apps/desktop/src/lib/messages/chatMessageRevalidation.ts",
     "count": 2
   },
   {
