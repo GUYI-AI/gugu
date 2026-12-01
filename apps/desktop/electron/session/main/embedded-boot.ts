@@ -47,7 +47,7 @@ import {
 // import 只会拿到复制品。
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { interruptTuiTurn } from '@main/core/sessions/interrupt-tui-turn'
-import { resolveSystemProxy } from '../../egress/harness-proxy'
+import { resolveSystemProxy } from '../../foundation/egress/harness-proxy'
 export { setUserPathRefresher } from './utils/userEnv'
 // #5873 同一个属主的另一半:整份登录 shell 环境的快照。PATH 早就在补,而 key / 代理
 // 一直没人送 —— 终端腿靠 `-il` 自己 source 到,TUI 腿(`zsh -c`)与聊天腿(裸 spawn)读不到。
