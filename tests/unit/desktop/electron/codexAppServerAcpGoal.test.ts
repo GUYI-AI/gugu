@@ -222,6 +222,43 @@ describe('Codex ACP extension setup on a new thread', () => {
     await awaitFact('skills diagnostic', () => rig.stderr().includes('skills/list failed: native skills unavailable') || undefined)
     expect(rig.updates.filter(({ sessionUpdate }) => sessionUpdate === 'available_commands_update')).toEqual([])
   })
+
+  it('configures the native thread and installs the skill roots before opening it', async () => {
+    const roots = [{ cwd: '/fixture/session', extraRoots: ['/fixture/app-skills'] }]
+    const rig = start({
+      GUGU_MODEL_CONTEXT_THRESHOLD: '8192',
+      GUGU_CODEX_REASONING_SUMMARY: ' concise ',
+      GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED: 'true',
+      GUGU_CODEX_DIRECT_TOOL_NAMESPACES: JSON.stringify(['library', 'docs']),
+      GUGU_CODEX_SKILL_ROOTS: JSON.stringify(roots),
+    })
+    expect(await newThread(rig, { mcpServers: [{ name: 'gugu', url: 'https://gugu.example.invalid/mcp' }] }))
+      .toHaveProperty('sessionId', 'th-goal')
+    const requests = rig.requests()
+    const register = requests.findIndex(({ method }) => method === 'skills/extraRoots/set')
+    const open = requests.findIndex(({ method }) => method === 'thread/start')
+    expect(register).toBeGreaterThan(requests.findIndex(({ method }) => method === 'initialize'))
+    expect(open).toBeGreaterThan(register)
+    expect(requests[register]?.params).toEqual({ extraRoots: roots })
+    expect(requests[open]?.params.config).toMatchObject({
+      'tools.update_plan.enabled': true,
+      model_auto_compact_token_limit: 8192,
+      model_reasoning_summary: 'concise',
+      model_supports_reasoning_summaries: true,
+      'mcp_servers.gugu.required': true,
+      'mcp_servers.gugu.omit_tools_from': ['deferred'],
+      'features.code_mode.direct_only_tool_namespaces': ['library', 'docs'],
+    })
+  })
+
+  it.each([
+    { env: { GUGU_CODEX_REASONING_SUMMARY: 'verbose' }, message: 'invalid GUGU_CODEX_REASONING_SUMMARY: verbose' },
+    { env: { GUGU_CODEX_DIRECT_TOOL_NAMESPACES: '["docs",3]' }, message: 'GUGU_CODEX_DIRECT_TOOL_NAMESPACES must be an array of strings' },
+  ])('rejects invalid thread settings before starting Codex ($message)', async ({ env, message }) => {
+    const rig = start(env)
+    expect(await newThread(rig)).toMatchObject({ message })
+    expect(rig.requests()).toEqual([])
+  })
 })
 
 describe('Codex ACP /goal is codex thread goal', () => {
