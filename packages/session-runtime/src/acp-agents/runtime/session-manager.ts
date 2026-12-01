@@ -98,6 +98,7 @@ import { isAuthRequiredError, toProviderSerializedError } from './provider-start
 import { collectToolNodes, type RecentActionState } from './summary-recent-actions';
 import { discoveryFs, mergeCommands, type IAcpBehaviorDiscover, type IAcpBehaviorReadRules } from './provider-commands';
 import { startFailureMessage } from './start-failure-message';
+import { ProviderSessionRoutes } from './provider-session-routes';
 
 export type { HistoryPage } from './session-manager-record';
 
@@ -111,8 +112,7 @@ export class SessionManager implements InboundRouter {
   private readonly conversationPreviews = new WeakMap<SessionCell, string>();
   private readonly cells = new Map<string, SessionRecord>();
   private readonly recentActions = new Map<string, RecentActionState>();
-  private readonly routes = new Map<string, Map<string, string>>();
-  private readonly loadingSessions = new Map<string, Set<string>>();
+  private readonly providerRoutes = new ProviderSessionRoutes();
   private readonly startingSessions = new Map<
     string,
     Promise<Result<{ providerSessionId: string }, AcpStartSessionError>>
@@ -641,7 +641,7 @@ export class SessionManager implements InboundRouter {
         });
         record.cell.setAcpSessionId(response.sessionId);
         // 路由必须在**拿到 sessionId 的那一刻**就登记 —— 见下面 newSession 分支的说明。
-        this.registerRoute(connection.key, response.sessionId, input.sessionId);
+        this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
         await observeMetadata(response);
         if (response.availableCommands) record.providerCommands = response.availableCommands;
         record.cell.applySessionMeta({
@@ -660,8 +660,8 @@ export class SessionManager implements InboundRouter {
         Object.assign(record, { phase: 'ready' });
       } else if (loadProviderSessionId && reattach) {
         record.cell.setAcpSessionId(loadProviderSessionId);
-        this.addLoading(connection.key, input.sessionId);
-        this.registerRoute(connection.key, loadProviderSessionId, input.sessionId);
+        this.providerRoutes.addLoading(connection.key, input.sessionId);
+        this.providerRoutes.registerRoute(connection.key, loadProviderSessionId, input.sessionId);
         // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
         // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
         record.replaying = true;
@@ -749,7 +749,7 @@ export class SessionManager implements InboundRouter {
           neverRanMissing = e;
           record.cell.abandonReplay(Date.now());
         } finally {
-          this.removeLoading(connection.key, input.sessionId);
+          this.providerRoutes.removeLoading(connection.key, input.sessionId);
           // 重放窗口关。放在 finally:失败路径上也必须关,否则这条 record 之后所有真实回合
           // 都会被标成 replay,主进程按「库里有行就丢弃」的策略把它们全扔掉 —— 历史从此不再增长。
           // catch 里几条出口会先把 record 置空(那条 record 已经被移除),此处照顾到即可。
@@ -834,7 +834,7 @@ export class SessionManager implements InboundRouter {
         // ⚠️ 这不是给 claude 打补丁:**中间每一次 await 都是一扇窗**,今天漏的是命令表,
         //    换个推得快的 agent 就是别的东西。codex 那条腿之所以没露馅,只是因为它先
         //    `await` 了一次 `skills/list` 往返、恰好错开了窗口 —— 那是运气,不是设计。
-        this.registerRoute(connection.key, response.sessionId, input.sessionId);
+        this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
         this.deps.logger.info('session/acp-fork: runtime child registered', {
           providerId: input.providerId,
           sessionId: input.sessionId,
@@ -905,7 +905,7 @@ export class SessionManager implements InboundRouter {
       for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
         this.pushSessionNotice(record, notice);
       }
-      this.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
+      this.providerRoutes.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
 
       this.syncRecord(record);
       return ok({ providerSessionId: record.cell.acpSessionId });
@@ -1327,7 +1327,7 @@ export class SessionManager implements InboundRouter {
     params: { sessionId: string; trace?: unknown },
     event: NormalizedEvent
   ): void {
-    const sessionId = this.resolveSessionForProviderSession(connection.key, params.sessionId);
+    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
     if (!sessionId) {
       // #5143 的第二半:**根因是登记太晚,而它能藏一整天是因为这里太安静。**
       // 一条本该到达的会话通知被丢掉,产品只留一行 warn ⇒ 症状("命令表是空的")与原因
@@ -1350,7 +1350,7 @@ export class SessionManager implements InboundRouter {
     const fromChildSession = record.childProviderSessionIds.has(params.sessionId);
     if (!fromChildSession && record.cell.acpSessionId !== params.sessionId) {
       record.cell.setAcpSessionId(params.sessionId);
-      this.registerRoute(connection.key, params.sessionId, sessionId);
+      this.providerRoutes.registerRoute(connection.key, params.sessionId, sessionId);
     }
     if (params.trace !== undefined) {
       record.cell.recordRaw({ kind: 'session_update', sessionId: params.sessionId, update: params.trace });
@@ -1362,7 +1362,7 @@ export class SessionManager implements InboundRouter {
     // (`unregisterRoutes` 按 conversationId 清)。
     if (event.kind === 'subagent' && event.subagentSessionId) {
       record.childProviderSessionIds.add(event.subagentSessionId);
-      this.registerRoute(connection.key, event.subagentSessionId, sessionId);
+      this.providerRoutes.registerRoute(connection.key, event.subagentSessionId, sessionId);
     }
     let delivered = event;
     if (!fromChildSession && event.kind === 'commands') {
@@ -1505,7 +1505,7 @@ export class SessionManager implements InboundRouter {
     connection: AcpConnectionContext,
     params: AcpPermissionParams
   ): Promise<RequestPermissionResponse> {
-    const sessionId = this.resolveSessionForProviderSession(connection.key, params.sessionId);
+    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
     const record = sessionId ? this.cells.get(sessionId) : undefined;
     if (!record || (record.connectionLease && record.connectionLease.value.process !== connection.process)) {
       return Promise.resolve({ outcome: { outcome: 'cancelled' } });
@@ -1519,7 +1519,7 @@ export class SessionManager implements InboundRouter {
     connection: AcpConnectionContext,
     params: CreateTerminalRequest
   ): Promise<CreateTerminalResponse> {
-    const sessionId = this.resolveSessionForProviderSession(connection.key, params.sessionId);
+    const sessionId = this.providerRoutes.resolveSessionForProviderSession(connection.key, params.sessionId);
     if (!sessionId) {
       throw new Error(`SessionManager: no session for ACP sessionId ${params.sessionId}`);
     }
@@ -2133,7 +2133,7 @@ export class SessionManager implements InboundRouter {
     if (record.transcriptTick) clearTimeout(record.transcriptTick);
     this.emitCommittedTurns(record);
     this.publishConversationActivity(record, true);
-    if (record.processKey) this.unregisterRoutes(record.processKey, sessionId);
+    if (record.processKey) this.providerRoutes.unregisterRoutes(record.processKey, sessionId);
     this.cells.delete(sessionId);
     this.terminals.disposeSession(sessionId);
     this.terminalLiveRegistry.disposeSession(sessionId);
@@ -2159,50 +2159,6 @@ export class SessionManager implements InboundRouter {
         record.input.platformAccessSessionId,
       );
     }
-  }
-
-  private resolveSessionForProviderSession(processKey: string, acpSessionId: string): string | null {
-    const route = this.routes.get(processKey)?.get(acpSessionId);
-    if (route) return route;
-    const loading = this.loadingSessions.get(processKey);
-    const pending = loading?.values().next().value;
-    if (!pending) return null;
-    this.registerRoute(processKey, acpSessionId, pending);
-    return pending;
-  }
-
-  private registerRoute(processKey: string, acpSessionId: string, sessionId: string): void {
-    let byProviderSession = this.routes.get(processKey);
-    if (!byProviderSession) {
-      byProviderSession = new Map();
-      this.routes.set(processKey, byProviderSession);
-    }
-    byProviderSession.set(acpSessionId, sessionId);
-  }
-
-  private unregisterRoutes(processKey: string, sessionId: string): void {
-    const bySession = this.routes.get(processKey);
-    if (!bySession) return;
-    for (const [providerSessionId, mappedSessionId] of bySession) {
-      if (mappedSessionId === sessionId) bySession.delete(providerSessionId);
-    }
-    if (bySession.size === 0) this.routes.delete(processKey);
-  }
-
-  private addLoading(processKey: string, sessionId: string): void {
-    let loading = this.loadingSessions.get(processKey);
-    if (!loading) {
-      loading = new Set();
-      this.loadingSessions.set(processKey, loading);
-    }
-    loading.add(sessionId);
-  }
-
-  private removeLoading(processKey: string, sessionId: string): void {
-    const loading = this.loadingSessions.get(processKey);
-    if (!loading) return;
-    loading.delete(sessionId);
-    if (loading.size === 0) this.loadingSessions.delete(processKey);
   }
 
   /**
