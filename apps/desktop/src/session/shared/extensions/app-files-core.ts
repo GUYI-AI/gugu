@@ -355,11 +355,19 @@ function entryOf(row: ItemRow): AppFileEntry {
       ? { id: personId(row.updated_by), name: row.updated_by.slice(0, 8), kind: 'human' }
       : null,
     sourceMessageIds: row.source_message_ids ?? [],
+    ...entryRetention(row, availability, legacyExpiry, folder),
+    ...(folder && row.child_count != null ? { childCount: Number(row.child_count) } : {}),
+  };
+}
+
+function entryRetention(
+  row: ItemRow, availability: ReturnType<typeof availabilityOf>, legacyExpiry: ItemRow['copy_expired_at'], folder: boolean,
+): Pick<AppFileEntry, 'keep' | 'availability' | 'expiredAt'> {
+  return {
     ...('is_mine' in row ? { keep: typeof row.is_mine === 'boolean' ? { expiresAt: row.expires_at ?? null, mine: row.is_mine } : null } : {}),
     // A file its machine keeps opens from there (file_resolve_as answers it local), whatever became of a cloud copy.
     ...availability,
     ...(!folder && legacyExpiry ? { expiredAt: legacyExpiry } : {}),
-    ...(folder && row.child_count != null ? { childCount: Number(row.child_count) } : {}),
   };
 }
 
