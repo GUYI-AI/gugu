@@ -2,12 +2,13 @@ import { closeSync, constants, open, writeSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { execFile, spawn } from '@gugu/core/local/childProcess'
-import type { LogPipeMessage, LogRecord } from './log-pipe-protocol'
+import { LOG_WRITER_FILE, type LogPipeMessage, type LogRecord } from './log-pipe-protocol'
 
 const openFd = promisify(open)
 const createFifo = promisify(execFile)
@@ -94,7 +95,9 @@ async function start(entry: string): Promise<boolean> {
   }
 }
 
-export function startDetachedLogWriter(entry: string): Promise<boolean> {
+export function startDetachedLogWriter(
+  entry = join(dirname(fileURLToPath(import.meta.url)), LOG_WRITER_FILE),
+): Promise<boolean> {
   startup ??= start(entry).catch(() => { disconnect(); return false })
   return startup
 }

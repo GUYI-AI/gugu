@@ -1,9 +1,10 @@
 // @@@desktop-workers — the one list of worker entries. desktopWorkerPath (worker-manifest.ts) spawns them;
 // the build derives its entries from this list (scripts/build/product-build-entries.mts) and checks every
-// `file` landed in dist-electron. `entry` is relative to apps/desktop/electron/session/. An .mts with no
-// imports, so node build scripts load it as ESM too.
+// `file` landed in dist-electron. `entry` is relative to apps/desktop/electron/session/.
+import { LOG_WRITER_FILE } from '../../foundation/lib/log-pipe-protocol.ts';
+
 export const desktopWorkers = {
-  'file-log-writer': { entry: '../foundation/lib/log-writer-entry.ts', file: 'file-log-writer.js' },
+  'file-log-writer': { entry: '../foundation/lib/log-writer-entry.ts', file: LOG_WRITER_FILE },
   'database-maintenance': { entry: 'main/db/maintenance-worker.ts', file: 'database-maintenance.js' },
   'codex-task-scan': { entry: 'main/core/session-import/codex-task-worker.ts', file: 'codex-task-scan.js' },
   // Claude Code's managed model policy, read once per app run (#4019): the Agent SDK it loads is too big to keep in the app.

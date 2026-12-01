@@ -1,3 +1,5 @@
+export const LOG_WRITER_FILE = 'file-log-writer.js'
+
 export interface LogRecord {
   sink: 'main' | 'task'
   path: string
