@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
+import { createStartupFailureHandler } from '../../../../apps/desktop/electron/process-exit'
 
 function setup() {
   const logger = { error: vi.fn() }
@@ -9,11 +10,11 @@ function setup() {
   const killEnginesOnCrash = vi.fn()
   const exit = vi.fn()
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.lastIndexOf('}).catch((error) => {')
-  const end = source.indexOf('\n})', start + 1)
+  const start = source.lastIndexOf('}).catch(createStartupFailureHandler({')
+  const end = source.indexOf('\n}))', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop startup error handler')
-  const handler = runInNewContext(`(${source.slice(start + '}).catch('.length, end + 2)})`, {
-    createLogger, contentsRequested, killEnginesOnCrash, process: { exit },
+  const handler = runInNewContext(`(${source.slice(start + '}).catch('.length, end + 3)})`, {
+    createStartupFailureHandler, createLogger, contentsRequested, killEnginesOnCrash, process: { exit },
   }) as (error: Error) => void
   return { handler, logger, createLogger, contentsRequested, killEnginesOnCrash, exit }
 }
