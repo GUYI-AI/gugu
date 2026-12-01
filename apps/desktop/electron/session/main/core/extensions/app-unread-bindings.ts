@@ -2,18 +2,15 @@ import { z } from 'zod';
 import { fetchInChunks } from '@gugu/core/shared/inChunks';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
-import { APP_SURFACE_INTENTS, CONVERSATION_SURFACE_PANEL_INSET, boundEntryOf, boundPathOf, type AppBindingSurface, type AppBoundList, type AppBoundRead, type AppSurfaceIntent, type AppUnreadBinding, type GrantedSurfaceBinding, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
+import { CONVERSATION_SURFACE_PANEL_INSET, boundEntryOf, boundPathOf, type AppBindingSurface, type AppBoundList, type AppBoundRead, type AppUnreadBinding, type GrantedSurfaceBinding, type StoredUnreadBinding } from '@shared/extensions/unread-binding';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { DEFAULT_TEXT_MAX_BYTES, type AppComposeDetail, type AppComposeRef } from '@shared/extensions/app-runtime-protocol';
 import { dispatchCallOf } from '@shared/extensions/app-dispatch-core';
-import { resourceKeyOf } from '@shared/extensions/agent-resources';
-import type { DraftAttachment, ReadFailureReason } from '@shared/extensions/resources-management';
+import type { DraftAttachment } from '@shared/extensions/draft-attachments';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { currentAccountAccessToken } from './account-token';
 import { extensionsService } from './extensions-root';
-import { boundConversationFiles, groupFile, unreadBindingChatChoices } from './app-files';
-import { hostLayerOf } from './app-host-layers';
-import { ownAssistantOfChat } from './app-own-assistant-chat';
+import { boundConversationFiles, unreadBindingChatChoices } from './app-files';
 
 const denied = (message: string) => Object.assign(new Error(message), { code: 'denied' });
 export async function account() {
@@ -157,20 +154,18 @@ export async function draftIntoBoundConversation(
 }
 
 const notFound = (message: string) => Object.assign(new Error(message), { code: 'not-found' });
-const unreadable = (reason: ReadFailureReason) => Object.assign(new Error('An attached file could not be read now'), { code: 'failed', reason });
-const lastName = (key: string) => key.split('/').at(-1) ?? key;
+const unreadable = () => Object.assign(new Error('An attached file could not be read now'), { code: 'failed', reason: 'unreadable' });
 
 /**
- * 50 `attach`: files the person can already see in the bound conversation, as pills of the draft — one of its folder by
- * its path (the binding's `files`, as `bindings.list` names it), or one of the agent's resources by domain and key (the
- * binding's `resources` for that domain; what it links is the resource's stored body, a file of that same private
- * conversation). Each is found again here, under the selection the draft goes to; never a path or id the App made up.
+ * 50 `attach`: files the person can already see in the bound conversation, as pills of the draft — each of its folder by
+ * its path (the binding's `files`, as `bindings.list` names it), found again here under the selection the draft goes to;
+ * never a path or id the App made up.
  * `rechecks`: every authority asked, said still so after the last wait.
  */
 async function draftRefsOf(extensionId: string, name: string, chatId: string, attach: readonly DraftAttachment[]): Promise<{ refs: AppComposeRef[]; rechecks: (() => Promise<void>)[] }> {
   const rechecks: (() => Promise<void>)[] = [];
   const found = new Map<number, AppComposeRef>();
-  const files = attach.map((item, index) => ({ item, index })).filter((entry): entry is { item: Extract<DraftAttachment, { file: string }>; index: number } => 'file' in entry.item);
+  const files = attach.map((item, index) => ({ item, index }));
   if (files.length > 0) {
     const bound = await boundConversation(extensionId, name, 'files');
     if (!bound) throw notFound(`No conversation is chosen for "${name}" yet`);
@@ -185,65 +180,17 @@ async function draftRefsOf(extensionId: string, name: string, chatId: string, at
     for (const [parent, indexes] of folders) {
       const entries = await boundConversationFiles.list(chatId, parent).catch((error: unknown) => {
         if (codeOf(error) === 'not-found') throw notFound('An attached file is not in the bound conversation\'s folder');
-        if (codeOf(error) === 'failed') throw unreadable('unreadable');
+        if (codeOf(error) === 'failed') throw unreadable();
         throw error;
       });
       await bound.recheck();
       for (const index of indexes) {
-        const path = (attach[index] as { file: string }).file;
+        const path = attach[index]!.file;
         // A row of any other chat, whatever answered it, is not this conversation's file; a folder is not a file.
         const entry = entries.find((candidate) => candidate.chat === chatId && candidate.path === path && candidate.type !== 'folder');
         if (!entry) throw notFound('An attached file is not in the bound conversation\'s folder');
         found.set(index, { label: entry.name, link: groupFileLink(entry.id, { version: entry.version }) });
       }
-    }
-  }
-  const resources = attach.map((item, index) => ({ item, index })).filter((entry): entry is { item: Extract<DraftAttachment, { domain: string }>; index: number } => 'domain' in entry.item);
-  if (resources.length > 0) {
-    const { boundAgent, refusedOrUnavailable, domainState, reasonOf } = await import('./app-bound-resources');
-    const { isHomeBody } = await import('./assistant-home-store');
-    for (const { item, index } of resources) {
-      if (item.domain === 'personality') throw invalid('personality keeps its words in the resource itself: there is no file to attach');
-      const key = resourceKeyOf(item.domain, item.key);
-      const bound = await boundAgent(extensionId, name, ['resources'], item.domain).catch((error: unknown) => {
-        if (codeOf(error) === 'failed') throw unreadable(reasonOf(error));
-        throw error;
-      });
-      if (!bound) throw notFound(`No conversation is chosen for "${name}" yet`);
-      if (bound.chatId !== chatId) throw denied('Conversation binding changed');
-      rechecks.push(bound.recheck);
-      const body = await (async () => {
-        const store = (await bound.store()).client;
-        // Found as `bindings.resource` finds one: the domain readable (voice notes excepted, as there), then the resource.
-        const [snapshot, row] = await Promise.all([
-          item.domain === 'voice-notes' ? null : store.snapshot(bound.agentId),
-          store.resource(bound.agentId, item.domain as Exclude<typeof item.domain, 'personality'>, key),
-        ]);
-        await bound.recheck();
-        const readable = snapshot ? domainState(snapshot, item.domain as Exclude<typeof item.domain, 'personality' | 'voice-notes'>) : null;
-        if (readable && readable.state === 'unavailable') return readable;
-        if (readable && readable.state === 'unprepared') return { state: 'unavailable' as const, reason: 'unreadable' as const };
-        if (!row || row.deleted_at) return null;
-        if (row.stale_at) return { state: 'unavailable' as const, reason: 'stale' as const };
-        if (!row.body_item_id) {
-          if (row.data.kind === 'directory') throw invalid('A folder is not a file: attach the files in it');
-          return { state: 'unavailable' as const, reason: 'unreadable' as const };
-        }
-        // A file of the assistant's home on this computer is not a file of the conversation: there is nothing to link.
-        if (isHomeBody(row.body_item_id)) return { state: 'unavailable' as const, reason: 'unreadable' as const };
-        const file = await groupFile(chatId, row.body_item_id);
-        await bound.recheck();
-        // Its body is a file of this very private conversation, or it is not attached.
-        if (file.chatId !== chatId) return { state: 'unavailable' as const, reason: 'access-unverified' as const };
-        return { itemId: file.itemId, version: file.file.version };
-      })().catch((error: unknown) => {
-        if (codeOf(error) === 'invalid') throw error;
-        if (codeOf(error) === 'not-found') return null;
-        return refusedOrUnavailable(error);
-      });
-      if (!body) throw notFound('An attached resource is not among the agent\'s');
-      if ('state' in body) throw unreadable(body.reason);
-      found.set(index, { label: lastName(key), link: groupFileLink(body.itemId, { version: body.version }) });
     }
   }
   return { refs: attach.map((_, index) => found.get(index)!), rechecks };
@@ -261,9 +208,7 @@ const surfaceReportSchema = z.strictObject({
   tabKind: z.string().min(1),
   tabId: z.string().min(1),
   shown: z.strictObject({ chatId: z.string().uuid(), collapsed: z.boolean() }).nullable(),
-  /** 46: the person clicked the host's row (`conversationSurface.header`) — told once to the page beside it (`surfaceIntent`). */
-  intent: z.enum(APP_SURFACE_INTENTS).optional(),
-}).refine((report) => !report.intent || report.shown, { message: 'An intent comes from a conversation drawn beside the page' });
+});
 
 /** Trusted renderer only, not an App bridge verb. True when what the App's pages hear changed. */
 export function reportConversationSurface(input: unknown): boolean {
@@ -307,40 +252,7 @@ export async function appBindingSurface(extensionId: string, page: { tabName: st
   const bound = await boundConversation(extensionId, name, 'surface').catch(() => null);
   const shown = shownHere();
   if (!bound || !shown || shown.chatId !== bound.chatId) return unbound;
-  // 46: a page of the host's own over the App's page in this panel (app-host-layers.ts), for this account; never which.
-  const hostPage = hostLayerOf(extensionId, bound.ownerId) !== null;
-  return { name, state: 'bound', layout: 'side-panel', panel: { collapsed: shown.collapsed, inset: { ...CONVERSATION_SURFACE_PANEL_INSET }, hostPage } };
-}
-
-/** The row an App declared above its conversation (`contributes.conversationSurface.header`, 46); none: it declared none. */
-export function conversationSurfaceHeader(manifest: ExtensionManifest): 'assistant' | null {
-  return manifest.contributes.conversationSurface?.header ?? null;
-}
-
-/**
- * 46: whether the person's click in the host's row (`intent`) may be told to this App's page: the App declared that row, and
- * its bound conversation — the current account's own choice, granted, a member — is the account's private chat with its own
- * assistant (the rule `work` stands on), all of it the same after the wait. Anything else: not told.
- */
-export async function surfaceIntentHolds(extensionId: string): Promise<boolean> {
-  const { manifest } = extensionsService().get(extensionId);
-  const name = conversationSurfaceBinding(manifest);
-  if (!name || conversationSurfaceHeader(manifest) !== 'assistant') return false;
-  try {
-    const bound = await boundConversation(extensionId, name, 'surface');
-    if (!bound) return false;
-    const { token } = await account();
-    await ownAssistantOfChat(token, bound.ownerId, bound.chatId);
-    await bound.recheck();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** What the page beside the conversation hears once after such a click: its answer now, with the intent; else nothing. */
-export function withIntent(surface: AppBindingSurface, intent: AppSurfaceIntent | undefined): AppBindingSurface {
-  return intent && surface.state === 'bound' ? { ...surface, intent } : surface;
+  return { name, state: 'bound', layout: 'side-panel', panel: { collapsed: shown.collapsed, inset: { ...CONVERSATION_SURFACE_PANEL_INSET } } };
 }
 
 /**
@@ -358,30 +270,6 @@ export async function setBindingSurfacePanel(
   if (surface.state !== 'bound' || surface.layout !== 'side-panel') return surface;
   if (surface.panel.collapsed !== collapsed) await ask(collapsed);
   return { name, state: 'bound', layout: 'side-panel', panel: { ...surface.panel, collapsed } };
-}
-
-/**
- * #1927 (48) `intent` told once to the page drawn beside the bound conversation (`onSurface`), its panel first expanded and
- * any host page over it closed (`uncover`), as for the row's `profile`: only a page the person works that
- * `appBindingSurface` answers `bound` now — every other page, and every page while the window draws nothing there, hears
- * nothing. True: a page was told.
- */
-export async function tellSurfaceIntent(
-  extensionId: string,
-  intent: AppSurfaceIntent,
-  pages: readonly { tabName: string; tabId: string; person: boolean; uncover(): Promise<unknown>; tell(surface: AppBindingSurface): boolean }[],
-): Promise<boolean> {
-  const name = conversationSurfaceBinding(extensionsService().get(extensionId).manifest);
-  if (!name) return false;
-  let told = false;
-  for (const page of pages) {
-    if (!page.person) continue;
-    const surface = await appBindingSurface(extensionId, page, { name }).catch(() => null);
-    if (surface?.state !== 'bound' || surface.layout !== 'side-panel') continue;
-    if (surface.panel.collapsed || surface.panel.hostPage) await page.uncover();
-    if (page.tell({ ...surface, panel: { ...surface.panel, collapsed: false, hostPage: false }, intent })) told = true;
-  }
-  return told;
 }
 
 /** Trusted App permissions UI only. This is not an App bridge verb. */
@@ -407,7 +295,7 @@ export async function setUnreadBinding(input: unknown): Promise<void> {
   if (args.chatId !== null) await member(token, ownerId, args.chatId);
   await current(ownerId);
   assertAuthority();
-  // The person's own choice: from now on the host never changes it (assistant-app-entry.ts).
+  // The person's own choice.
   extensionsService().setConversationUnreadBinding(ownerId, args.extensionId, args.name, args.chatId, 'person');
 }
 
@@ -424,30 +312,8 @@ export async function grantedUnreadBindings(expectedOwner: string): Promise<Reco
  */
 export async function grantedSurfaceBindings(expectedOwner: string): Promise<Record<string, GrantedSurfaceBinding>> {
   const surfaceSelection = (service: Service, ownerId: string, extensionId: string, name: string) => service.conversationBinding(ownerId, extensionId, name, 'surface');
-  const granted = await grantedBindings(expectedOwner, 'chat:surface', conversationSurfaceBinding, surfaceSelection,
-    (service, ownerId, extensionId, binding): GrantedSurfaceBinding => ({ ...binding, authority: service.conversationSurfaceAuthority(ownerId, extensionId, binding.name), header: null }));
-  // 46: the host's row above the conversation, for an App declaring it, only over the account's own assistant chat. One that
-  // cannot be verified now is drawn without it; the conversation itself is not held back.
-  const service = extensionsService();
-  const wanting = Object.entries(granted).filter(([extensionId]) => conversationSurfaceHeader(service.get(extensionId).manifest) === 'assistant');
-  if (wanting.length === 0) return granted;
-  const { token, ownerId } = await account();
-  if (ownerId !== expectedOwner) throw denied('Account changed');
-  const verdicts = await Promise.all(wanting.map(([, binding]) => ownAssistantOfChat(token, ownerId, binding.chatId).then(() => true, () => false)));
-  await current(ownerId);
-  wanting.forEach(([extensionId, binding], index) => {
-    if (!verdicts[index]) return;
-    try {
-      // The same choice as when it was read, the grant and switch still on (`conversationBinding` refuses otherwise): else
-      // it is drawn without the row (a new read follows).
-      if (surfaceSelection(service, ownerId, extensionId, binding.name)?.handle === binding.handle) {
-        granted[extensionId] = { ...binding, header: 'assistant' };
-      }
-    } catch (error) {
-      if ((error as { code?: string }).code !== 'denied') throw error;
-    }
-  });
-  return granted;
+  return grantedBindings(expectedOwner, 'chat:surface', conversationSurfaceBinding, surfaceSelection,
+    (service, ownerId, extensionId, binding): GrantedSurfaceBinding => ({ ...binding, authority: service.conversationSurfaceAuthority(ownerId, extensionId, binding.name) }));
 }
 
 type Service = ReturnType<typeof extensionsService>;

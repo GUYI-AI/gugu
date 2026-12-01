@@ -4,7 +4,6 @@ import * as path from 'node:path';
 import { z } from 'zod';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
-import { ASSISTANT_APP_ID, pickAssistant } from '@gugu/core/shared/assistantProvision';
 import { triggerConfigSchema } from '@shared/core/automations/config';
 import { appKey } from '@shared/extensions/app-identity';
 import { BINDING_NAME } from '@shared/extensions/unread-binding';
@@ -20,7 +19,9 @@ import {
 } from '@main/core/automations/app-agent-schedules';
 import { currentAccountAccessToken } from './account-token';
 import { extensionsRoot, extensionsService } from './extensions-root';
-import { agentSessionHere, isThisComputer } from './assistant-home-store';
+import { listAgents } from '@gugu/core';
+import { agentsForOwner } from '@gugu/core/local/state/agentOwner';
+import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
 
 /**
  * #1928 (API 43) The schedules of the agent an App's binding is with: `gugu.bindings.schedules` / `onSchedulesChanged`
@@ -33,7 +34,7 @@ import { agentSessionHere, isThisComputer } from './assistant-home-store';
  * selection in between and the answer is `denied`.
  *
  * Where the agent lives decides the path: on this computer, its schedule store directly; living on another computer or in
- * the cloud — the person's assistant too — `elsewhere` (its schedules are read and changed where it lives).
+ * the cloud — `elsewhere` (its schedules are read and changed where it lives).
  *
  * Lifecycle is the host's, not the page's: closing or evicting a page stops only what it was told; disabling or
  * uninstalling the App takes its authority and leaves every schedule as it is (whether that should also pause them is a
@@ -58,17 +59,14 @@ async function current(ownerId: string) {
   if ((await account()).ownerId !== ownerId) throw denied('Account changed');
 }
 
-/** The person's assistant and its home device (`my_app_agent`); null: none. A read that could not be made is `failed`. */
-async function personalAssistantOf(token: string): Promise<{ agentId: string; deviceId: string } | null> {
-  const { data, error } = await createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${token}` } })
-    .rpc('my_app_agent', { p_app_id: ASSISTANT_APP_ID })
-    .abortSignal(AbortSignal.timeout(10_000));
-  if (error) throw coded('failed', 'Could not read the personal assistant');
-  try {
-    return pickAssistant(data);
-  } catch {
-    throw coded('failed', 'Could not verify the personal assistant');
-  }
+/** The agent's one session on this computer, by the roster's binding (none: it does not live here). */
+async function agentSessionHere(ownerId: string, agentId: string): Promise<string | null> {
+  const found = new Set(agentsForOwner(await listAgents(process.env, { includeGuests: true }), ownerId)
+    .filter((agent) => agent.gugu_user_id === agentId)
+    .map((agent) => agent.cache?.[SESSIONPAGE_SESSION_CACHE_KEY])
+    .filter((id): id is string => typeof id === 'string' && id.length > 0));
+  if (found.size > 1) throw Object.assign(new Error('This agent is bound to more than one session here'), { code: 'failed' });
+  return [...found][0] ?? null;
 }
 
 /**
@@ -120,13 +118,7 @@ async function boundAgent(extensionId: string, name: string, action: 'schedules'
   await recheck();
   const home = sessionId ? await agentScheduleHome(sessionId) : null;
   await recheck();
-  const assistant = await personalAssistantOf(token);
-  await recheck();
-  const isAssistant = assistant?.agentId === agentId;
-  // Listed here is not living here: a move away that did not finish cleaning up leaves the person's assistant on this
-  // computer's roster. Its schedule store here is used only while its home is this computer.
-  if (home && (!isAssistant || await isThisComputer(assistant.deviceId))) return { ...reached(agentId), state: 'ready', home };
-  return { state: 'elsewhere' };
+  return home ? { ...reached(agentId), state: 'ready', home } : { state: 'elsewhere' };
 }
 
 function nameOf(input: unknown): string {
