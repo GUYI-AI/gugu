@@ -195,7 +195,8 @@ export type AcpAnnounceSessionInput = {
   credentialRefusal?: string | null;
 };
 
-export type AcpRuntimeClient = ContractClient<AcpApiContract> & {
+/** The private-contract calls both runtime clients carry on top of their public contract. */
+type AcpRuntimePrivateCalls = {
   /**
    * 这条会话此刻attach的适配器进程(连接 key + pid)。**只在私有合同上**,渲染进程看不见进程身份;
    * 宿主转发出来是给会话重开当判据 —— 重开必须证明进程真的换了,而不是「我们调过 stop 了」。
@@ -217,24 +218,8 @@ export type AcpRuntimeClient = ContractClient<AcpApiContract> & {
   /** #3005 Gugu's idle-compaction switch (see idle-compaction-setting.ts). */
   setIdleCompaction(input: { enabled: boolean }): Promise<Record<string, never>>;
 };
-type AcpRuntimeProcessClient = ContractClient<AcpRuntimeApiContract> & {
-  adapterProvenance(input: {
-    sessionId: string;
-  }): Promise<{ connectionKey: string; pid: number | null; closing?: true } | null>;
-  promptDetached(input: {
-    sessionId: string;
-    prompt: PromptInput;
-    steerIfBusy?: boolean;
-  }): Promise<{ requestId: string; queued: boolean; steered?: boolean; declined: boolean; missing?: true; reason?: string }>;
-  waitPromptDetached(input: { requestId: string }): Promise<{ queued: boolean }>;
-  /**
-   * #6396 告诉一条会话一件事:转录里一行 / agent 下一轮的开头(见 SessionManager.announce)。
-   * 这条会话正在起 ⇒ 等它起完再送(宿主这一侧的事实往往就是在它起的那一秒里得出的)。
-   */
-  announceSession(input: AcpAnnounceSessionInput): Promise<{ delivered: boolean }>;
-  /** #3005 Gugu's idle-compaction switch (see idle-compaction-setting.ts). */
-  setIdleCompaction(input: { enabled: boolean }): Promise<Record<string, never>>;
-};
+export type AcpRuntimeClient = ContractClient<AcpApiContract> & AcpRuntimePrivateCalls;
+type AcpRuntimeProcessClient = ContractClient<AcpRuntimeApiContract> & AcpRuntimePrivateCalls;
 type AcpRuntimeProcessHandle = WorkerHandle<AcpRuntimeApiContract>;
 type AcpRuntimeHandle = Omit<AcpRuntimeProcessHandle, 'client'> & {
   readonly client: AcpRuntimeClient;
