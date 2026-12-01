@@ -190,6 +190,17 @@ export class RemoteHostsStore {
       isAssistantHome: (deviceId) => this.device(deviceId)?.assistantHome === true,
       connected: (deviceId) => this.connectionState(deviceId) === 'connected',
     };
+    this._startProjectGroupProjection();
+    subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
+    onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
+    this.attach(findRemoteHostsBridge());
+    // 接上名册之前恢复的上次视图(「还不知道」放行的那一页):名下没有别的机器时此刻就知道了;有的,各台的清单并进项目表时
+    // 重判(projectManager.syncMachineProjects)。
+    appState.navigation.revalidate();
+    this._observeViewedCloudComputer();
+  }
+
+  private _startProjectGroupProjection(): void {
     // 各台机器上的本地项目绑的项目群(群操作、任务卡用;❌ 用它定侧栏有哪些项目)。
     projectGroupsStore.start(
       () => syncedMachineIds(this.hosts.entries()),
@@ -205,12 +216,9 @@ export class RemoteHostsStore {
       ],
       () => sidebarStore.sidebarProjects.map(({ id }) => id)
     );
-    subscribeDeviceSessions(() => runInAction(() => (this.directory = liveDeviceSessions())));
-    onRemoteHostsBridgeChange(() => this.attach(findRemoteHostsBridge()));
-    this.attach(findRemoteHostsBridge());
-    // 接上名册之前恢复的上次视图(「还不知道」放行的那一页):名下没有别的机器时此刻就知道了;有的,各台的清单并进项目表时
-    // 重判(projectManager.syncMachineProjects)。
-    appState.navigation.revalidate();
+  }
+
+  private _observeViewedCloudComputer(): void {
     // #7199 打开云电脑上的会话 = 叫醒它的三件事之一(规定草稿 cloud-computer「休眠与唤醒」):打开 / 切到一条在睡着的云电脑上的
     // 会话就叫醒它,切回窗口时也算一次「打开」。看着的时候它又睡着了 ❌ 再叫(那样它永远睡不着、一直扣积分)。
     // 侧栏列出、点开项目这些只读的看 ❌ 叫醒(那会让每次打开咕咕都把它叫起来)。
