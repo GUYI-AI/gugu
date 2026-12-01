@@ -1,10 +1,8 @@
-import { readAssistantShellBridge } from '@/lib/assistantShellBridge';
 import { observe } from 'mobx';
 import type { Readable } from '@/lib/selectStore';
 import { subscribeToHostTheme } from '../theme/host-theme';
 import { decodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { faceImageUrl, identityFace } from '@/lib/identityFace';
-import { subscribeAssistantPosters } from '@/components/assistantFigure/posters';
 import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 
@@ -58,20 +56,16 @@ export function senderAvatarUrl(
   return faceImageUrl(identityFace({ id: userId, avatar: identity.avatar, type: ownerIsAgent ? 'agent' : identity.type }), 'session-page delivery card');
 }
 
-/** 头像该重读的时刻:身份缓存变了,会话 → 属主那张表变了(新会话开户 / 改名事件),或小鸟的定格画好了。 */
+/** 头像该重读的时刻:身份缓存变了,会话 → 属主那张表变了(新会话开户 / 改名事件),或主题变了。 */
 export function subscribeSenderAvatars(listener: () => void): () => void {
   sessionAgentBindings.start();
   const offIdentities = readIdentityDirectoryBridge()?.subscribe(listener) ?? (() => {});
   const offOwners = observe(sessionAgentBindings.bindings, () => listener());
-  const offPosters = subscribeAssistantPosters(listener);
   const offTheme = subscribeToHostTheme(listener);
-  const offAssistant = readAssistantShellBridge()?.subscribe(listener) ?? (() => {});
   return () => {
     offIdentities();
     offOwners();
-    offPosters();
     offTheme();
-    offAssistant();
   };
 }
 

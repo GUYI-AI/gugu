@@ -52,8 +52,8 @@ export function ChatConversationCard({ chat, name, avatar, isAgent, onClose, onI
   return <ConversationCard
     avatar={chat.kind === 'topic' ? <TopicMark size={44} /> : chat.kind === 'group'
       ? <GroupAvatarControl chatId={chat.id} name={name} settings={chat.status === 'active' ? settings : null} fallbackUrl={avatar}
-          size={44} still testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
-      : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} still />}
+          size={44} testId="conversation-card-avatar" setAvatarUrl={setAvatarUrl} onError={(error) => { if (error) toast(error, 'error') }} />
+      : <Avatar name={name} avatarUrl={avatar} seed={chat.peer_user_id ?? undefined} isAgent={isAgent} size={44} />}
     name={name}
     subtitle={subtitle}
     onRename={room && settings?.can_manage ? async (next) => { if (!(await update({ name: next }))) throw new Error('group rename failed') } : null}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlignJustify, ArrowUp, Check, LayoutGrid, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
@@ -76,7 +76,14 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
   )
 }
 
-export function InstalledItems({ items, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery }: {
+/** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
+function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
+  const groups = new Map<string | undefined, InstalledItem[]>()
+  for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item])
+  return [...groups]
+}
+
+export function InstalledItems({ items, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride, readOnly = false }: {
   items: readonly InstalledItem[]
   loading?: boolean
   error?: boolean
@@ -91,6 +98,10 @@ export function InstalledItems({ items, loading, error, offline, section, layout
   focusId?: string
   query: string
   setQuery: (query: string) => void
+  /** The search box names what it searches when it is not "installed on this device" (a project's own files). */
+  searchLabel?: string
+  /** #1800 Listed only (a project's own files, which each agent reads itself): no managing, rows a shade lighter. */
+  readOnly?: boolean
 }) {
   const { t } = useTranslation('main')
   const [managing, setManaging] = useState(false)
@@ -112,8 +123,8 @@ export function InstalledItems({ items, loading, error, offline, section, layout
   const removable = picked.filter((item) => item.remove && !item.busy)
   const allSelected = shown.length > 0 && picked.length === shown.length
   const phrase = t(`installedManager.names.${section}`)
-  const searchLabel = remoteLabel ? t('installedManager.searchRemote', { device: remoteLabel, section: phrase })
-    : t('installedManager.searchLocal', { section: phrase })
+  const searchLabel = searchLabelOverride ?? (remoteLabel ? t('installedManager.searchRemote', { device: remoteLabel, section: phrase })
+    : t('installedManager.searchLocal', { section: phrase }))
 
   const toggle = (id: string) => setSelected((current) => {
     const next = new Set(current)
@@ -145,7 +156,7 @@ export function InstalledItems({ items, loading, error, offline, section, layout
   }
 
   return (
-    <section className="gg-installed-inventory">
+    <section className="gg-installed-inventory" data-readonly={readOnly || undefined}>
       <div className="gg-installed-bar">
         {managing ? (<>
           <span role="status">{t('installedManager.selected', { count: picked.length })}</span>
@@ -165,8 +176,8 @@ export function InstalledItems({ items, loading, error, offline, section, layout
         </>) : (<>
           <SearchInput type="search" value={query} onChange={(event) => setQuery(event.target.value)} containerClassName="min-w-0 flex-1"
             placeholder={searchLabel} aria-label={searchLabel} disabled={offline || busy} />
-          <Button size="sm" variant="secondary" disabled={offline || loading || error || items.length === 0}
-            onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>
+          {!readOnly && <Button size="sm" variant="secondary" disabled={offline || loading || error || items.length === 0}
+            onClick={() => { setQuery(''); setManaging(true) }}>{t('installedManager.manage')}</Button>}
         </>)}
         <div className="gg-installed-toggle">
           <IconButton aria-label={t('installedManager.grid')} aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')}><LayoutGrid size={16} /></IconButton>
@@ -178,10 +189,13 @@ export function InstalledItems({ items, loading, error, offline, section, layout
           : offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
           : error ? <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>
           : shown.length === 0 ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
-          : <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
-            {shown.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
-              selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
-          </div>}
+          : groupsOf(shown).map(([group, rows]) => <Fragment key={group ?? ''}>
+            {group && <h4 className="gg-installed-group">{group}</h4>}
+            <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
+              {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
+                selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
+            </div>
+          </Fragment>)}
       </div>
       {confirming && <Sheet ariaLabel={t('installedManager.removeTitle', { section: phrase })}
         dimNested zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}>

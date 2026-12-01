@@ -1,13 +1,9 @@
-import { randomUUID,createHash } from 'node:crypto'
-import { assistantWorkLedgerContext,enqueueAssistantWorkMessage } from './assistant-work-ledger'
-import type { AssistantWorkIntent } from '@gugu/core/shared/assistantWorkIntent'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { z } from 'zod'
 import { assistantHomePaths, type AssistantHomeKind } from '@gugu/core/shared/assistantPolicy'
-import type { AssistantProductRules } from '@gugu/core/shared/assistantRulesFormat'
-import { assistantRules } from '../assistant-rules-resolver'
 import { resolveGuguHome } from '@gugu/core/local/state/paths'
 
 export { workReportSchema } from '../../src/session/shared/assistant-work'
@@ -16,8 +12,6 @@ export type { WorkReport, PendingAssistantWork } from '../../src/session/shared/
 type WorkSource = Pick<PendingAssistantWork, 'source_link' | 'source_message_id' | 'source_summary'>
 export type AssistantWorkBinding = { sessionId: string; memoryDir: string; agentId?: string; currentInput?: () => Promise<WorkSource | undefined> }
 const listeners = new Set<() => void>()
-/** A message's recipients that hold it: admitted, or durably queued in their session (it is not resent). */
-const handedOver = new Set(['delivered', 'accepted', 'queued'])
 export function onAssistantWorkChanged(listener: () => void): () => void { listeners.add(listener); return () => { listeners.delete(listener) } }
 const empty = (): { version: 1; items: PendingAssistantWork[]; settled?: PendingAssistantWork[] } => ({ version: 1, items: [] })
 /** How many finished works stay reopenable; older ones are only in the account ledger. */
@@ -223,61 +217,3 @@ export function registerAssistantQuestion(sessionId: string, questionId: string,
   store.confirm(id, [], [], questionId)
 }
 
-/**
- * Wrap only an explicitly identified assistant's dispatcher, before either local or remote routing. The executor report
- * is product wording (#1931): `rules` is the snapshot the caller rendered the rest of this dispatch with; none — the one
- * in use now (assistant-rules-resolver.ts).
- */
-export async function coordinateAssistantAction(binding: AssistantWorkBinding, action: unknown,
-  run: (action: unknown) => Promise<unknown>, rules?: AssistantProductRules): Promise<unknown> {
-  if (!action || typeof action !== 'object' || Array.isArray(action)) return run(action)
-  const record = action as Record<string, unknown>
-  if (record.work_result || record.client_message_id) return run(action)
-  const field = record.action === 'spawn' ? 'prompt' : record.action === 'message' ? 'text' : null
-  if (!field) return run(action)
-  const executorReport = (rules ?? (await assistantRules().available()).rules).texts['executor-report']
-  const store = new AssistantWorkStore(binding.memoryDir)
-  const source = await binding.currentInput?.()
-  const dispatchKey = binding.agentId ? createHash('sha256').update(JSON.stringify([binding.sessionId,record,source])).digest('hex') : undefined
-  const { id, continued } = store.dispatch({ kind: 'executor',...(binding.agentId ? {purpose:record.action==='message'&&record.purpose==='reply'?'reply' as const:'task' as const} : {}),
-    ...(typeof record.source_link === 'string' ? { source_link: record.source_link } : {}),
-    ...source,
-    ...(typeof record.device === 'string' ? { device: record.device } : {}) },
-    Array.isArray(record.to) ? record.to.filter((value): value is string => typeof value === 'string') : [],
-    { workId: typeof record.work_id === 'string' ? record.work_id : undefined, dispatchKey, fresh: record.purpose === 'new', ledgered: binding.agentId !== undefined })
-  let intent:AssistantWorkIntent | undefined
-  const purpose=binding.agentId ? store.purposeOf(id) : undefined
-  if(binding.agentId) {
-    const context=await assistantWorkLedgerContext().catch(error=>{store.uncertain(id);throw error})
-    intent={version:1,assistant_id:binding.agentId,work_id:id,...store.ledgerIntent(id,dispatchKey!),
-      coordinator:{session_id:binding.sessionId,device_id:context.deviceId},
-      title:(typeof record.title==='string' && record.title.trim() ? record.title.trim() : '任务').slice(0,500),
-      ...(typeof record.source_link==='string' ? {source_link:record.source_link} : {}),continuation:continued}
-  }
-  // `purpose` is this host's classification, stored on the work; executors and older hosts never see the field.
-  const forwarded={...record};delete forwarded.purpose
-  const dispatched = field ? { ...forwarded,...(intent ? {assistant_work:intent} : {}), [field]: `${record[field]}\n\n<gugu_work>\n${JSON.stringify({ work_id: id,
-    coordinator: `session:${binding.sessionId}`,...(intent?{assistant_id:intent.assistant_id,purpose}:{}), report: executorReport })}\n</gugu_work>` } : action
-  try {
-    let result = await run(dispatched)
-    if(intent && record.action==='spawn') {
-      const target=(result as {assistant_work_target?:{session_id:string;device_id:string}})?.assistant_work_target
-      if(!target || target.session_id!==intent.child_session_id) throw new Error('Executor host did not prepare an account work seat')
-      const accepted=await enqueueAssistantWorkMessage(intent,(dispatched as Record<string,string>).prompt,[],[{sessionId:target.session_id,deviceId:target.device_id}])
-      result={...(result as object),...accepted}
-    }
-    const out = result as { session_id?: string; recipients?: Array<{ to: string; session_id?: string; status: string; message_id?: string }>; state?: string; question_id?: string }
-    if (record.action === 'spawn' && out?.session_id) store.confirm(id, [out.session_id.startsWith('session:') ? out.session_id : `session:${out.session_id}`], [])
-    else if (record.action === 'message' && out?.recipients?.some(recipient => handedOver.has(recipient.status))) {
-      const delivered = out.recipients.filter(recipient => handedOver.has(recipient.status))
-      store.confirm(id, delivered.map(recipient => recipient.session_id ?? recipient.to), delivered.flatMap(recipient => recipient.message_id ? [recipient.message_id] : []))
-    } else if (out?.state === 'pending' && out.question_id) store.confirm(id, [], [], out.question_id)
-    else store.uncertain(id)
-    return result && typeof result === 'object' ? { ...result, work_id: id } : result
-  } catch (error) {
-    // A failed RPC can have committed at the recipient. Preserve the gap without claiming successful dispatch.
-    if (error && typeof error === 'object' && 'code' in error && error.code === 'device_no_task_runtime') store.blocked(id)
-    else store.uncertain(id)
-    throw error
-  }
-}

@@ -80,7 +80,7 @@ function SampleMessageRow({ message, content, owner, groupedWithPrev, groupedWit
   const mine = senderOf(message) === 'owner';
   const card = message.kind === 'task';
   const avatar = mine
-    ? <Avatar name={owner.name} avatarUrl={owner.avatarUrl} seed={owner.id} size="sm" still />
+    ? <Avatar name={owner.name} avatarUrl={owner.avatarUrl} seed={owner.id} size="sm" />
     : <SampleAgentAvatar name={content.agent.name} />;
   let body: ReactNode;
   if (message.kind === 'task') {
@@ -203,7 +203,7 @@ function SampleTime({ time, mine, inline }: { time: string; mine: boolean; inlin
 /** 群里收到的、一组的第一条:名字 + 「我的 agent」,和 BubbleSender 同一个样子(那一个要查真 agent 的主人)。 */
 function SampleAgentSender({ name }: { name: string }) {
   const { t } = useTranslation('messaging');
-  const hue = memberNameHue({ id: SAMPLE_AGENT_SEED, isAgent: true });
+  const hue = memberNameHue(SAMPLE_AGENT_SEED);
   return (
     <div data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue } as CSSProperties}>
       <span className="msg-sender-name">{name}</span>
@@ -214,5 +214,5 @@ function SampleAgentSender({ name }: { name: string }) {
 
 /** The sample agent's avatar: the same face every agent row draws (no corner mark: an agent's engine is not drawn on its avatar). */
 export function SampleAgentAvatar({ name, size = 32 }: { name: string; size?: number }) {
-  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={size} isAgent still />;
+  return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={size} isAgent />;
 }

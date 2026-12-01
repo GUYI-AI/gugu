@@ -41,6 +41,7 @@ const QWEN_NATIVE_HOME = {
 
 export const qwenSessionBundleDescriptor = {
   injectionMode: 'managed-config-root',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Qwen Code reads $QWEN_HOME/skills with --experimental-skills (index.ts launch flag); a project folder is not verified.' },
   nativeHome: QWEN_NATIVE_HOME,
   configRoot: {
     ...QWEN_NATIVE_HOME,

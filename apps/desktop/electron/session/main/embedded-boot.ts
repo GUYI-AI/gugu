@@ -163,6 +163,9 @@ import { recordedSessionModelOption } from '@main/core/sessions/utils'
 import { sessionArchivalInventory, sessionArchivalState } from '@main/core/sessions/session-archival'
 export { sessionArchivalState as emdashSessionArchivalState, sessionMessageRefused as emdashSessionMessageRefused } from '@main/core/sessions/session-archival'
 import { mcpLibraryService, planLibraryMcpDelivery } from '@main/core/mcp-library/service'
+import { skillLibraryService } from '@main/core/skill-library/service'
+import { LIBRARY_SKILL_EXTENSION_ID } from '@shared/skill-library'
+import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { mcpService } from '@main/core/mcp/services/McpService'
 import type { LibraryMcpServer } from '@shared/mcp-library'
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config'
@@ -442,7 +445,7 @@ function installSessionClearDataShim(): void {
 /** 咕咕 server(server-entry.ts):同一份主进程,没有窗口、没有渲染层。 */
 const HEADLESS_SERVER = process.env.GUGU_SERVER_MODE === '1'
 
-export async function bootEmdashModule(ipcMain: IpcMain, discovery?: Pick<SessionHostBootOptions, 'scheduleDiscovery'>): Promise<void> {
+export async function bootEmdashModule(ipcMain: IpcMain): Promise<void> {
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
   if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
@@ -460,7 +463,6 @@ export async function bootEmdashModule(ipcMain: IpcMain, discovery?: Pick<Sessio
   await bootSessionHostCore({
     hostIpc: composeHostIpc(devWs ? [electronIpc, deviceHost, devWs] : [electronIpc, deviceHost]),
     browserFeatures: true,
-    ...discovery,
   })
 }
 
@@ -487,8 +489,6 @@ export type SessionHostBootOptions = {
   hostIpc: HostIpc
   /** 只有 Electron 窗口宿主为 true:<webview> 准入、扩展桥、内置浏览器分区。无头宿主 false。 */
   browserFeatures: boolean
-  /** The host owns the first-request boundary; ordinary desktop hosts discover immediately. */
-  scheduleDiscovery?: (work: () => Promise<void>) => Promise<void>
 }
 
 /**
@@ -832,8 +832,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
     void warmBundledMise()
     return ensureAgentDependenciesProbed(localDependencyManager)
   }
-  const discovery = options.scheduleDiscovery ? options.scheduleDiscovery(discover) : discover()
-  discovery.catch((e: unknown) => {
+  discover().catch((e: unknown) => {
     log.error('Failed to probe dependencies:', e)
   })
   // @@@3130 GitHub 账号对账**不在这里跑**。它三步里任何一步碰到已有数据都会写加密存储 →
@@ -2217,6 +2216,18 @@ export async function emdashLibraryMcpForSession(sessionId: string): Promise<Emd
     ? new Set((await mcpService.listForAgent(session.providerId, provision?.cwd)).map((server) => server.name))
     : new Set<string>()
   return planLibraryMcpDelivery({ servers, missing, delivery, own })
+}
+
+/**
+ * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能 —— 开着的、它自己(用户级或这个项目里)还没有同名的。
+ * 与 App 的技能同一条路进会话(`extensionSkills`),挂在哪由各家原样决定。
+ */
+export async function emdashLibrarySkillsForSession(sessionId: string): Promise<ExtensionSkill[]> {
+  const session = (await getSessions()).find((row) => row.id === sessionId)
+  if (!session) return []
+  const provision = await emdashSessionProvisionInput({ projectId: session.projectId, sessionId })
+  const { skills } = await skillLibraryService.forSession(session.providerId, provision?.cwd)
+  return skills.map((skill) => ({ extensionId: LIBRARY_SKILL_EXTENSION_ID, name: skill.name, description: skill.description, dir: skill.dir }))
 }
 
 /** 包建好以后记下这一次的送达事实(`/mcp` 面板读它)。 */

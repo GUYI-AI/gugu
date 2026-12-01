@@ -939,3 +939,144 @@ it('a check that ran out of time keeps the saved protocols it could not decide, 
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.endpoints.map(({ protocol }) => protocol).sort()).toEqual(['anthropic-messages', 'gemini-generate-content', 'openai-responses']);
 });
+
+it('manages connection settings and stages catalog changes until the connection is saved', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'enabled-model' }] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['catalog-model', 'enabled-model'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const dialog = page.getByTestId('custom-model-dialog');
+  await expect.element(dialog.getByTestId('custom-model-address-0')).toBeVisible();
+  await expect.element(dialog.getByTestId('custom-model-key')).toBeVisible();
+  // What editing one model shows stays: the provider, and the line saying what the address takes.
+  await expect.element(dialog.getByTestId('custom-model-provider')).toBeVisible();
+  await expect.element(dialog.getByTestId('custom-model-recognized')).toBeVisible();
+  // A model that thinks with no level checked gets the same hint as in one model's form.
+  await expect.element(dialog.getByTestId('custom-model-effort-hint')).toBeVisible();
+  const picker = dialog.getByTestId('custom-model-picker');
+  const search = picker.getByRole('combobox');
+  const existing = picker.getByRole('button', { name: 'Remove enabled-model' });
+  await expect.element(existing).toBeVisible();
+  const option = page.getByRole('option', { name: 'catalog-model', exact: true });
+  await search.hover();
+  expect(option.query()).toBeNull();
+  await expect.element(search).toHaveAttribute('aria-expanded', 'false');
+  await userEvent.click(search);
+  expect(document.activeElement).toBe(search.element());
+  await expect.element(option).toHaveAttribute('aria-selected', 'false');
+  await option.hover();
+  await dialog.getByTestId('custom-model-key').hover();
+  await until('the list closes after the pointer leaves the picker', () => option.query() === null);
+  await search.hover();
+  expect(option.query()).toBeNull();
+  await userEvent.click(search);
+  await userEvent.fill(search, 'catalog');
+  expect(page.getByRole('option', { name: 'enabled-model', exact: true }).query()).toBeNull();
+  await userEvent.click(option);
+  const chip = picker.getByRole('button', { name: 'Remove catalog-model' });
+  await expect.element(chip).toBeVisible();
+  await expect.element(option).toHaveAttribute('aria-selected', 'true');
+  await userEvent.click(chip);
+  expect(chip.query()).toBeNull();
+  await userEvent.click(search);
+  await expect.element(option).toHaveAttribute('aria-selected', 'false');
+  await userEvent.keyboard('{Escape}');
+  expect(dialog.getByRole('combobox', { name: 'Configure models' }).query()).toBeNull();
+  await userEvent.click(search);
+  await userEvent.click(option);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(existing).toBeVisible();
+  expect(state.saved).toBeNull();
+  await userEvent.click(dialog.getByTestId('custom-model-save'));
+  await until('the connection editor closes', () => dialog.query() === null);
+  expect(state.saved?.models).toEqual([...connection.models, { id: 'catalog-model' }]);
+  expect(state.saved?.disabledModels).toEqual([]);
+  // As editing one model does (dev): the saved key at the saved address is asked about the connection's first model.
+  expect(state.probes[0]).toEqual({ connectionId: connection.id, baseUrl: 'https://provider.test/v1', modelId: 'enabled-model' });
+});
+
+
+it('applies advanced changes to all selected models and preserves their other settings', async () => {
+  const connection = { ...record(), keySaved: true, models: [
+    { id: 'first', image: true, efforts: ['low'] as const, defaultEffort: 'low' as const },
+    { id: 'second', image: false, efforts: ['high'] as const, defaultEffort: 'high' as const },
+  ].map(model => ({ ...model, efforts: [...model.efforts] })), disabledModels: [{ id: 'disabled', image: false }] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second', 'disabled'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const dialog = page.getByTestId('custom-model-dialog');
+  const advanced = dialog.getByTestId('custom-model-advanced');
+  await expect.element(advanced.getByText('Advanced configuration', { exact: true })).toBeVisible();
+  expect(advanced.element().querySelector('summary')).toBeNull();
+  expect(advanced.getByRole('combobox', { name: 'Model name' }).query()).toBeNull();
+  const protocol = advanced.getByTestId('custom-model-custom-protocol');
+  await expect.element(protocol).toBeVisible();
+  const protocolRow = protocol.element().parentElement!;
+  // The same order as one model's form: the thinking options, Fast, then Custom protocol with its routes under it.
+  expect(protocolRow.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.fast'));
+  await userEvent.click(protocol);
+  const routes = advanced.getByTestId('custom-model-routes');
+  await expect.element(routes).toBeVisible();
+  expect(protocolRow.nextElementSibling).toBe(routes.element());
+  await userEvent.click(protocol);
+  expect(routes.query()).toBeNull();
+  const image = advanced.getByRole('checkbox', { name: 'Image input', exact: true });
+  await expect.element(image).toHaveAttribute('aria-checked', 'mixed');
+  await userEvent.click(image);
+  await userEvent.click(advanced.getByRole('combobox', { name: translateSessionMessage('customModels.defaultEffort') }));
+  for (const level of ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] as const) {
+    const name = translateSessionMessage(level === 'auto' ? 'customModels.effortAuto' : `customModels.effort.${level}`);
+    await expect.element(page.getByRole('option', { name, exact: true })).toBeVisible();
+  }
+  await userEvent.click(page.getByRole('option', { name: 'Medium', exact: true }));
+  await userEvent.click(advanced.getByRole('button', { name: '128K', exact: true }));
+  await userEvent.click(advanced.getByRole('checkbox', { name: translateSessionMessage('customModels.fast'), exact: true }));
+  expect(state.saved).toBeNull();
+  await userEvent.click(dialog.getByTestId('custom-model-save'));
+  await until('the bulk configuration is saved', () => state.saved !== null);
+  expect(state.saved?.models).toMatchObject([
+    { id: 'first', image: true, fast: true, contextWindow: 131_072, efforts: ['low', 'medium'], defaultEffort: 'medium' },
+    { id: 'second', image: true, fast: true, contextWindow: 131_072, efforts: ['medium', 'high'], defaultEffort: 'medium' },
+  ]);
+  expect(state.saved?.disabledModels).toEqual(connection.disabledModels);
+});
+
+it('sets the max context of all selected models the way one model form does', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'first' }, { id: 'second', contextWindow: 400_000 }] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const advanced = page.getByTestId('custom-model-dialog').getByTestId('custom-model-advanced');
+  await userEvent.click(advanced.getByRole('button', { name: '300K', exact: true }));
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the max context is saved', () => state.saved !== null);
+  expect(state.saved?.models).toMatchObject([
+    { id: 'first', contextWindow: 300_000, contextLengths: [300_000], defaultContextLength: 300_000 },
+    { id: 'second', contextWindow: 400_000, contextLengths: [300_000], defaultContextLength: 300_000 },
+  ]);
+});
+
+it('shows a setting the selected models disagree on as a dash, not as unchecked', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'first', image: true }, { id: 'second', image: false }] };
+  state.rows = [connection];
+  state.probe = { endpoints: connection.endpoints, models: ['first', 'second'], failures: [] };
+  render(<CustomModelsGroup />);
+  await userEvent.click(page.getByRole('button', { name: 'Manage models', exact: true }));
+  const advanced = page.getByTestId('custom-model-dialog').getByTestId('custom-model-advanced');
+  const mixed = advanced.getByRole('checkbox', { name: 'Image input', exact: true });
+  const checked = advanced.getByRole('checkbox', { name: 'Tool calling', exact: true });
+  await expect.element(mixed).toHaveAttribute('aria-checked', 'mixed');
+  await expect.element(checked).toHaveAttribute('aria-checked', 'true');
+  const box = (locator: typeof mixed) => {
+    const element = locator.element();
+    const mark = element.querySelector<SVGElement>('[data-slot=checkbox-indicator] svg');
+    return { fill: getComputedStyle(element).backgroundColor, mark: mark ? mark.getBoundingClientRect().width > 0 : false, glyph: mark?.innerHTML ?? '' };
+  };
+  // The dash sits on the same fill as a checked box, and it is not the check mark.
+  expect(box(mixed).mark).toBe(true);
+  expect(box(mixed).fill).toBe(box(checked).fill);
+  expect(box(mixed).glyph).not.toBe(box(checked).glyph);
+});

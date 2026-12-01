@@ -73,10 +73,9 @@ export const firstRunArriving = (): FirstRunState => state;
  */
 export function firstRunAtBoot(
   browserFeatures: boolean,
-  steps: { note: (userData: string) => unknown; start: () => Promise<void>; ensure?: () => Promise<unknown> } = {
+  steps: { note: (userData: string) => unknown; start: () => Promise<void> } = {
     note: noteFirstRunProfile,
     start: runFirstRunApps,
-    ensure: async () => (await import('../../../../assistant-rules-root')).ensureAssistantApp('start'),
   }
 ) {
   return {
@@ -89,17 +88,10 @@ export function firstRunAtBoot(
         log.warn('first-run: could not note whether this profile is new; no first-run Apps this start', { error: String(error) });
       }
     },
-    /**
-     * Once this start's Apps are up: the set's go, in the background (the boot does not wait for it). Then, for a profile
-     * the set no longer runs for, the assistant App where its assistant needs it (#1931, assistant-app-ensure.ts).
-     */
+    /** Once this start's Apps are up: the set's go, in the background (the boot does not wait for it). */
     start(): void {
       if (!browserFeatures) return;
-      void steps
-        .start()
-        .catch((error: unknown) => log.warn('first-run: could not start', { error: String(error) }))
-        .then(() => steps.ensure?.())
-        .catch((error: unknown) => log.warn('first-run: the assistant App check could not run', { error: String(error) }));
+      void steps.start().catch((error: unknown) => log.warn('first-run: could not start', { error: String(error) }));
     },
   };
 }

@@ -1,17 +1,6 @@
-import { BODY_COLORS } from '../components/assistantFigure/engine/identity'
-import { resolveAssistantLook, type AssistantLook } from '../components/assistantFigure/look'
-import { avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
-import { isLookAvatarUrl } from '@gugu/core/shared/ui/agentFace.mjs'
+import { BODY_COLORS, avatarColorIndex } from '@gugu/core/shared/ui/avatarPalette.mjs'
 
-/** Follow each generated avatar's existing main colour; uploaded images keep their identity hue. */
-export function memberNameHue({ id, avatar, isAgent, assistantLook }: {
-  id: string | null
-  avatar?: string | null
-  isAgent: boolean
-  assistantLook?: AssistantLook
-}): number {
-  const identityHue = BODY_COLORS[resolveAssistantLook(id, avatar).color].hue
-  if (!id?.trim() || (avatar != null && (!isAgent || !isLookAvatarUrl(avatar)))) return identityHue
-  if (isAgent && assistantLook) return BODY_COLORS[assistantLook.color].hue
-  return BODY_COLORS[avatarColorIndex(id)].hue
+/** A member's name takes the identity hue of its stable id (the hue its generated default face is drawn in); no id, the first. */
+export function memberNameHue(id: string | null | undefined): number {
+  return BODY_COLORS[id?.trim() ? avatarColorIndex(id) : 0].hue
 }
