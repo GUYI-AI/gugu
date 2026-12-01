@@ -1,5 +1,5 @@
 import * as fs from 'node:fs/promises';
-import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
+import { canonicalPath, placeUnder } from '@gugu/session-core/files';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, shell, type WebContents } from 'electron';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
