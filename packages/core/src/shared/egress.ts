@@ -15,9 +15,8 @@
  */
 
 import { anySignal } from './anySignal'
-import { runtimeEgress } from './egress/runtime'
+import { runtimeBackend } from './egress/runtime'
 import { networkResponse } from './egress/response'
-export { runtimeEgress } from './egress/runtime'
 
 /** `connect`: no usable connection to the target (name lookup, refusal, reset). The rest name who to look at. */
 export type EgressErrorKind = 'connect' | 'proxy' | 'proxy-auth' | 'tls' | 'timeout'
@@ -178,6 +177,11 @@ export function installEnvironmentFetch(impl: EnvironmentFetch): void {
 export function fetchWithEnv(env: EgressEnvironment, input: string | URL | Request, init?: EgressFetchInit): Promise<Response> {
   if (!environmentFetch) throw new Error('egress: environment transport is not installed')
   return environmentFetch(env, input, init)
+}
+
+/** Browser runtimes already own their proxy and certificate policy. */
+export function runtimeEgress(): Egress {
+  return createEgress(runtimeBackend())
 }
 
 /**
