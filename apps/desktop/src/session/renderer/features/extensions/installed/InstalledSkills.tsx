@@ -3,13 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { BookOpen, Plus } from '@/lib/icons'
 import { platform } from '@/platform'
 import { Button as MarketButton } from '@renderer/lib/ui/button'
-import { useLibraryHost } from '@renderer/features/library/library-host'
+import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
+import { useReplica } from '@/lib/replica'
 import { notify } from '@/lib/notices'
 import { rpc } from '@renderer/lib/ipc'
 import { useManagementAgents } from '@renderer/lib/stores/use-agents'
 import type { LibrarySkill } from '@shared/skill-library'
 import type { InstalledItem } from './installed-item'
-import { useSkillLibrary } from './use-skill-library'
+import { libraryAppSkills, useSkillLibrary } from './use-skill-library'
 
 type Render = (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean }) => ReactNode
 
@@ -45,13 +46,16 @@ export function useSkillSource(): (skill: LibrarySkill) => string {
 }
 
 /** The 技能 section on this device: every enabled skill goes into every agent's sessions (#1800). */
-export function InstalledSkills({ render }: { render: Render }) {
+export function InstalledSkills({ render, onOpenApp }: { render: Render; onOpenApp: (extensionId: string) => void }) {
   const { t } = useTranslation('main')
   const host = useLibraryHost()
   const library = useSkillLibrary()
   const sourceOf = useSkillSource()
+  const apps = useReplica(libraryAppSkills, [keepLibraryHost(host).key], { read: host.remote?.online !== false })
   const reading = library.list
-  if (reading.state !== 'value') return render([], { loading: reading.state === 'unknown', error: reading.state === 'error' })
+  if (reading.state !== 'value' || apps.state === 'unknown') {
+    return render([], { loading: reading.state === 'unknown' || apps.state === 'unknown', error: reading.state === 'error' })
+  }
   const items = reading.value.map((skill): InstalledItem => ({
     id: skill.id,
     name: skill.name,
@@ -67,6 +71,17 @@ export function InstalledSkills({ render }: { render: Render }) {
     // A harness's own skill stays its own: it can be turned off here, not deleted.
     remove: skill.source.kind === 'harness' ? undefined : () => library.remove(skill.id),
   }))
+  // An App's skills come and go with the App: listed under their own heading, opened onto the App's page, no switch here.
+  // Before the App skills are read there are none to show; a failed read is said as that group's only row.
+  const appGroup = t('installedManager.appSkills')
+  if (items.length > 0 && apps.state === 'value' && apps.value.length > 0) for (const item of items) item.group = t('installedManager.librarySkills')
+  if (apps.state === 'value') for (const skill of apps.value) items.push({
+    id: `app:${skill.extensionId}:${skill.name}`, name: skill.name, icon: skillIcon, group: appGroup,
+    // The group heading says how these are managed; a row says only which App it came with.
+    version: skill.app,
+    open: () => onOpenApp(skill.extensionId),
+  })
+  if (apps.state === 'error') items.push({ id: 'app:error', name: t('installedManager.appSkillsFailed'), icon: skillIcon, group: appGroup })
   return render(items, {})
 }
 

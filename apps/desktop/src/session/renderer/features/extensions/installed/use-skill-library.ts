@@ -1,13 +1,20 @@
 import { replica, useReplica } from '@/lib/replica'
 import { keepLibraryHost, libraryHostOf, useLibraryHost } from '@renderer/features/library/library-host'
 import type { LibraryMcpProjectServer } from '@shared/mcp-library'
-import type { LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library'
+import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library'
 
 /** #1800 The skill library of a library host (@@@client-state-model). No push: `refresh` reads it again. */
 export const librarySkills = replica({
   name: 'librarySkills',
   scope: 'device',
   read: (_owner: string, hostKey: string): Promise<LibrarySkill[]> => libraryHostOf(hostKey).skillLibrary.list(),
+})
+
+/** The skills that machine's enabled Apps bring (#1800: shown beside the library, managed on each App's page). */
+export const libraryAppSkills = replica({
+  name: 'libraryAppSkills',
+  scope: 'device',
+  read: (_owner: string, hostKey: string): Promise<AppSkill[]> => libraryHostOf(hostKey).skillLibrary.appSkills(),
 })
 
 /** The projects on that machine: the Marketplace 「项目」 group lists them, read only. */

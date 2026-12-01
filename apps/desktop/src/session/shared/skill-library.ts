@@ -20,6 +20,9 @@ export type LibrarySkillSource =
 export type LibrarySkill = { id: string; name: string; description: string; dir: string; source: LibrarySkillSource; enabled: boolean };
 
 /** 项目里的一个技能:`root` 是相对项目目录的那一层(如 `.claude/skills`),`readers` 是在那里读它的几家。 */
+/** A skill an installed, enabled App brings: it reaches every session with the App and is managed on the App's page. */
+export type AppSkill = { extensionId: string; app: string; name: string; description: string };
+
 export type ProjectSkill = { name: string; description: string; dir: string; root: string; readers: string[] };
 
 /**

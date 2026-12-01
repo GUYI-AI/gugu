@@ -1,5 +1,8 @@
 import type { LibraryMcpProjectServer } from '@shared/mcp-library';
-import type { LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
+import type { AppSkill, LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
+import { join } from 'node:path';
+import { readExtensionSkills } from '../../../../extension-session-mcp';
+import { extensionsService } from '../extensions/extensions-root';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listPlugins } from '../agents/plugin-registry';
 import { mcpLibraryService } from '../mcp-library/service';
@@ -23,6 +26,14 @@ export const skillLibraryController = createRPCController({
   setEnabled: (id: string, enabled: boolean): Promise<void> => skillLibraryService.setEnabled(id, enabled),
   addFolder: (path: string): Promise<LibrarySkill> => skillLibraryService.addFolder(path),
   remove: (id: string): Promise<void> => skillLibraryService.remove(id),
+  /** The skills enabled Apps bring, read the way sessions read them (`readExtensionSkills`); listed, never toggled here. */
+  appSkills: async (): Promise<AppSkill[]> => {
+    const service = extensionsService();
+    return service.list().extensions
+      .filter(({ manifest }) => manifest.contributes.skills && service.isEnabled(manifest.id))
+      .flatMap(({ manifest, rootDir }) => readExtensionSkills(manifest.id, join(rootDir, manifest.contributes.skills!), () => {})
+        .map(({ name, description }) => ({ extensionId: manifest.id, app: manifest.name, name, description })));
+  },
   projects: async (): Promise<{ id: string; name: string }[]> => readProjects().map((one) => ({ id: one.id, name: one.name })),
   projectSkills: (projectId: string): Promise<ProjectFolderReading<ProjectSkill>[]> =>
     eachFolder(projectId, (dir) => skillLibraryService.projectSkills(dir)),

@@ -78,7 +78,7 @@ export const InstalledManager = observer(function InstalledManager({
           <ProjectReadOnly section={section as 'connectors' | 'skills'} projectId={projectId}
             deviceLabel={deviceId ? machine.label : t('installedManager.thisComputer')} layout={layout} setLayout={setLayout} />
         ) : section === 'skills' ? (
-          <InstalledSkills render={renderItems} />
+          <InstalledSkills render={renderItems} onOpenApp={openApp} />
         ) : section === 'agents' ? (
           <InstalledAgents render={renderItems} onOpenAgent={openAgent} />
         ) : section === 'apps' ? (
