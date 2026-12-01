@@ -317,7 +317,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       channel.on('broadcast', { event: '*' }, () => markRealtimeChannelEvent(channel))
       channel.subscribe(handleSubscribeStatus)
     })
-    .catch((error) => {
+    .catch((error: unknown) => {
       setRegistryStatus(id, 'auth_error', errorMessage(error))
       console.error(`[Realtime] ${entry.label} auth error`, error)
       scheduleReconnect(id)
@@ -344,7 +344,7 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
           }
           markRemoveChannelFailure(id, entry?.label ?? id, status)
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           markRemoveChannelFailure(id, entry?.label ?? id, error)
         })
     } catch (error) {
@@ -592,7 +592,7 @@ function retryNow(id: string): void {
   setRegistryStatus(id, 'reconnecting', current.lastError)
   void current.channel
     .unsubscribe()
-    .catch((error) => {
+    .catch((error: unknown) => {
       console.error(`[Realtime] ${current.label} retry unsubscribe error`, error)
     })
     .finally(() => {
