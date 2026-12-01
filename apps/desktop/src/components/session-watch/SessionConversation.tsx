@@ -13,7 +13,7 @@ import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { PhoneTaskDraftRecovery } from '../../mobile/local-agent/PhoneTaskDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
 import { machineRpc } from './sessionpage-rpc'
-import { assistantTimelineClient, readConversationFile } from '@/components/assistant/assistantTimelineClient'
+import { sessionTimelineClient, readConversationFile } from '@/components/session-watch/sessionTimelineClient'
 import type { ChatCommands, ChatView } from '@gugu/session-chat-ui'
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components'
 import { MessageProvider } from '@gugu/session-ui/react/components'
@@ -21,9 +21,7 @@ import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { appendToDraft } from '@/store/chatContext'
 import { useLocale } from '@/i18n'
 import type { ExistingSessionModel } from './CreateTarget'
-import { PhoneAttachmentMenuBar } from '../../mobile/composer/PhoneAttachmentMenuBar'
 import { creationSkillInput } from './create-skill-draft'
-import { useTranslation } from 'react-i18next'
 import { useTheme } from '@/store/theme'
 import { useSessionConversationDraft } from './use-session-conversation-draft'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -50,7 +48,6 @@ import { followConversationLink } from '@/lib/followConversationLink'
 import { openMessageSender } from '@/lib/openMessageSender'
 import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
-import { Plus } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
@@ -76,7 +73,7 @@ import { markNeedsYouTaskSeen } from '@/components/needsYou/useNeedsYouTasks'
 import { rendererLogger } from '@/lib/log'
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
-export function SessionConversation({ timeline, deviceId, sessionId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true, appPanel = false,
+export function SessionConversation({ timeline, deviceId, sessionId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
   machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, pendingSends, sending, agentWorking,
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   queueReady = false, unseen = false, timelineUnavailable = false,
@@ -89,8 +86,6 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   unseen?: boolean
   /** The session is on this computer: read it over IPC (see `machineRpc`). */
   local?: boolean; nativeRecord?: boolean; hostReachable?: boolean; machineLabel?: string
-  /** owner 11-12 Over an App's panel: the assistant chat's composer — its placeholder and 「+」, no model, effort or permission. */
-  appPanel?: boolean
   startupPrompt?: import('@gugu/session-chat-ui').PendingPrompt | null
   sessionRuntime: SessionpageSessionSummary['runtime']; respondingItemId: string | null
   onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, files?: TurnFileRef[], annotations?: TurnAnnotation[]) => Promise<void>
@@ -107,10 +102,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   queueReady?: boolean
 }) {
   const { resolvedLocale } = useLocale()
-  const { t: ta } = useTranslation('assistant')
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
-  const localClient = local ? assistantTimelineClient(true) : null
+  const localClient = local ? sessionTimelineClient(true) : null
   const reading = useNativeConversationRead(deviceId, phoneHost ? undefined : sessionId, visibility.shown, () => timeline.turns)
   useMarkSeenWhenShown(useMemo(() => ({
     seen: !unseen,
@@ -162,7 +156,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     onDraftApplied?.()
   }, [draft, onDraftApplied, draftText, setDraftText])
   const options = useConversationOptions(sessionRuntime === 'pty' ? null : { deviceId, sessionId, local, phoneHost, reachable: hostReachable }, harness ? engineLabel(harness) : agentName, mobile)
-  const workOwnsPermissions = mobile && permissionsInWork && !!composerControls && !appPanel
+  const workOwnsPermissions = mobile && permissionsInWork && !!composerControls
     && !!options.props.onPermissionModeChange && Object.keys(options.props.permissionModeOptions ?? {}).length > 0
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
@@ -387,8 +381,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     {phoneHost ? <PhoneTaskDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-    <AgentConversationComposer {...(appPanel ? panelComposerOptions(options.props) : options.props)} {...queue.props} {...(appPanel || composerControls ? {} : lockedHarness(harness))}
-      permissionModeOptions={workOwnsPermissions || appPanel ? null : options.props.permissionModeOptions}
+    <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
+      permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
       renderPhoneHeader={composerControls ? modelControl => composerControls(modelControl, {
         options: options.props.modelOptions, selected: options.props.selectedModel, onPick: options.props.onModelChange, onOpen: options.props.onModelMenuOpen,
         effortOptions: options.props.effortOptions, selectedEffort: options.props.selectedEffort, defaultEffort: options.props.defaultEffort,
@@ -396,8 +390,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
         fastModePending: options.fastModePending,
         ...(workOwnsPermissions ? { permissionModeOptions: options.props.permissionModeOptions,
           selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
-      }, skillDraft) : mobile && appPanel ? () => <PhoneAttachmentMenuBar conversationKey={`${deviceId}:${sessionId}`} disabled={sending} onOpen={() => input.current?.click()} /> : undefined}
-      placeholder={appPanel ? ta('chat.placeholder', { name: agentName }) : undefined} queuedPrompts={[...queue.props.queuedPrompts, ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true })),
+      }, skillDraft) : undefined}
+      queuedPrompts={[...queue.props.queuedPrompts, ...localInputs.filter(input => !input.failure).map(input => ({ id: input.id, text: input.text, origin: 'manual' as const, locked: true })),
       ...[...waitingInputs].filter(([id]) => !queue.props.queuedPrompts.some(prompt => prompt.id === id) && !localInputs.some(input => input.id === id)).map(([id, input]) => ({ id, text: input.text, origin: 'manual' as const, locked: true }))]} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={!sending && !stopping && (!!composerDraft.text.trim() || attachments.length > 0 || annotationItems.length > 0)}
       onStop={agentWorking ? onStop : undefined} editorApiRef={receiveEditor} editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline' }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
@@ -407,8 +401,8 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
         onRemove={id => { if (!inFlight.current) { const imageId = annotationImageId(id); uploads.forget(imageId); setAttachments(current => current.filter(file => file.id !== imageId)) } }} /> : null}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
       onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      onAttach={mobile && (composerControls || !appPanel) ? () => input.current?.click() : undefined}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} glyph={appPanel ? <Plus /> : undefined} onPickFile={() => input.current?.click()} />} />
+      onAttach={mobile ? () => input.current?.click() : undefined}
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} mobile={false} onPickFile={() => input.current?.click()} />} />
   </>
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
     <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : undefined} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
@@ -422,11 +416,6 @@ function withoutWaiting(view: LifeView | null, waiting: ReadonlyMap<string, unkn
   if (!view || !waiting.size || !view.pending.items.some(item => waiting.has(item.messageId))) return view
   const items = view.pending.items.filter(item => !waiting.has(item.messageId))
   return { ...view, pending: { ...view.pending, count: items.length, items } }
-}
-
-/** The assistant chat's composer over an App's panel keeps only the line above it (a failed read); model, effort, permission go. */
-function panelComposerOptions(props: ReturnType<typeof useConversationOptions>['props']) {
-  return props.notice ? { notice: props.notice } : {}
 }
 
 /** 模型左边那颗锁着的 harness 标(桌面会话页同一颗);不知道 harness 时照旧不画。 */

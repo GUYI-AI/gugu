@@ -6,7 +6,6 @@ import { resolveSession } from '@main/core/projects/utils';
 import { db } from '@main/db/client';
 import { sessions, messages } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { taskExchangeRecorded } from '../session-timeline/task-exchanges';
 import { activitySignal } from '../activity/signals';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { conversationLink, parseConversationLink } from '@gugu/core/shared/ui/guguLink';
@@ -409,9 +408,8 @@ function persistDeliveredSessionDirect(
   sessionDirectAccepted(params.sessionId, message);
 }
 
-/** A session-direct message its recipient accepted: the task exchange views and the delivery activity hear of it. */
+/** A session-direct message its recipient accepted: the delivery activity hears of it. */
 export function sessionDirectAccepted(sessionId: string, message: { id: string; text: string }): void {
-  taskExchangeRecorded(sessionId);
   recordDeliveryActivity(sessionId, message);
 }
 
