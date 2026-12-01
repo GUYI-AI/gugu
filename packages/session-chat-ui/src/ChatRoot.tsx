@@ -53,7 +53,7 @@ import { SelfIdentityProvider } from './lib/self-identity';
 import { SenderAvatarProvider } from './lib/sender-avatar';
 import { AppNameProvider } from './lib/app-name';
 import { ChatNameProvider } from './lib/chat-name';
-import { CHAT_COMPOSER_EDGE_FADE_PX } from './layout-geometry';
+import { createComposerLayout } from './chat-root/composer-layout';
 import { itemScrollTarget } from './core/scroll-to-item';
 import { collectSubagentRoster } from './lib/subagent-roster';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
@@ -124,9 +124,6 @@ import { vars } from './styles/theme.css';
 // against this capped, centered canvas — matching the desktop composer width.
 const DEFAULT_CONTENT_CLASS = defaultContentClass;
 
-// Vertical breathing room added above the first row and below the last row.
-const TRANSCRIPT_VERTICAL_PADDING = 32;
-
 // Idle-time prefetch: how many rows beyond the overscan window to pre-measure
 // during requestIdleCallback slices. Rows ahead in scroll direction get a
 // larger budget; behind get a smaller one.
@@ -166,12 +163,6 @@ export type ComposerPlacement = 'bottom' | 'center';
 export type ComposerPlacementOptions = {
   animate?: boolean;
 };
-
-function resolveComposerPlacement(
-  value: ComposerPlacement | (() => ComposerPlacement) | undefined
-): ComposerPlacement {
-  return value === undefined ? 'bottom' : typeof value === 'function' ? value() : value;
-}
 
 function findLastUserMessageId(turns: readonly TranscriptTurn[]): string | null {
   for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex--) {
@@ -363,31 +354,14 @@ export function ChatRoot(props: ChatRootProps) {
     isLatestTurn: (turnId: string) => latestTurnId() === turnId,
   });
   const editingMessage = () => commands().editingMessage;
-  const [composerPlacement, setComposerPlacementSignal] = createSignal<ComposerPlacement>(
-    resolveComposerPlacement(props.composerPlacement)
-  );
-  const [composerAnimating, setComposerAnimating] = createSignal(false);
-  const effectiveComposerPlacement = () =>
-    props.composer === 'slot' ? composerPlacement() : 'bottom';
-
-  const pagePadding = () => (props.embedded ? 0 : TRANSCRIPT_VERTICAL_PADDING);
-  const padTop = () => {
-    const v = props.padTop;
-    return (v === undefined ? 0 : typeof v === 'function' ? v() : v) + pagePadding();
-  };
-
-  // padBottom signal: either driven by the composer slot ResizeObserver (when
-  // composer === 'slot') or by the external padBottom prop.
-  // TRANSCRIPT_VERTICAL_PADDING is added on both paths so there is always
-  // 32px of breathing room below the last row. Slot hosts also reserve the
-  // painted edge fade, so the last line remains fully readable above it.
-  const [slotPadBottom, setSlotPadBottom] = createSignal(0);
-  const padBottom = () => {
-    if (props.composer === 'slot') return slotPadBottom() + pagePadding()
-      + (effectiveComposerPlacement() === 'bottom' ? CHAT_COMPOSER_EDGE_FADE_PX : 0);
-    const v = props.padBottom;
-    return (v === undefined ? 0 : typeof v === 'function' ? v() : v) + pagePadding();
-  };
+  const {
+    composerAnimating, effectiveComposerPlacement, padTop, padBottom,
+    setComposerPlacement, updateSlotPadBottom, watchComposerPlacement,
+  } = createComposerLayout(props, {
+    scroller: () => scrollEl,
+    slot: () => composerSlotEl,
+    layer: () => composerSlotLayerEl,
+  });
 
   const inheritedDebug = useContext(DebugContext);
   const debugValue = () => props.debug ?? inheritedDebug();
@@ -436,84 +410,11 @@ export function ChatRoot(props: ChatRootProps) {
     if (width > 0) setColumnWidth(width);
   };
 
-  const updateSlotPadBottom = (boxHeight?: number) => {
-    const height = props.composer !== 'slot' || effectiveComposerPlacement() === 'center' ? 0 : boxHeight ?? composerSlotEl?.getBoundingClientRect().height ?? 0;
-    setSlotPadBottom(height);
-    // The composer layer's height for a host's CSS: a host whose surface shows through (no painted fades) masks the
-    // scroller off where the layer begins. On the scroller, which is what reads it, and registered not inherited
-    // (desktop tokens.css): inherited from the root it restyled the whole transcript on every change of the composer's height.
-    scrollEl?.style.setProperty('--chat-composer-slot-h', `${height}px`);
-  };
-
-  const setComposerPlacement = (
-    placement: ComposerPlacement,
-    opts: ComposerPlacementOptions = {}
-  ) => {
-    if (props.composer !== 'slot') {
-      setComposerPlacementSignal(placement);
-      setSlotPadBottom(0);
-      return;
-    }
-
-    const current = untrack(composerPlacement);
-    if (current === placement) {
-      updateSlotPadBottom();
-      return;
-    }
-
-    const first = composerSlotEl?.getBoundingClientRect();
-    setComposerPlacementSignal(placement);
-    updateSlotPadBottom();
-
-    if (!opts.animate || !composerSlotLayerEl || !composerSlotEl || !first) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-
-    const last = composerSlotEl.getBoundingClientRect();
-    const dx = first.left - last.left;
-    const dy = first.top - last.top;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-
-    const layer = composerSlotLayerEl;
-    setComposerAnimating(false);
-    layer.style.transition = 'none';
-    layer.style.transform = `translate(${dx}px, ${dy}px)`;
-    // Force layout so the inverted transform is committed before animating home.
-    void layer.offsetHeight;
-    layer.style.transition = '';
-    setComposerAnimating(true);
-
-    let done = false;
-    const cleanup = () => {
-      if (done) return;
-      done = true;
-      layer.removeEventListener('transitionend', cleanup);
-      layer.style.transform = '';
-      setComposerAnimating(false);
-    };
-
-    layer.addEventListener('transitionend', cleanup);
-    window.setTimeout(cleanup, 560);
-    requestAnimationFrame(() => {
-      layer.style.transform = '';
-    });
-  };
-
   // measureEpoch comes from ChatContext so all views share one epoch signal.
   // When fonts load, ChatContext bumps it and all views re-measure.
   const measureEpoch = props.context.measureEpoch;
 
-  createEffect(() => {
-    if (typeof props.composerPlacement !== 'function') return;
-    const next = props.composerPlacement();
-    if (next !== composerPlacement()) {
-      setComposerPlacement(next, { animate: false });
-    }
-  });
-
-  createEffect(() => {
-    effectiveComposerPlacement();
-    updateSlotPadBottom();
-  });
+  watchComposerPlacement();
 
   const refreshTotal = () => {
     setTotalHeight(virt.total());
