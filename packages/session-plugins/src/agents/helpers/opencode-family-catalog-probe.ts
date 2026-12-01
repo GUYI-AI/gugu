@@ -15,3 +15,13 @@
 export function opencodeFamilyCatalogProbeOverlay(): { args: string[]; files: [] } {
   return { args: ['--pure'], files: [] };
 }
+
+/**
+ * OpenCode 2.x (`@opencode/cli`) has no `--pure`: `acp --pure` exits 1 with `Unrecognized flag: --pure` (2.0.0, 2.4.3,
+ * gpu2 2026-12-01), and no equivalent flag or env was found. Its probe runs without it; a cold plugin install can then
+ * hold the probe up again, as it did on 1.x before `--pure`.
+ */
+export function opencodeCatalogProbeOverlay(_scratchDir: string, harnessVersion: string | null): { args: string[]; files: [] } {
+  const major = harnessVersion ? Number.parseInt(harnessVersion, 10) : Number.NaN;
+  return major >= 2 ? { args: [], files: [] } : opencodeFamilyCatalogProbeOverlay();
+}
