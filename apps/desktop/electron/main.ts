@@ -189,6 +189,7 @@ import {
 import {
   resolveSessionpageSessionPeers,
 } from './sessionpage/session-addressing'
+import { installSessionLifeSourceHost } from './sessionpage/life-source-host'
 import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
@@ -2294,32 +2295,7 @@ app.whenReady().then(async () => {
       // agent 停下(做完、被打断、进 park)= 又收得进投递了:排着的消息现在就拉进来。
       if (entry && previous?.reading?.running && !entry.reading?.running) kickInboxForAgent(agentUserId, 'agent-stopped')
     })
-    // @@@sessionpage TASKPAGE-FUSION — hand the session-page delivery target the session backend's control-channel
-    // surface, so an agent.deliver addressed to a live session-page agent injects a new ACP turn; a
-    // mapped offline target is queued, while transport errors remain fail-loud. Never a pty write.
-    emdashAgentRegistry.setBridge(emdash)
-    emdash.setSessionLifeSourceHost({
-      // The agent accepted the row: its unit's delivery succeeded, whether or not the read receipt then lands.
-      markRead: async (row) => {
-        emdashAgentRegistry.settleInbox([row])
-        await settleSessionLifeSources([row], markInboxRowsRead)
-      },
-      // By the row's state: failed and unknown are final (Life never redelivers them) and fail the unit's delivery with what
-      // was disclosed, so its command records it; a start failure's rows stay queued and their units wait for the retry.
-      reportFailure: async (rows, cause) => {
-        for (const [state, outcome] of [['failed', { kind: 'failed', cause }], ['unknown', { kind: 'unknown' }], ['queued', { kind: 'retained' }]] as const) {
-          const settled = rows.filter(row => row.state === state)
-          await settleSessionLifeSources(settled, async (agent, sources, deps) => {
-            const disclosure = await discloseInboxRowsFailed(agent, sources, deps, outcome)
-            if (state !== 'queued') emdashAgentRegistry.settleInbox(settled.filter(row => row.sources.some(source => source.agentUserId === agent)), new DisclosedFailure(cause, disclosure))
-          })
-        }
-      },
-      // Its unit's delivery already succeeded at acceptance; only the chats are told.
-      reportTurnFailure: (row, cause) => settleSessionLifeSources([row], async (agent, sources, deps) => {
-        await discloseInboxRowsFailed(agent, sources, deps, { kind: 'turnFailed', cause })
-      }),
-    })
+    installSessionLifeSourceHost(emdash, settleSessionLifeSources)
     // @@@sessionpage TASKPAGE-FUSION — re-map every persisted session-page agent binding at boot so it stays
     // addressable BEFORE its session-page session reopens: a deliver to a mapped-but-not-live agent becomes
     // ordered local debt instead of silently passing through to a gugu-native engine spawn.

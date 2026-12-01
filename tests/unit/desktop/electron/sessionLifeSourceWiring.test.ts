@@ -31,13 +31,20 @@ function install() {
     emdash, emdashAgentRegistry, markInboxRowsRead, discloseInboxRowsFailed, settleSessionLifeSources, DisclosedFailure,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    emdashAgentRegistry.setBridge(emdash)')
+  const start = source.indexOf('    installSessionLifeSourceHost(emdash,')
   const end = source.indexOf('    // @@@sessionpage TASKPAGE-FUSION — re-map', start)
   if (start < 0 || end < 0) throw new Error('Missing session-life source wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/life-source-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const installSessionLifeSourceHost = runInNewContext(`${helperJs}\nexports.installSessionLifeSourceHost`, {
+    exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, installSessionLifeSourceHost })
   const host = emdash.setSessionLifeSourceHost.mock.calls[0][0]
   return { host, ...globals, deps }
 }
