@@ -36,15 +36,22 @@ function setup(options: {
     console: { log: vi.fn() },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const dataStart = source.indexOf('const userDataDir = getArgValue')
+  const dataStart = source.indexOf('const userDataDir = configureDesktopUserData')
   const dataEnd = source.indexOf('// @@@logging (#2382) - 日志要尽早起来', dataStart)
-  const envStart = source.indexOf('// @@@home-unify', dataEnd)
+  const envStart = source.indexOf('configureDesktopRuntimeEnvironment(userDataDir,', dataEnd)
   const envEnd = source.indexOf('const hasSingleInstanceLock', envStart)
   if ([dataStart, dataEnd, envStart, envEnd].some(pos => pos < 0)) throw new Error('Missing desktop data and environment startup wiring')
   const { outputText } = ts.transpileModule(source.slice(dataStart, dataEnd) + source.slice(envStart, envEnd), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-environment.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const factory = runInNewContext(`${helperJs}\nexports`, {
+    ...globals, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, ...factory })
   return globals
 }
 

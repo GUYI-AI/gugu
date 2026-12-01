@@ -42,7 +42,6 @@ import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
   killAllMiseProcessesSync,
-  writeSharedUserDataPointer,
 } from './sessionpage/host-api/resources'
 import {
   app,
@@ -80,9 +79,8 @@ import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
-import { existsSync, mkdirSync, readFileSync, renameSync } from 'fs'
-import { homedir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { existsSync, readFileSync } from 'fs'
+import { dirname, join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
 import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
@@ -286,7 +284,7 @@ import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { adoptEmdashBridge } from './emdash-bridge-loader'
-import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
+import '@gugu/core/shared/ui/guguLink' // load order only: used by ./desktop-startup-environment
 
 // @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
 // <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
@@ -400,9 +398,8 @@ import { createWechatHandoffHost } from './wechat/handoff-host'
 
 import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
-import { enterUserDataDirectory } from './working-directory'
+import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
-import { getArgValue } from './process-args'
 import { sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
@@ -423,6 +420,7 @@ import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, s
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
+import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -434,21 +432,7 @@ const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
 // localDeviceId 在 server 一起来就先登记一次,那笔没带名字,行就按沙箱 hostname(iZbp…)建了,之后改不回来。
 const deviceLabelOption: { label?: () => string } = SERVER_MODE ? { label: () => serverDeviceLabel(process.env) } : {}
 
-const userDataDir = getArgValue('--user-data-dir') ?? process.env.GUGU_USER_DATA_DIR
-if (userDataDir) {
-  // Absolute before the working directory moves into it (below): a relative one would mean something else afterwards.
-  app.setPath('userData', resolve(userDataDir))
-}
-// @@@app-cwd - leave the launch directory (on Windows: the install directory) before anything is started.
-if (!SERVER_MODE) enterUserDataDirectory(app.getPath('userData'))
-// @@@5080 把**解析之后**的 userData 真值留给同机的无头宿主,让「桌面版 / 网页版」看同一份会话
-// (owner:「我以为只是换个视窗」)。必须在上面的 setPath 之后取 —— 取早了就写下了被覆盖前的路径。
-// ⚠️ 隔离实例(e2e / 双开)带着自己的 --user-data-dir,❌ 不该把机器级指针改写成它们的临时目录:
-// 那会让下一个无头宿主指向一个用完就删的目录。所以只有跑在默认目录上的那个实例才写。
-// server 用自己的数据目录,❌ 不改写桌面壳留给无头任务宿主的那根机器级指针。
-if (!userDataDir && !SERVER_MODE) {
-  writeSharedUserDataPointer(app.getPath('userData'))
-}
+const userDataDir = configureDesktopUserData(SERVER_MODE)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
@@ -558,53 +542,7 @@ registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
 declare const __GUGU_TIER__: string
 declare const __GUGU_BUILD_DISTRIBUTION__: string
 
-// @@@home-unify - one account home shared by desktop, CLI, and runtime host. The DEFAULT instance's
-if (!process.env.GUGU_HOME) {
-  if (userDataDir) {
-    process.env.GUGU_HOME = join(app.getPath('userData'), 'gugu-home')
-  } else {
-    const home =
-      __GUGU_TIER__ === 'production'
-        ? resolveGuguHome(process.env)
-        : join(homedir(), `.gugu${tierSuffix(__GUGU_TIER__)}`)
-    const legacy = join(app.getPath('userData'), 'gugu-home')
-    if (legacy !== home && existsSync(legacy) && !existsSync(home)) {
-      mkdirSync(dirname(home), { recursive: true })
-      renameSync(legacy, home)
-    }
-    process.env.GUGU_HOME = home
-  }
-}
-// @@@tmux-socket-isolation - Gugu must not share tmux's default socket with a user's own Homebrew tmux
-if (!process.env.GUGU_TMUX_SOCKET_LABEL) {
-  process.env.GUGU_TMUX_SOCKET_LABEL = `gugu${tierSuffix(__GUGU_TIER__)}`
-}
-// @@@spawn-tmux-bin - Prefer the self-contained tmux built by build:tmux in both packaged
-// and source-launched app instances. Source-launched Electron does not inherit the user's
-// login PATH, so relying on a bare `tmux` silently disables the setting on macOS/Windows.
-// 与上面的套接字一样在模块加载时就定:每个问 tmux 的人(开机清扫、收残、接回)读到的都是同一个 tmux(#6992)。
-if (!process.env.GUGU_TMUX_BIN) {
-  const bundledTmux = process.platform === 'win32'
-    ? join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'psmux-bundle', 'tmux.exe')
-    : join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'tmux-bundle', 'tmux')
-  if (existsSync(bundledTmux)) {
-    process.env.GUGU_TMUX_BIN = bundledTmux
-    console.log(`[tmux] using bundled tmux: ${bundledTmux}`)
-  }
-}
-// @@@tier-device-id (#523) - surface the build-time tier to core so deviceRuntime.resolveTier can fold
-// it into the device_id; prod + beta on one machine then register as distinct devices. Default is
-// 'production' (see vite define), which resolveTier maps to the legacy device_id hash.
-if (!process.env.GUGU_TIER) {
-  process.env.GUGU_TIER = __GUGU_TIER__
-}
-// @@@fleet-version (#663) - surface the running build's version to core the same way as GUGU_TIER:
-// syncDeviceHeartbeat folds it into gugu_devices.capabilities.app_version so per-device build is
-// queryable (devices pane + #966 DDL-window judgement). Additional-account hosts inherit via
-// their {...process.env} spread. Unconditional (no `if (!...)` knob like GUGU_TIER): the reported
-// version is ground truth of the running binary — a stray shell var must not spoof the fleet inventory.
-process.env.GUGU_APP_VERSION = app.getVersion()
-process.env.GUGU_BUILD_DISTRIBUTION = __GUGU_BUILD_DISTRIBUTION__
+configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__)
 // ────────────────────────────────────────────────────────────────────────────
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
