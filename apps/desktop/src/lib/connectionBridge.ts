@@ -1,5 +1,5 @@
 import { useEffect,useMemo,useSyncExternalStore,useCallback } from 'react'
-import { connectionReadDelay } from '@/components/connections/connection-read-policy'
+import { connectionReadDelay } from '@/lib/connection-read-policy'
 import { useConnectionReadNotice } from '@/components/connections/useConnectionReadNotice'
 import { refreshFailure,replica,replicaAccount,useReplica } from '@/lib/replica'
 import type { ConnectionClient } from '@gugu/core/cloud/connections'

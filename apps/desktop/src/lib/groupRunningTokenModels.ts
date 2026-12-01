@@ -1,7 +1,7 @@
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { RunningToken } from '../components/RunningTokenBar'
-import { latestRecentAction } from '../components/agentRecentActionModel'
+import { latestRecentAction } from './agentRecentActionModel'
 import type { AgentRecentActivity } from '../hooks/useAgentDisplayStatus'
 import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from './displayIdentity'
