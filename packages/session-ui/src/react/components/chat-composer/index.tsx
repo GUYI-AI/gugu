@@ -193,6 +193,7 @@ import type {
   ComposerPermissionModeItem,
   ComposerPermissionModeOption,
 } from './composer-options';
+import { composerPlaceholder, composerSubmitState, optionItems, selectedAgentView } from './chat-composer-derive';
 import { NoticeBand } from './composer-notice';
 import {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
@@ -646,12 +647,8 @@ export function ChatComposer({
   // A failed upload keeps its chip on the strip too: that is where its reason and Retry are.
   const stripAttachments = inlineImages ? attachments.filter((att) => att.kind !== 'image' || att.state === 'error') : attachments;
 
-  const hasContent = hasText || attachments.length > 0;
-  const canSubmit = (hostCanSubmit ?? true) && (!phoneActions || (hasContent && !phoneSubmitting));
-  // A host that can queue while the agent runs (phone, or desktop's onSubmitWhileWorking) swaps Stop for Send once there is
-  // something to send; a host that cannot queue keeps Stop for the whole run.
-  const queuesWhileWorking = !!phoneActions || !!onSubmitWhileWorking;
-  const showStop = isWorking && (!queuesWhileWorking || (!hasContent && !phoneSubmitting));
+  const { canSubmit, showStop } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit,
+    phoneActions, phoneSubmitting, submitsWhileWorking: !!onSubmitWhileWorking, isWorking });
   const handleSubmit = async (text: string) => {
     if (queueEdit) { finishQueueEdit(text); return; }
     if (phoneActions && (phoneSubmittingRef.current || disabled || !canSubmit)) return;
@@ -785,24 +782,12 @@ export function ChatComposer({
 
   // ── Model items ─────────────────────────────────────────────────────────────
 
-  const modelItems: ComposerModelItem[] = modelOptions
-    ? Object.entries(modelOptions).map(([id, opt]) => ({ id, ...opt }))
-    : [];
-  const selectedAgentItem =
-    selectedAgent && agentOptions
-      ? (agentOptions.find((a) => a.id === selectedAgent) ?? null)
-      : null;
-  const selectedAgentTitle = selectedAgentItem
-    ? agentLocked && !hideLockedAgent
-      ? `${selectedAgentItem.name}: the agent cannot be changed after a conversation starts`
-      : selectedAgentItem.name
-    : undefined;
+  const modelItems: ComposerModelItem[] = optionItems(modelOptions);
+  const { item: selectedAgentItem, title: selectedAgentTitle } = selectedAgentView(agentOptions, selectedAgent, agentLocked, hideLockedAgent);
 
   // ── Effort items ─────────────────────────────────────────────────────────────
 
-  const effortItems: ComposerEffortItem[] = effortOptions
-    ? Object.entries(effortOptions).map(([id, opt]) => ({ id, ...opt }))
-    : [];
+  const effortItems: ComposerEffortItem[] = optionItems(effortOptions);
 
   // 面板的开合与「模型」行的归属只在这里决定一次 —— 判断长在 JSX 条件里就没法被判假,
   // 见 `resolveComposerModelPanel` 的注释(owner 2026-08-26「只有推理强度,反而没有模型」)。
@@ -815,9 +800,7 @@ export function ChatComposer({
 
   // ── Permission mode items ────────────────────────────────────────────────────
 
-  const permissionModeItems: ComposerPermissionModeItem[] = permissionModeOptions
-    ? Object.entries(permissionModeOptions).map(([id, opt]) => ({ id, ...opt }))
-    : [];
+  const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
   // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
   // harness/模型已经搬到右边,所以现在左边唯一可能排在它前面的是附件键。
   const permissionModeIsFirst = !onAttach;
@@ -837,11 +820,7 @@ export function ChatComposer({
   }, [editorApiRef]);
 
   const shouldHandleSubmitAttempt = !disabled && !queueEdit?.pending && (queueEdit ? true : isWorking ? !!onSubmitWhileWorking : canSubmit);
-  const resolvedPlaceholder = disabled
-    ? (disabledPlaceholder ?? translate('composer.sessionClosed'))
-    : isWorking
-      ? translate('composer.followUpPlaceholder')
-      : (placeholder ?? translate('composer.messagePlaceholder'));
+  const resolvedPlaceholder = composerPlaceholder({ disabled, disabledPlaceholder, isWorking, placeholder }, translate);
 
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const findContextThreshold: ComposerContextThresholds = (model, window) =>
