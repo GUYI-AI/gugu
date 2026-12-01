@@ -33,7 +33,7 @@ import { SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { dispatchCallOf } from '@shared/extensions/app-dispatch-core'
 import { verbFacts } from '@shared/extensions/bridge-protocol'
-import type { OtherMachines } from '../electron/session/main/core/sessions/session-family'
+import type { OtherMachines } from './other-machines'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError, type DeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import type { UnifiedRecipientResult, UnifiedSessionMessageDeps } from './unified-session-message'
 
