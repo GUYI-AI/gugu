@@ -77,23 +77,40 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
 export type PromptTurn = { turn: string; referenceId: string; opened: boolean };
 
 /**
- * The prompts a runtime turn holds, each with the turn it belongs to: by its receipt (the digest of the native text),
- * and by the id the agent gave the message when it said so (`guguNativeMessageId`), which its record keeps too. Only a
- * turn the runtime named (`referenceId`) has any; its first user message opened it, the others joined it.
+ * The id a message or thinking item carries as its agent numbered it: what follows `:message:` / `:thinking:` in its
+ * item id (`ids.ts`), unless the reducer made it up (`auto:`). A runtime's user message is numbered by the host; the
+ * agent's id for it is `guguNativeMessageId`.
  */
-export function indexPromptTurns(turn: { id: string; referenceId?: string; items: readonly { kind: string; role?: string; _meta?: Record<string, unknown> }[] }):
-  { digest: string; native?: string; link: PromptTurn }[] {
+export function ownMessageId(item: { kind: string; id?: string }): string | undefined {
+  if ((item.kind !== 'message' && item.kind !== 'thinking') || !item.id) return undefined;
+  const own = /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1];
+  return own && !own.startsWith('auto:') ? own : undefined;
+}
+
+/**
+ * What names a runtime turn (`@@@turn-identity`): the receipt of each prompt it holds (the digest of the native text),
+ * and every message id the agent itself numbered in it, the person's (`guguNativeMessageId`) or its own, which its
+ * record keeps too. Only a turn the runtime named (`referenceId`) has any; its first user message opened it, the others
+ * joined it. The agent's own messages name the turn as a whole (`opened`).
+ */
+export function indexPromptTurns(turn: { id: string; referenceId?: string; items: readonly { kind: string; id?: string; role?: string; _meta?: Record<string, unknown> }[] }):
+  { digest?: string; native?: string; link: PromptTurn }[] {
   if (!turn.referenceId) return [];
-  const out: { digest: string; native?: string; link: PromptTurn }[] = [];
+  const out: { digest?: string; native?: string; link: PromptTurn }[] = [];
+  const whole: PromptTurn = { turn: turn.id, referenceId: turn.referenceId, opened: true };
   let opened = true;
   for (const item of turn.items) {
-    if (item.kind !== 'message' || item.role !== 'user') continue;
-    const digest = item._meta?.[HOST_PROMPT_HASH];
-    const native = item._meta?.guguNativeMessageId;
-    if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) {
-      out.push({ digest, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+    if (item.kind === 'message' && item.role === 'user') {
+      const digest = item._meta?.[HOST_PROMPT_HASH];
+      const native = item._meta?.guguNativeMessageId;
+      if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) {
+        out.push({ digest, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+      }
+      opened = false;
+      continue;
     }
-    opened = false;
+    const native = ownMessageId(item);
+    if (native) out.push({ native, link: whole });
   }
   return out;
 }

@@ -1,5 +1,5 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
-import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, recordedPromptDigest, sameHostPrompt, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
+import { HOST_PROMPT_HASH, indexNativePrompts, indexPromptTurns, ownMessageId, recordedPromptDigest, sameHostPrompt, type HostPrompt, type PromptTurn } from '../acp/native-prompt';
 
 /** The host's own receipts of what a person sent (`native-prompt-receipts`), by digest: undefined = none kept. */
 export type HostPromptReceipts = (digest: string) => HostPrompt | null | undefined;
@@ -28,6 +28,8 @@ export class HostPrompts {
   /** The runtime's links, before the host's copy of them can be read (`learn`). */
   private readonly linksByReceipt = new Map<string, PromptTurn[]>();
   private readonly linksByNative = new Map<string, PromptTurn>();
+  /** Message ids the host's copy has no turn for (`byNative`). */
+  private readonly unnamed = new Set<string>();
   private readonly misses = new Map<string, TurnNameMiss>();
   private readonly joinedCache = new WeakMap<TranscriptTurn, { parts: TranscriptTurn[]; turn: TranscriptTurn }>();
 
@@ -48,16 +50,18 @@ export class HostPrompts {
       this.version += 1;
     }
     for (const { digest, native, link } of indexPromptTurns(turn)) {
-      const links = this.linksByReceipt.get(digest) ?? [];
-      if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) { this.linksByReceipt.set(digest, [...links, link]); this.version += 1; }
+      if (digest !== undefined) {
+        const links = this.linksByReceipt.get(digest) ?? [];
+        if (!links.some(one => one.turn === link.turn && one.opened === link.opened)) { this.linksByReceipt.set(digest, [...links, link]); this.version += 1; }
+      }
       if (native && !this.linksByNative.has(native)) { this.linksByNative.set(native, link); this.version += 1; }
     }
   }
 
   /**
    * A record's turns with their user messages as sent, each named as the runtime named it (`@@@turn-identity`): the
-   * turn its opening prompt was sent in, found by the id the agent gave that message, else by the prompt's receipt
-   * when exactly one turn was opened with those words. A turn the record opened with a prompt sent into a running turn
+   * turn that held a message the agent numbered in it (`nameOf`), else the one turn its opening prompt's receipt was
+   * opened with. A turn the record opened with a prompt sent into a running turn
    * is that turn, and goes into it. A turn that does not change is the same object.
    */
   restore(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
@@ -100,12 +104,20 @@ export class HostPrompts {
     return out;
   }
 
+  /**
+   * The runtime's name for a record's turn: the turn holding a message the agent numbered in it, the person's opening
+   * prompt first, then the agent's own messages; else the receipt of the opening prompt when exactly one turn was
+   * opened with those words. The words alone cannot tell the same prompt sent twice apart; the agent's ids can.
+   */
   private nameOf(turn: TranscriptTurn): { link: PromptTurn } | { miss: TurnNameMiss } {
     const opening = turn.items.find((item): item is Extract<TranscriptItem, { kind: 'message' }> => item.kind === 'message' && item.role === 'user');
+    const owned = opening ? [opening, ...turn.items.filter(item => item !== opening)] : turn.items;
+    for (const item of owned) {
+      const native = ownMessageId(item);
+      const link = native === undefined ? undefined : this.byNative(native);
+      if (link) return { link };
+    }
     if (!opening) return { miss: 'not-a-prompt' };
-    const native = /:message:(.+)$/.exec(opening.id)?.[1];
-    const byNative = native === undefined ? undefined : this.linksByNative.get(native) ?? this.turns?.byNativeId(native);
-    if (byNative) return { link: byNative };
     const digest = opening._meta?.[HOST_PROMPT_HASH];
     if (typeof digest !== 'string') return { miss: 'no-receipt' };
     const links = [...(this.linksByReceipt.get(digest) ?? []), ...(this.turns?.byReceipt(digest) ?? [])]
@@ -113,6 +125,19 @@ export class HostPrompts {
     if (links.length === 0) return { miss: 'no-receipt' };
     if (links.length > 1) return { miss: 'ambiguous' };
     return { link: links[0]! };
+  }
+
+  /**
+   * The turn the agent's message `native` was in. A miss in the host's copy is remembered: every message of every
+   * unnamed record turn is looked up on each change, and the host keeps a link only for a turn the runtime ran, which
+   * `learn` has seen first.
+   */
+  private byNative(native: string): PromptTurn | undefined {
+    const learned = this.linksByNative.get(native);
+    if (learned || this.unnamed.has(native)) return learned;
+    const kept = this.turns?.byNativeId(native);
+    if (!kept) this.unnamed.add(native);
+    return kept;
   }
 
   private restoreItem(item: TranscriptItem): { item: TranscriptItem; unknown: boolean } {

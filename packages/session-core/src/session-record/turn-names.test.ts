@@ -53,3 +53,46 @@ describe('a record turn takes the name the runtime gave it', () => {
     expect(prompts.restore(record)[0]).toBe(joined[0]);
   });
 });
+
+// A turn is named by any message id the agent itself numbered in it, the person's or its own.
+describe('a record turn takes the name of the runtime turn that held an agent message of it', () => {
+  const runtimeTurn = (id: string, items: readonly unknown[]) => ({ id, referenceId: id.slice('S:'.length), seq: 0, initiator: 'user', items } as TranscriptTurn);
+  it('when its prompt misses its receipt: an opencode prompt recorded part by part', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    // The runtime sent one prompt of two blocks; its receipt is of both, joined.
+    prompts.learn(runtimeTurn('S:source:m', [prompt('S:source:m', 'client-1', digest('m')), reply('S:source:m', 'msg_agent_1')]));
+    // The record holds each text part as a message of its own; the opening one's digest is of its own text.
+    const record = recordTurn('S:rec-9', [prompt('S:rec-9', 'opencode:prt_a', digest('x')), prompt('S:rec-9', 'opencode:prt_b', digest('y')),
+      reply('S:rec-9', 'msg_agent_1')]);
+    const [named] = prompts.restore([record]);
+    expect(named!.id).toBe('S:source:m');
+    expect(prompts.missOf('S:rec-9')).toBeUndefined();
+  });
+  it("from the host's copy, kept by the agent's id", () => {
+    const named = new HostPrompts(undefined, receipts({}, { msg_agent_2: link('S:source:n') }))
+      .restore([recordTurn('S:rec-10', [prompt('S:rec-10', 'opencode:prt_c', digest('z')), reply('S:rec-10', 'msg_agent_2')])]);
+    expect(named.map(turn => turn.id)).toEqual(['S:source:n']);
+  });
+  it('the same words sent twice: two names, one for each turn', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    prompts.learn(runtimeTurn('S:source:p1', [prompt('S:source:p1', 'client-p1', digest('p')), reply('S:source:p1', 'msg_p1')]));
+    prompts.learn(runtimeTurn('S:source:p2', [prompt('S:source:p2', 'client-p2', digest('p')), reply('S:source:p2', 'msg_p2')]));
+    const named = prompts.restore([
+      recordTurn('S:rec-11', [prompt('S:rec-11', 'copilot:u1#0', digest('p')), reply('S:rec-11', 'msg_p1')]),
+      recordTurn('S:rec-12', [prompt('S:rec-12', 'copilot:u2#0', digest('p')), reply('S:rec-12', 'msg_p2')]),
+    ]);
+    expect(named.map(turn => turn.id)).toEqual(['S:source:p1', 'S:source:p2']);
+  });
+  it("prefers the person's message id over the agent's own", () => {
+    const prompts = new HostPrompts(undefined, receipts({}, { 'uuid-q': link('S:source:q'), msg_q: link('S:source:other') }));
+    const [named] = prompts.restore([recordTurn('S:rec-13', [reply('S:rec-13', 'msg_q'), prompt('S:rec-13', 'uuid-q', digest('q'))])]);
+    expect(named!.id).toBe('S:source:q');
+  });
+  it('never by an id the reducer made up', () => {
+    const prompts = new HostPrompts(undefined, receipts({}));
+    prompts.learn(runtimeTurn('S:source:r', [prompt('S:source:r', 'client-r', digest('r')), reply('S:source:r', 'auto:assistant:0')]));
+    const [kept] = prompts.restore([recordTurn('S:rec-14', [prompt('S:rec-14', 'r14', digest('s')), reply('S:rec-14', 'auto:assistant:0')])]);
+    expect(kept!.id).toBe('S:rec-14');
+    expect(prompts.missOf('S:rec-14')).toBe('no-receipt');
+  });
+});
