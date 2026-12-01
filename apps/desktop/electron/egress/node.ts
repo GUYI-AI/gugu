@@ -3,7 +3,7 @@ import { EgressError, causeCode, type EgressBackend, type EgressErrorKind } from
 import { ProxyRouteError, type ProxyRoute, type RoutesFor } from './proxy-route'
 export { installSystemCertificates } from './certificates'
 
-interface NodeBackendOptions {
+export interface NodeBackendOptions {
   name: string
   routes: RoutesFor
   keepAliveTimeoutMs?: number
@@ -27,7 +27,7 @@ class ProxyFault extends Error {
   constructor(cause: unknown) { super('egress: proxy unreachable', { cause }) }
 }
 
-function classifyNodeError(error: unknown): EgressErrorKind | null {
+export function classifyNodeError(error: unknown): EgressErrorKind | null {
   for (let at: unknown = error, depth = 0; at instanceof Error && depth < 8; at = at.cause, depth++) {
     if (at instanceof ProxyRouteError || at instanceof ProxyFault) return 'proxy'
     if (at instanceof EgressError) return at.kind

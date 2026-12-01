@@ -31,7 +31,7 @@ import { app, type MenuItemConstructorOptions, type WebContents, type WebPrefere
 declare const __GUGU_TIER__: string | undefined
 const BUILD_TIER: string = typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : 'production'
 
-type DevtoolsLockInputs = {
+export type DevtoolsLockInputs = {
   /** app.isPackaged —— 只有装机包才锁,开发跑 vite dev server 时一切照旧。 */
   isPackaged: boolean
   /** 构建期烤进包里的 tier(__GUGU_TIER__),❌ 不读 process.env.GUGU_TIER:那个用户改得动。 */
@@ -45,7 +45,7 @@ type DevtoolsLockInputs = {
  * GUGU_DEVTOOLS=0 锁上。GUGU_DEBUG_PORT(YATU)优先于这个关闭开关:那条路本来就开着 CDP,
  * 再锁 DevTools 只是自欺。
  */
-function resolveDevtoolsLocked({ isPackaged, tier, env }: DevtoolsLockInputs): boolean {
+export function resolveDevtoolsLocked({ isPackaged, tier, env }: DevtoolsLockInputs): boolean {
   if (!isPackaged) return false
   if (tier === 'production') return true
   if (env.GUGU_DEBUG_PORT) return false
@@ -106,7 +106,7 @@ type KeyInput = {
  * 明知的取舍:mac 上的 Cmd+R 会让 github-device-flow-modal 里「重开授权页」那个快捷键失效。
  * 今天按下去是整窗重载、OAuth 直接中断,比快捷键不响应更糟。
  */
-function isReloadOrDevtoolsChord(input: KeyInput, platform: NodeJS.Platform = process.platform): boolean {
+export function isReloadOrDevtoolsChord(input: KeyInput, platform: NodeJS.Platform = process.platform): boolean {
   if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false
   const key = (input.key ?? '').toLowerCase()
   const code = input.code ?? ''
