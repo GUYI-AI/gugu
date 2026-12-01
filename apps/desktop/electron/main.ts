@@ -432,12 +432,11 @@ import { connectedCliSkills } from './session/main/core/integrations/cli/cli-int
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
-import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
+import { isRetiredAssistant, isRetiredAssistantAgent, retiredAssistantSessionBindings } from './sessionpage/retired-assistant'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
   buildAgentIdentityBootstrap,
-  isPersonalAssistant,
   buildSessionOnlyBridge,
   createDesktopGuguMcpHost,
   setSessionExtensionCatalog,
@@ -1063,7 +1062,7 @@ function createDeviceSessionpageBridge() {
       bmark('sessionpage-loaded')
       const existingSessionId = await sessionpageAgentSessionForStart(input.agentUserId, auth.userId)
       // gugu-dev#1708 The personal assistant is retired: it is not started here, nor moved here.
-      if (await isPersonalAssistantAgent(auth, input.agentUserId)) throw new Error('assistant_retired')
+      if (await isRetiredAssistantAgent(auth, input.agentUserId)) throw new Error('assistant_retired')
       if ((await authProvider?.getAuth())?.userId !== auth.userId) throw new Error('Agent creation account changed')
       return emdash.startSessionpageAgentSession({
         agentUserId: input.agentUserId,
@@ -5291,14 +5290,14 @@ app.whenReady().then(async () => {
       getAuth: getSessionpageAuth,
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
-      local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
+      local: emdash.connectionLocal,guguHome: resolveGuguHome(process.env),
       subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
         warn: message => createLogger('owner-connections').warn({},message),
         topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
       failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
     })
     watchOwnerConnections = ownerConnections.watch
-    emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
+    emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {
       if (!SERVER_MODE) {
@@ -5312,7 +5311,7 @@ app.whenReady().then(async () => {
     emdash.setAssistantProjectCleanupOwner(async () => (await getSessionpageAuth())?.userId ?? null, localDeviceId, async () => {
       const auth = await getSessionpageAuth()
       if (!auth) return []
-      const bindings = await personalAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
+      const bindings = await retiredAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
       if ((await getSessionpageAuth())?.userId !== auth.userId) throw new Error('Assistant cleanup account changed')
       return bindings
     })
@@ -5877,7 +5876,7 @@ app.whenReady().then(async () => {
             provisioned.guguAgentUserId,
             provisioned.agentIdentityFacts,
           )),
-          timed('assistant-role', isPersonalAssistant({ authProvider, env: process.env }, provisioned.guguAgentUserId)),
+          timed('assistant-role', requireRuntimeAuth(authProvider, 'retired assistant check').then(auth => isRetiredAssistantAgent(auth, provisioned.guguAgentUserId))),
         ])
         injectMark('platform-model+mcp-list+identity-block')
         // gugu-dev#1708 The personal assistant is retired: its session is not started, and only a person's retry asks again.

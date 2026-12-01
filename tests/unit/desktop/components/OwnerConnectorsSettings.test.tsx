@@ -3,12 +3,11 @@ import { act,createElement,type ReactNode } from 'react'
 import { QueryClient,QueryClientProvider } from '@tanstack/react-query'
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest'
 import { clickElement,createReactHarness,renderWithAppProviders } from '../../../support/testHarness'
-import '../../../../apps/desktop/src/i18n/registerAssistantCatalog'
+import '../../../../apps/desktop/src/components/connections/connection-copy'
 
 const fixture = vi.hoisted(() => ({ data: {} as Record<string,unknown>,rows: [] as unknown[],snapshotFails: false,change: vi.fn(async () => ({ status: 'pending' })),
   notify: vi.fn(),showSetup: vi.fn(),showGithub: vi.fn(),showConfirm: vi.fn(),retryOperation: vi.fn(async () => {}) }))
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
-vi.mock('@/lib/useAssistantHome',() => ({ useAssistantHome() { throw new Error('Unexpected assistant initialization') } }))
 vi.mock('@/hooks/useMobileShell',() => ({ useMobileShell: () => true, readMobileShell: () => true }))
 vi.mock('@/store/devicesContext',() => ({ useDevicesStore: () => ({ devices: [],loading: false,error: null }) }))
 // No chat channels client in this build: the `chatChannels` replica reads `absent`.

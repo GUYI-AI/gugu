@@ -34,7 +34,7 @@ export {
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   setSessionAdmissionPreparation,
-  assistantPanelLocal,
+  connectionLocal,
   readCurrentActivityInput,
   disposeEmdashModule,
   emdashRpcRouter,

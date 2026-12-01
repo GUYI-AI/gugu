@@ -1,7 +1,7 @@
 import { createConnectionClient, ConnectionError, type ConnectionChange, type NativeConnectionAuthorization,type NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { withBoundedOperation } from '@gugu/core/cloud/boundedOperation'
-import type { assistantPanelLocal } from '../session/main/core/app/assistant-panel-local'
+import type { connectionLocal } from '../session/main/core/app/connection-local'
 import { createConnectionOperationApplication, ConnectionEffectRefused, type ConnectionEffect } from './connection-operation-application'
 import { createConnectionOperationLedger } from './connection-operation-ledger'
 import { createConnectionObservationHolds } from './connection-observation-holds'
@@ -15,7 +15,7 @@ type Auth = { accessToken: string; userId: string }
  * assistant, opens a home or acquires a new device/runtime lease. */
 export function createConnectionRuntime(input: {
   getAuth(): Promise<Auth | null>; instanceId(): string | null; deviceId(): Promise<string>
-  local: Pick<typeof assistantPanelLocal,'applyConnection'> & Partial<Pick<typeof assistantPanelLocal,'integrations' | 'integrationCatalog' | 'integrationCustody' | 'onIntegrationsChanged'>>; guguHome: string
+  local: Pick<typeof connectionLocal,'applyConnection'> & Partial<Pick<typeof connectionLocal,'integrations' | 'integrationCatalog' | 'integrationCustody' | 'onIntegrationsChanged'>>; guguHome: string
   /** The owner's connection change hint (`connection_changed`: another device's change for this one, a cutover). Calls
    * `changed` on each hint and on each (re)subscription; returns its stop. */
   subscribeChanges?(ownerId: string, changed: () => void): Promise<() => void>
