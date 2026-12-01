@@ -732,24 +732,13 @@ async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: Dec
       return plan
     } catch (error) {
       if (!(error instanceof AttachmentsError) || hooks.stopped?.()) throw error
-      if (isExpiredPermit(error)) {
-        if (error.route === 'upload') {
-          // The local cap may be stale after completed parts extended it. Check the same permit with the server.
-          if (revalidated?.requestId === upload.requestId && revalidated.expiresAt === plan.expires_at) throw error
-          revalidated = { requestId: upload.requestId, expiresAt: plan.expires_at }
-        } else {
-          // The multipart control routes confirm that this permit ended or its bytes were already registered.
-          if (rolled || !upload.mayRollOver) throw error
-          await advanceUploadPermit(upload)
-          partAttempts.clear(); reopened = false; rolled = true
-        }
-      } else if (error.code === 'upload_changed' && isDirectKey(plan.staging_key)) {
-        // A final object of another size was removed by the server: only the next permit may write it again.
-        if (rolled || !upload.mayRollOver) throw error
+      const retry = managedUploadRetry(error, upload, plan, { revalidated, reopened, rolled })
+      if (retry === 'revalidate') {
+        revalidated = { requestId: upload.requestId, expiresAt: plan.expires_at }
+      } else if (retry === 'roll-over') {
         await advanceUploadPermit(upload)
         partAttempts.clear(); reopened = false; rolled = true
       } else {
-        if (reopened || !(error.code === 'upload_changed' || error.route === 'upload-parts' && error.code === 'upload_incomplete')) throw error
         partAttempts.clear()
         reopened = true
       }
@@ -757,6 +746,29 @@ async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: Dec
       attempt++
     }
   }
+}
+
+function managedUploadRetry(
+  error: AttachmentsError, upload: DeclaredUploadState, plan: AttachmentUploadPlan,
+  state: { revalidated?: { requestId: string; expiresAt?: string }; reopened: boolean; rolled: boolean },
+): 'revalidate' | 'roll-over' | 'reopen' {
+  if (isExpiredPermit(error)) {
+    if (error.route === 'upload') {
+      // The local cap may be stale after completed parts extended it. Check the same permit with the server.
+      if (state.revalidated?.requestId === upload.requestId && state.revalidated.expiresAt === plan.expires_at) throw error
+      return 'revalidate'
+    }
+    // The multipart control routes confirm that this permit ended or its bytes were already registered.
+    if (state.rolled || !upload.mayRollOver) throw error
+    return 'roll-over'
+  }
+  if (error.code === 'upload_changed' && isDirectKey(plan.staging_key)) {
+    // Only the next permit may write after the server removes a final object of another size.
+    if (state.rolled || !upload.mayRollOver) throw error
+    return 'roll-over'
+  }
+  if (state.reopened || !(error.code === 'upload_changed' || error.route === 'upload-parts' && error.code === 'upload_incomplete')) throw error
+  return 'reopen'
 }
 
 /** A per-permit upload key, `staging/<account>/<request id>` (legacy) or `direct/<account>/<request id>`. */
