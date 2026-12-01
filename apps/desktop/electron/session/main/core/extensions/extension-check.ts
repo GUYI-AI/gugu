@@ -38,8 +38,7 @@ import { isAllowedExtensionNavigation } from './extension-webview-security';
 import { readExtensionSkills } from '../../../../extension-session-mcp';
 import { extensionsService } from './extensions-root';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';
-import enMessaging from '../../../../../src/i18n/locales/en-US/messaging';
-import zhMessaging from '../../../../../src/i18n/locales/zh-CN/messaging';
+import { enUSWidgetUnavailable, zhCNWidgetUnavailable } from '../../../../../shared/locale-subtables';
 
 /** After it loaded and its file opened: done once nothing on the page changed for this long. */
 const QUIET_MS = 500;
@@ -115,7 +114,7 @@ export async function checkExtensionSurface(request: ExtensionCheckRequest): Pro
     report.rendered = reason === null;
     if (reason) {
       report.reason = reason;
-      report.text += `\n${(locale.startsWith('zh') ? zhMessaging : enMessaging).message.widgetUnavailable[reason]}`;
+      report.text += `\n${(locale.startsWith('zh') ? zhCNWidgetUnavailable : enUSWidgetUnavailable)[reason]}`;
       report.elapsedMs = Date.now() - started;
       return report;
     }
