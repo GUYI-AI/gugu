@@ -6,9 +6,9 @@ import './sessionpage/host-api/platform-models' // load order only: used by ./se
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
 import '@gugu/core/shared/egress' // load order only: used by ./sessionpage/desktop-file-host
-import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
-import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
-import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
+import './password-vault/beta-runtime-port' // load order only: used by ./password-vault/desktop-host-wiring
+import './password-vault/server-delivery' // load order only: used by ./password-vault/desktop-host-wiring
+import './password-vault/beta-policy-reader' // load order only: used by ./password-vault/desktop-host-wiring
 import { registerDesktopClosureIpc } from './account-closure/ipc'
 import './account-closure/v2-auth' // load order only: used by ./account-closure-host
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
@@ -423,6 +423,7 @@ import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Reco
 import { showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, sessionpagePlatformHooksOptions, sessionpagePlatformRecoveryOptions } from './sessionpage-platform-recovery-host'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
+import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -2305,49 +2306,18 @@ app.whenReady().then(async () => {
     // converge) and on every session-page removal trigger. The reap itself is fail-loud/aggregated; here we only
     // log, because a failed reconcile must not take down the app — the next trigger retries it.
     const getSessionpageAuth = mainAccount.sessionpageAuth
-    if (process.env.GUGU_SERVER_MODE === '1') {
-      // 「本机送」: no vault on a server; each password step asks the account's desktop (password-vault/server-agent.ts).
-      bindPasswordBetaAgent(emdash.createServerPasswordAgent({
-        ownerId: async () => (await getSessionpageAuth())?.userId ?? null,
-        thisDevice: async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id },
-        desktops: async () => (await crossMachine().listDeviceRows())
-          .filter(row => row.kind === 'desktop' && !row.this_machine).sort((a, b) => Number(b.online) - Number(a.online)).map(row => row.device_id),
-        call: async (deviceId, payload, signal) => {
-          crossMachine()
-          if (!crossMachineRequester) throw new Error('device RPC requester is not ready')
-          return crossMachineRequester.call(deviceId, PASSWORD_AGENT_RPC, payload, { timeoutMs: 20_000, signal })
-        },
-        describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
-        deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
-        deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
-        home: () => app.getPath('userData'),
-        privateLogin: (sessionId, input) => emdash.serverTaskPrivateLogin(sessionId, input),
-      }))
-    } else {
-    emdash.installPasswordBetaHost({ window: () => mainWindow, account: async () => {
-      const owner = (await getSessionpageAuth())?.userId ?? null
-      return owner && !SERVER_MODE && desktopClosureBootReady && await desktopClosureHost().isSealed(owner) ? null : owner
-    }, device: localDeviceId,
-      deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
-      deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
-      readPolicy: createPasswordBetaPolicyReader(getSessionpageAuth),
-      verifyOwner: async (reason) => {
-        const helper = deviceActionsRuntime().macHelper()
-        if (!helper) throw new Error('mac helper unavailable')
-        await helper.call('owner.verify', { reason }, { timeoutMs: 120_000 })
-      },
-      // #2481 vault sync: ciphertext and device keys only; the backend checks the signed-in owner of the device.
-      rpc: async (name, args) => {
-        const auth = await getSessionpageAuth()
-        if (!auth) throw new Error('Not signed in')
-        const { data, error } = await makeIdentityClient(auth.accessToken).rpc(name, args)
-        if (error) throw error
-        return data
-      },
-      presence: () => {
-        const state = powerMonitor.getSystemIdleState(30)
-        return state === 'active' || state === 'locked' ? state : 'idle'
-      },
+    installDesktopPasswordVaultHost({
+      emdash,
+      getSessionpageAuth,
+      localDeviceId,
+      crossMachine,
+      crossMachineRequester: () => crossMachineRequester,
+      mainWindow: () => mainWindow,
+      SERVER_MODE,
+      desktopClosureBootReady: () => desktopClosureBootReady,
+      isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
+      deviceActionsRuntime,
+      appPresence,
       notify: (title, body) => {
         if (IS_TEST_MODE || mainWindow?.isFocused()) return
         void notificationGate.usable().then(usable => {
@@ -2358,16 +2328,7 @@ app.whenReady().then(async () => {
           notification.show()
         })
       },
-      changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
-        warn: message => createLogger('password-vault').warn({}, message),
-        topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
-      atMachine: (listener) => {
-        const stop = appPresence.subscribe(present => { if (present) listener() })
-        powerMonitor.on('unlock-screen', listener)
-        return () => { stop(); powerMonitor.removeListener('unlock-screen', listener) }
-      } })
-    bindPasswordBetaAgent(emdash.passwordBetaAgent)
-    }
+    })
     sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageReapTrigger(listener) })

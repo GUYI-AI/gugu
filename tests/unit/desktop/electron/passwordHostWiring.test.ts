@@ -34,6 +34,7 @@ function install(serverMode: boolean, closureReady = true) {
   const appPresence = { subscribe: vi.fn(() => unsubscribePresence) }
   const createPasswordBetaPolicyReader = vi.fn(() => 'policy-reader')
   const globals = {
+    deviceActionsRuntime: vi.fn(),
     emdash, getSessionpageAuth, localDeviceId, bindPasswordBetaAgent, crossMachine,
     crossMachineRequester: { call }, PASSWORD_AGENT_RPC: 'password-agent',
     process: { env: serverMode ? { GUGU_SERVER_MODE: '1' } : {} },
@@ -46,13 +47,20 @@ function install(serverMode: boolean, closureReady = true) {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const anchor = source.indexOf('    const getSessionpageAuth = mainAccount.sessionpageAuth')
-  const start = source.indexOf('    if (process.env.GUGU_SERVER_MODE', anchor)
+  const start = source.indexOf('    installDesktopPasswordVaultHost({', anchor)
   const end = source.indexOf('    sessionpageArchival =', start)
   if (anchor < 0 || start < 0 || end < 0) throw new Error('Missing password vault host wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/password-vault/desktop-host-wiring.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const installDesktopPasswordVaultHost = runInNewContext(`${helperJs}\nexports.installDesktopPasswordVaultHost`, {
+    process: globals.process, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, installDesktopPasswordVaultHost })
   return { ...globals, rpc, call, isSealed, unsubscribePresence }
 }
 
