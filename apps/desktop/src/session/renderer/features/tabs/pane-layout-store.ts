@@ -1335,19 +1335,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     this._pair = null;
     if (this.groups.length < 2) return;
     const order = paneOrder(this.layout);
-    const savedSizes = this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
-    const primary = this.primaryChatTabId;
-    const main = (primary ? this._groupOf(primary) : undefined)
-      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
-      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
-      ?? this.groups[0];
+    const savedSizes = this._savedPairSizes();
+    const main = this._restoredMainGroup(savedSide);
     const side = this.groups.find((g) => g !== main && g.paneId === this.activePaneId && g.pane.tabOrder.length > 0) ?? this.groups.find((g) => g !== main && g.pane.tabOrder.length > 0);
     const sideTab = side?.pane.resolvedActiveTabId;
-    for (const group of this.groups) {
-      if (group === main || group === side) continue;
-      for (const id of [...group.pane.tabOrder]) this._move(id, main);
-    }
-    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
+    this._mergeIntoMain(main, side);
     if (!side || !sideTab) return;
     this.sidePaneId = side.paneId;
     const pinned = main.pane.resolvedActiveTabId;
@@ -1357,6 +1349,29 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (savedSizes && this.layout.type === 'split') this.layout = setSplitSizes(this.layout, this.layout.id, savedSizes);
     this._syncGroupOrder();
     if (this.activePaneId !== side.paneId) this.activePaneId = main.paneId;
+  }
+
+  /** The shares of a saved side-by-side layout of exactly two panes; else none. */
+  private _savedPairSizes() {
+    return this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
+  }
+
+  /** _restorePair's main pane: the primary chat's, else the one a saved pair did not name as side, else the conversation's, else the first. */
+  private _restoredMainGroup(savedSide: string | undefined): Pane<R> {
+    const primary = this.primaryChatTabId;
+    return (primary ? this._groupOf(primary) : undefined)
+      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
+      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
+      ?? this.groups[0];
+  }
+
+  /** Every tab outside the main and side panes joins the main strip; those panes close. */
+  private _mergeIntoMain(main: Pane<R>, side: Pane<R> | undefined): void {
+    for (const group of this.groups) {
+      if (group === main || group === side) continue;
+      for (const id of [...group.pane.tabOrder]) this._move(id, main);
+    }
+    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
   }
 
   hydrate(fallback?: unknown): boolean {
