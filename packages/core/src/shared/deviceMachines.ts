@@ -9,6 +9,18 @@ export function machineKeyOf(device: Pick<Device, 'machine_id' | 'device_id'>): 
   return device.machine_id || device.device_id
 }
 
+export type DeviceRelation = 'current' | 'sibling' | 'other'
+
+/**
+ * Where an endpoint sits relative to the running app: this endpoint, another configuration (build/tier) on this
+ * same computer, or another computer. Only 'current' is this app; a sibling shares the hardware but is a separate
+ * app with its own tasks and connection, so it must never be presented or routed as "this device".
+ */
+export function deviceRelation(device: Pick<Device, 'machine_id' | 'device_id' | 'is_current_device'>, current: Pick<Device, 'machine_id' | 'device_id'> | null | undefined): DeviceRelation {
+  if (device.is_current_device) return 'current'
+  return current && machineKeyOf(current) === machineKeyOf(device) ? 'sibling' : 'other'
+}
+
 function lastSeenTimestamp(device: MachineEndpoint): number {
   const timestamp = Date.parse(device.last_seen_at ?? '')
   return Number.isFinite(timestamp) ? timestamp : -Infinity

@@ -28,6 +28,9 @@ import { wakeAndWaitOnline } from '../lib/cloudComputer'
 import { reconnectMachine } from '../session/renderer/lib/machine-clients'
 import { isAssistantHome } from '../lib/assistantHome'
 import { useAssistantName } from './useAssistantHomeLabel'
+import { useTranslation } from 'react-i18next'
+import { metadataSeparator } from '@/i18n/format'
+import { deviceVersionLabel } from '../lib/deviceVersionLabel'
 import {
   CloudComputerWakeFailed,
   installRemoteHostsBridge,
@@ -60,6 +63,7 @@ export function useRemoteHostsBridge(
     return () => window.removeEventListener('gugu:cloud-version-matched', ready)
   }, [])
   const homeName = useAssistantName()
+  const { t: ts } = useTranslation('settings')
   // This desktop's SSH machines; null = not read yet: each link is not known (remoteLinkFacts), nothing is asked.
   const sshMachines = useSshMachineIds()
   // 离线的 SSH 机器:这个账号在那台机器上的登录还在不在(侧栏与会话里说「登录已失效」而不只是「离线」)。
@@ -85,7 +89,10 @@ export function useRemoteHostsBridge(
           id: device.device_id,
           machineId: device.machine_id,
           ...(machineKeyOf(device) === currentMachineKey ? { isCurrentMachine: true as const } : {}),
-          label: isAssistantHome(device, homeId) ? homeName : device.label,
+          // 同一台电脑的另一个版本和本机同名(主机名):名字带上版本(「mac · 咕咕」),连不上时的报错才分得清是哪一个。
+          label: isAssistantHome(device, homeId) ? homeName
+            : machineKeyOf(device) === currentMachineKey ? [device.label, deviceVersionLabel(device.tier, ts)].join(metadataSeparator())
+              : device.label,
           ...remoteLinkFacts(device.device_id, sshMachines, reportedSshUpdate(device, linkProblems.get(device.device_id) ?? null), device.is_online),
           platform: device.platform,
           lastSeenAt: device.last_seen_at || null,
@@ -109,7 +116,7 @@ export function useRemoteHostsBridge(
           ...(device.projects_error ? { projectsError: device.projects_error } : {}),
           ...(device.capabilities?.home_dir ? { homeDir: device.capabilities.home_dir } : {}),
         })),
-    [devices, currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName],
+    [devices, currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName, ts],
   )
   const remoteRef = useRef(remote)
   // #3433 设备表读完之前 `remote` 是空的:告诉会话页「还没读」,别把空当成「名下没有别的机器」。

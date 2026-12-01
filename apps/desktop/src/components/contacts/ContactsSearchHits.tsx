@@ -17,8 +17,9 @@ export type Hit =
   | { kind: 'group'; hit: ContactSearchHit<ContactGroupChat>; section: ContactsSection }
 
 /** 设备分组里命中的 agent 画回它们的家族:含命中的家族画全(没命中的淡下去,点它照样打开),命中的单个 agent 各占一格。 */
-export function SearchMap({ forest, hits, current, pick, onOpen, onOpenContact }: {
+export function SearchMap({ forest, hostTags, hits, current, pick, onOpen, onOpenContact }: {
   forest: AgentTreeNode[]
+  hostTags: ReadonlyMap<string, string>
   pick?: { ids: ReadonlySet<string>; can: (contact: ContactUser) => boolean }
   hits: Hit[]
   current: Hit | undefined
@@ -40,6 +41,7 @@ export function SearchMap({ forest, hits, current, pick, onOpen, onOpenContact }
       onSelect={(contact) => { const row = byId.get(contact.id); if (row) onOpen(row); else onOpenContact(contact) }}
       menuFor={() => undefined}
       pick={pick}
+      hostTags={hostTags}
     />
   )
 }
