@@ -230,7 +230,7 @@ export function workingCopyEntry(place: WorkspacePlace, rel: string, stat: fs.St
   };
 }
 
-export function createLocalFileService(options: {
+type LocalFileServiceOptions = {
   warn: (message: string, data?: Record<string, unknown>) => void;
   /**
    * Watch a folder while a file in it is open (`@@@tree-by-directories`): where a tree is watched one folder at a time
@@ -239,7 +239,18 @@ export function createLocalFileService(options: {
   watchFolder: (folder: string) => Promise<() => void>;
   /** How long writing back waits for more edits (default 1 s; at most five times that). Tests shorten it. */
   writeDebounceMs?: number;
-}) {
+};
+
+type LocalFileRegistry = {
+  openFiles: ReturnType<typeof createOpenFiles<{ contentType: string }>>;
+  byKey: Map<string, Registered>;
+  byPath: Map<string, Registered>;
+  loaded: Map<string, Loaded>;
+  warn: LocalFileServiceOptions['warn'];
+  watchFolder: LocalFileServiceOptions['watchFolder'];
+};
+
+export function createLocalFileService(options: LocalFileServiceOptions) {
   const { warn, watchFolder, writeDebounceMs = 1000 } = options;
   const openFiles = createOpenFiles<{ contentType: string }>({
     maxBytes: MAX_BYTES,
@@ -253,143 +264,14 @@ export function createLocalFileService(options: {
     // What files-core counts as it goes; nobody here reads it.
     stats: { rateLimited: 0, tooLarge: 0, presenceCoalesced: 0, presenceFlushed: 0, concurrentMerges: { create: 0, lateWrite: 0 } },
   });
-  const byKey = new Map<string, Registered>();
-  const byPath = new Map<string, Registered>();
-  const loaded = new Map<string, Loaded>();
-
-  const docNameOf = (reg: Registered) => `${LOCAL_DOC_PREFIX}${reg.key}@${reg.gen}`;
-  const parse = (docName: string) => {
-    const m = /^wc:([0-9a-f]{24})@(\d+)$/.exec(docName);
-    return m ? { reg: byKey.get(m[1]!), gen: Number(m[2]) } : null;
+  const state: LocalFileRegistry = {
+    openFiles,
+    byKey: new Map(),
+    byPath: new Map(),
+    loaded: new Map(),
+    warn,
+    watchFolder,
   };
-  const refuse = (reason: string) => Object.assign(new Error(reason), { reason });
-  const loadedAt = (abs: string) => [...loaded.values()].find((l) => l.reg.abs === abs && !l.gone);
-
-  /**
-   * Merge what the disk holds now into the open document, three-way from `base`: the disk's text as a change made at
-   * `base`, concurrent with everything since — text by characters (`spliceText`), JSON by keys. `missing`: the file is
-   * not there (maybe being replaced); `unmergeable`: it cannot be read as this kind of file, or is over the size of an open
-   * file (L11 R20) — left alone, nothing written over it.
-   */
-  async function pullDisk(l: Loaded): Promise<'same' | 'merged' | 'missing' | 'unmergeable'> {
-    try {
-      await requireAgentFileTreeAccess(l.reg.root);
-      await requireAgentFileAccess(l.reg.abs);
-    } catch {
-      markGone(l);
-      return 'unmergeable';
-    }
-    let raw: Buffer;
-    let mode: number;
-    try {
-      raw = fs.readFileSync(l.reg.abs);
-      mode = fs.statSync(l.reg.abs).mode;
-    } catch (error) {
-      if (code(error) === 'ENOENT') return 'missing';
-      warn('Local files: a changed file could not be read', { file: l.reg.rel, message: messageOf(error) });
-      return 'unmergeable';
-    }
-    const hash = sha(raw);
-    if (hash === l.diskHash) return 'same';
-    let disk;
-    const fork = new Y.Doc();
-    try {
-      if (raw.byteLength > MAX_BYTES) throw new Error(`over the ${MAX_BYTES} bytes of an open file`);
-      disk = fromDisk(raw, l.reg.contentType, mode);
-      const text = disk.text;
-      Y.applyUpdate(fork, l.base);
-      const before = Y.encodeStateVector(fork);
-      if (isJson(l.reg.contentType)) fork.transact(() => applyJson(fork.getMap('root'), parseJsonObject(text)));
-      else spliceText(fork.getText('content'), text);
-      Y.applyUpdate(l.document, Y.encodeStateAsUpdate(fork, before));
-      l.base = Y.encodeStateAsUpdate(fork);
-    } catch (error) {
-      warn('Local files: the file on disk cannot be merged; left as it is, nothing written over it', { file: l.reg.rel, message: messageOf(error) });
-      return 'unmergeable';
-    } finally {
-      fork.destroy();
-    }
-    l.diskHash = hash;
-    l.diskText = disk.text;
-    l.shape = disk.shape;
-    return 'merged';
-  }
-
-  /**
-   * Write the open document to the disk: what the disk holds is merged in first (an outside write is never written
-   * over), then the bytes go to a temporary file beside it, renamed over it. Nothing changed → nothing written.
-   */
-  async function writeOut(documentName: string, l: Loaded): Promise<void> {
-    const info = openFiles.docs.get(documentName)!;
-    const pulled = await pullDisk(l);
-    if (pulled === 'missing' || pulled === 'unmergeable') {
-      // Not written over: the next change on the disk (a watch) or in a page brings the write back.
-      info.dirty = true;
-      if (pulled === 'missing') suspectGone(l);
-      return;
-    }
-    // What is written and the state it is written from, at one moment: the next merge's base.
-    const snap = openFiles.snapshot(documentName, l.document);
-    const text = render(l.document, l.reg.contentType, l.shape, l.diskText);
-    const bytes = bytesOf(text, l.shape);
-    const hash = sha(bytes);
-    if (hash !== l.diskHash) {
-      const tmp = path.join(path.dirname(l.reg.abs), `.${path.basename(l.reg.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
-      try {
-        fs.writeFileSync(tmp, bytes, { mode: l.shape.mode & 0o7777 });
-        // Checked again just before the rename: a write that landed while we composed ours is merged, not replaced.
-        if (sha(fs.readFileSync(l.reg.abs)) !== l.diskHash) {
-          fs.rmSync(tmp, { force: true });
-          info.dirty = true;
-          await pullDisk(l);
-          return;
-        }
-        fs.renameSync(tmp, l.reg.abs);
-      } catch (error) {
-        fs.rmSync(tmp, { force: true });
-        info.dirty = true;
-        if (code(error) === 'ENOENT') suspectGone(l);
-        else warn('Local files: could not write a file; the change stays open in memory', { file: l.reg.rel, message: messageOf(error) });
-        return;
-      }
-      l.diskHash = hash;
-      l.diskText = text;
-    }
-    l.base = snap.state;
-    openFiles.stored(documentName, snap);
-  }
-
-  /**
-   * Every page's connection to it closes as `deleted` (the relay takes the grant back and tells the page `gone`). The
-   * next open is a new generation from now, not from when this document is unloaded: the file may be back before that.
-   */
-  function markGone(l: Loaded): void {
-    if (l.gone) return;
-    l.gone = true;
-    l.reg.gen += 1;
-    for (const connection of (l.document as unknown as { getConnections(): { close(event: object): void }[] }).getConnections()) {
-      connection.close({ code: 4410, reason: 'deleted' });
-    }
-  }
-
-  function suspectGone(l: Loaded): void {
-    if (l.goneCheck || l.gone) return;
-    l.goneCheck = setTimeout(() => {
-      l.goneCheck = null;
-      if (fs.existsSync(l.reg.abs)) void pullDisk(l).catch(() => markGone(l));
-      else markGone(l);
-    }, GONE_AFTER_MS);
-  }
-
-  /** A file's path changed on the disk (or may have): its open document takes it in; pages waiting for it to come back are told. */
-  async function look(reg: Registered): Promise<void> {
-    const l = loadedAt(reg.abs);
-    if (l && await pullDisk(l) === 'missing') suspectGone(l);
-    if (reg.waiters.size === 0 || !isFileAt(reg.abs)) return;
-    const waiters = [...reg.waiters];
-    reg.waiters.clear();
-    for (const back of waiters) back();
-  }
 
   const hocuspocus = new Hocuspocus({
     name: 'gugu-local-files',
@@ -399,147 +281,37 @@ export function createLocalFileService(options: {
     maxDebounce: writeDebounceMs * 5,
     unloadImmediately: true,
 
-    async onAuthenticate({ documentName, context }) {
-      const parsed = parse(documentName);
-      if (!parsed?.reg) throw refuse('not-found');
-      if (parsed.reg.gen !== parsed.gen) throw refuse(`stale-epoch:${parsed.reg.gen}`);
-      const actorId = parsed.reg.actor.userId.replace(/^user:/, '');
-      return { ...context, actorId, actorName: parsed.reg.actor.name, color: colorFor(actorId) };
-    },
+    onAuthenticate: ({ documentName, context }) => authenticateLocalDocument(state, documentName, context),
 
-    async onLoadDocument({ documentName, document }) {
-      const reg = parse(documentName)?.reg;
-      if (!reg) throw refuse('not-found');
-      await requireAgentFileTreeAccess(reg.root);
-      await requireAgentFileAccess(reg.abs);
-      let raw: Buffer;
-      let mode: number;
-      try {
-        raw = fs.readFileSync(reg.abs);
-        mode = fs.statSync(reg.abs).mode;
-      } catch (error) {
-        throw refuse(code(error) === 'ENOENT' ? 'not-found' : 'unavailable');
-      }
-      if (raw.byteLength > MAX_BYTES) throw refuse('too-large');
-      let disk;
-      let built;
-      try {
-        disk = fromDisk(raw, reg.contentType, mode);
-        built = buildDoc(reg.contentType, disk.text);
-      } catch (error) {
-        throw refuse(error instanceof InvalidJson ? 'invalid-json' : 'not-text');
-      }
-      const base = Y.encodeStateAsUpdate(built);
-      built.destroy();
-      Y.applyUpdate(document, base);
-      openFiles.attach(document, documentName, { contentType: reg.contentType });
-      const unwatch = watchFolder(path.dirname(reg.abs)).catch((error: unknown) => {
-        warn('Local files: the folder of an open file cannot be watched; changes on the disk reach it at its next write', { error: String(error) });
-        return null;
-      });
-      const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false, unwatch };
-      loaded.set(documentName, l);
-      // The file held a {"$text"} mark (made live text now): the disk gets the plain projection at once, as a group
-      // file's text does — the mark is never read back. Anything else is left exactly as it was until a change.
-      if (!sameContent(reg.contentType, readText(document, reg.contentType), disk.text)) await writeOut(documentName, l);
-    },
+    onLoadDocument: ({ documentName, document }) => loadLocalDocument(state, documentName, document),
 
     // Rate and size limits, presence stamps, `self`, the change mark: the shared package's, as in the group service.
     ...openFiles.hooks,
 
-    async onStoreDocument({ documentName }) {
-      const info = openFiles.docs.get(documentName);
-      const l = loaded.get(documentName);
-      if (!info || !l || l.gone || !info.dirty) return;
-      info.dirty = false;
-      await writeOut(documentName, l);
-    },
+    onStoreDocument: ({ documentName }) => storeLocalDocument(state, documentName),
 
-    async afterUnloadDocument({ documentName }) {
-      const l = loaded.get(documentName);
-      loaded.delete(documentName);
-      openFiles.docs.delete(documentName);
-      if (!l) return;
-      void l.unwatch.then((stop) => stop?.());
-      if (l.goneCheck) clearTimeout(l.goneCheck);
-      // Built from the disk at the next open: a new generation (a deleted one moved on when it went).
-      if (!l.gone) l.reg.gen += 1;
-    },
+    afterUnloadDocument: ({ documentName }) => unloadLocalDocument(state, documentName),
   });
 
   return {
     /** The relay's local connection: one in-process "socket", its other end handed to Hocuspocus. */
     connect(events: SocketEvents): SocketHandle {
-      let open = true;
-      const socket = {
-        readyState: 1,
-        send: (data: Uint8Array) => {
-          if (open) queueMicrotask(() => events.message(new Uint8Array(data)));
-        },
-        close: (closeCode?: number, reason?: string) => {
-          if (!open) return;
-          end();
-          queueMicrotask(() => events.close(closeCode ?? 1000, reason ?? ''));
-        },
-      };
-      function end() {
-        open = false;
-        socket.readyState = 3;
-      }
-      const connection = hocuspocus.handleConnection(socket as never, { headers: {}, url: '/' } as never, {});
-      queueMicrotask(() => {
-        if (open) events.open();
-      });
-      return {
-        send: (frame) => {
-          if (open) connection.handleMessage(frame);
-        },
-        close: (closeCode, reason) => {
-          if (!open) return;
-          end();
-          connection.handleClose({ code: closeCode, reason });
-        },
-        ping: () => false,
-        terminate: () => {
-          if (!open) return;
-          end();
-          connection.handleClose({ code: 1006, reason: 'terminated' });
-        },
-      };
+      return connectLocalDocumentSocket(hocuspocus, events);
     },
 
     /** The document name a page is granted for this file: the same one while it stays open, a new one after. */
     register(file: WatchedFile, contentType: string, actor: LocalActor): string {
-      const { abs, rel } = file;
-      let reg = byPath.get(abs);
-      if (!reg) {
-        reg = { key: randomBytes(12).toString('hex'), abs, rel, root: file.root, contentType, gen: 1, actor, waiters: new Set() };
-        byPath.set(abs, reg);
-        byKey.set(reg.key, reg);
-      }
-      reg.actor = actor;
-      return docNameOf(reg);
+      return registerLocalFile(state, file, contentType, actor);
     },
 
     /** Renamed here: open pages keep their document, now written to the new path. */
     renamed(fromAbs: string, toAbs: string, toRel: string): void {
-      for (const [abs, reg] of [...byPath]) {
-        if (abs !== fromAbs && !abs.startsWith(fromAbs + path.sep)) continue;
-        const below = abs.slice(fromAbs.length);
-        byPath.delete(abs);
-        reg.abs = toAbs + below;
-        reg.rel = toRel + below.split(path.sep).join('/');
-        byPath.set(reg.abs, reg);
-      }
+      renameRegisteredLocalFiles(state.byPath, fromAbs, toAbs, toRel);
     },
 
     /** Deleted here: its pages are told now, not half a second later. */
     removed(gone: string): void {
-      for (const abs of [...byPath.keys()]) {
-        if (abs !== gone && !abs.startsWith(gone + path.sep)) continue;
-        const l = loadedAt(abs);
-        if (l) markGone(l);
-      }
+      removeRegisteredLocalFiles(state, gone);
     },
 
     /**
@@ -547,15 +319,7 @@ export function createLocalFileService(options: {
      * (the next generation, built from the disk). The answer stops waiting: the page closed the file, or went.
      */
     awaitReturn(docName: string, back: () => void): () => void {
-      const reg = parse(docName)?.reg;
-      if (!reg) return () => undefined;
-      const waiter = () => back();
-      reg.waiters.add(waiter);
-      // Back already, before anyone waited (the relay hears `deleted` a moment after it went).
-      setTimeout(() => { void look(reg).catch(() => warn('Local files: protected file is unavailable')); }, 0);
-      return () => {
-        reg.waiters.delete(waiter);
-      };
+      return awaitLocalFileReturn(state, docName, back);
     },
 
     /**
@@ -564,25 +328,330 @@ export function createLocalFileService(options: {
      * file caught half-written is read again with the next batch. `resync`: anything may have changed.
      */
     heard(update: FileChangeUpdate): void {
-      // The stream speaks canonical paths (`@@@canonical-path`), as an open file's `abs` is: compared as they come.
-      for (const reg of byKey.values()) {
-        if (!loadedAt(reg.abs) && reg.waiters.size === 0) continue;
-        const touched = update.kind === 'resync' || update.changes.some((change) => reg.abs === change.path || reg.abs.startsWith(change.path + path.sep));
-        if (touched) void look(reg).catch(() => warn('Local files: protected file is unavailable'));
-      }
+      noticeLocalFileChanges(state, update);
     },
 
     /** Tests and shutdown: every page's connection closes; what they changed is written first. Nobody waits any more. */
-    async closeAll(): Promise<void> {
-      for (const reg of byKey.values()) reg.waiters.clear();
-      for (const document of hocuspocus.documents.values()) {
-        for (const connection of document.getConnections()) connection.close();
-      }
-      await Promise.all([...hocuspocus.unloadingDocuments.values()]);
+    closeAll(): Promise<void> {
+      return closeLocalDocuments(state, hocuspocus);
     },
 
     hocuspocus,
   };
+}
+
+function docNameOf(reg: Registered): string {
+  return `${LOCAL_DOC_PREFIX}${reg.key}@${reg.gen}`;
+}
+function parseLocalDocumentName(byKey: Map<string, Registered>, docName: string) {
+  const m = /^wc:([0-9a-f]{24})@(\d+)$/.exec(docName);
+  return m ? { reg: byKey.get(m[1]!), gen: Number(m[2]) } : null;
+}
+
+function refuse(reason: string) {
+  return Object.assign(new Error(reason), { reason });
+}
+function loadedAt(loaded: Map<string, Loaded>, abs: string): Loaded | undefined {
+  return [...loaded.values()].find((l) => l.reg.abs === abs && !l.gone);
+}
+
+/**
+ * Merge what the disk holds now into the open document, three-way from `base`: the disk's text as a change made at
+ * `base`, concurrent with everything since — text by characters (`spliceText`), JSON by keys. `missing`: the file is
+ * not there (maybe being replaced); `unmergeable`: it cannot be read as this kind of file, or is over the size of an open
+ * file (L11 R20) — left alone, nothing written over it.
+ */
+async function pullDisk(l: Loaded, warn: LocalFileServiceOptions['warn']): Promise<'same' | 'merged' | 'missing' | 'unmergeable'> {
+  try {
+    await requireAgentFileTreeAccess(l.reg.root);
+    await requireAgentFileAccess(l.reg.abs);
+  } catch {
+    markGone(l);
+    return 'unmergeable';
+  }
+  let raw: Buffer;
+  let mode: number;
+  try {
+    raw = fs.readFileSync(l.reg.abs);
+    mode = fs.statSync(l.reg.abs).mode;
+  } catch (error) {
+    if (code(error) === 'ENOENT') return 'missing';
+    warn('Local files: a changed file could not be read', { file: l.reg.rel, message: messageOf(error) });
+    return 'unmergeable';
+  }
+  const hash = sha(raw);
+  if (hash === l.diskHash) return 'same';
+  let disk;
+  const fork = new Y.Doc();
+  try {
+    if (raw.byteLength > MAX_BYTES) throw new Error(`over the ${MAX_BYTES} bytes of an open file`);
+    disk = fromDisk(raw, l.reg.contentType, mode);
+    const text = disk.text;
+    Y.applyUpdate(fork, l.base);
+    const before = Y.encodeStateVector(fork);
+    if (isJson(l.reg.contentType)) fork.transact(() => applyJson(fork.getMap('root'), parseJsonObject(text)));
+    else spliceText(fork.getText('content'), text);
+    Y.applyUpdate(l.document, Y.encodeStateAsUpdate(fork, before));
+    l.base = Y.encodeStateAsUpdate(fork);
+  } catch (error) {
+    warn('Local files: the file on disk cannot be merged; left as it is, nothing written over it', { file: l.reg.rel, message: messageOf(error) });
+    return 'unmergeable';
+  } finally {
+    fork.destroy();
+  }
+  l.diskHash = hash;
+  l.diskText = disk.text;
+  l.shape = disk.shape;
+  return 'merged';
+}
+
+/**
+ * Write the open document to the disk: what the disk holds is merged in first (an outside write is never written
+ * over), then the bytes go to a temporary file beside it, renamed over it. Nothing changed → nothing written.
+ */
+async function writeOut(state: LocalFileRegistry, documentName: string, l: Loaded): Promise<void> {
+  const { openFiles, warn } = state;
+  const info = openFiles.docs.get(documentName)!;
+  const pulled = await pullDisk(l, warn);
+  if (pulled === 'missing' || pulled === 'unmergeable') {
+    // Not written over: the next change on the disk (a watch) or in a page brings the write back.
+    info.dirty = true;
+    if (pulled === 'missing') suspectGone(l, warn);
+    return;
+  }
+  // What is written and the state it is written from, at one moment: the next merge's base.
+  const snap = openFiles.snapshot(documentName, l.document);
+  const text = render(l.document, l.reg.contentType, l.shape, l.diskText);
+  const bytes = bytesOf(text, l.shape);
+  const hash = sha(bytes);
+  if (hash !== l.diskHash) {
+    const tmp = path.join(path.dirname(l.reg.abs), `.${path.basename(l.reg.abs)}.${randomBytes(4).toString('hex')}.gugu-tmp`);
+    try {
+      fs.writeFileSync(tmp, bytes, { mode: l.shape.mode & 0o7777 });
+      // Checked again just before the rename: a write that landed while we composed ours is merged, not replaced.
+      if (sha(fs.readFileSync(l.reg.abs)) !== l.diskHash) {
+        fs.rmSync(tmp, { force: true });
+        info.dirty = true;
+        await pullDisk(l, warn);
+        return;
+      }
+      fs.renameSync(tmp, l.reg.abs);
+    } catch (error) {
+      fs.rmSync(tmp, { force: true });
+      info.dirty = true;
+      if (code(error) === 'ENOENT') suspectGone(l, warn);
+      else warn('Local files: could not write a file; the change stays open in memory', { file: l.reg.rel, message: messageOf(error) });
+      return;
+    }
+    l.diskHash = hash;
+    l.diskText = text;
+  }
+  l.base = snap.state;
+  openFiles.stored(documentName, snap);
+}
+
+/**
+ * Every page's connection to it closes as `deleted` (the relay takes the grant back and tells the page `gone`). The
+ * next open is a new generation from now, not from when this document is unloaded: the file may be back before that.
+ */
+function markGone(l: Loaded): void {
+  if (l.gone) return;
+  l.gone = true;
+  l.reg.gen += 1;
+  for (const connection of (l.document as unknown as { getConnections(): { close(event: object): void }[] }).getConnections()) {
+    connection.close({ code: 4410, reason: 'deleted' });
+  }
+}
+
+function suspectGone(l: Loaded, warn: LocalFileServiceOptions['warn']): void {
+  if (l.goneCheck || l.gone) return;
+  l.goneCheck = setTimeout(() => {
+    l.goneCheck = null;
+    if (fs.existsSync(l.reg.abs)) void pullDisk(l, warn).catch(() => markGone(l));
+    else markGone(l);
+  }, GONE_AFTER_MS);
+}
+
+/** A file's path changed on the disk (or may have): its open document takes it in; pages waiting for it to come back are told. */
+async function look(state: LocalFileRegistry, reg: Registered): Promise<void> {
+  const { loaded, warn } = state;
+  const l = loadedAt(loaded, reg.abs);
+  if (l && await pullDisk(l, warn) === 'missing') suspectGone(l, warn);
+  if (reg.waiters.size === 0 || !isFileAt(reg.abs)) return;
+  const waiters = [...reg.waiters];
+  reg.waiters.clear();
+  for (const back of waiters) back();
+}
+
+async function authenticateLocalDocument(state: LocalFileRegistry, documentName: string, context: Record<string, unknown>) {
+  const parsed = parseLocalDocumentName(state.byKey, documentName);
+  if (!parsed?.reg) throw refuse('not-found');
+  if (parsed.reg.gen !== parsed.gen) throw refuse(`stale-epoch:${parsed.reg.gen}`);
+  const actorId = parsed.reg.actor.userId.replace(/^user:/, '');
+  return { ...context, actorId, actorName: parsed.reg.actor.name, color: colorFor(actorId) };
+}
+
+async function loadLocalDocument(state: LocalFileRegistry, documentName: string, document: Loaded['document']) {
+  const { openFiles, loaded, warn, watchFolder } = state;
+  const reg = parseLocalDocumentName(state.byKey, documentName)?.reg;
+  if (!reg) throw refuse('not-found');
+  await requireAgentFileTreeAccess(reg.root);
+  await requireAgentFileAccess(reg.abs);
+  let raw: Buffer;
+  let mode: number;
+  try {
+    raw = fs.readFileSync(reg.abs);
+    mode = fs.statSync(reg.abs).mode;
+  } catch (error) {
+    throw refuse(code(error) === 'ENOENT' ? 'not-found' : 'unavailable');
+  }
+  if (raw.byteLength > MAX_BYTES) throw refuse('too-large');
+  let disk;
+  let built;
+  try {
+    disk = fromDisk(raw, reg.contentType, mode);
+    built = buildDoc(reg.contentType, disk.text);
+  } catch (error) {
+    throw refuse(error instanceof InvalidJson ? 'invalid-json' : 'not-text');
+  }
+  const base = Y.encodeStateAsUpdate(built);
+  built.destroy();
+  Y.applyUpdate(document, base);
+  openFiles.attach(document, documentName, { contentType: reg.contentType });
+  const unwatch = watchFolder(path.dirname(reg.abs)).catch((error: unknown) => {
+    warn('Local files: the folder of an open file cannot be watched; changes on the disk reach it at its next write', { error: String(error) });
+    return null;
+  });
+  const l: Loaded = { reg, document, shape: disk.shape, diskHash: sha(raw), diskText: disk.text, base, goneCheck: null, gone: false, unwatch };
+  loaded.set(documentName, l);
+  // The file held a {"$text"} mark (made live text now): the disk gets the plain projection at once, as a group
+  // file's text does — the mark is never read back. Anything else is left exactly as it was until a change.
+  if (!sameContent(reg.contentType, readText(document, reg.contentType), disk.text)) await writeOut(state, documentName, l);
+}
+
+async function storeLocalDocument(state: LocalFileRegistry, documentName: string) {
+  const { openFiles, loaded } = state;
+  const info = openFiles.docs.get(documentName);
+  const l = loaded.get(documentName);
+  if (!info || !l || l.gone || !info.dirty) return;
+  info.dirty = false;
+  await writeOut(state, documentName, l);
+}
+
+async function unloadLocalDocument(state: LocalFileRegistry, documentName: string) {
+  const { openFiles, loaded } = state;
+  const l = loaded.get(documentName);
+  loaded.delete(documentName);
+  openFiles.docs.delete(documentName);
+  if (!l) return;
+  void l.unwatch.then((stop) => stop?.());
+  if (l.goneCheck) clearTimeout(l.goneCheck);
+  // Built from the disk at the next open: a new generation (a deleted one moved on when it went).
+  if (!l.gone) l.reg.gen += 1;
+}
+
+function connectLocalDocumentSocket(hocuspocus: Hocuspocus, events: SocketEvents): SocketHandle {
+  let open = true;
+  const socket = {
+    readyState: 1,
+    send: (data: Uint8Array) => {
+      if (open) queueMicrotask(() => events.message(new Uint8Array(data)));
+    },
+    close: (closeCode?: number, reason?: string) => {
+      if (!open) return;
+      end();
+      queueMicrotask(() => events.close(closeCode ?? 1000, reason ?? ''));
+    },
+  };
+  function end() {
+    open = false;
+    socket.readyState = 3;
+  }
+  const connection = hocuspocus.handleConnection(socket as never, { headers: {}, url: '/' } as never, {});
+  queueMicrotask(() => {
+    if (open) events.open();
+  });
+  return {
+    send: (frame) => {
+      if (open) connection.handleMessage(frame);
+    },
+    close: (closeCode, reason) => {
+      if (!open) return;
+      end();
+      connection.handleClose({ code: closeCode, reason });
+    },
+    ping: () => false,
+    terminate: () => {
+      if (!open) return;
+      end();
+      connection.handleClose({ code: 1006, reason: 'terminated' });
+    },
+  };
+}
+
+function registerLocalFile(state: LocalFileRegistry, file: WatchedFile, contentType: string, actor: LocalActor): string {
+  const { byPath, byKey } = state;
+  const { abs, rel } = file;
+  let reg = byPath.get(abs);
+  if (!reg) {
+    reg = { key: randomBytes(12).toString('hex'), abs, rel, root: file.root, contentType, gen: 1, actor, waiters: new Set() };
+    byPath.set(abs, reg);
+    byKey.set(reg.key, reg);
+  }
+  reg.actor = actor;
+  return docNameOf(reg);
+}
+
+function renameRegisteredLocalFiles(byPath: Map<string, Registered>, fromAbs: string, toAbs: string, toRel: string): void {
+  for (const [abs, reg] of [...byPath]) {
+    if (abs !== fromAbs && !abs.startsWith(fromAbs + path.sep)) continue;
+    const below = abs.slice(fromAbs.length);
+    byPath.delete(abs);
+    reg.abs = toAbs + below;
+    reg.rel = toRel + below.split(path.sep).join('/');
+    byPath.set(reg.abs, reg);
+  }
+}
+
+function removeRegisteredLocalFiles(state: LocalFileRegistry, gone: string): void {
+  const { byPath, loaded } = state;
+  for (const abs of [...byPath.keys()]) {
+    if (abs !== gone && !abs.startsWith(gone + path.sep)) continue;
+    const l = loadedAt(loaded, abs);
+    if (l) markGone(l);
+  }
+}
+
+function awaitLocalFileReturn(state: LocalFileRegistry, docName: string, back: () => void): () => void {
+  const { byKey, warn } = state;
+  const reg = parseLocalDocumentName(byKey, docName)?.reg;
+  if (!reg) return () => undefined;
+  const waiter = () => back();
+  reg.waiters.add(waiter);
+  // Back already, before anyone waited (the relay hears `deleted` a moment after it went).
+  setTimeout(() => { void look(state, reg).catch(() => warn('Local files: protected file is unavailable')); }, 0);
+  return () => {
+    reg.waiters.delete(waiter);
+  };
+}
+
+function noticeLocalFileChanges(state: LocalFileRegistry, update: FileChangeUpdate): void {
+  const { byKey, loaded, warn } = state;
+  // The stream speaks canonical paths (`@@@canonical-path`), as an open file's `abs` is: compared as they come.
+  for (const reg of byKey.values()) {
+    if (!loadedAt(loaded, reg.abs) && reg.waiters.size === 0) continue;
+    const touched = update.kind === 'resync' || update.changes.some((change) => reg.abs === change.path || reg.abs.startsWith(change.path + path.sep));
+    if (touched) void look(state, reg).catch(() => warn('Local files: protected file is unavailable'));
+  }
+}
+
+async function closeLocalDocuments(state: LocalFileRegistry, hocuspocus: Hocuspocus): Promise<void> {
+  const { byKey } = state;
+  for (const reg of byKey.values()) reg.waiters.clear();
+  for (const document of hocuspocus.documents.values()) {
+    for (const connection of document.getConnections()) connection.close();
+  }
+  await Promise.all([...hocuspocus.unloadingDocuments.values()]);
 }
 
 type LocalFileService = ReturnType<typeof createLocalFileService>;
