@@ -10,6 +10,7 @@ import { clearDraggedScreenContent, hasDraggedScreenContent, setDraggedScreenCon
 import { shieldNativeDrags } from '@renderer/lib/drag-shield';
 import { DropHighlightLayer } from '@renderer/lib/drop-highlight';
 import { screenLayout } from '@renderer/app/screen-layout';
+import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
@@ -262,6 +263,37 @@ describe('一屏几块的骨架 (#7052)', () => {
     await page.elementLocator(closing).click();
     await until('the survivor fills the screen', () => screenLayout.order.length === 1 && !button(keep));
     expect(screenLayout.order).toEqual([keep]);
+  });
+
+  // 只有一块时是「一格的组」,不重挂:从群里点 agent 的名字,参与者在右边分出一块,同一组从 1 格变 2 格
+  // (2026-10 曾在这一步整窗崩到 Something went wrong)。
+  it('从单块打开群参与者:不抛错,右边那块按记住的宽度;收回又占满', async () => {
+    const thrown: string[] = [];
+    const onError = (event: ErrorEvent) => thrown.push(event.message);
+    window.addEventListener('error', onError);
+    try {
+      groupParticipantPanes.useAccount('participant-from-sole');
+      const source = { kind: 'chat', chatId: 'group-sole' } as const;
+      screenLayout.show(source);
+      root!.render(<WorkspaceLayoutContextProvider><ScreenFrame /></WorkspaceLayoutContextProvider>);
+      await until('one block', () => blockWidths().length === 1);
+      const extent = host!.querySelector<HTMLElement>('[data-screen-block]')!.getBoundingClientRect().width;
+      expect(groupParticipantPanes.show('group-sole', source, { kind: 'session', ...s('agent') }, extent)).toBe(true);
+      await until('two blocks, or the throw', () => thrown.length > 0 || blockWidths().length === 2);
+      expect(thrown).toEqual([]);
+      await nextFrames(5);
+      expect(thrown).toEqual([]);
+      const right = Math.round(document.querySelector<HTMLElement>(`[data-screen-block="${screenLayout.blockOfSession('agent')}"]`)!.getBoundingClientRect().width);
+      expect(Math.abs(right - groupParticipantPanes.rightWidth), JSON.stringify(blockWidths())).toBeLessThan(3);
+      groupParticipantPanes.hide('group-sole');
+      await until('one block again', () => blockWidths().length === 1);
+      await nextFrames(5);
+      expect(thrown).toEqual([]);
+      expect(blockWidths()).toEqual([1000]);
+    } finally {
+      window.removeEventListener('error', onError);
+      groupParticipantPanes.useAccount(null);
+    }
   });
 
   // 一块也走分块那一套(一格的组):看上去、Tab 起来和直接摆一块一样 —— 占满、没有线、不多出一个能聚焦的东西。

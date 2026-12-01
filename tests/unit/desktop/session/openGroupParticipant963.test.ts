@@ -14,10 +14,10 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', async (importOri
 vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
   sessionRegistry: { get: () => ({ sessions: { get: () => ({ data: { runtime: 'acp' } }) } }) },
 }));
-import { contentKey, screenLayout } from '@renderer/app/screen-layout';
+import { screenLayout } from '@renderer/app/screen-layout';
 import { groupParticipantRequests } from '@renderer/features/chats/group-participant-requests';
+import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
-import { showGroupParticipant } from '@renderer/features/chats/group-participant-actions';
 
 const source = { kind: 'chat', chatId: 'group-ready' } as const;
 const target = { projectId: 'p', sessionId: 'a' };
@@ -25,6 +25,7 @@ const disposers: Array<() => void> = [];
 beforeEach(() => {
   vi.clearAllMocks();
   runInAction(() => ready.set(false));
+  groupParticipantPanes.hide(source.chatId);
   screenLayout.show(source);
   state.tabs = ['conversation', 'file', 'browser', 'app'];
 });
@@ -39,15 +40,13 @@ describe('authorized focus notification to participant workspace', () => {
     expect(openRequestedGroupParticipant(target)).toBeUndefined();
   });
 
-  it('waits for a workspace, then switches the group\'s screen to it (not beside), its original tabs kept', () => {
+  it('waits for a workspace, then places it while retaining its original tabs', () => {
     const request = groupParticipantRequests.prepare(source.chatId, target);
     const tabs = state.tabs;
     disposers.push(openRequestedGroupParticipant(target, request.requestId)!);
     expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([source]);
     runInAction(() => ready.set(true));
-    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([{ kind: 'session', ...target }]);
-    // The screen stays the group's: the group's row comes back to this one.
-    expect(screenLayout.entry).toBe(contentKey(source));
+    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([source, { kind: 'session', ...target }]);
     expect(state.open).not.toHaveBeenCalled();
     expect(state.tabs).toBe(tabs);
     expect(state.tabs).toEqual(['conversation', 'file', 'browser', 'app']);
@@ -89,14 +88,5 @@ describe('authorized focus notification to participant workspace', () => {
     expect(screenLayout.sessions).toHaveLength(0);
     disposers.push(openRequestedGroupParticipant(target, second.requestId)!);
     expect(screenLayout.sessions.map(one => one.sessionId)).toEqual(['a']);
-  });
-
-  it("a person's 1:1 opened from the group (their name) takes the group's screen too, and the group's row comes back to it", () => {
-    showGroupParticipant(source.chatId, { kind: 'chat', chatId: 'dm-1' });
-    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([{ kind: 'chat', chatId: 'dm-1' }]);
-    expect(screenLayout.entry).toBe(contentKey(source));
-    screenLayout.show({ kind: 'chat', chatId: 'elsewhere' });
-    screenLayout.show(source);
-    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([{ kind: 'chat', chatId: 'dm-1' }]);
   });
 });

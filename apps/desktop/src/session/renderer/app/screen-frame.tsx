@@ -2,6 +2,8 @@ import { tabFullscreen, WORKSPACE_ANCHOR } from '@renderer/features/tabs/tab-ful
 import { observer } from 'mobx-react-lite';
 import { type CSSProperties, type DragEvent } from 'react';
 import { Settings } from '@/lib/icons';
+import { groupParticipantPanes } from '@renderer/features/chats/group-participant-panes';
+import { participantSplitSizes } from '@renderer/features/chats/group-participant-width';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
 import { ExtensionSharedSlot } from '@renderer/features/extensions/extension-shared-slot';
 import { extensionSurfaceStore } from '@renderer/features/extensions/extension-surface-store';
@@ -98,22 +100,31 @@ const BlockTree = observer(function BlockTree({ node }: { node: PaneLayoutNode }
 });
 
 /**
- * 块与块之间一根线(和格与格之间同一种)。拖它改份额,双击 = 等分(在轨道的弹簧上走过去)。份额就是 node.sizes。
+ * 块与块之间一根线(和格与格之间同一种)。拖它改份额,双击 = 等分(在轨道的弹簧上走过去)。
+ * 份额就是 node.sizes;一个群的参与者那块按它记下的像素宽,换算成这一刀此刻量到的宽里的份额(窗口变宽变窄只改显示的比例)。
  */
 const BlockCut = observer(function BlockCut({ node }: { node: Extract<PaneLayoutNode, { type: 'split' }> }) {
   const fullscreen = tabFullscreen.target !== null;
+  const pair = groupParticipantPanes.pairIn(node);
+  const rightWidth = groupParticipantPanes.rightWidth;
   const along = node.orientation === 'horizontal' ? 'width' : 'height';
+  const shares = pair
+    ? (span: number) => participantSplitSizes(node, pair.targetIndex, rightWidth, (span * (node.sizes[pair.targetIndex - 1] + node.sizes[pair.targetIndex])) / 100)
+    : node.sizes;
   return (
     // 块与块之间就是一根线,和一条会话里格与格之间、会话列表右边那根同一种(1px border 色),❌ 另起一道粗缝
     // (owner 10-09:先是「怎么会没有任何分割线」—— 透明缝在这层皮里和白底同色;改成 6px 灰带又是
     // 「这么粗的线,你是想干啥?不能统一吗」)。线浮在贴在块上的会话页那层上面,左右那几 px 的抓手才抓得到。
     <TrackCut
       axis={node.orientation === 'horizontal' ? 'x' : 'y'}
-      shares={node.sizes}
+      shares={shares}
       items={node.children.map((child) => ({ id: childPanelId(child), min: blockTreeMin(child, along), node: <BlockTree node={child} /> }))}
       animate
       disabled={fullscreen}
-      onShares={(sizes) => screenLayout.setSplitSizes(node.id, sizes)}
+      onShares={(sizes, span) => {
+        screenLayout.setSplitSizes(node.id, sizes);
+        if (pair) groupParticipantPanes.rememberWidth((span * sizes[pair.targetIndex]) / 100);
+      }}
       onEqualize={() => screenLayout.equalizeSplit(node.id)}
     />
   );

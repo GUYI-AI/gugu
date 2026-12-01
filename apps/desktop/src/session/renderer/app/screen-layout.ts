@@ -256,7 +256,7 @@ export class ScreenLayoutStore {
 
   /**
    * 「这样东西此刻是并排着的几块里的一块」的唯一真值(contentKey;一块时为空):侧栏里一行的「取消并排」只认它 ——
-   * 会话页自己的行直接读,壳画的行经 sidebarChatView 读同一份。
+   * 会话页自己的行直接读,壳画的行经 sidebarChatView 读同一份。群旁边贴着的那块(group-participant-panes)也算。
    */
   get splitKeys(): string[] {
     return this.order.length > 1 ? this.order.map((blockId) => contentKey(this.blocks.get(blockId)!)) : [];

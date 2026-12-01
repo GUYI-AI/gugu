@@ -18,15 +18,18 @@ import { readSessionpageViewRequestBridge } from '@/lib/sessionpageViewRequestBr
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import type { GroupParticipantRequest } from '@/session/renderer/features/chats/group-participant-requests'
 
-/** The task is up: the file beside its conversation, as a link in that conversation opens. */
-async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile): Promise<void> {
+/**
+ * The task is up: the file beside its conversation, as a link in that conversation opens. Beside a group the task has half
+ * the window: the file in front of its conversation, so what was asked for has the room.
+ */
+async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
   const [{ machineCodec }, { prepareSessionPane }, { makeFileLinkHandlers }] = await Promise.all([
     import('@renderer/lib/machine-routing'), import('@renderer/features/sessions/session-pane-ready'), import('@renderer/features/sessions/stores/open-file-in-file-editor'),
   ])
   const projectId = target.kind === 'local' ? target.projectId : machineCodec(target.deviceId).inbound(target.session.projectId)
   const sessionId = target.kind === 'local' ? target.sessionId : target.session.conversationId
   await prepareSessionPane(projectId, sessionId)
-  await makeFileLinkHandlers(projectId, sessionId, { beside: true }).onOpenFile(file.path, file.at)
+  await makeFileLinkHandlers(projectId, sessionId, besideGroup ? { from: null } : { beside: true }).onOpenFile(file.path, file.at)
 }
 
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
@@ -100,7 +103,7 @@ export function useOwnedAgentConversationEntry(input: {
         await openTarget({ ...(target.kind === 'local'
           ? { kind: 'session', sessionId: target.sessionId, projectId: target.projectId }
           : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }), ...(beside ? { beside: true } : {}) }, ...requestArgs)
-        if (file) await openFileInTask(target, file)
+        if (file) await openFileInTask(target, file, !!sourceChatId)
       }
       if (!state.mobile && asked === generation.current && current.current.ownerId === state.ownerId) {
         requestComposerEntryFocus(purpose ? null : 'session:' + (target.kind === 'local' ? target.sessionId : target.session.conversationId))

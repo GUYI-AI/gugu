@@ -45,6 +45,7 @@ export const VIEW_STATE_MODELS: readonly ViewStateModel[] = [
   { name: 'app placement', match: /^view:[^/]*\/\/app-placement$/, maxEntries: 2, maxBytes: 2 * 1024 },
   // Each account's entry is trimmed to 2.8 KB (tab-placement-memory): two accounts fit.
   { name: 'tab placement', match: /^view:[^/]*\/\/tab-placement$/, maxEntries: 2, maxBytes: 6 * 1024 },
+  { name: 'participant panes', match: /^view:[^/]*\/\/participant-panes$/, maxEntries: 2, maxBytes: 6 * 1024 },
   { name: 'recent tasks', match: /^view:[^/]*\/\/recent-tasks$/, maxEntries: 2, maxBytes: 2 * 1024 },
   // #3973 The level each session last ran at, and gugu-dev#1579 the level picked in it (last-live-effort.ts): 16 sessions
   // of about 50 characters each. Before `interface`, which their keys also match, so they never crowd out the pane widths.
