@@ -150,7 +150,7 @@ function parseClaudeHookEvent(
 }
 
 /** 咕咕给 Claude 装的全部 hook 条目。 */
-export function claudeHookSpecs(): HookSpec[] {
+function claudeHookSpecs(): HookSpec[] {
   return [
     { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
     // 这一发进程真实的会话 id(`session_id`)。`--fork-session` 的子 id 由 claude 铸,子 transcript 也正是在第一句话

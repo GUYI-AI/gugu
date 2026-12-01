@@ -32,7 +32,7 @@ const MIMOCODE_CONFIG_ENV = 'MIMOCODE_CONFIG_CONTENT';
 export const MIMOCODE_GUGU_EVENT_MODULE_PATH = '.mimocode/plugins/gugu-notifications.js';
 
 /** 与 opencode 同一套约定：模型按 `<providerId>/<model>` 寻址，所以 provider 要一起声明。 */
-export const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
+const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
   displayName: 'MiMo-Code',
   dialect: 'mimocode-config-content',
   platformProviderId: 'gugu-platform',

@@ -141,7 +141,7 @@ export type MailSearch = {
  * imapflow 按 UTC 的年月日写 SINCE / BEFORE(`toISOString().substring(0, 10)`):本地零点在东八区是前一天,
  * 查「10-15 以来」会多出 10-14 一整天。这里给 UTC 零点,写出去的就是人说的那一天。
  */
-export function parseDay(value: string, label: string): Date {
+function parseDay(value: string, label: string): Date {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(Number.NaN);
   if (Number.isNaN(date.getTime())) throw new Error(`${label} must be a date like 2026-10-15, got "${value}".`);
   return date;
