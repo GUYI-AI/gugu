@@ -11,6 +11,8 @@ const EXTRACTED: Record<string, string> = {
   registerAccountSessionIpcHandlers: './account-session-ipc.ts',
   registerSessionpageShellIpcHandlers: './sessionpage-shell-ipc.ts',
   registerSessionpageAgentIpcHandlers: './sessionpage-shell-ipc.ts',
+  registerAppServicesIpcHandlers: './app-services-ipc.ts',
+  registerAuthLinkIpcHandlers: './app-services-ipc.ts',
 }
 
 describe('main.ts IPC registration sites', () => {
