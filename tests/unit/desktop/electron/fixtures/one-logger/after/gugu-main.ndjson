@@ -15,7 +15,7 @@
 {"level":30,"time":0,"pid":0,"scope":"golden","argv":["gh","auth","login","--with-token","«redacted»","--key","/Users/alice/.ssh/id"],"msg":"spawn"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"user alice@example.com at 192.168.1.20 from /Users/alice/project mac 00:1A:2B:3C:4D:5E ipv6 fe80::1:2:3 clock 01:44:02 version 1.2.3.4 port 127.0.0.1:5173"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"retry with token=«redacted» and password: [REDACTED]"}
-{"level":30,"time":0,"pid":0,"scope":"golden","msg":"authorization: [REDACTED] dXNlcjpwYXNz passphrase=[REDACTED]"}
+{"level":30,"time":0,"pid":0,"scope":"golden","msg":"authorization: Basic [REDACTED] passphrase=[REDACTED]"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"Authorization: Bearer «token»"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"payload {\"token\":\"«redacted»\",\"n\":1}"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"git clone git@github.com:org/repo.git"}

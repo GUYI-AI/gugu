@@ -76,6 +76,19 @@ if (mode === 'headless' || mode === 'account' || mode === 'before-user-data-exit
   const { log } = await import('../../../../../../apps/desktop/electron/session/main/lib/logger')
   main.initLogging({ dir: logsDir, stdout: false })
   const root = main.createLogger('fixture')
+  if (mode === 'authorization') {
+    const messages = [
+      'authorization: Basic ZmljdGlvbmFsOnNhbXBsZQ==',
+      'Authorization: Bearer short-test',
+      'Authorization: Digest username="fixture-user", realm="fixture realm", response="fixture-proof"',
+      'authorization: fictional-bare-value',
+    ]
+    for (const message of messages) {
+      root.info(message)
+      log.warn(message)
+    }
+    process.exit(0)
+  }
   if (mode === 'redaction') {
     const fields = {
       password: 128731, pin: 3625, otp: 436982, secret: false,

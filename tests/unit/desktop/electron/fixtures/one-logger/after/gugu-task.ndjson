@@ -15,8 +15,8 @@
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"argv":["gh","auth","login","--with-token","«redacted»","--key","/Users/[REDACTED_USER]/.ssh/id"],"msg":"spawn"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"user [REDACTED_EMAIL] at [REDACTED_IP] from /Users/[REDACTED_USER]/project mac [REDACTED_MAC] ipv6 fe80::[REDACTED_IP] clock [REDACTED_IP] version [REDACTED_IP] port [REDACTED_IP]:5173"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"retry with token=[REDACTED] and password: [REDACTED]"}
-{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"authorization: [REDACTED] dXNlcjpwYXNz passphrase=[REDACTED]"}
-{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"Authorization: [REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"authorization: Basic [REDACTED] passphrase=[REDACTED]"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"Authorization: Bearer «token»"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"payload {\"token\":\"[REDACTED]\",\"n\":1}"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"git clone git@[REDACTED_HOST]:org/repo.git"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"err":{"type":"Object","message":"failed with [REDACTED_OPENAI_KEY] at /Users/[REDACTED_USER]/x","stack":"Error: failed with [REDACTED_OPENAI_KEY] at /Users/[REDACTED_USER]/x\n    at run (/Users/[REDACTED_USER]/app/main.js:10:5)","name":"Error"},"msg":"error object"}

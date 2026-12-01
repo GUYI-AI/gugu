@@ -76,6 +76,20 @@ describe('main-process log files', () => {
     }
   })
 
+  it('redacts authorization credentials in standalone log messages', () => {
+    const result = run('write-logs.mts', 'authorization')
+    expect(result.status, result.stderr).toBe(0)
+    for (const file of files) {
+      const messages = read(`${file}.log`).trimEnd().split('\n').map(line => JSON.parse(line).msg)
+      expect(messages).toEqual([
+        'authorization: Basic [REDACTED]',
+        'Authorization: Bearer «token»',
+        'Authorization: Digest [REDACTED]',
+        'authorization: [REDACTED]',
+      ])
+    }
+  })
+
   it('keeps early logs, adopts legacy backups, follows owners, and rotates both file types', () => {
     const result = run('write-logs.mts', 'account')
     expect(result.status, result.stderr).toBe(0)

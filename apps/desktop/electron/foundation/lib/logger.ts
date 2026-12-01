@@ -86,6 +86,18 @@ function rootSecretText(text: string): string {
 /** Redaction markers either rule set writes. A later rule set never touches them (it would only re-mark a secret). */
 const MARKER = /(«(?:private-key|jwt|sk-key|gh-token|aws-key|redacted|token)»|\[REDACTED(?:_[A-Z_]+)?\])/
 const WHOLE_MARKER = new RegExp(`^${MARKER.source}$`)
+const AUTHORIZATION_HEADER = /\bauthorization[ \t]*[:=]/i
+const AUTHORIZATION_VALUE = /(\bauthorization[ \t]*[:=][ \t]*)(?:((?:basic|bearer)[ \t]+)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',}]+)|(digest[ \t]+)?[^\r\n]+)/gi
+
+function redactAuthorization(text: string): string {
+  // Basic and Bearer have one credential. Digest may contain several quoted
+  // parameters, so redact through the end of the header line.
+  return text.replace(AUTHORIZATION_VALUE, (_match, header: string, tokenScheme?: string, digestScheme?: string) => {
+    const scheme = tokenScheme ?? digestScheme ?? ''
+    const marker = /^bearer/i.test(scheme) ? '«token»' : '[REDACTED]'
+    return header + scheme + marker
+  })
+}
 
 /** Apply `rules` to the parts of `text` that are not already a redaction marker. */
 function outsideMarkers(text: string, rules: (part: string) => string): string {
@@ -93,16 +105,17 @@ function outsideMarkers(text: string, rules: (part: string) => string): string {
   const parts = text.split(MARKER)
   return parts.map((part, index) => {
     if (index % 2 === 1) return part
-    // The following marker already replaced the bearer value. Treating the
-    // preceding "Bearer" as a complete value would mask the scheme as well.
-    const prefix = index < parts.length - 1 ? part.match(/\bauthorization\s*[:=]\s*bearer\s+$/i)?.[0] : undefined
+    // The following marker already replaced the credential.
+    const prefix = index < parts.length - 1
+      ? part.match(/\bauthorization[ \t]*[:=][ \t]*(?:(?:basic|bearer|digest)[ \t]+)?$/i)?.[0]
+      : undefined
     return prefix ? rules(part.slice(0, -prefix.length)) + prefix : rules(part)
   }).join('')
 }
 
 /** `gugu-main.log` text: its own secret rules, then the session secret rules (no PII rules). */
 function redactText(text: string): string {
-  return outsideMarkers(rootSecretText(text), redactSecrets)
+  return outsideMarkers(rootSecretText(redactAuthorization(text)), redactSecrets)
 }
 
 function shouldRedactField(key: string, value: unknown): boolean {
@@ -162,10 +175,12 @@ function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): u
 // ── 目的地 ──────────────────────────────────────────────────────────────
 /** Redact newly covered values without re-encoding existing lines that did not change. */
 function redactTaskLine(raw: string): string {
-  const line = redactAll(raw)
-  if (line === raw && !raw.includes('\\') && !ROOT_RULE_INPUT.test(raw)) return raw
+  // Decode authorization first so quoted Digest parameters cannot be mistaken
+  // for JSON syntax, and legacy text rules cannot consume the scheme alone.
+  let redactLeaves = AUTHORIZATION_HEADER.test(raw)
+  const line = redactLeaves ? raw : redactAll(raw)
+  if (!redactLeaves && line === raw && !raw.includes('\\') && !ROOT_RULE_INPUT.test(raw)) return raw
   let record: unknown
-  let redactLeaves = false
   try {
     record = JSON.parse(line)
   } catch {
@@ -181,7 +196,10 @@ function redactTaskLine(raw: string): string {
   let changed = redactLeaves
   function visit(value: unknown): unknown {
     if (typeof value === 'string') {
-      const safe = outsideMarkers(redactLeaves ? redactAll(value) : value, rootSecretText)
+      const hasAuthorization = AUTHORIZATION_HEADER.test(value)
+      let text = hasAuthorization ? redactAuthorization(value) : value
+      if (redactLeaves) text = hasAuthorization ? outsideMarkers(text, redactAll) : redactAll(text)
+      const safe = outsideMarkers(text, rootSecretText)
       changed ||= safe !== value
       return safe
     }
