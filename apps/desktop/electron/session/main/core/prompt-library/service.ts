@@ -29,7 +29,7 @@ type PromptEdit = (prompts: PromptLibraryPrompt[]) => PromptLibraryPrompt[];
 
 /**
  * The prompts are the account's (owner 11-07): one `user_settings` row (prompt-library.ts). Main reads and writes it
- * with the account's token — the session page is given no credentials (assistantPanelBridge.ts).
+ * with the account's token — the session page is given no credentials, only who is signed in (lib/shellIdentity.ts).
  */
 async function account(): Promise<{ client: VersionedSettingsTableClient; userId: string }> {
   const token = await currentAccountAccessToken();

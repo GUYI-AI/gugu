@@ -20,7 +20,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reaction, runInAction } from 'mobx';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
@@ -1254,4 +1254,155 @@ describe('#1449 every attachment entry uses the current-host ready gate', () => 
     expect(create).toHaveBeenCalledWith(opened.runtimeSessionId);
     opened.dispose(); if (opened !== store) store.dispose();
   });
+});
+
+describe('reattaching after a host restart', () => {
+  it('disposes a late attachment without replacing the newer live session', async () => {
+    const { store } = storeFor();
+    const older = Promise.withResolvers<ReturnType<typeof liveSession>>();
+    const disposeOlder = vi.fn<() => void>();
+    const olderSession = { ...liveSession(), dispose: disposeOlder };
+    const newerSession = liveSession();
+    create.mockImplementationOnce(() => older.promise).mockResolvedValueOnce(newerSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(store.session).toBe(newerSession));
+
+      older.resolve(olderSession);
+      await vi.waitFor(() => expect(disposeOlder).toHaveBeenCalledTimes(1));
+      expect(store.session).toBe(newerSession);
+      expect(store.loadError).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      older.resolve(olderSession);
+      store.dispose();
+    }
+  });
+
+  it('surfaces an idle child session whose first utterance is absent from its transcript', async () => {
+    host.storedPages = [page()];
+    const { store } = storeFor({
+      providerId: 'claude',
+      providerSessionId: 'child-on-host',
+      spawnedBySessionId: 'parent-session',
+      firstUtterance: 'Continue the investigation',
+    });
+    create.mockResolvedValueOnce(liveSession());
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      store.reattachAfterHostReload();
+
+      await vi.waitFor(() => expect(store.loadError).toMatchObject({
+        kind: 'generic',
+        message: expect.stringContaining('ACP transcript is empty'),
+      }));
+      expect(store.historyLoading).toBe(false);
+      expect(store.session).toBeNull();
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('recovers an interrupted attachment when the remote link returns during the grace period', async () => {
+    const { store } = storeFor();
+    const machine = 'bootstrap-remote-link';
+    const recoveredSession = liveSession();
+    const failure = Object.assign(new Error('Wire transport disconnected'), {
+      name: 'WireError',
+      code: 'DISCONNECTED',
+    });
+    const failures: NonNullable<Store['loadError']>[] = [];
+    machineRegistry.register(machine, [store.runtimeSessionId]);
+    const stop = reaction(() => store.loadError, (error) => {
+      if (error) failures.push(error);
+    });
+    create.mockRejectedValueOnce(failure).mockResolvedValueOnce(recoveredSession);
+
+    try {
+      store.bootstrap();
+      await parked(store);
+      link.state = 'closed';
+      store.reattachAfterHostReload();
+      await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+      expect(store.session).toBeNull();
+
+      link.state = 'open';
+      for (const listener of [...link.reconnected]) listener();
+
+      await vi.waitFor(() => expect(store.session).toBe(recoveredSession));
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(failures).toEqual([]);
+      expect(life.start).not.toHaveBeenCalled();
+    } finally {
+      stop();
+      store.dispose();
+      machineRegistry.forgetMachine(machine);
+    }
+  });
+});
+
+it('coalesces side-chat history refreshes while a subagent card update is in flight', async () => {
+  const { store: parent } = storeFor();
+  const store = new AcpChatStore(parent.sessionId, parent.projectId, {
+    id: 'side-subagent-cards-' + parent.sessionId,
+    forkFromProviderSessionId: 'prov-1',
+  });
+  const attached = liveSession();
+  const emptyHistory = await attached.getHistory();
+  const firstRefresh = Promise.withResolvers<typeof emptyHistory>();
+  const agents = replica<AgentState[]>([]);
+  const getHistory = vi.fn(attached.getHistory);
+  const session = { ...attached, agents, getHistory };
+  const runningChild = {
+    agentId: 'child-agent',
+    toolCallId: 'child-session',
+    launchTurnId: 'committed-launch',
+    name: 'Child',
+    status: 'running',
+    startedAt: 1,
+    subagentSessionId: 'child-session',
+    canCancel: true,
+  } satisfies AgentState;
+  const completedChild = {
+    ...runningChild,
+    status: 'completed',
+    canCancel: false,
+    model: 'updated-model',
+  } satisfies AgentState;
+  create.mockResolvedValueOnce(session);
+
+  try {
+    store.bootstrap();
+    await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.runtimeSessionId));
+    life.settle(store.runtimeSessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).toBe(session));
+
+    const before = getHistory.mock.calls.length;
+    getHistory.mockImplementationOnce(() => firstRefresh.promise);
+    agents.push([runningChild]);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 1));
+
+    agents.push([{ ...runningChild, output: 'streaming text' }]);
+    agents.push([{ ...completedChild, model: 'initial-model' }]);
+    agents.push([completedChild]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 1);
+
+    firstRefresh.resolve(emptyHistory);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 2));
+    agents.push([{ ...completedChild, output: 'more text' }]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 2);
+  } finally {
+    firstRefresh.resolve(emptyHistory);
+    store.dispose();
+    parent.dispose();
+  }
 });

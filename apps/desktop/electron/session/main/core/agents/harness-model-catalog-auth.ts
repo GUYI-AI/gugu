@@ -25,7 +25,7 @@ const ACP_AUTH_REQUIRED_CODE = -32000;
 export function toAuthMethods(raw: unknown): HarnessAuthMethod[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
+    .filter((m: unknown): m is Record<string, unknown> => !!m && typeof m === 'object')
     .map((m) => {
       const id = typeof m.id === 'string' ? m.id : '';
       return {
@@ -72,7 +72,7 @@ function resolveTerminalAuth(m: Record<string, unknown>): Partial<HarnessAuthMet
       kind: 'terminal',
       terminal: {
         style: 'append',
-        args: Array.isArray(m.args) ? m.args.filter((a): a is string => typeof a === 'string') : [],
+        args: Array.isArray(m.args) ? m.args.filter((a: unknown): a is string => typeof a === 'string') : [],
         ...(isStringMap(m.env) ? { env: m.env } : {}),
       },
     };
@@ -88,7 +88,7 @@ function resolveTerminalAuth(m: Record<string, unknown>): Partial<HarnessAuthMet
         terminal: {
           style: 'append',
           args: Array.isArray(bag.args)
-            ? bag.args.filter((a): a is string => typeof a === 'string')
+            ? bag.args.filter((a: unknown): a is string => typeof a === 'string')
             : [],
           ...(isStringMap(bag.env) ? { env: bag.env } : {}),
         },
@@ -105,7 +105,7 @@ function resolveTerminalAuth(m: Record<string, unknown>): Partial<HarnessAuthMet
             style: 'command',
             command: entry.command,
             args: Array.isArray(entry.args)
-              ? entry.args.filter((a): a is string => typeof a === 'string')
+              ? entry.args.filter((a: unknown): a is string => typeof a === 'string')
               : [],
           },
         };

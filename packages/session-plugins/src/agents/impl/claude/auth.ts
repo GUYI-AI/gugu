@@ -157,7 +157,7 @@ function accountFromAuthStatus(output: string): string | undefined {
 
 function parseAuthStatus(output: string): Record<string, unknown> | null {
   try {
-    const parsed = JSON.parse(output);
+    const parsed: unknown = JSON.parse(output);
     return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;

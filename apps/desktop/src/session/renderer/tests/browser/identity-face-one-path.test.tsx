@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Avatar } from '@/components/Avatar'
-import { installAssistantShellBridge, publishAssistantShell } from '@/lib/assistantShellBridge'
+import { installShellIdentityBridge, publishShellIdentity } from '@/lib/shellIdentity'
 import { faceImageUrl, identityFace } from '@/lib/identityFace'
 import { installIdentityDirectoryBridge, publishIdentityDirectory, readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { memberFace } from '@/lib/memberFaces'
@@ -32,10 +32,8 @@ let host: HTMLDivElement
 beforeEach(() => {
   installIdentityDirectoryBridge()
   publishIdentityDirectory(Object.fromEntries(people.map((p) => [p.id, displayIdentity(p.id, { type: p.type, display_name: p.id, avatar: p.avatar })])), null)
-  installAssistantShellBridge()
-  publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null,
-    assistant: { id: 'agent-assistant', display_name: 'assistant', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', chatId: null, home: null, setup: null, member: false, preparing: false } as never)
+  installShellIdentityBridge()
+  publishShellIdentity({ ownerId: null, ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'agent-assistant', display_name: 'assistant', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: null } as never)
   host = document.body.appendChild(document.createElement('div'))
   root = createRoot(host)
 })

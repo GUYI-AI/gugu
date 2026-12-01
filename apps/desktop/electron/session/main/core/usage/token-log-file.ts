@@ -70,6 +70,28 @@ export function unpackParsedLogFile(text: string): ParsedLogFile | null {
 
 const NEWLINE = 0x0a;
 
+function recordCompleteLogLines(complete: Buffer, reader: TokenLogReader, state: ReaderState,
+  entries: TokenEntry[], context: { refreshSinceMs?: number }): void {
+  for (const line of complete.toString('utf8').split('\n')) {
+    if (!line || !reader.mayCarryUsage(line)) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+    const entry = reader.readLine(parsed as Record<string, unknown>, state);
+    if (entry) {
+      // Do not silently reclassify older history when a new file or cache version is read.
+      if (entry.ts < (context.refreshSinceMs ?? -Infinity)) {
+        const { quality: _quality, legacyKey, ...legacy } = entry;
+        entries.push({ ...legacy, key: legacyKey ?? entry.key });
+      } else entries.push(entry);
+    }
+  }
+}
+
 /**
  * 从 `resume.offset` 起流式读到文件尾(不整份读进内存:单份 claude 会话日志可以上百 MB),
  * 每个完整行先过读取器的字符串预筛,过了才 JSON.parse。解析不了的行跳过(半截写入、别家格式)。
@@ -101,24 +123,7 @@ export async function parseLogFile(
     const complete = pending.length > 0 ? Buffer.concat([...pending, head]) : head;
     pending = lastNewline + 1 < chunk.length ? [chunk.subarray(lastNewline + 1)] : [];
     consumed += complete.length;
-    for (const line of complete.toString('utf8').split('\n')) {
-      if (!line || !reader.mayCarryUsage(line)) continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-      const entry = reader.readLine(parsed as Record<string, unknown>, state);
-      if (entry) {
-        // Do not silently reclassify older history when a new file or cache version is read.
-        if (entry.ts < (context.refreshSinceMs ?? -Infinity)) {
-          const { quality: _quality, legacyKey, ...legacy } = entry;
-          entries.push({ ...legacy, key: legacyKey ?? entry.key });
-        } else entries.push(entry);
-      }
-    }
+    recordCompleteLogLines(complete, reader, state, entries, context);
   }
   return { v: TOKEN_CACHE_VERSION, offset: start + consumed, state, entries };
 }

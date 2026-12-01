@@ -225,7 +225,7 @@ function mapStrings<T>(value: T, map: StringMapper, depth = 0): T {
   if (!value || typeof value !== 'object' || ArrayBuffer.isView(value) || depth > 12) return value;
   if (Array.isArray(value)) {
     let changed = false;
-    const next = value.map((item) => {
+    const next = value.map((item: unknown) => {
       const mapped = mapStrings(item, map, depth + 1);
       if (mapped !== item) changed = true;
       return mapped;

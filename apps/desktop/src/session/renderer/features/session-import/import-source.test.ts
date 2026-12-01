@@ -69,7 +69,7 @@ describe('#6264 导入会话按机器切换', () => {
   });
 
   it('#7199 个人助理住的那台不在「从哪台导入」里;对照:别的机器照列', () => {
-    const choices = importDeviceChoices('本地', [host({ id: 'home', assistantHome: true }), host()]);
+    const choices = importDeviceChoices('本地', [host({ id: 'home', cloudComputerHost: true }), host()]);
     expect(choices.map((choice) => choice.id)).toEqual([LOCAL_IMPORT_DEVICE, host().id]);
   });
 

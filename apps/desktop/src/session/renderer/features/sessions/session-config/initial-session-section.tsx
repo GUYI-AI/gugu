@@ -933,7 +933,7 @@ export function useInitialSessionState(
     : harnessNoticeMessage?.action === 'login'
       ? (harnessSignIn ? { label: translate('harnessLogin.signIn'), onClick: () => harnessSignIn() } : undefined)
       : harnessNoticeMessage?.action === 'retry' && providerId
-        ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch(error => log.error('Model catalog retry failed', { error })); } }
+        ? { label: translate('harnessCatalog.retry'), onClick: () => { void forceRefreshHarnessModelCatalog(providerId, sessionpageSurface, machine).catch((error: unknown) => log.error('Model catalog retry failed', { error })); } }
         : undefined;
   useSessionInputNotice(`session-catalog:${machine ?? 'local'}:${providerId ?? 'none'}:${sessionpageSurface}`, guguRouteUnknown
     ? undefined
@@ -1536,7 +1536,7 @@ export function InitialSessionField({
           } finally {
             await projects.releaseProjectWorkspace(projectId, workspaceId);
           }
-        })().catch(error => {
+        })().catch((error: unknown) => {
           log.warn('New task folder placement failed', { error: String(error) });
           const code = (error as { code?: string })?.code;
           toast({ title: translate('composer.attachmentUploadFailed'), description: translate(code === 'folder_too_large'

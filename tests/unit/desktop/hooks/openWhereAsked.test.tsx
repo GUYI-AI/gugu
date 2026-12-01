@@ -79,7 +79,7 @@ describe('a file opened from a topic', () => {
     function Shell() {
       useLinkNavigation({
         ownerId: 'owner', chats: () => chats, contacts: () => [],
-        openChat: vi.fn(), openFile: (chatId) => { opened(chatId); }, openApp: vi.fn(), openProject: vi.fn(), openOwnApp: vi.fn(), openAssistant: vi.fn(),
+        openChat: vi.fn(), openFile: (chatId) => { opened(chatId); }, openApp: vi.fn(), openProject: vi.fn(), openOwnApp: vi.fn(),
       });
       return null;
     }

@@ -477,7 +477,7 @@ function navigationFailed(page: BrowserPage, url: string, error: unknown): void 
 }
 
 function navigatePage(page: BrowserPage, url: string): void {
-  void page.runtime.navigate(url).catch(error => navigationFailed(page, url, error));
+  void page.runtime.navigate(url).catch((error: unknown) => navigationFailed(page, url, error));
 }
 
 export type BrowserPageCommand = 'goBack' | 'goForward' | 'reload' | 'reloadIgnoringCache' | 'stop' | 'focus';
@@ -494,10 +494,10 @@ export function runBrowserPageCommand(browserId: string, command: BrowserPageCom
       page.runtime.goForward();
       return true;
     case 'reload':
-      void page.runtime.reload().catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload().catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'reloadIgnoringCache':
-      void page.runtime.reload(true).catch(error => navigationFailed(page, page.runtime.requestedUrl, error));
+      void page.runtime.reload(true).catch((error: unknown) => navigationFailed(page, page.runtime.requestedUrl, error));
       return true;
     case 'stop':
       page.runtime.stop();

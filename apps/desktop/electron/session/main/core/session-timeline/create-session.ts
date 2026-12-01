@@ -472,6 +472,43 @@ export function createAttachmentDraft(request: SessionpageSessionCreateRequest, 
   return createSession(request, { ...defaultCreateSessionDeps, stagedAttachmentCreation: staged });
 }
 
+type SessionCreationContext = {
+  request: SessionpageSessionCreateRequest;
+  staged: StagedAttachmentCreation | undefined;
+  prompt: string;
+  titleSource: string;
+  projectId: string;
+  workspaceId: string;
+  provider: AgentProviderId;
+  sessionView: SessionpageSessionView;
+};
+
+type SessionCreationChoices = {
+  runtime: ReturnType<typeof sessionRuntimeOfView>;
+  permissionMode: GuguPermissionMode;
+  model: string | null;
+  platformModel: { modelId: string } | null | undefined;
+  requestedPlatform: boolean;
+  effort: string | null;
+};
+
+function rejectedCreationPermission(request: SessionpageSessionCreateRequest, agent: AgentPayload, provider: AgentProviderId,
+  runtime: SessionCreationChoices['runtime']): CreateSessionResult<never> | undefined {
+  if (
+    request.permissionMode
+    && !agentSupportsPermissionMode(agent.capabilities, request.permissionMode, runtime === 'pty' ? 'tui' : 'acp')
+  ) {
+    return fail('permission_mode_rejected', `${provider} 的${runtime === 'pty' ? '编程' : '通用'}展示没有「${request.permissionMode}」这一档`);
+  }
+}
+
+function creationInstallFailure(provider: AgentProviderId, error: unknown): CreateSessionResult<never> {
+  const message = error instanceof AgentInstallFailedError
+    ? error.message
+    : describeAgentInstallFailure(provider, error instanceof Error ? error : new Error(String(error)));
+  return fail('harness_install_failed', message);
+}
+
 async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
@@ -494,14 +531,16 @@ async function createSessionSteps(
   const provider = agent.id as AgentProviderId;
   const view = await resolveSessionView(agent, request.sessionView);
   if (!view.ok) return fail('session_view_rejected', view.message);
-  const runtime = sessionRuntimeOfView(view.view);
+  return configureSessionCreation({ request, staged, prompt, titleSource, projectId, workspaceId, provider, sessionView: view.view }, agent, deps);
+}
 
-  if (
-    request.permissionMode
-    && !agentSupportsPermissionMode(agent.capabilities, request.permissionMode, runtime === 'pty' ? 'tui' : 'acp')
-  ) {
-    return fail('permission_mode_rejected', `${provider} 的${runtime === 'pty' ? '编程' : '通用'}展示没有「${request.permissionMode}」这一档`);
-  }
+async function configureSessionCreation(context: SessionCreationContext, agent: AgentPayload, deps: CreateSessionDeps):
+  Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+  const { request, provider, sessionView } = context;
+  const runtime = sessionRuntimeOfView(sessionView);
+
+  const permissionError = rejectedCreationPermission(request, agent, provider, runtime);
+  if (permissionError) return permissionError;
   // 桌面 composer 的默认档由它的状态 hook 定(上次用过的 / 该面的默认);手机不给就按「可改文件」——
   // 与 permissionModeFromAutoApprove(false) 同一个答案:那是「改之前问我」,不是只读。
   const permissionMode: GuguPermissionMode = request.permissionMode ?? NEW_SESSION_PERMISSION_MODE;
@@ -518,10 +557,7 @@ async function createSessionSteps(
     } catch (error) {
       // 装法那边已经翻成人话(AgentInstallFailedError);别的异常(探测失败之类)也套同一句开头,
       // 发起方看到的永远是「在那台机器上装 X 失败:原因」,❌ 不是一个裸错误码。
-      const message = error instanceof AgentInstallFailedError
-        ? error.message
-        : describeAgentInstallFailure(provider, error instanceof Error ? error : new Error(String(error)));
-      return fail('harness_install_failed', message);
+      return creationInstallFailure(provider, error);
     }
   }
 
@@ -533,43 +569,22 @@ async function createSessionSteps(
   if (request.model?.trim()) {
     try {
       // 手机是从 createModels 给的两组里**点**出来的,解释规则见 resolveCreateModelChoice。
-      const { resolveCreateModelChoice } = await import('@main/core/sessions/session-orchestration');
+      const { resolveCreateModelChoice } = await import('@main/core/sessions/spawn-model-selection');
       const choice = await resolveCreateModelChoice(provider, runtime, request.model);
       if (choice) ({ model, platformModel } = choice);
     } catch (error) {
       return failStart('model_rejected', (error as Error)?.message ?? String(error), provider, requestedPlatform);
     }
   }
-  const resolvedEffort = await resolveCreateEffort({ ...request, sessionView: view.view });
+  const resolvedEffort = await resolveCreateEffort({ ...request, sessionView });
   if (!resolvedEffort.ok) return resolvedEffort;
   const effort = resolvedEffort.value;
-  if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') {
-    return fail('fast_rejected', 'Fast mode must be a boolean');
-  }
-  const fastCustom = request.fastMode === true ? customModelRefFromOption(request.model?.trim()) : null;
-  if (fastCustom) {
-    if (!await (await import('@main/core/agents/custom-models')).customModelFastAllowed(request.harness, fastCustom)) {
-      return fail('fast_rejected', 'This custom model does not declare Fast over an OpenAI Chat or Responses address');
-    }
-  } else if (request.fastMode === true) {
-    if (!request.model?.trim()) return fail('fast_rejected', 'Fast requires an explicit model');
-    const catalog = await createModels({ harness: request.harness, sessionView: view.view, model: request.model });
-    if (!catalog.ok || catalog.value.fast?.model !== request.model.trim()) {
-      return fail('fast_rejected', 'Cannot verify Fast for the selected model');
-    }
-  }
+  return commitSessionCreation(context, { runtime, permissionMode, model, platformModel, requestedPlatform, effort });
+}
 
-  /*
-   * ⚠️ 建会话那整条配方**用时再取**,❌ 不在模块顶层 import(理由见 agentPayloads 抬头)。
-   */
-  const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
-    import('@main/core/sessions/name-generation/generateSessionName'),
-    import('@main/core/sessions/operations/createSession'),
-    import('@main/core/sessions/session-service'),
-  ]);
-  const { prepareCreateSession, commitCreateSession, finalizeCreateSession } = createSessionOps;
-
-
+function sessionCommitInput(context: SessionCreationContext, choices: SessionCreationChoices, generateRandom: () => string) {
+  const { request, staged, prompt, projectId, workspaceId, provider, sessionView } = context;
+  const { runtime, permissionMode, model, platformModel, effort } = choices;
   // 派任务(gugu-dev#181):第一句是一条真的咕咕消息(那张卡),要稳定 id —— 与桌面 use-create-session-callback 同。
   // 不派任务时首句用发起方铸的 id(#2296):手机画的乐观首句与待发行、原生消息是同一个身份。
   const taskChatId = request.taskChatId?.trim() || undefined;
@@ -581,7 +596,7 @@ async function createSessionSteps(
     ...buildInitialSessionDocument({
       id: sessionId,
       provider,
-      sessionView: view.view,
+      sessionView,
       prompt: request.prompt,
       ...(staged ? { attachmentNames: staged.attachmentNames } : {}),
       permissionMode,
@@ -605,6 +620,39 @@ async function createSessionSteps(
     ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(taskChatId) } } : {}),
   };
 
+  return { params, initialSession, sessionId, taskMessageId };
+}
+
+async function commitSessionCreation(context: SessionCreationContext, choices: SessionCreationChoices):
+  Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+  const { request, staged, titleSource, projectId, provider, sessionView } = context;
+  const { runtime, requestedPlatform } = choices;
+  if (request.fastMode !== undefined && typeof request.fastMode !== 'boolean') {
+    return fail('fast_rejected', 'Fast mode must be a boolean');
+  }
+  const fastCustom = request.fastMode === true ? customModelRefFromOption(request.model?.trim()) : null;
+  if (fastCustom) {
+    if (!await (await import('@main/core/agents/custom-models')).customModelFastAllowed(request.harness, fastCustom)) {
+      return fail('fast_rejected', 'This custom model does not declare Fast over an OpenAI Chat or Responses address');
+    }
+  } else if (request.fastMode === true) {
+    if (!request.model?.trim()) return fail('fast_rejected', 'Fast requires an explicit model');
+    const catalog = await createModels({ harness: request.harness, sessionView, model: request.model });
+    if (!catalog.ok || catalog.value.fast?.model !== request.model.trim()) {
+      return fail('fast_rejected', 'Cannot verify Fast for the selected model');
+    }
+  }
+
+  /*
+   * ⚠️ 建会话那整条配方**用时再取**,❌ 不在模块顶层 import(理由见 agentPayloads 抬头)。
+   */
+  const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
+    import('@main/core/sessions/name-generation/generateSessionName'),
+    import('@main/core/sessions/operations/createSession'),
+    import('@main/core/sessions/session-service'),
+  ]);
+  const { prepareCreateSession, commitCreateSession, finalizeCreateSession } = createSessionOps;
+  const { params, initialSession, sessionId, taskMessageId } = sessionCommitInput(context, choices, generateRandom);
   const prepared = await prepareCreateSession(params);
   if (!prepared.success) {
     return failStart('create_task_failed', JSON.stringify(prepared.error), provider, requestedPlatform);

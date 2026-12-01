@@ -155,24 +155,11 @@ function sameTarget(a: SessionpagePaneTarget, b: SessionpagePaneTarget): boolean
   return false;
 }
 
-export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
-  const ackTimeoutMs = options.ackTimeoutMs ?? PANE_ACK_TIMEOUT_MS;
-  const now = options.now ?? (() => Date.now());
-  const newId = options.newId ?? (() => randomUUID());
-  const log = options.log ?? (() => undefined);
-  const viewers = new Map<string, Viewer>();
-  const waiters = new Map<string, Waiter>();
+type PaneLog = NonNullable<RemotePaneRouteOptions['log']>;
+
+function createPendingPaneRequests(now: () => number) {
   /** 会话 → 没人看着时攒下的请求(Map 的插入序 = 最早攒的会话在前,超额时先丢它)。 */
   const queued = new Map<string, Queued[]>();
-  /**
-   * 这台机器被哪种桌面看过:有过一台带浏览器格的 ⇒ 'some'(没人看着时浏览器请求照攒);
-   * 只被没有浏览器格的桌面看过 ⇒ 'none'(当场失败);还没人看过 ⇒ 'unknown'(照攒)。
-   */
-  let browserSeen: 'unknown' | 'some' | 'none' = 'unknown';
-
-  const viewersOf = (sessionId: string) =>
-    [...viewers.values()].filter((viewer) => viewer.sessionId === sessionId);
-
   const enqueue = (request: SessionpagePaneOpenRequest) => {
     const list = (queued.get(request.sessionId) ?? []).filter((entry) => !sameTarget(entry.request.target, request.target));
     list.push({ request, at: now() });
@@ -196,15 +183,38 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
     return false;
   };
 
-  const dropViewerFromWaiters = (subscriptionId: string) => {
-    for (const waiter of waiters.values()) {
-      if (!waiter.outstanding.delete(subscriptionId)) continue;
-      // 推给它之后它走了(关掉了会话 / 被清扫):剩下没人了、也没人说过没开成 ⇒ 当成「没人看着」,攒起来等下次有人打开。
-      if (waiter.outstanding.size > 0) continue;
-      if (waiter.failures.length === 0) waiter.settle({ ok: false, code: 'left' });
-      else waiter.settle({ ok: false, code: waiter.failures.includes('no_browser') ? 'no_browser' : 'open_failed' });
-    }
-  };
+  function prune(sessionId: string): Queued[] {
+    const fresh = (queued.get(sessionId) ?? []).filter((entry) => now() - entry.at <= QUEUED_TTL_MS);
+    if (fresh.length > 0) queued.set(sessionId, fresh);
+    else queued.delete(sessionId);
+    return fresh;
+  }
+
+  return { enqueue, drop: dropQueued, prune, list: (sessionId: string) => queued.get(sessionId) ?? [] };
+}
+
+type PendingPaneRequests = ReturnType<typeof createPendingPaneRequests>;
+
+function dropPaneViewerFromWaiters(waiters: Map<string, Waiter>, subscriptionId: string): void {
+  for (const waiter of waiters.values()) {
+    if (!waiter.outstanding.delete(subscriptionId)) continue;
+    // 推给它之后它走了(关掉了会话 / 被清扫):剩下没人了、也没人说过没开成 ⇒ 当成「没人看着」,攒起来等下次有人打开。
+    if (waiter.outstanding.size > 0) continue;
+    if (waiter.failures.length === 0) waiter.settle({ ok: false, code: 'left' });
+    else waiter.settle({ ok: false, code: waiter.failures.includes('no_browser') ? 'no_browser' : 'open_failed' });
+  }
+}
+
+function createPaneViewerRegistry(pending: PendingPaneRequests, waiters: Map<string, Waiter>, now: () => number, log: PaneLog) {
+  const viewers = new Map<string, Viewer>();
+  /**
+   * 这台机器被哪种桌面看过:有过一台带浏览器格的 ⇒ 'some'(没人看着时浏览器请求照攒);
+   * 只被没有浏览器格的桌面看过 ⇒ 'none'(当场失败);还没人看过 ⇒ 'unknown'(照攒)。
+   */
+  let browserSeen: 'unknown' | 'some' | 'none' = 'unknown';
+
+  const viewersOf = (sessionId: string) =>
+    [...viewers.values()].filter((viewer) => viewer.sessionId === sessionId);
 
   return {
     subscribe(
@@ -215,9 +225,7 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
       viewers.set(input.subscriptionId, viewer);
       if (input.browser) browserSeen = 'some';
       else if (browserSeen === 'unknown') browserSeen = 'none';
-      const fresh = (queued.get(input.sessionId) ?? []).filter((entry) => now() - entry.at <= QUEUED_TTL_MS);
-      if (fresh.length > 0) queued.set(input.sessionId, fresh);
-      else queued.delete(input.sessionId);
+      const fresh = pending.prune(input.sessionId);
       // 交出去 ≠ 开好了:桌面回话(ack)才从攒着的里拿掉,与保活补推(touch)同一条规矩。
       // 这台桌面开不了的(浏览器请求到了没有浏览器格的桌面)不给它,等一台开得了的来。
       return { pending: fresh.filter((entry) => canOpen(viewer, entry.request.target)).map((entry) => entry.request) };
@@ -225,7 +233,7 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
 
     unsubscribe(subscriptionId: string): boolean {
       const had = viewers.delete(subscriptionId);
-      if (had) dropViewerFromWaiters(subscriptionId);
+      if (had) dropPaneViewerFromWaiters(waiters, subscriptionId);
       return had;
     },
 
@@ -247,7 +255,7 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
       const viewer = viewers.get(subscriptionId);
       if (!viewer) return 0;
       viewer.seenAt = now();
-      const list = queued.get(viewer.sessionId) ?? [];
+      const list = pending.list(viewer.sessionId);
       const deliver = list.filter((entry) => now() - entry.at <= QUEUED_TTL_MS && canOpen(viewer, entry.request.target));
       for (const entry of deliver) {
         try {
@@ -259,105 +267,148 @@ export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
       return deliver.length;
     },
 
-    /** 桌面回话。认不出(不是这条订阅的、已经了结的)就返回 false。 */
-    ack(input: { requestId: string; subscriptionId: string; ok: boolean; failure?: SessionpagePaneFailure; error?: string } & SessionPaneTabsResult): boolean {
-      const waiter = waiters.get(input.requestId);
-      if (!waiter || !waiter.outstanding.has(input.subscriptionId)) {
-        // 攒着的请求(订阅应答里送出去的 / 超时后攒下、保活时补推的)回话了:桌面已经开过(或如实说开不了),
-        // 从攒着的里拿掉,❌ 下一台打开会话时再开一遍。
-        const dropped = dropQueued(input.requestId);
-        if (!dropped) log('pane ack without a waiting request', { ...input });
-        return false;
-      }
-      if (input.ok) {
-        waiter.settle({ ok: true, ...(input.tabs ? { tabs: input.tabs } : {}), ...(input.closed === undefined ? {} : { closed: input.closed }) });
-        return true;
-      }
-      waiter.outstanding.delete(input.subscriptionId);
-      waiter.failures.push(input.failure ?? 'open_failed');
-      if (waiter.outstanding.size === 0) {
-        waiter.settle({ ok: false, code: waiter.failures.includes('no_browser') ? 'no_browser' : 'open_failed', ...(input.error ? { error: input.error } : {}) });
-      }
+    forSession: viewersOf,
+    browserUnavailable: () => browserSeen === 'none',
+  };
+}
+
+function createPaneAcknowledgement(waiters: Map<string, Waiter>, pending: PendingPaneRequests, log: PaneLog) {
+  /** 桌面回话。认不出(不是这条订阅的、已经了结的)就返回 false。 */
+  return function ack(input: { requestId: string; subscriptionId: string; ok: boolean; failure?: SessionpagePaneFailure; error?: string } & SessionPaneTabsResult): boolean {
+    const waiter = waiters.get(input.requestId);
+    if (!waiter || !waiter.outstanding.has(input.subscriptionId)) {
+      // 攒着的请求(订阅应答里送出去的 / 超时后攒下、保活时补推的)回话了:桌面已经开过(或如实说开不了),
+      // 从攒着的里拿掉,❌ 下一台打开会话时再开一遍。
+      const dropped = pending.drop(input.requestId);
+      if (!dropped) log('pane ack without a waiting request', { ...input });
+      return false;
+    }
+    if (input.ok) {
+      waiter.settle({ ok: true, ...(input.tabs ? { tabs: input.tabs } : {}), ...(input.closed === undefined ? {} : { closed: input.closed }) });
       return true;
-    },
+    }
+    waiter.outstanding.delete(input.subscriptionId);
+    waiter.failures.push(input.failure ?? 'open_failed');
+    if (waiter.outstanding.size === 0) {
+      waiter.settle({ ok: false, code: waiter.failures.includes('no_browser') ? 'no_browser' : 'open_failed', ...(input.error ? { error: input.error } : {}) });
+    }
+    return true;
+  };
+}
 
-    async open(
-      sessionId: string,
-      target: SessionpagePaneTarget,
-      intent: SessionpagePaneIntent,
-      signal?: AbortSignal
-    ): Promise<RemotePaneOutcome> {
-      signal?.throwIfAborted();
-      const request: SessionpagePaneOpenRequest = { requestId: newId(), sessionId, target, intent };
-      const watching = viewersOf(sessionId);
-      let capable = watching.filter((viewer) => canOpen(viewer, target));
-      const managing = target.kind === 'tabs' || target.kind === 'close-tab';
-      if (managing) {
-        if (watching.length === 0) throw new Error('No Gugu window is showing this task; open it before listing or closing tabs.');
-        if (capable.length === 0) throw new Error('The Gugu window showing this task is too old to list or close tabs. Update Gugu.');
-        // One task may be shown on several desktops. Inspect/close on exactly one, never broadcast a close.
-        capable = [capable.sort((a, b) => b.seenAt - a.seenAt)[0]!];
-      }
+function selectPaneViewers(watching: Viewer[], target: SessionpagePaneTarget) {
+  let capable = watching.filter((viewer) => canOpen(viewer, target));
+  const managing = target.kind === 'tabs' || target.kind === 'close-tab';
+  if (managing) {
+    if (watching.length === 0) throw new Error('No Gugu window is showing this task; open it before listing or closing tabs.');
+    if (capable.length === 0) throw new Error('The Gugu window showing this task is too old to list or close tabs. Update Gugu.');
+    // One task may be shown on several desktops. Inspect/close on exactly one, never broadcast a close.
+    capable = [capable.sort((a, b) => b.seenAt - a.seenAt)[0]!];
+  }
 
-      if (watching.length > 0 && capable.length === 0) {
-        // 有浏览器格、只是太旧渲染不了这台机器上的网页 ⇒ 说「旧」,❌ 说「没有浏览器」让 agent 以为这台机器连不了网页。
-        const outdated =
-          target.kind === 'external' || target.kind === 'app-tab' || (isRemotePageTarget(target) && watching.some((viewer) => viewer.browser));
-        throw new RemotePaneError(outdated ? 'viewer_outdated' : 'no_browser');
+  if (watching.length > 0 && capable.length === 0) {
+    // 有浏览器格、只是太旧渲染不了这台机器上的网页 ⇒ 说「旧」,❌ 说「没有浏览器」让 agent 以为这台机器连不了网页。
+    const outdated =
+      target.kind === 'external' || target.kind === 'app-tab' || (isRemotePageTarget(target) && watching.some((viewer) => viewer.browser));
+    throw new RemotePaneError(outdated ? 'viewer_outdated' : 'no_browser');
+  }
+  return { capable, managing };
+}
+
+function waitForPaneAcknowledgement(waiters: Map<string, Waiter>, request: SessionpagePaneOpenRequest, capable: Viewer[],
+  ackTimeoutMs: number, signal: AbortSignal | undefined, log: PaneLog): Promise<Settled> {
+  return new Promise<Settled>((resolve, reject) => {
+    const timer = request.target.kind === 'close-tab' ? null : setTimeout(() => settle({ ok: false, code: 'viewer_timeout' }), ackTimeoutMs);
+    timer?.unref?.();
+    const abort = () => {
+      cleanup();
+      reject(signal?.reason);
+    };
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      waiters.delete(request.requestId);
+      signal?.removeEventListener('abort', abort);
+    };
+    const settle = (result: Settled) => {
+      cleanup();
+      resolve(result);
+    };
+    waiters.set(request.requestId, {
+      outstanding: new Set(capable.map((viewer) => viewer.subscriptionId)),
+      failures: [],
+      settle,
+    });
+    signal?.addEventListener('abort', abort, { once: true });
+    for (const viewer of capable) {
+      try {
+        viewer.publish({ type: 'taskpage.pane.open', subscriptionId: viewer.subscriptionId, request });
+      } catch (error) {
+        log('pane open publish failed', { subscriptionId: viewer.subscriptionId, error: String(error) });
       }
-      if (watching.length === 0) {
-        if (target.kind === 'browser' && browserSeen === 'none') throw new RemotePaneError('no_browser');
-        // 网页(`external`)❌ 攒:要开它的程序此刻活着(登录器等着回跳),攒到下次有人打开会话时它早已退出。
-        if (!sessionId || target.kind === 'external') throw new RemotePaneError('no_viewer');
-        enqueue(request);
-        return { queued: true };
-      }
-      const outcome = await new Promise<Settled>((resolve, reject) => {
-        const timer = target.kind === 'close-tab' ? null : setTimeout(() => settle({ ok: false, code: 'viewer_timeout' }), ackTimeoutMs);
-        timer?.unref?.();
-        const abort = () => {
-          cleanup();
-          reject(signal?.reason);
-        };
-        const cleanup = () => {
-          if (timer) clearTimeout(timer);
-          waiters.delete(request.requestId);
-          signal?.removeEventListener('abort', abort);
-        };
-        const settle = (result: Settled) => {
-          cleanup();
-          resolve(result);
-        };
-        waiters.set(request.requestId, {
-          outstanding: new Set(capable.map((viewer) => viewer.subscriptionId)),
-          failures: [],
-          settle,
-        });
-        signal?.addEventListener('abort', abort, { once: true });
-        for (const viewer of capable) {
-          try {
-            viewer.publish({ type: 'taskpage.pane.open', subscriptionId: viewer.subscriptionId, request });
-          } catch (error) {
-            log('pane open publish failed', { subscriptionId: viewer.subscriptionId, error: String(error) });
-          }
-        }
-      });
-      if (outcome.ok) return { opened: true, ...(outcome.tabs ? { tabs: outcome.tabs } : {}), ...(outcome.closed === undefined ? {} : { closed: outcome.closed }) };
-      if (managing) throw new Error(outcome.error ?? (outcome.code === 'left' ? 'The Gugu window showing this task disconnected.' : describeRemotePaneFailure(outcome.code)));
-      if (outcome.code === 'left') {
-        if (target.kind === 'external') throw new RemotePaneError('no_viewer');
-        enqueue(request);
-        return { queued: true };
-      }
-      if (outcome.code === 'viewer_timeout' && target.kind !== 'external') {
-        // #6264 推出去了、没人回话:桌面多半合盖睡着了(订阅要 90 秒 + 清扫才拆)。攒着 —— 它醒来的下一次保活
-        // (touch)或下一台打开会话时补开;迟到的回话会把它从攒着的里拿掉(ack)。
-        log('pane open unconfirmed, queued', { requestId: request.requestId, sessionId: request.sessionId });
-        enqueue(request);
-        return { queued: true, unconfirmed: true };
-      }
-      throw new RemotePaneError(outcome.code);
-    },
+    }
+  });
+}
+
+function settlePaneOpen(outcome: Settled, managing: boolean, target: SessionpagePaneTarget, request: SessionpagePaneOpenRequest,
+  pending: PendingPaneRequests, log: PaneLog): RemotePaneOutcome {
+  if (outcome.ok) return { opened: true, ...(outcome.tabs ? { tabs: outcome.tabs } : {}), ...(outcome.closed === undefined ? {} : { closed: outcome.closed }) };
+  if (managing) throw new Error(outcome.error ?? (outcome.code === 'left' ? 'The Gugu window showing this task disconnected.' : describeRemotePaneFailure(outcome.code)));
+  if (outcome.code === 'left') {
+    if (target.kind === 'external') throw new RemotePaneError('no_viewer');
+    pending.enqueue(request);
+    return { queued: true };
+  }
+  if (outcome.code === 'viewer_timeout' && target.kind !== 'external') {
+    // #6264 推出去了、没人回话:桌面多半合盖睡着了(订阅要 90 秒 + 清扫才拆)。攒着 —— 它醒来的下一次保活
+    // (touch)或下一台打开会话时补开;迟到的回话会把它从攒着的里拿掉(ack)。
+    log('pane open unconfirmed, queued', { requestId: request.requestId, sessionId: request.sessionId });
+    pending.enqueue(request);
+    return { queued: true, unconfirmed: true };
+  }
+  throw new RemotePaneError(outcome.code);
+}
+
+function createPaneOpener(viewers: ReturnType<typeof createPaneViewerRegistry>, pending: PendingPaneRequests, waiters: Map<string, Waiter>,
+  { newId, ackTimeoutMs, log }: { newId: () => string; ackTimeoutMs: number; log: PaneLog }) {
+  return async function open(
+    sessionId: string,
+    target: SessionpagePaneTarget,
+    intent: SessionpagePaneIntent,
+    signal?: AbortSignal
+  ): Promise<RemotePaneOutcome> {
+    signal?.throwIfAborted();
+    const request: SessionpagePaneOpenRequest = { requestId: newId(), sessionId, target, intent };
+    const watching = viewers.forSession(sessionId);
+    const { capable, managing } = selectPaneViewers(watching, target);
+
+    if (watching.length === 0) {
+      if (target.kind === 'browser' && viewers.browserUnavailable()) throw new RemotePaneError('no_browser');
+      // 网页(`external`)❌ 攒:要开它的程序此刻活着(登录器等着回跳),攒到下次有人打开会话时它早已退出。
+      if (!sessionId || target.kind === 'external') throw new RemotePaneError('no_viewer');
+      pending.enqueue(request);
+      return { queued: true };
+    }
+    const outcome = await waitForPaneAcknowledgement(waiters, request, capable, ackTimeoutMs, signal, log);
+    return settlePaneOpen(outcome, managing, target, request, pending, log);
+  };
+}
+
+export function createRemotePaneRoute(options: RemotePaneRouteOptions = {}) {
+  const ackTimeoutMs = options.ackTimeoutMs ?? PANE_ACK_TIMEOUT_MS;
+  const now = options.now ?? (() => Date.now());
+  const newId = options.newId ?? (() => randomUUID());
+  const log = options.log ?? (() => undefined);
+  const waiters = new Map<string, Waiter>();
+  const pending = createPendingPaneRequests(now);
+  const viewers = createPaneViewerRegistry(pending, waiters, now, log);
+  return {
+    subscribe: viewers.subscribe,
+    unsubscribe: viewers.unsubscribe,
+    has: viewers.has,
+    watching: viewers.watching,
+    touch: viewers.touch,
+    ack: createPaneAcknowledgement(waiters, pending, log),
+    open: createPaneOpener(viewers, pending, waiters, { newId, ackTimeoutMs, log }),
   };
 }
 

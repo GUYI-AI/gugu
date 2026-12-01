@@ -78,7 +78,7 @@ export function registerGuguProjectTools(server: McpServer, run: SessionDispatch
     const result = await run({ ...fields, ...(projectId ? { project_id: projectId } : {}) }, signal)
     if (fields.action === 'project_list' && (fields as { onlyMounted?: boolean }).onlyMounted && Array.isArray(result)) {
       const groups = await currentGroups()
-      return result.filter((row) => row && groups.has(String(row.project_id)))
+      return result.filter((row: { project_id?: unknown } | null | undefined) => row && groups.has(String(row.project_id)))
     }
     const device = (action as { device?: string }).device
     // Lists must reach the shared paginator as arrays; spreading a remote list

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { AppConnectionListPlaceholder } from '@/components/assistant/AppConnectionHero'
+import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
 import { PhoneAppManage } from '@/components/settings/PhoneAppManage'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { Button } from '@/components/ui/Button'

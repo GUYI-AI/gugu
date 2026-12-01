@@ -2019,3 +2019,148 @@ describe('a failure notice from another agent reaches the agent whose message it
     } finally { vi.unstubAllGlobals() }
   })
 })
+
+describe('admission of an attachment send', () => {
+  const chatId = '60000000-0000-4000-8000-000000000021'
+  const otherChat = '60000000-0000-4000-8000-000000000022'
+  const row = (seq: number, chat = chatId): CloudRow => ({
+    chatId: chat,
+    id: `62000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    seq,
+    senderUserId: HUMAN,
+    senderType: 'human',
+    content: `message ${seq}`,
+  })
+
+  function groupedCloud() {
+    const cloud = new FakeCloud()
+    for (const id of [chatId, otherChat]) {
+      cloud.addChat(id, 'dm')
+      cloud.join(id, AGENT)
+    }
+    const fetchUnread = async (input: AgentInboxFetchInput) =>
+      (await cloud.fetchUnread(input)).map(entry => entry.chatId === chatId && entry.seq <= 2
+        ? { ...entry, sendGroupId: 'the-send', sendGroupSize: 2 }
+        : entry)
+    return { cloud, fetchUnread }
+  }
+
+  it('holds a partial send and its later messages while unrelated chats proceed', async () => {
+    const { cloud, fetchUnread } = groupedCloud()
+    for (const entry of [row(1), row(3), row(4, otherChat)]) cloud.post(entry)
+    const { deps, injections } = makeDeps(cloud, { fetchUnread })
+
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 1, verdict: 'accepted' })
+    expect(injections.map(input => input.messageId)).toEqual([row(4).id])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id])
+
+    cloud.post(row(2))
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 3, verdict: 'accepted' })
+    expect(injections.map(input => input.messageId)).toEqual([row(4).id, row(1).id, row(3).id])
+    assertPerMessageAttribution(injections[1]!.text, [row(1).id, row(2).id])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([row(4).id, row(1).id, row(2).id, row(3).id])
+  })
+
+  it('releases a stalled send and later messages when the wait elapses', async () => {
+    vi.useFakeTimers()
+    try {
+      const { cloud, fetchUnread } = groupedCloud()
+      cloud.post(row(1))
+      cloud.post(row(3))
+      const { deps, injections } = makeDeps(cloud, { fetchUnread })
+
+      expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 0, verdict: 'accepted' })
+      await vi.advanceTimersByTimeAsync(59_999)
+      expect(injections).toEqual([])
+      await vi.advanceTimersByTimeAsync(51)
+      expect(injections.map(input => input.messageId)).toEqual([row(1).id, row(3).id])
+    } finally {
+      resetAgentInboxReaderStateForTests()
+      vi.useRealTimers()
+    }
+  })
+
+  it('hands a complete send to the queue together and leaves its read receipts with the queue', async () => {
+    const { cloud, fetchUnread } = groupedCloud()
+    cloud.post(row(1))
+    cloud.post(row(2))
+    const inject = vi.fn(async (_input: AgentInboxInjectionInput) => 'enqueued' as const)
+    const { deps } = makeDeps(cloud, { fetchUnread, queuesInbox: () => true, inject })
+
+    expect(await pullAgentInbox(AGENT, deps)).toMatchObject({ injected: 2, verdict: 'enqueued' })
+    expect(inject).toHaveBeenCalledOnce()
+    const item = inject.mock.calls[0]![0]
+    expect(item.sources?.map(({ row }) => row.id)).toEqual([row(1).id, row(2).id])
+    assertPerMessageAttribution(item.text, [row(1).id, row(2).id])
+    expect(cloud.markReadCalls).toEqual([])
+  })
+})
+
+describe('partial batch admission', () => {
+  const chatId = '60000000-0000-4000-8000-000000000031'
+  const message = (seq: number): CloudRow => ({
+    chatId,
+    id: `62000000-0000-4000-8000-${String(seq).padStart(12, '0')}`,
+    seq,
+    senderUserId: HUMAN,
+    senderType: 'human',
+    content: `message ${seq}`,
+  })
+  function seedBatch() {
+    const cloud = new FakeCloud()
+    cloud.addChat(chatId, 'dm')
+    cloud.join(chatId, AGENT)
+    for (const seq of [1, 2, 3]) cloud.post(message(seq))
+    return cloud
+  }
+
+  it('returns the earlier completion when a later row stops admission', async () => {
+    const cloud = seedBatch()
+    const work = Promise.withResolvers<void>()
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>()
+      .mockResolvedValueOnce({ verdict: 'accepted', completion: work.promise })
+      .mockResolvedValueOnce('not-live')
+    const { deps, wakes } = makeDeps(cloud, { inject })
+
+    const result = await pullAgentInbox(AGENT, deps)
+    expect(result).toMatchObject({ injected: 1, verdict: 'not-live' })
+    expect(inject).toHaveBeenCalledTimes(2)
+    expect(wakes).toEqual([AGENT])
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(1).id])
+    expect(result.completion).toBeInstanceOf(Promise)
+    work.resolve()
+    await expect(result.completion).resolves.toBeUndefined()
+  })
+
+  it('propagates a busy failure store before disclosure or further admissions', async () => {
+    const cloud = seedBatch()
+    const refused = new Error('provider refused the row')
+    const busy = Object.assign(new Error('receipt store is busy'), { code: 'SQLITE_BUSY' })
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockRejectedValueOnce(refused)
+    const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(busy)
+    const postDisclosure = vi.fn<NonNullable<AgentInboxReaderDeps['postDisclosure']>>()
+    const { deps, outcomes } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toBe(busy)
+    expect(inject).toHaveBeenCalledOnce()
+    expect(recordFailure).toHaveBeenCalledWith(expect.objectContaining({ agentUserId: AGENT }), refused)
+    expect(postDisclosure).not.toHaveBeenCalled()
+    expect(outcomes).toEqual([])
+    expect(cloud.markReadCalls).toEqual([])
+  })
+
+  it('continues later admissions when recording the rejected row fails without a busy error', async () => {
+    const cloud = seedBatch()
+    const refused = new Error('provider refused the row')
+    const inject = vi.fn<AgentInboxReaderDeps['inject']>().mockResolvedValue('accepted').mockRejectedValueOnce(refused)
+    const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(new Error('failure store unavailable'))
+    const postDisclosure = vi.fn(async () => {})
+    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+
+    await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow(refused.message)
+    expect(recordFailure).toHaveBeenCalledOnce()
+    expect(postDisclosure).toHaveBeenCalledOnce()
+    expect(inject.mock.calls.map(([item]) => item.sourceMessageId)).toEqual([1, 2, 3].map(seq => message(seq).id))
+    expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(2).id, message(3).id])
+  })
+})
