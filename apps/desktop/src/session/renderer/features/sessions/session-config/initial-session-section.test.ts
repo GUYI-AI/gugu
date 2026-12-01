@@ -1336,6 +1336,48 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
+  it('clears project-specific issue and permission choices while preserving the draft prompt', async () => {
+    const options = { resetPromptOnProjectChange: false };
+    await renderProbe('project-1', options);
+    const defaultPermission = latestState?.permissionMode;
+
+    await act(async () => {
+      latestState?.setPrompt('Preserve this draft');
+      latestState?.setIssueContext('Issue context for project one');
+      latestState?.setIssueContextEditorOpen(true);
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setPermissionMode('full-access');
+    });
+    expect(latestState?.permissionMode).toBe('full-access');
+    expect(latestState?.issueContextEditorOpen).toBe(true);
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
+
+    await renderProbe('project-2', options);
+
+    expect(latestState?.prompt).toBe('Preserve this draft');
+    expect(latestState?.issueContext).toBeNull();
+    expect(latestState?.issueContextEditorOpen).toBe(false);
+    expect(latestState?.issueMentionContexts).toEqual({});
+    expect(latestState?.permissionMode).toBe(defaultPermission);
+  });
+
+  it('removes one issue mention context without removing other issues', async () => {
+    await renderProbe('project-1');
+
+    await act(async () => {
+      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
+      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
+    });
+    expect(latestState?.issueMentionContexts).toEqual({
+      'ENG-42': 'Details for ENG-42',
+      'ENG-43': 'Details for ENG-43',
+    });
+
+    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
+
+    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
+  });
+
   it('defaults to the general view when the provider supports ACP', async () => {
     await renderProbe('project-1');
 
