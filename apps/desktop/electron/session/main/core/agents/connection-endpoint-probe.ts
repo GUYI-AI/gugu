@@ -154,21 +154,7 @@ export async function probeEndpointProtocols(
   ];
   const listing = Promise.all(lists.map((list) => listEndpointModels({ ...list, ...request }, fetchImpl)));
   /** Each protocol tries its bases in turn; the protocols run side by side. */
-  const tryProtocols = (modelId: string) => Promise.all(order.map(async (protocol) => {
-    let last: ProbeReason = 'unreachable';
-    let refusedAt: string | undefined;
-    for (const endpoint of basesFor(protocol)) {
-      const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
-      if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
-      // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
-      if (result === 'unauthorized') refusedAt ??= endpoint;
-      if (last !== 'unauthorized') last = result;
-      if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
-      // The deadline has passed: there is no time left for this protocol's other base.
-      if (result === 'timeout') break;
-    }
-    return { protocol, refusedAt, last };
-  }));
+  const tryProtocols = (modelId: string) => Promise.all(order.map((protocol) => probeProtocol(protocol, modelId, basesFor, fetchImpl, request)));
   // A named model is asked about while the lists are read; without one, the lists name it first.
   const early = input.modelId ? tryProtocols(input.modelId) : undefined;
   const listed = await listing;
@@ -188,6 +174,36 @@ export async function probeEndpointProtocols(
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
+  return probeOutcome(answers, models, failures);
+}
+
+async function probeProtocol(
+  protocol: ModelProtocol,
+  modelId: string,
+  basesFor: (protocol: ModelProtocol) => string[],
+  fetchImpl: Fetch | undefined,
+  request: { apiKey: string; env: NodeJS.ProcessEnv | undefined; deadline: AbortSignal },
+) {
+  let last: ProbeReason = 'unreachable';
+  let refusedAt: string | undefined;
+  for (const endpoint of basesFor(protocol)) {
+    const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
+    if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
+    // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
+    if (result === 'unauthorized') refusedAt ??= endpoint;
+    if (last !== 'unauthorized') last = result;
+    if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
+    // The deadline has passed: there is no time left for this protocol's other base.
+    if (result === 'timeout') break;
+  }
+  return { protocol, refusedAt, last };
+}
+
+function probeOutcome(
+  answers: readonly Awaited<ReturnType<typeof probeProtocol>>[],
+  models: ProtocolProbe['models'],
+  failures: ProtocolProbe['failures'],
+): ProtocolProbe {
   const endpoints: ProtocolProbe['endpoints'] = [];
   const refused: ProtocolProbe['endpoints'] = [];
   const unserved: ProtocolProbe['endpoints'] = [];
