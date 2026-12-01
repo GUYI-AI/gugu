@@ -769,7 +769,7 @@ function toEvent(item: ClaudeRecordItem, messageId: string | null, steering = fa
       // A text projection must not hide the other result blocks from disclosure: any block that is neither text nor a
       // picture keeps the whole result disclosed (#6020).
       const hasOther = Array.isArray(item.content)
-        ? item.content.some((block) => !['text', 'image'].includes(String(asRecord(block)?.type)))
+        ? item.content.some((block: unknown) => !['text', 'image'].includes(String(asRecord(block)?.type)))
         : typeof item.content !== 'string' && item.content !== undefined;
       const displayed = hasOther ? JSON.stringify(item.content, null, 2) : text;
       return toolCallResult(item.toolUseId, status, {
@@ -814,7 +814,7 @@ const claudeToolKind = toolKindTable({ read: ['Read', 'NotebookRead'], edit: ['E
 /** The text a foreground agent's result hands back (`toolUseResult.content`). */
 function replyOf(content: unknown): { outputText?: string } {
   if (!Array.isArray(content)) return {};
-  const text = content.map((part) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('\n');
+  const text = content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('\n');
   return text ? { outputText: text } : {};
 }
 
