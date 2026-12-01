@@ -33,11 +33,11 @@ import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/
 import '@gugu/core/local/agent/firstTurnRender' // load order only: used by ./sessionpage-pty-start
 import type { FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
-import { loadAppFiles, loadExtensionNotifications, loadFileSync } from './sessionpage/host-api/app-host'
+import { loadAppFiles, loadFileSync } from './sessionpage/host-api/app-host'
 import { loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
 import { remoteFileStreams } from './projectFileSsh'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
-import { rendererImagePreview, rendererScaleImage } from './imagePreview'
+import { rendererImagePreview } from './imagePreview'
 import { createNativeFileHost, registerNativeFileIpc } from './nativeFileHost'
 import { registerExternalImportIpc } from './external-import/ipc'
 import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
@@ -46,9 +46,6 @@ import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
   killAllMiseProcessesSync,
-  captureReading,
-  currentReading,
-  historyReading,
   setMacFootprintReader,
   clearTraceLeftovers,
   writeSharedUserDataPointer,
@@ -64,21 +61,19 @@ import {
   nativeImage,
   nativeTheme,
   dialog,
-  clipboard,
   Notification,
   protocol,
   powerMonitor,
   safeStorage,
   screen,
-  desktopCapturer,
-  systemPreferences,
   webContents
 } from 'electron'
 import { listAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
-import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
-import { createScreenCapture } from './device-actions/screen-capture'
+import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
+import type { DeviceActionsRuntime } from './device-actions/runtime'
+import './device-actions/screen-capture' // load order only: used by ./device-actions-runtime-host
 import { applyNativeThemePreference } from './native-appearance'
 import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
 import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
@@ -477,6 +472,7 @@ import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
 import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
+import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -1427,57 +1423,12 @@ void app.whenReady().then(clearTraceLeftovers).catch((error: unknown) => createL
 
 function deviceActionsRuntime(): DeviceActionsRuntime {
   if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
-  const log = createLogger('device-actions')
-  const runtime = createDeviceActionsRuntime({
-    deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error("Local device identity is unavailable"); return id },
-    userData: app.getPath('userData'),
-    deps: {
-      clipboardRead: async () => await clipboard.readText(),
-      // @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
-      clipboardWrite: async (text) => { await clipboard.writeText(text) },
-      // electron 44 的剪贴板是 W3C 那套:read() 拿 ClipboardItem,图片在 image/png 那一项里。
-      clipboardReadImage: async () => {
-        for (const item of await clipboard.read()) {
-          if (!item.types.includes('image/png')) continue
-          const blob = (await item.getType('image/png')) as Blob
-          const png = Buffer.from(await blob.arrayBuffer())
-          // A PNG's size is in its header (IHDR: width and height at bytes 16 and 20); decoding the whole image only to read it stops main.
-          return { mimeType: 'image/png', data: png.toString('base64'), width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
-        }
-        return null
-      },
-      notify: async (...args) => {
-        const { showDeviceNotification } = await loadExtensionNotifications()
-        return showDeviceNotification(...args)
-      },
-      openExternal: (url) => shell.openExternal(url),
-      trashItem: (target) => shell.trashItem(target),
-      perf: {
-        snapshot: () => currentReading(),
-        history: (since, until) => historyReading(since, until),
-        capture: (seconds) => captureReading(seconds),
-      },
-      shrinkImage: async (image, { maxEdge, quality }) => {
-        const small = await rendererScaleImage(Buffer.from(image.data, 'base64'), image.mimeType, { fit: 'edge', max: maxEdge, type: 'image/jpeg', quality: quality / 100 })
-        return { mimeType: small.type, data: Buffer.from(small.bytes).toString('base64'), width: small.width, height: small.height }
-      },
-      // 截主屏一张,长边缩到 maxEdge(模型看图的甜区);macOS 上要「屏幕录制」权限,只读真实状态、不向系统要。
-      captureScreen: createScreenCapture({
-        platform: process.platform,
-        primaryDisplay: () => screen.getPrimaryDisplay(),
-        displayCount: () => screen.getAllDisplays().length,
-        screenAccess: () => systemPreferences.getMediaAccessStatus('screen'),
-        sources: options => desktopCapturer.getSources(options),
-      }),
-    },
-    nativeDir: nativeComponentsDir({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-    isPackaged: app.isPackaged,
-    serverMode: SERVER_MODE,
-    openSystemSettings: (url) => shell.openExternal(url),
-    log,
+  return buildDeviceActionsRuntime({
+    localDeviceId: () => localDeviceId(),
+    deviceRuntimeHost: () => deviceRuntimeHost,
+    SERVER_MODE,
+    setDeviceActionsRuntimeInstance: (runtime) => { deviceActionsRuntimeInstance = runtime },
   })
-  runtime.onGrantsChanged(() => { void deviceRuntimeHost?.notifyHostInfoChanged() })
-  return (deviceActionsRuntimeInstance = runtime)
 }
 
 function messagePreviewHostDeps({ openTopicPublisher }: {
