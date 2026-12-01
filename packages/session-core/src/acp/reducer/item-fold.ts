@@ -996,29 +996,7 @@ function updateStreamedItem(
   at: number
 ): TranscriptItem[] | null {
   if (event.kind === 'message') {
-    const id = messageEntityId(turnId, event);
-    const idx = items.findIndex((item) => item.kind === 'message' && item.id === id);
-    if (idx < 0) return null;
-    return items.map((item, i) => {
-      if (i === idx) {
-        const message = item as TranscriptMessage;
-        return foldMessageContent({
-          ...message,
-          ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
-          ...(event.revertFiles ? { revertFiles: true as const } : {}),
-          ...(event.files ? { files: event.files } : {}),
-          ...(event.annotations ? { annotations: event.annotations } : {}),
-          ...(event.attachments && (event.attachments.length || event.attachmentsMode === 'replace')
-            ? { attachments: event.attachmentsMode === 'replace' ? event.attachments : [...(message.attachments ?? []), ...event.attachments] }
-            : {}),
-        }, event);
-      }
-      // 内容型事件到达 = 代理已经离开推理阶段:顺手把还开着的思维行落定 —— 与老路里那次
-      // `finalizeOpenThinking(flatItems, at)` 是同一件事(思维条目同样只在顶层)。
-      return item.kind === 'thinking' && item.status === 'thinking'
-        ? { ...item, status: 'done' as const, durationMs: at - item.startedAt }
-        : item;
-    });
+    return updateStreamedMessage(items, event, turnId, at);
   }
 
   if (event.kind === 'thinking') {
@@ -1029,6 +1007,37 @@ function updateStreamedItem(
   }
 
   return null;
+}
+
+function updateStreamedMessage(
+  items: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'message' }>,
+  turnId: string,
+  at: number
+): TranscriptItem[] | null {
+  const id = messageEntityId(turnId, event);
+  const idx = items.findIndex((item) => item.kind === 'message' && item.id === id);
+  if (idx < 0) return null;
+  return items.map((item, i) => {
+    if (i === idx) {
+      const message = item as TranscriptMessage;
+      return foldMessageContent({
+        ...message,
+        ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
+        ...(event.revertFiles ? { revertFiles: true as const } : {}),
+        ...(event.files ? { files: event.files } : {}),
+        ...(event.annotations ? { annotations: event.annotations } : {}),
+        ...(event.attachments && (event.attachments.length || event.attachmentsMode === 'replace')
+          ? { attachments: event.attachmentsMode === 'replace' ? event.attachments : [...(message.attachments ?? []), ...event.attachments] }
+          : {}),
+      }, event);
+    }
+    // 内容型事件到达 = 代理已经离开推理阶段:顺手把还开着的思维行落定 —— 与老路里那次
+    // `finalizeOpenThinking(flatItems, at)` 是同一件事(思维条目同样只在顶层)。
+    return item.kind === 'thinking' && item.status === 'thinking'
+      ? { ...item, status: 'done' as const, durationMs: at - item.startedAt }
+      : item;
+  });
 }
 
 /**
