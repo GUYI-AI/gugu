@@ -20,7 +20,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { reaction, runInAction } from 'mobx';
-import type { TranscriptTurn } from '@gugu/session-core/acp';
+import type { AgentState, TranscriptTurn } from '@gugu/session-core/acp';
 import type { Session } from '@shared/core/sessions/sessions';
 import { state as inputState, changed as inputsChanged, EMPTY as NO_INPUTS } from '@/lib/outbox/kinds/sessionInput';
 import { host as timeline, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
@@ -1348,4 +1348,61 @@ describe('reattaching after a host restart', () => {
       machineRegistry.forgetMachine(machine);
     }
   });
+});
+
+it('coalesces side-chat history refreshes while a subagent card update is in flight', async () => {
+  const { store: parent } = storeFor();
+  const store = new AcpChatStore(parent.sessionId, parent.projectId, {
+    id: 'side-subagent-cards-' + parent.sessionId,
+    forkFromProviderSessionId: 'prov-1',
+  });
+  const attached = liveSession();
+  const emptyHistory = await attached.getHistory();
+  const firstRefresh = Promise.withResolvers<typeof emptyHistory>();
+  const agents = replica<AgentState[]>([]);
+  const getHistory = vi.fn(attached.getHistory);
+  const session = { ...attached, agents, getHistory };
+  const runningChild = {
+    agentId: 'child-agent',
+    toolCallId: 'child-session',
+    launchTurnId: 'committed-launch',
+    name: 'Child',
+    status: 'running',
+    startedAt: 1,
+    subagentSessionId: 'child-session',
+    canCancel: true,
+  } satisfies AgentState;
+  const completedChild = {
+    ...runningChild,
+    status: 'completed',
+    canCancel: false,
+    model: 'updated-model',
+  } satisfies AgentState;
+  create.mockResolvedValueOnce(session);
+
+  try {
+    store.bootstrap();
+    await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.runtimeSessionId));
+    life.settle(store.runtimeSessionId, 'ready');
+    await vi.waitFor(() => expect(store.session).toBe(session));
+
+    const before = getHistory.mock.calls.length;
+    getHistory.mockImplementationOnce(() => firstRefresh.promise);
+    agents.push([runningChild]);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 1));
+
+    agents.push([{ ...runningChild, output: 'streaming text' }]);
+    agents.push([{ ...completedChild, model: 'initial-model' }]);
+    agents.push([completedChild]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 1);
+
+    firstRefresh.resolve(emptyHistory);
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledTimes(before + 2));
+    agents.push([{ ...completedChild, output: 'more text' }]);
+    expect(getHistory).toHaveBeenCalledTimes(before + 2);
+  } finally {
+    firstRefresh.resolve(emptyHistory);
+    store.dispose();
+    parent.dispose();
+  }
 });
