@@ -712,7 +712,7 @@ export interface CommitArgs {
   send_group_id?: string
   send_group_size?: number
   /** The comments sent beside the caption, on the captioned file only. */
-  annotations?: import('@gugu/session-core/acp/client').TurnAnnotation[]
+  annotations?: import('../shared/turnAnnotations').TurnAnnotation[]
 }
 /** The most files one send holds (the backend refuses a larger send_group_size); more files at once go as consecutive sends. */
 export const SEND_GROUP_MAX_FILES = 10
