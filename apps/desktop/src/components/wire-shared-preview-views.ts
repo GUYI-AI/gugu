@@ -1,4 +1,5 @@
 import { lazy } from 'react'
+import { setPhoneHostLoader } from '../lib/phoneHost'
 import { setPreviewViews } from './preview-view-ports'
 
 // The entry chooses the views. Keep their host actions and message lists out of the triggers' module trees.
@@ -8,4 +9,9 @@ const HistoryDialog = lazy(() => import('./legacy-dm-history/LegacyDmHistory').t
 
 export function wireSharedPreviewViews(): void {
   setPreviewViews({ appPeek: AppPeek, chatPreview: ChatPreviewCard, historyDialog: HistoryDialog })
+}
+
+export function wireMainRendererViews(): void {
+  setPhoneHostLoader(() => import('./appSlot/phoneAppHost'))
+  wireSharedPreviewViews()
 }
