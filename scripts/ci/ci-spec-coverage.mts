@@ -11,7 +11,7 @@ import { parseArgs } from 'node:util'
 import picomatch from 'picomatch'
 import ts from 'typescript'
 import { pinnedWorkflow } from './check-verdict.mts'
-import { hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
+import { fullRunDue, hasVerifiedDocsClassifier } from './docs-filter-contract.mts'
 
 /** Parsed workflow YAML / manifest / reporter JSON: untyped input, validated where each field is read. */
 type Parsed = ReturnType<typeof JSON.parse>
@@ -21,6 +21,8 @@ export interface CoverageManifestGroup {
   workflow?: string
   job?: string
   requiredGate?: string
+  /** "full": the job runs only when the classifier's `full` output is true. Must match the workflow. */
+  pullRequestScope?: string
 }
 
 export interface CoverageManifest {
@@ -67,7 +69,7 @@ type ParsedSource = ts.SourceFile & { parseDiagnostics: ts.DiagnosticWithLocatio
 
 const TEST_ROOTS = ['tests/e2e', 'tests/integration']
 export const NO_NEW_E2E: string = '❌ 不再新增 e2e 用例;验收证据写成单元测试(必要时把被测逻辑重构成可注入依赖的纯函数)。'
-  + 'tests/e2e/ 只留 PR CI 的 ci-local 真跑的那几条,且不接受豁免(#6270)'
+  + 'tests/e2e/ 只留完整 CI 运行(workflow_dispatch 与改 CI/工具链/依赖/测试设施的 PR)真跑的那几条,且不接受豁免(#6270)'
 const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/
 const DECLARATION_PROPERTIES = new Set(['describe', 'each', 'fixme', 'only', 'skip'])
 // eslint-disable-next-line no-control-regex -- 这条正则的**用途**就是剥 ANSI 转义序列,\x1B 是它的本分
@@ -428,14 +430,23 @@ function resolvedEnvironment(assignment: Record<string, unknown>, label: string,
   return result
 }
 
-// A single reviewed exception to unconditional test execution: documentation-only PRs.
-// Changed/added test files can never qualify as docs-only. Arbitrary job/step conditions
-// remain rejected so a new spec cannot silently disappear from the required test graph.
-function docsTestGuard(workflow: Parsed, job: Parsed, condition = job.if): boolean {
+// The two reviewed exceptions to unconditional test execution, both decided by the verified classifier:
+// `tests` (false only for documentation-only PRs; a changed test file is never docs-only) and `full`
+// (true on workflow_dispatch and on PRs whose paths match FULL_RUN_PATTERNS, which include tests/e2e/).
+// Arbitrary job/step conditions remain rejected so a new spec cannot silently disappear from the
+// required test graph.
+type ClassifierGuard = 'tests' | 'full'
+
+function classifierGuard(workflow: Parsed, job: Parsed, condition = job.if): ClassifierGuard | undefined {
   const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-  return condition === "needs.changes.outputs.tests == 'true'"
-    && needs.includes('changes')
-    && hasVerifiedDocsClassifier(workflow)
+  if (!needs.includes('changes') || !hasVerifiedDocsClassifier(workflow)) return undefined
+  if (condition === "needs.changes.outputs.tests == 'true'") return 'tests'
+  if (condition === "needs.changes.outputs.full == 'true'") return 'full'
+  return undefined
+}
+
+function docsTestGuard(workflow: Parsed, job: Parsed, condition = job.if): boolean {
+  return classifierGuard(workflow, job, condition) !== undefined
 }
 
 export function collectAutomaticRunnerCommands({
@@ -452,12 +463,13 @@ export function collectAutomaticRunnerCommands({
   eventAction?: string
 }): RunnerCommand[] {
   const commands: RunnerCommand[] = []
+  const fullDue = fullRunDue(changedPaths)
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
     ancestors: string[] = [],
     conditional = false,
-    docsInput = false
+    boundInput: ClassifierGuard | undefined = undefined
   ): void => {
     for (const [id, job] of Object.entries<Parsed>(entry.workflow.jobs ?? {})) {
       const jobId = prefix + id
@@ -475,10 +487,11 @@ export function collectAutomaticRunnerCommands({
           (triggers && typeof triggers === 'object' && Object.hasOwn(triggers, 'workflow_call'))
         if (!callable) throw new Error(`${job.uses} is not callable`)
         const needs = typeof job.needs === 'string' ? [job.needs] : (job.needs ?? [])
-        const boundDocsInput = job.with?.['tests-required'] === '${{ needs.changes.outputs.tests }}'
-          && needs.includes('changes')
-          && hasVerifiedDocsClassifier(entry.workflow)
-        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, boundDocsInput)
+        const binding = /^\$\{\{ needs\.changes\.outputs\.(tests|full) \}\}$/.exec(String(job.with?.['tests-required']))
+        const childInput = binding && needs.includes('changes') && hasVerifiedDocsClassifier(entry.workflow)
+          ? binding[1] as ClassifierGuard
+          : undefined
+        visit(child, `${jobId}/`, [...ancestors, job.uses], conditional || job.if !== undefined, childInput)
       }
       for (const [stepIndex, step] of (job.steps ?? []).entries() as IterableIterator<
         [number, Parsed]
@@ -487,12 +500,15 @@ export function collectAutomaticRunnerCommands({
         const rawCommands = extractRunnerCommands(step.run, packageScripts)
         if (rawCommands.length === 0) continue
         const label = `${entry.path} job ${jobId} step ${stepIndex + 1}`
-        const documentedGuard = docsTestGuard(entry.workflow, job)
-          || (docsInput && job.if === "${{ inputs.tests-required == 'true' }}")
-        if (conditional || (job.if !== undefined && !documentedGuard)
-          || (step.if !== undefined && !docsTestGuard(entry.workflow, job, step.if))) {
+        const jobGuard = classifierGuard(entry.workflow, job)
+          ?? (job.if === "${{ inputs.tests-required == 'true' }}" ? boundInput : undefined)
+        const stepGuard = step.if === undefined ? undefined : classifierGuard(entry.workflow, job, step.if)
+        if (conditional || (job.if !== undefined && jobGuard === undefined)
+          || (step.if !== undefined && stepGuard === undefined)) {
           throw new Error(`${label} condition prevents reliable execution derivation`)
         }
+        // A `full`-guarded command runs on this pull request only if the classifier sets full=true for its paths.
+        if ((jobGuard === 'full' || stepGuard === 'full') && !fullDue) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??
@@ -832,6 +848,14 @@ function validateWorkflowExecutor(
   for (const step of runnerSteps) {
     if (step.if !== undefined && !docsTestGuard(workflow, job, step.if)) errors.push(`${label} runner step has an if condition`)
     if (step['continue-on-error'] !== undefined) errors.push(`${label} runner step uses continue-on-error`)
+  }
+  // The manifest states, and this check keeps true, whether the executor's specs run on every source PR or only
+  // on full runs (workflow_dispatch and PRs matching FULL_RUN_PATTERNS, which include tests/e2e/).
+  const fullOnly = [job.if, ...runnerSteps.map((step: Parsed) => step.if)]
+    .some((condition) => condition !== undefined && classifierGuard(workflow, job, condition) === 'full')
+  if (fullOnly !== (executor.pullRequestScope === 'full')
+    || (executor.pullRequestScope !== undefined && executor.pullRequestScope !== 'full')) {
+    errors.push(`${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`)
   }
 
   const requiredGate = workflow?.jobs?.[executor.requiredGate]

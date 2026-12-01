@@ -17,6 +17,7 @@ import {
   declaresTestCase,
   parsePlaywrightList,
   workflowRunsForPullRequest,
+  type CoverageManifestGroup,
 } from '../../../scripts/ci/ci-spec-coverage.mts'
 
 const roots: string[] = []
@@ -87,13 +88,13 @@ describe('CI e2e/integration spec coverage', () => {
       { id: 'local', runtime: 'local', db_target: '', playwright_project: 'ci-local', shard_arg: '' },
     ])
     expect(runSteps).toHaveLength(1)
-    expect(runSteps.every((step: { if?: unknown }) => step.if === "needs.changes.outputs.tests == 'true'")).toBe(true)
+    expect(runSteps.every((step: { if?: unknown }) => step.if === "needs.changes.outputs.full == 'true'")).toBe(true)
     expect(runSteps.every((step: { 'continue-on-error'?: unknown }) => step['continue-on-error'] === undefined)).toBe(true)
     expect(runSteps.every((step: { run: string }) => step.run.includes('--workers=1'))).toBe(true)
     expect(runSteps.map((step: { run: string }) => step.run)).toEqual([
       'pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1',
     ])
-    expect(artifactStep.if).toBe("${{ always() && needs.changes.outputs.tests == 'true' }}")
+    expect(artifactStep.if).toBe("${{ always() && needs.changes.outputs.full == 'true' }}")
     expect(artifactStep.with['if-no-files-found']).toBe('error')
     expect(workflow.jobs.gate.name).toBe('Typecheck, lint, and test')
     expect(workflow.jobs.gate.needs).toContain('web-smoke')
@@ -105,6 +106,7 @@ describe('CI e2e/integration spec coverage', () => {
     const manifest = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8'))
     expect(manifest.automaticExecutors).toHaveLength(1)
     expect(manifest.automaticExecutors[0].specs).toBeUndefined()
+    expect(manifest.automaticExecutors[0].pullRequestScope).toBe('full')
   })
 
   // 这条守的是自动发现机制本身:往「还在自动执行的目录」放一个新 spec,它必须被收进去,
@@ -183,7 +185,7 @@ describe('CI e2e/integration spec coverage', () => {
     })
 
     expect(mutated.errors).toEqual([
-      'automatic executor pr-web-smoke-slice required gate does not explicitly reject a non-success web-smoke result',
+      'automatic executor web-smoke-full-run required gate does not explicitly reject a non-success web-smoke result',
     ])
   })
 
@@ -351,7 +353,7 @@ describe('CI e2e/integration spec coverage', () => {
     expect(auditCoverage({ root }).errors).toEqual([])
   })
 
-  it('refuses to exempt an e2e spec: e2e only holds specs the PR CI runs (#6270)', () => {
+  it('refuses to exempt an e2e spec: e2e only holds specs the full CI run executes (#6270)', () => {
     const root = fixtureRoot()
     const spec = 'tests/e2e/new-feature.spec.ts'
     writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('new', () => {})\n")
@@ -361,6 +363,65 @@ describe('CI e2e/integration spec coverage', () => {
 
     const bare = auditCoverage({ root, manifest: exemption([]), trackedPaths: [spec] })
     expect(bare.errors).toContain(`e2e spec not run by any automatic PR executor: ${spec}; ${NO_NEW_E2E}`)
+  })
+
+  // The full-run key is the only guard besides `tests` that an e2e executor may carry: it is true on
+  // workflow_dispatch and on every PR that changes tests/e2e/, so a changed e2e spec still runs on its own PR.
+  // Any other guard, a workflow without pull_request, a missing scope marker, or an exemption stays rejected.
+  it('accepts an e2e executor on the full-run key and still rejects any other guard or an exemption (#6270)', () => {
+    const spec = 'tests/e2e/ci/local/next.spec.ts'
+    const unexecuted = `e2e spec not run by any automatic PR executor: ${spec}; ${NO_NEW_E2E}`
+    const [repositoryExecutor] = JSON.parse(readFileSync('.github/ci-spec-coverage.json', 'utf8')).automaticExecutors
+    type Workflow = ReturnType<typeof YAML.parse>
+    function audit(
+      mutate: (workflow: Workflow) => void = () => {},
+      executor: CoverageManifestGroup = repositoryExecutor,
+      exemptions: Record<string, string> = {},
+    ): string[] {
+      const root = fixtureRoot()
+      mkdirSync(path.join(root, 'tests/e2e/ci/local'), { recursive: true })
+      mkdirSync(path.join(root, '.github/workflows'), { recursive: true })
+      writeFileSync(path.join(root, spec), "import { test } from '@playwright/test'\ntest('next', () => {})\n")
+      writeFileSync(path.join(root, 'package.json'), readFileSync('package.json', 'utf8'))
+      const workflow = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
+      mutate(workflow)
+      writeFileSync(path.join(root, '.github/workflows/ci.yml'), YAML.stringify(workflow))
+      return auditCoverage({
+        root,
+        manifest: { version: 3, automaticExecutors: [executor], exemptionReasons: {}, exemptions },
+        trackedPaths: [spec],
+        collectExecutorFiles: () => [spec],
+      }).errors
+    }
+    const runStep = (workflow: Workflow) => workflow.jobs['web-smoke'].steps.find(
+      (step: { name?: string }) => step.name === 'Run automatically discovered CI web specs',
+    )
+    const label = `automatic executor ${repositoryExecutor.id}`
+
+    expect(audit()).toEqual([])
+    expect(audit((workflow) => { runStep(workflow).if = "needs.changes.outputs.tests == 'true'" },
+      { ...repositoryExecutor, pullRequestScope: undefined })).toEqual([])
+
+    for (const guard of [
+      "needs.changes.outputs.android == 'true'",
+      "github.event_name == 'workflow_dispatch'",
+      "github.event_name == 'schedule'",
+      "${{ always() && needs.changes.outputs.full == 'true' }}",
+    ]) {
+      const errors = audit((workflow) => { runStep(workflow).if = guard })
+      expect(errors).toContain(`${label} runner step has an if condition`)
+      expect(errors).toContain(unexecuted)
+    }
+    const jobGuarded = audit((workflow) => { workflow.jobs['web-smoke'].if = "github.event_name == 'workflow_dispatch'" })
+    expect(jobGuarded).toContain(`${label} job has an if condition and is not unconditional`)
+    expect(jobGuarded).toContain(unexecuted)
+    const manualOnly = audit((workflow) => { workflow.on = { schedule: [{ cron: '0 3 * * *' }], workflow_dispatch: null } })
+    expect(manualOnly).toContain(`${label} workflow is not triggered by pull_request`)
+    expect(manualOnly).toContain(unexecuted)
+    expect(audit(undefined, { ...repositoryExecutor, pullRequestScope: undefined })).toContain(
+      `${label} must declare "pullRequestScope": "full" exactly when its job or runner steps are guarded by needs.changes.outputs.full`,
+    )
+    expect(audit(undefined, repositoryExecutor, { [spec]: 'full-run-only' })).toContain(`exemption ${spec}: ${NO_NEW_E2E}`)
   })
 
   it('distinguishes test declarations from helper-only test API calls', () => {
