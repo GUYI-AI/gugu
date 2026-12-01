@@ -217,21 +217,24 @@ export function readCodexRecord(entry: Record<string, unknown>): CodexRecord {
   }
   const failure = record.end === 'failed' ? asRecord(payload?.error)?.message : undefined
   if (typeof failure === 'string' && failure.trim()) record.failure = failure
-  if (event === 'item_completed') {
-    const item = asRecord(payload?.item)
-    if (item?.type === 'FileChange') record.item = readFileChange(item)
-    if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
-    if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
-    if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
-    if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
-    if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
-      record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
-    }
-  }
+  if (event === 'item_completed') readCompletedItem(record, payload)
   if (entry.type === 'session_meta' && payload) {
     record.meta = { providerSessionId: nonEmptyString(payload.id), cwd: nonEmptyString(payload.cwd), sidechain: isCodexSubagent(payload) }
   }
   return record
+}
+
+/** event_msg/item_completed: the native items, and the completed input/output ids, the model history cannot express. */
+function readCompletedItem(record: CodexRecord, payload: Record<string, unknown> | null): void {
+  const item = asRecord(payload?.item)
+  if (item?.type === 'FileChange') record.item = readFileChange(item)
+  if (item?.type === 'McpToolCall') record.item = readMcpCall(item)
+  if (item?.type === 'ContextCompaction' && typeof item.id === 'string' && item.id) record.item = { kind: 'compaction', id: item.id }
+  if ((item?.type === 'AgentMessage' || item?.type === 'Reasoning') && typeof item.id === 'string' && item.id) record.completedOutput = item.id
+  if (item?.type === 'UserMessage' && typeof item.id === 'string' && item.id) record.completedInput = item.id
+  if (item?.type === 'SubAgentActivity' && typeof item.agent_thread_id === 'string' && typeof item.agent_path === 'string' && typeof item.id === 'string') {
+    record.item = { kind: 'subagent', id: item.id, threadId: item.agent_thread_id, name: item.agent_path, activity: String(item.kind) }
+  }
 }
 
 export const codexTranscriptSource: JsonlTranscriptSourceSpec = {
