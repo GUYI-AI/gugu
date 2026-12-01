@@ -239,7 +239,7 @@ function contentText(content: string | null): string {
   }
   if (!Array.isArray(parts)) return '';
   return parts
-    .map((part) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
+    .map((part: unknown) => (typeof part === 'string' ? part : (asRecord(part)?.text as string | undefined) ?? ''))
     .filter(Boolean)
     .join('\n');
 }
@@ -254,7 +254,7 @@ function toolCallsOf(raw: string | null): NormalizedEvent[] {
     return [];
   }
   if (!Array.isArray(calls)) return [];
-  return calls.flatMap((value): NormalizedEvent[] => {
+  return calls.flatMap((value: unknown): NormalizedEvent[] => {
     const call = asRecord(value);
     const fn = asRecord(call?.function);
     if (typeof call?.id !== 'string') return [];
