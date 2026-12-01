@@ -156,7 +156,7 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   const found = await bytesHere(file.revision, variant, progress)
   if (found) {
     await file.dispose()
-    await rememberVersion(source, file.revision, true).catch((error) => log.warn({ error }, 'file version not remembered'))
+    await rememberVersion(source, file.revision, true).catch((error: unknown) => log.warn({ error }, 'file version not remembered'))
     return found
   }
   // Where there is no main process the page keeps what it read, and the version beside it, so the next opening finds them
@@ -173,10 +173,10 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
   // the copy an earlier open kept, and the version remembered.
   const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({ blob,
     // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
-    acknowledged: acknowledged.then(() => keep(blob).catch((error) => log.warn({ error }, 'acknowledged copy not kept')), async (error) => {
+    acknowledged: acknowledged.then(() => keep(blob).catch((error: unknown) => log.warn({ error }, 'acknowledged copy not kept')), async (error: unknown) => {
       if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
         await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision)])
-          .catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
+          .catch((forgetting: unknown) => log.warn({ error: forgetting }, 'refused file not forgotten'))
       }
       throw error
     }) }))
@@ -509,7 +509,7 @@ export async function downloadAttachment(source: AttachmentSource, fileName: str
   // @@@local-first: a version already known is saved from this machine; only one that is not is asked for.
   const saved = ref ? await nativeDownload(ref, fileName, (await knownVersion(source))?.sha256).catch((error: unknown) => { if (error instanceof MissingFileObjectError) throw new Error('missing'); throw error }) : null
   if (saved && 'status' in saved) throw new Error(saved.status === 'failed' ? 'unsent' : saved.status)
-  if (saved?.revision) await rememberVersion(source, saved.revision, true).catch((error) => log.warn({ error }, 'file version not remembered'))
+  if (saved?.revision) await rememberVersion(source, saved.revision, true).catch((error: unknown) => log.warn({ error }, 'file version not remembered'))
   if (saved) return
   const bytes = await attachmentBytes(source)
   if (bytes.status !== 'ready') throw new Error(bytes.status)

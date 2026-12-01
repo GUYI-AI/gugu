@@ -173,7 +173,7 @@ export function createAccountRevisionCoordinator(
     return () => {
       // The claim is committed. Never retry the OS side effect: a crash may lose one alert, never duplicate it.
       if (!active || !live || !won) return
-      void messages!.notify(message).catch(error => coordinatorLog.error({ error, messageId: message.id }, 'message notification failed'))
+      void messages!.notify(message).catch((error: unknown) => coordinatorLog.error({ error, messageId: message.id }, 'message notification failed'))
     }
   }
 
@@ -327,7 +327,7 @@ export function createAccountRevisionCoordinator(
           })
         }
         // allSettled 而不是 all:失败的那个响亮失败并退避,其余 listener 照常结算、照常确认。
-        const outcomes = await Promise.allSettled(calls.map((call) => call.settlement))
+        const outcomes: Array<PromiseFulfilledResult<void> | { status: 'rejected'; reason: unknown }> = await Promise.allSettled(calls.map((call) => call.settlement))
         if (!active) return
         outcomes.forEach((outcome, index) => {
           const { registration, revisions } = calls[index]!

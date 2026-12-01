@@ -3,7 +3,6 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { assertSessionRuntimeCompatible } from '@main/core/agents/session-runtime-compatibility';
 import { composeAgentSpawnEnv, type AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
-export { resolveLocalAgentCli } from './local-agent-cli';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 
 /**

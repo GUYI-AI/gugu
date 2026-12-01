@@ -207,7 +207,7 @@ export function openRemoteSessionHostPipe(
         },
       },
     )
-    let opened
+    let opened: Awaited<ReturnType<DeviceRpcDeps['call']>>
     let request: ReturnType<DeviceRpcDeps['call']> | null = null
     try {
       const protocol = await deps.protocol?.(deviceId).catch(() => REMOTE_PROTOCOL_VERSION) ?? REMOTE_PROTOCOL_VERSION

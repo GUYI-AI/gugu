@@ -2,6 +2,12 @@ import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@g
 import motionDocument from '../startup-motion.html?raw'
 import { mountStartupSlogan } from '../startup-slogan'
 
+type StartupMotionMessage = {
+  attemptId?: unknown
+  type?: unknown
+  message?: unknown
+}
+
 type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
   hold?: boolean
@@ -124,7 +130,7 @@ export function startStartupMotion(options: StartupMotionOptions = {}): StartupM
       .replaceAll('__STARTUP_HOLD__', options.hold ? 'true' : 'false')
       .replaceAll('__STARTUP_ATTEMPT__', state.attemptId)
     state.host.style.backgroundColor = palette.background
-    const onMessage = (event: MessageEvent) => {
+    const onMessage = (event: MessageEvent<StartupMotionMessage | null>) => {
       if (event.source !== frame.contentWindow || event.data?.attemptId !== state.attemptId || state.discarded || !state.host.isConnected) return
       if (event.data.type === 'gugu-startup-error') {
         const error = new Error('Startup motion: ' + String(event.data.message))

@@ -771,7 +771,7 @@ export function deliverToExtension(
  * of that chat (复核 71c15165 要改 1). Held as a page still opening holds a gugu link's `link` event, handed over when a
  * page of that file binds there (or is moved to it).
  */
-export function deliverToOpeningPage(extensionId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
+function deliverToOpeningPage(extensionId: string, event: ExtensionHostEvent, opened: AppPlace, item: string): void {
   queuedSurfaceEvents.push({ extensionId, where: whereKey(opened), item, event, expiresAt: Date.now() + QUEUED_SURFACE_EVENT_TTL_MS });
 }
 
@@ -1367,7 +1367,7 @@ function contextFor(binding: SurfaceBinding, workspace: ExtensionWorkspace | und
 }
 
 /** The context of a caller in no session, chat or tab — the background page, a program: who it is for, never where. */
-export function contextOutside(extensionId: string): ExtensionHostContext {
+function contextOutside(extensionId: string): ExtensionHostContext {
   const { locale, themeMode } = requireHost().presentation();
   return { apiVersion: EXTENSION_API_VERSION, locale, themeMode, capabilities: extensionsService().grantedCapabilities(extensionId) };
 }
@@ -1393,7 +1393,7 @@ export function shownTabWidth(extensionId: string, tabName: string, sessionId: s
 }
 
 /** Pushes the current context to one surface. Silent if it has gone away. */
-export function pushContext(webContentsId: number): void {
+function pushContext(webContentsId: number): void {
   const binding = bindings.get(webContentsId);
   if (!binding) return;
   const chatId = binding.resourceChat;
