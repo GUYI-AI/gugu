@@ -17,34 +17,51 @@ export function lineNumberSelection(cm) {
   } })
 }
 
-/** Soft line breaks remain text nodes in the preview; count only within its marked source block. */
+/**
+ * The source lines a selection's words were written on, in any preview that marks its text with them (this App's
+ * `gugu.markdown` with `sourceLines`, the desktop's file preview). Each run of the file's text says its own lines
+ * (`data-file-source-start` / `-end`); text between blocks says none and is never a line.
+ */
 export function previewSelectionLines(range) {
   if (!range || range.collapsed) return null
-  const at = (node, offset, end) => {
-    const block = (node.nodeType === 1 ? node : node.parentElement)?.closest('[data-line]')
-    const span = /^(\d+)-(\d+)$/.exec(block?.dataset.line ?? '')
-    if (!block || !span) return null
-    const prefix = block.ownerDocument.createRange()
-    prefix.selectNodeContents(block)
-    prefix.setEnd(node, offset)
-    // Chromium's paragraph selection can end at the next block's first text node, before any of its characters.
-    if (end && !prefix.toString()) {
-      const root = block.closest('.gg-md') ?? block.parentElement
-      let before = block
-      while (before && before !== root) {
-        if (!before.previousElementSibling) { before = before.parentElement; continue }
-        before = before.previousElementSibling
-        const last = [...before.querySelectorAll('[data-line]')].at(-1) ?? before
-        const previous = /^(\d+)-(\d+)$/.exec(last.dataset.line ?? '')
-        if (previous) return Number(previous[2])
-      }
-    }
-    const text = end ? prefix.toString().replace(/\r?\n$/, '') : prefix.toString()
-    return Math.min(Number(span[2]), Number(span[1]) + (text.match(/\n/g)?.length ?? 0))
+  const scope = range.commonAncestorContainer
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+  let first = null, last = null
+  for (let node = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
+    if (!range.intersectsNode(node)) continue
+    const start = node === range.startContainer ? range.startOffset : 0
+    const end = node === range.endContainer ? range.endOffset : node.length
+    // A selection ending before a run's first character (Chromium's paragraph selection) has picked nothing of it.
+    if (start >= end) continue
+    const from = sourceLineAt(node, start)
+    if (from === null) continue
+    first ??= from
+    last = [node, end - 1]
   }
-  const first = at(range.startContainer, range.startOffset, false)
-  const last = at(range.endContainer, range.endOffset, true)
-  return first && last ? [first, last] : null
+  return first === null ? null : [first, sourceLineAt(...last)]
+}
+
+/**
+ * A text position's source line: its run's first line plus the run's own newlines before it (a paragraph's soft breaks,
+ * a code block's lines). A code block drawn one element per line, without newline text between them
+ * (`data-file-source-code`), counts those rows instead. Null outside any marked run.
+ */
+function sourceLineAt(node, offset) {
+  const source = node.parentElement?.closest('[data-file-source-start]')
+  if (!source) return null
+  const first = Number(source.dataset.fileSourceStart)
+  const last = Number(source.dataset.fileSourceEnd ?? first)
+  if (!Number.isInteger(first) || first < 1 || !Number.isInteger(last) || last < first) return null
+  if (source.hasAttribute('data-file-source-code')) {
+    const code = node.parentElement.closest('code')
+    let row = node.parentElement
+    while (row && row.parentElement !== code) row = row.parentElement
+    if (code && row && source.contains(code)) return Math.min(last, first + [...code.children].indexOf(row))
+  }
+  const before = source.ownerDocument.createRange()
+  before.selectNodeContents(source)
+  before.setEnd(node, offset)
+  return Math.min(last, first + (before.toString().match(/\n/g)?.length ?? 0))
 }
 
 /** The words of a preview selection: a formula once, as its TeX (`$…$`), not its drawing and its hidden source both. */

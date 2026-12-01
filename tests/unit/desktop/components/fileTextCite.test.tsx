@@ -76,6 +76,19 @@ describe('file source ranges', () => {
     expect(fileTextRange(host, range, content, 'markdown')).toEqual({ startLine: 2, endLine: 2, text: 'second' })
   })
 
+  it('does not count the newlines around a loose list item\'s paragraph as source lines', async () => {
+    const content = 'x\n\n- first item text\n\n  ![pic](a.png)\n- next'
+    await markdown(content)
+    const words = [...host.querySelectorAll('span[data-file-source-start]')].find(span => span.textContent === 'first item text')!
+    const item = words.closest('li')!
+    const after = [...item.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)[1] as Text
+    expect(after.data).toBe('\n')
+    const range = document.createRange()
+    range.setStart(words.firstChild!, 0)
+    range.setEnd(after, after.length)
+    expect(fileTextRange(host, range, content, 'markdown')).toMatchObject({ startLine: 3, endLine: 3 })
+  })
+
   it('excludes the untouched next line at an end boundary and keeps code text without line numbers', async () => {
     const content = 'one\r\ntwo\r\nthree'
     await act(async () => root.render(createElement(FileTextContent, { content, kind: 'text', selectable: selectable() })))
