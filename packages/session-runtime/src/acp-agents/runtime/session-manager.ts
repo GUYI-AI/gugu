@@ -76,7 +76,7 @@ import {
 import { SessionCell, type AcpChatHistory } from '../session/cell';
 import { pendingPermissionWaits } from '../session/permission-broker';
 import { classifyTurnFailure } from '../session/turn-failure';
-import type { LiveSettingApplyResult, SessionCellCallbacks, TurnEnvelope } from '../session/cell-deps';
+import type { LiveSettingApplyResult, SessionCellCallbacks, SessionCellDeps, TurnEnvelope } from '../session/cell-deps';
 import { historyUnknownReason } from './history-recovery';
 import {
   createAcpSessionLiveHost,
@@ -1875,75 +1875,8 @@ export class SessionManager implements InboundRouter {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
     const assistant = input.sessionMeta?.guguAssistant;
-    const callbacks: SessionCellCallbacks = {
-      onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
-      onSessionStateChanged: () => this.syncRecord(record),
-      onTranscriptChanged: () => {
-        // Queue the durable turn before an empty active-turn snapshot can release its list preview.
-        this.emitCommittedTurns(record);
-        this.publishOnTick(record);
-      },
-      onDraftChanged: () => this.syncRecord(record),
-      onAgentEvent: (phase) => {
-        if (phase !== 'stop') return;
-        if (record.cell.isCompacting) return;
-        this.runTurnEndHook(record);
-        this.pullListedSessionTitle(record);
-      },
-      onClosed: () => {
-        if (this.processingProcessClose.has(input.sessionId)) return;
-        this.removeRecord(input.sessionId, true, true);
-      },
-      onPromptRejected: async () => {
-        await record.connectionLease?.value.stopProcess();
-      },
-    };
-    const cell = new SessionCell({
-      sessionId: input.sessionId,
-      projectId: input.projectId,
-      providerId: input.providerId,
-      acpSessionId,
-      billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
-      ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
-      ...(input.runContext.customModel ? { customModelKey: true } : {}),
-      ...(provider?.capabilities.acp.liveSettings
-        ? { liveSettings: provider.capabilities.acp.liveSettings }
-        : {}),
-      ...(provider?.capabilities.acp.sessionModes
-        ? { sessionModes: provider.capabilities.acp.sessionModes }
-        : {}),
-      historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
-      revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
-      ...(() => {
-        const turnFailure = this.deps.agentHost.resolveAcp(input.providerId)?.behavior.turnFailure;
-        return turnFailure
-          ? {
-              turnFailure: {
-                ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
-                watchesStderr: Boolean(turnFailure.fromStderrLine),
-                ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
-              },
-            }
-          : {};
-      })(),
-      // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
-      autoApprovePermissions: isAutoApproveIntent(input),
-      ...(provider?.capabilities.autoApprove.kind === 'supported'
-        && provider.capabilities.autoApprove.modes
-        ? { permissionModeMap: provider.capabilities.autoApprove.modes }
-        : {}),
-      resolveAttachment: this.deps.resolveAttachment,
-      acceptsImagePrompts: false,
-      ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
-      ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
-      logger: this.deps.logger,
-      // ③:没有系统位的家,会话级系统提示词以用户级载体随首轮进去(见 cell-deps 抬头)。
-      // ⚠️ 与上面 `sessionOpenMeta` 互斥 —— 路由位决定去哪一边,不会两边都去。
-      ...(input.sessionPromptCarrier === 'session-context' && input.sessionPrompt
-        ? { sessionContext: input.sessionPrompt, ...(input.sessionContextSent ? { sessionContextSent: input.sessionContextSent } : {}) }
-        : {}),
-      callbacks,
-    });
+    const callbacks = this.createCellCallbacks(input, record);
+    const cell = new SessionCell(this.createCellOptions(input, acpSessionId, provider, callbacks));
     Object.assign(record, {
       input,
       phase: 'starting',
@@ -1972,6 +1905,92 @@ export class SessionManager implements InboundRouter {
       this.armClaudeIdleCompaction(record, cell);
     }
     return record;
+  }
+
+  private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
+    return {
+      onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onSessionStateChanged: () => this.syncRecord(record),
+      onTranscriptChanged: () => {
+        // Queue the durable turn before an empty active-turn snapshot can release its list preview.
+        this.emitCommittedTurns(record);
+        this.publishOnTick(record);
+      },
+      onDraftChanged: () => this.syncRecord(record),
+      onAgentEvent: (phase) => {
+        if (phase !== 'stop') return;
+        if (record.cell.isCompacting) return;
+        this.runTurnEndHook(record);
+        this.pullListedSessionTitle(record);
+      },
+      onClosed: () => {
+        if (this.processingProcessClose.has(input.sessionId)) return;
+        this.removeRecord(input.sessionId, true, true);
+      },
+      onPromptRejected: async () => {
+        await record.connectionLease?.value.stopProcess();
+      },
+    };
+  }
+
+  private createCellOptions(
+    input: AcpStartInput,
+    acpSessionId: string,
+    provider: ReturnType<AcpRuntimeDeps['agentHost']['get']>,
+    callbacks: SessionCellCallbacks,
+  ): SessionCellDeps {
+    return {
+      sessionId: input.sessionId,
+      projectId: input.projectId,
+      providerId: input.providerId,
+      acpSessionId,
+      billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
+      ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
+      ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(provider?.capabilities.acp.liveSettings
+        ? { liveSettings: provider.capabilities.acp.liveSettings }
+        : {}),
+      ...(provider?.capabilities.acp.sessionModes
+        ? { sessionModes: provider.capabilities.acp.sessionModes }
+        : {}),
+      historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
+      revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
+      ...this.cellTurnFailure(input.providerId),
+      // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
+      autoApprovePermissions: isAutoApproveIntent(input),
+      ...(provider?.capabilities.autoApprove.kind === 'supported'
+        && provider.capabilities.autoApprove.modes
+        ? { permissionModeMap: provider.capabilities.autoApprove.modes }
+        : {}),
+      resolveAttachment: this.deps.resolveAttachment,
+      acceptsImagePrompts: false,
+      ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
+      ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
+      logger: this.deps.logger,
+      // ③:没有系统位的家,会话级系统提示词以用户级载体随首轮进去(见 cell-deps 抬头)。
+      // ⚠️ 与上面 `sessionOpenMeta` 互斥 —— 路由位决定去哪一边,不会两边都去。
+      ...this.sessionContextForCell(input),
+      callbacks,
+    };
+  }
+
+  private cellTurnFailure(providerId: string): Pick<SessionCellDeps, 'turnFailure'> {
+    const turnFailure = this.deps.agentHost.resolveAcp(providerId)?.behavior.turnFailure;
+    return turnFailure
+      ? {
+          turnFailure: {
+            ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
+            watchesStderr: Boolean(turnFailure.fromStderrLine),
+            ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
+          },
+        }
+      : {};
+  }
+
+  private sessionContextForCell(input: AcpStartInput): Pick<SessionCellDeps, 'sessionContext' | 'sessionContextSent'> {
+    return input.sessionPromptCarrier === 'session-context' && input.sessionPrompt
+      ? { sessionContext: input.sessionPrompt, ...(input.sessionContextSent ? { sessionContextSent: input.sessionContextSent } : {}) }
+      : {};
   }
 
   private idleCompactionFor(
