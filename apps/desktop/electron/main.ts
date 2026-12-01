@@ -108,26 +108,12 @@ import './main-window-size' // load order only: used by ./main-window
 import './main-window-state' // load order only: used by ./main-window
 import {
   invokeRendererAuth,
-  invokeRendererExtensions,
-  isHostWindowFocused,
-  isHostWindowFullScreen,
-  onHostWindowFocusChange,
-  onHostWindowFullScreenChange,
   notifyRendererForeground,
   setupRendererCommandIpcHandlers,
 } from './ipc-bridge'
-import {
-  EXTENSION_HOST_ACTION_METHOD,
-  EXTENSION_INSTALL_CONSENT_CLOSE_METHOD,
-  EXTENSION_INSTALL_CONSENT_METHOD,
-  EXTENSION_INSTALLED_CHANGED_METHOD,
-  EXTENSION_LISTED_SESSION_METHOD,
-  EXTENSION_MEMBER_FACES_METHOD,
-  type ExtensionInstallConsentResult,
-} from '@shared/extensions/host-actions'
 import { givesAgentTools } from '@shared/extensions/app-places'
 import { readDocumentNow } from '@shared/extensions/chat-folder-text'
-import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
+import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
@@ -142,7 +128,7 @@ import {
 import '../shared/update-state' // load order only: used by ./update-host
 import { createBuiltRendererRootResolver } from './rendererRoot'
 import { installHostEgress } from './egress/install'
-import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot, refreshUserPath } from './shellPath'
+import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
 import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime, createElectronRealtimeClient } from './supabase'
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
@@ -420,8 +406,7 @@ import { writeCapabilityLoadReport } from './capability-report-store'
 import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
-import { setExtensionCheckAvailable } from './mcp/gugu-extension-tool'
-import { setGuideLookPicture } from './mcp/gugu-guide-tool'
+import { adoptEmdashBridge } from './emdash-bridge-loader'
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 import { agentAppsOf, extensionAgentPrograms } from './extension-session-mcp'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
@@ -2890,124 +2875,22 @@ function tellRenamedAgentsSession(rename: AgentRenamed): void {
 
 function loadEmdashBridge(): EmdashBridgeModule | null {
   if (emdashBridge) return emdashBridge
-  try {
-    if (!emdashBridgeModule) {
-      throw new Error('session page module requested before app.whenReady preloaded it')
-    }
-    emdashBridge = emdashBridgeModule
-    // @@@2374-webview-policy — <webview> 准入策略在**拿到模块的这一刻**就装,而不是等 bootEmdashModule。
-    // boot 是可失败的(失败时宿主只 log 后继续,见下方调用点),把安全策略挂在它后面 =
-    // 一旦出问题就从「默认拒绝」退化成「默认放行」。注册幂等,boot 里那次照旧。
-    emdashBridge.registerWebviewAttachPolicy()
-    // F14 (L7-b) 列出来就得能用:会话 MCP server 建出来之前就定下 app_check 列不列。
-    setExtensionCheckAvailable(emdashBridge.emdashExtensionCheckAvailable())
-    // 同理:guide_read apps-ui 的图只在能开隐藏页的地方有(咕咕 server 上那篇指南只有字)。
-    const bridgeForPicture = emdashBridge
-    setGuideLookPicture(bridgeForPicture.emdashExtensionCheckAvailable() ? () => bridgeForPicture.emdashLookPicture() : null)
-    // @@@5301 同理,加载即注入:会话页 agent 通知的正文。不注入的后果是所有人收到英文兜底,
-    // 而且不报错 —— 与上面那条 webview 策略同一类「失败时静默退化」的坑。
-    publishSessionHostLocale()
-    emdashBridge.setSystemNotificationsUsable(() => notificationGate.usable())
-    // @@@2374 — 同理,加载即注入:扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)
-    // 全要走宿主这个 renderer 通道,而通道的实现住在 main.js。传函数不传值,所以此刻窗口还没建
-    // 也没关系——调用时才读。
-    emdashBridge.setExtensionHostWindowChannel({
-      openProjectionViewer: pageId => projectionDeviceRuntime.openViewer(pageId),
-      callMachine: (deviceId, type, payload, options) => {
-        crossMachine()
-        if (!crossMachineRequester) return Promise.reject(new Error('device RPC requester is not ready'))
-        return crossMachineRequester.call(deviceId, type, payload, options)
-      },
-      invokeRendererExtensions,
-      requestExtensionInstallConsent: (request, options) => {
-        if (!mainWindow || mainWindow.isDestroyed()) {
-          return Promise.reject(new Error('Renderer not ready'))
-        }
-        // 要人点头,窗口就得看得见 —— agent 替人干活时人多半在别的 app 里,弹窗画在后面
-        // 等于没问(owner 实测:最前台是别的程序,他根本没看见)。❌ 别顺手抢焦点做别的事,
-        // 只有「需要人当场决定」这一处配得上打断他。
-        // D-31:只在人就在这台电脑前时才提(`raise`,判据见 consent-in-session 的 IN_USE_IDLE_SECONDS)——
-        // 人在手机上、在另一台电脑上看着这条会话时,同一个问在那边当审批出现,这台不抢焦点。
-        if (options?.raise) {
-          if (!mainWindow.isVisible()) mainWindow.show()
-          mainWindow.focus()
-          // macOS 上光有 `mainWindow.focus()` 不够:它只在**应用内部**切焦点,应用本身还压在别的
-          // app 后面。把应用提到最前要这一句。
-          //
-          // 它一度被我 revert 掉,理由是「实测没生效」—— 而那个「实测」是错的:CDP 里的
-          // `document.hasFocus()` 和另开一条 ssh 去问 frontmost,都测不准 macOS 的应用级激活,
-          // 何况那一跑还被污染(装的 id 撞了已装扩展、中途有人点了弹窗)。owner 肉眼验证的是
-          // 「会跳到眼前」。❌ 别再用那两个探针去判它,要判就人看,或者用能读 app 激活的手段。
-          app.focus({ steal: true })
-        }
-        return invokeRendererExtensions(
-          EXTENSION_INSTALL_CONSENT_METHOD,
-          request,
-          mainWindow.webContents.id,
-        ) as Promise<ExtensionInstallConsentResult>
-      },
-      closeExtensionInstallConsent: async (requestId) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return
-        await invokeRendererExtensions(EXTENSION_INSTALL_CONSENT_CLOSE_METHOD, { requestId }, mainWindow.webContents.id)
-      },
-      notifyInstalledExtensionsChanged: async () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return
-        await invokeRendererExtensions(
-          EXTENSION_INSTALLED_CHANGED_METHOD,
-          {},
-          mainWindow.webContents.id,
-        )
-      },
-      drawMemberFaces: (people) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
-        return invokeRendererExtensions(EXTENSION_MEMBER_FACES_METHOD, { people }, mainWindow.webContents.id) as Promise<Record<string, string>>
-      },
-      listedSession: (sessionId, hint) => {
-        if (!mainWindow || mainWindow.isDestroyed()) return Promise.reject(new Error('Renderer not ready'))
-        return invokeRendererExtensions(EXTENSION_LISTED_SESSION_METHOD, { sessionId, ...hint }, mainWindow.webContents.id) as Promise<string | null>
-      },
-      act: async (command) => {
-        if (!mainWindow || mainWindow.isDestroyed()) throw new Error('Renderer not ready')
-        const result = await invokeRendererExtensions(EXTENSION_HOST_ACTION_METHOD, command, mainWindow.webContents.id) as { opened?: import('../src/session/shared/extensions/host-actions').ExtensionHostActionResult }
-        return result.opened
-      },
-      isHostWindowFullScreen,
-      onHostWindowFullScreenChange,
-      isHostWindowFocused,
-      onHostWindowFocusChange,
-      hostLocale: currentHostLocale,
-      hostTone: readWindowTone,
-      hostThemeColors: () => hostThemeColors,
-      selfGuguNumber,
-      onHostPresentationChange: (listener) => {
-        hostPresentationListeners.add(listener)
-        return () => hostPresentationListeners.delete(listener)
-      },
-    })
-    // 同理注入:用户当前 PATH 的重读住在宿主这边(shellPath.ts 有模块级状态 lastLoginShellPath,
-    // 报错时要靠它说明「当时 PATH 补没补上」;会话页 import 只会拿到读不到的复制品)。
-    // 每次检测前都重读:咕咕开着时用户在别处装了 CLI / 改了 rc 或用户 PATH,启动时那份已经过期。
-    emdashBridge.setUserPathRefresher(async () => {
-      const read = await refreshUserPath()
-      return { from: read.from, shell: read.shell, at: read.at, tookMs: read.tookMs, ...(read.hydrated ? {} : { failed: read.reason, failedDetail: read.detail }) }
-    })
-    // #5873 同一次采样的另一半:整份登录 shell 环境。传的是**取值函数**而非当下的值 ——
-    // 注入发生在 loadEmdashBridge() 那一刻,而 hydrateLoginShellPath() 可能还没跑过、
-    // 装完 agent 之后还会再跑一次;每次起会话现取才拿得到最新那份。
-    // ⚠️ 只在 spawn 侧合并,❌ 不写回 process.env(污染 GUI 主进程,见 #2895)。
-    emdashBridge.setLoginShellEnvProvider(() => loginShellEnvSnapshot())
-    // #6264 终端会话跑在咕咕平台模型上时,它的登录被拒说的是平台令牌,❌ 用户自己那份登录(auth-expiry-from-turns.ts)。
-    emdashBridge.setHostCredentialsProbe((sessionId) => heldPlatformModelForSession(sessionId) !== null)
-    // 模型目录的第二遍探测:没登录这家 harness 的用户也要看得到推理强度(owner 08-26:每家都得有档位)。
-    // 占位凭据由宿主算(要用 engine-injection-contract 与 capability-bundle),注进会话页那侧的探针。
-    emdashBridge.setProbePlatformEnvResolver(buildProbePlatformCredentials)
-    emdashBridge.setNativeHistoryProviderResolver(buildNativeHistoryProbeCredentials)
-    return emdashBridge
-  } catch (err) {
-    console.error('[sessionpage] FAILED to load session page module — session page backend disabled:', err)
-    fatalSessionpageBoot(err)
-    return null
-  }
+  return adoptEmdashBridge({
+    emdashBridgeModule: () => emdashBridgeModule,
+    setEmdashBridge: (bridge) => { emdashBridge = bridge },
+    publishSessionHostLocale,
+    notificationGate,
+    projectionDeviceRuntime,
+    crossMachine,
+    crossMachineRequester: () => crossMachineRequester,
+    mainWindow: () => mainWindow,
+    currentHostLocale,
+    readWindowTone,
+    hostThemeColors: () => hostThemeColors,
+    selfGuguNumber,
+    hostPresentationListeners,
+    fatalSessionpageBoot,
+  })
 }
 
 function stopDesktopOwnedResources(): Promise<void> {
