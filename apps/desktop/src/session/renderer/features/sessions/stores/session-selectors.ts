@@ -1,6 +1,6 @@
 import type { SessionStore } from '@renderer/features/sessions/page-sessions-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { isUnmountedProject } from '@renderer/features/projects/stores/project';
+import { isUnmountedProject } from '@renderer/features/projects/stores/project-guards';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import type { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff-view-store';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
