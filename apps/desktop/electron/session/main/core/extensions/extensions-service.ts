@@ -197,6 +197,24 @@ function bindingDeclaration(bindings: NonNullable<ExtensionManifest['permissions
   })) ?? null);
 }
 
+function assertConsentedInstall(manifestDigest: string, consentedDigest: string): void {
+  if (manifestDigest !== consentedDigest) {
+    // The folder changed between being shown and being installed. Refuse
+    // rather than install what nobody saw — asking again is cheap, and the
+    // second ask shows whatever it says now.
+    throw new Error(
+      'This folder changed after its permissions were shown. Nothing was installed — open it again to review what it asks for now.'
+    );
+  }
+}
+
+function mergeInstallPermissions(previous: ExtensionManifest['permissions'], manifest: ExtensionManifest) {
+  return {
+    capabilities: [...new Set([...(previous?.capabilities ?? []), ...(manifest.permissions?.capabilities ?? [])])],
+    network: [...new Set([...(previous?.network ?? []), ...(manifest.permissions?.network ?? [])])],
+  };
+}
+
 export class ExtensionsService {
   private readonly variantsFile: JsonFile<Record<string, AppVariants>>;
   private readonly grantsFile: JsonFile<Record<string, NonNullable<ExtensionManifest['permissions']>>>;
@@ -482,6 +500,44 @@ export class ExtensionsService {
     const origins = this.origins();
     const publishers = this.publishers();
     const marketSources = this.marketSourcesFile.read();
+    const approval = this.installApproval(manifest, origin, publisher);
+    const variants = this.variantsFile.read();
+    const variantState = variants[manifest.id];
+    this.requireInstallVariant(manifest.id, origin, origins, variantState, variant);
+    assertConsentedInstall(manifestDigest, consentedDigest);
+
+    fs.mkdirSync(this.rootDir, { recursive: true });
+    this.sweepInterruptedInstalls();
+
+    const staging = path.join(this.rootDir, `${STAGING_PREFIX}${manifest.id}-${randomHex()}`);
+    const target = path.join(this.rootDir, manifest.id);
+    // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
+    const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
+    this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    this.retainInstallRevocations(manifest, approval.approved, revocations);
+    origins[manifest.id] = origin;
+    this.originsFile.write(origins);
+    this.recordInstallMarketSource(manifest.id, marketSources, origin, variant, marketSource);
+    // A package from a chat or a folder has a publisher; one installed without (preinstalled, market: gugu's) has none.
+    if (publisher) publishers[manifest.id] = { ...publisher };
+    else delete publishers[manifest.id];
+    this.publishersFile.write(publishers);
+    this.recordInstallGrants(manifest.id, approval);
+    if (variant) {
+      variants[manifest.id] = { active: variant.name, variants: [...(variantState?.variants ?? []).filter((entry) => entry.name !== variant.name), variant] };
+      this.variantsFile.write(variants);
+    }
+    this.applyFirstInstallDefaults(manifest, firstInstall);
+    const installed = this.get(manifest.id);
+    this.forgetAuthorities(manifest.id);
+    if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
+    this.bindingAuthorityChanged(manifest.id);
+    if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
+      object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
+    return installed;
+  }
+
+  private installApproval(manifest: ExtensionManifest, origin: ExtensionOrigin, publisher?: ExtensionPublisher) {
     const identity = appIdentityOf({ manifest, origin, publisher });
     const grants = this.grantsFile.read();
     const previousIdentity = this.identityOf(manifest.id);
@@ -491,35 +547,23 @@ export class ExtensionsService {
     const previous = previousIdentity && identity && appKey(previousIdentity) === appKey(identity)
       ? grants[appKey(identity)] ?? this.list().extensions.find((entry) => entry.manifest.id === manifest.id)?.manifest.permissions
       : undefined;
-    const approved = {
-      capabilities: [...new Set([...(previous?.capabilities ?? []), ...(manifest.permissions?.capabilities ?? [])])],
-      network: [...new Set([...(previous?.network ?? []), ...(manifest.permissions?.network ?? [])])],
-    };
-    const variants = this.variantsFile.read();
-    const variantState = variants[manifest.id];
-    if (variantState && !variant) throw new Error(`App ${manifest.id} has variants; install its upstream version or switch a named variant.`);
-    if (variant && variant.name !== 'upstream' && !variantState) throw new Error(`App ${manifest.id} has no upstream variant; fork it with app_create first.`);
+    const approved = mergeInstallPermissions(previous, manifest);
+    return { identity, previousIdentity, grants, approved, resetUnreadBinding };
+  }
+
+  private requireInstallVariant(id: string, origin: ExtensionOrigin, origins: Record<string, ExtensionOrigin>,
+    variantState: AppVariants | undefined, variant: ExtensionVariant | undefined): void {
+    if (variantState && !variant) throw new Error(`App ${id} has variants; install its upstream version or switch a named variant.`);
+    if (variant && variant.name !== 'upstream' && !variantState) throw new Error(`App ${id} has no upstream variant; fork it with app_create first.`);
     // A preinstalled App's id is gugu's: a folder, market or chat package claiming it would replace
     // part of gugu (and be put back at the next start anyway).
-    if (origins[manifest.id] === 'preinstalled' && origin !== 'preinstalled') {
-      throw new Error(`"${manifest.id}" is a preinstalled App; another package cannot replace it.`);
+    if (origins[id] === 'preinstalled' && origin !== 'preinstalled') {
+      throw new Error(`"${id}" is a preinstalled App; another package cannot replace it.`);
     }
-    if (manifestDigest !== consentedDigest) {
-      // The folder changed between being shown and being installed. Refuse
-      // rather than install what nobody saw — asking again is cheap, and the
-      // second ask shows whatever it says now.
-      throw new Error(
-        'This folder changed after its permissions were shown. Nothing was installed — open it again to review what it asks for now.'
-      );
-    }
+  }
 
-    fs.mkdirSync(this.rootDir, { recursive: true });
-    this.sweepInterruptedInstalls();
-
-    const staging = path.join(this.rootDir, `${STAGING_PREFIX}${manifest.id}-${randomHex()}`);
-    const target = path.join(this.rootDir, manifest.id);
-    // The first install (none of this id here) is where an App's own choices count; read up front, like the withdrawals.
-    const firstInstall = fs.existsSync(target) ? null : { full: this.fullDisclosureFile.read(), dock: this.dock() };
+  private replaceInstalledBundle(source: string, staging: string, target: string, manifest: ExtensionManifest,
+    consentedDigest: string, origin: ExtensionOrigin, variantState: AppVariants | undefined): void {
     let displaced: string | null = null;
     try {
       // Symlinks are copied as links, never followed: dereferencing would pull
@@ -544,11 +588,7 @@ export class ExtensionsService {
       // spied under ESM. The symlink case and the dialog-window case next to it
       // are both covered; this line closes a race that is argued, not measured.
       const stagedDigest = createHash('sha256').update(readManifestText(staging)).digest('hex');
-      if (stagedDigest !== consentedDigest) {
-        throw new Error(
-          'This folder changed after its permissions were shown. Nothing was installed — open it again to review what it asks for now.'
-        );
-      }
+      assertConsentedInstall(stagedDigest, consentedDigest);
 
       if (fs.existsSync(target)) {
         if (variantState) this.cacheVariant(manifest.id, variantState.active, target);
@@ -568,6 +608,10 @@ export class ExtensionsService {
       removeTreeSync(staging);
       if (displaced) removeTreeSync(displaced);
     }
+  }
+
+  private retainInstallRevocations(manifest: ExtensionManifest, approved: NonNullable<ExtensionManifest['permissions']>,
+    revocations: Record<string, string[]>): void {
     // No install restores a withdrawal; only the person does, in settings (`keptRevocations`).
     const kept = keptRevocations(revocations[manifest.id] ?? [], { ...manifest, permissions: approved });
     if ((revocations[manifest.id] ?? []).length !== kept.length) {
@@ -575,37 +619,37 @@ export class ExtensionsService {
       else delete revocations[manifest.id];
       this.revocationsFile.write(revocations);
     }
-    origins[manifest.id] = origin;
-    this.originsFile.write(origins);
+  }
+
+  private recordInstallMarketSource(id: string, marketSources: Record<string, MarketInstallRecord>, origin: ExtensionOrigin,
+    variant: ExtensionVariant | undefined, marketSource: MarketInstallRecord | undefined): void {
     // The upstream of an App with forks carries where its code is in its variant record.
     const fromMarket: MarketInstallRecord | undefined = origin === 'market' ? marketSource ?? (variant?.name === 'upstream' && variant.repo ? { repo: variant.repo, path: variant.path, commit: variant.commit } : undefined) : undefined;
-    if (fromMarket || Object.hasOwn(marketSources, manifest.id)) {
+    if (fromMarket || Object.hasOwn(marketSources, id)) {
       if (fromMarket) {
         const { keyId, manifest: signedManifest, signature } = fromMarket.release ?? {};
-        marketSources[manifest.id] = { repo: fromMarket.repo, path: fromMarket.path, commit: fromMarket.commit,
+        marketSources[id] = { repo: fromMarket.repo, path: fromMarket.path, commit: fromMarket.commit,
           ...(keyId && signedManifest && signature ? { release: { keyId, manifest: signedManifest, signature } } : {}) };
       }
-      else delete marketSources[manifest.id];
+      else delete marketSources[id];
       this.marketSourcesFile.write(marketSources);
     }
-    // A package from a chat or a folder has a publisher; one installed without (preinstalled, market: gugu's) has none.
-    if (publisher) publishers[manifest.id] = { ...publisher };
-    else delete publishers[manifest.id];
-    this.publishersFile.write(publishers);
+  }
+
+  private recordInstallGrants(id: string, { identity, previousIdentity, grants, approved }: ReturnType<ExtensionsService['installApproval']>): void {
     // Another publisher's App under this id replaces it (I2): what the one replaced was given here and agreed to goes with it,
     // never left keyed by an identity nothing is installed under (a later install of that one would bring it back unasked).
     if (previousIdentity && identity && appKey(previousIdentity) !== appKey(identity)) {
       delete grants[appKey(previousIdentity)];
       this.setGivenHere(previousIdentity, null);
-      this.forgetBindingAuthors(manifest.id);
-      this.forgetCredentialChoices(manifest.id);
+      this.forgetBindingAuthors(id);
+      this.forgetCredentialChoices(id);
     }
     if (identity) grants[appKey(identity)] = approved;
     if (identity || previousIdentity) this.grantsFile.write(grants);
-    if (variant) {
-      variants[manifest.id] = { active: variant.name, variants: [...(variantState?.variants ?? []).filter((entry) => entry.name !== variant.name), variant] };
-      this.variantsFile.write(variants);
-    }
+  }
+
+  private applyFirstInstallDefaults(manifest: ExtensionManifest, firstInstall: { full: string[]; dock: string[] } | null): void {
     // From then on both are the person's: an upgrade over it changes neither, and uninstalling forgets both.
     if (firstInstall) {
       if (manifest.contributes.toolsListed && !firstInstall.full.includes(manifest.id)) {
@@ -618,13 +662,6 @@ export class ExtensionsService {
         this.dockFile.write([...firstInstall.dock, manifest.id]);
       }
     }
-    const installed = this.get(manifest.id);
-    this.forgetAuthorities(manifest.id);
-    if (resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
-    this.bindingAuthorityChanged(manifest.id);
-    if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
-      object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
-    return installed;
   }
 
   /** The union of declarations the person has approved for this identity, used by the existing consent difference. */
