@@ -179,7 +179,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin b97314c509105b6b16bf2e3d98e738200f6103b5
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin f97750b20dfad4d2503bfc0e896cdd16a7e344db
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 1d2825340664d2bee0f0e5526a4ff47226a69987
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -262,9 +262,10 @@ jobs:
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@f97750b20dfad4d2503bfc0e896cdd16a7e344db
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@1d2825340664d2bee0f0e5526a4ff47226a69987
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
+      native-required: ${{ needs.changes.outputs.native }}
   android-build:
     name: Android debug build
     needs: changes
