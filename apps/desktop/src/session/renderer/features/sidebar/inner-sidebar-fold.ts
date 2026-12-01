@@ -1,43 +1,68 @@
-import { observable, runInAction } from 'mobx';
-import { setSidebarFold, sidebarFolds } from './sidebar-folds';
+import { runInAction } from 'mobx';
+import { createContext } from 'react';
+import { setSidebarFold, sidebarFolds, type SidebarFold } from './sidebar-folds';
 
-// #2548 ⑤ 内层栏可以收起(刘威提议稿 v1)。收钮在这一列头一行(笔的右边);收起后这一列让开,正文左上角浮出「展开内层栏」,
-// 最左那条页签条给它让出车道 —— 和左边列表整列让开时那枚「展开侧栏」同一条车道(TabStripShell reserveShellRestoreLane)。
-// 收起是一个全局的开关:换到别的群、项目、示例也收着,直到再展开(提议稿「全局记住」)。重启、更新后照样收着(owner 11-14),
-// 同左边那个列表:都记在侧栏那份快照里(sidebar-folds)。展开钮上 ❌ 挂数:话题里叫到你的,记在左边群那一行的红数上。
+// #2548 ⑤ 内层栏可以收起。收钮在这一列头一行(笔的右边);收起后这一列让开,这一块正文左上角浮出「展开内层栏」,
+// 这一块最左那条页签条给它让出车道(TabStripShell reserveShellRestoreLane,home-column homeColumnAway)。
+// 展开钮上 ❌ 挂数:话题里叫到你的,记在左边群那一行的红数上。
+//
+// @@@block-fold (owner 12-01) — 收起是**这一块**的:并排的群块和它话题的块各收各的。按这一块此刻摆的是哪一类记:
+// 话题(`topic`)和其余有内层栏的(`home`:群、项目、任务、示例)。一块第一次摆出一类时定下它的起始状态,之后只随这一块:
+//  · 话题一打开就收着(owner 12-01);
+//  · 其余的照最近一次在任何一块里对这类选的(`inner`,「全局记住」:收了一个群,再去别的群也收着),
+//    ❌ 回头改已经摆着的块。
+// 一块从话题换到群再换回来,两边各自的状态都还在。都记在侧栏那份快照里(sidebar-folds),重启、更新后照样(owner 11-14);
+// 块不在任何一屏上了就忘掉(重启后 `block-N` 会被再用)。
+// 一块窄到放不下这一列时只那一块暂时收着,❌ 改这里记的(home-column BlockHomeColumn)。
 
-/**
- * 窗口窄到正文放不下时(useInnerSidebarCrowded),这一列也收着,但 ❌ 改用户记下的那个开关:窗口宽回来它就回来。
- * 挤着的时候按展开钮,这一列照样展开,直到窗口宽回来或再收起。
- */
-const crowded = observable.box(false);
-const openedWhileCrowded = observable.box(false);
+/** What a block shows, as its column folds: a topic, or any other home. */
+export type BlockFoldShape = 'topic' | 'home';
 
-/** 内层栏此刻收着:用户收起的,或窗口挤得收起的。 */
-export const innerSidebarFolded = {
-  get: (): boolean => sidebarFolds.has('inner') || (crowded.get() && !openedWhileCrowded.get()),
-};
+const LAST_HOME_FOLD: SidebarFold = 'inner';
+const stateKey = (blockId: string, shape: BlockFoldShape, folded: boolean): SidebarFold => `block:${blockId}:${shape}:${folded ? 'folded' : 'open'}`;
+const BLOCK_STATE = /^block:(.+):(topic|home):(folded|open)$/;
 
-export function setInnerSidebarCrowded(value: boolean): void {
+function stateOf(blockId: string, shape: BlockFoldShape): boolean | undefined {
+  if (sidebarFolds.has(stateKey(blockId, shape, true))) return true;
+  if (sidebarFolds.has(stateKey(blockId, shape, false))) return false;
+  return undefined;
+}
+
+const startsFolded = (shape: BlockFoldShape): boolean => shape === 'topic' || sidebarFolds.has(LAST_HOME_FOLD);
+
+/** The block's column is folded, for what it shows now (its own state, or the one it starts with until that is set). */
+export function blockColumnFolded(blockId: string, shape: BlockFoldShape): boolean {
+  return stateOf(blockId, shape) ?? startsFolded(shape);
+}
+
+/** The first time a block shows this kind of thing: it takes its start state, its own from then on. */
+export function startBlockColumn(blockId: string, shape: BlockFoldShape): void {
+  if (stateOf(blockId, shape) === undefined) writeState(blockId, shape, startsFolded(shape));
+}
+
+/** The user folds or unfolds this block's column; a home's choice is also where the next new home starts. */
+export function setBlockColumnFolded(blockId: string, shape: BlockFoldShape, folded: boolean): void {
+  writeState(blockId, shape, folded);
+  if (shape === 'home') setSidebarFold(LAST_HOME_FOLD, folded);
+}
+
+function writeState(blockId: string, shape: BlockFoldShape, folded: boolean): void {
   runInAction(() => {
-    crowded.set(value);
-    if (!value) openedWhileCrowded.set(false);
+    sidebarFolds.delete(stateKey(blockId, shape, !folded));
+    sidebarFolds.add(stateKey(blockId, shape, folded));
   });
 }
 
-/** 收起着(或正在收起 / 展开的路上),而此刻本该有这一列(挂在一个群 / 项目 / 示例上):展开钮这时才在(@@@inner-fold-motion)。InnerSidebar 写。 */
-export const innerSidebarFoldedAway = observable.box(false);
-
-export function setInnerSidebarFolded(folded: boolean): void {
-  if (!crowded.get()) return setSidebarFold('inner', folded);
-  runInAction(() => openedWhileCrowded.set(!folded));
-  if (!folded) setSidebarFold('inner', false);
+/** Forget the state of blocks that are on no screen any more. */
+export function forgetGoneBlockFolds(liveBlockIds: readonly string[]): void {
+  const live = new Set(liveBlockIds);
+  runInAction(() => {
+    for (const fold of [...sidebarFolds]) {
+      const blockId = BLOCK_STATE.exec(fold)?.[1];
+      if (blockId !== undefined && !live.has(blockId)) sidebarFolds.delete(fold);
+    }
+  });
 }
 
-/**
- * 正文左上角此刻浮着一枚展开钮,那里那条页签条要给它让车道:内层栏收起时的「展开内层栏」(左边列表收起成一列头像,
- * 从不整列让开,所以没有「展开侧栏」那一枚)。读 mobx,调用方是 observer。
- */
-export function shellRestoreLaneTaken(): boolean {
-  return innerSidebarFoldedAway.get();
-}
+/** The fold button in a column folds the block the column is drawn in (home-column BlockHomeColumn provides it). */
+export const FoldThisColumn = createContext<(() => void) | null>(null);

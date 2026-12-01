@@ -15,7 +15,8 @@
  *   3. Register the UnitDef in UNIT_REGISTRY.
  */
 
-import { compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def';
+import { compactionStepUnitDef, compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def';
+import type { TranscriptCompaction } from '@gugu/session-core/acp';
 import { activityUnitDef } from '@session-chat/components/rows/agent-activity/activity.def';
 import { contextResetUnitDef } from '@session-chat/components/rows/boundary/context-reset.def';
 import { sessionConditionUnitDef } from '@session-chat/components/rows/boundary/session-condition.def';
@@ -229,8 +230,18 @@ function toolNodeSegment(kind: ToolNode['kind']): ItemSegmenter {
 export const SEGMENTERS: Record<string, ItemSegmenter> = {
   message: messageSegmenter,
   thinking: nativePassthrough<ChatItem>('thinking', (item) => item, COMPOSITE_CHROME),
-  // 上下文压缩的界线：一条 item 就是一行，没有可折叠的内部结构。
-  compaction: nativePassthrough<ChatItem>('compaction', (item) => item, COMPOSITE_CHROME),
+  // 上下文压缩：对话布局里是过程的一步（#2587），失败的那次与经典布局里是一道界。
+  compaction: {
+    kind: 'compaction',
+    chrome: COMPOSITE_CHROME,
+    segment(item, ctx) {
+      const compaction = item as TranscriptCompaction;
+      if (!ctx.agentConversation || compaction.status === 'failed') return [unit('compaction', item, item, { key: 'self' })];
+      const row = unit('compaction-step', item, item, { key: 'self' });
+      row.chrome = MESSAGE_CHROME;
+      return [row];
+    },
+  },
   // 引擎重开会话的界线：同样是一条 item 一行。
   'context-reset': nativePassthrough<ChatItem>('context-reset', (item) => item, COMPOSITE_CHROME),
   'session-notice': nativePassthrough<ChatItem>('session-notice', (item) => item, COMPOSITE_CHROME),
@@ -307,6 +318,7 @@ export const UNIT_REGISTRY: Record<string, RegistryUnitDef> = {
   plan: planUnitDef as unknown as RegistryUnitDef,
   thinking: thinkingUnitDef as unknown as RegistryUnitDef,
   compaction: compactionUnitDef as unknown as RegistryUnitDef,
+  'compaction-step': compactionStepUnitDef as unknown as RegistryUnitDef,
   'context-reset': contextResetUnitDef as unknown as RegistryUnitDef,
   'session-notice': sessionNoticeUnitDef as unknown as RegistryUnitDef,
   'session-condition': sessionConditionUnitDef as unknown as RegistryUnitDef,

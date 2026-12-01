@@ -48,7 +48,8 @@ export type SidebarPinnedAgent = {
   /** The pinned session: 取消固定到左侧栏 writes it. */
   readonly sessionId: string
   /** Where the agent lives (the group, or the project's project group): its row says so, and clicking it opens that. */
-  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string }
+  readonly projectId: string
+  readonly home: { readonly kind: 'group' | 'project'; readonly name: string; readonly chatId: string } | null
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -226,6 +227,24 @@ export function installOneListNeighbour(open: () => boolean): () => void {
 /** 会话页: open the one list's row next to the lit one; false = there is none (no other row, no lit row, no one list). */
 export function openOneListNeighbour(): boolean {
   return read<() => boolean>(ONE_LIST_NEIGHBOUR_KEY)?.() ?? false
+}
+
+/**
+ * #2548 会话页 → 壳: the one list's rows that are not the chat list's: the pinned agents above it (`head`) and the tasks
+ * without an agent and the sample after it (`tail`), in the order drawn. With the chat list's rows between them they are
+ * the one list's order, the one ⌘↑/⌘↓ and ⌘1–9 walk; each row opens and lights itself as its click does.
+ */
+export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
+export type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
+const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
+const NO_ENDS: OneListEnds = { head: [], tail: [] }
+
+export function publishOneListEnds(ends: OneListEnds | null): void {
+  (window as unknown as Record<string, unknown>)[ONE_LIST_ENDS_KEY] = ends ?? undefined
+}
+
+export function readOneListEnds(): OneListEnds {
+  return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
 }
 
 export type ShellChatDialog = 'create-group' | 'add-contact'

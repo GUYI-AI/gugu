@@ -5,7 +5,7 @@ import { ORIGINAL_CHANGED } from '@gugu/core/cloud/declaredUploads'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { holderOfflineText, useHolderBack } from '../../lib/fileHost'
+import { holderText, useHolderBack } from '../../lib/fileHost'
 import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl } from '../../lib/attachmentBytes'
 import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
@@ -131,7 +131,7 @@ function InlineImage({ meta, messageId, chatId, isMine }: { meta: ParsedAttachme
       <FileAttachmentCard
         file={meta}
         isMine={isMine}
-        details={holder ? holderOfflineText(holder) : t('attachmentView.imageUnavailable')}
+        details={holder ? holderText(holder) : t('attachmentView.imageUnavailable')}
       />
     )
   }

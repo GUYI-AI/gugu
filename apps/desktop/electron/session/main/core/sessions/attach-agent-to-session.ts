@@ -7,6 +7,7 @@ import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
+import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { sessionBorn } from './session-born';
 import {
   type Session,
@@ -91,8 +92,8 @@ export type AttachAgentToSessionParams = {
   initialQueue?: InitialQueuePrompt[];
   startupOrigin?: 'chat-page' | 'session-page';
   initialMessageId?: string;
-  /** #2599 the group it is born in (BirthGroup.chatId), recorded on the row: where it lives. */
-  birthChatId?: string;
+  /** #2599 the group it is born in, recorded on the row: where it lives, and what its first mint joins. */
+  birthGroup?: BirthGroup;
   /** Session-graph spawn uses this to persist (and mount) the child before starting its provider asynchronously. */
   deferStart?: boolean;
   runtime?: SessionRuntime;
@@ -161,7 +162,7 @@ export async function attachAgentToSession(
         initialQueue: params.initialQueue,
         startupOrigin: params.startupOrigin,
         initialMessageId: params.initialMessageId,
-        ...(params.birthChatId ? { birthChatId: params.birthChatId } : {}),
+        ...(params.birthGroup ? { birthGroup: params.birthGroup } : {}),
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
         parentSessionId: relations?.parentSessionId ?? null,

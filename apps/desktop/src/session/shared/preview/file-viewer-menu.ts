@@ -20,13 +20,16 @@ export interface FileViewerSelection {
 }
 
 export type FileViewerEditAction = 'undo' | 'redo' | 'cut' | 'paste';
-export type FileViewerMenuAction = 'quote-selection' | 'quote-file' | 'select-all' | FileViewerEditAction | (typeof RESOURCE_ACTIONS)[number]['id'];
+export type FileViewerMenuAction = 'comment-selection' | 'quote-file' | 'select-all' | FileViewerEditAction | (typeof RESOURCE_ACTIONS)[number]['id'];
 
 export interface FileViewerMenuRequest {
   action: 'snapshot' | FileViewerMenuAction;
   requestId: string;
   selection: FileViewerSelection;
   editable?: boolean;
+  commentable?: boolean;
+  /** Host-window coordinates for a selection in the HTML preview frame. */
+  htmlSelectionPoint?: { x: number; y: number };
   enabled?: TextContextMenu['enabled'];
   /** False where the file has no conversation to quote into: no Quote rows. */
   quotable?: boolean;
@@ -35,8 +38,8 @@ export interface FileViewerMenuRequest {
 
 export interface FileViewerMenuLabels {
   copy: string;
+  comment: string;
   selectAll: string;
-  quoteSelection: string;
   quoteFile: string;
   undo: string;
   redo: string;
@@ -45,7 +48,7 @@ export interface FileViewerMenuLabels {
 }
 
 /**
- * A file's menu, as a person reading it wants it (owner 11-29): what is selected — Copy, Quote Selection into the composer —
+ * A file's menu, as a person reading it wants it (owner 11-29): what is selected — Copy or Comment —
  * or, with nothing selected, Quote File; an editor's Cut and Paste beside them. The rare rows say `fold` and go under 更多
  * by the one menu rule (content-context-menu.ts @@@content-menu-layout): Undo, Redo, the file's links, Select All. A row that
  * cannot be used is not drawn; an App's own rows (`appItems`) follow as the App gave them.
@@ -55,14 +58,14 @@ export function fileViewerMenuItems(context: FileViewerMenuRequest, labels: File
   const editing = !!context.editable;
   const can = (action: keyof NonNullable<TextContextMenu['enabled']>) => context.enabled?.[action] !== false;
   const undoable = (action: 'undo' | 'redo') => editing && (history ? history.enabled[action] : can(action));
-  const row = (id: string, label: string, click: () => void | Promise<void>, more: { hotkey?: Hotkey; icon?: 'quote' | 'file'; fold?: true } = {}): ContentMenuEntry[] =>
+  const row = (id: string, label: string, click: () => void | Promise<void>, more: { hotkey?: Hotkey; icon?: 'file' | 'comment' | 'copy'; fold?: true } = {}): ContentMenuEntry[] =>
     [{ id, label, click, ...more }];
   const quotable = context.quotable !== false;
   return [
     ...(editing && selected && can('cut') ? row('cut', labels.cut, () => run('cut'), { hotkey: 'Mod+X' }) : []),
-    ...(selected ? row('copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C' }) : []),
+    ...(selected ? row('copy', labels.copy, () => run('copy'), { hotkey: 'Mod+C', icon: 'copy' }) : []),
+    ...(selected && context.commentable ? row('comment-selection', labels.comment, () => run('comment-selection'), { icon: 'comment' }) : []),
     ...(editing && can('paste') ? row('paste', labels.paste, () => run('paste'), { hotkey: 'Mod+V' }) : []),
-    ...(quotable && selected ? row('quote-selection', labels.quoteSelection, () => run('quote-selection'), { icon: 'quote' }) : []),
     ...(quotable && !selected ? row('quote-file', labels.quoteFile, () => run('quote-file'), { icon: 'file' }) : []),
     ...(undoable('undo') ? row('undo', labels.undo, history ? history.undo : () => run('undo'), { hotkey: 'Mod+Z', fold: true }) : []),
     ...(undoable('redo') ? row('redo', labels.redo, history ? history.redo : () => run('redo'), { hotkey: 'Mod+Shift+Z', fold: true }) : []),

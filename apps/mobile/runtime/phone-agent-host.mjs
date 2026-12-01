@@ -534,7 +534,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
       await Promise.all(personalWrites)
       if (result.status !== 'done') throw Object.assign(new Error(result.error ?? (result.status === 'cancelled' ? '任务已取消' : 'Phone agent run failed')), { cancelled: result.status === 'cancelled' })
       if (job.route?.kind === 'task') await authorizeReply(job.usedGroups ?? [], { sessionId: agent.sessionId, permissionRequirements: job.permissionRequirements })
-      if (job.route?.kind !== 'task' && !job.sent?.length && !job.waitingConfirmation && job.text.trim() !== '[NO_REPLY]') throw new Error('The run ended, but the agent has not delivered a reply through the Gugu message tools')
+      // A run that ended is done as it ended: whether it sent a reply is the delivery's fact, never its outcome (C6).
       job.status = 'done'; agent.agentStatusSeen = 0; agent.status = Object.values(store.state.confirmations ?? {}).some((item) => item.agentUserId === agent.agentUserId && item.status === 'pending' && Date.parse(item.expiresAt) > Date.now()) ? 'needs_user' : 'idle'
     } catch (error) {
       if (!error.cancelled && deferPhonePreparation(store.state, job, error, preparationNow(), preparationOptions.random)) {

@@ -932,6 +932,15 @@ async function tellCredentialRefusal(sessionId: string, error: unknown): Promise
   }
 }
 
+/**
+ * A ticket with less than this left is replaced before a request leaves the relay. The gateway checks expiry only when
+ * a request is admitted, so the margin needs to cover the hop to the gateway plus what is left of the clock skew after
+ * `serverNow`, both well under a second; 60s also absorbs a slow replacement issue (one edge call, 0.3–1.2s measured)
+ * without the old ticket running out meanwhile. Against the default 900s lease it rotates nothing the half-life renewal
+ * would have kept.
+ */
+const CREDENTIAL_EXPIRY_MARGIN_MS = 60_000
+
 export async function credentialForRuntimeRequest(sessionId: string): Promise<string> {
   const held = activeAccessSessions.get(sessionId)
   if (!held?.credentialRoute) throw new Error('platform runtime credential session is not active')
@@ -944,9 +953,11 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   }
 
   // The helper/relay is the last wall-clock check before a harness sends a request. A stale timer
-  // must never turn into a stale token: expiry and an observed renewal failure both rotate
-  // the lease before the token is returned to the harness.
-  if (!held.token || platformModelIsExpired(held.launch) || held.renewalFailedAt !== undefined) {
+  // must never turn into a stale token: a lease about to expire and an observed renewal failure both
+  // rotate it before the token is returned to the harness; the 401 replay is left for a lease the
+  // gateway voided early.
+  if (!held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
+    || held.renewalFailedAt !== undefined) {
     const usable = () => Boolean(held.token) && !platformModelIsExpired(held.launch)
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
@@ -1671,6 +1682,30 @@ type PlatformModelForSessionInput = {
  * to be in the environment, which is exactly the fallback the spec forbids.
  */
 export async function platformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
+  // @@@one-issue-per-session - every caller that mints a session's ticket comes through here, and several do so
+  // concurrently on one start (the early issue at identity binding and the capability injector's own resolve).
+  // Each sees no held lease and mints one; the later commit wins the held record while the process may carry the
+  // other, which nobody renews: it expires one TTL later and the gateway answers `Invalid token`. A concurrent
+  // caller with the same decision therefore joins the issue in flight; a different decision waits for it to settle
+  // and then runs its own (which releases the first, as a sequential restart would).
+  const decision = JSON.stringify([input.surface, input.providerId,
+    input.platformModel === undefined ? 'agent-default' : input.platformModel?.modelId ?? null])
+  for (let inFlight = issuesInFlight.get(input.sessionId); inFlight; inFlight = issuesInFlight.get(input.sessionId)) {
+    if (inFlight.decision === decision) return inFlight.pending
+    await inFlight.pending.catch(() => undefined)
+  }
+  const pending = issuePlatformModelForSession(input)
+  issuesInFlight.set(input.sessionId, { decision, pending })
+  try {
+    return await pending
+  } finally {
+    if (issuesInFlight.get(input.sessionId)?.pending === pending) issuesInFlight.delete(input.sessionId)
+  }
+}
+
+const issuesInFlight = new Map<string, { decision: string; pending: Promise<SessionpagePlatformModel> }>()
+
+async function issuePlatformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
   // 这条会话上不了咕咕额度的一切原因都在这一处变成原因码(#7103):往上递的只有码,原文进日志。
   const platform = await resolvePlatformModelForSession(input).catch((error: unknown) => {
     throw platformAccessStartError(error, { sessionId: input.sessionId, providerId: input.providerId })

@@ -253,6 +253,8 @@ export interface ChatComposerProps {
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** 宿主要把模型面板打开:每变一次开一次(见 `ComposerModelMenu.openRequest`)。 */
   modelMenuOpenRequest?: number;
+  /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
+  permissionMenuOpenRequest?: number;
   registerModelMenuCommand?: import('./composer-model-menu').ComposerModelMenuProps['registerOpenCommand'];
   /** Failure/recovery copy stays inside the model setting; other settings remain usable. */
   modelSettingNotice?: string | null;
@@ -292,6 +294,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
+  /** Host-owned recipient information immediately before the send action. */
+  beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
   renderPhoneHeader?: (modelControl: React.ReactNode) => React.ReactNode;
 
@@ -461,6 +465,7 @@ export function ChatComposer({
   onModelChange,
   effortOptionsForModel,
   modelMenuOpenRequest,
+  permissionMenuOpenRequest,
   registerModelMenuCommand,
   modelSettingNotice,
   modelUnknown,
@@ -483,6 +488,7 @@ export function ChatComposer({
   selectedPermissionMode,
   onPermissionModeChange,
   toolbarExtra,
+  beforeSubmit,
   renderPhoneHeader,
   onSubmit,
   onInputChange,
@@ -1034,6 +1040,7 @@ export function ChatComposer({
                   searchPlaceholder={translate('common.search')}
                   className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
                   contentStyle={{ minWidth: '12rem' }}
+                  openRequest={permissionMenuOpenRequest}
                   // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
                   contentClassName={styles.composerPanelContent}
                   // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
@@ -1135,6 +1142,7 @@ export function ChatComposer({
               )}
               {!renderHeader && modelControl}
 
+              {beforeSubmit}
               {queueEdit ? (
                 <>
                   <Button type="button" variant="ghost" size="sm" disabled={!!queueEdit.pending}

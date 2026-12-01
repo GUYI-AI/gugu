@@ -134,7 +134,7 @@ vi.mock('./extension-bridge-relay', async (importOriginal) => ({
 
 // An icon as main re-encodes it: its path and size stand in for the PNG (no nativeImage here).
 vi.mock('./extension-icon', () => ({
-  renderExtensionIcon: (_rootDir: string, path: string, pixels?: number) => ({ dataUrl: `png:${path}@${pixels ?? 32}` }),
+  renderExtensionIcon: async (_rootDir: string, path: string, pixels?: number) => ({ dataUrl: `png:${path}@${pixels ?? 32}` }),
 }));
 
 import { extensionsController } from './controller';

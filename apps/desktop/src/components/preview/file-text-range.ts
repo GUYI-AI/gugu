@@ -1,3 +1,6 @@
+// The preview's lines are read as the Files App reads its own: one reader for both.
+import { previewSelectionLines } from '../../../preinstalled-apps/workspace/selection-lines.js'
+
 export interface FileTextRange {
   startLine: number
   endLine: number
@@ -12,21 +15,6 @@ function codeRow(node: Text): Element | null {
   return row
 }
 
-function lineAt(node: Text, offset: number): number | null {
-  const source = node.parentElement?.closest<HTMLElement>('[data-file-source-start]')
-  if (!source) return null
-  const first = Number(source.dataset.fileSourceStart)
-  const last = Number(source.dataset.fileSourceEnd ?? first)
-  if (!Number.isInteger(first) || first < 1 || !Number.isInteger(last) || last < first) return null
-  const row = source.hasAttribute('data-file-source-code') ? codeRow(node) : null
-  // The highlighter paints one block span per line, without newline text nodes between those spans.
-  if (row?.parentElement) return Math.min(last, first + Array.from(row.parentElement.children).indexOf(row))
-  const before = node.ownerDocument.createRange()
-  before.selectNodeContents(source)
-  before.setEnd(node, offset)
-  return Math.min(last, first + (before.toString().match(/\n/g)?.length ?? 0))
-}
-
 function texOf(math: Element): string {
   const source = math.querySelector('.katex-mathml')
   const tex = source?.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? source?.textContent ?? ''
@@ -38,7 +26,6 @@ export function fileTextRange(root: HTMLElement, range: Range, content: string, 
   if (range.collapsed || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
   const scope = range.commonAncestorContainer
   const walker = root.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
-  let first: number | null = null, last: number | null = null
   let selectedText = '', previousRow: Element | null = null, previousMath: Element | null | undefined = null
   for (let node: Node | null = scope.nodeType === Node.TEXT_NODE ? scope : walker.nextNode(); node; node = walker.nextNode()) {
     const text = node as Text
@@ -54,10 +41,10 @@ export function fileTextRange(root: HTMLElement, range: Range, content: string, 
     else if (math !== previousMath) selectedText += texOf(math)
     previousMath = math
     previousRow = row
-    const from = lineAt(text, start), to = lineAt(text, end - 1)
-    if (from !== null && to !== null) { first ??= from; last = to }
   }
-  if (first === null || last === null) return null
+  const span = previewSelectionLines(range)
+  if (!span) return null
+  const [first, last] = span
   const lines = content.split(/\r?\n/)
   if (first > lines.length || last > lines.length) return null
   const selected = kind === 'text' ? lines.slice(first - 1, last).join('\n') : selectedText

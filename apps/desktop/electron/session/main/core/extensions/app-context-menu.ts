@@ -47,7 +47,7 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
     // The host's rows answer the App null, as the menu closing does.
     const items = file && target ? appFileMenuItems(file, target, hostCopy(), {
       copy: (text) => clipboard.writeText(text),
-      ask: async (ask) => (await import('./extension-bridge-relay')).invokeInEmbedder(target.embedderId, APP_FILE_MENU_METHOD, ask),
+      ask: async (ask) => (await import('./extension-bridge-relay')).invokeInEmbedder(target.embedderId, APP_FILE_MENU_METHOD, { ...ask, pageId, x: menu.x, y: menu.y }),
       edit: (action) => editing?.run(action === 'select-all' ? 'selectAll' : action),
     }, appItems, editing ? { history: editing.editorHistory, canPaste } : undefined) : appItems;
     showContentContextMenu(items, { window, x: offset.x + menu.x, y: offset.y + menu.y }, () => { editing?.close(); resolve(null); });

@@ -8,6 +8,8 @@ import type { PendingRow } from './session-life-adapter';
 export interface SessionLifeSourceHost {
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
+  /** The agent accepted the row (its sources are read) and the turn it ran for it failed. */
+  reportTurnFailure(row: PendingRow, cause: unknown): Promise<void>;
 }
 
 let host: SessionLifeSourceHost | null = null;
@@ -35,5 +37,10 @@ export const sessionLifeSources: SessionLifeSourceHost = {
     if (!sourced.length) return;
     if (!host) throw new Error('session-life source host is not installed');
     await host.reportFailure(sourced, cause);
+  },
+  async reportTurnFailure(row, cause) {
+    if (!row.sources.length) return;
+    if (!host) throw new Error('session-life source host is not installed');
+    await host.reportTurnFailure(row, cause);
   },
 };

@@ -54,6 +54,8 @@ export default {
     }
   },
   "connection": {
+    "checkDeviceAfterMigration": "请在「{{device}}」打开咕咕并检查网络。如果刚迁移了账号，请在那台电脑用原邮箱重新登录，原 agent 随后可继续。",
+    "signInOnDevice": "请到「{{device}}」用原邮箱重新登录咕咕，原 agent 随后可继续。",
     "online": "在线",
     "connecting": "连接中",
     "deviceOffline": "设备离线",

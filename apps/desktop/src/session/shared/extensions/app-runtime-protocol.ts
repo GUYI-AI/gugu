@@ -664,8 +664,16 @@ export interface AppOpenWithDetail {
    */
   among?: ViewedImage[];
   origin?: ViewBox;
+  /**
+   * Window-only: the conversation the asking page is drawn in. The file shows there when that conversation shows its
+   * folder (`chatShowingFile`); `from` names a tab of it.
+   */
+  askedIn?: string;
+  /** The file's own chat, where it is authorized. */
   chatId: string;
   itemId: string;
+  /** A snapshot it opens, read-only (a version a message or a `?v=` link names; gugu-dev#1865); absent: the file as it is now. */
+  snapshot?: number;
   name: string;
   /** What kind of file it is (`typedFileName`): who opens it is matched by this, never by guessing from `name`. */
   typedName: string;
