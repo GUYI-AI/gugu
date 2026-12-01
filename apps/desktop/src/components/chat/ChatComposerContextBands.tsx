@@ -27,7 +27,7 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
 
 
 /** The task composer and IM use the same quote preview. Source ids are never presentation. */
-function MessageQuotePreview({ quote, onClear }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void }) {
+export function MessageQuotePreview({ quote, onClear }: { quote: { senderName: string; content: string; attachment?: ParsedAttachment }; onClear?: () => void }) {
   const { t } = useTranslation('messaging')
   return <div className="mb-1.5 flex w-fit max-w-full shrink-0 items-center gap-2 rounded-[var(--radius-document)] bg-[var(--bg-elevated)] px-2 py-1 shadow-[var(--shadow-lift)]">
       <div className="h-6 w-1 shrink-0 rounded-[var(--radius-control)] bg-[var(--accent)]" />
