@@ -17,7 +17,7 @@ import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
 
 import type { Server } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { access, readdir, rm, writeFile } from 'node:fs/promises'
+import { readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
@@ -1015,49 +1015,6 @@ export async function assertUserModelAllowed(
     `你的 ~/${allowlist.file} ${allowlist.pointer} 排除了该模型 '${model}'。`
     + '请移除该限制或在引擎设置中加入该模型。',
   )
-}
-/**
- * 会话页 claude **TUI** 会话的 settings 基线:关掉 agent view。
- *
- * pty 里跑的就是 claude 本体,它的 agent view 快捷键会截住会话页自己的键位(owner 2026-08-10
- * 拍板启动即禁用,#3323)。走 `--settings` 而不是 spawn env,理由与中转键相同:用户
- * `~/.claude/settings.json` 压得住进程环境,只有这一层压不掉。
- *
- * 只给 TUI:Chat UI 那条路是 headless claude,没有 TUI 快捷键可冲突,而 `disableAgentView`
- * 顺带关闭后台 agent 功能 —— 加给聊天会话是无缘由的能力削减。
- */
-let claudeTuiBaseSettingsPromise: Promise<string> | undefined
-
-/**
- * BYOK claude TUI 会话没有平台 settings 文档,agent view 的禁用仍要有 `--settings` 可挂 ——
- * 这份是**无密钥**的进程级静态文档,一个进程写一次、所有 BYOK 会话共用。
- *
- * 命名沿用平台文档的前缀 + 本进程 pid:开机收尸(sweepStalePlatformSettingsFiles)按 pid 判活,
- * 进程死后由下次启动收走,不需要自己的清理路径。写失败不兜底(fail loud),但清掉 memo 并收走
- * 可能的半截文件,下一条会话可以重试而不是永远复用一个 rejected promise。
- *
- * 每次取用都**复查文件还在**:electron 一跑就是几天,而 tmpdir 归 OS 清扫(macOS 按最近访问
- * 约 3 天收,Linux systemd-tmpfiles 同类)。memo 终身握着一条被收走的路径,就是把之后每条
- * BYOK 会话都送进 `claude --settings <missing>` 的启动即死(claude 对缺失文档 fail loud)。
- * 文件没了不是错误,是 tmp 文件的正常一生 —— 重写一份即自愈。
- */
-export function claudeTuiBaseSettingsFile(): Promise<string> {
-  claudeTuiBaseSettingsPromise = (claudeTuiBaseSettingsPromise ?? Promise.resolve(''))
-    .then(async (path) => {
-      if (path) {
-        try {
-          await access(path)
-          return path
-        } catch { /* OS 清扫收走了 —— 重写自愈 */ }
-      }
-      try {
-        return await writeSessionSettingsFile({ ...CLAUDE_TUI_BASE_SETTINGS })
-      } catch (error) {
-        claudeTuiBaseSettingsPromise = undefined
-        throw error
-      }
-    })
-  return claudeTuiBaseSettingsPromise
 }
 
 /**
