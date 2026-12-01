@@ -617,39 +617,13 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
   const prefix = isPermitKey(declared.staging_key) ? declared.staging_key.slice(0, declared.staging_key.lastIndexOf('/') + 1) : undefined
   const requestKey = () => prefix && prefix + upload.requestId
 
-  async function finish(uploadKey: string): Promise<boolean> {
-    const until = Date.now() + (hooks.declarationWaitMs ?? 0)
-    let finishFailures = 0
-    const otherUpload = { ms: 1_000 }
-    for (let wait = 500; ; wait = Math.min(wait * 2, 8000)) {
-      if (hooks.stopped?.()) return false
-      try {
-        await finishAttachment(endpoint, { staging_key: declared.staging_key, ...(uploadKey !== declared.staging_key ? { upload_key: uploadKey } : {}),
-          file_name: file.name, content_type: file.contentType, message_id: message.id }, hooks.signal)
-        return true
-      } catch (error) {
-        // A `stored` key whose bytes another permit is still writing: they settle both declarations when they land.
-        if (await waitForOtherUpload(error, otherUpload, hooks.signal)) continue
-        // If the response was lost, repeat the idempotent finish with the same keys and no new storage writes.
-        if (error instanceof AttachmentsError && error.code === 'upload_not_found') {
-          if (Date.now() + wait > until) throw error
-        } else if (!isTransientStorageError(error) || ++finishFailures >= MAX_STORAGE_ATTEMPTS) throw error
-        await waitForAttachmentRetry(wait, hooks.signal)
-      }
-    }
-  }
+  const finish = (uploadKey: string) => finishDeclaredStagingKey(endpoint, declared, file, message, hooks, uploadKey)
 
   // Finish looks at the object: `upload_missing` sends the bytes again under the same permit (a stored answer has none:
   // ask again), `upload_changed` and `expired` move to the next permit. Each at most once.
   const redone = new Set<string>()
-  async function redoAfterFinish(error: unknown, plan: AttachmentUploadPlan | undefined): Promise<boolean> {
-    const code = objectRefusal(error)
-    if (!code || redone.has(code) || code !== 'upload_missing' && !upload.mayRollOver) return false
-    redone.add(code)
-    if (code !== 'upload_missing') await advanceUploadPermit(upload)
-    else if (plan?.status === 'stored') upload.plan = undefined
-    return true
-  }
+  const redoAfterFinish = (error: unknown, plan: AttachmentUploadPlan | undefined) =>
+    retryDeclaredUpload(error, plan, upload, redone)
 
   // A restarted sender may still hold the file after its bytes reached storage. Finish can verify those bytes
   // before we ask for a signature, which an immutable store cannot issue after a successful write.
@@ -667,13 +641,13 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
     try {
       plan = await storeManagedAttachment(endpoint, upload, { ...file, name: file.name || 'file', sha256: declared.sha256 }, scope, {
         ...hooks, declaredSize: declared.size_bytes,
-        allowExisting: attempt => attempt > 1 || redone.size > 0 || !declared.plan || upload.plan !== declared.plan,
+        allowExisting: attempt => mayReuseDeclaredUpload(attempt, declared, upload, redone),
         objectMissing: () => redone.has('upload_missing'),
       })
     } catch (error) {
       const key = requestKey()
       // A successor or a concurrent attempt may already have written these bytes.
-      if (!key || !(error instanceof AttachmentsError) || error.route !== 'upload' || error.status !== 409 || error.code !== 'upload_used') throw error
+      if (!confirmedUsedKey(error, key)) throw error
       return finish(key)
     }
     if (!plan) return false
@@ -683,6 +657,52 @@ export async function finishDeclaredAttachment(endpoint: AttachmentsEndpoint, de
       if (!await redoAfterFinish(error, plan)) throw error
     }
   }
+}
+
+function mayReuseDeclaredUpload(
+  attempt: number, declared: Pick<DeclaredAttachment, 'plan'>, upload: DeclaredUploadState, redone: ReadonlySet<string>,
+): boolean {
+  return attempt > 1 || redone.size > 0 || !declared.plan || upload.plan !== declared.plan
+}
+
+function confirmedUsedKey(error: unknown, key: string | undefined): key is string {
+  return Boolean(key && error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used')
+}
+
+async function finishDeclaredStagingKey(
+  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key'>,
+  file: { name: string; contentType: string }, message: { id: string }, hooks: DeclaredUploadHooks, uploadKey: string,
+): Promise<boolean> {
+  const until = Date.now() + (hooks.declarationWaitMs ?? 0)
+  let finishFailures = 0
+  const otherUpload = { ms: 1_000 }
+  for (let wait = 500; ; wait = Math.min(wait * 2, 8000)) {
+    if (hooks.stopped?.()) return false
+    try {
+      await finishAttachment(endpoint, { staging_key: declared.staging_key, ...(uploadKey !== declared.staging_key ? { upload_key: uploadKey } : {}),
+        file_name: file.name, content_type: file.contentType, message_id: message.id }, hooks.signal)
+      return true
+    } catch (error) {
+      // A `stored` key whose bytes another permit is still writing: they settle both declarations when they land.
+      if (await waitForOtherUpload(error, otherUpload, hooks.signal)) continue
+      // If the response was lost, repeat the idempotent finish with the same keys and no new storage writes.
+      if (error instanceof AttachmentsError && error.code === 'upload_not_found') {
+        if (Date.now() + wait > until) throw error
+      } else if (!isTransientStorageError(error) || ++finishFailures >= MAX_STORAGE_ATTEMPTS) throw error
+      await waitForAttachmentRetry(wait, hooks.signal)
+    }
+  }
+}
+
+async function retryDeclaredUpload(
+  error: unknown, plan: AttachmentUploadPlan | undefined, upload: DeclaredUploadState, redone: Set<string>,
+): Promise<boolean> {
+  const code = objectRefusal(error)
+  if (!code || redone.has(code) || code !== 'upload_missing' && !upload.mayRollOver) return false
+  redone.add(code)
+  if (code !== 'upload_missing') await advanceUploadPermit(upload)
+  else if (plan?.status === 'stored') upload.plan = undefined
+  return true
 }
 
 async function storeManagedAttachment(endpoint: AttachmentsEndpoint, upload: DeclaredUploadState, file: { bytes: Uint8Array | Blob; name: string; contentType: string; sha256: string },
