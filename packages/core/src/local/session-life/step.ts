@@ -265,21 +265,24 @@ function stepFailed(state: Extract<Life, { kind: 'failed' }>, event: RowlessEven
   }
 }
 
+/** A start that failed (a stage failed, or the process exited): hold the batch, tear down, report rows not yet told. */
+function startFailed(state: Extract<Life, { kind: 'starting' }>, event: Extract<RowlessEvent, { k: 'stage-fail' | 'exit' }>, q: PendingView): Transition {
+  if (event.k === 'stage-fail' && event.at !== state.progress.at) return protocol(state, event)
+  const cause = event.k === 'exit' ? event.exit.cause : event.cause
+  // Rows already told by an earlier failure of this batch are not told again on its retry (N4).
+  const untold = q.queued.filter(seq => state.told === null || seq > state.told)
+  return [seal({ kind: 'stopping', gen: state.gen, have: state.progress.have,
+    destination: { kind: 'held', hold: { reason: 'start-failed', barrier: maxSeq(q), stage: state.progress.at, cause,
+      ...(event.k === 'stage-fail' && event.awaitsPerson ? { awaitsPerson: true as const } : {}) } } }),
+  [{ e: 'abort', gen: state.gen }, { e: 'teardown', gen: state.gen, have: state.progress.have },
+    ...(untold.length ? [{ e: 'report-failure' as const, seqs: untold, cause }] : [])]]
+}
+
 function stepStarting(state: Extract<Life, { kind: 'starting' }>, event: RowlessEvent, q: PendingView, _ctx: StepContext): Transition {
   switch (event.k) {
     case 'deliver': case 'start': return unchanged(state)
     case 'stage-ok': return advance(state, event.out, q)
-    case 'stage-fail': case 'exit': {
-      if (event.k === 'stage-fail' && event.at !== state.progress.at) return protocol(state, event)
-      const cause = event.k === 'exit' ? event.exit.cause : event.cause
-      // Rows already told by an earlier failure of this batch are not told again on its retry (N4).
-      const untold = q.queued.filter(seq => state.told === null || seq > state.told)
-      return [seal({ kind: 'stopping', gen: state.gen, have: state.progress.have,
-        destination: { kind: 'held', hold: { reason: 'start-failed', barrier: maxSeq(q), stage: state.progress.at, cause,
-          ...(event.k === 'stage-fail' && event.awaitsPerson ? { awaitsPerson: true as const } : {}) } } }),
-      [{ e: 'abort', gen: state.gen }, { e: 'teardown', gen: state.gen, have: state.progress.have },
-        ...(untold.length ? [{ e: 'report-failure' as const, seqs: untold, cause }] : [])]]
-    }
+    case 'stage-fail': case 'exit': return startFailed(state, event, q)
     case 'interrupt': return [seal({ kind: 'stopping', gen: state.gen, have: state.progress.have, destination: destination(event, q) }),
       [{ e: 'abort', gen: state.gen }, { e: 'teardown', gen: state.gen, have: state.progress.have }]]
     case 'fault': return faulted(state, event, q)
