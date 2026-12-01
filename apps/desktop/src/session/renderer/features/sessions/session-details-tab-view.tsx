@@ -1,6 +1,6 @@
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState } from 'react';
-import { AppWindow, Archive, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
+import { AppWindow, Archive, ArrowLeft, Bell, Copy, Folder, GitFork, LayoutGrid, Pin, PanelLeft, RotateCcw, Search } from '@/lib/icons';
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsGroupTitle, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
@@ -11,7 +11,8 @@ import { useShownAgentName } from '@/hooks/useShownAgentName';
 import { useAvatarIdentity } from '@/lib/avatarIdentity';
 import { agentChatOf, setChatRowNotificationLevel, useChatSummaries } from '@/lib/chatSummariesBridge';
 import { log } from '@renderer/utils/logger';
-import { openInWindow } from '@renderer/app/screen-layout-actions';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
+import { openInWindow, putBackFromWindow } from '@renderer/app/screen-layout-actions';
 import { WORKSPACE_APP_KIND } from '@renderer/features/chats/chat-tabs/chat-panel-item';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
 import { rowPinOf } from '@renderer/features/sidebar/row-pin';
@@ -37,7 +38,7 @@ export const TabContent = observer(function SessionDetailsTabContent({ host }: T
 
 /**
  * 我的 agent 这条会话的「详情」(第 16 版设计稿,私聊详情那一页):头像 + 名字(点了直接改)+ 在哪台机器;
- * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗;置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
+ * 它的电脑(用到才有,#43);搜索 / 文件 / 应用 / 单独成窗(已在单独的窗里 = 放回咕咕,和窗页头那颗同一个判断、同一个动作);置顶、固定到左侧栏、子会话 N ›(私聊不再带一级侧边栏,#45);
  * 会话那一组;最后是红色的归档。每一行的动作都是页签右键那张动作表里的同一个(session-menu.ts,经
  * useSessionTabCommands)—— 表里有的这里一个不少(#42),❌ 另抄一份。
  */
@@ -45,6 +46,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
   const { translate } = useSessionMessages();
   const { projectId } = useSessionViewContext();
   const view = useWorkspaceViewModel();
+  const { windowId } = useScreenBlock();
   const store = sessionRegistry.get(sessionId)?.sessions.get(sessionId);
   const [editing, setEditing] = useState(false);
   const commands = useSessionTabCommands(sessionId, () => setEditing(true));
@@ -95,7 +97,9 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
           <Popover.Trigger ref={appsAnchor} render={<DetailsTile icon={<LayoutGrid />} label={translate('details.apps')} testId="session-details-apps" />} />
           {appsOpen ? <ChatAppsPicker chatId={null} anchor={appsAnchor} onOpen={(app) => view.paneLayout.openBeside(app.kind, {})} onClose={() => setAppsOpen(false)} /> : null}
         </Popover.Root>
-        <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />
+        {windowId
+          ? <DetailsTile icon={<ArrowLeft />} label={translate('screen.putBack')} testId="session-details-put-back" onClick={() => putBackFromWindow(windowId)} />
+          : <DetailsTile icon={<AppWindow />} label={translate('details.window')} testId="session-details-window" onClick={() => openInWindow({ kind: 'session', projectId, sessionId })} />}
       </DetailsTiles>
       <DetailsList>
         {chat ? <DetailsRow icon={<Bell />} label={translate('details.notifications')} testId="session-details-notifications"

@@ -501,8 +501,9 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
 }
 
 /**
- * 窗里那枚「放回咕咕」:回到原来那块的位置(开窗前它挨着的那块还在,就贴回那一边);原处没了放在正看着那块右边。
- * 屏上没有块:会话就是唯一一块,App 整页打开;满了:会话换掉正看着的会话块,App 整页打开。导航跟到它。
+ * 窗里那枚「放回咕咕」:回到原来那块的位置(开窗前它挨着的那块还在、屏上也放得下,就贴回那一边 —— 那是人自己拼的并排)。
+ * 原处没了(开窗前它就是唯一一块,或挨着的那块已经收掉)= 和点它那一行一样:会话自己一屏(这屏收起来,❌ 被动挤成并排),
+ * App 整页打开。导航跟到它。
  */
 export function putBackFromWindow(windowId: string): void {
   const window = auxWindows.remove(windowId);
@@ -519,20 +520,15 @@ export function putBackFromWindow(windowId: string): void {
     content.home.returnFromWindow(content.paneId, { activate: true });
     return;
   }
-  // 回到原处:它原来挨着的那块还在,就贴回那一边;不在了,放在正看着那块右边。
-  const origin = window.origin && screenLayout.blocks.has(window.origin.neighborId) ? window.origin : null;
-  const target = origin?.neighborId ?? screenLayout.focusedBlockId ?? screenLayout.order[0];
-  const edge = origin?.edge ?? 'right';
+  // 回到原处:它原来挨着的那块还在,就贴回那一边。
+  const origin = window.origin && screenLayout.blocks.has(window.origin.neighborId) && !screenLayout.isFull ? window.origin : null;
+  if (origin) screenLayout.placeAt(content, origin.neighborId, origin.edge, { even: halfWontFit(origin.neighborId, origin.edge) });
   if (content.kind === 'session') {
-    if (!target || screenLayout.isFull) screenLayout.show(content);
-    else screenLayout.placeAt(content, target, edge, { even: halfWontFit(target, edge) });
+    if (!origin) screenLayout.show(content);
     appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
     return;
   }
-  if (target && !screenLayout.isFull) {
-    screenLayout.placeAt(content, target, edge, { even: halfWontFit(target, edge) });
-    return;
-  }
+  if (origin) return;
   // A placement the person makes, one moment: the App's page opens only for an App the list (read by now) has.
   const extensionId = peekInstalledApps()?.allTabContributions.find((entry) => entry.kind === content.tabKind)?.extensionId;
   if (extensionId) appState.navigation.navigate('app', { appId: extensionId });
