@@ -17,6 +17,7 @@ vi.mock('@renderer/features/sessions/stores/session-registry', () => ({
 import { contentKey, screenLayout } from '@renderer/app/screen-layout';
 import { groupParticipantRequests } from '@renderer/features/chats/group-participant-requests';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
+import { showGroupParticipant } from '@renderer/features/chats/group-participant-actions';
 
 const source = { kind: 'chat', chatId: 'group-ready' } as const;
 const target = { projectId: 'p', sessionId: 'a' };
@@ -88,5 +89,14 @@ describe('authorized focus notification to participant workspace', () => {
     expect(screenLayout.sessions).toHaveLength(0);
     disposers.push(openRequestedGroupParticipant(target, second.requestId)!);
     expect(screenLayout.sessions.map(one => one.sessionId)).toEqual(['a']);
+  });
+
+  it("a person's 1:1 opened from the group (their name) takes the group's screen too, and the group's row comes back to it", () => {
+    showGroupParticipant(source.chatId, { kind: 'chat', chatId: 'dm-1' });
+    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([{ kind: 'chat', chatId: 'dm-1' }]);
+    expect(screenLayout.entry).toBe(contentKey(source));
+    screenLayout.show({ kind: 'chat', chatId: 'elsewhere' });
+    screenLayout.show(source);
+    expect(screenLayout.order.map(id => screenLayout.blocks.get(id))).toEqual([{ kind: 'chat', chatId: 'dm-1' }]);
   });
 });
