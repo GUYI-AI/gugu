@@ -43,11 +43,11 @@ import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
-import { AddFriendContent, PlusMenuItems } from './chatList/PlusMenu'
-import { ChatRow, TopicSubRow, TopicSubRows, type ChatRowActions } from './chatList/ChatRow'
-import { chatIsAgent } from './chatList/chatListRowModel'
+import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
+import { ChatRow, TopicSubRow, TopicSubRows, type ChatRowActions } from './chat/chatList/ChatRow'
+import { chatIsAgent } from './chat/chatList/chatListRowModel'
 
-export { TopicSubRow } from './chatList/ChatRow'
+export { TopicSubRow } from './chat/chatList/ChatRow'
 
 const chatListLog = rendererLogger('chat/list')
 
