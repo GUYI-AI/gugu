@@ -56,9 +56,9 @@ import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
-// 是同一个动作的第三条驱动 ⇒ 用同一个实现。(该模块回头引本文件的 cache key 常量,两边都只在
-// 调用时用,模块初始化期互不依赖。)
+// 是同一个动作的第三条驱动 ⇒ 用同一个实现。
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
+import { cacheString } from './roster-cache'
 import {
   prepareSessionpageDeliveryOwner,
   type SessionpageDeliveryOwnerKind,
@@ -614,10 +614,8 @@ function serialize<T>(
   })
 }
 
-export function cacheString(cache: Record<string, unknown> | null | undefined, key: string): string {
-  const value = cache?.[key]
-  return typeof value === 'string' ? value : ''
-}
+// The roster's cache reader lives in roster-cache.ts (a leaf, so agent-local-footprint can use it without a cycle).
+export { cacheString }
 
 /** Replay a create against its durable roster binding, never the process-local registry. */
 export async function sessionpageAgentSessionForStart(agentUserId: string, ownerUserId: string): Promise<string | undefined> {

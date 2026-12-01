@@ -8,11 +8,11 @@ import {
   removeAgents,
 } from '@gugu/core'
 import {
-  SESSION_CACHE_KEY,
-  OWNER_CACHE_KEY,
-  PARKED_SESSION_CACHE_KEY,
-  cacheString,
-} from './emdash-agent-provisioning'
+  SESSIONPAGE_SESSION_CACHE_KEY as SESSION_CACHE_KEY,
+  SESSIONPAGE_OWNER_CACHE_KEY as OWNER_CACHE_KEY,
+  SESSIONPAGE_PARKED_SESSION_CACHE_KEY as PARKED_SESSION_CACHE_KEY,
+} from '@main/core/sessionpage/sessionpage-session-agent'
+import { cacheString } from './roster-cache'
 import { emdashAgentRegistry } from './emdash-agent-registry'
 import { unregisterLocalSessionDeliveryForAgent } from './local-session-delivery'
 
