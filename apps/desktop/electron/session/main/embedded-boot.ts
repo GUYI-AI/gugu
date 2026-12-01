@@ -123,6 +123,7 @@ import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-
 import { sessions, projects as projectsTable, workspaces as workspacesTable } from '@main/db/schema'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
+import { setAgentNotificationOpener } from './core/agent-hooks/notification'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import {
   closeInterruptedRunIntervals,
@@ -742,6 +743,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setBrowserCorsRelaxationSettings(await appSettingsService.get('browser'))
   await promptLibraryService.initialize()
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
+  setAgentNotificationOpener(openLink)
   agentStatusWriter.initialize(agentHookService)
   installSessionsGoneFeed()
   onSessionsGone((scope) => {
