@@ -674,7 +674,7 @@ export default defineConfig(({ command }) => ({
     },
   },
   // 依赖预构建缓存**按目标分开**。默认是 node_modules/.vite,electron 与 web 两个目标会共用它 ——
-  // 而两者的 define(__GUGU_TARGET__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
+  // 而两者的 define(__GUGU_SESSION_HOST_DEV__ 等)与插件集并不相同,同时跑两个 dev server 时后启动的那个
   // 会把前一个的预构建产物覆盖掉。症状不是报错,是渲染层抛
   // `Invalid hook call` / `useSyncExternalStore of null` —— 一副「装了两份 React」的面孔,
   // 会让人去查依赖树,而真因在这里。
@@ -689,8 +689,6 @@ export default defineConfig(({ command }) => ({
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
     // #7199 云电脑管家的地址:开发实例用它指到本机假服务 / 隧道;不设 = 这套库的 /functions/v1/cloud-computer。
     __GUGU_CLOUD_COMPUTER_URL__: JSON.stringify(process.env.GUGU_CLOUD_COMPUTER_URL ?? ''),
-    // @@@web-target-gate - renderer-wide target constant; lib/target.ts is the sole reader.
-    __GUGU_TARGET__: JSON.stringify(guguTarget),
     // @@@task-web-host — dev serve 下把无头宿主的地址与 token 直接交给渲染层;生产 web 构建为 null,
     // 浏览器改从地址栏 hash(宿主启动日志打印)取。
     __GUGU_SESSION_HOST_DEV__: JSON.stringify(
