@@ -176,7 +176,6 @@ import {
   detectDeviceCapabilities,
   resolveGuguHome,
   writeHumanAuthSession,
-  createAgent,
   findLocalAgentByUserId,
   catalogEngineIdForAgent,
   engineIdForAgentType,
@@ -198,11 +197,7 @@ import { isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { requiredIpcString } from './ipc-args'
 import './phone-device-file' // load order only: used by ./local-session-actions
-import {
-  clearSessionpageSessionIntegrationOverridesForTest,
-  resolveSessionpageCredentialLifecycle,
-  setSessionpageSessionIntegrationOverrideForTest,
-} from '@gugu/session-plugins/agents'
+import { resolveSessionpageCredentialLifecycle } from '@gugu/session-plugins/agents'
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import {
   SessionWakeError,
@@ -219,7 +214,6 @@ import {
   DisclosedFailure,
   kickAgentInboxPull,
   markInboxRowsRead,
-  readAgentInboxBatchAuditForTest,
   type AgentInboxReaderDeps,
   type AgentInboxSource,
 } from '@gugu/core/local/agent/agentInboxReader'
@@ -296,13 +290,8 @@ import './sessionpage/project-agent-notice' // load order only: used by ./local-
 import { onProjectGroupMappingChanged } from './sessionpage/sessionpage-project-groups'
 import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mapping'
 import {
-  clearLocalSessionDeliveryFailuresForTest,
-  clearLocalSessionInjectionAuditForTest,
   createLocalSessionDeliveryBridge,
-  localSessionDeliveryTarget,
   withSessionLiveInboxKick,
-  readLocalSessionInjectionAuditForTest,
-  readLocalSessionDeliveryFailuresForTest,
 } from './sessionpage/local-session-delivery'
 import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
@@ -366,7 +355,6 @@ import { adoptEmdashBridge } from './emdash-bridge-loader'
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
-import type { AgentEvent } from '../src/session/shared/core/agents/agentEvents'
 
 // @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
 // <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
@@ -494,6 +482,7 @@ import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
+import { installSessionTestHooks } from './session-test-hooks'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -3737,70 +3726,7 @@ app.whenReady().then(async () => {
     // Unset in production → NOT assigned → no product surface / no runtime probe. Exercises the REAL
     // injectEmdashPromptDetached + registry (only the caller is the test, not gugu's own agent.deliver).
     if (process.env.GUGU_SESSION_TEST_HOOKS === '1') {
-      const testHooksTarget = globalThis as unknown as { __guguEmdashTestHooks?: unknown }
-      testHooksTarget.__guguEmdashTestHooks = {
-        readAgentInboxBatchAudit: () => readAgentInboxBatchAuditForTest(),
-        injectEmdashPromptDetached: (sessionId: string, text: string, opts?: { steerIfBusy?: boolean }) =>
-          emdash.injectEmdashPromptDetached(sessionId, text, opts),
-        exportEmdashRawAcpLog: (sessionId: string) =>
-          emdash.exportEmdashRawAcpLog(sessionId),
-        emdashSessionSummaries: () => emdash.emdashSessionSummaries(),
-        // otty e2e — deliver a real AgentEvent into the real pipeline (see embedded-boot).
-        // 测试钩子转发的是不透明的 IPC 输入,形状由 e2e 自己保证(env-gated,生产不暴露)。
-        emitSessionpageAgentEventForTest: (event: unknown) => emdash.emitSessionpageAgentEventForTest(event as AgentEvent),
-        registerEmdashAgent: (reg: { guguAgentUserId: string; sessionId: string }) =>
-          emdashAgentRegistry.registerEmdashAgent(reg),
-        unregisterEmdashAgent: (guguAgentUserId: string) =>
-          emdashAgentRegistry.unregister(guguAgentUserId),
-        // #3816 — only the built black-box harness may fault the selected sessionpage cell. The actual
-        // sendMessage/local-session path remains untouched; this changes only the main-process resolver.
-        setSessionpageIntegrationOverride: (input: {
-          providerId: string
-          surface: 'acp' | 'tui'
-          identity?: 'addressable' | 'none'
-          messageTransport?: 'router' | 'local-session' | 'none'
-        }) => setSessionpageSessionIntegrationOverrideForTest(input),
-        clearSessionpageIntegrationOverrides: () => clearSessionpageSessionIntegrationOverridesForTest(),
-        localSessionInjectionAudit: () => readLocalSessionInjectionAuditForTest(),
-        clearLocalSessionInjectionAudit: () => clearLocalSessionInjectionAuditForTest(),
-        localSessionDeliveryFailures: () => readLocalSessionDeliveryFailuresForTest(),
-        clearLocalSessionDeliveryFailures: () => clearLocalSessionDeliveryFailuresForTest(),
-        // Test-only read surface for black-box session-TUI delivery diagnostics. This deliberately exposes
-        // only the selected identity/conversation mapping; production has no global probe.
-        localSessionDeliveryOwner: (input: { agentUserId: string; sessionId?: string }) => ({
-          liveSessionId: localSessionDeliveryTarget.liveSessionIdByAgent(input.agentUserId),
-          deliveryKeyForSession: input.sessionId
-            ? localSessionDeliveryTarget.deliveryKeyForSession?.(input.sessionId) ?? null
-            : null,
-          emdashBindings: emdashAgentRegistry.listBindingsForTest()
-            .filter((binding) => binding.guguAgentUserId === input.agentUserId)
-            .map((binding) => ({ sessionId: binding.sessionId })),
-          opencodeServeAttachBinding: (() => {
-            const sessionId = opencodeServeAttachSessionDelivery.liveSessionIdByAgent(input.agentUserId)
-            return sessionId
-              ? {
-                  sessionId,
-                  deliveryKeyForSession: opencodeServeAttachSessionDelivery.deliveryKeyForSession?.(sessionId) ?? null,
-                }
-              : null
-          })(),
-        }),
-        // Write a local roster record (GUGU_HOME/agents) so a service-role-created agent's real
-        // agent.deliver passes the dispatcher's findLocalAgentByGuguUserId gate and reaches the
-        // session-page bridge without dispatching an on-device agent.create command. Test-only.
-        createLocalAgentRecord: (rec: { gugu_user_id: string; name: string; agent_type: string; path: string }) =>
-          createAgent(
-            { name: rec.name, agent_type: rec.agent_type, path: rec.path, gugu_user_id: rec.gugu_user_id, prompt: '' },
-            process.env,
-          ),
-        // Invoke the real session-page bridge directly so the negative beat can deterministically assert
-        // fail-loud behavior for an agent with no live local session-page runtime.
-        injectViaWrappedBridge: async (input: { agentUserId: string; text: string }) => {
-          const bridge = createDeviceSessionpageBridge()
-          if (!bridge.injectAgentInbox) throw new Error('session-page bridge has no injection entry')
-          return bridge.injectAgentInbox({ agentUserId: input.agentUserId, text: input.text })
-        },
-      }
+      installSessionTestHooks({ emdash, createDeviceSessionpageBridge })
     }
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
