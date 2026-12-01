@@ -574,6 +574,7 @@ export const kimiSessionBundleDescriptor = {
    *    (`bootstrapService.ts:45-49`)、`config.toml` / `mcp.json` / `plugins/` /
    *    `skills/` / `agents/` / `logs/`。导入按组复制配置；凭据与历史分别排除。
    */
+  skills: { configRoot: ['skills'], home: ['.agents/skills'], project: ['.kimi-code/skills', '.agents/skills'], evidence: 'MoonshotAI/kimi-code@243f3483 packages/agent-core-v2/src/features/skill/catalog/skillRoots.ts:8-11.' },
   configRoot: {
     importGroups: [
       { id: 'settings', paths: [{ path: 'config.toml', omitKeys: ['hooks'] }], evidence: 'Kimi bootstrap reads configuration from config.toml.' },

@@ -31,12 +31,12 @@ const snapshot = (over: Partial<AssistantShellSnapshot> = {}): AssistantShellSna
 
 installAssistantShellBridge()
 const bridge = readAssistantShellBridge()!
-const actions = { renameAssistant: vi.fn(async () => undefined), openLook: vi.fn(), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
+const actions = { renameAssistant: vi.fn(async () => undefined), archive: vi.fn(async () => undefined), openModel: vi.fn(), refreshCloud: vi.fn(), advanceSetup: vi.fn() } satisfies AssistantShellActions
 
 /** Every entry a screen could be opened by: the settings sections, the agent archive, the agent settings tabs. */
 const opened: string[] = []
 window.addEventListener(UI_EVENTS.openSettings, (event) => opened.push(`settings:${(event as CustomEvent<{ section: string }>).detail.section}`))
-const entries = () => [...opened, ...actions.archive.mock.calls.map(() => 'close'), ...actions.openLook.mock.calls.map(() => 'look'), ...actions.openModel.mock.calls.map(() => 'model'),
+const entries = () => [...opened, ...actions.archive.mock.calls.map(() => 'close'), ...actions.openModel.mock.calls.map(() => 'model'),
   ...actions.advanceSetup.mock.calls.map(([next]) => `advance:${next}`), ...actions.renameAssistant.mock.calls.map(() => 'rename'), ...actions.refreshCloud.mock.calls.map(() => 'refresh')]
 
 beforeEach(() => {
@@ -47,7 +47,7 @@ beforeEach(() => {
 })
 
 describe('each screen opens by its existing entry, and nothing else', () => {
-  const ENTRY = { close: 'close', look: 'look', model: 'model', devices: 'settings:devices' } as const
+  const ENTRY = { close: 'close', model: 'model', devices: 'settings:devices' } as const
 
   // The assistant's own pages (setup, settings, move, connected apps, projects) go over the App's panel, never
   // Settings (owner 11-12); `health` (49) is a phone's own page: main answers `unsupported` on a
@@ -59,7 +59,7 @@ describe('each screen opens by its existing entry, and nothing else', () => {
     expect(entries()).toEqual([ENTRY[screen as keyof typeof ENTRY]])
   })
 
-  it('the shell\'s screens are exactly these four; the assistant\'s own pages go over the App\'s panel, health is a phone\'s', () => {
+  it('the shell\'s screens are exactly these three; the assistant\'s own pages go over the App\'s panel, health is a phone\'s', () => {
     expect([...SHELL_SCREENS].sort()).toEqual(Object.keys(ENTRY).sort())
     expect(ASSISTANT_SCREENS.filter(isAssistantLayerScreen)).toEqual(['setup', 'move', 'connected-apps', 'settings', 'projects'])
     expect(ASSISTANT_SCREENS).toContain('health')
@@ -79,9 +79,8 @@ describe('each screen opens by its existing entry, and nothing else', () => {
     expect(entries()).toEqual([])
   })
 
-  it('look and model wait for the shell\'s settings: refused, not dropped, while they are not there', () => {
+  it('model waits for the shell\'s settings: refused, not dropped, while they are not there', () => {
     bridge.setActions(null)
-    expect(() => openAssistantScreen('look', OWNER)).toThrow()
     expect(() => openAssistantScreen('model', OWNER)).toThrow()
     expect(entries()).toEqual([])
   })
@@ -149,12 +148,6 @@ describe('the snapshot an App may see', () => {
     // A face that is not the host's own small image is not passed on.
     expect(appAssistantStatusOf(snapshot(), `https://storage.example/avatars/${ASSISTANT}.png`).avatar).toBeNull()
     expect(appAssistantStatusOf(snapshot(), FACE).avatar).toBe(FACE)
-  })
-
-  it('says the theme hue of its bird, none for a photo face or before it is found', () => {
-    expect(appAssistantStatusOf(snapshot({ assistant: { ...snapshot().assistant!, avatar: null } }), null).tint).toEqual(expect.any(Number))
-    expect(appAssistantStatusOf(snapshot({ assistant: { ...snapshot().assistant!, avatar: 'https://storage.example/a.png' } }), null).tint).toBeNull()
-    expect(appAssistantStatusOf(snapshot({ assistantState: 'loading' }), null).tint).toBeNull()
   })
 
   it('says unreadable apart from none and loading, with no name or face until found', () => {

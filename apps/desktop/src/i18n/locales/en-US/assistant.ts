@@ -546,7 +546,6 @@ export default {
     "modelNote": "Choose a model and whose quota it uses: your account or Gugu credits.",
 
     "whoNote": "Your personal assistant",
-    "look": "Look and character",
     "name": "Name",
     "save": "Save",
     "renameFailed": "Could not rename. Please try again.",

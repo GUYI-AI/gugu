@@ -112,7 +112,8 @@ export default {
     "names": {
       "agents": "agents",
       "apps": "apps",
-      "connectors": "connectors"
+      "connectors": "connectors",
+      "skills": "skills"
     },
     "searchLocal": "Search installed {{section}}",
     "searchRemote": "Search {{section}} on {{device}}",
@@ -130,7 +131,30 @@ export default {
     "offlineStatus": "Offline",
     "sectionsBack": "Back to Connectors",
     "connectorEditFailed": "Could not save the connector settings. Try again.",
-    "manageConnections": "Manage connections"
+    "manageConnections": "Manage connections",
+    "projects": "Projects",
+    "readOnly": "Read only",
+    "projectNote": "In {{project}}, {{section}} are read by each agent itself and stay out of the shared list on {{device}}.",
+    "appSkills": "Skills from Apps · managed in each App",
+    "librarySkills": "Skill library",
+    "appSkillsFailed": "Couldn't read the skills Apps bring",
+    "projectRootFolder": "Root folder · {{path}}",
+    "projectAttachedFolder": "Attached folder · {{path}}",
+    "searchProject": "Search {{section}} in {{project}}",
+    "projectReaders": "Read by {{names}} · {{root}}",
+    "projectMcpReaders": "Read by {{names}} · {{target}}",
+    "addSkill": "Add skill",
+    "addSkillFailed": "This folder has no usable SKILL.md (it needs a name and a description).",
+    "skillEditFailed": "Could not save the skill setting. Try again.",
+    "source": {
+      "harness": "Linked from {{names}}'s skills folder",
+      "shared": "Linked from the shared folder {{root}} ({{names}} read it themselves)",
+      "folder": "Linked from {{path}}",
+      "imported": "Copy imported from {{from}}",
+      "app": "Connected app",
+      "mcp": "Added by you · {{target}}"
+    },
+    "importedFrom": { "chatgpt": "ChatGPT", "unknown": "an outside source" }
   },
   "agentHome": {
   "sourceUnavailable": "The terminal configuration on this machine cannot be read.",

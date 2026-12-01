@@ -39,7 +39,6 @@ export const PHONE_ASSISTANT_SCREENS = {
   setup: { section: 'profile', page: 'settings' },
   move: null,
   close: { confirm: 'close' },
-  look: { section: 'profile', page: 'look' },
   model: { section: 'profile', page: 'settings:aimodel' },
   devices: { section: 'profile', page: 'devices' },
   'connected-apps': { connectors: true },
