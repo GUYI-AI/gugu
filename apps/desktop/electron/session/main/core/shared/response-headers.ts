@@ -15,7 +15,7 @@ export function setResponseHeader(headers: ResponseHeaders, name: string, value:
   headers[name] = value;
 }
 
-export function deleteResponseHeader(headers: ResponseHeaders, name: string): void {
+function deleteResponseHeader(headers: ResponseHeaders, name: string): void {
   for (const key of Object.keys(headers)) {
     if (key.toLowerCase() === name.toLowerCase()) delete headers[key];
   }
