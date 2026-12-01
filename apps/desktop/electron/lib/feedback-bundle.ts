@@ -6,7 +6,7 @@ import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
 import { currentTaskLogFile } from '../sessionpage/host-api/feedback-bundle'
 import { journalTurns } from '../sessionpage/host-api/feedback-bundle'
-import { locateRow, readSessionRow } from '../sessionpage/host-api/feedback-bundle'
+import { sessionRecordFile } from '../sessionpage/host-api/feedback-bundle'
 
 /** The diagnostics bundle, gzipped; logs give way first. The window screenshot has its own cap. */
 const BUNDLE_MAX_BYTES = 3 * 1024 * 1024
@@ -76,14 +76,10 @@ async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */
 async function readRecordLines(sessionId: string, span: FeedbackWindow) {
-  const row = readSessionRow(sessionId)
-  const location = row ? locateRow(row) : null
-  if (!location?.supported) return null
-  const { createSessionRecordSource } = await import('@gugu/session-core/session-record')
-  const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null)
-  if (!path?.endsWith('.jsonl')) return null
-  const lines = linesWithin(await readTail(path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
-  return { harness: location.locator.harness, file: basename(path), lines }
+  const record = await sessionRecordFile(sessionId)
+  if (!record) return null
+  const lines = linesWithin(await readTail(record.path, recordTime, span.record.from), recordTime, span.record).map(redactAll)
+  return { harness: record.harness, file: basename(record.path), lines }
 }
 
 function recordTime(line: string): number | undefined {
