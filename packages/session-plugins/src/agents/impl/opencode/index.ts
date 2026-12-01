@@ -32,7 +32,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  */
 export const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
 import { icon } from './icon';
 import { opencodeSubscription } from './subscription';
@@ -260,7 +260,7 @@ export const provider = registerPluginBehavior(plugin, {
   },
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
-    catalogProbeOverlay: opencodeFamilyCatalogProbeOverlay,
+    catalogProbeOverlay: opencodeCatalogProbeOverlay,
     async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {
       const endpoint = sourceSession.providerSessionEndpoint?.replace(/\/$/, '')
       if (endpoint) {

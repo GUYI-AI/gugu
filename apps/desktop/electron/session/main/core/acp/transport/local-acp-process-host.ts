@@ -1,6 +1,6 @@
 import { diskFileStamp } from '@gugu/session-core/exec';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { assertSessionRuntimeCompatible } from '@main/core/agents/session-runtime-compatibility';
+import { resolveSessionRuntimeCompatible } from '@main/core/agents/session-runtime-compatibility';
 import { composeAgentSpawnEnv, type AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
 import { resolveAgentExecutable } from '@main/core/sessions/impl/resolve-agent-executable';
@@ -56,13 +56,13 @@ export const localLaunchProbeContext = new LocalExecutionContext();
  */
 export async function resolveLocalAcpSpawnContext(
   providerId: string
-): Promise<{ cli: string; agentEnv: Record<string, string>; runContext: AgentRunContext }> {
+): Promise<{ cli: string; agentEnv: Record<string, string>; runContext: AgentRunContext; harnessVersion: string | null }> {
   const plugin = getPlugin(providerId);
   // 聊天(ACP)腿与模型清单探针都是 acp 那条腿的程序。
   const runContext = await resolveLocalAgentRunContext(providerId, { role: 'acp' });
   if (runContext.cli.kind === 'unresolved') throw new Error(runContext.cli.message);
 
-  const compatibleCli = await assertSessionRuntimeCompatible({
+  const compatible = await resolveSessionRuntimeCompatible({
     providerId,
     surface: 'acp',
     descriptor: plugin.capabilities.sessionBundle,
@@ -75,5 +75,5 @@ export async function resolveLocalAcpSpawnContext(
     runtimeExecutable: runContext.runtimeExecutable,
   });
 
-  return { cli: compatibleCli, agentEnv: composeAgentSpawnEnv(runContext), runContext };
+  return { cli: compatible.executable, agentEnv: composeAgentSpawnEnv(runContext), runContext, harnessVersion: compatible.harnessVersion };
 }
