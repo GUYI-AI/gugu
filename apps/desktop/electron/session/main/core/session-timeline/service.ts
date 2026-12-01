@@ -10,7 +10,7 @@ import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answ
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
-import { indexedTurnCount, indexSessionRecord, prepareSessionIndex } from '../session-index/session-index';
+import { indexSessionRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -109,6 +109,7 @@ export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './se
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
 export { syncAsked } from './asked-sync';
+export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
 
@@ -533,20 +534,6 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
-}
-
-/** Runtime decisions use the authoritative open timeline before falling back to the derived facts. */
-export async function sessionHasRecordedTurn(conversationId: string): Promise<boolean> {
-  const entry = entries.get(conversationId);
-  if (entry && !entry.standIn) return entry.timeline.getSnapshot({ limit: 1 }).turns.length > 0;
-  await prepareSessionIndex();
-  if (indexedTurnCount(conversationId) > 0) return true;
-  const row = readSessionRow(conversationId, { includeArchived: true });
-  if (!row) return false;
-  const source = indexSource(row, locateRow(row));
-  if (!source.locator && !source.journal) return false;
-  await indexSessionRecord(conversationId, source);
-  return indexedTurnCount(conversationId) > 0;
 }
 
 /** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */
