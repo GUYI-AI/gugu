@@ -8,6 +8,7 @@ import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useChatSummariesSelect } from '@/lib/chatSummariesBridge'
 import { MessageSquare, Search } from '@/lib/icons'
 import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList'
+import { matchRanges } from '@shared/core/search'
 import { sidebarStore } from '@renderer/lib/stores/app-state'
 import { Shortcut } from '@renderer/lib/ui/shortcut'
 import { sessionAgentBindings } from '../sessions/stores/session-agent-bindings'
@@ -46,6 +47,19 @@ export function PanelHints({ hints, end }: { hints: readonly { keys: readonly Ho
       {end && hint(end, 'ml-auto flex items-center gap-1')}
     </div>
   )
+}
+
+/** A row's text with the typed words marked, in both panels' rows (names, tasks, hits). */
+export function Highlighted({ text, query }: { text: string; query: string }): ReactNode {
+  const parts: ReactNode[] = []
+  let at = 0
+  for (const { start, end } of matchRanges(text, query)) {
+    if (start > at) parts.push(text.slice(at, start))
+    parts.push(<mark key={start} className="rounded-[2px] bg-[var(--accent-tint-row)] px-px text-inherit">{text.slice(start, end)}</mark>)
+    at = end
+  }
+  parts.push(text.slice(at))
+  return parts
 }
 
 /** One result: its face, its name (and a second line when it has one); a Ctrl/Cmd click opens it beside. */

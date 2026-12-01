@@ -10,7 +10,7 @@ import { ONE_LIST_AVATAR_PX } from '@/lib/sidebarOneList';
 import type { SearchItem } from '@shared/core/search';
 import { isAssistantSession } from '@renderer/features/assistant/assistant-lineage';
 import { openGlobalSearch } from '@renderer/features/global-search/search-session';
-import { ChatFace, FIELD_INPUT_CLASS, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, TaskFace } from '@renderer/features/global-search/search-panel-parts';
+import { ChatFace, FIELD_INPUT_CLASS, Highlighted, PANEL_CLASS, PanelHints, PersonFace, ResultRow, SearchFieldRow, TaskFace } from '@renderer/features/global-search/search-panel-parts';
 import { asMounted, getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
@@ -150,7 +150,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
           // Only the read's rows are dimmed while stale: the names and the search-messages row are the current words'.
           <div key={row.id} className={row.read && stale ? 'gg-stale' : undefined}>
             {row.section && rows[index - 1]?.section !== row.section ? <SectionLabel>{row.section}</SectionLabel> : null}
-            <ResultRow id={row.id} testId="go-to-row" face={row.face} title={row.title} subtitle={row.subtitle} selected={row.id === selected}
+            <ResultRow id={row.id} testId="go-to-row" face={row.face} title={<Highlighted text={row.title} query={search} />} subtitle={row.subtitle} selected={row.id === selected}
               onSelect={() => { if (row.id !== selected) setSelectedId(row.id); }} onOpen={(beside) => open(row, beside)} />
           </div>
         ))}
