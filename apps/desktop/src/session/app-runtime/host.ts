@@ -71,6 +71,8 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
   onVoiceNote?(handler: (watchId: string, event: import('@shared/extensions/voice-note-session').AppVoiceNoteEvent) => void): () => void;
   onSchedulesChanged?(handler: (binding: string) => void): () => void;
   taskMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;
+  /** The same call as `taskMessage`, under the session word. */
+  sessionMessage?(args: { intent: 'pause' | 'continue' }): Promise<void>;
   readonly sessions?: {
     index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
     read(options: AppSessionReadOptions): Promise<AppSessionRead>;
