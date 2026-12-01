@@ -3,7 +3,6 @@ import { replica } from '@/lib/replica'
 import { fetchInstalledApps, LOCAL_HOST, type InstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
 import type { ExtensionManifest } from '@/session/shared/extensions/manifest'
 import { extensionsInventoryChangedChannel } from '@/session/shared/extensions/marketEvents'
-import type { ComposerActionView } from '@/session/shared/extensions/composer-actions'
 import type { GrantedSurfaceBinding, StoredUnreadBinding } from '@/session/shared/extensions/unread-binding'
 
 // #1925 / #1927 What main grants this account's Apps over its conversations. Not persisted: an authority stamp is checked again.
@@ -55,23 +54,4 @@ export const appUnreadBindings = replica({
   },
   fresh: Infinity,
   watch: { start: () => events.on(extensionsInventoryChangedChannel, () => { void appUnreadBindings.refresh() }) },
-})
-
-export const appComposerActions = replica({
-  name: 'appComposerActions',
-  scope: 'account',
-  networkMode: 'always',
-  read: async (owner: string, extensionId: string, authority: string): Promise<ComposerActionView[]> => {
-    const result = await rpc.extensions.conversationComposerActions({ ownerId: owner, extensionId, authority })
-    if (!result.success) throw new Error(result.error)
-    return result.data.actions
-  },
-  fresh: Infinity,
-  // A note naming no App may be about any of them.
-  watch: {
-    group: (extensionId) => extensionId,
-    start: (_owner, extensionId) => events.on(extensionsInventoryChangedChannel, (note?: { extensionId?: string }) => {
-      if (!note?.extensionId || note.extensionId === extensionId) void appComposerActions.refresh(extensionId)
-    }),
-  },
 })

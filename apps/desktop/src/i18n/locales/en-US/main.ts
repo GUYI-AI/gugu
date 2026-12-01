@@ -684,10 +684,6 @@ export default {
     "sendFailed": "Could not send the code. Try again.",
     "verifyFailed": "Could not verify the code. Try again."
   },
-  "assistantRules": {
-    "stuckTitle": "Gugu cannot start",
-    "stuckBody": "Gugu requires the Gugu Assistant App, which could not be installed or is turned off. Startup continues automatically when you are online or the App is turned on again."
-  },
   "brand": {
     "name": "Gugu"
   },

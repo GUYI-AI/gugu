@@ -1,16 +1,10 @@
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { useTranslation } from 'react-i18next'
-import '../../i18n/registerAssistantCatalog'
 import { ChatAreaPanel } from '../ChatAreaPanel'
 import type { AssistantChatHandlers } from '../assistant/AssistantChatSlot'
-import { Plus } from '../../lib/icons'
 import { useReportChatOnScreen } from '../../lib/onScreenChat'
 import { installShellSlots, readShellSlots } from '../../lib/shellSlots'
 import { APP_CONVERSATION_SLOT_PREFIX, installAppConversationSurfaceBridge, noteAppConversationDrawn, publishAppConversationSurfaces } from '../../lib/appConversationSurfaceBridge'
-import { readAssistantShellBridge, type AssistantShellAssistant } from '../../lib/assistantShellBridge'
 import { useAuth } from '../../store/auth'
-import { useAppComposerEntries } from './appComposerActions'
-import { AppComposerRow } from './AppComposerRow'
 import { portalToPaneSlot } from './paneSlotPortal'
 import { useStoreValueBy } from '../../store/chatContext'
 import { LOCAL_HOST, useInstalledApps } from '@/session/renderer/features/extensions/installed-extensions'
@@ -21,11 +15,6 @@ installShellSlots()
 installAppConversationSurfaceBridge()
 
 const EMPTY: ReadonlyMap<string, HTMLElement> = new Map()
-// The built-in assistant's chat face (AssistantChatSlot), without its typing line. The 「+」 holds what the App declares for
-// the person's own assistant chat (API 48, appComposerActions.tsx), run by the host. Over that chat (46's `header`, main's
-// word) the composer says what the built-in's did, 「和<its name>聊天」, the name read as the host's row reads it, and the row
-// above it has the App's capsule (AppComposerRow).
-const noop = () => () => undefined
 
 /**
  * #1925 An App's main page beside the conversation its binding is bound to: the shell's half. Which conversation may be
@@ -68,9 +57,7 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
   const candidates = placing.flatMap((manifest) => {
     const binding = current?.bindings[manifest.id]
     if (!binding || lapsed.includes(manifest.id)) return []
-    // 46: the host's row above it, only as main verified it for this read (declared, and the account's own assistant chat).
-    const header = binding.header === 'assistant' && manifest.contributes.conversationSurface?.header === 'assistant' ? 'assistant' : null
-    return binding.ownerId === ownerId && binding.name === manifest.contributes.conversationSurface?.binding ? [[manifest.id, binding.chatId, binding.authority, header] as const] : []
+    return binding.ownerId === ownerId && binding.name === manifest.contributes.conversationSurface?.binding ? [[manifest.id, binding.chatId, binding.authority] as const] : []
   })
   // Still in it: the chat list is the account's own membership, as the rail's unread source reads it.
   const wantedChats = candidates.map(([, chatId]) => chatId)
@@ -78,13 +65,10 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
     (store) => store.chats.filter((chat) => wantedChats.includes(chat.id)).map((chat) => chat.id))
   const signature = JSON.stringify(candidates.filter(([, chatId]) => present.includes(chatId)))
   // The signature is the dependency: a new object only when what may be drawn, or its authority, changed.
-  const drawable = useMemo(() => new Map((JSON.parse(signature) as [string, string, string, 'assistant' | null][]).map(([id, chatId, authority, header]) => [id, { chatId, authority, header }])), [signature])
+  const drawable = useMemo(() => new Map((JSON.parse(signature) as [string, string, string][]).map(([id, chatId, authority]) => [id, { chatId, authority }])), [signature])
   useEffect(() => {
-    publishAppConversationSurfaces(
-      Object.fromEntries([...drawable].map(([id, { chatId }]) => [id, chatId])),
-      Object.fromEntries([...drawable].flatMap(([id, { header }]) => (header && ownerId ? [[id, { kind: header, ownerId }]] : []))),
-    )
-  }, [drawable, ownerId])
+    publishAppConversationSurfaces(Object.fromEntries([...drawable].map(([id, { chatId }]) => [id, chatId])))
+  }, [drawable])
   useEffect(() => () => publishAppConversationSurfaces({}), [])
 
   const slots = readShellSlots()
@@ -98,45 +82,21 @@ export function AppConversationSurfaceHost({ visible, ...handlers }: {
         if (!key.startsWith(APP_CONVERSATION_SLOT_PREFIX)) return []
         const surface = drawable.get(key.slice(APP_CONVERSATION_SLOT_PREFIX.length))
         // Keyed by its authority too: the same conversation under a new grant, choice or installation is drawn anew.
-        return surface && ownerId ? [portalToPaneSlot(<AppConversationColumn chatId={surface.chatId} viewportKey={key} visible={visible} ownerId={ownerId}
-          extensionId={key.slice(APP_CONVERSATION_SLOT_PREFIX.length)} authority={surface.authority} ownAssistant={surface.header === 'assistant'} {...handlers} />, element, `${key}#${surface.authority}`)] : []
+        return surface && ownerId ? [portalToPaneSlot(<AppConversationColumn chatId={surface.chatId} viewportKey={key} visible={visible} {...handlers} />, element, `${key}#${surface.authority}`)] : []
       })}
     </>
   )
 }
 
 /**
- * The assistant the shell has for this account, when `chatId` is its private chat (as the host's row above it reads it,
- * app-conversation-frame.tsx): else null — another account's, still being read, or another chat.
+ * The native conversation in the column: seen only while the slot is up and the session page is on screen — the one rule
+ * read confirmation follows there. Opening the App does not confirm anything.
  */
-function useOwnAssistant(ownerId: string, chatId: string, verified: boolean): AssistantShellAssistant | null {
-  const bridge = readAssistantShellBridge()
-  const snapshot = useSyncExternalStore(bridge?.subscribe ?? noop, () => bridge?.getSnapshot() ?? null)
-  return verified && snapshot?.ownerId === ownerId && snapshot.chatId === chatId ? snapshot.assistant : null
-}
-
-/**
- * The native conversation in the column, as the built-in assistant's (AssistantChatSlot): seen only while the slot is up and
- * the session page is on screen — the one rule read confirmation follows there. Opening the App does not confirm anything.
- * `ownAssistant`: main verified it is the account's own assistant chat and the App declared the host's row over it (46).
- */
-const AppConversationColumn = memo(function AppConversationColumn({ chatId, viewportKey, visible, ownerId, extensionId, authority, ownAssistant, ...handlers }: {
-  chatId: string; viewportKey: string; visible: boolean; ownerId: string; extensionId: string; authority: string; ownAssistant: boolean
+const AppConversationColumn = memo(function AppConversationColumn({ chatId, viewportKey, visible, ...handlers }: {
+  chatId: string; viewportKey: string; visible: boolean
 } & AssistantChatHandlers) {
-  const { t } = useTranslation('assistant')
   useReportChatOnScreen(visible ? chatId : null)
   // A draft for this chat (`gugu.dispatch`) lands in this composer while it is drawn: the chat need not come up (MainLayout).
   useEffect(() => noteAppConversationDrawn(chatId), [chatId])
-  const { menu: attachMenu, chip } = useAppComposerEntries({ ownerId, extensionId, authority, chatId })
-  const own = useOwnAssistant(ownerId, chatId, ownAssistant)
-  const assistantId = own?.id ?? null
-  const name = own?.display_name ?? null
-  const chrome = useMemo(() => ({
-    attachGlyph: <Plus />, attachMenu,
-    ...(assistantId && name ? {
-      placeholder: t('chat.placeholder', { name }),
-      composerHeader: <AppComposerRow assistant={{ id: assistantId, name }} chip={chip} />,
-    } : {}),
-  }), [attachMenu, assistantId, name, t, chip])
-  return <ChatAreaPanel chatId={chatId} viewportKey={viewportKey} hidden={!visible} chrome={chrome} {...handlers} />
+  return <ChatAreaPanel chatId={chatId} viewportKey={viewportKey} hidden={!visible} {...handlers} />
 })
