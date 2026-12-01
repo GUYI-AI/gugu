@@ -1204,11 +1204,6 @@ button, [role="button"] {
   --image-fg: #ffffff;
   /* 文档预览画的是白纸:文档内容本身按白页面排版,不随主题变。 */
   --paper: #ffffff;
-  /* 形象工坊浅色舞台上的星屑(白星星在浅底上看不见),原写在 AssistantLookPane.css,搬来不改值。 */
-  --gg-look-star-light: oklch(0.82 0.13 80);
-  --gg-look-star-glow-light: rgb(255 255 255 / 0.9);
-  /* 形象工坊色球左上角的高光:球是身体颜色画的立体球,高光是光源,不随主题变。搬来不改值。 */
-  --gg-look-orb-shine: rgb(255 255 255 / 0.95);
 }
 
 /* ChatBottomDock 的两个高度只落在 [data-chat-dock-reads] 上(@@@dock-height-rule):不继承,改一次只重算读它的那几个元素。 */
@@ -1217,12 +1212,6 @@ button, [role="button"] {
 /* The composer layer's height, written on the transcript's scroller and read there only (ChatRoot, assistant-task-chat.css):
    not inherited, so a change of the composer's height restyles the scroller, ❌ every row in it. */
 @property --chat-composer-slot-h { syntax: '<length>'; inherits: false; initial-value: 0px; }
-/* 形象工坊舞台跟着选中的身体颜色走,注册成 <color> 才能平滑过渡;initial-value 只能写字面值,所以注册放在这里。 */
-@property --gg-look-color {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: #f3e2c3;
-}
 
 textarea::placeholder,
 input::placeholder {

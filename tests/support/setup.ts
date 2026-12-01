@@ -22,11 +22,6 @@ vi.mock('lottie-web/build/player/lottie_light', async () => ({
   default: (await import('./lottie-player-stub')).lottiePlayerStub,
 }))
 
-// agent 头像的动效运行时同理不进单测进程:它的 rAF 循环在 jsdom 的残缺画布上会抛未捕获异常。机制见替身模块抬头。
-vi.mock('../../apps/desktop/src/components/assistantFigure/engine/runtime', async () => ({
-  runtime: (await import('./assistant-figure-runtime-stub')).assistantFigureRuntimeStub,
-}))
-
 // 这个 setup 同时服务两种环境:`gugu` project 的默认环境是 node(实测 463 个文件里 72% 从不碰 DOM,
 // 而每个 jsdom 文件要多付 ~335ms 的建环境开销),只有第一行写了 `// @vitest-environment jsdom`
 // 的文件才拿到 window。

@@ -1,15 +1,13 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { labelOfDisplayStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
-import type { AgentStatusLabel } from '@gugu/core/shared/agentStatusPresentation'
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { groupAvatarColorIndex, groupAvatarDefaultText, groupAvatarSvg, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
 import { faceImageUrl, identityFace } from '../lib/identityFace'
 import { useAvatarTheme } from '../lib/avatarTheme'
 import { AgentContactStatusMark } from './AgentContactStatusMark'
 import { agentStatusHasMark } from '@/lib/agentStatusMark'
-import { AssistantDefaultAvatar } from './assistant/AssistantDefaultAvatar'
-import { useAvatarIdentity, useIsAssistantAvatar } from '../lib/avatarIdentity'
+import { useAvatarIdentity } from '../lib/avatarIdentity'
 
 export interface AvatarProps {
   name: string
@@ -22,14 +20,6 @@ export interface AvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | number
   isAgent?: boolean
   agentStatus?: AgentDisplayStatus
-  // The assistant expresses the precise status with its 3D figure; other agents use the status badge.
-  statusLabel?: AgentStatusLabel
-  // 鼠标移上去小鸟就被拍一拍(只对会动的小鸟生效;照片 / 真人 / 群不变)。单聊头栏那只大头像用。
-  hoverPoke?: boolean
-  /** Extra drawing room for the assistant figure; layout and custom-photo size stay unchanged. */
-  canvasPaddingX?: number
-  // The assistant can use its still poster in dense rows. Ordinary agents are always static SVGs.
-  still?: boolean
   // A group or a project: `seed` is its id (the project group's chat id; a project with no group yet, its own). With no
   // picture of its own it shows the default face: that id's colour around the first characters of `name`.
   variant?: 'default' | 'group'
@@ -62,10 +52,6 @@ export function Avatar({
   size = 'md',
   isAgent,
   agentStatus,
-  statusLabel,
-  hoverPoke = false,
-  canvasPaddingX = 0,
-  still = false,
   variant = 'default',
   imageMatteColor,
 }: AvatarProps) {
@@ -74,9 +60,8 @@ export function Avatar({
   const identityKey = (seed ?? '').trim()
   const identity = useAvatarIdentity(isAgent === undefined && variant !== 'group' ? identityKey : '')
   const agent = isAgent ?? (identity ? identity.type === 'agent' : undefined)
-  const assistant = useIsAssistantAvatar(identityKey)
   // Which face this is: lib/identityFace.ts decides it for every surface; this component only draws it.
-  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human', assistant })
+  const face = identityFace({ id: identityKey, avatar: avatarUrl, type: variant === 'group' ? 'group' : agent === undefined ? undefined : agent ? 'agent' : 'human' })
   const url = face.kind === 'picture' || face.kind === 'human' || face.kind === 'agent' ? faceImageUrl(face, 'avatar', theme) : null
   // @@@1482 url 变化时在 render 期重置加载失败态（React 官方「按 prop 变化调整 state」模式，非 useEffect）：
   // 新 url 的第一帧就不带上一张图的失败态，不会先闪一下空态。
@@ -147,7 +132,6 @@ export function Avatar({
   // loses its click.
   const groupFace = face.kind === 'group'
   const groupFaceMarkup = useMemo(() => (groupFace ? { __html: groupAvatarSvg({ ...groupAvatarThemeColors(groupAvatarColorIndex(identityKey)), text: groupAvatarDefaultText(name), px, label: name }) } : undefined), [groupFace, identityKey, name, px])
-  const animatedAssistant = face.kind === 'assistant' && !still
 
   // 脸(上传图 / 默认脸 / 空态)一律不挂原生 title:头像常被放进别人的悬停浮层(账号 Hint、
   // 运行中 agent 的预览卡),名字由外层自己说,挂了就是两个浮层叠在一起。读屏的名字在 alt。
@@ -168,9 +152,6 @@ export function Avatar({
       ) : groupFace ? (
         <span data-group-face style={{ width: px, height: px, flexShrink: 0, display: 'block' }}
           dangerouslySetInnerHTML={groupFaceMarkup} />
-      ) : face.kind === 'assistant' ? (
-        <AssistantDefaultAvatar id={face.id} avatar={face.avatar} name={name} size={px} still={still} hoverPoke={hoverPoke} canvasPaddingX={canvasPaddingX}
-          state={statusLabel ?? (agentStatus ? labelOfDisplayStatus(agentStatus) : null)} />
       ) : (
         <span
           data-avatar-empty
@@ -179,7 +160,7 @@ export function Avatar({
           style={emptyStyle}
         />
       )}
-      {agentStatus && !animatedAssistant ? (
+      {agentStatus ? (
         <AgentStatusCorner status={agentStatus} avatarSize={px} />
       ) : null}
     </div>
