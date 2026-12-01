@@ -1946,6 +1946,23 @@ async function ownerPinnedChatIds(deps) {
   return new Set((Array.isArray(rows) ? rows : []).map((row) => row.chat_id))
 }
 
+function localAgentStatus(row) {
+  return { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' }
+}
+
+function cloudAgentStatus(result) {
+  const presence = result?.status === 'presence' ? result.presence : null
+  if (!presence) return null
+  return {
+    status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
+    detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
+    status_from: 'cloud',
+    status_at: presence.updated_at ?? null,
+    // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
+    host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
+  }
+}
+
 /**
  * agent 行的运行状态(core agentStatus 词表),两种来源写在行上:
  *   · `this_machine` —— 跑在这台机器上的 agent:宿主按 agent 的状态流(会话页状态写入者的输出)现读;
@@ -1965,7 +1982,7 @@ async function agentStatusReadings(deps, agentUserIds) {
       const local = await deps.context.runHostAction({ action: 'agent-status', agentUserIds })
       if (!Array.isArray(local)) throw new Error('host returned a non-list result')
       for (const row of local) {
-        readings.set(row.agentUserId, { status: row.status ?? null, detail: row.detail ?? null, status_from: 'this_machine' })
+        readings.set(row.agentUserId, localAgentStatus(row))
       }
     } catch (err) {
       problems.push(`this machine: ${err?.message ?? err}`)
@@ -1978,16 +1995,8 @@ async function agentStatusReadings(deps, agentUserIds) {
       const batch = await deps.restRpc('get_agent_presence_batch', { p_agent_user_ids: remote.slice(i, i + 200) }, 'identity')
       const results = batch?.results ?? {}
       for (const id of remote.slice(i, i + 200)) {
-        const presence = results[id]?.status === 'presence' ? results[id].presence : null
-        if (!presence) continue
-        readings.set(id, {
-          status: presence.session_archived_at ? 'archived' : presence.agent_status ?? null,
-          detail: presence.session_archived_at ? null : presence.agent_status_detail ?? null,
-          status_from: 'cloud',
-          status_at: presence.updated_at ?? null,
-          // 那台机器在不在线只看设备行(#5912:租约清扫者翻它,在线 / 离线的唯一来源)。
-          host_online: presence.device_status === 'online' ? true : presence.device_status === 'offline' ? false : null,
-        })
+        const reading = cloudAgentStatus(results[id])
+        if (reading) readings.set(id, reading)
       }
     } catch (err) {
       problems.push(`cloud presence: ${err?.message ?? err}`)
@@ -2309,27 +2318,38 @@ async function handleWebhook({ action, ...fields }, deps) {
   if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
 }
 
-async function handleGroup(args, deps) {
-  if (args.action === 'create') {
-    const name = typeof args.name === 'string' ? args.name.trim() : ''
-    if (!name) throw new Error('group_create: name cannot be empty')
-    if (args.members !== undefined && !Array.isArray(args.members)) throw new Error('group_create: members must be an array of typed addresses')
-    const ownerId = await currentAuthUserId(deps)
-    const resolved = await resolveRecipientAddresses(decodeRecipientList(args.members ?? [], 'members'), deps, 'members')
-    const ids = [...new Set([deps.context.agentId, ...resolved])].filter((id) => id !== ownerId)
-    if (ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) throw new Error('group_create: members must resolve to canonical identity UUIDs')
-    const users = await restGetInBatches(ids, (batch) => deps.restGet(
-      `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
-    ))
-    if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
-    return JSON.stringify(await createGroupWithInvitations({
-      rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
-    }, name, ownerId, deps.context.agentId, users))
-  }
-  if (args.action === 'list') {
-    const [groups, pinned] = await Promise.all([ownerGroupsAs(deps, deps.context.agentId, 'group_list'), ownerPinnedChatIds(deps)])
-    return groups.map((group) => ({ ...group, pinned: pinned.has(group.chat_id) }))
-  }
+async function createGroupFromTool(args, deps) {
+  const name = typeof args.name === 'string' ? args.name.trim() : ''
+  if (!name) throw new Error('group_create: name cannot be empty')
+  if (args.members !== undefined && !Array.isArray(args.members)) throw new Error('group_create: members must be an array of typed addresses')
+  const ownerId = await currentAuthUserId(deps)
+  const resolved = await resolveRecipientAddresses(decodeRecipientList(args.members ?? [], 'members'), deps, 'members')
+  const ids = [...new Set([deps.context.agentId, ...resolved])].filter((id) => id !== ownerId)
+  if (ids.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) throw new Error('group_create: members must resolve to canonical identity UUIDs')
+  const users = await restGetInBatches(ids, (batch) => deps.restGet(
+    `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
+  ))
+  if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
+  return JSON.stringify(await createGroupWithInvitations({
+    rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
+  }, name, ownerId, deps.context.agentId, users))
+}
+
+async function listGroupsFromTool(deps) {
+  const [groups, pinned] = await Promise.all([ownerGroupsAs(deps, deps.context.agentId, 'group_list'), ownerPinnedChatIds(deps)])
+  return groups.map((group) => ({ ...group, pinned: pinned.has(group.chat_id) }))
+}
+
+async function changeGroupMember(args, deps, admin, chatId) {
+  const listen = args.action === 'role' && args.listen_mode !== undefined
+  if (listen && args.role !== undefined) throw new Error('group_set_role: pass role or listen_mode, not both')
+  const [member] = listen && args.member === undefined ? [deps.context.agentId]
+    : await resolveRecipientAddresses(decodeRecipientList([args.member], 'member'), deps, 'member')
+  if (listen) return JSON.stringify(await admin.setListenMode(chatId, member, args.listen_mode))
+  return JSON.stringify(args.action === 'remove' ? await admin.remove(chatId, member) : await admin.setRole(chatId, member, args.role))
+}
+
+async function manageGroupFromTool(args, deps) {
   const admin = groupAdmin(deps)
   if (args.action === 'join-decide') return JSON.stringify(await admin.decideJoin(args.request_id, args.accept))
   if (args.action === 'announcement-update') return JSON.stringify(await admin.updateAnnouncement(args.announcement_id, {
@@ -2346,14 +2366,7 @@ async function handleGroup(args, deps) {
   if (await chatKindOf(deps, chatId) !== 'group') throw new Error(`group_${args.action}: chat_id must identify a group`)
   if (args.action === 'info') return JSON.stringify(await admin.info(chatId))
   if (args.action === 'leave') return JSON.stringify(await admin.remove(chatId, deps.context.agentId))
-  if (args.action === 'remove' || args.action === 'role') {
-    const listen = args.action === 'role' && args.listen_mode !== undefined
-    if (listen && args.role !== undefined) throw new Error('group_set_role: pass role or listen_mode, not both')
-    const [member] = listen && args.member === undefined ? [deps.context.agentId]
-      : await resolveRecipientAddresses(decodeRecipientList([args.member], 'member'), deps, 'member')
-    if (listen) return JSON.stringify(await admin.setListenMode(chatId, member, args.listen_mode))
-    return JSON.stringify(args.action === 'remove' ? await admin.remove(chatId, member) : await admin.setRole(chatId, member, args.role))
-  }
+  if (args.action === 'remove' || args.action === 'role') return changeGroupMember(args, deps, admin, chatId)
   if (args.action === 'join-requests') return admin.joinRequests(chatId)
   if (args.action === 'update') {
     const changes = { ...args.changes }
@@ -2368,6 +2381,12 @@ async function handleGroup(args, deps) {
     return JSON.stringify({ chat_id: chatId, avatar_url: url })
   }
   throw new Error(`gugu_group: unknown action ${args.action}`)
+}
+
+function handleGroup(args, deps) {
+  if (args.action === 'create') return createGroupFromTool(args, deps)
+  if (args.action === 'list') return listGroupsFromTool(deps)
+  return manageGroupFromTool(args, deps)
 }
 
 /** One invitation path for message_invite and members requested while creating a group. */
