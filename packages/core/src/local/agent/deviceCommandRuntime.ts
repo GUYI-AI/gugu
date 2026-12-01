@@ -220,8 +220,8 @@ export interface AgentRuntimeBridge {
   deliveryToolNames?(agentUserId: string): AgentDeliveryToolNames | null
   /** Declared admission tier for the mapped session-page transport. */
   deliveryTiming?(agentUserId: string): AgentInboxDeliveryTiming | null | Promise<AgentInboxDeliveryTiming | null>
-  /** #3641 该 agent 此刻的 provider 上下文标识(换新上下文 ⇒ 群规重达);报不出回 null。 */
-  deliveryContextKey?(agentUserId: string): string | null | Promise<string | null>
+  /** GUYI-AI/gugu-dev#1992 Keep a group-rules notice on the agent's session for its next turn; false = no session here. */
+  deferToAgentSession?(agentUserId: string, item: { id: string; key: string; text: string }): boolean | Promise<boolean>
   /**
    * 读者的注入口(conversation 键控权威在 host 侧):把一个已拼好的 provider 输入交给该 agent
    * 真正在跑的控制通道。判决归通道:accepted / not-live(映射在、会话冷)/ not-now(仅兼容
@@ -766,8 +766,8 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.deliveryTiming
       ? { deliveryTiming: (agentUserId: string) => bridge.deliveryTiming!(agentUserId) }
       : {}),
-    ...(bridge.deliveryContextKey
-      ? { deliveryContextKey: (agentUserId: string) => bridge.deliveryContextKey!(agentUserId) }
+    ...(bridge.deferToAgentSession
+      ? { deferToAgentSession: (agentUserId: string, item: { id: string; key: string; text: string }) => bridge.deferToAgentSession!(agentUserId, item) }
       : {}),
     ...(input.fetchThreadMessages ? { fetchThreadMessages: input.fetchThreadMessages } : {}),
     ...(input.resolveGuguIds ? { resolveGuguIds: input.resolveGuguIds } : {}),

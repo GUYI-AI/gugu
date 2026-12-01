@@ -118,8 +118,8 @@ export async function authorizedPhoneArtifact({ agent, job, store, authorize }, 
     return { file, bytes }
 }
 
-export function phoneFileTools({ agent, job, cloud, store, env, authorize, emit }) {
-  const access = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneFileTools({ agent, job, cloud, store, authorize, emit }) {
+  const access = createPhoneChatAccess({ agent, cloud, store })
   const files = createNodeFileResolver(join(store.directory, 'file-cache'), () => cloud.attachmentEndpoint())
   const artifact = (path) => authorizedPhoneArtifact({ agent, job, store, authorize }, path)
   /** A folder file that is a live text file, as it is now: its text from the file service with its stamp (null otherwise). */

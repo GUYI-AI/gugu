@@ -101,7 +101,7 @@ test('file sending declares the file in its commit (agent sender, stable message
   const fx = await fixture()
   const checked = []
   try {
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: { GUGU_HOME: fx.root }, authorize: async (groups, artifact) => { checked.push([groups, artifact.permissionRequirements]) }, emit: () => undefined }).find((item) => item.name === 'message_send_file')
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, artifact) => { checked.push([groups, artifact.permissionRequirements]) }, emit: () => undefined }).find((item) => item.name === 'message_send_file')
     const args = { chat_id: chatId, file_path: fx.artifact.data.file_path, to_user_ids: [`user:${ownerId}`] }
     const sent = await tool.execute('first', args)
     await tool.execute('retry', args)
@@ -128,7 +128,7 @@ test('unregistered paths, changed bytes and permission revocation before commit 
   const fx = await fixture()
   try {
     let checks = 0
-    const tools = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: { GUGU_HOME: fx.root }, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked'), { code: 'os_permission' }) }, emit: () => undefined })
+    const tools = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked'), { code: 'os_permission' }) }, emit: () => undefined })
     const send = tools.find((item) => item.name === 'message_send_file')
     await assert.rejects(send.execute('unknown', { chat_id: chatId, file_path: '/etc/hosts' }), /registered/)
     await assert.rejects(send.execute('revoked', { chat_id: chatId, file_path: fx.artifact.data.file_path }), /permission revoked/)
@@ -148,7 +148,7 @@ test('attachment download ignores an untrusted body URL and requires message ACL
     fx.cloud.chat = { from: () => { throw new Error('read as the agent, not with the owner\'s token') } }
     const endpoint = await fx.cloud.attachmentEndpoint()
     fx.cloud.attachmentEndpoint = async () => ({ ...endpoint, fetch: async (url, init) => { fx.requests.push([String(url), init]); return json({ status: 'gone', sha256: null }) } })
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined }).find((item) => item.name === 'message_download_file')
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((item) => item.name === 'message_download_file')
     await assert.rejects(tool.execute('unsafe', { source_message_id: 'msg:4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }), /deleted or not visible/)
     assert.deepEqual(fx.requests.map(([url]) => url), ['https://files.invalid/functions/v1/attachments/file-resolve'])
     assert.deepEqual(JSON.parse(fx.requests[0][1].body), { ref: { message_id: '4f6dac4f-a3f2-48da-9876-d3a4567d8b64' }, as: agent.agentUserId })
@@ -172,7 +172,7 @@ test('the message authority downloads the verified original even when its body c
       if (String(url).endsWith('/file-download')) { assert.equal(JSON.parse(init.body).as, agent.agentUserId); return json({ ...revision, download_id: 'download', url: 'https://storage.invalid/original' }) }
       assert.equal(String(url), 'https://storage.invalid/original'); assert.equal(init?.headers?.Authorization, undefined); return new Response(bytes)
     } })
-    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'message_download_file')
+    const tool = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find(item => item.name === 'message_download_file')
     const original = (await tool.execute('original', { source_message_id: `msg:${id}` })).details
     assert.deepEqual(await readFile(original.file_path), bytes)
     assert.equal(original.sha256, revision.sha256)
@@ -190,7 +190,7 @@ test('task text reads only its registered intact artifact, with explicit Unicode
     await writeFile(path, bytes)
     const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'task-upload.txt', mime_type: 'text/plain', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), permissionRequirements: [proof] } })
     const checked = []
-    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async (groups, file) => { checked.push([groups, file.permissionRequirements]) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
     const first = (await read.execute('first', { file_path: registered.file_path, limit: 4 })).details
     const next = (await read.execute('next', { file_path: registered.file_path, offset: first.next_offset, limit: 32768 })).details
     assert.equal(first.text, '手机😀任')
@@ -201,7 +201,7 @@ test('task text reads only its registered intact artifact, with explicit Unicode
     assert.ok(checked.length >= 4)
     assert.deepEqual(checked[0][1], [proof])
     assert.deepEqual(fx.job.permissionRequirements, [proof])
-    const list = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => undefined, emit: () => undefined }).find((tool) => tool.name === 'phone_file_list')
+    const list = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => undefined, emit: () => undefined }).find((tool) => tool.name === 'phone_file_list')
     const directory = registered.file_path.slice(0, registered.file_path.lastIndexOf('/'))
     const listing = (await list.execute('registered-folder', { folder_path: directory })).details
     assert.ok(listing.files.some((entry) => entry.file_path === registered.file_path))
@@ -221,7 +221,7 @@ test('text permission revoked during a file read prevents returning the private 
     await writeFile(path, bytes)
     const registered = await registerArtifact({ store: fx.store, agent, groups: ['photos'], file: { file_path: path, name: 'private.txt', mime_type: 'text/plain', size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), permissionRequirements: [proof] } })
     let checks = 0
-    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, env: {}, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked during read'), { code: 'os_permission' }) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
+    const read = phoneFileTools({ agent, job: fx.job, cloud: fx.cloud, store: fx.store, authorize: async () => { if (++checks > 1) throw Object.assign(new Error('photo permission revoked during read'), { code: 'os_permission' }) }, emit: () => undefined }).find((tool) => tool.name === 'phone_file_read')
     await assert.rejects(read.execute('revoked', { file_path: registered.file_path }), { code: 'os_permission' })
     assert.equal(checks, 2)
   } finally { await fx.close() }

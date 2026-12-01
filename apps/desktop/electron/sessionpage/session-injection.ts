@@ -548,8 +548,8 @@ export function createSessionpageDeliveryBridge(
     ) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
     // spec agent-status-writer —— 这个 agent 的状态 = 宿主按 agent 的流里的读数(默认单例;注入只为单测)。
     agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
-    /** #3641 会话此刻的 provider 原生 session id(换新上下文时它变);群规据此判断要不要重达。 */
-    providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
+    /** GUYI-AI/gugu-dev#1992 Keep a message on the session for its next turn without starting one (`deferToSession`). */
+    deferToSession?: (input: { sessionId: string; id: string; text: string; key: string }) => void
     /** The session queue's frozen inbox sources (session-life's session_pending_source). */
     claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
     /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -573,15 +573,16 @@ export function createSessionpageDeliveryBridge(
     deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
     sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
-    // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
-    // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
-    ...(options.providerSessionIdForSession
+    // GUYI-AI/gugu-dev#1992 a group-rules notice goes on the agent's bound session, running or not; none bound ⇒ false.
+    ...(options.deferToSession
       ? {
-          deliveryContextKey: async (agentUserId: string): Promise<string | null> => {
+          deferToAgentSession: async (agentUserId: string, item: { id: string; key: string; text: string }): Promise<boolean> => {
+            await localDelivery.waitUntilReady()
             const sessionId = localDelivery.sessionIdForAgent(agentUserId)
-            if (!sessionId) return null
-            const providerSessionId = await options.providerSessionIdForSession!(sessionId)
-            return `${sessionId}:${providerSessionId ?? ''}`
+            if (!sessionId) return false
+            // A fresh local id: a notice pulled again after a failed read receipt must not collide with its own first copy.
+            options.deferToSession!({ sessionId, id: randomUUID(), text: item.text, key: item.key })
+            return true
           },
         }
       : {}),

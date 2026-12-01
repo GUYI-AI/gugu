@@ -1,5 +1,5 @@
 import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
-import { effectiveGroupRules, groupRulesVersion, groupRulesLedgerFor } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
+import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 
@@ -9,8 +9,8 @@ const bare = (value, prefix) => value.startsWith(`${prefix}:`) ? value.slice(pre
 const rowOf = (data) => Array.isArray(data) ? data[0] : data
 
 /** The Pi tools are real Gugu writes with the agent's own sender identity. */
-export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceId, sendSession, emit, publicationQueued = () => {}, authorize }) {
-  const chatAccess = createPhoneChatAccess({ agent, cloud, store, env })
+export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, sendSession, emit, publicationQueued = () => {}, authorize }) {
+  const chatAccess = createPhoneChatAccess({ agent, cloud, store })
   const chatId = async (value) => {
     const target = text(value, 'chat_id')
     if (/^\d+$/.test(target)) {
@@ -35,17 +35,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
     throw new Error('Recipients must use a user:, gugu: or session: address')
   }
   const facts = async (id) => rowOf(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
-  const ledger = groupRulesLedgerFor(env)
   const rules = async (id) => effectiveGroupRules(id, facts)
   const messageSend = async (callId, args) => {
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const currentRules = await rules(id)
-    if (currentRules.trim()) {
-      const seen = await ledger.read(agent.agentUserId, id)
-      if (seen?.version !== groupRulesVersion(currentRules)) throw new Error("Call message_rules to read this chat's current group rules before sending")
-    }
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : null
     await chatAccess.beforeWrite(id, recipients)
     if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
@@ -72,13 +66,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
       execute: messageSend,
     },
     {
-      name: 'message_rules', label: 'Read current group rules', description: 'Reads the current group rules of this chat and its source group as your Agent identity; do this group-rules check before sending.',
+      name: 'message_rules', label: 'Read current group rules', description: 'Reads the current group rules of this chat and its source group as your Agent identity.',
       parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' } } },
       execute: async (_callId, args) => {
         const id = await chatId(args.chat_id)
-        const current = await rules(id)
-        await ledger.write(agent.agentUserId, id, { version: groupRulesVersion(current), contextKey: agent.sessionId })
-        return toolResult({ chat_id: id, rules: current })
+        return toolResult({ chat_id: id, rules: await rules(id) })
       },
     },
     {

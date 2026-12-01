@@ -244,7 +244,8 @@ import {
   setSessionpageAgentCardRevoker,
 } from './sessionpage/emdash-agent-provisioning'
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage/sessionpage-rename-announcement'
-import { tellAgentItWasRenamed, type AgentRenamed } from './sessionpage/agent-rename-notice'
+import type { AgentRenamed } from './sessionpage/agent-rename-notice'
+import { deferAgentRenameNotice } from './sessionpage/device-delivery-bridge'
 import {
   sessionpageDeliveryTargets,
   unregisterSessionpageDeliveryOwners,
@@ -294,7 +295,6 @@ import {
   SessionpagePlatformRecoveryCoordinator,
 } from './sessionpage/sessionpage-platform-recovery'
 import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
-import { deferToSession } from './session/main/core/sessions/session-deferred-messages'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
@@ -2637,7 +2637,7 @@ function announceSessionpageAgentRename(rename: SessionpageAgentNameTaken): void
 /** #6593 主人改了 agent 的名字 ⇒ 告诉它自己的会话(见 agent-rename-notice.ts)。存不下只记一笔:名字本身已经改好了。 */
 function tellRenamedAgentsSession(rename: AgentRenamed): void {
   try {
-    tellAgentItWasRenamed(deferToSession, rename)
+    deferAgentRenameNotice(rename)
     createLogger('sessionpage/provision').info(
       { sessionId: rename.sessionId, agentUserId: rename.agentUserId, to: rename.displayName },
       '#6593 agent rename deferred to its session',

@@ -155,10 +155,10 @@ type CommonEnvelopeFacts = {
    */
   messageContext?: string | null
   /**
-   * 群/话题此刻生效的群规(#3641 会话态必达)。`version` 每条都带(一格事实:agent 据此知道规矩在、是哪一版);
-   * `text` 只在这段上下文还没收到过这一版时才给(原文,不砍字不翻译);`''` = 群规被清空了。
+   * 群/话题的群规,只在 group-rules 系统通知那一条上有(agent 入群、群规改了时由后端写,GUYI-AI/gugu-dev#1992):
+   * 原文,不砍字不翻译;null = 这里现在没有群规。
    */
-  groupRules?: { version: string; text: string | null } | null
+  groupRules?: { text: string | null } | null
   /** #6562 系统通知是「不是请求」（见 `arrivalHint`）。 */
   mode?: DeliveryMode | null
   /** session-direct:发信方自己声明的发完以后去向(owner 10-17「相当于一种协议」),不是程序推出的状态。 */
@@ -233,7 +233,6 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
     attr('source_link', facts.sourceLink),
     attr('at', facts.at),
     attr('listen_mode', facts.listenMode),
-    attr('rules', facts.groupRules?.version),
     attr('mode', facts.mode),
     attr('then', facts.then),
     attr('in_reply_to', facts.inReplyTo),
@@ -245,12 +244,11 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
       `  <reply_to msg="${escapeXmlAttribute(facts.replyTo.messageId)}" from_id="${escapeXmlAttribute(facts.replyTo.fromId)}"${replyToFrom}><![CDATA[${toCdata(facts.replyTo.preview)}]]></reply_to>`,
     )
   }
-  if (facts.groupRules && facts.groupRules.text !== null) {
-    const version = escapeXmlAttribute(facts.groupRules.version)
+  if (facts.groupRules) {
     lines.push(
-      facts.groupRules.text
-        ? `  <group_rules version="${version}"><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
-        : `  <group_rules version="${version}" removed="true"/>`,
+      facts.groupRules.text !== null
+        ? `  <group_rules><![CDATA[${toCdata(facts.groupRules.text)}]]></group_rules>`
+        : '  <group_rules removed="true"/>',
     )
   }
   if (facts.threadContext) {
@@ -794,7 +792,7 @@ export function buildAgentDeliveryEnvelope(
     listenMode?: ListenMode
     threadContext?: string | null
     messageContext?: string
-    groupRules?: { version: string; text: string | null } | null
+    groupRules?: { text: string | null } | null
   } = {},
 ): string {
   const messageTool = toolNames.message.trim()
