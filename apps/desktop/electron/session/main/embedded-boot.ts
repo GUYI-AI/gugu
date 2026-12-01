@@ -239,7 +239,8 @@ import {
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
 } from '@main/core/session-timeline/service'
-import { connectionConfigRoot, managedConfigRoot } from '@main/core/agents/harness-connections'
+import { connectionConfigRoot, managedConfigRoot, setSubscriptionMigrationPreparation } from '@main/core/agents/harness-connections'
+import { prepareSubscriptionMigration } from './core/sessions/subscription-migration'
 import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
@@ -501,6 +502,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   }
   agentHookService.setAuthExpiryWriter(authExpiryWriter)
   setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
+  setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。

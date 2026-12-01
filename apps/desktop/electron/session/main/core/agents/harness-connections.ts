@@ -52,6 +52,18 @@ type Provider = 'claude' | 'codex';
 
 const namespace = (providerId: string) => `harness:${providerId}`;
 
+type PrepareMigration = (providerId: string) => Promise<void>;
+let migrationPreparation: PrepareMigration | undefined;
+
+export function setSubscriptionMigrationPreparation(prepare: PrepareMigration): void {
+  migrationPreparation = prepare;
+}
+
+async function prepareMigration(providerId: Provider): Promise<void> {
+  if (!migrationPreparation) throw new Error('Harness subscription migration is not wired');
+  await migrationPreparation(providerId);
+}
+
 /** Claude / Codex:账号连接 + API 连接,换凭据的代码逐家写(下面那一整套)。 */
 function isAccountProvider(providerId: string): providerId is Provider {
   return providerId === 'claude' || providerId === 'codex';
@@ -289,7 +301,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
     commit: value => registry.commitCodexNativeReference(value),
-    beforeMove: async () => { const { prepareSubscriptionMigration } = await import('../sessions/subscription-migration'); await prepareSubscriptionMigration('codex'); },
+    beforeMove: () => prepareMigration('codex'),
     });
   })();
   nativeReconciliation = work;
@@ -483,8 +495,7 @@ export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Rec
   const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: (vaultIdentity?: string) => Promise<'oauth' | 'api-key' | false | undefined>) => {
     let result: RestoredTerminal = { relogin: null, terminalNeedsSignIn: false };
     try {
-      const { prepareSubscriptionMigration } = await import('../sessions/subscription-migration');
-      await prepareSubscriptionMigration(providerId);
+      await prepareMigration(providerId);
       result = await restore();
       if (owned && result.relogin !== selected) {
         await activate();
