@@ -1,7 +1,6 @@
 import { log } from '@main/lib/logger';
 import type { Automation } from '@shared/core/automations/automation';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
-export { automationRunDeadline } from './repo';
 import {
   enabledAutomationsWithoutQueuedRun,
   ensureNextCronRun,

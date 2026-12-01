@@ -243,17 +243,6 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
 function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
