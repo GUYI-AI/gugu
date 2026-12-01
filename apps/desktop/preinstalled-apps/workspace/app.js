@@ -2828,7 +2828,7 @@ function askAboutNames(arrived, before) {
         const file = await gugu.files.open(entry, { readOnly: true })
         const blob = await file.blob()
         file.close()
-        await gugu.files.replace(old, blob, { expectedVersion: old.version })
+        await gugu.files.replace(old, blob, { expectedUpdatedAt: old.updatedAt })
         await gugu.files.remove(entry)
         return { ...old, contentType: entry.contentType }
       }))
@@ -3071,7 +3071,7 @@ function wholeFileCalls(current) {
       }
     },
     async write(text) {
-      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedVersion: ref().version })
+      current.entry = await gugu.files.replace(ref(), new Blob([text], { type: ref().contentType }), { expectedUpdatedAt: ref().updatedAt })
     },
   }
 }
