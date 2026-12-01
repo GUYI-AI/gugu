@@ -68,6 +68,7 @@ import {
   sortAgentsByAvailability,
 } from '@renderer/lib/components/agent-availability-groups';
 import { useInstallingAgents } from '@renderer/lib/stores/use-agent-installation-statuses';
+import { useAdapterNotice } from './adapter-notice';
 import {
   sessionViewOfLeg,
   sessionpageLegOfView,
@@ -1100,6 +1101,7 @@ export function useInitialSessionState(
       title: platformNotice ?? undefined, diagnostic: platformCatalog.catalogError,
       action: { label: translate('harnessCatalog.retry'), onClick: () => platformCatalog.retry() },
     } : null);
+  useAdapterNotice(machine, providerId, agentDisplayName);
   useSessionInputNotice(`session-provider:${machine ?? 'local'}:${providerId ?? 'none'}`, providerError ? {
     title: providerError,
   } : null);

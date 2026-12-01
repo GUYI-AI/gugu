@@ -41,6 +41,7 @@ function fixtureBridgeEntry(bridge: AcpBridgeSource): string {
   if (bridge.kind === 'app-runtime') {
     return fileURLToPath(new URL(`../../../../apps/desktop/electron/runtime/${bridge.file}`, import.meta.url));
   }
+  if (!bridge.alias) throw new Error(`fixture recording needs a bundled bridge; ${bridge.compat} is download-only`);
   return createRequire(import.meta.url).resolve(`${bridge.alias}/${bridge.entry}`);
 }
 

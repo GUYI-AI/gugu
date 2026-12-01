@@ -8,6 +8,11 @@ import {
 import { shouldOfferUnsupportedAgents } from '@gugu/session-core/agents/plugins';
 import { CLOUD_AGENT_TYPE, normalizeAgentType } from '@gugu/core/agentTypes';
 
+/** 这一家的插件;没有这一家 = undefined(不是错误)。其余失败照常抛。 */
+export function findPlugin(id: string): CLIAgentPluginProvider | undefined {
+  return pluginRegistry.get(id);
+}
+
 export function getPlugin(id: string): CLIAgentPluginProvider {
   const plugin = pluginRegistry.get(id);
   if (!plugin) throw new Error(`No plugin found for provider: ${id}`);

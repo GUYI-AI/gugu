@@ -1,5 +1,5 @@
 import { installerEnvironment } from './egress/installer'
-// 两样随包工具,给 claude 桥接(acp-bridge/claude-bridge-deps.ts)在后台装用户那份 Claude 配对的桥接用:
+// 两样随包工具,给配对适配器(acp-bridge/paired-adapter-deps.ts)在后台装用户那份 CLI 配对的适配器用:
 //   · execWithStallWatch:跑一个子进程,盯工作目录的字节进展,连续零进展就杀掉并报错(#2004 §3);
 //   · resolveBundledNpmInvocation:用 Electron 内嵌的 node 跑随 App 交付的 npm。
 // 文件名是历史:这里原来还有 #1478 那套「agent 运行时按需下载到共享缓存」,它从 acp-bridge-impl 退役起就没有生产调用方,

@@ -5,6 +5,7 @@ import { managementAgent, refreshAgentReadings } from '@renderer/lib/stores/agen
 import type { AgentPayload } from '@shared/core/agents/agent-payload';
 import { marketAgentInstallPlan, type MarketAgentInstallPlan } from './market-agent-install-plan';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
+import { agentVersionFact } from './agent-version-fact';
 import { refreshTag } from '@/lib/replica';
 
 export const MarketAgentDevices = observer(function MarketAgentDevices({ agentId }: { agentId: string }) {
@@ -16,8 +17,8 @@ export const MarketAgentDevices = observer(function MarketAgentDevices({ agentId
       if (!agent) return { state: 'blocked', detail: translate('marketDetail.deviceUnavailable') };
       if (!agent.reading) return { state: 'blocked', detail: translate('extensions.tileNeedsApp') };
       const installed = agent.reading !== 'not-detected';
-      const version = agent.version?.replace(/^v/, '');
-      const hint = version ? `v${version}` : undefined;
+      // 和详情页「版本」那一格同一种写法:有配对适配器的家带上「· 适配器 vY(来源)」。
+      const hint = agent.version ? agentVersionFact(agent.version, agent.adapter ?? null, translate) : undefined;
       const plan = marketAgentInstallPlan(agent);
       if (plan) return { state: 'available', plan, detail: installed ? translate('marketDetail.deviceUpdate') : '', hint };
       if (installed) return { state: 'current', detail: translate('marketDetail.deviceInstalled'), hint };
