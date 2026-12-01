@@ -5,6 +5,7 @@ import {
   makeStdinHookCommand,
   type HookSpec,
 } from '@gugu/session-core/agents/plugins/helpers';
+import { stopFailureEvent } from '../../helpers/claude-shaped-hook-events';
 import { claudePresenceFile } from './presence';
 
 const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
@@ -88,15 +89,7 @@ function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTask
 
 /** `StopFailure` 代替 Stop 到达:失败类别与细节进 `message`,成为 error 的原因。 */
 function parseStopFailure(body: Record<string, unknown>): CanonicalHookEvent {
-  const error = requireString(body, 'error', 'StopFailure');
-  const details = typeof body.error_details === 'string' && body.error_details ? body.error_details : undefined;
-  const lam = body.last_assistant_message;
-  return {
-    kind: 'status',
-    type: 'error',
-    message: details ? `${error}: ${details}` : error,
-    lastAssistantMessage: typeof lam === 'string' ? lam : undefined,
-  };
+  return stopFailureEvent(requireString(body, 'error', 'StopFailure'), body);
 }
 
 /**
