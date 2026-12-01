@@ -59,6 +59,9 @@ function start(source: SessionRecordSource): Promise<ContentEntry[]> {
   return startAll(source).then(contentEntries);
 }
 
+/** A gateway's 400 body as Codex records it on a failed turn's `task_complete` (gpu2, Codex + DeepSeek V4.1 Flash, 2026-12-01). */
+const GATEWAY_REFUSAL = '{"error":{"message":"Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration","type":"invalid_request_error","param":"","code":"bad_response_status_code"}}';
+
 describe('codex rollout 记录源', () => {
   it('rejects an oversized rollout before structured-cloning its resume state', async () => {
     const staged = await stage();
@@ -878,7 +881,7 @@ describe('codex rollout 记录源', () => {
     const failed = lines.map((line) => {
       const record = JSON.parse(line) as { type?: string; payload?: { type?: string } & Record<string, unknown> };
       if (record.type !== 'event_msg' || record.payload?.type !== 'task_complete') return line;
-      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: 'stream disconnected before completion' } } });
+      return JSON.stringify({ ...record, payload: { ...record.payload, error: { message: GATEWAY_REFUSAL, codex_error_info: 'other' } } });
     });
     // 对照:改的确实是那条收尾行 —— 没有 task_complete 的话这条用例什么都没测。
     expect(failed.join('\n')).not.toBe(lines.join('\n'));
@@ -886,7 +889,12 @@ describe('codex rollout 记录源', () => {
     const bounds = boundaryEntries(
       await startAll(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }))
     );
-    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed' }]);
+    expect(bounds.map((bound) => bound.boundary)).toEqual([{ kind: 'turn_failed', detail: GATEWAY_REFUSAL }]);
+    // A turn rebuilt from the rollout says what the gateway said, as the live turn did (not just "could not be completed").
+    const timeline = await createSessionTimeline(createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] }), { sessionId: 'codex-failed' });
+    disposers.push(() => timeline.dispose());
+    expect(timeline.getSnapshot().turns.at(-1)?.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', detail: GATEWAY_REFUSAL,
+      said: 'Chat Completions search uses web_search_options or enable_search, not a hosted tool declaration' });
   });
 
 

@@ -1381,7 +1381,9 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
       : boundary.creditExhausted
       ? '{"error":{"code":"credits_exhausted","message":"Gugu credits"}}'
       : boundary.detail && redactSecrets(boundary.detail);
-    const said = boundary.detail ? upstreamSaid(boundary.detail) : undefined;
+    // A credit refusal is said by its typed card alone: the provider's raw words stay out of the row.
+    const said = boundary.detail && !boundary.teamCreditReason && !boundary.creditExhausted
+      ? upstreamSaid(boundary.detail, boundary.status ? { statusCode: boundary.status } : undefined) : undefined;
     return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}) };
   }
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
