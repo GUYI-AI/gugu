@@ -70,6 +70,7 @@ import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/c
 export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 import { bindings } from './extension-surface-bindings';
+import type { createExtensionAppSurfaces } from './app-surface-host';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**
@@ -1778,6 +1779,8 @@ async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: 
   return { conversation, file };
 }
 
+let appSurfaces: ReturnType<typeof createExtensionAppSurfaces> | undefined;
+
 async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
   if (method.startsWith('projectionMedia')) {
     const { extensionProjectionViewers } = await import('./projection-viewer-host');
@@ -1788,7 +1791,10 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
   }
   if (method.startsWith('projection')) return await extensionProjections.call(caller, method, args);
   if (method.startsWith('appSurface')) {
-    const { extensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
+    const { createExtensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
+    const extensionAppSurfaces = appSurfaces ??= createExtensionAppSurfaces({
+      bindExtensionSurface, unbindExtensionSurface, updateExtensionSurfaceLayout, updateAppSurfaceData,
+    });
     if (method === 'appSurfaceScreen') return appSurfaceScreen(args);
     if (method === 'appSurfaceOpen') return extensionAppSurfaces.open(caller, args);
     if (method === 'appSurfaceUpdate') return extensionAppSurfaces.update(caller, args.id, args.update);
