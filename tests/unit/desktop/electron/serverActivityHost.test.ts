@@ -3,8 +3,9 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import type { createServerActivityHost } from '../../../../apps/desktop/electron/server/activity-host'
 
-async function installForTest() {
+function installForTest() {
   const reportWrite = vi.fn<(path: string, content: string) => void>()
   const unsubscribe = vi.fn()
   const onAuthorizationActivityChange = vi.fn<(_report: () => void) => () => void>(() => unsubscribe)
@@ -15,48 +16,45 @@ async function installForTest() {
   const warn = vi.fn()
   const setInterval = vi.fn<(_report: () => void, _ms: number) => { unref: () => void }>(() => ({ unref: vi.fn() }))
   const clearInterval = vi.fn()
-  const controls = { start: () => {}, stop: () => {} }
   const process = { pid: 123, env: { GUGU_SERVER_HOME: '/server', GUGU_TASK_HOST_VERSION: 'fixture-version' }, exit: vi.fn() }
   const loadEmdashBridge = () => ({
     sessionpageVersionSwitchActivity: () => ({ busy: true, busyAgents: 2 }),
     sessionpageBootFailures: () => [{ operation: 'status-sweep', taskId: '', message: 'fixture failure' }],
     onSessionpageAuthorizationActivityChange: onAuthorizationActivityChange,
   })
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf("const activityFile = join(app.getPath('userData'), 'activity.json')")
-  const end = source.indexOf('    startServerActivity()\n    return', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(`async function startHost() {
-    let startServerActivity, stopServerActivity;
-    ${source.slice(start, end)}
-    controls.start = startServerActivity;
-    controls.stop = stopServerActivity;
-    startServerActivity();
-  }`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-  await runInNewContext(`${outputText}\nstartHost()`, {
-    join,
-    app: { getPath: () => '/fixture-user-data' },
-    require: () => ({ markServerReady, ownsHomeLock }),
-    signalExit: { stopping },
-    stopOnLostLock,
-    loadEmdashBridge,
-    isSingleServerRun: () => true,
-    killEnginesOnCrash: vi.fn(),
-    createLogger: () => ({ warn }),
-    EXIT_CONFIG: 78,
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/server/activity-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
+  const imports: Record<string, unknown> = {
+    'node:fs': { writeFileSync: reportWrite },
+    '../lib/logger': { createLogger: () => ({ warn }) },
+    '../process-exit': { stopOnLostLock },
+    './server-exit': { isSingleServerRun: () => true, EXIT_CONFIG: 78 },
+  }
+  const exports = {} as { createServerActivityHost: typeof createServerActivityHost }
+  runInNewContext(outputText, {
+    exports,
+    require: (id: string) => imports[id],
     process,
-    writeFileSync: reportWrite,
-    controls,
     setInterval,
     clearInterval,
   })
+  const controls = exports.createServerActivityHost({
+    activityFile: join('/fixture-user-data', 'activity.json'),
+    loadEmdashBridge,
+    stopping,
+    reap: vi.fn(),
+    markServerReady,
+    ownsHomeLock,
+  })
+  controls.start()
   return { controls, reportWrite, onAuthorizationActivityChange, markServerReady, stopOnLostLock, stopping, setInterval, clearInterval, unsubscribe, warn }
 }
 
 describe('server activity heartbeat', () => {
-  it('publishes the initial and authorization-triggered heartbeat and resumes after the updater stops it', async () => {
-    const host = await installForTest()
+  it('publishes the initial and authorization-triggered heartbeat and resumes after the updater stops it', () => {
+    const host = installForTest()
     expect(host.setInterval).toHaveBeenCalledWith(expect.any(Function), 10_000)
     expect(host.setInterval.mock.results[0].value.unref).toHaveBeenCalledOnce()
     expect(host.markServerReady).toHaveBeenCalledWith('/server')
@@ -84,8 +82,8 @@ describe('server activity heartbeat', () => {
     expect(JSON.parse(host.reportWrite.mock.calls[2][1]).startedAt).toBe(JSON.parse(json).startedAt)
   })
 
-  it('logs failed writes and does not report while the process is stopping', async () => {
-    const host = await installForTest()
+  it('logs failed writes and does not report while the process is stopping', () => {
+    const host = installForTest()
     const [tick] = host.setInterval.mock.calls[0]
     const error = new Error('fixture full disk')
     host.reportWrite.mockImplementationOnce(() => { throw error })

@@ -87,7 +87,7 @@ import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerErrorSummaryConsent } from './error-summary-consent-host'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { classifyFatal, recordFatalSync } from './lib/fatal-triage'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'fs'
 import { homedir, hostname, platform } from 'os'
 import { dirname, join, resolve, sep } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -377,7 +377,7 @@ import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
 import { ensureUtf8Locale } from './server/server-locale'
 import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
-import { EXIT_CONFIG, EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
+import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater, serverUpdateRpcHandlers } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
@@ -407,7 +407,8 @@ import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
 import { createSignalExit } from './signal-exit'
-import { createFatalExit, createNativeLegReap, stopOnLostLock } from './process-exit'
+import { createFatalExit, createNativeLegReap } from './process-exit'
+import { createServerActivityHost } from './server/activity-host'
 import {
   installDevtoolsLock,
   isDevtoolsLocked,
@@ -3481,51 +3482,11 @@ app.whenReady().then(async () => {
     // tmux 里的终端会话不随账号进程重启断,不拦换版(busyForVersionSwitch)。
     const activityFile = join(app.getPath('userData'), 'activity.json')
     const { markServerReady, ownsHomeLock } = await import('./server/server-startup')
-    // Already shipped watchdogs still read this PID-bound version and start time during the transition.
-    const activityStartedAt = Date.now()
-    let activityStopped = false
-    const reportActivity = (): void => {
-      if (activityStopped || signalExit.stopping()) return
-      stopOnLostLock({
-        singleRun: isSingleServerRun,
-        ownsHomeLock: () => ownsHomeLock(process.env.GUGU_SERVER_HOME!),
-        logger: createLogger('server'),
-        reap: killEnginesOnCrash,
-        exit: (code) => process.exit(code),
-        exitCode: EXIT_CONFIG,
-      })
-      const activity = loadEmdashBridge()?.sessionpageVersionSwitchActivity?.()
-      try {
-        writeFileSync(activityFile, JSON.stringify({
-          busy: activity?.busy ?? false,
-          busyAgents: activity?.busyAgents,
-          bootFailures: loadEmdashBridge()?.sessionpageBootFailures(),
-          at: Date.now(),
-          version: process.env.GUGU_TASK_HOST_VERSION ?? null,
-          pid: process.pid,
-          startedAt: activityStartedAt,
-        }))
-        if (isSingleServerRun()) markServerReady(process.env.GUGU_SERVER_HOME!)
-      } catch (error) {
-        createLogger('server').warn({ err: error }, '忙闲写不进去')
-      }
-    }
-    let unsubscribeActivity: (() => void) | undefined
-    let activityTimer: ReturnType<typeof setInterval> | undefined
-    stopServerActivity = () => {
-      activityStopped = true
-      if (activityTimer) clearInterval(activityTimer)
-      activityTimer = undefined
-      unsubscribeActivity?.(); unsubscribeActivity = undefined
-    }
-    startServerActivity = () => {
-      if (signalExit.stopping() || activityTimer) return
-      activityStopped = false
-      unsubscribeActivity = loadEmdashBridge()?.onSessionpageAuthorizationActivityChange?.(reportActivity)
-      activityTimer = setInterval(reportActivity, 10_000)
-      activityTimer.unref()
-      reportActivity()
-    }
+    const activity = createServerActivityHost({
+      activityFile, stopping: signalExit.stopping, loadEmdashBridge, reap: killEnginesOnCrash, markServerReady, ownsHomeLock,
+    })
+    stopServerActivity = activity.stop
+    startServerActivity = activity.start
     startServerActivity()
     return
   }
