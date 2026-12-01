@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SshKeyInstallOutcome, SshPrompt } from '../../src/session/shared/ssh-prompt'
-import type { DirectTerminalAskpass, SshPromptOutcome } from '../session/main/core/pty/direct-terminal/ssh-connect'
+import type { DirectTerminalAskpass, SshPromptOutcome } from '../sessionpage/host-api/server'
 import { startAskpass, type AskpassHandler } from './ssh-askpass'
 import { describePrompt } from './ssh-install/logic'
 

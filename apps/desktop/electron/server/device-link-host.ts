@@ -16,7 +16,7 @@ import {
   type DeviceRpcHandlers,
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
-import { encodeDataFrame } from '../session/main/core/pty/attach/attach-protocol'
+import { encodeDataFrame } from '../sessionpage/host-api/server'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 
 // 终端的输入(桌面 → 机器:`{t:'invoke', channel:'pty.sendInput'}`)与输出(机器 → 桌面:`{t:'event', channel:'pty:data.<id>'}`)。

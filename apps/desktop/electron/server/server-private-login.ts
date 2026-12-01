@@ -1,4 +1,4 @@
-import { assertCredentialWebsite } from '../session/main/core/browser/credential-website';
+import { assertCredentialWebsite } from '../sessionpage/host-api/server';
 
 /**
  * A password login on a Gugu server (#2481 「本机送」): the person's desktop sent this one account and password,
