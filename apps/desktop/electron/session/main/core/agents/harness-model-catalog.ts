@@ -1,4 +1,4 @@
-import { codexStartupKind, type CodexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
+import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 /**
  * 每家 harness 能跑哪些模型 —— 问 harness 自己，走 ACP 协议的正式出口。
  *
@@ -50,16 +50,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import { AcpProbeRpcClient, defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
-import { errorDetail } from '@gugu/session-shared';
-import { redactSecrets } from '@gugu/session-shared/logger';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
-import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
 import { flattenSelectOptions, decodeConfigOptions, type AcpPlatformInjection } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
 import type {
   AcpSpawnSpec,
-  HarnessAuthMethod,
-  HarnessCatalogFailure,
   HarnessCatalogLookup,
   HarnessCatalogState,
   ProbePlatformCredentials,
@@ -67,12 +62,15 @@ import type {
 } from './harness-model-catalog-types';
 import { describe, toAvailableModels, toChoices, toCommands, type RawConfigOption } from './harness-model-catalog-options';
 import { suppressBrowserLaunch } from './harness-model-catalog-browser';
+import { AcpRpcError, toAuthMethods } from './harness-model-catalog-auth';
+import { ProbeFailure, failureKind, watchForInactivity } from './harness-model-catalog-watchdog';
 import { mergeTrustedSessionMeta } from '../acp/runtime-process/session-meta';
 import { createLogger } from '../../../../lib/logger';
 
 const log = createLogger('harness-model-catalog');
 
 export { suppressBrowserLaunch } from './harness-model-catalog-browser';
+export { __setInactivityLimitForTest } from './harness-model-catalog-watchdog';
 export type {
   AcpSpawnSpec,
   HarnessAuthMethod,
@@ -106,119 +104,6 @@ let resolveProbePlatformEnv: ProbePlatformEnvResolver = async (pluginId) => {
 
 export function setProbePlatformEnvResolver(resolver: ProbePlatformEnvResolver): void {
   resolveProbePlatformEnv = resolver;
-}
-
-/**
- * 停摆上限 —— **不是**握手总预算。这两者的区别就是这一刀的全部。
- *
- * ## 之前那个 20s 总预算是一条设计性赛跑
- *
- * 它判的是「这次握手**总共**用了多久」,而握手时长 = harness 冷启时长,那是台机器性能与当下负载
- * 的函数。实测(2026-08-26 d15):`mimo --version` 光把 99MB bundle 启起来打一行版本号就 3.8s;
- * 它的 ACP 握手冷启 6.99s、热 5.39s;opencode 7.09s。而本仓自己记过 mac1 上 opencode 11.8s
- * 对 d15 3.2s —— **同一个 harness 差 3.7 倍**。于是同一台机器上同一个**健康**的 mimocode,
- * 闲时 18s 报 `ready`、忙时 22s 报 `unavailable`(界面写「读取失败」)。那不是读数,那是掷骰子。
- *
- * ## 换成「进程还有没有动静」
- *
- * 现在判的是**停摆**:进程还活着,但 stdout / stderr 一个字节都不出,持续这么久。
- * 它防的是一种具体的真实故障 —— **adapter 起来了、管道开着、但永不应答**
- * (卡在交互式 stdin 提问,或一个没有超时的网络调用上)。这种进程不会退,`processFailed` 等不到,
- * 不设上限就会永远占着 `inFlight`,那家 harness 的目录从此卡在 `unknown` 直到重启 = 静默失败。
- *
- * ⇒ 关键区别:**总时长再也不参与判决**。一台慢机器上健康的 harness,不管冷启花 5s 还是 50s,
- *   只要它在推进(哪怕只是往 stderr 打启动日志),就永远不会被判死。赛跑消失了。
- *
- * ## 这个数是怎么来的(可判假)
- *
- * 判据是「健康 harness 的**最长静默段**」,不是「健康 harness 的总时长」。实测 d15:
- * - mimo 热启:spawn 后**整整 4.58s 一个字节都没有**,然后直接答 initialize —— 全程最长静默段;
- * - mimo 冷启:3.88s 静默 → stderr 启动日志 → 1.12s → 1.99s;
- * - opencode:3.77s 静默 → 首字节 → 3.21s。
- * ⇒ d15 上健康的最长静默段 ≈ 4.6s。按本仓记录的 mac1/d15 3.7 倍推到 macOS ≈ 17s。
- * 120s 对实测值有 26 倍余量、对 macOS 推算值有 7 倍余量 —— 一个进程 120s 内**一点输出都没有**
- * 已经在任何实测健康行为之外,判它挂了是判决,不是抢跑。
- *
- * ⚠️ 余量之所以敢给这么大,是因为**现在没有人在等它**了:目录读取已挪出关键路径
- * (`lookupHarnessModelCatalog`),这个上限只决定「多久回收一个卡死的进程」,不决定用户等多久。
- * ❌ 反过来说,谁要是把它挪回关键路径,这个数就又变成用户的等待时间 —— 那时该改的是调度,
- *    不是把这个数调小(调小 = 把赛跑原样装回去)。
- *
- * ⚠️ 残留(如实记账):完全不出声的 harness 冷启若真超过 120s,停摆守卫仍会误判。上面那份实测里
- *    最长静默段是 4.58s,离 120s 有 26 倍;真出现了要重新量,❌ 不要顺手调大 —— 那说明这个
- *    形状对那家不成立,得换判据。
- */
-const INACTIVITY_LIMIT_MS = 120_000;
-
-/** 实际生效值。测试压到毫秒级来验行为,传 `null` 还原。❌ 生产不改它。 */
-let inactivityLimitMs: number = INACTIVITY_LIMIT_MS;
-export function __setInactivityLimitForTest(ms: number | null): void {
-  inactivityLimitMs = ms ?? INACTIVITY_LIMIT_MS;
-}
-
-/**
- * 盯着「还有没有动静」。任何一个字节(stdout 或 stderr)都算推进,把计时重新拉满。
- *
- * ❌ 不用 `setInterval` 轮询:那会把检测精度和轮询周期绑在一起,测试里要嘛不准要嘛得等一整个周期。
- * 每次推进重新 arm 一个 `setTimeout` 是精确的。`unref` 掉,免得它把 node 进程吊在那儿。
- */
-/** 探针自己的结论,带上类别 —— 类别由出口决定,❌ 不由错误文案反推。 */
-class ProbeFailure extends Error {
-  constructor(readonly failure: HarnessCatalogFailure, message: string) {
-    super(message);
-    this.name = 'ProbeFailure';
-  }
-}
-
-/** 出口 → 类别(见 `HarnessCatalogFailure`)。 */
-function failureKind(error: unknown): HarnessCatalogFailure | undefined {
-  if (error instanceof ProbeFailure) return error.failure;
-  if (error instanceof AcpRpcError) return 'protocol';
-  if (error instanceof SessionRuntimeCompatibilityError) return 'runtime-version';
-  return undefined;
-}
-
-function watchForInactivity(
-  child: ChildProcessWithoutNullStreams,
-  pluginId: string
-): { stalled: Promise<never>; stop: () => void } {
-  // Codex bounds each initialize attempt itself and resumes its native backfill lease.
-  if (pluginId === 'codex') return { stalled: new Promise<never>(() => {}), stop: () => {} };
-  let timer: NodeJS.Timeout | undefined;
-  let done = false;
-  let fire!: (error: Error) => void;
-  const stalled = new Promise<never>((_, reject) => {
-    fire = reject;
-  });
-  // 输了 race 的那一边没人接 = 一条 unhandled rejection。空 catch 收掉(结果已不重要)。
-  stalled.catch(() => {});
-
-  const arm = (): void => {
-    if (done) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      done = true;
-      fire(new ProbeFailure('stalled',
-        `${pluginId}: ACP 探测停摆 —— 进程仍活着,但已连续 ${inactivityLimitMs}ms 没有任何输出`
-      ));
-    }, inactivityLimitMs);
-    timer.unref?.();
-  };
-  const bump = (): void => arm();
-
-  child.stdout.on('data', bump);
-  child.stderr.on('data', bump);
-  arm();
-
-  return {
-    stalled,
-    stop: () => {
-      done = true;
-      if (timer) clearTimeout(timer);
-      child.stdout.off('data', bump);
-      child.stderr.off('data', bump);
-    },
-  };
 }
 
 /**
@@ -982,197 +867,5 @@ class AcpProbeClient extends AcpProbeRpcClient {
   private commandsOf(created: unknown): { commands?: SessionCommandDefinition[] } {
     const commands = this.advertisedCommands ?? toCommands((created as { availableCommands?: unknown } | null)?.availableCommands);
     return commands.length > 0 ? { commands } : {};
-  }
-}
-
-/**
- * ACP 规定的「要先登录」错误码。
- *
- * 一手出处:各家打包进去的那份 ACP 库里,它与别的码并列写死在一张表上 ——
- * `authRequired → -32000`、`internalError → -32603`、`requestCancelled → -32800`
- * (实测 kimi-code 0.38.0 `dist/main.mjs`,mimocode 的 bundle 里那份 zod 联合也把 -32000
- * 列进了合法错误码)。⇒ 它是协议常量,不是某一家的私货,更不是文案。
- */
-const ACP_AUTH_REQUIRED_CODE = -32000;
-
-/**
- * 把协议给的 authMethods 数组归一成 `HarnessAuthMethod`;不是数组就返回空表。
- *
- * ⚠️ 这里从前只取 `id`/`name`/`description`,把 `type`/`args`/`env` 原地丢掉 ——
- *    于是「厂商在线上告诉我们该怎么登」被裁成一句话,咕咕再去插件里手抄一张登录命令表。
- *    实测(2026-08-27,d15,真起进程)那张手抄表与协议自报的**并不一致**:
- *    claude 的 ACP adapter 自报 `args: ['--cli','auth','login','--claudeai']`(以及第二条
- *    `--console`),而插件里手写的是 `['auth','login']` —— 两条命令、两个程序、两种账号。
- */
-function toAuthMethods(raw: unknown): HarnessAuthMethod[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter((m): m is Record<string, unknown> => !!m && typeof m === 'object')
-    .map((m) => {
-      const id = typeof m.id === 'string' ? m.id : '';
-      return {
-        id,
-        name: typeof m.name === 'string' ? m.name : id,
-        ...(typeof m.description === 'string' ? { description: m.description } : {}),
-        ...resolveTerminalAuth(m),
-        ...(Array.isArray(m.vars) ? { vars: toAuthVars(m.vars) } : {}),
-        ...(typeof m.link === 'string' ? { link: m.link } : {}),
-      } satisfies HarnessAuthMethod;
-    })
-    .filter((m) => m.id);
-}
-
-/**
- * 一条登录方式到底是不是「跑个终端」,以及怎么跑。
- *
- * ⚠️ 同一件事,实测有**三种**编码,只读规范那一种等于对四家视而不见
- * (2026-08-27 取证,每条都附出处):
- *
- *  1. **规范的判别符** —— `type: "terminal"` + 顶层 `args`/`env`。
- *     实测:`@agentclientprotocol/claude-agent-acp` 0.54.1(d15 真起进程差分)。
- *  2. **qwen 方言** —— 顶层无 `type`,信息塞在 `_meta: { type: 'terminal', args: [...] }`。
- *     出处:`QwenLM/qwen-code@fc0e827` `packages/cli/src/acp-integration/authMethods.ts:10-22`,
- *     发行包 `@qwen-code/qwen-code@0.22.2` 字节一致。
- *     成因不是任性:它钉的是 SDK 0.14.1,那一代的 `AuthMethod` 是**扁平**的
- *     (`{_meta?, description?, id, name}`),`type`/`args` 在类型上无处可放。
- *  3. **`terminal-auth` 方言** —— `_meta['terminal-auth']: { command, args, label }`,
- *     给的是**一条完整命令行**而不是要追加的参数。
- *     出处:`@github/copilot` 1.0.80 `app.js` 偏移 5625022。
- *
- * ❌ 不把三种拉平成一个 `args`:1 与 2 是追加、3 是整条替换。拉平就会拼出一条没人说过的命令。
- * ⚠️ `_meta` 规范上写着「Implementations MUST NOT make assumptions about values at these keys」——
- *    所以这里只认**这两种实测见过的具名方言**,形状对不上一律不认,退回 `agent`/`unknown`。
- *    ❌ 别把它扩成「凡是 _meta 里长得像命令的都试试」。
- */
-function resolveTerminalAuth(m: Record<string, unknown>): Partial<HarnessAuthMethod> & {
-  kind: HarnessAuthMethod['kind'];
-} {
-  const declared = authMethodKind(m.type);
-  // 1. 规范那一种。
-  if (declared === 'terminal') {
-    return {
-      kind: 'terminal',
-      terminal: {
-        style: 'append',
-        args: Array.isArray(m.args) ? m.args.filter((a): a is string => typeof a === 'string') : [],
-        ...(isStringMap(m.env) ? { env: m.env } : {}),
-      },
-    };
-  }
-
-  const meta = m._meta;
-  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
-    const bag = meta as Record<string, unknown>;
-    // 2. qwen 方言。
-    if (bag.type === 'terminal') {
-      return {
-        kind: 'terminal',
-        terminal: {
-          style: 'append',
-          args: Array.isArray(bag.args)
-            ? bag.args.filter((a): a is string => typeof a === 'string')
-            : [],
-          ...(isStringMap(bag.env) ? { env: bag.env } : {}),
-        },
-      };
-    }
-    // 3. `terminal-auth` 方言 —— 只在 command 真是个字符串时才认。
-    const legacy = bag['terminal-auth'];
-    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
-      const entry = legacy as Record<string, unknown>;
-      if (typeof entry.command === 'string' && entry.command.trim()) {
-        return {
-          kind: 'terminal',
-          terminal: {
-            style: 'command',
-            command: entry.command,
-            args: Array.isArray(entry.args)
-              ? entry.args.filter((a): a is string => typeof a === 'string')
-              : [],
-          },
-        };
-      }
-    }
-  }
-
-  return { kind: declared };
-}
-
-/**
- * 判别符归一。**缺省即 `agent`** —— schema 原文「When no `type` is present, the method is
- * treated as `agent`」(实测:codex-acp 1.3.0 的两条就都不带 `type`)。
- *
- * ❌ 认识不了的值不许当 `agent`:规范允许自定义类型(v2 文档写的是以 `_` 开头),
- *    把它当 agent 就会对着一个没读懂的方法发一个可能被协议禁止的请求。记 `unknown`,
- *    界面照旧说得出它的名字,但不给动作。
- */
-function authMethodKind(raw: unknown): HarnessAuthMethod['kind'] {
-  if (raw === undefined || raw === null) return 'agent';
-  if (raw === 'agent' || raw === 'terminal' || raw === 'env_var') return raw;
-  return 'unknown';
-}
-
-function isStringMap(value: unknown): value is Record<string, string> {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.values(value as Record<string, unknown>).every((v) => typeof v === 'string')
-  );
-}
-
-function toAuthVars(raw: unknown[]): NonNullable<HarnessAuthMethod['vars']> {
-  return raw
-    .filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
-    .filter((v) => typeof v.name === 'string')
-    .map((v) => ({
-      name: v.name as string,
-      ...(typeof v.label === 'string' ? { label: v.label } : {}),
-      ...(typeof v.secret === 'boolean' ? { secret: v.secret } : {}),
-      ...(typeof v.optional === 'boolean' ? { optional: v.optional } : {}),
-    }));
-}
-
-/** JSON-RPC 错误。带着 `data.authMethods` —— 未登录时协议就是从这里把登录方式交回来的。 */
-class AcpRpcError extends Error {
-  constructor(private readonly payload: unknown) {
-    // 原因走 `errorDetail`(与运行时回合失败那一行同一份,同一道去敏):ACP 的 Python SDK 把处理函数里
-    // 没接住的异常一律包成 `-32603 Internal error`,真正那句话在 `data.details` 里。只取 `message`
-    // 时,没配 provider 的 hermes 在界面上只剩一句「Internal error」,而它其实说了该运行 `hermes model`。
-    super(redactSecrets(errorDetail(payload) ?? JSON.stringify(payload)));
-    this.name = 'AcpRpcError';
-  }
-
-  /** 这个错误是不是「要先登录」；是就返回可用的登录方式，不是则 null。 */
-  authMethods(): HarnessAuthMethod[] | null {
-    const data = (this.payload as { data?: { authMethods?: unknown } })?.data;
-    const raw = Array.isArray(data?.authMethods) ? data.authMethods : null;
-    // ❌ 不按错误文案匹配 —— 与上面「没装按 errno 判」同一条规矩，这里之前自己破了例：
-    // `/auth|login|.../i` 会把 `Unauthorized`、`authentication service unreachable`、任何含
-    // `author…` 的 5xx 都读成「要先登录」，然后给出一个空的登录方式列表 —— 界面连"去哪登"
-    // 都说不出，用户照着做也修不好。没有结构化字段就当「读不出来」，如实说原因。
-    if (!raw) return null;
-    return toAuthMethods(raw);
-  }
-
-  /**
-   * 错误码是不是 ACP 的 `-32000`(要先登录)。
-   *
-   * 这一条与上面那条是**并列**的两个结构化判据,不是替代:qwen 把登录方式塞在 `data.authMethods`
-   * 里,kimi 只回一个裸的 `-32000`。少了这一条,kimi 会被判成「读取失败」——
-   * 界面告诉用户「坏了」,而真相是「去登录就行」。
-   *
-   * ⚠️ 仍然**不是**文案匹配:码表是协议自己的常量(见 ACP_AUTH_REQUIRED_CODE 抬头)。
-   */
-  isAuthRequiredCode(): boolean {
-    return this.code() === ACP_AUTH_REQUIRED_CODE;
-  }
-
-  codexStartupReason(): CodexStartupKind { return codexStartupKind(this.payload, true) ?? 'unknown'; }
-
-  /** 对方回的 JSON-RPC 错误码;没有就 undefined。分类判错时这是**第一个**要看的数。 */
-  code(): number | undefined {
-    const code = (this.payload as { code?: unknown })?.code;
-    return typeof code === 'number' ? code : undefined;
   }
 }
