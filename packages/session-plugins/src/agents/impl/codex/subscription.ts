@@ -124,14 +124,19 @@ export async function readCodexUsage(
 
 type AdditionalRateLimit = { limit_name?: unknown; metered_feature?: unknown; rate_limit?: unknown };
 
-/** cockpit-tools codex_quota.rs: primary/secondary are positions; duration supplies their actual labels. */
-export function windowsFromUsage(response: unknown, now = Date.now()): SubscriptionUsageWindow[] {
+function usageSnapshots(response: unknown): Array<[string | undefined, unknown]> {
   const snapshots: Array<[string | undefined, unknown]> = [[undefined, objectAt(response, 'rate_limit')]];
   const additional = (response as { additional_rate_limits?: AdditionalRateLimit[] } | null)?.additional_rate_limits;
   if (Array.isArray(additional)) for (const item of additional) {
     const name = item?.limit_name ?? item?.metered_feature;
     if (typeof name === 'string') snapshots.push([name, item.rate_limit]);
   }
+  return snapshots;
+}
+
+/** cockpit-tools codex_quota.rs: primary/secondary are positions; duration supplies their actual labels. */
+export function windowsFromUsage(response: unknown, now = Date.now()): SubscriptionUsageWindow[] {
+  const snapshots = usageSnapshots(response);
   const windows: SubscriptionUsageWindow[] = [];
   for (const [group, snapshot] of snapshots) for (const key of ['primary_window', 'secondary_window']) {
     const window = objectAt(snapshot, key);
