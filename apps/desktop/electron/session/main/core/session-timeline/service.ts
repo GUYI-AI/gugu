@@ -92,7 +92,6 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { syncPending } from './live-feed';
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
@@ -109,6 +108,7 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
+export { syncAsked } from './asked-sync';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
 
@@ -120,11 +120,6 @@ export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-e
 
 
 
-/** Publish the already-owned host requests alongside the runtime queue. */
-export function syncAsked(conversationId: string): void {
-  const entry = entries.get(conversationId);
-  if (entry) syncPending(entry);
-}
 
 
 

@@ -9,6 +9,9 @@ import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
 import { summaryRuntime } from './session-rows';
 import type { TimelineEntry } from './timeline-entries';
+import { syncPending } from './asked-sync';
+
+export { syncPending } from './asked-sync';
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
 
@@ -44,12 +47,6 @@ function attachPendingRequests(entry: TimelineEntry): void {
         error: String(error),
       });
     });
-}
-
-export function syncPending(entry: TimelineEntry): void {
-  if (entry.disposed || entry.standIn) return;
-  const asked = [...(hostAsks.get(entry.conversationId)?.values() ?? [])].map((ask) => ask.request);
-  entry.timeline.syncPendingRequests([...entry.runtimeRequests, ...asked]);
 }
 
 /**
