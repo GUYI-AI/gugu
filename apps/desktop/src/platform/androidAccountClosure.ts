@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core'
 import type { AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
+import { androidPushSignOutEntry } from './mobileRuntimeRegistry'
 
 interface AndroidClosureBridge {
   put(input: AccountClosureScope & { receipt: string }): Promise<void>
@@ -50,8 +51,7 @@ export function androidClosurePreparation(native: AndroidClosureBridge): Android
       return { deviceId: reply.deviceId }
     },
     async retire(ownerId, deviceId) {
-      const { prepareAndroidPushSignOut } = await import('../mobile/android-push/startAndroidPush')
-      await prepareAndroidPushSignOut(ownerId)
+      await androidPushSignOutEntry.get()(ownerId)
       if (fields(await native.retireDevice({ ownerId, deviceId })).retired !== true) throw invalid()
     },
     async cancel(scope) {

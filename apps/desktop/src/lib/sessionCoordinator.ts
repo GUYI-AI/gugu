@@ -9,6 +9,7 @@ import { refreshSshMachines } from './sshLinkChannel'
 import { MAIN_AUTH_STORAGE_KEY, mainAuthSessionStorage, supabase } from './supabase'
 import { phoneHostAuthAvailable, phoneHostGetSession, phoneHostRefreshSession, phoneHostRestoreSession, phoneHostSignOut, setPhoneHostAuthHandoffBarrier, forgetClosedPhoneHostSession } from './phoneHostAuth'
 import { platform } from '../platform'
+import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
 import { ingestMessages } from './messageIngest'
 
@@ -720,8 +721,7 @@ export const sessionCoordinator = new SessionCoordinator({
   clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
-      const { quiesceClosedPhoneOwner } = await import('../mobile/phone-device/phoneDeviceRuntime')
-      await quiesceClosedPhoneOwner(ownerId)
+      await closedPhoneOwnerQuiesceEntry.get()(ownerId)
     }
     const { eraseClosedImAccount } = await import('./imRepository')
     await eraseClosedImAccount(ownerId)

@@ -23,6 +23,7 @@ import {
 } from '../../lib/realtimeChannel'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
+import { closedPhoneOwnerQuiesceEntry, phoneClosureQuiesceEntry } from '../../platform/mobileRuntimeRegistry'
 import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
@@ -623,6 +624,9 @@ export async function quiesceClosedPhoneOwner(ownerId: string): Promise<void> {
   await previousSessionDrain.catch(() => undefined)
   sameOwner()
 }
+// The platform's account-closure bridge and the session coordinator reach these without importing this module.
+phoneClosureQuiesceEntry.register(quiescePhoneForAccountClosure)
+closedPhoneOwnerQuiesceEntry.register(quiesceClosedPhoneOwner)
 
 export async function withdrawPhoneForAccountClosure(ownerId: string, deviceId: string): Promise<void> {
   const sameOwner = () => {
