@@ -20,7 +20,7 @@ import { ok } from '@gugu/session-shared';
  * `state_update`,不报的家用「prompt 请求还没答」)。❌ 这里没有「轮」:决定排队、插话、取消、
  * 抽干的只有这个状态(owner 10-10,#7087)。
  */
-export type SessionPhase =
+type SessionPhase =
   | { kind: 'starting' }
   | { kind: 'replaying' }
   | { kind: 'ready' }
@@ -40,7 +40,7 @@ function emptySessionMachineContext(): SessionMachineContext {
   return { modeIds: [], configOptionIds: [] };
 }
 
-export function phaseToLifecycle(phase: SessionPhase): SessionLifecycle {
+function phaseToLifecycle(phase: SessionPhase): SessionLifecycle {
   return phase.kind;
 }
 
@@ -65,7 +65,7 @@ function adapterExitFailure(exit: AdapterExit): SessionFailure {
   };
 }
 
-export interface SessionMachineState {
+interface SessionMachineState {
   readonly sessionId: string;
   readonly phase: SessionPhase;
   readonly failure: SessionFailure | null;
@@ -81,7 +81,7 @@ export interface SessionMachineState {
   readonly backgroundCommandTaskIds: readonly string[];
 }
 
-export function initialMachineState(sessionId: string): SessionMachineState {
+function initialMachineState(sessionId: string): SessionMachineState {
   return {
     sessionId,
     phase: { kind: 'starting' },
@@ -157,7 +157,7 @@ export type Effect =
   | { type: 'promptStarted'; prompt: QueuedPrompt }
   | { type: 'warn'; message: string };
 
-export function decide(
+function decide(
   s: SessionMachineState,
   cmd: Command,
   ctx: SessionMachineContext = emptySessionMachineContext()
@@ -269,7 +269,7 @@ export function decide(
   }
 }
 
-export function evolve(
+function evolve(
   s: SessionMachineState,
   ev: DomainEvent
 ): { state: SessionMachineState; effects: Effect[] } {
@@ -659,7 +659,7 @@ export function mergeTypedPrompts(sources: readonly QueuedPrompt[]): QueuedPromp
 }
 
 /** agent 在不在干活。后台子代理不算(park)。 */
-export function isBusy(s: SessionMachineState): boolean {
+function isBusy(s: SessionMachineState): boolean {
   return s.phase.kind === 'working' || s.phase.kind === 'cancelling';
 }
 
