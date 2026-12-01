@@ -1,5 +1,4 @@
 import { HocuspocusProvider, type HocuspocusProviderWebsocket } from '@hocuspocus/provider';
-import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import {
   BUSY_SECONDS,
@@ -19,6 +18,8 @@ import { WORKSPACE_TEXT_MAX_BYTES } from '@gugu/core/shared/workspaceUpload.mjs'
 import { applyFromSnapshot } from './apply-from';
 import { countsOf } from './check-counts';
 import { canonical, diffOnce, fromBase64, jsonEditRefusal, toBase64 } from './open-file-codec';
+import { internals, liveObject } from './open-file-internals';
+import { snapshots } from './open-file-snapshot';
 import { pageSocket, restPageSocket, syncLink } from './sync-link';
 
 /**
@@ -64,7 +65,7 @@ export interface FileInternals {
   readonly keyboardSession: boolean;
 }
 
-export const internals = new WeakMap<object, OpenFile | FieldText | StoredTextSnapshot>();
+export { internals };
 
 /** A `textAt` handle's subscription: the field it follows, and the Y.Text it was last seen as. */
 interface FieldWatcher {
@@ -1453,18 +1454,6 @@ export class OpenFile {
 }
 
 /**
- * An object whose properties read through to the file behind it — `get` for facts that change
- * (content, status), `value` for verbs. Built from arrow functions, so the file is reached
- * without aliasing `this`.
- */
-function liveObject(props: Record<string, { get: () => unknown } | { value: unknown }>): Record<string, unknown> {
-  return Object.defineProperties(
-    {},
-    Object.fromEntries(Object.entries(props).map(([key, descriptor]) => [key, { ...descriptor, enumerable: true }])),
-  ) as Record<string, unknown>;
-}
-
-/**
  * A JSON file's collaborative text field as the bindings see it (`gugu.bind.text`, `gugu.bind.codemirror` on
  * `f.textAt(path)`): the same as a text file, with the field's Y.Text — looked up again each time, so a replica swapped
  * after a compaction is followed.
@@ -1498,123 +1487,7 @@ export class FieldText {
   }
 }
 
-/** `f.snapshot()`'s answers → the replica and the Yjs snapshot taken with them (opaque to the App). */
-const snapshots = new WeakMap<object, { doc: Y.Doc; snapshot: Y.Snapshot }>();
-
-/** A read-only, local text view over historical stored bytes; it has no collaborative file-service document. */
-export class StoredTextSnapshot {
-  readonly type = 'text' as const;
-  readonly doc = new Y.Doc();
-  readonly text = this.doc.getText('content');
-  readonly awareness = new Awareness(this.doc);
-  private closed = false;
-
-  constructor(
-    private readonly host: GuguHost,
-    private readonly entry: AppFileEntry,
-    content: string,
-    private readonly exact: boolean,
-  ) {
-    if (content) this.text.insert(0, content);
-  }
-
-  content(): Y.Text {
-    return this.text;
-  }
-
-  /** Stored bytes never swap under a binding. */
-  onSwap(): () => void {
-    return () => undefined;
-  }
-
-  internalsForBinding(): FileInternals {
-    const noop = () => () => undefined;
-    return {
-      doc: this.doc,
-      text: this.text,
-      awareness: this.awareness,
-      readOnly: true,
-      onSwap: noop,
-      holdRemote: noop,
-      inspectRemote: noop,
-      keyboardSession: false,
-    };
-  }
-
-  warn(message: string): void {
-    void this.host.reportError(message);
-  }
-
-  private writable(): never {
-    if (this.closed) throw guguError('failed', `${this.entry.name} was closed here; open it again with gugu.files.open(…)`);
-    throw guguError('read-only', `${this.entry.name} is stored text and can only be read here`);
-  }
-
-  close(): void {
-    if (this.closed) return;
-    this.closed = true;
-    this.awareness.destroy();
-    this.doc.destroy();
-  }
-
-  handle(blob: Blob): object {
-    const file = Object.defineProperties(liveObject({
-      entry: { get: () => ({ ...this.entry }) },
-      readOnly: { value: true },
-      readOnlyReason: { value: 'stored-bytes' },
-      exact: { value: this.exact },
-      status: { get: () => (this.closed ? 'gone' : 'online') },
-      saved: { value: true },
-      onChange: { value: () => () => false },
-      onStatus: { value: () => () => false },
-      onRefused: { value: () => () => false },
-      presence: { value: Object.freeze(liveObject({
-        self: { get: () => ({ id: '', userId: '', name: '', color: '', state: null }) },
-        others: { get: () => [] },
-        set: { value: () => this.writable() },
-        onChange: { value: () => () => false },
-      })) },
-      close: { value: () => this.close() },
-      text: { get: () => this.text.toString() },
-      length: { get: () => this.text.length },
-      insert: { value: () => this.writable() },
-      delete: { value: () => this.writable() },
-      edit: { value: () => this.writable() },
-      snapshot: { value: () => {
-        if (this.closed) throw guguError('failed', `${this.entry.name} was closed here; open it again with gugu.files.open(…)`);
-        const taken = Object.freeze({ text: this.text.toString() });
-        snapshots.set(taken, { doc: this.doc, snapshot: Y.snapshot(this.doc) });
-        return taken;
-      } },
-      applyFrom: { value: () => this.writable() },
-      anchor: { value: (index: number, assoc: -1 | 1 = 1) => {
-        if (!Number.isInteger(index) || index < 0 || index > this.text.length) throw guguError('invalid', `index ${index} is outside 0…${this.text.length}`);
-        const position = Y.createRelativePositionFromTypeIndex(this.text, index, assoc < 0 ? -1 : 0);
-        return `stored:${toBase64(Y.encodeRelativePosition(position))}`;
-      } },
-      resolve: { value: (anchor: string) => {
-        if (typeof anchor !== 'string' || !anchor.startsWith('stored:')) return null;
-        try {
-          const position = Y.decodeRelativePosition(fromBase64(anchor.slice('stored:'.length)));
-          const absolute = Y.createAbsolutePositionFromRelativePosition(position, this.doc);
-          return absolute && absolute.type === this.text ? absolute.index : null;
-        } catch {
-          return null;
-        }
-      } },
-      blob: { value: async () => blob },
-      bytes: { value: async () => new Uint8Array(await blob.arrayBuffer()) },
-      read: { value: async (offset = 0, length = Infinity) => new Uint8Array(await blob.slice(offset, length === Infinity ? undefined : offset + length).arrayBuffer()) },
-      size: { get: () => blob.size },
-    }), { type: { value: 'text', enumerable: true } });
-    internals.set(file, this);
-    return Object.freeze(file);
-  }
-}
-
-export function storedTextFile(host: GuguHost, entry: AppFileEntry, read: { text: string; exact: boolean }, bytes: ArrayBuffer): object {
-  return new StoredTextSnapshot(host, entry, read.text, read.exact).handle(new Blob([bytes], { type: entry.contentType }));
-}
+export { StoredTextSnapshot, storedTextFile } from './open-file-snapshot';
 
 /**
  * One replica per file per page: opening the same file again is another handle on it (摩擦单 F46). Keyed by where it lives
