@@ -18,9 +18,9 @@ import { composerDrafts } from './composer-drafts';
 import { implicitSessionHome } from './implicit-session-home-project';
 import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
 import { ComposerTray } from './composer-tray';
-import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
+import { cancelComposerVerb, composerVerbLook, taskDispatchDraftKey } from './composer-verb-tag';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerTrayTriggerClassName } from './session-composer-styles';
-import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
+import { ComposerVerbDock } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, takeGroupCreationFolder, type GroupFolderChoice } from './group-agent-folder';
 
