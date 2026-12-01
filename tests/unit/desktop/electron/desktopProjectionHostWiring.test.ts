@@ -28,7 +28,14 @@ function setup() {
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-projection-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopProjectionHost = runInNewContext(`${helperJs}\nexports.createDesktopProjectionHost`, {
+    process: globals.process, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, createDesktopProjectionHost })
   const [ports] = createProjectionDeviceRuntime.mock.calls[0]
   return { ...globals, ports, getAuth }
 }

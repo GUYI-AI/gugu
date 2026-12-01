@@ -103,7 +103,7 @@ import '../shared/update-state' // load order only: used by ./update-host
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
 import { ensureWindowsNpmGlobalBinInPath, hydrateLoginShellPath, loginShellEnvSnapshot } from './shellPath'
-import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime, createElectronRealtimeClient } from './supabase'
+import { makeChatClient, makeIdentityClient, supabase, onElectronCloudAnswer, bindElectronSupabaseAuth, refreshElectronSupabaseAuth, resumeElectronSupabaseRealtime } from './supabase'
 import { createAccountResumeHandler, installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
 import { applyOwnerTimeZoneContext, ownerTimeZoneFromEnvironment } from './server/owner-timezone'
 import './scheduled-tasks-runner' // load order only: used by ./device-runtime-start
@@ -345,8 +345,8 @@ import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./
 import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
 import { runDesktopOwnedShutdown } from './desktop-owned-shutdown'
-import { createProjectionDeviceRuntime } from './projection-device-runtime'
-import { openProjectionDevicePipe } from './projection-device-transport'
+import './projection-device-runtime' // load order only: used by ./desktop-projection-host
+import './projection-device-transport' // load order only: used by ./desktop-projection-host
 import './update-quit' // load order only: used by ./update-host
 import './update-flow' // load order only: used by ./update-host
 import './update-check' // load order only: used by ./update-host
@@ -416,6 +416,7 @@ import { createDesktopHostPresentation } from './desktop-host-presentation'
 import { createDesktopLocalDeliveryHost } from './sessionpage/desktop-local-delivery-host'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
+import { createDesktopProjectionHost } from './desktop-projection-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -588,19 +589,10 @@ const mainAccount = createAccountAuth({
 })
 // server 模式下没有渲染进程可问:登录态由主进程持有,四处 `authProvider ??= …` 因此直接拿到它。
 let serverAuth: ServerAuthProvider | null = null
-const projectionDeviceRuntime = createProjectionDeviceRuntime({
-  auth: () => desktopAuthProvider().getAuth(), runtime: () => deviceRuntimeHost?.getRuntimeLease() ?? null,
-  resources: () => process.resourcesPath,
-  capturePage: id => {
-    const bridge = loadEmdashBridge()
-    if (!bridge) throw new Error('任务页桥未加载，不能建立投影页面授权')
-    return bridge.captureSessionpageProjectionViewer(id)
-  },
-  openPipe: (deviceId, asker, handlers, signal) => openProjectionDevicePipe({
-    auth: () => desktopAuthProvider().getAuth(), createClient: createElectronRealtimeClient,
-    report: error => createLogger('projection/device').warn({ error: String(error) }, 'Late projection pipe cleanup failed'),
-  }, deviceId, asker, handlers, signal),
-  report: error => createLogger('projection/device').warn({ error: String(error) }, 'Projection device cleanup failed'),
+const projectionDeviceRuntime = createDesktopProjectionHost({
+  desktopAuthProvider,
+  getDeviceRuntimeHost: () => deviceRuntimeHost,
+  loadEmdashBridge,
 })
 if (SERVER_MODE) {
   serverAuth = createServerAuthProvider({
