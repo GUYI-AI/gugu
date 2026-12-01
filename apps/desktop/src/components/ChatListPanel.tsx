@@ -201,8 +201,11 @@ export interface ChatRowActions {
   activate: (chat: ChatItem, beside?: boolean, clicks?: number) => void
   /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
   openTopic: (topic: ChatItem) => void
-  /** A double-click (desktop sidebar): the conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. */
-  openInWindow: (chat: ChatItem) => void
+  /**
+   * The conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. Only in the desktop sidebar
+   * (absent elsewhere): a group or 1:1 row's double-click, a topic row's menu item.
+   */
+  openInWindow?: (chat: ChatItem) => void
   toggleTopics: (chatId: string) => void
   pin: (chat: ChatItem) => void
   /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
@@ -273,7 +276,6 @@ export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, 
       aria-selected={isActive}
       tabIndex={tabIndex}
       onClick={() => actions.openTopic(topic)}
-      onDoubleClick={() => actions.openInWindow(topic)}
       onFocus={() => actions.focus(topic.id)}
       onKeyDown={(event) => actions.keyDown(event, topic)}
       onContextMenu={menu.onContextMenu} onPointerEnter={() => warmRowAuthority(topic.id)}
@@ -289,6 +291,7 @@ export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, 
         y={menu.menuPos.y}
         chat={topic}
         onClose={menu.closeMenu}
+        onOpenInWindow={actions.openInWindow ? () => actions.openInWindow!(topic) : undefined}
         onPin={() => actions.pin(topic)}
         onSetNotificationLevel={(level) => actions.setNotificationLevel(topic.id, level)}
         onHide={() => actions.remove(topic.id)}
@@ -357,7 +360,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         aria-expanded={topicsExpanded}
         tabIndex={tabIndex}
         onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey, event.detail)}
-        onDoubleClick={() => actions.openInWindow(chat)}
+        onDoubleClick={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
@@ -738,9 +741,8 @@ export function ChatListPanel({
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
   const activate = useStableHandler((chat: ChatItem, beside?: boolean, clicks?: number) => activateChatRow(chat, beside, clicks))
   const openTopic = useStableHandler((topic: ChatItem) => selectChat(topic, 'composer'))
-  // Windows exist on the desktop screen only; the click before it already opened the row as usual.
+  // A double-click's first click already opened the row as usual (only the desktop sidebar gets this action, `windows`).
   const openRowInWindow = useStableHandler((chat: ChatItem) => {
-    if (!inSidebar || mobile) return
     // That first click opened or closed the selected group's topics (activateChatRow): a double-click leaves them as they were.
     if (clickToggledTopics.current === chat.id) toggleTopics(chat.id)
     clickToggledTopics.current = null
@@ -760,8 +762,9 @@ export function ChatListPanel({
   const setLevel = useStableHandler((chatId: string, level: NotificationLevel) => setChatNotificationLevel(chatId, level))
   const remove = useStableHandler((chatId: string) => hideConversation(chatId))
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
-  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openTopic, openInWindow: openRowInWindow, toggleTopics: toggle, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
-    [activate, openTopic, openRowInWindow, toggle, pin, unpinFromSidebar, setLevel, remove, keyDown])
+  const windows = inSidebar && !mobile
+  const rowActions = useMemo<ChatRowActions>(() => ({ activate, openTopic, openInWindow: windows ? openRowInWindow : undefined, toggleTopics: toggle, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, focus: setFocusedChatId, keyDown }),
+    [activate, openTopic, windows, openRowInWindow, toggle, pin, unpinFromSidebar, setLevel, remove, keyDown])
   const renderChatRow =(chat: ChatItem, join?: SidebarJoin) => {
     const topics = topicNesting.bySource.get(chat.id) ?? []
     const hasTopics = !mobile && topics.length > 0

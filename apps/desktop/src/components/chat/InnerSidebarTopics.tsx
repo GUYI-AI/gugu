@@ -115,7 +115,7 @@ function TopicRows({ chatId, all, query, others = [] }: { chatId: string; all: b
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
     sessionPage.openChat(topic.id, beside)
   })
-  // A double-click: the topic in a window of its own (its first click already opened it here; the window takes it from there).
+  // 在新窗口打开 in the row's menu: the topic in a window of its own (a click opens it here, so no double-click; design 12-02).
   const openInWindow = useStableHandler((topic: ChatItem) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
@@ -183,8 +183,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         draggable
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
-        onClick={(event) => { if (event.detail < 2) onOpen(topic, event.metaKey || event.ctrlKey) }}
-        onDoubleClick={() => onOpenInWindow(topic)}
+        onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
         {...preview.hover}
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
@@ -216,6 +215,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
           onSetNotificationLevel={(level) => onSetLevel(topic.id, level)}
           onHide={() => onRemove(topic.id)}
           onLeaveSplit={onLeaveSplit ? () => onLeaveSplit(topic.id) : undefined}
+          onOpenInWindow={() => onOpenInWindow(topic)}
         />
       )}
     </>
