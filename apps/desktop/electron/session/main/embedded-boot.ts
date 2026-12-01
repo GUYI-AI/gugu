@@ -26,6 +26,7 @@ import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
 import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
+import { setAgentScheduleDelivery } from './core/automations/actions/deliverToAgent'
 import { stopExactSessionpageSession } from './core/sessions/session-transport-stop'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
@@ -192,6 +193,7 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import {
   localSessionIds,
   assertOutboundProjectIds,
+  messageSessionDeliveryFrom,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,
@@ -503,6 +505,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   agentHookService.setAuthExpiryWriter(authExpiryWriter)
   setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
   setSubscriptionMigrationPreparation(prepareSubscriptionMigration)
+  setAgentScheduleDelivery(messageSessionDeliveryFrom)
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
