@@ -861,7 +861,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
               {/* 档名带引擎名和「本机未导入」,窄了会折成两行:给够宽度,档名不换行。 */}
               <DropdownMenuContent align="start" className="min-w-56 whitespace-nowrap">
                 <DropdownMenuGroup label={translate('sessionHistory.colSource')}>
-                  <DropdownMenuRadioGroup value={source} onValueChange={(value) => setSource(value as SourceFilter)}>
+                  <DropdownMenuRadioGroup value={source} onValueChange={(value: SourceFilter) => setSource(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-source-all">
                       {translate('sessionHistory.sourceAll')}
                     </DropdownMenuRadioItem>
@@ -877,7 +877,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup label={translate('sessionHistory.colStatus')}>
-                  <DropdownMenuRadioGroup value={status} onValueChange={(value) => setStatus(value as StatusFilter)}>
+                  <DropdownMenuRadioGroup value={status} onValueChange={(value: StatusFilter) => setStatus(value)}>
                     <DropdownMenuRadioItem value="all" data-testid="session-history-filter-status-all">
                       {translate('sessionHistory.statusAll')}
                     </DropdownMenuRadioItem>
@@ -890,7 +890,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup label={translate('sessionHistory.sortLabel')}>
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(value) => setSort(value as SessionHistorySort)}>
+                  <DropdownMenuRadioGroup value={sort} onValueChange={(value: SessionHistorySort) => setSort(value)}>
                     {SORT_OPTIONS.map((value) => (
                       <DropdownMenuRadioItem key={value} value={value} data-testid={`session-history-filter-sort-${value}`}>
                         {translate(SORT_KEY[value])}
@@ -920,7 +920,7 @@ export const SessionHistoryMainPanel = observer(function SessionHistoryMainPanel
               <DropdownMenuContent align="end" className="min-w-48 whitespace-nowrap">
                 <DropdownMenuRadioGroup
                   value={machineFilter ?? ''}
-                  onValueChange={(value) => setPickedMachine(value ? (value as string) : null)}
+                  onValueChange={(value: string) => setPickedMachine(value ? value : null)}
                 >
                   <DropdownMenuRadioItem value="" data-testid="session-history-machine-all">
                     {translate('sessionHistory.machineAll')}

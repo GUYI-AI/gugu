@@ -729,31 +729,58 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     const displaced = activate ? shown : before;
     const unchanged = before?.pinned === pinned && before.side === side && shown?.pinned === pinned && shown.side === side;
     this._pair = { pinnedTabId: pinned, sideTabId: side };
-    if (activate) {
-      let sideGroup = this.sideGroup;
-      if (this._groupOf(pinned) !== main) this._move(pinned, main);
-      if (!sideGroup) {
-        sideGroup = this._createPane();
-        this.groups.push(sideGroup);
-        this.sidePaneId = sideGroup.paneId;
-      }
-      if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
-      const rebuilt = !!opts.edge || this.layout.type === 'pane';
-      if (rebuilt) {
-        const target = currentGroup === main ? sideGroup : main;
-        this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
-        this._syncGroupOrder();
-      }
-      main.pane.activeTabId = pinned;
-      sideGroup.pane.activeTabId = side;
-      if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
-      if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+    if (activate) this._showPair(currentGroup, main, pinned, side, other, extent, unchanged, opts);
+    this._rememberPairPlacement(pinned, side);
+    this._recordDisplaced(opts.by, pinned, side, before, displaced);
+  }
+
+  /** pairWith's on-screen part: both pages in their panes, in front, seated; the focus moved when asked. */
+  private _showPair(
+    currentGroup: Pane<R>,
+    main: Pane<R>,
+    pinned: string,
+    side: string,
+    other: string,
+    extent: number | null,
+    unchanged: boolean,
+    opts: { edge?: PairEdge; focus?: boolean },
+  ): void {
+    let sideGroup = this.sideGroup;
+    if (this._groupOf(pinned) !== main) this._move(pinned, main);
+    if (!sideGroup) {
+      sideGroup = this._createPane();
+      this.groups.push(sideGroup);
+      this.sidePaneId = sideGroup.paneId;
     }
+    if (this._groupOf(side) !== sideGroup) this._move(side, sideGroup);
+    const rebuilt = !!opts.edge || this.layout.type === 'pane';
+    if (rebuilt) {
+      const target = currentGroup === main ? sideGroup : main;
+      this.layout = insertBeside(paneLeaf(currentGroup.paneId), currentGroup.paneId, target.paneId, opts.edge ?? 'right');
+      this._syncGroupOrder();
+    }
+    main.pane.activeTabId = pinned;
+    sideGroup.pane.activeTabId = side;
+    if (rebuilt || !unchanged) this._seatSide(pinned, side, extent);
+    if (opts.focus) this.activePaneId = this._groupOf(other)!.paneId;
+  }
+
+  private _rememberPairPlacement(pinned: string, side: string): void {
     for (const id of [pinned, side]) {
       const entry = this._groupOf(id)?.pane.entries.get(id);
       if (entry) this._rememberPlacement(entry, 'beside');
     }
-    const by = opts.by ?? 'push';
+  }
+
+  /** pairWith's record of what the pair pushed out (a push), or the user's own pair clearing those records. */
+  private _recordDisplaced(
+    byOption: 'push' | 'user' | 'restore' | undefined,
+    pinned: string,
+    side: string,
+    before: { pinned: string; side: string } | null,
+    displaced: { pinned: string; side: string } | null,
+  ): void {
+    const by = byOption ?? 'push';
     if (by === 'user') {
       for (const id of [pinned, side, before?.pinned, before?.side]) if (id) this._displaced.delete(id);
     } else if (by === 'push' && displaced) {
@@ -779,20 +806,42 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
   private _tabRemoved(paneId: string, tabId: string, wasActive: boolean, after: string | null): void {
     const pair = this.pair;
     const member = pair && (tabId === pair.pinned || tabId === pair.side);
-    const displayed = !!pair && wasActive && (paneId === this.sidePaneId
-      ? tabId === pair.side && this.mainGroup.pane.resolvedActiveTabId === pair.pinned
-      : tabId === pair.pinned && this.sideGroup?.pane.resolvedActiveTabId === pair.side);
+    const displayed = this._removedTabDisplayed(pair, paneId, tabId, wasActive);
     if (member) this._pair = null;
     this._sideShares.delete(tabId);
     const workspaceTools = this.chatWorkspacePanes?.tools;
     // The remaining tools already belong to their own pane. The pane is removed only when its last page closes.
     if (workspaceTools?.paneId === paneId) {
-      this._displaced.delete(tabId);
-      this._recordChatWorkspacePair();
-      // The tool behind it comes to the front: a page arriving on the side.
-      if (wasActive) this._seatShown();
+      this._workspaceToolRemoved(tabId, wasActive);
       return;
     }
+    const record = this._handOnDisplaced(tabId);
+    const remaining = member ? tabId === pair.pinned ? pair.side : pair.pinned : undefined;
+    // Valid only while it is still an ordinary tab of this strip: not closed, not in a window, not on screen.
+    const back = record && remaining && record.tabId !== remaining && this._groupOf(record.tabId) ? record : undefined;
+    if (back && remaining) {
+      this._bringBackDisplaced(back, remaining, displayed, paneId, wasActive, after);
+      return;
+    }
+    if (wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
+  }
+
+  /** The removed tab was one of the pair, in front on its own side, while the pair was on screen. */
+  private _removedTabDisplayed(pair: { pinned: string; side: string } | null, paneId: string, tabId: string, wasActive: boolean): boolean {
+    return !!pair && wasActive && (paneId === this.sidePaneId
+      ? tabId === pair.side && this.mainGroup.pane.resolvedActiveTabId === pair.pinned
+      : tabId === pair.pinned && this.sideGroup?.pane.resolvedActiveTabId === pair.side);
+  }
+
+  private _workspaceToolRemoved(tabId: string, wasActive: boolean): void {
+    this._displaced.delete(tabId);
+    this._recordChatWorkspacePair();
+    // The tool behind it comes to the front: a page arriving on the side.
+    if (wasActive) this._seatShown();
+  }
+
+  /** Drop the removed tab's record; records that pointed at it take its own record over (or go). Returns its record. */
+  private _handOnDisplaced(tabId: string): DisplacedTab | undefined {
     const record = this._displaced.get(tabId);
     this._displaced.delete(tabId);
     for (const [other, pointed] of [...this._displaced]) {
@@ -800,19 +849,17 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
       if (record) this._displaced.set(other, record);
       else this._displaced.delete(other);
     }
-    const remaining = member ? tabId === pair.pinned ? pair.side : pair.pinned : undefined;
-    // Valid only while it is still an ordinary tab of this strip: not closed, not in a window, not on screen.
-    const back = record && remaining && record.tabId !== remaining && this._groupOf(record.tabId) ? record : undefined;
-    if (back && remaining) {
-      const opts = { by: 'restore' as const, activate: displayed };
-      if (back.role === 'pinned') this.pairWith(back.tabId, remaining, opts);
-      else this.pairWith(remaining, back.tabId, opts);
-      // A one-pane host returns to the page that stayed behind when its foreground destination closes.
-      if (displayed && this.narrow && this.activePaneId === paneId) this.activePaneId = this._groupOf(remaining)!.paneId;
-      if (!displayed && wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
-      return;
-    }
-    if (wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
+    return record;
+  }
+
+  /** The page the removed one pushed out comes back beside the page that stayed. */
+  private _bringBackDisplaced(back: DisplacedTab, remaining: string, displayed: boolean, paneId: string, wasActive: boolean, after: string | null): void {
+    const opts = { by: 'restore' as const, activate: displayed };
+    if (back.role === 'pinned') this.pairWith(back.tabId, remaining, opts);
+    else this.pairWith(remaining, back.tabId, opts);
+    // A one-pane host returns to the page that stayed behind when its foreground destination closes.
+    if (displayed && this.narrow && this.activePaneId === paneId) this.activePaneId = this._groupOf(remaining)!.paneId;
+    if (!displayed && wasActive && this.sidePaneId !== null) this._collapseDisplay(paneId === this.sidePaneId ? 'pinned' : 'side', after);
   }
 
   /**
@@ -1288,19 +1335,11 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     this._pair = null;
     if (this.groups.length < 2) return;
     const order = paneOrder(this.layout);
-    const savedSizes = this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
-    const primary = this.primaryChatTabId;
-    const main = (primary ? this._groupOf(primary) : undefined)
-      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
-      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
-      ?? this.groups[0];
+    const savedSizes = this._savedPairSizes();
+    const main = this._restoredMainGroup(savedSide);
     const side = this.groups.find((g) => g !== main && g.paneId === this.activePaneId && g.pane.tabOrder.length > 0) ?? this.groups.find((g) => g !== main && g.pane.tabOrder.length > 0);
     const sideTab = side?.pane.resolvedActiveTabId;
-    for (const group of this.groups) {
-      if (group === main || group === side) continue;
-      for (const id of [...group.pane.tabOrder]) this._move(id, main);
-    }
-    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
+    this._mergeIntoMain(main, side);
     if (!side || !sideTab) return;
     this.sidePaneId = side.paneId;
     const pinned = main.pane.resolvedActiveTabId;
@@ -1310,6 +1349,29 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
     if (savedSizes && this.layout.type === 'split') this.layout = setSplitSizes(this.layout, this.layout.id, savedSizes);
     this._syncGroupOrder();
     if (this.activePaneId !== side.paneId) this.activePaneId = main.paneId;
+  }
+
+  /** The shares of a saved side-by-side layout of exactly two panes; else none. */
+  private _savedPairSizes() {
+    return this.layout.type === 'split' && this.layout.orientation === 'horizontal' && this.layout.children.length === 2 ? this.layout.sizes : null;
+  }
+
+  /** _restorePair's main pane: the primary chat's, else the one a saved pair did not name as side, else the conversation's, else the first. */
+  private _restoredMainGroup(savedSide: string | undefined): Pane<R> {
+    const primary = this.primaryChatTabId;
+    return (primary ? this._groupOf(primary) : undefined)
+      ?? (savedSide !== undefined ? this.groups.find((g) => g.paneId !== savedSide) : undefined)
+      ?? this.groups.find(({ pane }) => [...pane.entries.values()].some((entry) => this._registry.has(entry.kind) && this._registry.get(entry.kind).conversation))
+      ?? this.groups[0];
+  }
+
+  /** Every tab outside the main and side panes joins the main strip; those panes close. */
+  private _mergeIntoMain(main: Pane<R>, side: Pane<R> | undefined): void {
+    for (const group of this.groups) {
+      if (group === main || group === side) continue;
+      for (const id of [...group.pane.tabOrder]) this._move(id, main);
+    }
+    for (const group of [...this.groups]) if (group !== main && group !== side) this.closePane(group.paneId);
   }
 
   hydrate(fallback?: unknown): boolean {

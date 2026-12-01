@@ -978,7 +978,7 @@ export class OpenFile {
       if (event.target instanceof Y.Text) continue;
       const path = event.path.map(String);
       if (event.target instanceof Y.Map) {
-        for (const key of (event as Y.YMapEvent<unknown>).keysChanged) positions.add([...path, key].join('.'));
+        for (const key of (event as typeof event & { keysChanged: ReadonlySet<string> }).keysChanged) positions.add([...path, key].join('.'));
       }
       else positions.add(path.join('.'));
     }
@@ -1419,7 +1419,7 @@ export class OpenFile {
         textAt: {
           value: (path: unknown) => {
             this.live(handle);
-            if (!Array.isArray(path) || path.length === 0 || !path.every((key) => typeof key === 'string' || (Number.isInteger(key) && key >= 0))) {
+            if (!Array.isArray(path) || path.length === 0 || !path.every((key: string | number) => typeof key === 'string' || (Number.isInteger(key) && key >= 0))) {
               throw guguError('invalid', "textAt takes the field's path as an array of keys and indexes, e.g. ['slides', id, 'body']");
             }
             const value = this.lookup(path);

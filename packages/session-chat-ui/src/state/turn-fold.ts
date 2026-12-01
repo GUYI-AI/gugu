@@ -206,19 +206,7 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
   // ⚠️ 只认「紧跟」：说完那句话 agent 又去干活了（思考、工具、压缩……），钩子就不是在它收尾之后响的
   // （#55：自动压缩之后的 `SessionStart:compact`）—— 在那里切，夹在中间的那几步会落进一段起点比它们
   // 还晚的头里。夹着的只是事件（`isPassingEvent`）不算干活。
-  const cuts: { reply: number; notice: number }[] = [];
-  let pendingReply = -1;
-  for (let i = leadEnd; i < items.length; i++) {
-    const item = items[i] as ChatItem;
-    if (isAssistantMessage(item)) {
-      pendingReply = i;
-    } else if (isHookNotice(item)) {
-      if (pendingReply !== -1) cuts.push({ reply: pendingReply, notice: i });
-      pendingReply = -1;
-    } else if (!isPassingEvent(item)) {
-      pendingReply = -1;
-    }
-  }
+  const cuts = replyCuts(items, leadEnd);
 
   const segments: TurnFoldSegment[] = [];
   let start = leadEnd;
@@ -272,6 +260,24 @@ function segmentTurn(turn: TranscriptTurn): TurnFoldPlan {
     (i) => i !== -1 && replyText(items[i] as ChatItem).trim().length > 0
   );
   return { leading: items.slice(0, leadEnd), segments: visible, spoke };
+}
+
+/** The cut points of `segmentTurn`: a hook notice that directly follows an agent reply, from `leadEnd` on. */
+function replyCuts(items: readonly ChatItem[], leadEnd: number): { reply: number; notice: number }[] {
+  const cuts: { reply: number; notice: number }[] = [];
+  let pendingReply = -1;
+  for (let i = leadEnd; i < items.length; i++) {
+    const item = items[i] as ChatItem;
+    if (isAssistantMessage(item)) {
+      pendingReply = i;
+    } else if (isHookNotice(item)) {
+      if (pendingReply !== -1) cuts.push({ reply: pendingReply, notice: i });
+      pendingReply = -1;
+    } else if (!isPassingEvent(item)) {
+      pendingReply = -1;
+    }
+  }
+  return cuts;
 }
 
 /**
