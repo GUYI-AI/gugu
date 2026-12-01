@@ -205,8 +205,8 @@ vi.mock('./extension-programs', async (load) => ({
 }));
 
 const {
-  answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge,
-  setExtensionBridgeHost, showAgentPageInTheme, unbindExtensionSurface,
+  answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge, retargetExtensionSurface,
+  setExtensionBridgeHost, showAgentPageInTheme, unbindExtensionSurface, updateExtensionSurfaceLayout,
 } = await import('./extension-bridge');
 
 registerExtensionBridge();
@@ -411,6 +411,79 @@ describe('extension bridge registration', () => {
       await opening;
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('retargeting an App surface', () => {
+  it('keeps the same bound page and dimensions when a file is handed over', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace, filePath: 'first.md', itemId: 'previous', snapshot: 9 });
+    const binding = extensionSurfaceBindingForTests(PAGE);
+    const metrics = { visible: true, width: 640, height: 480, x: 8, y: 12 };
+    updateExtensionSurfaceLayout(PAGE, metrics);
+
+    await retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'chapter', workspace,
+      conversation: TOPIC, resourceChat: CHAT,
+      filePath: 'chapter.md', itemId: 'current', snapshot: 0,
+    });
+    expect(extensionSurfaceBindingForTests(PAGE)).toBe(binding);
+    expect(binding).toMatchObject({ tabId: 'chapter', workspace, conversation: TOPIC, resourceChat: CHAT, filePath: 'chapter.md', itemId: 'current', snapshot: 0, metrics });
+    expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
+
+    await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'chapter', workspace, filePath: 'chapter.md' });
+    expect(binding).not.toHaveProperty('snapshot');
+    expect(binding).toMatchObject({ conversation: null, resourceChat: null, itemId: null, metrics });
+  });
+
+  it('moves a widget to its next visible message slot without changing its identity', async () => {
+    const widget = { id: 'chart', originMessageId: 'origin', messageId: 'slot-one', data: { points: [4] }, senderId: null };
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
+    const next = { ...widget, messageId: 'slot-two' };
+
+    await retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT, widget: next,
+    });
+    expect(extensionSurfaceBindingForTests(PAGE)?.widget).toEqual(next);
+    expect(extensionSurfaceBindingForTests(PAGE)?.widget).not.toBe(next);
+  });
+
+  it('keeps a widget in place when a different widget is assigned to its tab', async () => {
+    const widget = { id: 'chart', originMessageId: 'origin', messageId: 'slot-one', data: {}, senderId: null };
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
+
+    await expect(retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT,
+      widget: { ...widget, id: 'other-chart' },
+    })).rejects.toThrow('A message view cannot be retargeted to another widget');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ widget, conversation: TOPIC, resourceChat: CHAT });
+  });
+
+  it('restores the previous place when the replacement context lookup fails', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace, filePath: 'first.md' });
+    hooks.resourceChatOf.mockRejectedValueOnce(new Error('Topic lookup failed'));
+
+    await expect(retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', conversation: TOPIC,
+    })).rejects.toThrow('Topic lookup failed');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, filePath: 'first.md', conversation: null });
+  });
+
+  it('retains the page opened by the most recent retarget', async () => {
+    await bind(PAGE, { workspace: sessionWorkspace(SESSION) });
+    const pending = Promise.withResolvers<string>();
+    hooks.resourceChatOf.mockReturnValueOnce(pending.promise);
+
+    const earlier = retargetExtensionSurface({ webContentsId: PAGE, tabId: 'old-intent', conversation: TOPIC });
+    try {
+      await vi.waitFor(() => expect(hooks.resourceChatOf).toHaveBeenCalledWith(TOPIC, { asAgent: null }));
+      await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+    } finally {
+      pending.resolve(CHAT);
+      await expect(earlier).rejects.toThrow('That surface binding changed');
+    }
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
   });
 });
 
