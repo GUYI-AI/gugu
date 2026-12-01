@@ -704,6 +704,7 @@ if (SERVER_MODE) {
 }
 // F33 渲染进程推来的会话(见下面 human-auth-session:write / clear)。桌面模式的 getAuth 平时就用它。
 let pushedHumanAuth: PushedRuntimeAuth = undefined
+const rendererAccountKnown = Promise.withResolvers<void>()
 let humanAuthRevision = 0
 
 bindElectronSupabaseAuth(async (forceRefresh) =>
@@ -1689,6 +1690,7 @@ const externalImport = SERVER_MODE ? null : registerExternalImportIpc({
 })
 
 function onHumanAuthSessionChanged(): void {
+  if (pushedHumanAuth !== undefined) rendererAccountKnown.resolve()
   resumeAccountClosureV2()
   void questionCardSync.wake()
   externalImport?.ownerChanged()
@@ -1899,8 +1901,8 @@ installSshMachines({
   serverMode: SERVER_MODE,
   sshMachineStore,
   mainWindow: () => mainWindow,
-  pushedHumanAuth: () => pushedHumanAuth,
-  desktopAuthProvider,
+  rendererAccountKnown: rendererAccountKnown.promise,
+  readAuth,
   requireAuth,
   deviceActionsRuntime,
   crossMachine,
