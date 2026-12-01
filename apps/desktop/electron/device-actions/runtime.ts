@@ -5,8 +5,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import type { IpcMain } from 'electron'
-import enSettings from '@/i18n/locales/en-US/settings'
-import zhSettings from '@/i18n/locales/zh-CN/settings'
+import { enUSDeviceActionGroups, zhCNDeviceActionGroups } from '../../shared/locale-subtables'
 import {
   DEVICE_ACTION_RESULT_ACK_RPC_TYPE,
   DEVICE_ACTION_RPC_TYPE,
@@ -64,8 +63,8 @@ export interface DeviceActionsRuntime {
  */
 function groupTitles(id: string): Record<'zh-CN' | 'en-US', string> {
   const key = id.replace('.', '_')
-  const zh = (zhSettings.devices.deviceActions.group as Record<string, string>)[key]
-  const en = (enSettings.devices.deviceActions.group as Record<string, string>)[key]
+  const zh = (zhCNDeviceActionGroups as Record<string, string>)[key]
+  const en = (enUSDeviceActionGroups as Record<string, string>)[key]
   return { 'zh-CN': zh ?? id, 'en-US': en ?? id }
 }
 function groupTitle(id: string): string {
