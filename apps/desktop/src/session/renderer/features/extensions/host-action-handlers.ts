@@ -72,34 +72,9 @@ export function applyExtensionHostAction(command: ExtensionHostActionCommand): E
 function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
   switch (action.kind) {
     case 'openApp':
-      if (action.chatId) {
-        const chatId = action.chatId;
-        const open = (apps: InstalledApps) => openLinkTarget({ kind: 'app', extensionId: action.extensionId, tab: action.tab ?? apps.mainTabOf(action.extensionId)?.kind.slice(action.extensionId.length + 1) ?? '', path: '', query: {}, place: { chat: chatId } });
-        const known = peekInstalledApps();
-        return known ? open(known) : fetchInstalledApps().then((apps) => runInAction(() => open(apps)));
-      }
-      { const opened = openApp(action.extensionId, action.tab); revealSessionpage(); return opened; }
+      return openAppForClick(action);
     case 'openChatFile':
-      if ('onlyIfOpen' in action) return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ panelTabsOf, showChatTab }) => {
-        const tabs = panelTabsOf(action.chatId);
-        if (!tabs.some((entry) => entry.shown && !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab)) return;
-        if (action.intent && action.intent !== 'navigate') return;
-        const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen);
-        if (!tab) return;
-        showChatTab(action.chatId, tab.tabId);
-        // The body is already there. The original metadata validation starts after presenting it.
-        return new Promise<{ chat: string }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ chat: action.chatId }))));
-      });
-      // A page's own open: shown where the page is; a chat panel's page has its tab wait beside it, the page's state kept on it for the way back.
-      return askedFrom(fromTab, fromChat).then(({ origin, from }) => {
-        if (origin && action.viewState) origin.pane.setPageViewState(origin.tabId, action.viewState);
-        return openLinkTarget({ kind: 'file', itemId: action.itemId, ...(action.at ? { at: action.at } : {}) }, {
-          ...(action.chatId ? { chatId: action.chatId } : {}), ...(action.fileName ? { fileName: action.fileName } : {}),
-          ...(action.among ? { among: action.among } : {}), ...(action.origin ? { origin: action.origin } : {}),
-          ...(from ? { from } : {}), ...(action.intent ? { intent: action.intent } : {}),
-        // Superseded (the person moved on) is no failure; one is told as the host said it (its code, its words).
-        }).catch((error: unknown) => { if (!(error instanceof OpenSuperseded)) throw (error as { cause?: unknown }).cause ?? error; });
-      });
+      return openChatFileForClick(action, fromTab, fromChat);
     case 'openLinkTarget':
       // A page's link opens where the page is (`askedFrom`); a banner's or the OS's names its own place.
       if (fromTab === undefined) return openLinkTarget(action.target, action.source);
@@ -118,6 +93,47 @@ function openForClick(action: ExtensionHostAction, fromTab?: string, fromChat?: 
     default:
       throw new Error(`${action.kind} is a page's: no page asked for it`);
   }
+}
+
+function openAppForClick(action: Extract<ExtensionHostAction, { kind: 'openApp' }>) {
+  if (action.chatId) {
+    const chatId = action.chatId;
+    const open = (apps: InstalledApps) => openLinkTarget({ kind: 'app', extensionId: action.extensionId, tab: action.tab ?? apps.mainTabOf(action.extensionId)?.kind.slice(action.extensionId.length + 1) ?? '', path: '', query: {}, place: { chat: chatId } });
+    const known = peekInstalledApps();
+    return known ? open(known) : fetchInstalledApps().then((apps) => runInAction(() => open(apps)));
+  }
+  const opened = openApp(action.extensionId, action.tab);
+  revealSessionpage();
+  return opened;
+}
+
+type OpenChatFileAction = Extract<ExtensionHostAction, { kind: 'openChatFile' }>;
+
+function presentOpenChatFile(action: Extract<OpenChatFileAction, { onlyIfOpen: string }>, fromTab?: string) {
+  return import('@renderer/features/chats/chat-tabs/chat-layouts').then(({ panelTabsOf, showChatTab }) => {
+    const tabs = panelTabsOf(action.chatId);
+    if (!tabs.some((entry) => entry.shown && !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab)) return;
+    if (action.intent && action.intent !== 'navigate') return;
+    const tab = tabs.find((entry) => !entry.inWindow && groupPageSlot(action.chatId, entry.tabId) === fromTab && entry.item.itemId === action.itemId && entry.item.kind === action.onlyIfOpen);
+    if (!tab) return;
+    showChatTab(action.chatId, tab.tabId);
+    // The body is already there. The original metadata validation starts after presenting it.
+    return new Promise<{ chat: string }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ chat: action.chatId }))));
+  });
+}
+
+function openChatFileForClick(action: OpenChatFileAction, fromTab?: string, fromChat?: string | null) {
+  if ('onlyIfOpen' in action) return presentOpenChatFile(action, fromTab);
+  // A page's own open: shown where the page is; a chat panel's page has its tab wait beside it, the page's state kept on it for the way back.
+  return askedFrom(fromTab, fromChat).then(({ origin, from }) => {
+    if (origin && action.viewState) origin.pane.setPageViewState(origin.tabId, action.viewState);
+    return openLinkTarget({ kind: 'file', itemId: action.itemId, ...(action.at ? { at: action.at } : {}) }, {
+      ...(action.chatId ? { chatId: action.chatId } : {}), ...(action.fileName ? { fileName: action.fileName } : {}),
+      ...(action.among ? { among: action.among } : {}), ...(action.origin ? { origin: action.origin } : {}),
+      ...(from ? { from } : {}), ...(action.intent ? { intent: action.intent } : {}),
+    // Superseded (the person moved on) is no failure; one is told as the host said it (its code, its words).
+    }).catch((error: unknown) => { if (!(error instanceof OpenSuperseded)) throw (error as { cause?: unknown }).cause ?? error; });
+  });
 }
 
 function perform(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
@@ -155,6 +171,13 @@ function perform(sessionId: string | null, tabId: string, action: ExtensionHostA
       return performOpenBrowserTab(sessionId, tabId, action);
     case 'compose':
       return performCompose(action);
+    default:
+      return performPageContentAction(sessionId, tabId, action, extensionId, pageId, chatId);
+  }
+}
+
+function performPageContentAction(sessionId: string | null, tabId: string, action: ExtensionHostAction, extensionId: string, pageId: number | null, chatId: string | null): ExtensionHostActionResult | Promise<ExtensionHostActionResult> {
+  switch (action.kind) {
     // #1925 main checked the page is drawn beside its bound conversation: its own panel there, collapsed or expanded.
     case 'conversationPanel':
       return import('@renderer/features/apps/app-conversation-panel').then(({ setAppConversationPanelCollapsed }) => {
