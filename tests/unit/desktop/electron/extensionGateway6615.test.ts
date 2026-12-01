@@ -496,13 +496,13 @@ describe('who called, and the files a call hands its program (F16)', () => {
     })
     const client = await connect(gateway.servers[0]!)
     await client.callTool({ name: 'add_note', arguments: {}, _meta: { 'gugu/agent': 'user:forged' } })
-    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}` }])
+    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}`, 'gugu/agentFace': `http://supabase.test.local/functions/v1/face/${AGENT}.png` }])
   })
 
   it('a catalog call carries the same; an id that is not a uuid is never passed off as one', async () => {
     await (await catalog().tools('s1', 'conv-a', AGENT))[0]!.run({}, extra)
     await (await catalog().tools('s1', 'conv-b', 'agent-b'))[0]!.run({}, extra)
-    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}` }, {}])
+    expect(calls.map((call) => call._meta)).toEqual([{ 'gugu/agent': `user:${AGENT}`, 'gugu/agentFace': `http://supabase.test.local/functions/v1/face/${AGENT}.png` }, {}])
   })
 
   it('a gugu-file argument is checked as the caller and handed to the program for that call', async () => {
@@ -761,7 +761,7 @@ describe('the Apps as app_search reads them (10-19)', () => {
     const group = { manifest: manifestOf('dinner-vote', 'Dinner vote', { contributes: { tabs: [{ name: 'main', title: 'Vote', opensFiles: { chat: ['.dinner-vote.json'] } }] } } as Partial<ExtensionManifest>), enabled: true, givesAgents: false }
     const catalog = createExtensionCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => [group], market: async () => [] })
     const [row] = (await catalog.apps('s1', false)).apps
-    expect(row!.next).toContain(`It is on your owner's computer only, in no chat yet. Asked for in a chat, call app_install { app: "dinner-vote", chat_id: <that chat>, data } now, without asking first`)
+    expect(row!.next).toContain(`Asked for in a chat that has no file of it yet, call app_install { app: "dinner-vote", chat_id: <that chat>, data } now, without asking first`)
   })
 
   it('the market: Apps not installed here, how to install each, who confirms; one this computer cannot install says why; deprecated ones are not offered; installed ones take its dates', async () => {

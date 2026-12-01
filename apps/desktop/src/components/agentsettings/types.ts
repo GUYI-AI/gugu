@@ -13,3 +13,4 @@ export type AgentSettingsTab =
   | 'share-act'
   | 'tasks'
   | 'aimodel'
+  | 'webhooks'

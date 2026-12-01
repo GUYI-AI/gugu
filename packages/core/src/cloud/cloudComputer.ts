@@ -125,7 +125,7 @@ export type CloudComputerProvisionInput = {
 }
 
 /** 叫醒的缘由:搬回本机那一次管家有家就放行(不看套餐 / 积分、不计费);平时叫醒不带。 */
-export type CloudComputerWakeInput = { purpose?: 'move_out' | 'close' }
+export type CloudComputerWakeInput = { purpose?: 'move_out' }
 
 function provisionBody(input: CloudComputerProvisionInput | undefined): Record<string, unknown> {
   const assistant = input?.assistant
@@ -140,10 +140,6 @@ export type CloudComputerClient = {
   provision(input?: CloudComputerProvisionInput): Promise<void>
   wake(input?: CloudComputerWakeInput, signal?: AbortSignal): Promise<void>
   destroy(): Promise<void>
-  /** 删除身份之前，核对清理接口可用且仍是确认框里这一位。 */
-  prepareAssistantClose(input: { deviceId: string; assistantId: string }): Promise<void>
-  /** 身份与自己的会话已关闭后，只清助理资料并等待存档完成；保留宿主。 */
-  closeAssistant(input: { deviceId: string; assistantId: string }, signal?: AbortSignal): Promise<void>
 }
 
 export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' | 'ready'; version: string } | { status: 'failed'; version?: string; error: string }
@@ -223,37 +219,8 @@ export function createCloudComputerClient(options: {
     async destroy() {
       await request('DELETE', '/')
     },
-    async prepareAssistantClose(input) {
-      const raw = await request('GET', `/assistant/close?${new URLSearchParams(input).toString()}`)
-      let parsed: { status?: unknown }
-      try { parsed = JSON.parse(raw) as { status?: unknown } } catch { throw new CloudComputerError(200, 'bad_response', 'assistant close check returned non-JSON') }
-      if (parsed?.status !== 'ready') throw new CloudComputerError(409, 'stale_assistant', 'assistant close is not ready for this identity')
-    },
-    async closeAssistant(input, signal) {
-      const read = async (start: boolean) => {
-        const query = new URLSearchParams(input).toString()
-        const raw = await request(start ? 'POST' : 'GET', start ? '/assistant/close' : `/assistant/close?${query}`, start ? input : undefined, signal)
-        let parsed: { status?: unknown }
-        try { parsed = JSON.parse(raw) as { status?: unknown } } catch { throw new CloudComputerError(200, 'bad_response', 'assistant close returned non-JSON') }
-        if (parsed?.status !== 'cleaning' && parsed?.status !== 'closed') throw new CloudComputerError(200, 'bad_response', 'assistant close returned an unknown status')
-        return parsed.status
-      }
-      let initial: string
-      for (;;) {
-        try { initial = await read(true); break } catch (error) {
-          if (!(error instanceof CloudComputerError) || error.code !== 'busy') throw error
-          signal?.throwIfAborted()
-          await new Promise<void>((resolve) => setTimeout(resolve, 2_000))
-        }
-      }
-      for (let status = initial; status !== 'closed'; status = await read(false)) {
-        signal?.throwIfAborted()
-        await new Promise<void>((resolve) => setTimeout(resolve, 2_000))
-      }
-    },
   }
 }
-
 
 /**
  * 这台设备是不是云电脑、此刻是什么样子;不是 = null。

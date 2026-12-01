@@ -19,7 +19,7 @@ const HIDING_ATTRIBUTES = ['style', 'class', 'hidden', 'inert']
  * watches its own box and every ancestor's hiding attributes, and claims while it is visible,
  * releases while it is not — the same for the App's own page and a page opened for a file.
  */
-export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOpening, viewState, navigation }: { slotId: string; chatId: string; resourceChat?: string; kind: string; itemId?: string; viewState?: Record<string, unknown>; navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean }; takeOpening?: () => PreparedChatFile | undefined }) {
+export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, snapshot, takeOpening, viewState, navigation }: { slotId: string; chatId: string; resourceChat?: string; kind: string; itemId?: string; snapshot?: number; viewState?: Record<string, unknown>; navigation?: { canBack: boolean; canForward: boolean; backToConversation?: boolean }; takeOpening?: () => PreparedChatFile | undefined }) {
   const { t } = useTranslation('messaging')
   const boxRef = useRef<HTMLDivElement | null>(null)
   // A covered slot keeps its claim for the way back.
@@ -48,7 +48,7 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
       const want = visible()
       if (want === (token !== null) || (!want && coveredRef.current)) return
       if (want) {
-        token = extensionViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), takeOpening: () => openingRef.current?.() })
+        token = extensionViewStore.claim(kind, { tabId: slotId, chatId, resourceChat, viewState, navigation: navigationRef.current, element, ...(itemId ? { itemId } : {}), ...(snapshot !== undefined ? { snapshot } : {}), takeOpening: () => openingRef.current?.() })
       }
       else if (token !== null) {
         extensionViewStore.release(kind, token)
@@ -56,7 +56,16 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
       }
     }
     sync()
-    const resized = new ResizeObserver(sync)
+    // Only whether the slot has an area can change the claim on a resize, read off the delivered size: `sync` reads the
+    // slot's box and style, and a slot resizes in every frame of a panel's motion, after an earlier observer of the same
+    // delivery has written styles — each read laid the whole page out again. Hiding without a size change is `restyled`'s.
+    let area: boolean | null = null
+    const resized = new ResizeObserver(([entry]) => {
+      const next = !!entry && entry.contentRect.width > 0 && entry.contentRect.height > 0
+      if (next === area) return
+      area = next
+      sync()
+    })
     resized.observe(element)
     const restyled = new MutationObserver(sync)
     for (let node: HTMLElement | null = element; node; node = node.parentElement) {
@@ -67,7 +76,7 @@ export function ClaimedPage({ slotId, chatId, resourceChat, kind, itemId, takeOp
       restyled.disconnect()
       if (token !== null) extensionViewStore.release(kind, token)
     }
-  }, [chatId, resourceChat, kind, itemId, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
+  }, [chatId, resourceChat, kind, itemId, snapshot, slotId, viewState, navigation?.canBack, navigation?.canForward, navigation?.backToConversation])
   return (
     <div ref={boxRef} className="min-h-0 flex-1">
       {noPage ? (

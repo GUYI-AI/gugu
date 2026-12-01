@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
+import type { SessionLife } from './session-life';
 import { setTaskNamer } from './task-name';
 
 // Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
@@ -27,10 +28,11 @@ const mocks = vi.hoisted(() => ({
   mounted: new Set<string>(),
   userData: '',
   getProject: vi.fn(),
+  owner: null as SessionLife | null,
   // session-life owner of ACP sessions: archive/restore are asked of it, not of the ACP runtime client.
   life: {
     interrupt: vi.fn(async (_sessionId: string, _event: { k: 'interrupt'; reason: string }) => undefined),
-    restore: vi.fn((_sessionId: string) => undefined),
+    restore: vi.fn(async (_sessionId: string, commit: (commitLife: () => void) => void) => commit(() => {})),
   },
 }));
 
@@ -39,7 +41,10 @@ vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: 
 vi.mock('@/lib/myAssistant', () => ({ myAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
 
 vi.mock('./sendMessage', () => ({ drainSessionMessageOutbox: vi.fn(async () => undefined) }));
-vi.mock('./session-life', () => ({ sessionLife: () => mocks.life }));
+vi.mock('./session-life', async importOriginal => ({
+  ...await importOriginal<typeof import('./session-life')>(),
+  sessionLife: () => mocks.owner ?? mocks.life,
+}));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -102,6 +107,8 @@ beforeEach(async () => {
   mocks.life.interrupt.mockReset();
   mocks.life.interrupt.mockResolvedValue(undefined);
   mocks.life.restore.mockReset();
+  mocks.life.restore.mockImplementation(async (_id, commit) => commit(() => {}));
+  mocks.owner = null;
   identityHost.archive.mockReset(); identityHost.archive.mockImplementation(async (_id, receipt) => receipt ?? null);
   identityHost.release.mockReset(); identityHost.restore.mockReset();
   setSessionIdentityHost(identityHost);
@@ -634,6 +641,80 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
       archived_at: string | null
     }).archived_at;
 
+  async function realLifecycle() {
+    const { SessionLife } = await import('./session-life');
+    const { lifeStore } = await import('./session-pending');
+    const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
+    const publish = vi.fn();
+    const adapter = vi.fn(() => { throw new Error('Restore must not start a provider'); });
+    const owner = new SessionLife({
+      sessions: () => ['restore-real'], store: () => store, adapter,
+      forks: () => [], allForks: () => [], parentOf: () => null,
+      ownedBy: async () => true, markRead: async () => {}, reportFailure: async () => {},
+      publish, removed: () => {}, failed: (_id, error) => { throw error; },
+      logger: { info: () => {} }, now: Date.now,
+    });
+    mocks.owner = owner;
+    return { owner, store, publish, adapter };
+  }
+
+  it.each([false, true])('restores with the real lifecycle and retained history, hydrated=%s', async hydrated => {
+    insert('restore-real');
+    fixture.sqlite.prepare("INSERT INTO messages (id,session_id,content,sender) VALUES ('retained','restore-real','Complete original history','user')").run();
+    await archiveSession('p1', 'restore-real', { removeSocialIdentity: false });
+    const r = await realLifecycle();
+    if (hydrated) await r.owner.signIn('owner');
+    r.publish.mockClear();
+    vi.mocked(events.emit).mockClear();
+
+    await expect(restoreSession('p1', 'restore-real')).resolves.toMatchObject({ id: 'restore-real', archivedAt: null });
+
+    expect(r.owner.status('restore-real').kind).toBe('dormant');
+    expect(r.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'dormant' }));
+    expect(r.adapter).not.toHaveBeenCalled();
+    expect(fixture.sqlite.prepare('SELECT content FROM messages').all()).toEqual([{ content: 'Complete original history' }]);
+    expect(events.emit).toHaveBeenCalledWith(sessionCreatedChannel, { session: expect.objectContaining({ id: 'restore-real', archivedAt: null }) });
+    // A repeated restore does not feed a second restore event into dormant.
+    await expect(restoreSession('p1', 'restore-real')).resolves.toMatchObject({ archivedAt: null });
+    expect(r.publish).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['lifecycle commit', 'project write'])('rolls back every archival write on %s failure and permits a later restore', async failure => {
+    insert('restore-real');
+    await archiveSession('p1', 'restore-real', { removeSocialIdentity: false });
+    fixture.sqlite.prepare("UPDATE projects SET archived_at='2026-11-25T00:00:00Z' WHERE id='p1'").run();
+    const r = await realLifecycle();
+    const before = fixture.sqlite.prepare("SELECT value FROM kv WHERE key='session-archival:restore-real'").get();
+    const originalAt = archivedAt('restore-real');
+    if (failure === 'lifecycle commit') r.store.commit.mockImplementationOnce(() => { throw new Error('restore write failed'); });
+    else fixture.sqlite.exec("CREATE TRIGGER fail_restore BEFORE UPDATE OF archived_at ON projects WHEN NEW.archived_at IS NULL BEGIN SELECT RAISE(ABORT, 'restore write failed'); END");
+    vi.mocked(events.emit).mockClear();
+
+    await expect(restoreSession('p1', 'restore-real')).rejects.toThrow('restore write failed');
+
+    expect(archivedAt('restore-real')).toBe(originalAt);
+    expect(fixture.sqlite.prepare("SELECT archived_at FROM projects WHERE id='p1'").get()).toEqual({ archived_at: '2026-11-25T00:00:00Z' });
+    expect(fixture.sqlite.prepare("SELECT value FROM kv WHERE key='session-archival:restore-real'").get()).toEqual(before);
+    expect(r.owner.status('restore-real').kind).toBe('archived');
+    expect(r.publish).not.toHaveBeenCalled();
+    expect(events.emit).not.toHaveBeenCalled();
+    if (failure === 'project write') fixture.sqlite.exec('DROP TRIGGER fail_restore');
+    await expect(restoreSession('p1', 'restore-real')).resolves.toMatchObject({ archivedAt: null });
+    expect(r.owner.status('restore-real').kind).toBe('dormant');
+  });
+
+  it('surfaces an invalid lifecycle transition without clearing the archive', async () => {
+    insert('restore-real');
+    const r = await realLifecycle();
+    await r.owner.signIn('owner');
+    const { setSessionArchival } = await import('./session-archival');
+    setSessionArchival('restore-real', true);
+    vi.mocked(events.emit).mockClear();
+    await expect(restoreSession('p1', 'restore-real')).rejects.toThrow('dormant × restore');
+    expect(archivedAt('restore-real')).not.toBeNull();
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
   it('commits refusal before teardown finishes and serializes a concurrent restore', async () => {
     insert('concurrent');
     mocks.mounted.add('concurrent');
@@ -745,90 +826,6 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     expect(fixture.sqlite.prepare('SELECT id FROM sessions').all()).toEqual([{ id: 'archive-race' }]);
   });
 
-  it.each([false, true])('closes through real identity cleanup and SQLite archival, delete-started=%s', async (deleteStarted) => {
-    insert('assistant-task');
-    insert('assistant-unbound');
-    insert('started-task');
-    insert('other-task');
-    const { closeLocalAssistant } = await import('@/lib/assistantClose');
-    const { createAgentSchedule, getAutomation, listAutomations, softDeleteAutomation } = await import('../automations/repo');
-    const schedules = new Map<string, string>();
-    for (const sessionId of ['assistant-task', 'assistant-unbound', 'started-task', 'other-task']) {
-      const { automation } = await createAgentSchedule({
-        agentSessionId: sessionId, projectId: 'p1', name: sessionId,
-        prompt: 'Continue the original task', provider: 'codex',
-        triggerConfig: { expr: '', at: Date.now() + 3_600_000, tz: 'UTC' },
-      });
-      schedules.set(sessionId, automation.id);
-    }
-    const startedSchedule = schedules.get('started-task')!;
-    const originalSchedule = fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(startedSchedule);
-    const originalRuns = fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule);
-    const { createAgent, updateAgent, listAgents } = await import('@gugu/core');
-    const home = await mkdtemp(join(tmpdir(), 'gugu-close-chain-'));
-    const env = { GUGU_HOME: home };
-    const binding = new Map([['assistant-id', 'assistant-task'], ['child-id', 'started-task']]);
-    for (const [agentId, sessionId] of binding) {
-      await createAgent({ name: agentId, gugu_user_id: agentId, agent_type: 'codex' }, env);
-      await updateAgent({ guguUserId: agentId }, { cache: { emdash_session_id: sessionId, sessionpage_owner_user_id: 'owner' } }, env);
-    }
-    const summary = (id: string, agentId: string) => ({ conversationId: id, projectId: 'p1', title: id, agent: { userId: agentId } });
-    const own = summary('assistant-task', 'assistant-id');
-    const unbound = summary('assistant-unbound', 'assistant-id');
-    const child = summary('started-task', 'child-id');
-    const removedIdentities: string[] = [];
-    const { releaseAgentLocalFootprint } = await import('../../../../sessionpage/agent-local-footprint');
-    identityHost.release.mockImplementation(async identity => {
-      await releaseAgentLocalFootprint({ agentUserId: identity.userId, identityRemoved: true, env });
-    });
-    const wipeHome = vi.fn(async () => {});
-    const resetLocalState = vi.fn();
-    try {
-      await closeLocalAssistant({ assistantId: 'assistant-id', deleteStarted }, { own: [own, unbound], started: [child] }, {
-        listSessions: async () => [own, unbound, child].filter(session => fixture.sqlite.prepare('SELECT id FROM sessions WHERE id = ?').get(session.conversationId)),
-        // Use the real SQLite repository at the automation RPC boundary. Close,
-        // identity cleanup, archive and Restore below keep their real implementation.
-        listAutomations,
-        deleteAutomation: async id => { await softDeleteAutomation(id); },
-        removeAgent: async agentId => {
-          removedIdentities.push(agentId); // Inject only the cloud single-write receipt.
-          const sessionId = binding.get(agentId)!;
-          await archiveSession('p1', sessionId, {}, { userId: agentId, removedAt: '2026-10-31T03:00:00Z' });
-        },
-        archiveSession: async (projectId, sessionId) => { await archiveSession(projectId, sessionId, { removeSocialIdentity: false }); },
-        wipeHome, resetLocalState,
-      });
-      expect(wipeHome).toHaveBeenCalledOnce();
-      expect(resetLocalState).toHaveBeenCalledOnce();
-      expect(removedIdentities).toEqual(deleteStarted ? ['child-id', 'assistant-id'] : ['assistant-id']);
-      const history = await listSessionHistory({ source: 'gugu', status: 'archived' });
-      expect(history.rows.map(row => row.gugu?.sessionId).sort()).toEqual(['assistant-task', 'assistant-unbound', 'started-task']);
-      expect(archivedAt('assistant-unbound')).not.toBeNull();
-      await expect(restoreSession('p1', 'assistant-task')).resolves.toMatchObject({ id: 'assistant-task' });
-      expect(await getAutomation(schedules.get('assistant-task')!)).toBeNull();
-      expect(await getAutomation(schedules.get('assistant-unbound')!)).toBeNull();
-      expect(await getAutomation(schedules.get('other-task')!)).toMatchObject({ agentSessionId: 'other-task', enabled: true });
-      if (deleteStarted) {
-        expect(await getAutomation(startedSchedule)).toBeNull();
-        await expect(restoreSession('p1', 'started-task')).resolves.toMatchObject({ id: 'started-task' });
-        expect(await listAgents(env)).toEqual([]);
-      } else {
-        expect((await listAgents(env)).map(agent => agent.gugu_user_id)).toEqual(['child-id']);
-        expect(await getAutomation(startedSchedule)).toMatchObject({
-          id: startedSchedule, agentSessionId: 'started-task', enabled: true,
-          agentSession: { archived: true, gone: false },
-        });
-        expect(fixture.sqlite.prepare('SELECT * FROM automations WHERE id = ?').get(startedSchedule)).toEqual(originalSchedule);
-        expect(fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule)).toEqual(originalRuns);
-        await expect(restoreSession('p1', 'started-task')).resolves.toMatchObject({ id: 'started-task', archivedAt: null });
-        const restoredSchedule = (await listAutomations()).find(row => row.id === startedSchedule);
-        expect(restoredSchedule).toMatchObject({ id: startedSchedule, agentSessionId: 'started-task', enabled: true });
-        expect(restoredSchedule?.agentSession?.archived).toBeUndefined();
-        expect(fixture.sqlite.prepare('SELECT * FROM automation_runs WHERE automation_id = ?').all(startedSchedule)).toEqual(originalRuns);
-      }
-    } finally { await rm(home, { recursive: true, force: true }); }
-  });
-
   it('把这条会话放回列表', async () => {
     insert('a');
     insert('b');
@@ -867,7 +864,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
 
     await expect(restoreSession('p1', 'acp-restore')).resolves.toMatchObject({ id: 'acp-restore', archivedAt: null });
 
-    expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('acp-restore');
+    expect(mocks.life.restore).toHaveBeenCalledExactlyOnceWith('acp-restore', expect.any(Function));
     expect(drainSessionMessageOutbox).not.toHaveBeenCalled();
   });
 

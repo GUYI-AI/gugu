@@ -33,7 +33,7 @@ export const unsupportedHere = (name: string): AppBindingUnsupported => ({ name,
  * the cloud, from the layer itself; settings is also the built-in panel's gear, #1925); look is the look workshop (换形象, the page 自定义's button opens — never 自定义 itself,
  * the App draws its own); model the model page of its settings; devices, connected apps and projects (项目)
  * their pages under 资料; health the phone's own 健康 page under 记忆 (Health Connect, read on the phone, never handed to
- * the App); close the one close confirmation. A phone cannot be the assistant's home: moving it is a computer's.
+ * the App); close archives it through the one agent archive confirmation, as for any owned agent. A phone cannot be the assistant's home: moving it is a computer's.
  */
 export const PHONE_ASSISTANT_SCREENS = {
   setup: { section: 'profile', page: 'settings' },
@@ -48,15 +48,3 @@ export const PHONE_ASSISTANT_SCREENS = {
   projects: { section: 'profile', page: 'library:workspace' },
 } as const satisfies Record<AssistantScreen, { section: PhoneSurfaceSection; page: string } | { confirm: 'close' } | { connectors: true } | null>;
 export type PhoneAssistantScreen = Exclude<(typeof PHONE_ASSISTANT_SCREENS)[AssistantScreen], null>;
-
-/** Which calls have no phone meaning, said once: the authoring guide and the phone host read this. */
-export const PHONE_UNSUPPORTED = {
-  /** `bindings.setPanel(name, { collapsed })`: no panel beside the conversation; `{ section }` moves the layer instead. */
-  setPanelCollapsed: true,
-  /** `assistant.open(name, "move")`: a phone is never the assistant's home. */
-  openMove: true,
-  /** `assistant.advanceSetup`: the steps after the home (connect → ready) are drawn on a computer. */
-  advanceSetup: true,
-  /** `contributes.unreadSource`: the phone has no App rail; the conversation's own row in 消息 carries its unread. */
-  unreadSource: true,
-} as const;

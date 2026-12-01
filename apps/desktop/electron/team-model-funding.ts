@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { RuntimeAuth } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
@@ -89,4 +90,17 @@ export async function teamIssueContext(auth: RuntimeAuth, taskId: string, fetchI
   // The authoritative issue endpoint must resolve a persisted receipt before a new reservation is attempted.
   if (context.stopReason && !replay) throw new TeamFundingError('credits_exhausted', context.stopReason)
   return context
+}
+
+/** The local conversation is unchanged. A recorded account migration starts a
+ * distinct funding task; past requests keep their immutable payer and history. */
+export function identityFundingTaskId(auth: RuntimeAuth, taskId: string): string {
+  let claims: Record<string, unknown>
+  try { claims = JSON.parse(Buffer.from(auth.accessToken.split('.')[1], 'base64url').toString('utf8')) }
+  catch { return taskId } // ordinary legacy principals retain the existing path
+  const metadata = claims?.app_metadata
+  const generation = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).gugu_identity_generation : undefined
+  if (generation === undefined || generation === 0) return taskId
+  if (claims.sub !== auth.userId || typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 1) throw new TeamFundingError('team_identity_required')
+  return 'gim-' + createHash('sha256').update(JSON.stringify([auth.userId, generation, taskId])).digest('hex')
 }

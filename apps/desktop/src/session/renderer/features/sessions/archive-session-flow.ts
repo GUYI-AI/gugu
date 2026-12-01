@@ -21,7 +21,7 @@ import { sessionRegistry } from './stores/session-registry';
 const ARCHIVE_UNDO_DWELL_MS = 8000;
 
 /**
- * 「归档会话」的唯一路径 —— spec session-graph。
+ * 「归档 Agent」的唯一路径 —— spec session-graph(界面上一个会话就叫 Agent)。
  *
  * **一个动作,这几处入口**:会话列表行尾 hover 浮出的按钮、各处会话菜单(session/shared/session-menu.ts:页签、侧栏行、
  * 聊天列表里我的 agent 那一行、手机会话菜单)、命令面板(Mod+Shift+E)、键盘导航连按两次 ⌃X、引擎丢失页的那颗按钮;
@@ -31,7 +31,7 @@ const ARCHIVE_UNDO_DWELL_MS = 8000;
  * ❌ 各写一份脾气 —— 那一份迟早比别人少带一样东西(实测:侧栏那两个忘了带「离开视图」,于是归档掉当前
  * 打开的会话之后,右边永久停在「正在准备文件…」)。
  *
- * 标签一律是「归档会话」/ Archive session(owner 2026-11-16:五种叫法收成这一种)。
+ * 标签一律是「归档 Agent」/ Archive agent(2026-11-29 口径:一个会话就是一个 Agent;取代 11-16 的「归档会话」)。
  *
  * 范围由确认框里**一个勾选**说:「连同 N 条子会话一起归档」。子会话只有 spawn 出来的那种
  * ([[session-descendants]]);fork 与它的来源是平行同级,不在其中。
@@ -146,6 +146,12 @@ export function requestArchiveSession(args: { projectId: string; sessionId: stri
  */
 export function confirmArchive(args: {
   childCount: number;
+  /**
+   * 标题与确认钮;缺省是「归档 Agent」。Agent 历史一次归档几条时带条数 / 范围(「归档 gugu 项目里的 12 个 Agent」,
+   * 设计稿第 2 稿),框还是这一个 —— 勾选、不再询问、默认值一样不少。
+   */
+  title?: string;
+  confirmLabel?: string;
   /** 说的是谁;缺省是通用的那一句。 */
   description?: string;
   /** `'choice'`(默认):用户勾选;`'only'`:没有会话,只剩身份可归档 —— 勾选摆着、勾上、不可改。 */
@@ -153,16 +159,16 @@ export function confirmArchive(args: {
   proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void;
   onCancel?: () => void;
 }): void {
-  const { childCount, description, identity = 'choice', proceed, onCancel } = args;
+  const { childCount, title, confirmLabel, description, identity = 'choice', proceed, onCancel } = args;
   if (identity === 'choice' && !shouldConfirm()) {
     proceed(false, true);
     return;
   }
 
   showModal('confirmActionModal', {
-    title: translateSessionMessage('task.archiveTaskTitle'),
+    title: title ?? translateSessionMessage('task.archiveTaskTitle'),
     description: description ?? translateSessionMessage('task.archiveSessionDescription'),
-    confirmLabel: translateSessionMessage('task.archiveTaskConfirm'),
+    confirmLabel: confirmLabel ?? translateSessionMessage('task.archiveTaskConfirm'),
     variant: 'default',
     option: { label: translateSessionMessage('task.archiveRemoveSocialIdentity'), defaultChecked: true, disabled: identity === 'only' },
     // 名下没有子会话时不摆这个勾选 —— 勾了也不改变结果的开关比没有更坏。

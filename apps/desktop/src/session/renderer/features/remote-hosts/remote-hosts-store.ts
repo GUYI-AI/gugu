@@ -104,6 +104,7 @@ export type RemoteHostState = {
   link: MachineLinkState;
   /** 连上过、拿到过它的项目清单。 */
   synced: boolean;
+  lastTaskListAt?: number;
 };
 
 /**
@@ -744,6 +745,10 @@ export class RemoteHostsStore {
       deviceId,
       startSessionListSync(machineSessionListClient, deviceId, {
         onList: (result) => {
+          runInAction(() => {
+            const host = this.hosts.get(deviceId);
+            if (host) host.lastTaskListAt = Date.now();
+          });
           updateDeviceSessions(deviceId, { projects: result.projects, sessions: result.sessions, cached: false });
           this.bannerWaits(deviceId, result.sessions);
         },
@@ -801,15 +806,15 @@ export class RemoteHostsStore {
 
   /**
    * #113 没连着那台机器时,它的项目清单与群绑定照账号上记着的那份。这一端还没读到过账号上的那份就不动(❌ 拿空清单把侧栏里
-   * 它的项目清掉);连着时以那台机器此刻的回答为准(syncProjects、projectGroupsStore.refresh),这时看到的账号上那份记下来:
+   * 它的项目清掉)。连接已建立但尚未读到机器的项目清单时仍用账号记录。读到后以机器的回答为准,这时看到的账号记录记下来:
    * 断开之后它没变,就照旧列着连着时读到的(见 accountCopyReplacesLive)。
    */
   private applyAccountProjects(deviceId: string): void {
     const state = this.hosts.get(deviceId);
     const records = state?.device.projects;
     if (!state || !records) return;
-    if (machineLinkState(deviceId) === 'open') {
-      if (state.synced) this.accountSeenLive.set(deviceId, accountCopyKey(records));
+    if (state.synced && machineLinkState(deviceId) === 'open') {
+      this.accountSeenLive.set(deviceId, accountCopyKey(records));
       return;
     }
     if (!this.accountIsNewer(deviceId)) return;
@@ -880,7 +885,7 @@ export function machineConnectionState(
   // 远程 SSH 的机器太旧:设备连接那一格说得更具体(正在替它升级 / 没升成),先看它。
   const ssh = state.device.sshLink;
   const versionMismatch = state.device.notices?.some(notice => notice.kind === 'desktop-too-old' || notice.kind === 'server-too-old');
-  if ((state.link === 'tooOld' || versionMismatch) && ssh !== 'updating' && ssh !== 'updateFailed') return 'outdated';
+  if ((state.link === 'tooOld' || versionMismatch) && !ssh) return 'outdated';
   // 线没通就是在连:不管这一刻是在拨(connecting)还是在等下一次退避(closed)。只看 closed 的话,连上过的机器断了之后,
   // 每一次重连在飞的那几秒会读成「已连接」,再一失败又翻回「重连中」,直到心跳租约过期才停(#137)。
   const attempting = state.link === 'connecting' || state.link === 'closed';

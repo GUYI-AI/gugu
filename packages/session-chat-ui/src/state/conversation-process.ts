@@ -1,20 +1,14 @@
 import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
-import { parseHookNotice, processHookNotice } from '@session-chat/lib/hook-notice';
+import { replyRoleOf } from '@gugu/session-core/session-record/turn-reply';
+import { processHookNotice } from '@session-chat/lib/hook-notice';
 import type { ChatItem, ChatMessage } from '@session-chat/model';
-import type { TurnProcessHeader } from './turn-fold';
 
-/** Bind a process segment to its reply; notices retain their own status row. */
-export function conversationProcessReply(header: TurnProcessHeader | null, tail: readonly ChatItem[]): ChatMessage | null {
-  const reply = tail[0];
-  if (!header || reply?.kind !== 'message' || reply.role !== 'assistant'
-    || !reply.text.trim() || isGuguSilence(reply.text) || parseHookNotice(reply.text)) return null;
-  return { ...reply, conversationProcess: { id: header.id, ...(header.live ? { live: true } : {}), startedAt: header.startedAt, endedAt: header.endedAt } };
-}
-
-/** An assistant text the agent said itself (not a message_send projection, a delivery, silence or a hook notice). */
+/**
+ * An assistant text the agent said itself: `replyRoleOf` (session-core, the one rule) says `spoken`, and it is not a
+ * message_send projection (`:sent:`, drawn from a confirmed send by `sent-replies.ts`).
+ */
 function isSpoken(item: ChatItem): item is ChatMessage {
-  return item.kind === 'message' && item.role === 'assistant' && !item.id.includes(':sent:')
-    && !('guguDelivery' in item && item.guguDelivery) && !!item.text.trim() && !isGuguSilence(item.text) && !parseHookNotice(item.text);
+  return item.kind === 'message' && !item.id.includes(':sent:') && replyRoleOf(item) === 'spoken';
 }
 
 /**

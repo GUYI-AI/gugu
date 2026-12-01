@@ -99,6 +99,7 @@
 .gg-model-key-row > button { flex: none; min-width: 81px; height: 32px; font-weight: 600; }
 .gg-model-test-ok { display: flex; align-items: center; gap: 4px; margin-top: -4px; font-size: var(--font-caption); line-height: 18px; color: var(--ok-fg); }
 .gg-model-field .subscription-error { margin-top: -4px; }
+.gg-model-field > .gg-model-hint { margin-top: -4px; }
 .gg-model-advanced { margin-top: 26px; }
 .gg-model-advanced-fields { margin: 12px 0 16px; }
 .gg-model-checks { display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 6px; margin-top: 7px; }
@@ -112,7 +113,9 @@
 .gg-model-thinking > .gg-model-field:first-of-type { margin-top: 11px; }
 .gg-model-thinking > .gg-model-field + .gg-model-field { margin-top: 12px; gap: 8px; }
 .gg-model-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 200px)); row-gap: 6px; }
-.gg-model-routes { display: flex; flex-basis: 100%; min-width: 0; flex-direction: column; gap: 8px; margin: 6px 0 0; padding: 0; border: 0; }
+.gg-model-routes { display: flex; min-width: 0; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; border: 0; }
+/* Managing a connection: the routes sit inside the row of checks, on a line of their own under Custom protocol. */
+.gg-model-checks > .gg-model-routes { flex-basis: 100%; margin-top: 6px; }
 .gg-model-routes > legend { margin-bottom: 8px; padding: 0; }
 .gg-model-route-cell { display: flex; min-width: 0; flex-direction: column; gap: 4px; font-size: var(--font-caption); line-height: 16px; color: var(--text-secondary); }
 .gg-model-limits { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 13px; margin-top: 12px; }
@@ -122,6 +125,7 @@
 .gg-model-limit-presets > button[aria-pressed='true'] { background: var(--selected); }
 .gg-model-dialog-footer { display: flex; flex: none; justify-content: flex-end; gap: 12px; padding: 20px 24px 24px; }
 .gg-model-dialog-footer > button { min-width: 68px; height: 32px; font-weight: 600; }
+.gg-model-dialog-footer > .gg-model-dialog-failure { flex: 1 1 auto; min-width: 0; margin: 0; align-self: center; }
 @container gg-settings (max-width: 440px) {
   .gg-auxiliary-model-select { width: min(355px, 100%); }
 }

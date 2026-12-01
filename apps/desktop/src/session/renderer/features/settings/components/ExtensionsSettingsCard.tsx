@@ -1,4 +1,5 @@
 import { AppIcon } from '@renderer/lib/components/app-icon';
+import { openWebLink } from '@renderer/lib/open-web-link';
 import type { InstalledItem } from '@renderer/features/extensions/installed/installed-item';
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider';
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
@@ -50,15 +51,15 @@ import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/exte
 import { DesktopExtensionMarket, type DesktopMarketShelf } from '@renderer/features/extensions/panel/desktop-extension-market';
 import { AgentDetailModal } from '@renderer/features/settings/agents-page/AgentDetailModal';
 import { appLifecycle } from '@renderer/features/extensions/panel/app-lifecycle';
-import { MarketDetailConfirmations, MarketDetailDialog } from '@renderer/features/extensions/panel/market-detail-dialog';
-import { MarketAgentDetail } from '@renderer/features/extensions/panel/market-detail-agent';
+import { MarketDetailConfirmations } from '@renderer/features/extensions/panel/market-detail-dialog';
+import { openAgentDeviceSettings } from '@renderer/features/apps/agent-app-detail-navigation';
+import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
 import { MarketExtensionDevices } from '@renderer/features/extensions/panel/market-detail-extension-devices';
 import { useBrowseList } from '@renderer/features/extensions/panel/use-browse-list';
 import type { AppLifecycle } from '@renderer/features/extensions/panel/app-lifecycle-button';
 import { AppManagePage } from '@renderer/features/extensions/panel/app-manage-page';
 import { AppProductPage, type ExtensionDetailSubject } from '@renderer/features/extensions/panel/app-product-page';
 import { AppPromptsSection } from '@renderer/features/library/prompts/prompt-library-view';
-import { confirmOpenExternalLink } from '@renderer/lib/open-external-link';
 import type { InstalledRowNotice } from '@renderer/features/extensions/panel/installed-extension-row';
 import { createExtensionOperations, ExtensionOperationsContext, pendingLabel, type ExtensionPendingAction } from '@renderer/features/extensions/panel/extension-pending';
 import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram';
@@ -80,12 +81,9 @@ import type {
 } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
-import { ASSISTANT_APP_ID, isPromotedAssistantApp } from '@shared/extensions/assistant-entry';
 import { compareExtensionVersions, declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
 import { readCachedDevices } from '@/store/devicesCache';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-
-export type MarketplaceTab = 'agents' | 'market' | 'connectors';
 
 /** 清单上的一条:manifest 画卡片,ref 说装的时候装哪一版,cloud 是清单上那一版的其余
  *  (版本、兼容、弃用、图标、更新说明、代码在哪,#5410)。 */
@@ -200,7 +198,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
   useCommandProvider({
     scopeId: 'session-sub',
     isActive: (element) => !!element && !!rootRef.current?.contains(element),
-    getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', hideFromPalette: true, execute: () => searchRef.current?.focus() }],
+    getCommands: () => !searchRef.current?.isConnected ? [] : [{ id: 'app.find', execute: () => searchRef.current?.focus() }],
   });
 
   const scroller = () => {
@@ -869,7 +867,6 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     ? { status: 'loading' }
     : shelf;
   const marketRows = shelf.status === 'ready' ? shelf.items : [];
-  const assistantMarketItem = marketRows.find((item) => isPromotedAssistantApp(item.manifest.id));
 
   const openInstalledDetail = (manifest: ExtensionManifest) => {
     setJustInstalled(null);
@@ -1203,7 +1200,7 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
           onBrowseReplacement={browseReplacement}
           onClearData={builtIn ? undefined : () => clearData(managed)}
           onViewInMarket={inMarket ? () => void viewInMarket(managed) : undefined}
-          onOpenExternal={confirmOpenExternalLink}
+          onOpenExternal={(url) => { openWebLink(url, 'app'); }}
           onUninstall={menu.onUninstall}
         />
       </div>
@@ -1230,11 +1227,6 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
                 category={agentCategory}
                 onCategoryChange={setAgentCategory}
                 onOpenAgentDetail={openMarketAgentDetail}
-                assistant={assistantMarketItem}
-                assistantInstalled={installedById ? installedById.has(ASSISTANT_APP_ID) : undefined}
-                assistantLoading={shelf.status === 'loading'}
-                onOpenAssistant={() => assistantMarketItem && openShelfDetail(assistantMarketItem)}
-                assistantResource={resourceOf(ASSISTANT_APP_ID)}
               />
             )}
           </div>
@@ -1299,12 +1291,13 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
 
       </fieldset>
       {shown && marketDetail && (
-        <MarketDetailDialog onClose={closeMarketDetail}>
-          <MarketAgentDetail agentId={marketDetail.agentId} onCreate={() => {
-            closeMarketDetail();
-            navigate('new-session', { agentId: marketDetail.agentId });
-          }} />
-        </MarketDetailDialog>
+        <AgentAppDetailDialog agentId={marketDetail.agentId} onClose={closeMarketDetail} onConfigureDevice={deviceId => {
+          closeMarketDetail();
+          openAgentDeviceSettings(navigate, marketDetail.agentId, deviceId);
+        }} onCreate={() => {
+          closeMarketDetail();
+          navigate('new-session', { agentId: marketDetail.agentId });
+        }} />
       )}
       {agentDetailId && <AgentDetailModal agentId={agentDetailId} onClose={() => setAgentDetailId(null)} />}
     </div>

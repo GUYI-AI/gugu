@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import type { SshLinkFailure } from '@/lib/sshLink';
+import { remoteLinkFacts, reportedSshUpdate } from '@/lib/sshLinkOnline';
+import { machineNotice } from './machine-notice';
 import { describe, expect, it, vi } from 'vitest';
 import { installRemoteHostsBridge, type RemoteHostDevice } from '@/session/shared/remote-hosts';
 import {
@@ -234,6 +237,62 @@ describe('没连着的机器照账号上记着的那份', () => {
     chatId: 'chat-repo',
     folders: [{ workspaceId: 'ws-acct-root', kind: 'root' as const, path: '/srv/repo', attachedAt: null }],
     ...overrides,
+  });
+
+  it('keeps the project agent visible while an open link has yet to return the project inventory', async () => {
+    const { roomListsSession } = await import('@renderer/features/sidebar/inner-sidebar-scope');
+    const { accountProjectsStore } = await import('@renderer/features/projects/stores/account-projects-store');
+    const links = await import('@renderer/lib/machine-clients');
+    const ipc = await import('@renderer/lib/ipc');
+    const deviceId = 'host-with-open-link';
+    const project = record({ localProjectId: 'project-on-open-link', chatId: 'project-chat' });
+    const root = {
+      conversationId: 'active-root', projectId: project.localProjectId, projectName: 'repo',
+      title: 'Agent', harness: 'codex', agentStatus: 'working', lastInteractedAt: null, supported: true,
+    };
+    const originalProjects = accountList.projects;
+    accountList.projects = [{
+      chatId: project.chatId, name: 'repo', archived: false,
+      bindings: [{ deviceId, localProjectId: project.localProjectId }],
+    }];
+    const lists = await import('@/session/shared/remote-sessions/session-list-sync');
+    const watch = vi.spyOn(lists, 'startSessionListSync').mockReturnValue({ stop: () => {}, reconnect: () => {} });
+    const link = vi.spyOn(links, 'machineLinkState').mockReturnValue('open');
+    const inventory = Promise.withResolvers<[]>();
+    const getProjects = vi.fn(() => inventory.promise);
+    const rpc = vi.spyOn(ipc, 'rpcOn').mockReturnValue({
+      projects: { getProjects }, app: { getHomeDirectory: async () => '/home/test' },
+      sessionTimeline: { sessionsList: async () => ({ projects: [], sessions: [] }) },
+    } as unknown as ReturnType<typeof ipc.rpcOn>);
+    const store = new RemoteHostsStore();
+    store.start();
+    await accountProjectsStore.refresh();
+    let host = device({ id: deviceId, sessionDigest: [root] });
+    const listeners = new Set<() => void>();
+    const off = installRemoteHostsBridge({
+      listDevices: () => [host],
+      subscribeDevices: listener => (listeners.add(listener), () => listeners.delete(listener)),
+      pickFolder: async () => null,
+    });
+    try {
+      await vi.waitFor(() => expect(getProjects).toHaveBeenCalled());
+      host = { ...host, projects: [project] };
+      for (const listener of listeners) listener();
+      const listsAgent = () => roomListsSession({ kind: 'project', chatId: project.chatId }, root.conversationId, new Map());
+      expect(listsAgent()).toBe(true);
+      // A successful, empty inventory is authoritative even if the account still has the old binding.
+      inventory.resolve([]);
+      await vi.waitFor(() => expect(store.hasReadList(deviceId)).toBe(true));
+      for (const listener of listeners) listener();
+      expect(listsAgent()).toBe(false);
+    } finally {
+      inventory.resolve([]);
+      off();
+      link.mockRestore();
+      watch.mockRestore();
+      rpc.mockRestore();
+      accountList.projects = originalProjects;
+    }
   });
 
   it('projects a legacy assistant host as Tasks by identity, including late identity and detached projects', async () => {
@@ -560,5 +619,49 @@ describe('#7199 打开云电脑上的会话:醒着也现问管家(设备表里�
     expect(store.wakeFailure('cloud')).not.toBeNull();
     expect(wakeCloudComputer).toHaveBeenCalledTimes(2);
     off();
+  });
+});
+
+describe('SSH observations across the device list, task and notice', () => {
+  const expected = {
+    disconnected: 'disconnected', unmapped: 'unmapped', unreachable: 'reconnecting',
+    signInRequired: 'sign-in', hostKeyChanged: 'hostKeyChanged', refused: 'refused',
+    notRunning: 'notRunning', notInstalled: 'notInstalled', notSignedIn: 'notSignedIn',
+    outdated: 'outdated', updating: 'updating', updateFailed: 'update-failed',
+    waitingIdle: 'waitingIdle', confirmationRequired: 'confirmationRequired',
+  } as const satisfies Record<SshLinkFailure, string>;
+
+  it.each(Object.entries(expected) as Array<[SshLinkFailure, typeof expected[SshLinkFailure]]>)(
+    'preserves %s with a stale protocol report and either cloud heartbeat',
+    (reason, state) => {
+      for (const online of [true, false]) {
+        const facts = remoteLinkFacts('box', new Set(['box']), reason, online);
+        expect(facts.sshLink).toBe(reason);
+        const connection = machineConnectionState({
+          device: device({ ...facts, notices: [{ kind: 'server-too-old' }] }), link: 'tooOld', synced: true,
+        });
+        expect(connection).toBe(state);
+        const notice = machineNotice({ connection, deviceId: 'box', label: 'Box', dials: 2, translate: key => key,
+          notices: [{ kind: 'server-too-old' }], signIn: vi.fn() });
+        if (reason === 'disconnected') expect(notice).toBeNull();
+        if (reason === 'hostKeyChanged') expect(notice?.title).toBe('remoteHost.ssh.hostKeyChanged');
+        if (reason === 'signInRequired') expect(notice?.action?.label).toBe('remoteHost.signIn');
+        expect(remoteLinkFacts('other', new Set(['box']), reason, online)).toEqual({ isOnline: online });
+      }
+    }
+  );
+
+  it('assigns service and identity failures to the shared device notice', async () => {
+    const { sshLinkNoticeReason } = await import('@/lib/sshLinkNotice');
+    expect(sshLinkNoticeReason('hostKeyChanged')).toBe('hostKeyChanged');
+    expect(sshLinkNoticeReason('notRunning')).toBe('notRunning');
+    expect(sshLinkNoticeReason('signInRequired')).toBeNull();
+    expect(sshLinkNoticeReason('disconnected')).toBeNull();
+  });
+
+  it('keeps identity verification ahead of an update heartbeat and distinguishes an unread directory', () => {
+    const caps = { app_version: '1', server_update: { state: 'ready' as const, version: '2' } };
+    expect(reportedSshUpdate({ status: 'online', capabilities: { terminals: [], runtimes: [], host_runtime_capability: 0, ...caps } }, 'hostKeyChanged')).toBe('hostKeyChanged');
+    expect(remoteLinkFacts('box', null, null, false)).toEqual({ isOnline: false, linkUnknown: true });
   });
 });

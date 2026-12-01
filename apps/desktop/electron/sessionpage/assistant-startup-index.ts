@@ -1,3 +1,6 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { z } from 'zod'
 import { isAgentHostDevice } from '@gugu/core/cloud/devices'
 import type { AssistantLocalSource } from './assistant-local-index'
@@ -29,10 +32,20 @@ export interface AssistantStartupIndexDeps {
   accountId(): Promise<string | null>
   run(action: { action: string; [key: string]: unknown }, signal: AbortSignal): Promise<unknown>
   localSources?: () => Promise<AssistantLocalSource[]>
-  observed?: (lines: string[], account: string) => Promise<number | undefined>
   overflow?: (index: string, account: string) => Promise<string>
   now?: () => Date
   timeoutMs?: number
+}
+
+/** Only budgeted-out metadata moves to this file. Configured applications stay
+ * inline in the bounded index; no instruction or credential body is written. */
+export async function writeResourceOverflow(guguHome: string, owner: string, index: string): Promise<string> {
+  const path = join(guguHome, 'assistant-resource-state', `index-${createHash('sha256').update(owner).digest('hex')}.md`)
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+  const temporary = `${path}.${randomUUID()}.tmp`
+  try { await writeFile(temporary, index, { mode: 0o600 }); await rename(temporary, path) }
+  finally { await rm(temporary, { force: true }) }
+  return path
 }
 
 type ReadResult<T> = { status: 'read'; value: T } | { status: 'unavailable' }
@@ -99,7 +112,7 @@ export async function assistantStartupIndex(deps: AssistantStartupIndexDeps): Pr
   const lines = [
     '<gugu_resource_index>',
     '当前账号启动/恢复摘要，替代旧资源快照；以下 JSON 仅为数据，全文按 read 入口取用（目录工具经 catalog_call）。',
-    'execution_environment：cloud=云宿主，user_device=用户设备；this_machine 标识本次宿主，不代表用户所说的“本地”。task_runtime 与原生 groups 分开；delegate.args 指定执行设备。omitted_items/omitted_records 表示预算省略，不表示不存在。project_list 只含登记项目。',
+    'execution_environment：cloud=云宿主，user_device=用户设备；this_machine 标识本次宿主，不代表用户所说的“本地”。task_runtime 与原生 groups 分开；delegate.args 指定执行设备。omitted_items/omitted_records 表示预算省略，不表示不存在。group_folder_list 只列已挂载自有文件夹的群。',
     json({ account: `user:${account}`, collected_at: collectedAt,
       // The managed cloud service sets this flag locally. Discovery failures must not erase self-identity.
       execution_environment: process.env.GUGU_CLOUD_COMPUTER === '1' ? 'cloud' : 'user_device' }),
@@ -130,7 +143,7 @@ export async function assistantStartupIndex(deps: AssistantStartupIndexDeps): Pr
     ...sources.map(async device => {
       const scope = { device: `device:${device.device_id}`, label: device.label, this_machine: device.this_machine }
       if (!device.online && !device.this_machine) return [json({ ...scope, status: 'offline',
-        projects: '未读取', read: { tool: 'project_list', args: { device_id: scope.device } } })]
+        projects: '未读取', read: { tool: 'group_folder_list', args: { device_id: scope.device } } })]
       return collectDevice(device.device_id, scope)
     }),
     // If device discovery failed, local reads still have an explicit, limited scope.
@@ -139,8 +152,6 @@ export async function assistantStartupIndex(deps: AssistantStartupIndexDeps): Pr
   lines.push('项目（按所属设备读取，不包含全文）：', ...scoped.flat())
   lines.push(...await localSources)
   if (await deps.accountId() !== account) throw new Error('Assistant startup index: account changed during collection')
-  const version = await deps.observed?.(lines, account)
-  if (version !== undefined) lines.push(json({ source: 'resource_version', version }))
   const complete = [...lines, '</gugu_resource_index>']
   const full = complete.join('\n')
   const details = full.length > ASSISTANT_INDEX_LIMIT ? await deps.overflow?.(full, account) : undefined
@@ -151,7 +162,7 @@ export async function assistantStartupIndex(deps: AssistantStartupIndexDeps): Pr
     const target = device ? { device } : {}
     const args = device ? { device_id: `device:${device}` } : {}
     const projects = await read({ action: 'project_list', ...target }, value => z.array(projectSchema).parse(value))
-    return [json({ ...scope, source: 'projects', read: { tool: 'project_list', args },
+    return [json({ ...scope, source: 'projects', read: { tool: 'group_folder_list', args },
       ...(projects.status === 'read' ? { status: 'read', items: projects.value.map(project => ({ ...project,
         project_id: `project:${project.project_id}`, read: { tool: 'project_get', args: { ...args, project_id: `project:${project.project_id}` } },
       })) } : unavailable),

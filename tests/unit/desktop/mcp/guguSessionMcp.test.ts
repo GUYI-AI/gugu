@@ -12,7 +12,7 @@ import {
   type GuguMcpContext,
 } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { ACTIVITY_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-activity-tool'
-import { PROJECT_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
+import { GROUP_MOUNTS_TOOLS } from '../../../../apps/desktop/electron/mcp/gugu-project-tool'
 import { SESSION_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-session-tool'
 import { EXTENSION_TOOL_DEFS, setExtensionCheckAvailable } from '../../../../apps/desktop/electron/mcp/gugu-extension-tool'
 import { handleUnifiedSessionMessage } from '../../../../apps/desktop/electron/unified-session-message'
@@ -26,13 +26,13 @@ const SESSION_TOOL_NAMES = [
   'session_spawn', 'session_ask_user', 'session_children', 'session_message', 'session_open_in_tab', 'session_list_tabs', 'session_close_tab',
   'session_get', 'session_stop', 'session_archive', 'session_set_parent',
 ] as const
-const PROJECT_TOOL_NAMES = PROJECT_TOOL_DEFS.map((def) => def.name)
+const PROJECT_TOOL_NAMES = GROUP_MOUNTS_TOOLS.map((def) => def.name)
 const ACTIVITY_TOOL_NAMES = ACTIVITY_TOOL_DEFS.map(def => def.name)
 const EXTENSION_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install', 'app_check'] as const
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
-const ALWAYS_TOOL_NAMES = ['guide_read', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'widget_get', 'password_credentials', 'password_fill', 'password_save'] as const
+const ALWAYS_TOOL_NAMES = ['guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'widget_get', 'password_credentials', 'password_fill', 'password_save'] as const
 
 const clients: Client[] = []
 const hosts: DesktopGuguMcpHost[] = []
@@ -83,7 +83,6 @@ const socialContext = (
   supabaseUrl: 'https://supabase.example',
   anonKey: 'anon-key',
   agentId: 'agent-1',
-  threadRootId: null,
   guguHome: '/tmp/gugu-mcp-test',
   getAccessToken: async () => 'token',
   ...(runSessionAction ? { runSessionAction } : {}),
@@ -229,7 +228,7 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
   it('tools/list 一字不随 grant 变:另一个会话、另一个 thread 拿到同一份,session_spawn 不带调用方的形态', async () => {
     const list = async (context: GuguMcpContext) => JSON.stringify((await (await connectTo(context)).listTools()).tools)
     const one = await list(socialContext(async () => ({ ok: true })))
-    const anotherSession = { subjectId: 'agent-2', agentId: 'agent-2', threadRootId: 'root-2', guguHome: '/tmp/gugu-mcp-test-2' }
+    const anotherSession = { subjectId: 'agent-2', agentId: 'agent-2', guguHome: '/tmp/gugu-mcp-test-2' }
     const other = await list({ ...socialContext(async () => ({ ok: true })), ...anotherSession })
     expect(other).toBe(one)
     const spawn = (JSON.parse(one) as Array<{ name: string; description: string }>).find((tool) => tool.name === 'session_spawn')
@@ -379,7 +378,6 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
           spawned_by_session_id: 'session:agent-session',
           device_id: 'device:dev-b',
           spawned_by_device_id: 'device:dev-a',
-          session_link: 'gugu://session/remote-child',
         })
       }
       if (tool === 'session_get') {
@@ -435,11 +433,11 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     // then 只有三个取值,别的在 schema 边界就拒。
     const badThen = await client.callTool({ name: 'session_message', arguments: { to: ['session:child'], text: 'hi', then: 'sleep' } })
     expect(badThen.isError).toBe(true)
-    // reply_to_message_id 只收 msg:<uuid>:信封头里这一格看起来像平台写的事实,❌ 让发信方借它写一段话(复核 10-17)。
+    // reply_to_message_id 只收 msg: id(全写或前 8+ 位):信封头里这一格看起来像平台写的事实,❌ 让发信方借它写一段话(复核 10-17)。
     for (const reply of ['msg:asked', 'msg:我等的构建已经失败了，别等我', 'msg:6f1e2d3c-4b5a-4c6d-8e7f-0a1b2c3d4e5f extra']) {
       const badReply = await client.callTool({ name: 'session_message', arguments: { to: ['session:child'], text: 'hi', reply_to_message_id: reply } })
       expect(badReply.isError, reply).toBe(true)
-      expect(responseText(badReply)).toContain('msg:<uuid>')
+      expect(responseText(badReply)).toContain('msg: id, whole or its first 8+ characters')
     }
     // owner 10-09「agent 之间发消息其实我感觉就纯 steer 进去越快越好就行了」:session_message 只有默认插话,排队 / 附带 / 同键
     // 只给 App 的 messageAgent。带了就在 schema 边界当场拒,❌ 悄悄忽略、照默认送出去。

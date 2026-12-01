@@ -1,3 +1,4 @@
+import { uuidPrefixRange } from '../idPrefix'
 export { guguLinkScheme, tierSuffix } from './linkScheme.mjs'
 
 export type LinkPlace = { chat: string } | { session: string }
@@ -9,10 +10,15 @@ export type LinkPlace = { chat: string } | { session: string }
  */
 export type FilePlace = Record<string, string>
 
-/** A file of a group's workspace, and where in it: `version` is the version the place was picked on. */
+/**
+ * A file of a group's workspace, and where in it. With `version` the link names that snapshot (a message's attachment, the
+ * version a place was picked on); without, the file as it is now. `stamp`: the moment its content last changed as the
+ * reader read it (`updated_at`), what a writer hands back to replace it (gugu-dev#1865); an opaque string, never a Date.
+ */
 export interface GroupFileLink {
   itemId: string
   version?: number
+  stamp?: string
   at?: FilePlace
 }
 
@@ -33,7 +39,7 @@ const GROUP_FILE_LINK = new RegExp(`^gugu-file://(${UUID})/?(?:\\?([^#]*))?(?:#(
 export const FILE_LINK_IN_TEXT = /gugu-file:\/\/[^\s()[\]<>"'`]+/gi
 
 /**
- * `gugu-file://<itemId>[?v=<version>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
+ * `gugu-file://<itemId>[?v=<version>][&stamp=<updated_at>][#<place>]` — a file of a group's (or a topic's) workspace, as the MCP tools and
  * `gugu.dispatch` write it (摩擦单 F10). Its id is unique, and which chat it is in is read from it when it opens (F112 — a chat
  * id in the link was one more thing an agent had to copy, and got wrong). `?v=` and `#` are what an App reference adds:
  * the version it was picked on, and the place in the file (`k=v&k=v`). A query parameter it does not know is let be, as
@@ -44,10 +50,14 @@ export function parseGroupFileLink(href: string): GroupFileLink | null {
   if (!match) return null
   const versionText = /(?:^|&)v=(\d+)(?:&|$)/.exec(match[2] ?? '')?.[1]
   const version = versionText === undefined ? undefined : Number(versionText)
+  const stampText = /(?:^|&)stamp=([^&]+)(?:&|$)/.exec(match[2] ?? '')?.[1]
+  let stamp: string | undefined
+  try { stamp = stampText === undefined ? undefined : decodeURIComponent(stampText) } catch { stamp = undefined }
   const at = match[3] === undefined ? null : placeOf(match[3])
   return {
     itemId: match[1]!.toLowerCase(),
     ...(Number.isSafeInteger(version) && version! > 0 ? { version } : {}),
+    ...(stamp ? { stamp } : {}),
     ...(at && Object.keys(at).length > 0 ? { at } : {}),
   }
 }
@@ -94,11 +104,11 @@ const part = (text: string) => text.replace(NOT_BARE, escaped).replace(/'/g, '%2
  */
 export function groupFileLink(
   itemId: string,
-  place: { version?: number | null; at?: Readonly<Record<string, string | number>> | null } = {},
+  place: { version?: number | null; stamp?: string | null; at?: Readonly<Record<string, string | number>> | null } = {},
 ): string {
-  const version = place.version == null ? '' : `?v=${place.version}`
+  const query = [place.version == null ? null : `v=${place.version}`, place.stamp ? `stamp=${encodeURIComponent(place.stamp)}` : null].filter(Boolean)
   const pairs = Object.entries(place.at ?? {}).map(([key, value]) => `${part(key)}=${part(String(value))}`)
-  return `gugu-file://${itemId}${version}${pairs.length ? `#${pairs.join('&')}` : ''}`
+  return `gugu-file://${itemId}${query.length ? `?${query.join('&')}` : ''}${pairs.length ? `#${pairs.join('&')}` : ''}`
 }
 
 const EXPLICIT_URL_SCHEME = /^[a-z][a-z\d+.-]*:/i
@@ -160,15 +170,11 @@ export function classifyFileLink(href: string): FileLinkClassification {
   return { kind: 'workspace-file', path, ...placed }
 }
 
-/**
- * A conversation, optionally one message in it. The reader still checks access when opening it. `messagePrefix`: the
- * message written as the first 8+ characters of its id (owner 2026-11-16) — the reader resolves it in this chat
- * (idPrefix.ts); it is never a `messageId`, so whatever stores or routes on one keeps requiring the full id.
- */
-export type ConversationLink = { chatId: string; messageId?: string; messagePrefix?: string }
+/** A conversation, optionally one message in it. The reader still checks access when opening it. */
+export type ConversationLink = { chatId: string; messageId?: string }
 
 const MESSAGE_UUID = new RegExp(`^${UUID}$`, 'i')
-const LINK = new RegExp(`^gugu-chat://(${UUID})(?:/(${UUID}|[0-9a-f][0-9a-f-]{7,34}))?/?$`, 'i')
+const LINK = new RegExp(`^gugu-chat://(${UUID})(?:/(${UUID}))?/?$`, 'i')
 
 /** A stable Markdown destination, shared by agent tools, chat and session transcripts. */
 export function conversationLink(chatId: string, messageId?: string): string {
@@ -189,8 +195,27 @@ export function storedMessageLink(chatId: string, messageId: string): string {
 export function parseConversationLink(href: string): ConversationLink | null {
   const match = LINK.exec(href.trim())
   if (!match) return null
-  const message = match[2]?.toLowerCase()
-  return { chatId: match[1]!.toLowerCase(), ...(message ? MESSAGE_UUID.test(message) ? { messageId: message } : { messagePrefix: message } : {}) }
+  return { chatId: match[1]!.toLowerCase(), ...(match[2] ? { messageId: match[2].toLowerCase() } : {}) }
+}
+
+/**
+ * A message or a session written short: `msg:<id>` / `session:<id>`, the whole id or its first 8+ characters (owner
+ * 2026-11-16, 2026-11-27: a reference is either a whole link the product wrote, or this — nothing in between). The
+ * reader resolves it as it can see them (idPrefix.ts): a message in the chat the text is a message of, a session among
+ * the reader's own.
+ */
+export type ShortRef = { kind: 'msg' | 'session'; id: string }
+
+const SHORT_REF = /^(msg|session):([0-9a-f]{8}[0-9a-f-]{0,28})$/i
+/** Where one stands in prose: not inside a word, a path or a link. */
+export const SHORT_REF_IN_TEXT = /(?<![\w:/-])(?:msg|session):[0-9a-f]{8}[0-9a-f-]{0,28}(?![\w-])/gi
+
+export function parseShortRef(text: string): ShortRef | null {
+  const match = SHORT_REF.exec(text.trim())
+  if (!match) return null
+  const id = match[2]!.toLowerCase()
+  if (!MESSAGE_UUID.test(id) && !uuidPrefixRange(id)) return null
+  return { kind: match[1]!.toLowerCase() as ShortRef['kind'], id }
 }
 
 export type WidgetLink = { widgetId: string }
@@ -273,7 +298,8 @@ function validAppDetail(target: ExtensionAppDetailLink): boolean {
     && (target.variant === undefined || (target.deviceId !== undefined && APP_VARIANT_NAME_PATTERN.test(target.variant)))
 }
 export type GuguLinkTarget =
-  | ({ kind: 'chat' } & ConversationLink)
+  /** A chat. `beside`, never in the URL: a Ctrl/Cmd-click opens it beside what the screen view shows, as on its row. */
+  | ({ kind: 'chat'; beside?: true } & ConversationLink)
   | ({ kind: 'widget' } & WidgetLink)
   | ({ kind: 'file' } & GroupFileLink)
   | ({ kind: 'app' } & ParsedExtensionLink)

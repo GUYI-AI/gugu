@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
+import { CONTEXT_LIMITS, INPUT_LIMITS, OUTPUT_LIMITS, formatTokenLimit, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import { CUSTOM_MODEL_EFFORT_LEVELS, customModelAcceptsImages, customModelCatalogLevels, customModelThinks, type CustomModelEffortLevel, type CustomModelEntry } from '@gugu/session-core/models/custom-model';
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, useComboboxAnchor } from '@renderer/lib/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
@@ -11,7 +13,7 @@ import type { ModelList } from '@renderer/features/settings/subscriptions/Connec
 type ModelSettings = Partial<Omit<CustomModelEntry, 'id'>>;
 type ModelSettingsUpdate = (entry: ModelSettings | undefined) => ModelSettings;
 
-export function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }: {
+function ModelCatalogPicker({ ids, value, onChange, entries, labelId, statusId }: {
   ids: string[];
   value: string[];
   onChange: (ids: string[]) => void;
@@ -100,13 +102,13 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   </div>;
 }
 
-const INPUT_LIMITS = [['32K', 32_768], ['64K', 65_536], ['128K', 131_072], ['256K', 262_144]] as const;
-const OUTPUT_LIMITS = [['8K', 8_192], ['16K', 16_384], ['32K', 32_768], ['64K', 65_536]] as const;
-
-export function CatalogModelFields({ entries, onChange, protocolControl }: {
+export function CatalogModelFields({ entries, onChange, protocolControl, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
   protocolControl: ReactNode;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
+  /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
+  limitDrafts: Partial<Record<LimitKey, string>>;
+  onLimitDraft: (key: LimitKey, text: string) => void;
 }) {
   const { translate } = useSessionMessages();
   const effortLabelId = useId();
@@ -127,17 +129,26 @@ export function CatalogModelFields({ entries, onChange, protocolControl }: {
   const checkbox = (label: string, { value, differs }: { value?: boolean; differs: boolean }, onCheckedChange: (checked: boolean) => void) => (
     <label className="gg-model-check"><Checkbox checked={value ?? false} indeterminate={differs} onCheckedChange={onCheckedChange} />{label}</label>
   );
-  const limitField = (key: 'contextWindow' | 'maxOutput', presets: typeof INPUT_LIMITS | typeof OUTPUT_LIMITS) => {
-    const { value, differs } = sameValue(entry => entry?.[key]);
+  // The same three limits as one model's form (gugu#4015): 「最大上下文」 sets the context lengths the menu offers.
+  const applyLimit = (key: LimitKey, value: number | undefined) => onChange(key !== 'maxContext' ? { [key]: value } : value
+    ? contextTierChoice(value) : { contextLengths: undefined, defaultContextLength: undefined });
+  const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
+    const { value, differs } = sameValue(entry => key === 'maxContext' ? maxContextOf(entry) : entry?.[key]);
+    const text = limitDrafts[key] ?? formatTokenLimit(value);
+    const choose = (typed: string, parsed: number | undefined | null) => {
+      onLimitDraft(key, typed);
+      if (parsed !== null) applyLimit(key, parsed);
+    };
     return (
     <label className="gg-model-field">
-      <span className="gg-model-field-label">{translate(key === 'contextWindow' ? 'customModels.inputLimit' : 'customModels.outputLimit')}</span>
-      <Input type="number" min="1" step="1" inputMode="numeric" value={value ?? ''}
-        placeholder={differs ? mixed : translate('customModels.limitDefault')}
-        onChange={event => onChange({ [key]: event.target.value === '' ? undefined : event.target.valueAsNumber })} />
+      <span className="gg-model-field-label">{translate(key === 'contextWindow' ? 'customModels.inputLimit' : key === 'maxOutput' ? 'customModels.outputLimit' : 'customModels.maxContext')}</span>
+      <Input type="text" inputMode="numeric" spellCheck={false} data-testid={`custom-model-${key}`} value={text}
+        aria-invalid={parseTokenLimit(text) === null ? true : undefined}
+        placeholder={differs && limitDrafts[key] === undefined ? mixed : translate('customModels.limitDefault')}
+        onChange={event => choose(event.target.value, parseTokenLimit(event.target.value))} />
       <span className="gg-model-limit-presets flex-wrap">
         {presets.map(([label, tokens]) => <Button key={tokens} size="sm" type="button" variant="ghost"
-          aria-pressed={value === tokens} onClick={() => onChange({ [key]: tokens })}>{label}</Button>)}
+          aria-pressed={value === tokens} onClick={() => choose(label, tokens)}>{label}</Button>)}
       </span>
     </label>
     );
@@ -194,6 +205,9 @@ export function CatalogModelFields({ entries, onChange, protocolControl }: {
     <div className="gg-model-limits">
       {limitField('contextWindow', INPUT_LIMITS)}
       {limitField('maxOutput', OUTPUT_LIMITS)}
+    </div>
+    <div className="gg-model-limits">
+      {limitField('maxContext', CONTEXT_LIMITS)}
     </div>
   </>;
 }

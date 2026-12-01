@@ -197,6 +197,12 @@ export type ChatCommands = {
    */
   onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
+  /** A failed compaction's 「重试」: the host sends `/compact` again, as the person would type it. */
+  onRetryCompaction?: () => void;
+
+  /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
+  onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
+
   /** Explicit native-phone retry starts one new attempt and preserves the old
    * ledger. This is not provider rewind or retry of an unaccepted message. */
   onRetryPhoneTask?: (arg: { itemId: string; jobId: string }) => Promise<boolean>;
@@ -223,6 +229,12 @@ export type ChatCommands = {
   describeRefusal?: (guguReason: string) => { text: string; action?: { label: string; run: () => void } };
 
   /**
+   * #1878 「这个模型不支持 Auto」那一行上的按钮:打开输入框的权限档菜单(与模型菜单的 `openRequest` 同一种开法)。
+   * 宿主不注入 ⇒ 那一行只说话、不摆按钮。
+   */
+  onChangePermission?: () => void;
+
+  /**
    * Synchronously classify an `href` from a rendered markdown link.
    * Returns `{ kind: 'workspace-file'; path: string; at? }` for workspace files (`at` the place its `#…` names),
    * `{ kind: 'group-file'; itemId, at? }` for a file of a group (`gugu-file://…`, claimed first by `onOpenLink`; `at` the place a pill points at),
@@ -237,12 +249,6 @@ export type ChatCommands = {
 
   /** A web link's click, after product links and workspace files have had their own openers. */
   onOpenWebLink?: (href: string, click: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
-
-  /**
-   * The picture an attachment's link shows is already drawn here (its thumbnail): told just before that link is followed,
-   * so the file opens out of it, as a chat message's picture does, rather than from nothing.
-   */
-  onDrawnPictureLink?: (href: string, picture: HTMLImageElement) => void;
 
   /**
    * 点了一张附件卡(#7193):agent 用 `session_open_in_tab` 打开过的那份文件 / 网页。宿主重新打开它 ——

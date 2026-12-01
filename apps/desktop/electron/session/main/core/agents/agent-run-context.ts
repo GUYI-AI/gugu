@@ -41,10 +41,12 @@ export async function resolveLocalAgentRunContext(
     connectionId?: string;
     sessionId?: string;
     sourceSessionId?: string;
+    /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
+    cwd?: string;
     forLogin?: boolean;
     /**
-     * 只有真会话启动传(#6394):这一家配对的 ACP 桥接还在下载就等它,并经回调把这一步报进启动进度。
-     * 不传 = 不等 —— 模型目录探针这类调用先用随包的桥接,下载在后台接着跑。
+     * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
+     * 不传也照样等那次下载(模型目录探针不能拿另一版桥去探,#3174),只是不报进度。
      */
     bridgeWait?: BridgeWait;
   }
@@ -93,8 +95,19 @@ export async function resolveLocalAgentRunContext(
         }));
   if (options.sessionId) {
     const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
-    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp');
+    const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
     Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
+  }
+  if (providerId === 'claude' && options.sessionId && !connection.customModel) {
+    // A Gugu-model session: the host resolves its reviewer (the launch arms the same one on the session ticket).
+    const { sessionPlatformModel } = await import('@main/core/sessions/platform-model-selection');
+    const own = await sessionPlatformModel(options.sessionId);
+    const decided = own === undefined && options.sourceSessionId ? await sessionPlatformModel(options.sourceSessionId) : own;
+    if (decided?.modelId) {
+      const { platformClaudeReviewContext } = await import('./claude-reviewer');
+      Object.assign(connection, await platformClaudeReviewContext(decided.modelId, options.role === 'acp' ? 'acp' : 'pty', { ...env, ...configRootEnv }));
+    }
   }
   if (providerId === 'claude' && !connection.customModel) {
     const credentialFacts = { ...env };

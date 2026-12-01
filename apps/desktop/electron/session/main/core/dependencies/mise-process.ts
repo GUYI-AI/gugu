@@ -47,6 +47,11 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
   };
 }
 
+/** A mise tool line without its elapsed-seconds column (which ticks on its own): two equal values mean nothing moved. */
+export function miseLineActivity(line: string): string {
+  return line.replace(ANSI, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
+}
+
 /**
  * 正在跑的 mise(各自一个进程组,`detached`):实例被信号停掉时主进程直接退出,组不会跟着走 —— 由 main.ts 的原生腿回收
  * 同步收掉,❌ 留成孤儿(首启的 `mise install` 没有时限,还占着从主进程继承来的调试端口)。

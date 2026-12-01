@@ -63,7 +63,7 @@ const SessionDetails = observer(function SessionDetails({ sessionId }: { session
     pinned: store.data.isPinned === true,
     setPinned: (pinned) => void sessionRegistry.get(sessionId)?.setSessionPinned(sessionId, pinned),
   });
-  const sidebarPin = pin.row === 'chat' ? null : sidebarPinMenuAction({ parentSessionId: store.data.parentSessionId, isPinnedToSidebar: store.data.isPinnedToSidebar });
+  const sidebarPin = sidebarPinMenuAction({ isPinnedToSidebar: store.data.isPinnedToSidebar });
   const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
   const openChild = ([id, child]: (typeof children)[number]) => {
     const target = { projectId: child.data.projectId, sessionId: id };

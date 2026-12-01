@@ -38,7 +38,7 @@ import { ptySessionRegistry } from '../core/pty/pty-session-registry';
  * 以及只在桌面那一侧才有意义的 SSH 直连 / 端口转发。挡在这里还有一层用处:渲染层把本该留在本机的调用
  * 错发过来时,当场报错而不是悄悄在这台机器上执行。
  */
-const REMOTE_DENIED_NAMESPACES = new Set(['browser', 'remotePorts', 'viewState', 'assistantHome']);
+const REMOTE_DENIED_NAMESPACES = new Set(['browser', 'remotePorts', 'viewState']);
 const REMOTE_ALLOWED_APP = new Set([
   'app.getAppVersion',
   'app.getPlatform',
@@ -50,7 +50,7 @@ const REMOTE_ALLOWED_APP = new Set([
   'app.readUserImageDataUrl',
   // The assistant's books belong to this host and signed-in owner, including when read on a phone.
 ]);
-const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile)$/;
+const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invokeCommand|reportLayout|setAppState|programNotifiedElsewhere|downloadWorkingCopyFile|saveFile)$/;
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
 const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
 
@@ -62,17 +62,10 @@ export const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
 };
 
 /** Owner-bound grants for a remote caller (callerId = the device RPC's authenticated account):
- * - assistantHome.*: preparing the account's assistant home on this machine. Admission is the account, not the
- *   kind of client: a client's self-description (the removed desktop hello) attests nothing, and which client
- *   offers the action is that client's UI. The handler re-checks the owner against its signed-in account.
  * - app.assistantAppCall: read or explicitly clear recovery entries from an owner-bound remote App page.
  *   This is not a grant to the whole App dispatcher. */
 export function remoteInvokePolicyForCaller(callerId: string | undefined): FrameInvokePolicy {
   return (channel, args) => {
-    if (channel.startsWith('assistantHome.')) {
-      const input = args?.[0] as { ownerUserId?: unknown } | null
-      return !!callerId && args?.length === 1 && input?.ownerUserId === callerId
-    }
     if (channel !== 'app.assistantAppCall') return remoteInvokePolicy(channel, args);
     if (!callerId || args?.length !== 3 || args[0] !== 'callProgram' || args[2] !== callerId) return false;
     const input = args[1];

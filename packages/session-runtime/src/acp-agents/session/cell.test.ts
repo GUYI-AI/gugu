@@ -2,6 +2,7 @@ import type { PermissionOptionKind } from '@agentclientprotocol/sdk';
 import { guguBridgeRevert, guguBridgeRevertSince, type AcpAgentApi, type LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { isOk } from '@gugu/session-shared';
 import { noopLogger } from '@gugu/session-shared/logger';
+import { nativePromptDigest, SESSION_CONTEXT_SENT } from '@gugu/session-core/acp/native-prompt';
 import { describe, expect, it, vi } from 'vitest';
 import { decodePermissionRequest, createRequestActivity, permissionWaitKind, type SessionPromptReceipt } from '@gugu/session-core/acp';
 import { FakeAcpAgent } from '../acp-test-support';
@@ -86,13 +87,16 @@ describe('SessionCell prompts', () => {
     } finally { cell.dispose(); }
   });
 
-  it('gives repeated runtime turn IDs distinct durable reference identities across restarts', async () => {
+  // @@@turn-identity: a runtime names each turn by its reference, so a restarted runtime never reuses a name.
+  it('names each runtime turn by its own reference, so the same words across restarts are two turns', async () => {
     const first = makeCell().cell, restarted = makeCell().cell;
     try {
       expect((await first.prompt({ text: 'same words' })).success).toBe(true);
       expect((await restarted.prompt({ text: 'same words' })).success).toBe(true);
       const a = first.history().committed[0]!, b = restarted.history().committed[0]!;
-      expect(a.id).toBe(b.id);
+      expect(a.id).toBe(`conv-1:${a.referenceId}`);
+      expect(b.id).toBe(`conv-1:${b.referenceId}`);
+      expect(a.id).not.toBe(b.id);
       expect(a.referenceId).toMatch(/^source:[0-9a-f-]{36}$/);
       expect(b.referenceId).toMatch(/^source:[0-9a-f-]{36}$/);
       expect(a.referenceId).not.toBe(b.referenceId);
@@ -196,6 +200,25 @@ describe('SessionCell prompts', () => {
     const request = (agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(request.prompt[0]).toEqual({ type: 'text', text: '/review this' });
     expect(request.prompt[1]).toMatchObject({ type: 'image' });
+  });
+
+  // `/goal --tokens` reaches only an agent whose own /goal advertises the flag (the Codex leg). Claude Code's /goal takes
+  // only a condition: the flag would silently become part of it, so the person is told and nothing is sent.
+  it('refuses a /goal token budget the agent does not advertise, and sends it where it does', async () => {
+    const condition = makeCell();
+    condition.cell.push({ kind: 'commands', commands: [{ name: 'goal', description: '', input: { hint: '[<condition> | clear]' } }] });
+    condition.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    const refused = await condition.cell.prompt({ text: '/goal --tokens 200k tests pass' });
+    expect(refused).toMatchObject({ success: false, error: { message: expect.stringContaining('no token budget (--tokens)') } });
+    expect(condition.agent.prompt).not.toHaveBeenCalled();
+    await condition.cell.prompt({ text: '/goal tests pass' });
+    expect((condition.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt[0]).toEqual({ type: 'text', text: '/goal tests pass' });
+
+    const budget = makeCell();
+    budget.cell.push({ kind: 'commands', commands: [{ name: 'goal', description: '', input: { hint: '[--tokens N] <goal> | clear' } }] });
+    budget.agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await budget.cell.prompt({ text: '/goal --tokens 200k tests pass' });
+    expect((budget.agent.prompt as ReturnType<typeof vi.fn>).mock.calls[0][0].prompt[0]).toEqual({ type: 'text', text: '/goal --tokens 200k tests pass' });
   });
 
   // #6264 另一台机器发来的图(以及首轮随启动队列带的图)是按路径带的 `local-file`:正文里已经有它的
@@ -955,17 +978,76 @@ describe('SessionCell prompts', () => {
     expect(texts).toContain('hello PROBE-FIRST');
   });
 
-  it('does not re-send an unchanged session context after a replay, but does send a changed one (#6335)', async () => {
+  it('does not send a context the agent session was already sent, and sends a changed one', async () => {
     const context = '<gugu_platform>platform</gugu_platform>';
-    for (const [replayed, expectSent] of [[context, false], ['<gugu_platform>old</gugu_platform>', true]] as const) {
+    for (const [sent, expectSent] of [[nativePromptDigest(context), false], [nativePromptDigest('<gugu_platform>old</gugu_platform>'), true], [undefined, true]] as const) {
       const agent = new FakeAcpAgent();
-      const { cell } = makeCell(agent, { sessionContext: context });
-      cell.beginReplay();
-      cell.push({ kind: 'message', role: 'user', messageId: null, text: replayed });
-      cell.endReplay();
+      const { cell } = makeCell(agent, { sessionContext: context, ...(sent ? { sessionContextSent: sent } : {}) });
       await cell.prompt({ text: 'next' });
-      expect(JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('platform</gugu_platform>') && JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('>platform<')).toBe(expectSent);
+      expect(JSON.stringify(agent.prompt.mock.calls[0]![0]).includes('>platform<')).toBe(expectSent);
+      const user = cell.history().committed.at(-1)!.items.find((item) => item.kind === 'message' && item.role === 'user');
+      expect(user?.kind === 'message' ? user._meta?.[SESSION_CONTEXT_SENT] : null).toEqual(expectSent ? { digest: nativePromptDigest(context), providerSessionId: 'session-1' } : undefined);
     }
+  });
+
+  // @@@replay-is-history
+  describe('a replay is history, never a turn in progress', () => {
+    const replayTurn = (cell: SessionCell, prompt: string, reply: string, messageId: string) => {
+      cell.push({ kind: 'message', role: 'user', messageId: `${messageId}-u`, text: prompt });
+      cell.push({ kind: 'message', role: 'assistant', messageId: `${messageId}-a`, text: reply });
+    };
+
+    it('shows no replayed turn as the active one and tells no change until it ends', () => {
+      const changed = vi.fn();
+      const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onTranscriptChanged: changed } });
+      changed.mockClear();
+      cell.beginReplay();
+      replayTurn(cell, 'first', 'one', 'm1');
+      replayTurn(cell, 'second', 'two', 'm2');
+      expect(cell.history().active).toBeNull();
+      expect(cell.history().committed).toEqual([]);
+      expect(changed).not.toHaveBeenCalled();
+      cell.endReplay();
+      expect(cell.history().active).toBeNull();
+      expect(cell.history().committed.map((turn) => turn.items.map((item) => item.kind === 'message' ? item.text : item.kind))).toEqual([['first', 'one'], ['second', 'two']]);
+      expect(changed).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps nothing of the past when the host reads the agent\'s own record', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      cell.beginReplay();
+      cell.useRecordedDeliveries([]);
+      replayTurn(cell, 'first', 'one', 'm1');
+      cell.endReplay();
+      expect(cell.history().committed).toEqual([]);
+      expect(cell.history().active).toBeNull();
+    });
+
+    it('takes the context out of a replayed message whole, however the agent cut it', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      const context = '<gugu_platform>\n- An @-mention or a reply is a request. @all wakes everyone.\n</gugu_platform>';
+      cell.beginReplay();
+      // CodeBuddy 2.187.0: cut at every `@word` into a text piece and a link, the person's words joined onto the last piece.
+      const pieces = (context + 'ask @alice please').split(/@([^\s.,]+)/);
+      pieces.forEach((piece, index) => cell.push(index % 2 === 0
+        ? { kind: 'message', role: 'user', messageId: 'm1-u', text: piece, content: [{ type: 'text', text: piece }], contentMode: 'append' }
+        : { kind: 'message', role: 'user', messageId: 'm1-u', text: '', content: [{ type: 'resource_link', uri: `file://${piece}`, name: piece }], contentMode: 'append' } as never));
+      cell.push({ kind: 'message', role: 'assistant', messageId: 'm1-a', text: 'sure' });
+      cell.endReplay();
+      const [turn] = cell.history().committed;
+      const users = turn!.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.text] : []);
+      expect(users.join('')).not.toContain('gugu_platform');
+      expect(users.join('')).not.toContain('or a reply');
+      expect(cell.history().committed).toHaveLength(1);
+    });
+
+    it('drops what an abandoned replay brought', () => {
+      const { cell } = makeCell(new FakeAcpAgent());
+      cell.beginReplay();
+      replayTurn(cell, 'first', 'one', 'm1');
+      cell.abandonReplay();
+      expect(cell.history().committed).toEqual([]);
+    });
   });
 
   it('interrupt-at-tool-boundary: waits for the running tool, cancels, then sends the message as the next turn (#6335)', async () => {
@@ -1173,7 +1255,8 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.queuedPrompts.map((prompt) => prompt.text)).toEqual([
       '<gugu_delivery from="sender"/>',
     ]);
-    expect(cell.sessionState.lastTurnOutcome).toBe('stopped');
+    // The turn failed at the token boundary; keeping the delivery for the next turn does not change that (C6).
+    expect(cell.sessionState.lastTurnOutcome).toBe('errored');
 
     await cell.prompt({ text: 'boundary-2', origin: 'typed' });
     await flushDrains();
@@ -1181,7 +1264,7 @@ describe('SessionCell prompts', () => {
     expect(cell.sessionState.queuedPrompts.map((prompt) => prompt.text)).toEqual([
       '<gugu_delivery from="sender"/>',
     ]);
-    expect(cell.sessionState.lastTurnOutcome).toBe('stopped');
+    expect(cell.sessionState.lastTurnOutcome).toBe('errored');
 
     await cell.prompt({ text: 'boundary-3', origin: 'typed' });
     await flushDrains();
@@ -1247,6 +1330,40 @@ describe('SessionCell prompts', () => {
     await first;
     expect(cell.sessionState.lifecycle).toBe('ready');
     expect(cell.sessionState.lastStopReason).toBe('cancelled');
+  });
+
+  it('records a turn the host cancelled as cancelled, though its harness answers end_turn', async () => {
+    const { cell, agent } = makeCell();
+    let resolveFirst!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await cell.cancel();
+    resolveFirst({ stopReason: 'end_turn' });
+    await first;
+    expect(cell.sessionState.lifecycle).toBe('ready');
+    expect(cell.sessionState.lastStopReason).toBe('cancelled');
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
+  });
+
+  it('records a cancel nobody asked for as a failure when the harness reports given-up turns that way (CodeBuddy)', async () => {
+    const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
+    agent.prompt = vi.fn().mockResolvedValueOnce({ stopReason: 'cancelled' });
+    await cell.prompt({ text: 'say hi' });
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'error', reason: 'prompt_failed' });
+  });
+
+  it('still records a cancel the host sent as cancelled for such a harness', async () => {
+    const { cell, agent } = makeCell(new FakeAcpAgent(), { turnFailure: { watchesStderr: false, cancelledWithoutCancel: true } });
+    let resolveFirst!: (value: { stopReason: string }) => void;
+    agent.prompt = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    const first = cell.prompt({ text: 'first' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await cell.cancel();
+    resolveFirst({ stopReason: 'cancelled' });
+    await first;
+    expect(cell.history().committed.at(-1)!.outcome).toEqual({ kind: 'cancelled', reason: 'cancelled' });
   });
 
   // #6448 park 照收投递(owner 定):只剩后台子代理在跑时没有回合在飞,新来的一句当场开一轮,
@@ -2583,6 +2700,28 @@ describe('SessionCell idle turns and queue commands', () => {
     expect(cell.history().committed.at(-1)?.outcome).toEqual({ kind: 'done', reason: 'max_tokens' });
   });
 
+  // C4 of the turn-identity contract: a turn ends once, and its end lets the next input go. A command can finish (idle)
+  // before the agent's receipt for it arrives; the turn's end then leaves the queue alone (a dispatch is still pending),
+  // and the receipt is what releases it. Without that release the queued input waits for good.
+  it('sends the input queued behind a command that ended before its receipt, once the receipt arrives', async () => {
+    const { cell, agent } = reportingCell();
+    let receipt: (() => void) | null = null;
+    agent.prompt = vi.fn((_params: unknown, dispatch: { requestId: string }) => {
+      if (receipt) return Promise.resolve({ status: 'accepted', requestId: dispatch.requestId, messageId: 'native-2' });
+      return new Promise(resolve => { receipt = () => resolve({ status: 'accepted', requestId: dispatch.requestId, messageId: 'native-1' }); });
+    }) as never;
+    const first = cell.promptDetached({ text: '/context', origin: 'typed' });
+    await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(1));
+    const second = cell.promptDetached({ text: 'next', origin: 'typed' });
+    await second.admission;
+    cell.push({ kind: 'message', role: 'user', messageId: 'native-1', text: '/context', contentMode: 'replace' });
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'end_turn' });
+    expect(agent.prompt).toHaveBeenCalledTimes(1);
+    receipt!();
+    await first.admission;
+    await vi.waitFor(() => expect(agent.prompt).toHaveBeenCalledTimes(2));
+  });
+
   it('local commands also require an explicit idle boundary, without a fabricated running event', async () => {
     const { cell, agent } = reportingCell();
     // A v2 provider echoes the input before its receipt.
@@ -3152,6 +3291,23 @@ describe('SessionCell arrival order between typed prompts and deliveries', () =>
   });
 });
 
+// An agent that takes an input but keeps no record of it (a Codex /goal) says so on the receipt; the person's message
+// carries the mark into its committed turn, where the host journals it.
+describe('input the agent keeps no record of', () => {
+  const marks = (cell: SessionCell) => cell.history().committed.flatMap((turn) => turn.items)
+    .flatMap((item) => item.kind === 'message' && item.role === 'user' ? [[item.text, item._meta?.guguUnrecorded ?? null]] : []);
+
+  it('marks only the message whose receipt says the agent keeps no record of it', async () => {
+    const { cell, agent } = makeCell();
+    agent.prompt = vi.fn()
+      .mockResolvedValueOnce({ stopReason: 'end_turn', _meta: { guguUnrecorded: true } })
+      .mockResolvedValueOnce({ stopReason: 'end_turn' });
+    await cell.prompt({ text: '/goal find ten places' });
+    await cell.prompt({ text: 'thanks' });
+    await vi.waitFor(() => expect(marks(cell)).toEqual([['/goal find ten places', true], ['thanks', null]]));
+  });
+});
+
 describe('native in-place conversation revert', () => {
   const bridged = (agent = new FakeAcpAgent()) => makeCell(agent, { revert: guguBridgeRevert });
   const anchors = (cell: SessionCell) => cell.history().committed.flatMap((turn) => turn.items).filter((item) => item.kind === 'message')
@@ -3218,6 +3374,45 @@ describe('native in-place conversation revert', () => {
     expect(revert.revert).toHaveBeenCalledWith(expect.anything(), 'session-1', 'vendor-2', false);
     expect(agent.extMethod).not.toHaveBeenCalled();
     expect(cell.history().committed).toHaveLength(1);
+  });
+
+  it('a prompt response naming the person\'s message gives that message the agent\'s id, on its own turn only', async () => {
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent);
+    const ids = ['native-1', undefined, 'native-3'];
+    let n = 0;
+    agent.prompt = vi.fn().mockImplementation(async () => {
+      const id = ids[n++];
+      return { stopReason: 'end_turn', ...(id ? { userMessageId: id } : {}) };
+    });
+    for (const text of ['one', 'two', 'three']) await cell.prompt({ text });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(3));
+    const users = cell.history().committed.map(turn => turn.items.find((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user'));
+    expect(users.map(item => item?._meta?.guguNativeMessageId)).toEqual(['native-1', undefined, 'native-3']);
+  });
+
+  it('a point that is the agent\'s id for the prompt names the person\'s message, as the record does', async () => {
+    const agent = new FakeAcpAgent();
+    let newest = 0;
+    const point = vi.fn(async () => ({ before: `vendor-${newest}` }));
+    const { cell } = makeCell(agent, { revert: { pointIsPrompt: true, point, revert: vi.fn(async () => {}) } });
+    agent.prompt = vi.fn().mockImplementation(async () => { newest += 1; return { stopReason: 'end_turn' }; });
+    for (const text of ['one', 'two']) await cell.prompt({ text });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(2));
+    // The next turn makes no point of its own and is told the newest one again: it is not that message.
+    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn' });
+    await cell.prompt({ text: 'made none' });
+    await vi.waitFor(() => expect(cell.history().committed).toHaveLength(3));
+    const natives = cell.history().committed.map(turn => turn.items.find((item): item is Extract<typeof item, { kind: 'message' }> => item.kind === 'message' && item.role === 'user')?._meta?.guguNativeMessageId);
+    expect(natives).toEqual(['vendor-1', 'vendor-2', undefined]);
+  });
+
+  it('a point that names a turn, not the prompt, is no id for the person\'s message', async () => {
+    const { cell, agent } = bridged();
+    agent.prompt = vi.fn().mockResolvedValue({ stopReason: 'end_turn', _meta: { guguRevert: { before: 'turn-1' } } });
+    await cell.prompt({ text: 'hello' });
+    await vi.waitFor(() => expect(anchors(cell)).toEqual([['turn-1', undefined]]));
+    expect(cell.history().committed[0]!.items[0]).not.toHaveProperty('_meta.guguNativeMessageId');
   });
 
   it('a point reported again by the next turn stays with the turn it came from', async () => {

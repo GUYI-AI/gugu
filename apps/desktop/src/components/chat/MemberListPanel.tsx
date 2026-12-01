@@ -13,13 +13,15 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 //   · 引擎:权威快照的 group_agent_states.client 目前全产品没有写者(永远 null),所以引擎退回**联系人档**
 //     的 agent_type —— 与单聊头栏取引擎的来源是同一个(ChatAreaPanel「单聊 Agent 的联系人档」)。
 //     这条来源**只覆盖主人自己的 agent**:别人的 agent 不在主人通讯录里,那一格就空着。
-//   · 模型(model_source)/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
+//   · 模型:agent presence 的 model_name(#3938,宿主按模型清单的叫法上报,别人的 agent 也读得到);
+//     group_agent_states.model_source 没有写者,❌ 再读它。模型/设备取不到 ⇒ **那一格不渲染**,让「空」看得出是空。
 //     ❌ 不拿「未知引擎」「默认模型」这类占位值糊上去 —— 空得看得出是空,才知道是数据缺了。
 //   · 在线态复用 agent presence 这份现成真值(useAgentDisplayStatuses → Avatar 角标),#2178 ②。
 //     **人这一段没有在线态**:产品里压根没有「某个人在不在线」的真值(聊天列表、通讯录的绿点都只画 agent),
 //     所以这一格不显 —— ❌ 不拿 desired_status 这类 agent 字段冒充人的在线。
 import { ArchivedAgentLabel } from './ArchivedAgentLabel'
 import { GroupAddMenu } from './GroupAddMenu'
+import { TopicAddButton } from './RoomCardActions'
 import { GroupNameInlineEdit } from './GroupNameInlineEdit'
 import { Button } from '../ui/Button'
 import { Hint } from '../ui/Tooltip'
@@ -41,6 +43,7 @@ import { useTranslation } from 'react-i18next'
 import { agentLocationText, resolveAgentLocation } from '../../lib/agentRunningStatusModels'
 import type {
   AgentDisplayStatus,
+  ChatItem,
   GroupAgentItem,
   GroupCollabSnapshot,
   GroupMemberItem,
@@ -55,6 +58,7 @@ import { chatService } from '../../lib/chat'
 import { groupAgentDisplayStatus } from '../../lib/groupAgentStatus'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { useAgentDisplayStatuses } from '../../hooks/useAgentDisplayStatus'
+import { useAgentModelNames } from '../../hooks/useAgentModelName'
 import { useShownAgentStatus } from './useAgentsOnCloudComputer'
 import { useAuth } from '../../store/auth'
 import { useChatStore } from '../../store/chatContext'
@@ -202,6 +206,8 @@ export type MemberListPanelProps = {
   chatId: string
   /** 群和话题都用这一个面板;话题的成员名单可以比来源窄。 */
   chatKind: 'group' | 'topic'
+  /** A topic's own row: its title's 「+」 is the topic's (TopicAddButton), where a group's draws its add menu. */
+  topic?: ChatItem
   /** 页头归宿主画(群设置栈 / 👥 右栏各画各的);这里只给标题与标题旁的动作。 */
   head: (title: ReactNode, actions: ReactNode) => ReactNode
   /**
@@ -220,7 +226,7 @@ export type MemberListPanelProps = {
   onWhisper?: (target: MemberProfileChatTarget) => void
 }
 
-export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
+export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snapshot, settingsState, error, onReload: load, onOpenUserChat, onWhisper }: MemberListPanelProps) {
   const { t } = useTranslation('messaging')
   const { t: tContacts } = useTranslation('contacts')
   const { user } = useAuth()
@@ -233,6 +239,7 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
   const agents = useMemo<GroupAgentItem[]>(() => snapshot?.agents ?? [], [snapshot])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
   const agentStatuses = useAgentDisplayStatuses(agentIds)
+  const agentModels = useAgentModelNames(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
   const unified = useUnifiedMembers(snapshot)
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
@@ -313,7 +320,7 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
       identity?.display_name,
       identity ? agentOwnerDisplayName(identity, identities) : null,
       engineLabel(agent),
-      agent.model_source,
+      agentModels[agent.id],
       deviceLabel(identity),
     ])
   })
@@ -351,7 +358,7 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
           identity?.owner_user_id === user?.id ? null : <span key="owner" data-agent-meta="owner"><AgentOwnerLabel ownerUserId={identity?.owner_user_id} ownerDisplayName={identity ? agentOwnerDisplayName(identity, identities) : null} /></span>,
           // 取不到就整格不渲染 —— 空得看得出来,❌ 没有「未知引擎」这种占位。
           engine ? <span key="engine" data-agent-meta="engine">{engine}</span> : null,
-          agent.model_source ? <span key="model" data-agent-meta="model">{agent.model_source}</span> : null,
+          agentModels[agent.id] ? <span key="model" data-agent-meta="model">{agentModels[agent.id]}</span> : null,
           device ? <span key="device" data-agent-meta="device">{device}</span> : null,
         ])}
         trailing={(
@@ -395,7 +402,8 @@ export function MemberListPanel({ chatId, chatKind, head, chatName, snapshot, se
             </>
           ) : t('group.memberList.title'),
           // 群的「+」在标题行最右(GroupAddMenu,同群信息页成员行),❌ 标题下面一条通栏钮。
-          chatKind === 'group' ? <>{searchButton}<GroupAddMenu chatId={chatId} canAddMembers={group.showInvite} /></> : searchButton,
+          <>{searchButton}{topic ? <TopicAddButton chat={topic} canAdd={topic.status === 'active' && group.showInvite} />
+            : chatKind === 'group' ? <GroupAddMenu chatId={chatId} canAddMembers={group.showInvite} /> : null}</>,
         )}</HeaderSearch>
 
         {snapshot && (!mobile || chatKind === 'group') ? (

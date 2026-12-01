@@ -5,7 +5,7 @@ import { conversationLink, groupFileLink, parseGroupFileLink } from '@gugu/core/
 import { compareByName } from '@gugu/core/shared/ui/chatModels'
 import { resolveReplyDelivery } from '@gugu/core/shared/replyDelivery'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
-import { archivedDeliveryReceipt, deliveryRefusalNotes, messageDeliveryBlocks } from './message-delivery-blocks.mjs'
+import { readSendReceipt } from './message-delivery-blocks.mjs'
 
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
 import { createHash, randomUUID } from 'node:crypto'
@@ -25,16 +25,18 @@ import { EXTENSION_ARCHIVE_MIME, resolveAttachmentMimeType } from '../../../../p
 import { saveToFileStore } from '@gugu/core/local/files/fileSnapshots'
 import { ATTACHMENT_PENDING_WAIT_MS, AttachmentUploadPendingError, fileRefKey, isFileIntegrityError } from '@gugu/core/shared/fileResolver'
 import { TYPED_ID_KINDS, decodeIdentityAddress, decodeTypedId, encodeTypedId } from '../../../../packages/core/src/shared/typedId.mjs'
-import { matchIdPrefix, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
+import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../../packages/core/src/shared/idPrefix'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '../../../../packages/core/src/shared/workspaceUpload.mjs'
 import { parseAttachmentContent } from '../../../../packages/core/src/shared/ui/attachmentModels'
 import { parseWidgetMessage } from '../../../../packages/core/src/shared/ui/widgetModels'
 import { messageReferenceBlocks } from '@gugu/session-shared/markdown/dialect'
+import { NOT_IN_ANY_CHAT } from '@gugu/session-core/session-record/contract'
 import { attachmentFolderLine, SHARED_READ_ONLY_COPY } from '../../../../packages/core/src/shared/attachmentFolderLine'
-import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
+import { accountAttachmentsEndpoint, AttachmentsError, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { fileSha256 } from '../../../../packages/core/src/local/agent/sessionFileHandoff'
 import { createGroupWithInvitations } from '../../../../packages/core/src/cloud/groupChat'
 import { createGroupAdmin, setGroupAvatar } from '../../../../packages/core/src/cloud/groupAdmin'
+import { createGroupWebhooks, groupWebhookUrl } from '../../../../packages/core/src/cloud/groupWebhooks'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 import {
   agentStatusFilterSchema,
@@ -56,7 +58,6 @@ const log = createLogger('gugu-mcp-host')
  * @property {string} supabaseUrl
  * @property {string} anonKey
  * @property {string} agentId
- * @property {string|null} threadRootId
  * @property {string} guguHome
  * @property {(signal?: AbortSignal) => Promise<string>} getAccessToken
  * @property {((action: object, signal?: AbortSignal) => Promise<unknown>)=} runHostAction
@@ -73,6 +74,8 @@ const USER_ID_FIELDS = new Set([
   'userId', 'agentUserId',
 ])
 const USER_ID_LIST_FIELDS = new Set(['to_user_ids', 'member_user_ids'])
+/** `*` in to_user_ids is @all, as the composer's @all writes it: the one way a message addresses everyone. */
+const ALL = '*'
 const MESSAGE_ID_FIELDS = new Set([
   'reply_to_message_id', 'thread_root_id', 'source_message_id', 'message_id', 'client_message_id',
 ])
@@ -107,7 +110,7 @@ function decodeRecipientList(list, field) {
   return list.map((value, index) => {
     if (typeof value !== 'string' || !value.trim()) return value
     const trimmed = value.trim()
-    if (trimmed.startsWith('session:')) return trimmed
+    if (trimmed.startsWith('session:') || trimmed === ALL) return trimmed
     const address = decodeIdentityAddress(trimmed, `${field}[${index}]`)
     return address.kind === 'user' ? address.id : `gugu:${address.number}`
   })
@@ -196,7 +199,7 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
   const needsSessions = list.some((v) => typeof v === 'string' && v.startsWith('session:'))
   const needsNumbers = list.some((v) => typeof v === 'string' && v.startsWith('gugu:'))
   if (!needsSessions && !needsNumbers) return list
-  const byConversation = new Map()
+  const addressable = []
   if (needsSessions) {
     if (!deps.context.runHostAction) {
       throw new Error(`${field}: session:<id> addressing needs the local session host bridge, which this caller has none of; pass user:<uuid> or gugu:<number> (from message_members) instead`)
@@ -205,9 +208,7 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
     for (const row of Array.isArray(peers) ? peers : []) {
       const conversationId = row?.sessionId
       const userId = row?.identity?.users?.id
-      if (typeof conversationId === 'string' && typeof userId === 'string' && userId) {
-        byConversation.set(conversationId, userId)
-      }
+      if (typeof conversationId === 'string' && typeof userId === 'string' && userId) addressable.push({ conversationId, userId })
     }
   }
   // #5048 咕咕号短址:一号一次名录往返,同号去重;号不存在在这里就响,❌ 不静默丢掉一个收件人。
@@ -221,14 +222,13 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
   return list.map((value, index) => {
     if (typeof value !== 'string') return value
     if (value.startsWith('session:')) {
-      const conversationId = decodeTypedId('session', value, `${field}[${index}]`)
-      const userId = byConversation.get(conversationId)
-      if (!userId) {
-        throw new Error(
-          `${field}: ${value} is not an addressable session on this machine — it has no gugu identity yet (a just-spawned child gets one as it starts up) or it was deleted. ` +
-          `session_peers lists what is addressable; message_members lists this chat's members as user:<uuid> with their gugu_number.`
-        )
-      }
+      // Written whole or as its first 8+ characters: the same matcher as every short id (idPrefix.ts).
+      const conversationId = matchIdPrefix({
+        kind: 'session', id: decodeTypedId('session', value, `${field}[${index}]`), rows: addressable, keyOf: (row) => row.conversationId, noun: 'sessions',
+        notFound: (written) => `${field}: ${written} is not an addressable session on this machine — it has no gugu identity yet (a just-spawned child gets one as it starts up) or it was deleted. ` +
+          `session_peers lists what is addressable; message_members lists this chat's members.`,
+      })
+      const userId = addressable.find((row) => row.conversationId === conversationId).userId
       if (!UUID_RE.test(userId)) throw new Error(`${field}: host resolved ${value} to a non-UUID identity ${JSON.stringify(userId)}`)
       return userId
     }
@@ -254,11 +254,15 @@ function decodeImArgs(args) {
       ? decodeRecipientList(normalized, field)
       : decodeIdList('user', normalized, field)
   }
+  // `#N` (a seq in the named chat) is not a typed id: it passes to resolveMessagePrefixes. client_message_id is the agent's own key.
+  const seqRef = (field, value) => field !== 'client_message_id' && messageSeqOf(value) !== null
   for (const field of MESSAGE_ID_FIELDS) {
-    if (typeof out[field] === 'string' && out[field].trim()) out[field] = decodeTypedId('msg', out[field], field)
+    if (typeof out[field] === 'string' && out[field].trim() && !seqRef(field, out[field])) out[field] = decodeTypedId('msg', out[field], field)
   }
   for (const field of MESSAGE_ID_LIST_FIELDS) {
-    if (field in out) out[field] = decodeIdList('msg', out[field], field)
+    if (Array.isArray(out[field])) {
+      out[field] = out[field].map((value, index) => seqRef(field, value) ? value : decodeIdList('msg', [value], `${field}[${index}]`)[0])
+    } else if (field in out) out[field] = decodeIdList('msg', out[field], field)
   }
   return out
 }
@@ -267,8 +271,17 @@ function decodeImArgs(args) {
  * Owner 2026-11-16: a message id may be written as its first 8+ characters (idPrefix.ts, the same matcher as session ids).
  * It is matched against the messages this agent can read — in chatId when the tool names a chat — and only the full id
  * goes on. A full id (or anything that is not a prefix) is returned as written for the exact paths to judge.
+ * `#N` names the message at seq N of chatId: the same single read (messages_by_id_as takes `#<seq>` with a chat).
  */
 async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
+  const seq = messageSeqOf(id)
+  if (seq !== null) {
+    // The seq of a chat names one message on any of its timelines, thread replies included.
+    if (!chatId) throw new Error(`#${seq} names a message by its seq in a chat: pass that chat's chat_id, or the msg: id`)
+    const [row] = await messagesAs(deps, `#${seq}`, { chatId })
+    if (!row) throw new Error(`No message #${seq} you can read in chat ${chatLabel}; message_history lists messages with their seq`)
+    return row.id
+  }
   // A stored message id is opaque text (`turn-failure:batch:<hash>`): only the start of a UUID is a prefix.
   if (typeof id !== 'string' || !uuidPrefixRange(id)) return id
   const rows = await messagesAs(deps, id, { chatId })
@@ -279,17 +292,30 @@ async function fullMessageId(deps, id, chatId = null, chatLabel = chatId) {
   })
 }
 
-/** Every message-id argument of an IM tool, before its handler (client_message_id is the agent's own key, never looked up). */
+/**
+ * Every id argument of an IM tool written short, before its handler: message ids (client_message_id is the agent's own
+ * key, never looked up), and recipients written `aid:` + a prefix — matched among the chat's members, the ones a message
+ * there can address (the same matcher, idPrefix.ts).
+ */
 async function resolveMessagePrefixes(args, deps) {
   const prefixed = (value) => typeof value === 'string' && uuidPrefixRange(value) !== null
-  const fields = [...MESSAGE_ID_FIELDS].filter((field) => field !== 'client_message_id' && prefixed(args[field]))
-  const lists = [...MESSAGE_ID_LIST_FIELDS].filter((field) => Array.isArray(args[field]) && args[field].some(prefixed))
-  if (!fields.length && !lists.length) return args
+  const short = (value) => prefixed(value) || messageSeqOf(value) !== null
+  const fields = [...MESSAGE_ID_FIELDS].filter((field) => field !== 'client_message_id' && short(args[field]))
+  const lists = [...MESSAGE_ID_LIST_FIELDS].filter((field) => Array.isArray(args[field]) && args[field].some(short))
+  const recipients = Array.isArray(args.to_user_ids) && args.to_user_ids.some(prefixed)
+  if (!fields.length && !lists.length && !recipients) return args
   const address = typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
   const chatId = address && !/^(aid|user|gugu):/.test(address) ? await requireChat(args, deps) : null
   const out = { ...args }
   for (const field of fields) out[field] = await fullMessageId(deps, out[field], chatId, address)
   for (const field of lists) out[field] = await Promise.all(out[field].map((value) => fullMessageId(deps, value, chatId, address)))
+  if (recipients && chatId) {
+    const members = (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id))
+    out.to_user_ids = out.to_user_ids.map((id) => prefixed(id) ? matchIdPrefix({
+      kind: 'user', id, rows: members, keyOf: (member) => member, noun: 'members',
+      notFound: (written) => `to_user_ids: no member of chat ${address} matches ${written}; message_members lists them (someone outside the chat takes the whole id)`,
+    }) : id)
+  }
   return out
 }
 
@@ -303,7 +329,7 @@ function encodeImValue(value, { messageRows }) {
   const out = {}
   for (const [key, entry] of Object.entries(value)) {
     if (USER_ID_FIELDS.has(key)) out[key] = encodeIdIfBare('user', entry)
-    else if (USER_ID_LIST_FIELDS.has(key) && Array.isArray(entry)) out[key] = entry.map((v) => encodeIdIfBare('user', v))
+    else if (USER_ID_LIST_FIELDS.has(key) && Array.isArray(entry)) out[key] = entry.map((v) => v === ALL ? v : encodeIdIfBare('user', v))
     else if (MESSAGE_ID_FIELDS.has(key)) out[key] = encodeIdIfBare('msg', entry)
     else if (MESSAGE_ID_LIST_FIELDS.has(key) && Array.isArray(entry)) out[key] = entry.map((v) => encodeIdIfBare('msg', v))
     else if (key === 'id' && messageRows) out[key] = encodeIdIfBare('msg', entry)
@@ -407,7 +433,7 @@ async function addressableMembers(chatId, deps) {
   const ids = (await memberRowsOfMyChat(chatId, deps)).map((row) => String(row.user_id)).filter((id) => id !== deps.context.agentId)
   const names = new Map((await restGetInBatches(ids, (batch) =>
     deps.restGet(`users?id=in.(${batch.map(enc).join(',')})&select=id,display_name`, 'identity'))).map((user) => [user.id, user.display_name]))
-  const shown = ids.slice(0, 30).map((id) => names.get(id) ? `${names.get(id)} (aid:${id})` : `aid:${id}`)
+  const shown = ids.slice(0, 30).map((id) => names.get(id) ? `${names.get(id)} (user:${id})` : `user:${id}`)
   const more = ids.length > shown.length ? ` and ${ids.length - shown.length} more (message_members lists them all)` : ''
   return `Members you can address: ${shown.join(', ') || 'none besides you'}${more}. Send again to one of these addresses.`
 }
@@ -511,7 +537,7 @@ function buildMessageRow(context, {
     client_message_id: id,
     reply_to_message_id: replyToMessageId ?? null,
     to_user_ids: toUserIds ?? null,
-    thread_root_id: threadRootId ?? context.threadRootId ?? null,
+    thread_root_id: threadRootId ?? null,
     is_thread_root: isThreadRoot === true,
     ...(isWhisper ? { is_whisper: true } : {}),
   }
@@ -522,20 +548,17 @@ function messageHistoryPage(deps, chatId, { asUserId = deps.context.agentId, thr
     p_thread_root_id: threadRootId, p_before_seq: beforeSeq, p_limit: limit })
 }
 
-async function replySourceOf(deps, chatId, messageId, threadRootId) {
-  let beforeSeq = null
-  for (;;) {
-    const rows = await messageHistoryPage(deps, chatId, { threadRootId, beforeSeq, limit: 100 })
-    const source = rows.find((message) => message.id === messageId)
-    if (source) {
-      if (typeof source.is_whisper !== 'boolean') throw new Error('message_send: message_history_as must return is_whisper; update the backend')
-      return source
-    }
-    if (rows.length < 100) throw new Error('message_send: reply source is unavailable in this chat for the current agent')
-    const next = Number(rows[rows.length - 1].seq)
-    if (!Number.isSafeInteger(next) || (beforeSeq !== null && next >= beforeSeq)) throw new Error('message_send: reply history cursor did not advance')
-    beforeSeq = next
+/**
+ * The message a reply answers, read once by id as this agent on any timeline of the chat (a thread reply included). Its
+ * thread is where the reply goes; its whisper parties decide who the reply may reach.
+ */
+async function replySourceOf(deps, chatId, messageId) {
+  const source = await messageAs(deps, messageId, { chatId })
+  if (!source || source.id !== messageId) throw new Error(`reply source msg:${messageId} is not a message of this chat you can read`)
+  if (typeof source.is_whisper !== 'boolean' || !('thread_root_id' in source)) {
+    throw new Error('messages_by_id_as must return thread_root_id and is_whisper: the database is older than this client')
   }
+  return source
 }
 
 function createSessionState() {
@@ -666,6 +689,26 @@ export async function resolveChatIdOf(context, chatId, injected = {}) {
   return resolved
 }
 
+export async function ownerGroupIdsOf(context, injected = {}) {
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'group_folder_list')
+  return new Set(groups.map((group) => group.chat_id))
+}
+
+/**
+ * A spawn's `chat_id`: the child joins it as its owner's agent, so it must be a group the owner is in — the list group_list
+ * reads (list_owner_groups_as). One that is not, or names no chat, fails here, before any agent exists.
+ */
+export async function resolveOwnerGroupOf(context, chatId, injected = {}) {
+  const resolved = await resolveChatIdOf(context, chatId, injected)
+  const deps = createDeps(context, injected)
+  const groups = await ownerGroupsAs(deps, deps.context.agentId, 'session_spawn')
+  if (!groups.some((group) => group.chat_id === resolved)) {
+    throw new Error(`chat_id ${chatId} is not a group your owner is in, so the agent could not join it; pick one from group_list, or pass "${NOT_IN_ANY_CHAT}"`)
+  }
+  return resolved
+}
+
 async function requireChat(args, deps) {
   const explicit = args && typeof args.chat_id === 'string' ? args.chat_id.trim() : ''
   if (explicit) return await resolveChatIdInput(explicit, deps)
@@ -749,10 +792,10 @@ function normalizeRecipientInput(v) {
 function normToList(v) {
   const normalized = normalizeRecipientInput(v)
   if (normalized == null) return null
-  if (!Array.isArray(normalized)) throw new Error('to_user_ids must be an array of canonical identity.users.id UUIDs')
+  if (!Array.isArray(normalized)) throw new Error('to_user_ids must be an array of addresses (user:<id> as an envelope\'s from_id gives it, gugu:<number>, session:<id>)')
   if (!normalized.length) return null
   if (!normalized.every((uid) => typeof uid === 'string' && uid.trim())) {
-    throw new Error('to_user_ids must be an array of canonical identity.users.id UUIDs')
+    throw new Error('to_user_ids must be an array of addresses (user:<id> as an envelope\'s from_id gives it, gugu:<number>, session:<id>)')
   }
   return normalized
 }
@@ -893,19 +936,19 @@ export async function sendExtensionCardOf(context, { chatId, filePath, fileName,
   // No mime_type: the .guguext name gives the extension archive type, which is what makes the chat draw a card.
   await assertNotOwnerFriendDm(deps, chat, 'app_install', 'message_send_as_owner')
   await assertGroupRulesSeen(deps, chat, 'app_install')
-  const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [], threadRootId: deps.context.threadRootId ?? null })
+  const out = await sendFileMessage({ file_path: filePath, file_name: fileName }, deps, { chatId: chat, messageId: randomUUID(), toUserIds: [], threadRootId: null })
   const id = String(JSON.parse(out).message_id ?? '').replace(/^msg:/, '')
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error(`the card was not sent (${out})`)
   return { messageId: id, alreadyThere: false, differs: false }
 }
 
 /**
- * F40 app_install { chat_id, data }: the group's data file, made as this agent — or the one already there with
- * that name (a reinstall after a fix keeps the group's data), or (F102, `itemId`) a document already in the group,
- * opened as it is. Judged by the same rule as an upload
- * (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
+ * F40 app_install { chat_id, data }: the group's data file — a file on this computer put in the folder as file_put puts
+ * it (`putFile`), as this agent — or the one already there with that name (a reinstall after a fix keeps the group's
+ * data), or (F102, `itemId`) a document already in the group, opened as it is. Judged before it goes by the same rule
+ * as an upload (`workspaceUploadKind`): a `.json` must be a JSON object, and every data file is a live document.
  */
-export async function groupDataFileOf(context, { chatId, name, content, itemId }, injected = {}) {
+export async function groupDataFileOf(context, { chatId, filePath, fileName, itemId }, injected = {}) {
   const deps = createDeps(context, injected)
   const chat = await requireChat({ chat_id: String(chatId) }, deps)
   // 摩擦单 F102 (S20): the data is already in the group — that file itself, read as this agent; never a copy of it.
@@ -915,22 +958,20 @@ export async function groupDataFileOf(context, { chatId, name, content, itemId }
     if (item.kind !== 'document') throw new Error(`data.item_id ${itemId} (${item.filename}) is a stored file, not a document an App opens`)
     return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: true }
   }
+  const args = { file_path: filePath, ...(fileName ? { file_name: fileName } : {}) }
+  const name = resolveUploadName(args)
   // An App's data file is at the top (子文件夹): looked for there only, by the name as the database keeps names (`p_exact`:
   // its own rule, case not counted) — never worked out here.
   const [same] = await workspaceRpcRows(deps, 'workspace_list_as', {
     p_chat_id: chat, p_name: name, p_kind: 'document', p_folder: '', p_exact: true, p_offset: 0, p_limit: 1,
   }, 'app_install')
   if (same) return { item: summarizeWorkspaceItem(same), link: workspaceFileLink(same), reused: true }
-  const text = typeof content === 'string' ? content : JSON.stringify(content ?? {}, null, 2)
-  const kind = workspaceUploadKind(name, null, new TextEncoder().encode(text))
+  const { size } = await uploadTarget('app_install', args)
+  const kind = size > WORKSPACE_TEXT_MAX_BYTES
+    ? { kind: 'file', why: `over the ${WORKSPACE_TEXT_MAX_BYTES / 1024 / 1024} MiB of a live text file` }
+    : workspaceUploadKind(name, null, new Uint8Array(await readUploadBytes('app_install', args, WORKSPACE_TEXT_MAX_BYTES)))
   if (kind.kind !== 'document') throw new Error(`the data file ${name} was not made: ${kind.why}`)
-  const item = await workspaceRpcItem(deps, 'workspace_create_document_as', {
-    p_chat_id: chat,
-    p_title: name,
-    p_content: kind.text,
-    p_content_type: kind.contentType,
-    p_source_message_ids: [],
-  }, 'app_install')
+  const item = await putFile(args, deps, { chatId: chat, label: 'app_install' })
   return { item: summarizeWorkspaceItem(item), link: workspaceFileLink(item), reused: false }
 }
 
@@ -1081,7 +1122,7 @@ async function assertReadableMessageReferences(deps, content) {
 }
 
 function addressMentionSpans(text) {
-  const addresses = [...String(text ?? '').matchAll(/@((?:user|gugu|session):[A-Za-z0-9_-]+)/g)].map(match => match[1])
+  const addresses = [...String(text ?? '').matchAll(/@((?:aid|user|gugu|session):[A-Za-z0-9_-]+)/g)].map(match => match[1])
   // Address lexing is separate; mention boundaries still use the shared grammar.
   return findMentionSpans(text, addresses)
 }
@@ -1094,6 +1135,7 @@ export function reconcileMentionExpression(members, content, toUserIds, exemptId
   const exempt = new Set(exemptIds)
   const named = members.filter((m) => m.display_name)
   const byAddress = new Map(named.flatMap(m => [
+    [`aid:${m.id}`, m],
     [`user:${m.id}`, m],
     ...(m.gugu_number ? [[`gugu:${m.gugu_number}`, m]] : []),
   ]))
@@ -1119,15 +1161,16 @@ export function reconcileMentionExpression(members, content, toUserIds, exemptId
   normalized += text.slice(cursor)
   const mentionsAll = findMentionSpans(text, ['all'], { ignoreCase: true }).length > 0
   const mismatches = named
-    .filter((m) => mentioned.has(m.id) && !declaredSet.has(m.id) && !declaredSet.has('*') && !exempt.has(m.id))
+    .filter((m) => mentioned.has(m.id) && !declaredSet.has(m.id) && !declaredSet.has(ALL) && !exempt.has(m.id))
     .map((m) => m.display_name)
   const prefixes = []
-  if (declaredSet.has('*') && !mentionsAll) prefixes.push('@all')
+  if (declaredSet.has(ALL) && !mentionsAll) prefixes.push('@all')
   for (const uid of declared) {
-    if (uid === '*' || mentioned.has(uid)) continue
+    if (uid === ALL || mentioned.has(uid)) continue
     const m = named.find((x) => x.id === uid)
     if (m) prefixes.push('@' + m.display_name)
   }
+  if (mentionsAll && !declaredSet.has(ALL)) mismatches.push('@all')
   return { content: prefixes.length ? `${prefixes.join(' ')} ${normalized}` : normalized, mismatches: [...mismatches, ...unresolved] }
 }
 
@@ -1547,7 +1590,6 @@ async function handleMessage(args, deps) {
   let socialGroup = null
   // 会话绑定的 thread 只属于**本会话那条线**。往别的 chat 里发(contact_friend 的社交小群、
   // topic_invite 的话题)时照搬它,消息会落进目标线里一个不存在的 thread —— 主时间线上看不见。
-  let detachThread = false
   if (requestedAction === 'topic-invite') {
     if (!String(args.text ?? '').trim()) {
       throw new Error('topic_invite: text is required — the message that brings people in must say why; never send an empty one')
@@ -1564,7 +1606,6 @@ async function handleMessage(args, deps) {
     if (!invitees?.length) {
       throw new Error('topic_invite: to_user_ids needs at least one person — a message that names no one brings no one in')
     }
-    detachThread = true
     args = { action: 'send', chat_id: topicId, text: args.text, to_user_ids: invitees }
   }
   if (requestedAction === 'contact-friend') {
@@ -1585,7 +1626,6 @@ async function handleMessage(args, deps) {
       name: row.name ?? null,
       created: Boolean(row.created),
     }
-    detachThread = true
     args = {
       action: 'send',
       chat_id: socialGroup.chat_id,
@@ -1600,20 +1640,17 @@ async function handleMessage(args, deps) {
   if (target.owner) return sendOwnerNotification(args, deps, target, requestedRecipients, hasFile ? await ownerNotificationFile(args, deps) : undefined)
   const chatId = target.chatId
   if (args.action === 'send') {
-    // @@@1244 — thread 归属由会话绑定决定，模型不可覆盖（防 thread 串话）。
-    // 入站已按 acpSessionKey(agent,conv,threadRoot) 隔离到每 thread 一个 session；若出站让模型自由填
-    // thread_root_id，它会从上下文读到别的 thread 根 id 填错 → 回复落错 thread。schema 不收 message_send
-    // 的 thread_root_id(写类不认识的键直接拒,见 createGuguImServer);这里只用会话绑定的 thread。
-    const sessionThread = detachThread ? null : deps.context.threadRootId ?? null
+    // @@@reply-thread — 一条消息落在哪条线,只由它回的那条消息决定:回 thread 里的消息就进那个 thread,
+    // 其余都在主线。agent 的会话收它所有线上的消息(thread 也在内),所以 ❌ 按会话绑定一个 thread;
+    // schema 也不收 message_send 的 thread_root_id(写类不认识的键直接拒,见 createGuguImServer)。
     // #6835 悄悄话 = 标志位 + 只点一个人的 to_user_ids。合不合法(正好一人、不是自己、本 chat 成员)
-    // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。这里只说库说不清的那一句:
-    // 会话绑在 thread 上 —— 悄悄话不进 thread,而 thread 归属是会话定的,模型改不了。
+    // 由库的写入口判一次(chat.enforce_whisper_rule),报错原样交给模型。这里只说库说不清的那一句:悄悄话不进 thread。
     // 回复就是带上 reply_to_message_id 的一次发送:消息挂在那条原消息下,下面三处寻址规则按它分叉。
     const replyToMessageId = String(args.reply_to_message_id ?? '').trim() || null
     const isReply = replyToMessageId !== null
     // @@@2083 稳定幂等键 + 单一 row 对象:insert 与「发送失败落盘」复用同一 row(零 drift),补投靠稳定
     // client_message_id 走 messages_client_dedup 去重。content 初始 = 原文,群聊 @ 一致性校验后回填修补文本。
-    const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId, threadRootId: sessionThread })
+    const row = buildMessageRow(deps.context, { id: randomUUID(), chatId, content: args.text, contentType: 'text', toUserIds: requestedRecipients, replyToMessageId, threadRootId: null })
     // @@@2083 一次完整发送尝试(读+校验+插入)。抽成闭包以便 token 刷新后原样重放一次。
     let sentKind = null
     let fileReceipt = null
@@ -1622,7 +1659,7 @@ async function handleMessage(args, deps) {
       const [kind, memberRows, source] = await Promise.all([
         chatKindOf(deps, chatId),
         memberRowsOfMyChat(chatId, deps),
-        isReply ? replySourceOf(deps, chatId, replyToMessageId, sessionThread) : null,
+        isReply ? replySourceOf(deps, chatId, replyToMessageId) : null,
         // @@@3643 未读群规即拒(兜底闸,见 assertGroupRulesSeen)。
         assertGroupRulesSeen(deps, chatId, 'message_send'),
       ])
@@ -1630,8 +1667,9 @@ async function handleMessage(args, deps) {
       if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
       const { isWhisper } = delivery
       let { toUserIds } = delivery
-      if (isWhisper && sessionThread) {
-        throw new Error(`message_send: a whisper can only go to the main timeline, and this session is bound to thread=${sessionThread}; to say it here, set whisper:false and send normally`)
+      row.thread_root_id = source?.thread_root_id ?? null
+      if (isWhisper && row.thread_root_id) {
+        throw new Error(`message_send: a whisper can only go to the main timeline, and msg:${replyToMessageId} is in thread=${encodeTypedId('msg', row.thread_root_id)}; to say it in that thread, set whisper:false`)
       }
       row.to_user_ids = toUserIds.length ? toUserIds : null
       if (isWhisper) row.is_whisper = true
@@ -1676,7 +1714,7 @@ async function handleMessage(args, deps) {
         // The addressability gate also admits source-group recipients not yet in a topic. Resolve their
         // body aliases too, without widening the existing non-address/bare-name lookup path.
         const peerIds = [...new Set([...memberRows.map(r => r.user_id), ...(bodyAddresses.length ? toUserIds : [])])]
-          .filter(uid => uid !== deps.context.agentId && uid !== '*')
+          .filter(uid => uid !== deps.context.agentId && uid !== ALL)
         const needsSessions = bodyAddresses.some(span => span.name.startsWith('session:'))
         const [users, sessionPeers] = await Promise.all([
           restGetInBatches(peerIds, (batch) =>
@@ -1686,8 +1724,8 @@ async function handleMessage(args, deps) {
         const rec = reconcileMentionExpression(users, args.text, toUserIds, source ? [source.sender_user_id] : [], sessionPeers)
         if (rec.mismatches.length) {
           throw new Error(
-            `The text @-mentions ${rec.mismatches.join(', ')}, but to_user_ids does not include them — what the text says and what the message does must match. ` +
-            `To address them, add their user ids to to_user_ids and send again; if you are not addressing them, drop the @ (a plain name is not a mention).`
+            `The text @-mentions ${rec.mismatches.map((name) => { const member = users.find((user) => user.display_name === name); return name === '@all' ? '@all ("*")' : member ? `${name} (user:${member.id})` : name }).join(', ')}, but to_user_ids does not include them — what the text says and what the message does must match. ` +
+            `To address them, add their addresses to to_user_ids and send again; if you are not addressing them, drop the @ (a plain name is not a mention).`
           )
         }
         if (addressesNobody) {
@@ -1695,7 +1733,7 @@ async function handleMessage(args, deps) {
           if (bareNameHits.length) {
             throw new Error(
               `This message addresses no one (to_user_ids is empty and there is no reply_to_message_id), but the text calls on ${bareNameHits.map((hit) => hit.name).join(', ')}. ` +
-              `An agent's unaddressed message wakes nobody; to call on them, add their user ids to to_user_ids (${bareNameHits.flatMap((hit) => hit.ids).join(', ')}) and send again; ` +
+              `An agent's unaddressed message wakes nobody; to call on them, add their addresses to to_user_ids (${bareNameHits.flatMap((hit) => hit.ids).map((id) => `user:${id}`).join(', ')}) and send again; ` +
               `if you only mention them, reword it without naming them.`
             )
           }
@@ -1706,42 +1744,40 @@ async function handleMessage(args, deps) {
       await assertReadableMessageReferences(deps, row.content)
       if (hasFile) {
         fileReceipt = await sendFileMessage(args, deps, { chatId, messageId: row.id, toUserIds: row.to_user_ids, replyToMessageId,
-          isWhisper, threadRootId: sessionThread, caption: row.content })
+          isWhisper, threadRootId: row.thread_root_id, caption: row.content })
       } else {
         await postCommandMessageRow(deps, row).catch(async (error) => { throw await recipientRefusal(error, chatId, deps) })
       }
       sentKind = kind
     }
-    const okMsg = () => socialGroup
-      ? JSON.stringify({ ...socialGroup, message_id: row.id })
-      : requestedAction === 'topic-invite'
-        ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
-        : (isReply ? `replied (id=${row.id})` : `sent (id=${row.id})`)
-    // 群和话题里发得太密:回执后面提醒一句,不拦(gugu-dev#181 防刷屏)。contact_friend 的回执是 JSON,不往后接字。
-    // A file's receipt is JSON (the task timeline draws its card from it), so nothing is written after it.
-    const receipt = async () => fileReceipt ?? okMsg() + await archivedDeliveryReceipt(deps, row.id)
-      + (!socialGroup && (sentKind === 'group' || sentKind === 'topic') ? await floodNotice(deps, chatId, sentKind) : '')
     try {
       await attemptSend()
-      return await receipt()
     } catch (err) {
-      // 业务校验错原样抛给模型。鉴权失效只允许读取 host 新 token 后原样重试一次；command lease
-      // 不能进入 outbox，延后直插也不能越过数据库 fence。
+      // 旧的命令租约只在当前 turn 有效，不能存入 outbox：租约过期后延迟直插会绕过数据库围栏。
+      // 现在用稳定的消息 ID 直写，业务错误原样返回，只有鉴权失效才在当前调用内重试一次。
       if (!isRefreshableAuthError(err)) throw err
-      // @@@2083 切片2(option B)— 先从 host 每 tick resync 的 session 文件拉更新的 token,拿到就整条重发一次
-      // (Desktop 开着时 token 已被刷新 → 秒级恢复)。renderer/main 唯一刷新,子进程只读。
+      // @@@2083 renderer/main 负责刷新 token，子进程只读 host 每 tick 同步的 session 文件。
+      // 取到新 token 才重试写入；仍然失败就把错误返回给当前 turn。
       const fresh = await deps.context.getAccessToken()
-      if (fresh && fresh !== err.accessToken) {
-        try {
-          await attemptSend()
-          return await receipt()
-        } catch (err2) {
-          if (!isRefreshableAuthError(err2)) throw err2
-          // 新鲜 token 仍投不出时由当前 turn fail loud。
-        }
+      if (!fresh || fresh === err.accessToken) throw err
+      try {
+        await attemptSend()
+      } catch (retryError) {
+        throw isRefreshableAuthError(retryError) ? err : retryError
       }
-      throw err
     }
+
+    // Once the write has committed, a failed receipt must never replay it through the auth retry above.
+    if (fileReceipt) return fileReceipt
+    const [delivery, flood] = await Promise.all([
+      readSendReceipt(deps, chatId, row.id, requestedAction === 'send'),
+      !socialGroup && (sentKind === 'group' || sentKind === 'topic') ? floodNotice(deps, chatId, sentKind) : '',
+    ])
+    if (socialGroup) return JSON.stringify({ ...socialGroup, message_id: row.id, ...delivery })
+    const success = requestedAction === 'topic-invite'
+      ? `invited into the topic (id=${row.id}); the people named are participants now — keep talking with message_send and this topic's chat_id`
+      : `${isReply ? 'replied' : 'sent'} (id=${row.id})`
+    return success + (delivery.delivery_note ? `; ${delivery.delivery_note}` : '') + (delivery.recipient_note ? `. ${delivery.recipient_note}` : '') + flood
   }
   // 读历史 / 搜索按 **agent 自己**的可见域:MCP 拿的是主人的 JWT,直读 messages_view 判的是主人的
   // 入群时间界 ⇒ 群开了「隐藏聊天记录」,后进群的 agent 照样读到入群前的消息。
@@ -2123,6 +2159,7 @@ async function handleTopic(args, deps) {
     if (joined.size === 0) {
       return JSON.stringify({
         ...row,
+        link: conversationLink(row.chat_id),
         member_user_ids_unavailable:
           'The topic exists, but its member list is not readable as you (your owner is not in it). '
           + 'Check again with topic_members and the topic\'s own chat_id.',
@@ -2132,6 +2169,7 @@ async function handleTopic(args, deps) {
     const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
     return JSON.stringify({
       ...row,
+      link: conversationLink(row.chat_id),
       member_user_ids: [...joined],
       ...(dropped.length
         ? {
@@ -2153,7 +2191,8 @@ async function handleTopic(args, deps) {
       p_source_chat_id: sourceChatId,
       p_as_user_id: deps.context.agentId,
     })
-    return Array.isArray(rows) ? rows : []
+    // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
+    return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
   }
   if (args.action === 'delete') {
     if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
@@ -2196,6 +2235,70 @@ async function ownerGroupsAs(deps, agentUserId, toolName) {
 
 function groupAdmin(deps) {
   return createGroupAdmin({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }) }, deps.context.agentId)
+}
+
+const webhookFields = z.object({
+  chat_id: chatIdSchema.describe('Group for list, create, or address.'),
+  webhook_id: z.string().uuid().describe('Webhook for update, address, rotate, disable, or delete.'),
+  name: z.string().trim().min(1).max(32).describe('Sender name for create or update.'),
+  targets: z.array(z.string().trim().min(1)).max(20).describe('Member addresses for create or update: user:<uuid>, gugu:<number>, aid:<Agent ID>, or session:<id> on this machine. An empty list clears targeting.'),
+  disabled: z.boolean().describe('For disable: true disables and false re-enables.'),
+}).strict()
+
+const webhookActions = {
+  list: webhookFields.pick({ chat_id: true }),
+  create: webhookFields.pick({ chat_id: true, name: true, targets: true }).partial({ targets: true }),
+  update: webhookFields.pick({ webhook_id: true, name: true, targets: true }).partial({ name: true, targets: true })
+    .refine((args) => args.name !== undefined || args.targets !== undefined, 'Pass name, targets, or both'),
+  address: webhookFields.pick({ chat_id: true, webhook_id: true }),
+  rotate: webhookFields.pick({ webhook_id: true }),
+  disable: webhookFields.pick({ webhook_id: true, disabled: true }),
+  delete: webhookFields.pick({ webhook_id: true }),
+}
+const webhookAction = z.enum(Object.keys(webhookActions))
+
+// #3934 群 Webhook,以 agent 自己的身份(owner 11-26 21:39:当群主或管理员的 agent 跟人一样能建)。数据库判权限。
+// 地址是口令:列表里不给;只有点名一个 Webhook 取地址、新建、重置时才返回,说明里写明别发群里。
+async function handleWebhook({ action, ...fields }, deps) {
+  if (!webhookAction.safeParse(action).success) throw new Error(`group_webhook: action must be one of ${webhookAction.options.join(', ')}`)
+  const parsed = webhookActions[action].safeParse(fields)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => [...issue.path, issue.message].join(': ')).join('; ')
+    throw new Error(`group_webhook ${action}: ${detail}`)
+  }
+  const args = parsed.data
+  const hooks = createGroupWebhooks({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }) }, deps.context.agentId)
+  const shown = (hook) => ({
+    webhook_id: hook.id, chat_id: hook.chatId, name: hook.name,
+    targets: hook.targetUserIds.map((id) => encodeTypedId('user', id)),
+    enabled: hook.disabledAt === null,
+    created_by: hook.createdBy ? encodeTypedId('user', hook.createdBy) : null, created_by_name: hook.createdByName,
+    created_at: hook.createdAt, last_used_at: hook.lastUsedAt,
+  })
+  const withAddress = (hook) => ({ ...shown(hook), address: groupWebhookUrl(deps.context.supabaseUrl, hook.token),
+    slack_address: `${groupWebhookUrl(deps.context.supabaseUrl, hook.token)}/slack` })
+  const targets = async () => args.targets === undefined ? undefined
+    : await resolveRecipientAddresses(decodeRecipientList(args.targets, 'targets'), deps, 'targets')
+  if (action === 'list' || action === 'address') {
+    const chatId = await requireChat(args, deps)
+    const rows = await hooks.list(chatId)
+    if (action === 'list') return JSON.stringify(rows.map(shown))
+    const hook = rows.find((row) => row.id === args.webhook_id)
+    if (!hook) throw new Error('group_webhook address: no such webhook in this group')
+    return JSON.stringify(withAddress(hook))
+  }
+  if (action === 'create') {
+    const chatId = await requireChat(args, deps)
+    return JSON.stringify(withAddress(await hooks.create(chatId, args.name, (await targets()) ?? [])))
+  }
+  if (action === 'update') {
+    const resolved = await targets()
+    return JSON.stringify(shown(await hooks.update(args.webhook_id, { ...(args.name !== undefined ? { name: args.name } : {}),
+      ...(resolved !== undefined ? { targetUserIds: resolved } : {}) })))
+  }
+  if (action === 'rotate') return JSON.stringify(withAddress(await hooks.rotate(args.webhook_id)))
+  if (action === 'disable') return JSON.stringify(shown(await hooks.setDisabled(args.webhook_id, args.disabled)))
+  if (action === 'delete') return JSON.stringify(shown(await hooks.remove(args.webhook_id)))
 }
 
 async function handleGroup(args, deps) {
@@ -2349,11 +2452,16 @@ async function handleProfile(args, deps) {
 
 
 /** The bytes of a file on this computer that the shared classifier makes a text document; `null` for stored bytes. */
-async function documentUploadBytes(args) {
+/** An uploaded file's bytes when it goes up as a document: a next version of one, or a new text file the classifier makes one. */
+async function uploadedDocumentBytes(local, label, args) {
+  return local.documentBytes ?? (local.folderFile ? null : await documentUploadBytes(label, args))
+}
+
+async function documentUploadBytes(label, args) {
   // Only a file within the live text size can be a document: anything larger is never read here.
-  const { size } = await uploadTarget('message_send', args)
+  const { size } = await uploadTarget(label, args)
   if (size > WORKSPACE_TEXT_MAX_BYTES) return null
-  const bytes = await readUploadBytes('message_send', args, WORKSPACE_TEXT_MAX_BYTES)
+  const bytes = await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES)
   const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
   return workspaceUploadKind(resolveUploadName(args), contentType, new Uint8Array(bytes)).kind === 'document' ? bytes : null
 }
@@ -2373,36 +2481,93 @@ async function uploadForSend(args, deps, requestId, send) {
 }
 
 /**
- * A project chat: a file other than an image stays on this machine, through the one publisher the composer uses — the
- * message pins it. `next` (a folder file and the version it started from) makes it that file's next version, kept here
- * too, an image included. Null when this is not a project chat, the account uploads its files, or for a new image
- * (uploaded when sent): the ordinary upload then decides.
+ * A file kept on this device (its own file storage setting): it stays here, through the one publisher the composer uses —
+ * with `message`, the message pins it; without, it only goes in the folder. `next` (a folder file and the version it
+ * started from) makes it that file's next version, kept here too, an image included. Null when this device uploads what
+ * it sends, or for a new image (uploaded when sent): the ordinary upload then decides.
  */
-async function publishHere(args, deps, chatId, message, next) {
+async function publishHere(local, deps, chatId, message, parentId = null) {
   const publish = deps.context.publishFile
   if (!publish) return null
-  const fileName = resolveUploadName(args)
-  const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-  const { target, size } = await uploadTarget('message_send', args)
-  const sent = await publish(chatId, { name: fileName, path: target, size, contentType }, deps.context.agentId,
-    { ...message, file_name: fileName, content_type: contentType }, next)
-  return sent?.message ?? null
+  return await publish(chatId, { name: local.fileName, path: local.target, size: local.size, contentType: local.contentType }, deps.context.agentId,
+    message ? { ...message, file_name: local.fileName, content_type: local.contentType } : undefined, local.next, parentId) ?? null
 }
 
-/** A next version that started from a version the file is no longer at: nothing was sent, and what to do. */
-function newerVersionRefusal(file, version) {
-  return `message_send: someone stored a newer version of ${file} since version ${version}, and nothing was sent. Download the current one (message_download_file), make your change on it, and send it with that version.`
+/**
+ * A next version whose file changed after the agent read it: nothing was written, and what to do. `now`: the file's stamp
+ * now, as the server said it (gugu-dev#1865).
+ */
+function changedSinceRead(label, file, now, said) {
+  // `said`: the server's own words for the refusal, kept: a conflict it reports for another cause still says which.
+  return `${label}: ${file} changed after you read it${now ? ` (it is at ${now} now)` : ''}, and nothing was written. Download it again (message_download_file), make your change on that copy, and put it back with the link that gives.${said ? ` (The server said: ${said})` : ''}`
 }
 
-/** Read under the sending agent's membership before choosing a replacement route; SQL checks again at the write. */
-async function replacementTarget(args, deps, chatId, file) {
-  const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, 'message_send')
-  if (item.chat_id !== chatId) throw new Error('message_send: the file belongs to another chat; nothing was sent')
-  if (item.kind !== 'file' && item.kind !== 'document') throw new Error('message_send: the target is not a file or text document; nothing was sent')
-  if (!Number.isInteger(item.version) || item.version < 1) throw new Error('message_send: the server did not confirm the current file version')
-  if (item.version > file.version) throw new Error(newerVersionRefusal(args.file, file.version))
-  if (item.version !== file.version) throw new Error(`message_send: the file is at version ${item.version}, not the supplied version ${file.version}; nothing was sent`)
+/**
+ * The folder file a next version goes to, read under the agent's membership: in this chat, a file or a text document (which
+ * decides how its bytes go up). Whether it changed since the agent read it is the server's to say, at the write (the stamp
+ * in the link; a version only from a link that names one).
+ */
+async function replacementTarget(label, deps, chatId, file) {
+  const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: file.itemId }, label)
+  if (item.chat_id !== chatId) throw new Error(`${label}: the file belongs to another chat; nothing was written`)
+  if (item.kind !== 'file' && item.kind !== 'document') throw new Error(`${label}: the target is not a file or text document; nothing was written`)
   return item
+}
+
+/** What a next version says it replaces, for the server to check: the stamp the agent read the file at, or (an older link) the version. */
+const nextOf = (file) => ({ itemId: file.itemId, ...(file.stamp ? { expectedAt: file.stamp } : {}), ...(file.version !== undefined ? { expectedVersion: file.version } : {}) })
+/** The place/commit fields for that, as the attachments service takes them. */
+const nextFields = (next) => ({ item_id: next.itemId, ...(next.expectedAt ? { expected_updated_at: next.expectedAt } : {}),
+  ...(next.expectedVersion !== undefined ? { expected_version: next.expectedVersion } : {}) })
+
+/**
+ * @@@local-file-into-folder - A file on this computer on its way into a chat's folder: message_send's file_path and
+ * file_put's one route, up to whether a message goes with it. Its name (resolveUploadName), its bytes (uploadTarget,
+ * read whole only when the shared classifier may make it a text document: documentUploadBytes), its type, and with
+ * `file` the folder file it becomes the next version of (replacementTarget; what it replaces is the link's stamp, nextOf).
+ */
+async function localFileIntoFolder(label, args, deps, chatId) {
+  const folderFile = folderFileArg(args.file, label)
+  if (folderFile && folderFile.stamp === undefined && folderFile.version === undefined) {
+    throw new Error(`${label}: file_path as the next version of ${args.file} needs the link message_download_file gave (gugu-file://${folderFile.itemId}?stamp=…): it says which content you changed. Nothing was written.`)
+  }
+  const replacement = folderFile ? await replacementTarget(label, deps, chatId, folderFile) : null
+  // The next version of a live text file goes up as a document. A new file is kept on this device when it keeps what it
+  // sends (publishHere, as a person's send from it is); only one it uploads may become a document (uploadedDocumentBytes).
+  const documentBytes = replacement?.kind === 'document' ? await readUploadBytes(label, args, WORKSPACE_TEXT_MAX_BYTES) : null
+  const { target, size } = await uploadTarget(label, args)
+  return {
+    folderFile, documentBytes, target, size,
+    fileName: resolveUploadName(args),
+    contentType: resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type),
+    next: folderFile ? nextOf(folderFile) : undefined,
+  }
+}
+
+/**
+ * file_put: the file into the chat's folder, no message — a new file, or with `file` (gugu-file://<id>?v=<n>, the version
+ * it was downloaded at) that file's next version. The same route as message_send's file_path, the folder's own write
+ * (attachments/place) in place of the message commit: a document changed since that version is refused, never overwritten.
+ */
+async function putFile(args, deps, { chatId, folder = null, label = 'file_put' }) {
+  const local = await localFileIntoFolder(label, args, deps, chatId)
+  // A file kept on this device is published by the folder's id, made all the way down when it is not there; an upload names its path.
+  const parentId = folder && !local.documentBytes && deps.context.publishFile ? (await workspaceRpcItem(deps, 'workspace_mkdir_as', { p_chat_id: chatId, p_path: folder }, label)).id : null
+  const published = local.documentBytes ? null : await publishHere(local, deps, chatId, null, parentId)
+  if (published) return published
+  const endpoint = await deps.attachmentsEndpoint()
+  const documentBytes = await uploadedDocumentBytes(local, label, args)
+  const bytes = documentBytes ? new Uint8Array(documentBytes) : await uploadBlob(label, args, local.contentType)
+  const keep = args.temporary === true ? { keep: 'temporary' } : {}
+  return withUploadedAttachment(endpoint, { bytes, name: local.fileName, contentType: local.contentType }, { chat_id: chatId, as: deps.context.agentId },
+    (stagingKey) => placeAttachment(endpoint, local.next
+      ? { staging_key: stagingKey, ...nextFields(local.next), as_user_id: deps.context.agentId, content_type: local.contentType, ...keep }
+      : { staging_key: stagingKey, chat_id: chatId, file_name: local.fileName, folder, as_user_id: deps.context.agentId, content_type: local.contentType,
+        ...keep }))
+    .catch(async (error) => {
+      if (local.folderFile && error instanceof AttachmentsError && error.code === 'version_conflict') throw new Error(changedSinceRead(label, args.file, error.currentUpdatedAt, error.reason))
+      throw error
+    })
 }
 
 async function sendMessageAsOwner(args, deps, content, extra = {}, outcome = { uncertain: false }) {
@@ -2488,20 +2653,22 @@ async function downloadSourceOf(args, deps) {
 }
 
 /**
- * A folder file that is a live text file (a document people and agents edit together): its text now, from the file
- * service — what the Files App's own download reads (app-files-core downloadSource). It has no stored bytes for the
- * resolver to find. Stored files, messages and an earlier version (?v= not its current one): null, the resolver's.
+ * A folder file named without a version that is a live text file: its text now, from the file service (what the Files App's
+ * own download reads), with the stamp of that text (`updated_at`, which file_put hands back to replace it). A link with a
+ * version names that snapshot, read by the resolver whatever the file says now (a message's attachment stays what was
+ * sent; gugu-dev#1865), as stored files and messages are. Null for those.
  */
 async function liveTextOf(source, deps) {
-  if (!('item_id' in source.ref)) return null
+  if (!('item_id' in source.ref) || source.ref.version !== undefined) return null
   const item = await workspaceRpcItem(deps, 'workspace_get_as', { p_item_id: source.ref.item_id }, 'message_download_file')
-  if (item.kind !== 'document' || source.ref.version !== undefined && source.ref.version !== item.version) return null
-  const bytes = new TextEncoder().encode(await deps.readDocument(item.id))
+  if (item.kind !== 'document') return null
+  const now = await deps.readDocument(item.id)
+  const bytes = new TextEncoder().encode(now.text)
   return {
     status: 'ready', purpose: 'file', reader: source.reader,
-    revision: { source: 'managed-object', item_id: item.id, version: item.version, chat_id: item.chat_id, file_name: item.filename,
+    revision: { source: 'managed-object', item_id: item.id, chat_id: item.chat_id, file_name: item.filename,
       content_type: item.content_type || resolveAttachmentMimeType(item.filename, undefined), size_bytes: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex') },
+      sha256: createHash('sha256').update(bytes).digest('hex'), ...(now.updatedAt ? { updated_at: now.updatedAt } : {}) },
     read: async (offset, length) => bytes.slice(offset, offset + length),
     async *stream() { yield bytes },
     dispose: async () => {},
@@ -2543,13 +2710,17 @@ async function downloadFile(args, deps) {
       if (file.status !== 'ready') throw new Error(`message_download_file: this file is no longer readable (${file.status})`)
       const home = typeof deps.context.guguHome === 'string' ? deps.context.guguHome.trim() : ''
       if (!home) { await file.dispose(); throw new Error('gugu MCP context has no guguHome; cannot save the file') }
-      const item = source.item ?? (file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+      // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
+      // which file_put hands back to make the next version (gugu-dev#1865).
+      const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
+      const item = source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
+        : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
       const saved = await saveToFileStore(file, home, file.revision.file_name).catch((error) => {
         // §2.5: the bytes are not the ones their sha names (the uploader's claim). Nothing was saved.
         if (isFileIntegrityError(error)) throw new Error(`message_download_file: integrity_failed — the bytes of ${file.revision.file_name} do not match their SHA-256; nothing was saved`)
         throw error
       })
-      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, { version: item.version }), next: attachmentFolderLine(item.itemId, item.version) } : {}) }
+      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }), next: attachmentFolderLine(item.itemId, item.version, item.stamp) } : {}) }
     })()
     // Registered before any caller's wait, so it runs first: a failure a caller is waiting for goes to that caller; one
     // nobody waits for is kept (never an unhandled rejection) for the next call. A finished read leaves its copy in the
@@ -2574,11 +2745,11 @@ async function downloadFile(args, deps) {
 }
 
 /** message_send 的 file:群文件夹里一个文件的 gugu-file 链接(?v= 是它的那一版),或者裸的 item_id。 */
-function folderFileArg(raw) {
+function folderFileArg(raw, label = 'message_send') {
   if (raw === undefined || raw === null || raw === '') return null
   const text = String(raw).trim()
-  const link = parseGroupFileLink(text) ?? (/^[0-9a-f-]{36}$/i.test(text) ? { itemId: text.toLowerCase() } : null)
-  if (!link) throw new Error(`message_send: file is a file of the chat's folder, its gugu-file://<item_id>?v=<n> link — not ${JSON.stringify(text)}`)
+  const link = parseGroupFileLink(text)
+  if (!link) throw new Error(`${label}: file is a gugu-file://<item_id>?v=<n> link, as workspace__list (link) and message_history (file) give it — not ${JSON.stringify(text)}`)
   return link
 }
 
@@ -2601,7 +2772,9 @@ async function ownerNotificationFile(args, deps) {
   const folder = folderFileArg(args.file)
   if (folder && filePath) throw new Error('An owner notification keeps a task-file snapshot; replacing a conversation-folder revision needs that folder\'s file operation')
   if (folder) {
-    const resolved = await deps.resolveFile({ item_id: folder.itemId, ...(folder.version ? { version: folder.version } : {}) })
+    // The file as it is now (no version): a live text file's text, as message_download_file reads it; a version is that snapshot.
+    const ref = { item_id: folder.itemId, ...(folder.version ? { version: folder.version } : {}) }
+    const resolved = await liveTextOf({ ref, reader: deps.context.agentId }, deps) ?? await deps.resolveFile(ref)
     if (resolved.status !== 'ready') throw new Error('The file version for this owner notification is not readable')
     const home = String(deps.context.guguHome ?? '').trim()
     if (!home) { await resolved.dispose(); throw new Error('The native session file cache is unavailable') }
@@ -2622,9 +2795,6 @@ async function ownerNotificationFile(args, deps) {
  */
 async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, replyToMessageId = null, isWhisper = false, threadRootId = null, caption = '' }) {
   const folderFile = folderFileArg(args.file)
-  if (folderFile && args.file_path && folderFile.version === undefined) {
-    throw new Error(`message_send: file_path as the next version of ${args.file} needs the version you started from: gugu-file://${folderFile.itemId}?v=<n>`)
-  }
   // #2383 收件人合不合格由库判(与文字消息同一条规则);被拒时 recipientRefusal 说清是谁。
   const refused = async (error) => { throw await recipientRefusal(error, chatId, deps) }
   const said = String(caption ?? '').trim()
@@ -2632,13 +2802,9 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   let message
   let fileName
   let uploadReceipt = {}
-  // A text file the shared classifier makes a document goes up through the attachments commit, where the server makes it
-  // one (as a person's upload does); only stored bytes are published from a project.
-  const replacement = folderFile && args.file_path ? await replacementTarget(args, deps, chatId, folderFile) : null
-  const documentBytes = replacement?.kind === 'document'
-    ? await readUploadBytes('message_send', args, WORKSPACE_TEXT_MAX_BYTES)
-    : !folderFile ? await documentUploadBytes(args) : null
-  if (folderFile && !args.file_path) {
+  // A file on this computer: the same route as file_put (localFileIntoFolder), with the message.
+  const local = args.file_path ? await localFileIntoFolder('message_send', args, deps, chatId) : null
+  if (!local) {
     // 按引用发(attachments/share):消息钉住群文件夹里那个文件的那一版,不传字节;文本文件钉住它此刻的正文。
     if (isWhisper) throw new Error('message_send: a whisper cannot carry a file of the chat\'s folder; send it openly, or a file_path')
     message = await shareAttachment(await deps.attachmentsEndpoint(), {
@@ -2646,20 +2812,19 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       sender_user_id: deps.context.agentId, ...meta,
     }).catch(refused)
     fileName = attachmentNameOf(message)
-  } else if (!documentBytes && (message = await publishHere(args, deps, chatId, { message_id: messageId, chat_id: chatId,
-    sender_user_id: deps.context.agentId, ...meta, ...(isWhisper ? { is_whisper: true } : {}) },
-    folderFile ? { itemId: folderFile.itemId, expectedVersion: folderFile.version } : undefined).catch(async (error) => {
+  } else if (!local.documentBytes && (message = (await publishHere(local, deps, chatId, { message_id: messageId, chat_id: chatId,
+    sender_user_id: deps.context.agentId, ...meta, ...(isWhisper ? { is_whisper: true } : {}) }).catch(async (error) => {
     const reason = String(error?.message ?? error)
-    if (folderFile && /File revision conflict/.test(reason)) await replacementTarget(args, deps, chatId, folderFile)
+    if (folderFile && /File revision conflict/.test(reason)) throw new Error(changedSinceRead('message_send', args.file))
     await refused(error)
-  }))) {
-    fileName = resolveUploadName(args)
+  }))?.message)) {
+    fileName = local.fileName
   } else {
     // The message goes with the file's index; its bytes follow it (owner 11-15: one path for every sender).
-    const contentType = resolveAttachmentMimeType(basename(String(args.file_path)), args.mime_type)
-    const { target, size } = await uploadTarget('message_send', args)
+    const { target, size, contentType } = local
+    const documentBytes = await uploadedDocumentBytes(local, 'message_send', args)
     const endpoint = await deps.attachmentsEndpoint()
-    fileName = resolveUploadName(args)
+    fileName = local.fileName
     if (!deps.attachments) throw new Error('The device attachment upload host is unavailable')
     const { declared, uploaded } = await deps.attachments.declare({ file: { path: target, name: fileName, size, contentType,
       ...(documentBytes ? { data: new Uint8Array(documentBytes).buffer } : {}) }, chatId, as: deps.context.agentId, messageId })
@@ -2675,7 +2840,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
       ...meta,
       ...(isWhisper ? { is_whisper: true } : {}),
       // 那个文件的下一版:起点版本对不上(有人先存了新版)服务端就拒,什么都不写。
-      ...(folderFile ? { item_id: folderFile.itemId, expected_version: folderFile.version } : {}),
+      ...(folderFile ? nextFields(nextOf(folderFile)) : {}),
       // 临时 / 保留:这份上传的副本留多久,和人在 ⋯ 里改的是同一个标记。不给就照这个群的规矩。
       ...(args.temporary === true ? { keep: 'temporary' } : {}),
     }
@@ -2686,7 +2851,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
           note: 'Whether the message committed is uncertain; this machine keeps delivering its bytes. Check message_history for this message_id before deciding whether to resend.' })
       }
       await deps.attachments.drop(messageId)
-      if (folderFile && error.code === 'version_conflict') await replacementTarget(args, deps, chatId, folderFile)
+      if (folderFile && error.code === 'version_conflict') throw new Error(changedSinceRead('message_send', args.file, error.currentUpdatedAt, error.reason))
       await refused(error)
     }
     if (message?.id) await uploaded.catch((error) => {
@@ -2711,13 +2876,8 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
   // Size and type let the task timeline draw the same file card as the chat (sentMessageOf), without reading the row back.
   const sent = parseAttachmentContent(String(message.content ?? ''), message)
   const card = sent ? { size_bytes: sent.sizeBytes, mime_type: sent.mimeType, ...(typeof message.file_blob_id === 'string' ? { file_blob_id: message.file_blob_id } : {}) } : {}
-  let blocks
-  try { blocks = await messageDeliveryBlocks(deps, message.id) } catch {
-    return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...pinned, ...uploadReceipt,
-      delivery_status: 'unverified', delivery_note: 'The message was sent, but recipient delivery could not be verified. Do not send it again.',
-      source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
-  }
-  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...pinned, ...uploadReceipt, ...(blocks.length ? { not_delivered_to: blocks, delivery_note: deliveryRefusalNotes(blocks).join('; ') } : {}),
+  const delivery = await readSendReceipt(deps, chatId, message.id, true)
+  return JSON.stringify({ status: 'sent', message_id: message.id, file_name: fileName, ...card, ...pinned, ...uploadReceipt, ...delivery,
     source_link: conversationLink(chatId, String(message.id).replace(/^msg:/, '')) })
 }
 
@@ -2726,7 +2886,7 @@ async function sendFileMessage(args, deps, { chatId, messageId, toUserIds, reply
 // ACP XML/JSON bridges sometimes serialize array parameters as JSON strings. Accept that shape at
 // the schema boundary, then handlers still validate recipients against chat membership (#1064).
 // 地址三种写法各是什么、从哪来,平台提示词讲一次;这里只列形态。裸 id、错类型的报错会按参数名说清楚。
-const RECIPIENT_ADDRESS_FORMS = 'Typed addresses: "gugu:<number>", "user:<uuid>", or "session:<id>" for a session on this machine.'
+const RECIPIENT_ADDRESS_FORMS = '"user:<id>", "gugu:<number>" or "session:<id>" (this machine).'
 // 每个数组外层已经写了 RECIPIENT_ADDRESS_FORMS,元素上不再重复一遍(P5)。
 const recipientIdSchema = z.string().refine((value) => value.trim().length > 0, 'Recipient id cannot be blank.')
 const toUserIdsSchema = z.preprocess(normalizeRecipientInput, z.array(
@@ -2735,7 +2895,7 @@ const toUserIdsSchema = z.preprocess(normalizeRecipientInput, z.array(
 // 正文的规矩只在 message_send 上写一次(P5);别的工具拒收时,报错原话会说清楚。
 const CHAT_MESSAGE_TEXT_RULES = 'Message body in Markdown. Visible escaped line breaks and malformed math are rejected.'
 const chatMessageTextSchema = z.string()
-const chatRecipientsSchema = toUserIdsSchema.describe(`Who you address and notify; multiple recipients allowed. ${RECIPIENT_ADDRESS_FORMS} @mentions must match this list.`)
+const chatRecipientsSchema = toUserIdsSchema.describe(`Who you address and notify: ${RECIPIENT_ADDRESS_FORMS} "*" is @all. @mentions must match this list.`)
 // 话题里点名 = 把人拉进来,所以收件人**必填**:一条谁也没点名的邀请消息拉不进任何人,是静默的空动作。
 // 地址形态与 chatRecipientsSchema 同一份契约(RECIPIENT_ADDRESS_FORMS),只是去掉 optional。
 const topicInviteeIdsSchema = z.preprocess(normalizeRecipientInput, z.array(recipientIdSchema).min(1)).describe(
@@ -2803,7 +2963,7 @@ function peerRow(row, agentId) {
 
 export const TOOL_DEFS = [
   chatActivityTool(resolveChatIdInput),
-  // ── message_ ── 聊天消息:写入走 command lease/群规闸/表达一致性,读走 messages_view;附件 = 消息的一种
+  // ── message_ ── 聊天消息:按稳定消息 ID 写入，群发送校验群规和寻址表达，读走 messages_view;附件 = 消息的一种
   {
     name: 'message_send',
     writer: true,
@@ -2811,7 +2971,7 @@ export const TOOL_DEFS = [
     schema: z.object({
       chat_id: chatIdSchema.describe(CHAT_ID_DESCRIPTION),
       to_user_ids: chatRecipientsSchema,
-      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id.'),
+      reply_to_message_id: z.string().min(1).optional().describe('The source message this replies to, in chat_id: its msg: id or #<seq>.'),
       whisper: z.boolean().optional().describe('Only you and one recipient see it; no threads. Whisper replies inherit privacy; false explicitly publishes.'),
       text: chatMessageTextSchema.optional().describe(CHAT_MESSAGE_TEXT_RULES),
       file: z.string().optional().describe('A chat-folder file, gugu-file://<id>?v=<n>; with file_path: its next version.'),
@@ -2821,6 +2981,27 @@ export const TOOL_DEFS = [
       temporary: z.boolean().optional().describe('The cloud copy expires: for files sent only to be looked at.'),
     }),
     handler: (args, deps) => handleMessage({ ...args, action: 'send' }, deps),
+  },
+  {
+    name: 'file_put',
+    writer: true,
+    description: 'Put a file from this computer in a chat\'s folder, without a message: a new file, or with file its next version. Its name is its format: for Markdown end it in .md (no text suffix: a plain file). To change a folder file: message_download_file, change your copy, then file_put it back with that file link; if someone changed it since, nothing is written.',
+    schema: z.object({
+      chat_id: chatIdSchema,
+      file_path: uploadFilePathSchema.describe('A file on this computer.'),
+      file: z.string().optional().describe('gugu-file://<id>?v=<n>, as message_download_file gave it: file_path becomes its next version.'),
+      file_name: uploadFileNameSchema,
+      mime_type: uploadMimeTypeSchema,
+      folder: z.string().optional().describe('A new file goes in this folder (合同/2026), made when missing; left out: the top.'),
+      temporary: z.boolean().optional().describe('The cloud copy expires: for files put only to be looked at.'),
+    }),
+    handler: async (args, deps) => {
+      const chatId = await requireChat(args, deps)
+      if (args.file && args.folder !== undefined) throw new Error('file_put: folder places a new file; a next version stays where its file is (move it with the Files App)')
+      const item = await putFile(args, deps, { chatId, folder: args.folder ?? null })
+      return JSON.stringify({ status: 'put', file: groupFileLink(String(item.id), { version: Number(item.version) }), name: item.filename, path: item.path ?? item.filename,
+        version: item.version, type: item.kind === 'document' ? 'document' : 'file' })
+    },
   },
   {
     name: 'message_send_as_owner',
@@ -2880,7 +3061,7 @@ export const TOOL_DEFS = [
     description: 'Read a chat\'s main timeline, or one thread with thread_root_id. Rows carry seq; page back with limit and before_seq. Up to about 8 KB a call: long messages mean fewer rows.',
     schema: z.object({
       chat_id: chatIdSchema,
-      thread_root_id: z.string().optional(),
+      thread_root_id: z.string().optional().describe('The thread\'s root: its msg: id or #<seq>.'),
       limit: z.number().optional(),
       before_seq: z.number().optional().describe('Only messages with seq below this value.'),
     }),
@@ -2942,7 +3123,7 @@ export const TOOL_DEFS = [
     description: 'Open a topic from a message. Only participants are notified. Messages use its chat_id; files and Apps use the source chat. Deletion: catalog topic_delete.',
     schema: z.object({
       chat_id: chatIdSchema.describe('The source chat.'),
-      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id>).'),
+      source_message_id: z.string().trim().min(1).describe('A message of chat_id (msg:<id> or #<seq>).'),
       name: z.string().optional().describe('Default: the source message\'s start.'),
       to_user_ids: chatRecipientsSchema.describe('Who to bring in: members of the source chat only.'),
     }),
@@ -3023,7 +3204,7 @@ export const TOOL_DEFS = [
     description: 'Add yourself or one of your owner’s Agents to a group. Omit agent to add yourself. Uses your own group role; agent approval still applies. Returns joined, pending_approval or already_member. Other identities use message_invite.',
     schema: z.object({
       chat_id: chatIdSchema.describe(`The group to join, from group_list.`),
-      agent: z.string().trim().min(1).optional().describe('Optional: the agent to add when it is not you — one of your owner\'s agents as "aid:<Agent ID>" (or its older spelling "user:<uuid>"), "gugu:<number>", or "session:<id>" for a session on this machine (from session_spawn / session_children / session_peers). Omit it to add yourself.'),
+      agent: z.string().trim().min(1).optional().describe('Optional: the agent to add when it is not you — one of your owner\'s agents as "user:<id>", "aid:<Agent ID>", "gugu:<number>", or "session:<id>" for a session on this machine (from session_spawn / session_children / session_peers). Omit it to add yourself.'),
     }),
     handler: (args, deps) => handleGroup({ ...args, action: 'add-agent' }, deps),
   },
@@ -3083,6 +3264,12 @@ export const TOOL_DEFS = [
     description: 'Accept or reject one group join request as an admin. The request determines its group; approval does not substitute for an invited person or Agent owner consenting.',
     schema: z.object({ request_id: z.string().min(1).describe('The existing join request returned by group_join_requests.'), accept: z.boolean() }),
     handler: (args, deps) => handleGroup({ ...args, action: 'join-decide' }, deps),
+  },
+  {
+    name: 'group_webhook', writer: true,
+    description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
+    schema: webhookFields.partial().extend({ action: webhookAction }),
+    handler: handleWebhook,
   },
   {
     name: 'group_info', description: 'Read group settings, your role and whether you may manage it. Management uses your own role, not your owner’s.',
@@ -3236,10 +3423,8 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   const chatId = await requireChat(decoded, deps)
   await assertGroupRulesSeen(deps, chatId, 'widget_send')
   const replyToMessageId = decoded.reply_to_message_id ?? null
-  if (replyToMessageId) {
-    const source = await replySourceOf(deps, chatId, replyToMessageId, context.threadRootId ?? null)
-    if (source.is_whisper) throw new Error('widget_send cannot publish a reply to a whisper')
-  }
+  const source = replyToMessageId ? await replySourceOf(deps, chatId, replyToMessageId) : null
+  if (source?.is_whisper) throw new Error('widget_send cannot publish a reply to a whisper')
   const members = await memberRowsOfMyChat(chatId, deps)
   if (!members.some(member => String(member.user_id) === context.agentId)) throw new Error('widget_send: the agent must be a member of this chat')
   await assertNotTerminalOwnerChat(deps, chatId, members, 'widget_send')
@@ -3248,7 +3433,7 @@ export async function sendWidgetOf(context, args, content, injected = {}, state 
   const result = await deps.restRpc('send_widget', {
     p_message_id: randomUUID(), p_chat_id: chatId, p_sender_user_id: context.agentId,
     p_text: widget.text, p_app: widget.app, p_view: widget.view, p_data: widget.data ?? null,
-    p_reply_to_message_id: replyToMessageId, p_thread_root_id: context.threadRootId ?? null,
+    p_reply_to_message_id: replyToMessageId, p_thread_root_id: source?.thread_root_id ?? null,
     ...(widget.height === undefined ? {} : { p_height: widget.height }),
   })
   const row = Array.isArray(result) ? result[0] : result

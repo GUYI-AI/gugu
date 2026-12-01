@@ -12,6 +12,7 @@ import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { OPEN_AT_LATEST, useRowAboveViewport } from '@/lib/listLanding'
 import { useFlowList, type FlowListHandle, type ListLanding } from '@/lib/flowList'
 import { formatCalendarDay } from '@/i18n/format'
+import { useLocale } from '@/i18n/useLocale'
 import type { MemberProfileCardModel } from '../MemberProfileCard'
 import type { MemberProfileOpener } from '../memberProfileModels'
 import { Button } from '../ui/Button'
@@ -204,6 +205,8 @@ type ListShared = {
   readReceiptHandle: ReadReceiptHandle | undefined
   memberProfileOpener: MemberProfileOpener | undefined
   handlers: Handlers
+  /** Looked at, not used (a preview): its rows report no reads. */
+  readOnly: boolean
 }
 type ListView = { rows: ReadonlyMap<string, RowView>; shared: ListShared }
 
@@ -253,6 +256,8 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
 type SeenRows = Map<string, () => void>
 
 const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: string; seenRows: SeenRows }) {
+  // The row is memoized: the language is one of its inputs, so a switch redraws it.
+  const { resolvedLocale } = useLocale()
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -267,7 +272,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
     forward: () => handlers.onForward(album),
     delete: () => { for (const member of album) handlers.onDelete(member.id) },
   }, [album, handlers])
-  const reported = !view || view.taskRecipient !== undefined ? null : (whole?.newest ?? view.msg)
+  const reported = !view || view.taskRecipient !== undefined || shared.readOnly ? null : (whole?.newest ?? view.msg)
 
   useEffect(() => {
     const node = anchorRef.current?.closest<HTMLElement>('[data-msg-id]')
@@ -341,7 +346,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
         <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
-          <Chip>{formatCalendarDay(msg.created_at, { withTime: true })}</Chip>
+          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
         </div>
       )}
       {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
@@ -413,6 +418,7 @@ export function MessageList({
   style,
   unreadAbove,
   footer,
+  readOnly = false,
 }: {
   rows: ChatListRowItem[]
   rowProps: MessageListRowProps
@@ -428,6 +434,8 @@ export function MessageList({
   unreadAbove?: { messageId: string; messageSeq: number; label: string; onJump: () => void; onSeen?: () => void } | null
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
+  /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
+  readOnly?: boolean
 }): ReactNode {
   // #2581 Files sent at once are drawn as one message: the rows of a send collapse into its first.
   const { rows: drawnRows, albums: freshAlbums } = useMemo(() => collapseSendGroups(allRows), [allRows])
@@ -475,7 +483,7 @@ export function MessageList({
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const shared = useShallowShared<ListShared>({
     mobile: rowProps.mobile, isGroupChat: rowProps.isGroupChat, threeParty: rowProps.threeParty, selectMode: rowProps.selectMode,
-    bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers,
+    bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({
     rows: rowViewsOf(rows, { ...rowProps, memberProfiles }, albums, quoteIds, rowStore.get().rows),
@@ -505,7 +513,7 @@ export function MessageList({
     <div style={frameStyle}>
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
       <div key={resetKey} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" style={LIST_SCROLLER_STYLE}>
-        <div ref={contentRef}>
+        <div ref={contentRef} inert={readOnly || undefined}>
           {rows.slice(start, end).map((row) => <MessageListSlot key={row.message.id} id={row.message.id} flash={row.message.id === rowProps.flashMessageId} seenRows={seenRows} />)}
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}

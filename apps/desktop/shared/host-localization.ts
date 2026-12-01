@@ -64,9 +64,11 @@ const HOST_CATALOG = {
       settings: '设置…',
     },
     fileViewerMenu: {
-      copy: '复制', selectAll: '全选', quoteSelection: '引用选中文字', quoteFile: '引用整个文件',
+      copy: '复制', comment: '评论', selectAll: '全选', quoteFile: '引用整个文件',
       undo: '撤销', redo: '重做', cut: '剪切', paste: '粘贴',
     },
+    /** A resource's two links (resource-actions.ts), in every menu that offers them: the host's, the phone's and an App's file menu. */
+    resourceActions: { 'copy-resource-url': '复制咕咕 URL', 'send-resource-url': '复制 URL 并发给…' },
     notifications: {
       closeToTray: {
         title: '咕咕 仍在后台运行',
@@ -108,6 +110,8 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      /** @@@link-menu — the rows every link's menu offers (src/session/shared/link-menu.ts). */
+      linkMenu: { openInApp: '在咕咕浏览器中打开', openInSystem: '在系统浏览器中打开', copyLink: '复制链接' },
       agentNotifications: {
         needsApproval: '智能体需要你批准',
         needsAnswer: '智能体正在等待你回答',
@@ -243,9 +247,10 @@ const HOST_CATALOG = {
       settings: 'Settings…',
     },
     fileViewerMenu: {
-      copy: 'Copy', selectAll: 'Select All', quoteSelection: 'Quote Selection', quoteFile: 'Quote File',
+      copy: 'Copy', comment: 'Comment', selectAll: 'Select All', quoteFile: 'Quote File',
       undo: 'Undo', redo: 'Redo', cut: 'Cut', paste: 'Paste',
     },
+    resourceActions: { 'copy-resource-url': 'Copy gugu URL', 'send-resource-url': 'Copy URL & send to…' },
     notifications: {
       closeToTray: {
         title: 'Gugu is still running in the background',
@@ -275,6 +280,7 @@ const HOST_CATALOG = {
       text: 'Notifies you when someone needs your reply',
     },
     sessionHost: {
+      linkMenu: { openInApp: 'Open in Gugu Browser', openInSystem: 'Open in System Browser', copyLink: 'Copy Link' },
       agentNotifications: {
         needsApproval: 'Your agent needs your approval',
         needsAnswer: 'Your agent is waiting for your answer',

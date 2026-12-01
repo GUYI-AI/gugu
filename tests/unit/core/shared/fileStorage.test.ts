@@ -1,0 +1,33 @@
+import { describe, expect, it, vi } from 'vitest'
+import { DEFAULT_FILE_STORAGE, deviceUploads, parseFileStorage } from '../../../../packages/core/src/shared/fileStorage'
+import { setCoreLoggerFactory } from '../../../../packages/core/src/log'
+
+describe('file storage settings', () => {
+  it('reads the account setting without a per-account upload switch', () => {
+    expect(parseFileStorage({})).toEqual(DEFAULT_FILE_STORAGE)
+    // A key another client version wrote is ignored, not read as part of the setting.
+    expect(parseFileStorage({ file_storage: { retention: '1d', proactive_upload: true } })).toEqual({ ...DEFAULT_FILE_STORAGE, retention: '1d' })
+  })
+
+  it('a device uploads by its own choice, else by how it is reached', () => {
+    const config = { device_file_upload: { ssh: true, desk: false } }
+    expect(deviceUploads(config, 'ssh', 'ssh')).toBe(true)
+    expect(deviceUploads(config, 'desk', undefined)).toBe(false)
+    expect(deviceUploads(config, 'other', 'ssh')).toBe(false)
+    expect(deviceUploads(config, 'other', 'tunnel')).toBe(true)
+    expect(deviceUploads({}, 'other', undefined)).toBe(true)
+  })
+
+  it('a malformed device choice reads as the default, so attachments from that device still go, and is logged once', () => {
+    const warn = vi.fn()
+    const restore = setCoreLoggerFactory(() => ({ debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() }))
+    try {
+      for (const config of [{ device_file_upload: [] }, { device_file_upload: 'yes' }, { device_file_upload: { desk: 'false' } }]) {
+        expect(deviceUploads(config, 'desk', undefined)).toBe(true)
+        expect(deviceUploads(config, 'desk', 'ssh')).toBe(false)
+      }
+      expect(warn).toHaveBeenCalledTimes(3)
+      expect(warn.mock.calls[2][0]).toMatchObject({ deviceId: 'desk', value: '{"desk":"false"}' })
+    } finally { restore() }
+  })
+})

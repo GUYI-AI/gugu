@@ -67,12 +67,12 @@ it.each([
 ])('rejects ambiguous or incomplete browser groups %j', (...args) => {
   expect(() => browserShardPlan(['--project', 'session-browser', ...args], 4)).toThrow()
 })
-it('runs three browser groups on separate CI jobs without enabling unverified browser module caching', () => {
+it('runs four browser groups on separate CI jobs without enabling unverified browser module caching', () => {
   const job = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs['session-browser']
-  expect(job.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3] } })
-  expect(job.name).toBe('Session browser project (${{ matrix.shard }}/3)')
+  expect(job.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2, 3, 4] } })
+  expect(job.name).toBe('Session browser project (${{ matrix.shard }}/4)')
   expect(job.steps.find((step: Step) => step.run?.includes('vitest-browser-shards.mjs')).run)
-    .toContain('--shard-group=${{ matrix.shard }}/3 --shards-per-group=4')
+    .toContain('--shard-group=${{ matrix.shard }}/4 --shards-per-group=4')
   expect(job.env?.GUGU_VITEST_MODULE_CACHE).not.toBe('1')
 })
 
@@ -90,23 +90,23 @@ function browserCliFixture() {
 }
 it('the real CLI dispatches every global shard once without passing group options to Vitest', () => {
   const { root, env } = browserCliFixture()
-  for (const group of [1, 2, 3]) {
-    const output = execFileSync(process.execPath, [resolve('scripts/test-infra/vitest-browser-shards.mjs'), '--project', 'session-browser', '--shard-group=' + group + '/3', '--shards-per-group=4'], { cwd: root, env, encoding: 'utf8' })
+  for (const group of [1, 2, 3, 4]) {
+    const output = execFileSync(process.execPath, [resolve('scripts/test-infra/vitest-browser-shards.mjs'), '--project', 'session-browser', '--shard-group=' + group + '/4', '--shards-per-group=4'], { cwd: root, env, encoding: 'utf8' })
     expect(output).toContain('browser shards: 4/4 passed')
   }
   const traces = readdirSync(join(root, 'trace')).sort((a, b) => parseInt(a) - parseInt(b))
-  expect(traces).toEqual(Array.from({ length: 12 }, (_, i) => (i + 1) + '-12.json'))
+  expect(traces).toEqual(Array.from({ length: 16 }, (_, i) => (i + 1) + '-16.json'))
   for (const file of traces) expect(JSON.parse(readFileSync(join(root, 'trace', file), 'utf8')))
-    .toEqual(['run', '--project', 'session-browser', '--shard=' + file.replace('-12.json', '/12')])
+    .toEqual(['run', '--project', 'session-browser', '--shard=' + file.replace('-16.json', '/16')])
 })
 it('the real CLI keeps a failed shard fatal for its CI group', () => {
   const { root, env } = browserCliFixture()
   try {
-    execFileSync(process.execPath, [resolve('scripts/test-infra/vitest-browser-shards.mjs'), '--project', 'session-browser', '--shard-group=3/3', '--shards-per-group=4'], { cwd: root, env: { ...env, FAIL_SHARD: '11/12' }, encoding: 'utf8' })
+    execFileSync(process.execPath, [resolve('scripts/test-infra/vitest-browser-shards.mjs'), '--project', 'session-browser', '--shard-group=4/4', '--shards-per-group=4'], { cwd: root, env: { ...env, FAIL_SHARD: '15/16' }, encoding: 'utf8' })
     throw new Error('A failed shard must not pass the group')
   } catch (error) {
     expect(error).toMatchObject({ status: 1 })
-    expect((error as { stdout: string }).stdout).toContain('failed: 11/12')
+    expect((error as { stdout: string }).stdout).toContain('failed: 15/16')
   }
 })
 
@@ -118,16 +118,15 @@ it('fits the full PR plus existing dev background work in the 20-hosted-job budg
   expect(ci.jobs.unit.steps.find((step: Step) => step.run?.includes('vitest run')).run).toContain('--shard=${{ matrix.shard }}/6')
   expect(warm.jobs.unit.strategy.matrix.shard).toEqual(units)
   // Every cache stage runs even after an earlier failure, but never overlaps it.
-  expect(warm.jobs.mac.needs).toBe('eslint')
-  expect(warm.jobs.mac.if).toBe('always()')
-  expect(warm.jobs.unit.needs).toBe('mac')
+  expect(warm.jobs.unit.needs).toBe('eslint')
   expect(warm.jobs.unit.if).toBe('always()')
   expect(warm.jobs.unit.strategy['max-parallel']).toBe(1)
   // Each reusable Mac call uses one hosted route, then at most one hosted fork child.
   const jobs = Object.entries(ci.jobs) as [string, { uses?: string; strategy?: { matrix?: { shard?: number[] } } }][]
   const peak = jobs.filter(([id]) => !['changes', 'gate'].includes(id)).reduce((sum, [, job]) => sum + (job.strategy?.matrix?.shard?.length ?? 1), 0)
-  expect(peak).toBe(18)
-  expect(peak + 1 /* serial cache producer */ + 1 /* Dev Mac build */).toBeLessThanOrEqual(20)
+  // 19 = the PR's hosted jobs with four browser groups; one more and a dev push's seeder would queue a PR job.
+  expect(peak).toBe(19)
+  expect(peak + 1 /* serial cache producer */).toBeLessThanOrEqual(20)
 })
 
 
@@ -146,8 +145,20 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
     const checkout = current.jobs[id].steps.find((step: Step) => step.uses === 'actions/checkout@v4')
     expect(checkout.with.clean).toBe("${{ runner.environment != 'self-hosted' }}")
     delete checkout.with.clean
+    if (id === 'build') {
+      // The Mac build keeps only its macOS-specific payload: darwin tool bundles and the native rebuild.
+      const build = previous.jobs.build
+      delete build.env
+      build.steps[build.steps.findIndex((step: Step) => step.run === 'pnpm build:app:ci')] = { run: 'pnpm build:vendor' }
+    }
     expect(current).toEqual(previous)
   }
+})
+
+it('build:vendor is the macOS-specific prefix that build:app and build:app:ci share', () => {
+  const scripts = JSON.parse(readFileSync('package.json', 'utf8')).scripts
+  expect(scripts['build:vendor'].split(' && ')).toEqual(['tmux', 'acp', 'mise', 'frpc', 'cc-switch'].map(name => 'pnpm build:' + name))
+  for (const name of ['build:app', 'build:app:ci']) expect(scripts[name].split(' && ').slice(0, 2)).toEqual(['pnpm preflight:env', 'pnpm build:vendor'])
 })
 
 it.each([false, true])('the real cleanup removes stale source but preserves nested dependencies and external files (symlink=%s)', linked => {

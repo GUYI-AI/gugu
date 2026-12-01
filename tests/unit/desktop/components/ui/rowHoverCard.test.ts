@@ -138,3 +138,94 @@ it('tells subscribers each time the open card changes', () => {
   card.open('a')
   expect(seen).toEqual(['a', 'b', null])
 })
+
+// A list that asks for the modifier (the topic rows): opens only while Ctrl/Cmd is held.
+const key = (type: 'keydown' | 'keyup', name = 'Meta') => window.dispatchEvent(new KeyboardEvent(type, { key: name }))
+
+it('a modifier list opens nothing on a plain hover', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', false)
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS * 3)
+  expect(topics.activeKey).toBeNull()
+})
+
+it('a modifier list opens after the usual wait when the pointer enters with the key held', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', true)
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS - 1)
+  expect(topics.activeKey).toBeNull()
+  vi.advanceTimersByTime(1)
+  expect(topics.activeKey).toBe('a')
+})
+
+it('a modifier list opens the resting row the usual wait after the key goes down, Ctrl or Cmd', () => {
+  for (const name of ['Meta', 'Control']) {
+    const topics = new RowHoverCardController('list', undefined, { modifier: true })
+    topics.enter('a', 'mouse', false)
+    vi.advanceTimersByTime(1000)
+    key('keydown', name)
+    vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS - 1)
+    expect(topics.activeKey).toBeNull()
+    vi.advanceTimersByTime(1)
+    expect(topics.activeKey, name).toBe('a')
+    topics.leave('a', elsewhere)
+  }
+})
+
+it('lifting the key before the card opens cancels it; after, the card stays until the pointer leaves', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', false)
+  key('keydown'); vi.advanceTimersByTime(200); key('keyup')
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  expect(topics.activeKey, 'cancelled').toBeNull()
+  key('keydown'); vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS); key('keyup')
+  expect(topics.activeKey, 'stays after the key is lifted').toBe('a')
+  topics.leave('a', elsewhere)
+  expect(topics.activeKey).toBeNull()
+})
+
+it('a modifier list does not swap to another row without the key: that row closes the card', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', true); vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  topics.leave('a', rowB)
+  topics.enter('b', 'mouse', false)
+  expect(topics.activeKey).toBeNull()
+  topics.leave('b', rowA)
+  topics.enter('a', 'mouse', true)
+  expect(topics.activeKey, 'with the key held, nothing open: the usual wait').toBeNull()
+})
+
+it('the window losing focus with the key held cancels a pending open (Cmd-Tab away)', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', false)
+  key('keydown'); vi.advanceTimersByTime(100)
+  window.dispatchEvent(new Event('blur'))
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  expect(topics.activeKey).toBeNull()
+})
+
+it('a Ctrl/Cmd-click (open beside) flashes no card: the press comes before the wait ends', () => {
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', false)
+  key('keydown'); vi.advanceTimersByTime(120)
+  topics.press('a', 'mouse')
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  expect(topics.activeKey).toBeNull()
+  key('keydown')
+  vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  expect(topics.activeKey, 'the pressed row does not open again before the pointer leaves').toBeNull()
+})
+
+it('a modifier list stops listening for the key once its row is left or closed', () => {
+  const added = vi.spyOn(window, 'addEventListener'), removed = vi.spyOn(window, 'removeEventListener')
+  const topics = new RowHoverCardController('list', undefined, { modifier: true })
+  topics.enter('a', 'mouse', false)
+  topics.leave('a', elsewhere)
+  topics.enter('b', 'mouse', false)
+  topics.close('b') // the row unmounting
+  const count = (spy: typeof added, type: string) => spy.mock.calls.filter(([name]) => name === type).length
+  for (const type of ['keydown', 'keyup', 'blur']) expect(count(removed, type), type).toBe(count(added, type))
+  key('keydown'); vi.advanceTimersByTime(ROW_HOVER_CARD_OPEN_DELAY_MS)
+  expect(topics.activeKey).toBeNull()
+  added.mockRestore(); removed.mockRestore()
+})

@@ -56,6 +56,12 @@ export const sessionNoticeCodeSchema = z.enum([
    */
   'model-leaks-tool-markers',
   /**
+   * #1878 The session asked for Auto (AI review) on a model it cannot review. The model is what the person chose, so it
+   * stands, and the session runs under the provider's own fallback tier (`effectiveValue`, never looser than Auto); the
+   * row offers to change the permission.
+   */
+  'auto-review-unavailable',
+  /**
    * 供应商自己发来的提示(ACP `notice`)。行上画 `title` 原文,`detail` 是 description(没有就是 title)。
    * 每来一次是一件事 ⇒ 一行,❌ 按 code 并成一行。
    */

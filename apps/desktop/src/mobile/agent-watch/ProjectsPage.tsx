@@ -13,7 +13,6 @@ import { useAssistantName } from '@/hooks/useAssistantHomeLabel'
 import { useDevicesStore } from '@/store/devicesContext'
 import { deviceSessionsOf, directoryRows, useLiveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
-import { usePhoneAssistantIdentity } from '../assistant/phoneAssistantIdentity'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import { DropdownMenu } from '@/components/ui/Menu'
@@ -103,8 +102,6 @@ export const ProjectsPage = observer(function ProjectsPage({
   const { devices: allDevices, phones, loading: devicesLoading, error: devicesError } = useDevicesStore()
   const devices = useMemo(() => [...new Map([...(phones ?? []), ...allDevices].map((device) => [device.device_id, device])).values()], [allDevices, phones])
   const live = useLiveDeviceSessions()
-  // #7199 个人助理不住项目区:它自己的会话不列,它派的归一组、标「由它发起」(桌面侧栏同一条)。
-  const assistant = usePhoneAssistantIdentity()
   const assistantName = useAssistantName()
   const { label: machineLabel, isHome } = useMachineLabel()
 
@@ -114,7 +111,8 @@ export const ProjectsPage = observer(function ProjectsPage({
   const homeIds = useMemo(() => new Set(devices.filter((device) => isHome(device)).map((device) => device.device_id)), [devices, isHome])
   const deviceOf = useMemo(() => new Map(devices.map((device) => [device.device_id, device])), [devices])
   const rows = useMemo(() => directoryRows(devices, live), [devices, live])
-  const assistantId = assistant?.id ?? null
+  // The phone never knows the (retired) assistant: its sessions are listed like any.
+  const assistantId = null
   const groupIds = useMemo(() => assistantGroupIds(rows, assistantId, homeIds), [rows, assistantId, homeIds])
   // 一个本地项目属于账号上哪个项目,只读 accountProjectsStore(桌面侧栏同一份):同一个项目的各台机器并成一格,格名 = 项目名。
   const accountList = accountProjectsStore.projects
@@ -194,7 +192,7 @@ export const ProjectsPage = observer(function ProjectsPage({
   }
   const sectionKeyOf = (deviceId: string, projectId: string): string =>
     projectSectionKey(deviceId, projectId, projectOf(deviceId, projectId)?.chatId)
-  const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: assistant?.name ?? assistantName })
+  const launchedBy = translateSessionMessage('sidebar.launchedByAssistant', { name: assistantName })
   const manyMachines = machines.length > 1
   const twins = nameTwinIds(sections.flatMap((section) => (section.project ? [{ id: section.key, name: section.project.name }] : [])))
   /**
@@ -336,7 +334,7 @@ export const ProjectsPage = observer(function ProjectsPage({
         const heading = section.pinned
           ? t('agentWatch.sessions.pinned')
           : section.assistant
-            ? assistant?.name ?? assistantName
+            ? assistantName
             : section.project?.name ?? t('agentWatch.sessions.tasks')
         const noteDevice = section.assistant ? (onHome(section.roots) ? homeDevice : undefined) : machine
         return (

@@ -222,6 +222,17 @@ export function boundaryEntry(key: string, at: number | undefined, boundary: Rec
 }
 
 /**
+ * A turn the harness recorded as failed, with what its record kept the failing side saying (`detail`, word for word)
+ * and the HTTP status recorded beside it. The timeline reads both with the same parser as a live failure
+ * (`upstreamSaid`), so a rebuilt turn says why it failed just as the live one did.
+ */
+export function failedBoundary(said: unknown, status?: unknown): Extract<RecordBoundary, { kind: 'turn_failed' }> {
+  const detail = typeof said === 'string' && said.trim() ? said : undefined;
+  const code = typeof status === 'number' && Number.isInteger(status) ? status : undefined;
+  return { kind: 'turn_failed', ...(detail ? { detail } : {}), ...(code !== undefined ? { status: code } : {}) };
+}
+
+/**
  * 一家的工具名 → ACP ToolKind,按类列名字。表里没有的一律 `other`:❌ 按名字形状猜 —— 猜错一个
  * 就把「执行命令」画成「读文件」,而界面上看不出是猜的。
  */

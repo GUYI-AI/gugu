@@ -6,7 +6,7 @@ export default {
       "phone": "手机 Agent",
       "pending": "正在确认智能体类型",
       "unavailable": "智能体类型不可用",
-      "removed": "已移除的智能体",
+      "removed": "已移除的 Agent",
       "cloud": "Gagent"
     },
     "fallbackName": "助手",
@@ -19,7 +19,7 @@ export default {
     "wakeRefused": "{{name}} 无法上线：",
     "dm": {
       "resolving": "正在打开会话…",
-      "noSession": "该 agent 暂无会话。",
+      "noSession": "该 Agent 暂未运行。",
       "machineOffline": "该设备离线，无法打开会话。",
       "failed": "无法打开会话。",
       "retry": "重试"
@@ -35,27 +35,27 @@ export default {
       "resolve": "处理问题",
       "openFailed": "无法处理这个问题：{{reason}}",
       "review": {
-        "action": "请打开任务终端检查 MCP server，然后按 Enter 确认。",
+        "action": "请打开 Agent 的终端检查 MCP server，然后按 Enter 确认。",
         "title": "Agent 正等待 MCP review"
       },
       "statusSourceFault": {
-        "title": "这个任务的状态来源失效：按 Esc 打断后状态可能不会更新"
+        "title": "这个 Agent 的状态来源失效：按 Esc 打断后状态可能不会更新"
       },
       "providerBlocker": {
-        "action": "请打开任务终端继续处理。",
+        "action": "请打开 Agent 的终端继续处理。",
         "title": "Agent 被 provider 配置阻塞"
       },
       "recoveryFailed": {
         "retry": "重试恢复",
         "retryError": "恢复重试失败，请稍后重试。",
         "retrying": "恢复重试中…",
-        "title": "任务恢复失败",
-        "unknown": "无法恢复这个任务。"
+        "title": "Agent 恢复失败",
+        "unknown": "无法恢复这个 Agent。"
       },
       "startupFailure": {
         "retry": "重试",
         "retrying": "重试中…",
-        "title": "任务启动失败"
+        "title": "Agent 启动失败"
       }
     },
     "turnFailure": {
@@ -68,7 +68,6 @@ export default {
         "network": "无法连接模型服务",
         "timeout": "响应超时",
         "rateLimited": "请求过于频繁",
-        "nextMessage": "发送下一条消息时将自动重试",
         "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
         "settings": "打开设置"
       },
@@ -222,7 +221,7 @@ export default {
     },
     "peek": {
       "openFull": "整页打开",
-      "session": "任务",
+      "session": "Agent",
       "unsupported": "此类文件不支持预览，请用系统应用打开。"
     },
     "openWith": {
@@ -268,25 +267,25 @@ export default {
   "chatList": {
     "undoHideRetry": "重试",
     "undoHideChanged": "会话状态已更新，无法撤销这次操作",
-    "clearHistory": "清空聊天记录",
-    "clearHistoryTitle": "清空「{{name}}」的聊天记录？",
-    "clearHistoryConfirm": "清空",
+    "clearHistory": "删除",
+    "clearHistoryTitle": "删除「{{name}}」？",
+    "clearHistoryConfirm": "删除",
     "hiddenNotice": "「{{name}}」已从列表隐藏",
     "undoHide": "撤销",
     "undoHideFailed": "无法撤销隐藏",
     "unpinFromSidebar": "取消固定到左侧栏",
     "hiddenRefreshFailed": "已从列表删除，但列表刷新失败，请重试",
-    "agentDeleted": "智能体已删除",
+    "agentDeleted": "Agent 已删除",
     "hideAgentDescription": "这条对话会从你的列表移除，有新消息时会重新出现。",
     "removeFromList": "从列表删除",
     "hideFailed": "无法隐藏这条对话",
-    "deleteHistoryDescription": "仅清空你的聊天记录，其他成员不受影响。",
+    "deleteHistoryDescription": "从你的列表删除，并清空你这边的聊天记录。其他成员不受影响，有新消息时会重新出现。",
     "hide": "从列表隐藏",
-    "createAgent": "创建智能体",
+    "createAgent": "创建 Agent",
     "addContact": "添加联系人",
     "clearSearch": "清除搜索",
     "create": "新建",
-    "createTask": "新建任务",
+    "createTask": "新建 Agent",
     "createGroup": "新建群聊",
     "createGroupMobile": "发起群聊",
     "newProject": "新项目",
@@ -306,12 +305,13 @@ export default {
     "moreTopics_one": "更多话题（{{count}}）",
     "moreTopics_other": "更多话题（{{count}}）",
     "empty": "暂无对话",
-    "emptyHint": "点击上方“创建智能体”开始对话",
-    "emptyHintMobile": "请在「项目」页右上角创建智能体以开始对话",
+    "emptyHint": "点击上方“创建 Agent”开始对话",
+    "emptyHintMobile": "请在「项目」页右上角创建 Agent 以开始对话",
     "enableNotifications": "开启通知",
     "markRead": "标为已读",
     "removeProject": "移除项目",
     "markAllRead": "全部标为已读",
+    "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
     "markAllReadFailed": "未能全部标为已读，请重试",
     "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",
     "markAllReadPartial_one": "有 {{count}} 个会话未能标为已读，请重试",
@@ -381,7 +381,8 @@ export default {
     "send": "发送",
     "settings": "设置"
   },
-  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "任务不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条"},
+  "linkPill": {"unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "Agent 不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个 Agent", "severalSessions": "你有 {{count}} 个 Agent 以 {{prefix}} 开头，请选择一个"},
+  "chatPreview": {"dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
     "fileGone": "文件已删除",
@@ -416,9 +417,9 @@ export default {
     "retry": "重试"
   },
   "dispatchPick": {
-    "myAgents": "我的智能体",
+    "myAgents": "我的 Agent",
     "title": "分配给",
-    "search": "搜索成员、任务或对话",
+    "search": "搜索成员、Agent 或对话",
     "chatAgents": "{{chat}} 的 agent",
     "chatPeople": "{{chat}} 的成员",
     "new": "新建",
@@ -435,17 +436,50 @@ export default {
     "action": "放入输入框"
   },
   "composer": {
+    "notification": {
+      "noAgents": "不通知 agent",
+      "noAgentsTitle": "没有可通知的 agent",
+      "filteredPassiveTitle": "这条不通知 agent，点一个 @ 它",
+      "filteredEveryoneTitle": "会通知的 agent（{{count}}）",
+
+      "listening": "通知 {{count}} 个 agent",
+      "one": "只通知 {{name}}",
+      "mentions": "只通知 @ 的 {{count}} 个",
+      "directed": "只通知这 {{count}} 个",
+      "everyone": "通知所有人",
+      "passive": "不通知 agent，@ 谁通知谁",
+      "listeningTitle": "主动收听，会通知（{{count}}）",
+      "mentionsTitle": "只通知你 @ 的 {{count}} 个",
+      "directedTitle": "只通知这 {{count}} 个",
+      "everyoneTitle": "通知所有人",
+      "passiveTitle": "没有主动收听的 agent，点一个 @ 它",
+      "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
+      "withoutActive": "不 @ 时不通知 agent",
+      "mentionPerson": "点一下 @ 它",
+      "more": "另外 {{count}} 个",
+      "showAll": "点一下看全部",
+      "introTitle": "谁会被通知",
+      "introText": "没 @ 人时，只通知主动收听的 agent。",
+      "introMessage": "没 @ 人的消息",
+      "introActive": "主动收听，通知",
+      "introOthers": "其它，@ 了才通知",
+      "understood": "知道了",
+      "owner": "群主",
+      "admin": "管理员",
+      "member": "成员",
+      "human": "人"
+},
     "sessionInput": {
       "attachmentsKept": "附件草稿已保留，连接恢复后可继续发送",
-      "composerNotReady": "会话输入框尚未就绪，草稿已保留",
-      "accountNotReady": "当前账号的会话输入尚未就绪",
-      "notConfirmed": "会话尚未确认接收这条消息，稍后自动重试"
+      "composerNotReady": "Agent 输入框尚未就绪，草稿已保留",
+      "accountNotReady": "当前账号的 Agent 输入尚未就绪",
+      "notConfirmed": "Agent 尚未确认接收这条消息，稍后自动重试"
     },
     "phoneTask": {
       "attachFolder": "附加文件夹",
       "attachFailed": "无法附加文件夹，请重试",
-      "action": "新建智能体",
-      "chip": "用 {{agent}} 新建智能体",
+      "action": "新建 Agent",
+      "chip": "用 {{agent}} 新建 Agent",
       "pickAgent": "选择 agent",
       "placeholder": "描述要 {{agent}} 做什么",
       "pickFolder": "点击文件夹以开始",
@@ -456,8 +490,8 @@ export default {
       "loading": "正在读取 {{machine}} 上的 agent",
       "cancel": "取消创建",
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建智能体",
-        "start_failed": "智能体启动失败，请在卡片上查看原因"
+        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后重新创建 Agent",
+        "start_failed": "Agent 启动失败，请在卡片上查看原因"
       }
     },
     "notInGroup": "不在本群",
@@ -495,7 +529,7 @@ export default {
     "mentionRoleHuman": "人",
     "placeholder": "发送消息…",
     "mobilePlaceholder": "输入消息",
-    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及智能体",
+    "projectGroupPlaceholder": "发消息给 {{name}}… @ 提及 Agent",
     "removeAttachment": "移除 {{fileName}}",
     "sendFailed": "消息发送失败：{{guidance}}",
     "failedFileLabel": "{{kind}} {{name}}",
@@ -588,14 +622,18 @@ export default {
       "removed": "{{actor}} 将 {{target}} 移出了群聊",
       "revokedAdmin": "{{actor}} 撤销了 {{target}} 的管理员身份",
       "transferredOwner": "{{actor}} 将群主转让给 {{target}}",
-      "topicOpened": "{{actor}} 创建了话题："
+      "topicOpened": "{{actor}} 创建了话题：",
+      "webhookAdded": "{{actor}} 添加了 Webhook「{{name}}」",
+      "webhookDisabled": "{{actor}} 停用了 Webhook「{{name}}」",
+      "webhookEnabled": "{{actor}} 重新启用了 Webhook「{{name}}」",
+      "webhookDeleted": "{{actor}} 删除了 Webhook「{{name}}」"
     },
     "memberList": {
       "agentLeave": "使 Agent 退出群聊",
       "clearSearch": "清除搜索",
       "add": "添加",
       "addMembers": "添加成员",
-      "newAgent": "创建智能体",
+      "newAgent": "创建 Agent",
       "makeAdmin": "设为管理员",
       "manage": "管理 {{name}}",
       "noMatches": "没有匹配「{{query}}」的成员",
@@ -611,7 +649,7 @@ export default {
       "notParticipant": "暂时看不到这条话题的成员",
       "sectionAgents": "Agent",
       "sectionPeople": "人",
-      "myAgents": "我的智能体",
+      "myAgents": "我的 Agent",
       "otherAgents": "其他人的 agent",
       "listen": {
         "activeHint": "主动：群里有人发的、没指定对象的消息也收。",
@@ -656,6 +694,73 @@ export default {
     "renameFailed": "重命名失败。请检查网络或权限后再次按回车",
     "renameHintTopic": "编辑话题名",
     "renamePlaceholderTopic": "话题名称",
+    "webhooks": {
+      "dmIntro": "外部系统拿到地址就能往你和 {{name}} 的私聊发消息。只把地址交给需要发通知的系统。",
+      "dmEmpty": "添加 Webhook，接收部署、CI 或监控通知。",
+      "destination": "消息去向",
+      "dmDestination": "消息会发送到你和 {{name}} 的私聊，并唤醒它。",
+      "dmHowHint": "正文支持 Markdown，最多 4000 字。每个 Webhook 每分钟最多 20 条，请求不能带 mentions。",
+      "title": "Webhook",
+      "navNone": "未添加",
+      "navCount": "{{count}} 个",
+      "intro": "外部系统拿到地址就能往本群发消息，不用占一个账号，也不算群成员。地址相当于密码，只发给要用的系统。",
+      "emptyTitle": "还没有 Webhook",
+      "emptyBody": "部署、CI、监控这些系统可以用它往本群发通知",
+      "add": "添加 Webhook",
+      "disabledTag": "已停用",
+      "disabledLine": "停用中，发来的消息会被拒绝",
+      "lastUsed": "最近发送：{{time}}",
+      "neverUsed": "还没发过",
+      "missing": "这个 Webhook 已经不在了",
+      "name": "名称",
+      "nameHint": "消息显示这个名字，旁边带「Webhook」标签",
+      "namePlaceholder": "比如：部署告警",
+      "createNameHint": "消息显示这个名字",
+      "address": "地址",
+      "addressHint": "拿到这个地址的人都能向这段会话发消息，别贴进公开仓库、日志或聊天里。泄露了就重置，旧地址立刻失效。Grafana、Alertmanager、GlitchTip 这类只会发 Slack 格式的工具，地址末尾加 /slack",
+      "copy": "复制地址",
+      "copied": "地址已复制",
+      "reset": "重置地址",
+      "resetTitle": "重置「{{name}}」的地址？",
+      "resetBody": "旧地址立刻失效。还在用旧地址的系统发消息会收到 404，要把新地址换上去。名称、设置和已发的消息都不变。",
+      "resetConfirm": "重置",
+      "resetDone": "地址已重置，旧地址已失效",
+      "sectionSend": "发送",
+      "enabled": "启用",
+      "enabledOn": "停用后，用这个地址发的消息都会被拒绝；地址不变，随时能再启用",
+      "enabledOff": "已停用：发来的消息会被拒绝（HTTP 403）",
+      "targets": "指向",
+      "targetsOptional": "指向（可选）",
+      "targetsNone": "不指向",
+      "targetsHint": "不指向时，开着主动收听的 agent 也会收到；只想让人看到，就只指向人。",
+      "targetsEdit": "修改",
+      "targetsTitle": "指向谁",
+      "targetsBody": "这个 Webhook 发来的消息都指向这些成员，被指向的 agent 会收到并开始处理。最多 {{max}} 位。",
+      "targetsLimit": "最多指向 {{max}} 位",
+      "targetsSave": "保存",
+      "targetsSaved": "已更新指向",
+      "targetLeft": "已退群",
+      "targetsAllLeft": "指向的成员都已退群，发来的消息会被拒收（HTTP 409）。改一下指向就能再发。",
+      "agentTag": "Agent",
+      "sectionRecord": "记录",
+      "createdBy": "添加者",
+      "creatorGone": "已注销用户",
+      "createdAt": "添加时间",
+      "lastUsedAt": "最近发送",
+      "sectionHow": "怎么发",
+      "exampleText": "**部署失败**：dev / functions",
+      "howHint": "text 支持 Markdown，最多 4000 字；每个 Webhook 每分钟最多 20 条。消息指向谁在上面「指向」里设，请求里不能带 mentions。",
+      "delete": "删除 Webhook",
+      "deleteTitle": "删除「{{name}}」？",
+      "deleteBody": "删除后地址失效，已发送的消息保留。",
+      "deleteConfirm": "删除",
+      "deleted": "已删除",
+      "createTitle": "添加 Webhook",
+      "createBody": "建好后会给你一个地址，把它填到要发通知的系统里（比如 GitHub Actions 的密钥）。",
+      "create": "创建",
+      "created": "已创建",
+      "renamed": "已改名"
+    },
     "settings": {
       "notLoaded": "群设置尚未加载完成，请稍后重试",
       "manage": "群管理",
@@ -667,6 +772,7 @@ export default {
       "sectionInvite": "邀请",
       "sectionJoin": "入群",
       "sectionMembers": "成员",
+      "sectionExternal": "外部通知",
       "agentJoinRequestedBy": "{{name}} 申请将该 Agent 加入群聊",
       "accept": "同意",
       "agentFloodTopics": "话题阈值",
@@ -764,8 +870,8 @@ export default {
     "searchChat": "搜索对话",
     "people": "{{count}} 人",
     "people_one": "{{count}} 人",
-    "agents": "{{count}} 个智能体",
-    "agents_one": "{{count}} 个智能体"
+    "agents": "{{count}} 个 Agent",
+    "agents_one": "{{count}} 个 Agent"
   },
   "conversationCard": {
     "rename": "改名",
@@ -829,11 +935,14 @@ export default {
     "view": "查看 {{title}}"
   },
   "message": {
-    "myAgentTag": "我的智能体",
-    "removedIdentityTag": "已移除",
+    "myAgentTag": "我的 Agent",
+    "removedMemberName": "{{name}}（已移除）",
+    "webhookTag": "Webhook",
+    "webhookCardBody": "这条消息来自外部系统。回复不会发给该系统。",
+    "webhookCardManage": "在群管理里查看",
     "agentOwnerUnavailableTag": "主人信息不可用",
     "agentOwnerTag": "{{owner}} 的 agent",
-    "agentOwnerSuffix": "（{{owner}} 的智能体）",
+    "agentOwnerSuffix": "（{{owner}} 的 Agent）",
     "actions": {
       "keepTemporary": "设为临时",
       "keepPermanent": "持续保存",
@@ -842,7 +951,8 @@ export default {
       "keepFailed": "更改失败",
       "copy": "复制",
       "copyLink": "复制链接",
-      "openLink": "打开链接",
+      "openLink": "在咕咕浏览器中打开",
+      "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
       "deleteConfirm": "删除这条消息？删除后无法恢复。",
@@ -856,7 +966,7 @@ export default {
       "quoteToComposer": "引用",
       "openFile": "打开",
       "editMessage": "编辑重发",
-      "forkTask": "分叉这个任务",
+      "forkTask": "Fork 这个 Agent",
       "select": "多选"
     },
     "attachment": "[附件]",
@@ -866,6 +976,7 @@ export default {
     "copyFailed": "复制失败，请手动选择文本复制",
     "forwarded": "↪ 转发",
     "forwardedFrom": "↪ 引自：{{line}}",
+    "targetingSeparator": "、",
     "me": "我",
     "read": "已读",
     "readCount": "已读 {{read}}",
@@ -895,33 +1006,38 @@ export default {
       "notSentWillResend": "未发出，网络恢复后将自动重发",
       "unknownNotResent": "发送失败",
       "failure": {
-        "hostOffline": "该任务的运行设备离线，设备上线后将自动发送",
-        "hostNotReady": "该任务的运行设备尚未准备好接收消息，请稍后重试",
+        "hostOffline": "运行该 Agent 的设备离线，设备上线后将自动发送",
+        "hostNotReady": "运行该 Agent 的设备尚未准备好接收消息，请稍后重试",
         "phoneUnconfirmed": "手机尚未确认收到此消息，请稍后重试",
-        "noAcknowledgement": "任务未响应，请稍后重试"
+        "noAcknowledgement": "Agent 未响应，请稍后重试"
       }
     },
     "showQuoted": "跳到被引用的消息",
+    "htmlRender": {
+      "close": "关闭",
+      "expand": "展开",
+      "title": "渲染的页面"
+    },
     "svgFigure": {
       "invalid": "这段 SVG 无法显示：不是格式正确的 SVG 文档",
       "noViewbox": "这段 SVG 无法显示：根元素缺少 viewBox",
       "tooLarge": "这段 SVG 无法显示：超过 64 KB"
     },
     "taskCard": {
-      "task": "新建智能体",
+      "task": "新建 Agent",
       "schedule": "已安排",
       "handedTo": "交给",
       "onMachine": "在 {{machine}} 上",
-      "onColleagueComputer": "无法查看 {{name}} 的智能体会话",
+      "onColleagueComputer": "无法查看 {{name}} 的 Agent",
       "awaitingApproval": "等待群主同意其入群",
-      "rejected": "群主未同意其入群，结果见其会话",
-      "open": "打开这个会话",
-      "line": "新建智能体：{{text}}",
+      "rejected": "群主未同意其入群，结果见该 Agent",
+      "open": "打开这个 Agent",
+      "line": "新建 Agent：{{text}}",
       "scheduleLine": "已安排：{{text}}",
       "question": "需要你确认",
       "questionLine": "需要你确认：{{text}}",
       "questionAnswered": "已回答：{{answer}}",
-      "questionInSession": "到任务里回答"
+      "questionInSession": "到 Agent 里回答"
     },
     "unread": "未读",
     "aiSent": "AI 发送",
@@ -967,6 +1083,10 @@ export default {
     "title": "发送到"
   },
   "topic": {
+    "inviteTitle": "邀请加入话题",
+    "noInviteCandidates": "暂无可邀请的成员。",
+    "sendInvitation": "发送邀请",
+    "invitationText": "来这个话题聊聊吧。",
     "untitled": "话题",
     "leave": "退出话题",
     "leaveHint": "你仍可阅读，只是不再收到这个话题的通知",
@@ -988,8 +1108,6 @@ export default {
     "openFailed": "无法打开话题。该消息可能已被删除，请从其他消息开启话题。"
   },
   "resources": {
-    "copyUrl": "复制咕咕 URL",
-    "sendTo": "复制 URL 并发给…",
     "appUnderstand": "了解应用", "appUnderstandText": "说明这个应用能做什么。",
     "appFork": "定制", "appForkText": "先问我想改什么，经我确认后 fork 这个应用。",
     "appImprove": "提建议", "appImproveText": "帮我向这个应用提出改进建议。",

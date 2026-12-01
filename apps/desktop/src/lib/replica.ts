@@ -1,8 +1,9 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, useIsFetching, useQueries, useQuery, type Query, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
-import { useMemo, useSyncExternalStore } from 'react'
+import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
 import { rendererLogger } from './log'
+import { freezeInDev } from './freeze-in-dev'
 
 /**
  * @@@replica — one replica per kind of data a surface shows (open-flicker, owner 2026-11-14).
@@ -135,18 +136,37 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-const readFromKey = async ({ queryKey }: QueryFunctionContext) => {
+/** The read whose `read` function is running its first synchronous part now, and whether it asked for its signal. */
+let starting: { context: QueryFunctionContext; asked: boolean } | null = null
+
+/**
+ * The abort signal of the read that is starting: aborted when no surface shows the entry any more (a search typed on).
+ * For a `read` that can stop its request; call it before the first `await`. A read that never asks is never aborted.
+ */
+export function readSignal(): AbortSignal {
+  if (!starting) throw new Error('readSignal() belongs to the synchronous start of a replica read')
+  starting.asked = true
+  return starting.context.signal
+}
+
+const readFromKey = async (context: QueryFunctionContext) => {
+  const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
   const definition = definitions.get(name)
   if (!definition) throw new Error(`No replica named ${name}`)
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
+  const start = starting = { context, asked: false }
   try {
-    const value = await definition.read(owner, ...args)
+    let read: Promise<unknown>
+    try { read = definition.read(owner, ...args) } finally { starting = null }
+    const value = await read
     failing.delete(hash)
     if (!overtaken()) return value
   } catch (error) {
+    // A read stopped because nobody shows its entry any more did not fail.
+    if (start.asked && context.signal.aborted) throw error
     // A failed read is logged here with its model, once until the entry reads again (a poll failing every 750 ms says it
     // once): ❌ a catch that logs and rethrows in each reader.
     if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
@@ -341,7 +361,9 @@ const DEVICE = 'device'
 
 const accountListeners = new Set<() => void>()
 type AccountState = { id: string | null; live: boolean }
-let account: AccountState = { id: readLastAccount(), live: false }
+/** The account remembered before this renderer received a sign-in event. */
+export const startupAccountId = readLastAccount()
+let account: AccountState = { id: startupAccountId, live: false }
 
 function readLastAccount(): string | null {
   try { return localStorage.getItem(LAST_ACCOUNT_KEY) } catch { return null }
@@ -378,9 +400,11 @@ function forgetAccount(id: string): void {
 }
 
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-export function followRendererSession(event: string, userId: string | null): void {
+let identityGeneration: string | null = null
+export function followRendererSession(event: string, userId: string | null, generation?: string): void {
   if (userId) {
-    if (account.id && account.id !== userId) forgetAccount(account.id)
+    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
+    identityGeneration = generation ?? identityGeneration
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -388,6 +412,7 @@ export function followRendererSession(event: string, userId: string | null): voi
     return
   }
   if (event === 'SIGNED_OUT') {
+    identityGeneration = null
     if (account.id) forgetAccount(account.id)
     setAccount({ id: null, live: false })
     return
@@ -395,7 +420,8 @@ export function followRendererSession(event: string, userId: string | null): voi
   setAccount({ id: account.id, live: false })
 }
 
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
+  session ? String(session.user.app_metadata?.gugu_identity_generation ?? 0) : undefined))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -532,6 +558,11 @@ export type Replica<A extends unknown[], V> = {
   key(...args: A): QueryKey | null
   /** What a surface opening now would show, synchronously. */
   peek(...args: A): Reading<V>
+  /**
+   * Only the value held now for these arguments (undefined when none), without judging its staleness or building a
+   * reading: for a hot read that keeps its own result and checks it against this value on every read.
+   */
+  peekValue(...args: A): V | undefined
   /** Read now unless fresh; never throws (the error lands in the reading). */
   prefetch(...args: A): Promise<void>
   /** Read now unless fresh, and return the value. */
@@ -624,7 +655,15 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
   const first = !definitions.has(definition.name)
   definitions.set(definition.name, definition as Definition<unknown[], unknown>)
   if (first) pruneSnapshot(definition as Definition<unknown[], unknown>)
-  queryClient.setQueryDefaults([definition.name], { gcTime: definition.keep ?? Infinity })
+  // Sharing is react-query's own, as it always was: a write (setQueryData, an optimistic write, a restored snapshot) keeps
+  // equal data's existing object (`replaceEqualDeep`); a read also goes through the model's `merge`. The only addition:
+  // in development the result is frozen — readers keep values by identity (`useReplica`), so a value changed in place
+  // would never reach them.
+  const written = (shown: unknown, next: unknown) => freezeInDev(replaceEqualDeep(shown, next))
+  const read = definition.merge
+    ? (shown: unknown, next: unknown) => freezeInDev(shown === undefined ? next : definition.merge!(shown as V, next as V))
+    : written
+  queryClient.setQueryDefaults([definition.name], { gcTime: definition.keep ?? Infinity, structuralSharing: written })
   const options = (key: QueryKey) => ({
     queryKey: key,
     staleTime: definition.fresh ?? 0,
@@ -635,7 +674,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
     refetchOnWindowFocus: definition.refreshOnFocus ? (definition.fresh === Infinity ? 'always' as const : true) : false,
     networkMode: typeof definition.networkMode === 'function' ? definition.networkMode(...(key.slice(2) as Later<A>))
       : definition.networkMode ?? (definition.scope === DEVICE ? 'always' : 'online'),
-    ...(definition.merge ? { structuralSharing: (shown: unknown, next: unknown) => shown === undefined ? next : definition.merge!(shown as V, next as V) } : {}),
+    structuralSharing: read,
   })
   const key = (...args: A): QueryKey | null => {
     const owner = ownerOf(definition.scope)
@@ -663,6 +702,10 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = key(...args)
       // Judged by `fresh`, not by react-query's observers: a value nobody shows is not fresh because nobody watches it.
       return k ? readingOfState(queryClient.getQueryState(k), queryClient.getQueryCache().find({ queryKey: k, exact: true })?.isStaleByTime(definition.fresh ?? 0) ?? true, k) : UNKNOWN
+    },
+    peekValue: (...args) => {
+      const k = key(...args)
+      return k ? queryClient.getQueryCache().get(hashKey(k))?.state.data as V | undefined : undefined
     },
     prefetch: (...args) => {
       const k = key(...args)
@@ -785,7 +828,18 @@ export function useReplica<A extends unknown[], V>(model: Replica<A, V>, args: A
   const canRead = !!k && options.read !== false && (definition.scope === DEVICE || current.live)
   const query = { ...(model.options(k ?? IDLE_KEY) as { queryKey: QueryKey }), enabled: canRead, ...(options.keepPrevious ? { placeholderData: keepPreviousData } : {}) }
   const result = useQuery(query, queryClient) as UseQueryResult<V>
-  return k ? readingOf(result, k) : UNKNOWN
+  // The same reading while nothing in it changed: a render that memoizes on it (a catalog built from it) is not redone
+  // on every redraw of its component.
+  const held = useRef<Reading<V>>(UNKNOWN)
+  const reading = k ? readingOf(result, k) : UNKNOWN
+  if (!sameReading(held.current, reading)) held.current = reading
+  return held.current
+}
+
+const sameReading = (a: Reading<unknown>, b: Reading<unknown>): boolean => {
+  if (a === b) return true
+  const fields = Object.keys(a) as (keyof typeof a)[]
+  return fields.length === Object.keys(b).length && fields.every((field) => Object.is(a[field], (b as typeof a)[field]))
 }
 
 /**

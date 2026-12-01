@@ -17,6 +17,7 @@ import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import { advertisedTool } from './gugu-im-server.mjs'
 import { bestKeywordMatches } from '../../src/session/shared/extensions/query-score'
 import { firstSentence } from './first-sentence'
+import { isProjectMountAlias } from './gugu-project-tool'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
 
@@ -25,7 +26,7 @@ import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-bud
  * 多数会话都会用到的(#6614 的读数)。不在这里的已注册工具只进目录,按原名 tools/call 仍然能调。
  */
 export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
-  'message_send', 'message_download_file', 'message_history', 'message_search', 'message_members',
+  'message_send', 'message_download_file', 'file_put', 'message_history', 'message_search', 'message_members',
   'message_conversations', 'message_rules', 'profile_whoami',
   // Acting for the owner (message_send_as_owner, owner_friends_list, contact_friend, message_invite) and topics are in the
   // catalog (MCP surface review 11-16: 0–10 calls in 454 sessions); the catalog_list description and the platform prompt point there.
@@ -51,6 +52,8 @@ export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   message_send_file_as_owner: 'message_send_as_owner with file_path',
   guide_topics: 'guide_read without a topic',
   catalog_describe: 'catalog_list with the exact tool name as name',
+  project_create: 'group_folder_add with the existing group and an owned device',
+  workspace__create: 'file_put with file_path (a file you wrote on this computer; its name is its format)',
 }
 
 /** The refusal for a retired name, or null. */
@@ -214,7 +217,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       // An exact catalog tool name gives that tool's full definition: what to pass, without another round trip. Asked
       // before any listing, and of the one source holding the name, so an App that never answers holds nothing else up.
       const wanted = args.name?.trim()
-      if (wanted && /^[\w-]+$/.test(wanted)) {
+      if (wanted && !isProjectMountAlias(wanted) && /^[\w-]+$/.test(wanted)) {
         const exact = unlistedTools(server, listedTools).find((tool) => tool.name === wanted)
           ?? (await source(wanted)).find((tool) => tool.name === wanted)
         if (exact) return text({ name: exact.name, description: exact.description, inputSchema: exact.inputSchema, ...(exact.annotations ? { annotations: exact.annotations } : {}) })
@@ -229,7 +232,7 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
         row: { skill: skill.name, app: skill.extensionId, about: firstSentence(skill.description), read: join(skill.dir, 'SKILL.md') },
         text: `${skill.name} ${skill.extensionId} ${skill.description}`,
       }))
-      const toolEntries = [...unlistedTools(server, listedTools), ...await source()].filter((tool) => searched || tool.listed !== false).map((tool) => ({
+      const toolEntries = [...unlistedTools(server, listedTools), ...await source()].filter((tool) => !isProjectMountAlias(tool.name) && (searched || tool.listed !== false)).map((tool) => ({
         row: { call: callOf(tool.name, tool.inputSchema), about: firstSentence(tool.description), ...(tool.listed === false ? { native: true } : {}) },
         text: `${tool.name} ${tool.description}`,
       }))

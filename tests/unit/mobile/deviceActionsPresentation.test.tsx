@@ -16,7 +16,6 @@ vi.mock('../../../apps/desktop/src/platform', () => ({ platform: { kind: 'electr
 vi.mock('../../../apps/desktop/src/mobile/phone-device/PhonePermissionsList', () => ({ PhonePermissionsList: () => null }))
 vi.mock('../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => ({ invoke: mocks.invoke }) }))
 vi.mock('../../../apps/desktop/src/hooks/useThisDeviceActions', () => ({ useThisDeviceState: () => ({ state: mocks.state, reload: mocks.reload }) }))
-vi.mock('../../../apps/desktop/src/components/assistant/assistant-app-client', () => ({ reportAssistantAppChange: vi.fn(async () => {}) }))
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness(); vi.clearAllMocks(); mocks.state.groups = []; mocks.state.denyAll = false; mocks.invoke.mockResolvedValue(undefined) })
@@ -53,7 +52,7 @@ it('renames another machine (desktop or server alike) from its page header throu
 it('does not expose another phone as an assistant action list even when it reports grants', async () => {
   await h.render(<DeviceActionsPage device={device(true, true)} isThisDevice={false} />)
   expect(h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')).toBeNull()
-  expect(h.container.textContent).toContain('这台手机上的任务 Agent')
+  expect(h.container.textContent).toContain('这台手机上的 Agent')
   expect(h.container.textContent).not.toContain('可用')
 })
 

@@ -48,7 +48,11 @@ export function useConnectionStatus(
           ? currentConnection.name || description
           : auth?.status.kind === 'authenticated' && auth.status.account
             ? auth.status.account
-            : description
+            : // Signed in, and the harness has no plan reader (CodeBuddy, for example): the login reading is what
+              // there is. ❌ "Could not read" next to a working login. A plan read that failed keeps its message.
+              auth?.status.kind === 'authenticated' && payer?.payer === 'unknown' && !payer.message
+              ? translate('subscriptions.connections.signedIn')
+              : description
   const badge = (payer?.plan ? planText(payer) : undefined) ?? (payer?.payer === 'api-key' || payer?.payer === 'custom-endpoint' ? 'API' : undefined)
   return { identity, badge, ready, currentConnection, connections }
 }

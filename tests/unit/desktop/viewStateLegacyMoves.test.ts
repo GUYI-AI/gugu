@@ -39,12 +39,11 @@ it('a preview\'s zoom, the automation templates fold', async () => {
   expect(left('gugu.file-content-zoom.pdf', 'emdash-automation-template-section-collapsed')).toEqual([])
 })
 
-it('an App\'s side panel, the built-in assistant page\'s panel and last tab', async () => {
-  await start({ 'gugu.app.notes.panel': 'closed', 'gugu.assistant.panel': 'open', 'gugu.assistant.lastTab': 'memory' }, () => Promise.resolve())
+it('an App\'s side panel', async () => {
+  await start({ 'gugu.app.notes.panel': 'closed' }, () => Promise.resolve())
   const panel = await import('../../../apps/desktop/src/session/renderer/features/apps/app-conversation-panel')
   expect(panel.appConversationPanelCollapsed('notes')).toBe(true)
-  expect(panel.keptBuiltInAssistantLastTab()).toBe('memory')
-  expect(left('gugu.app.notes.panel', 'gugu.assistant.panel', 'gugu.assistant.lastTab')).toEqual([])
+  expect(left('gugu.app.notes.panel')).toEqual([])
 })
 
 it('the screen layout and where Apps are placed move into the last signed-in account', async () => {

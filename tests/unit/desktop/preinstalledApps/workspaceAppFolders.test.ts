@@ -159,7 +159,12 @@ beforeEach(async () => {
   // from the entries as they start — so what a red case left in it (an upload, a folder it made) is not there.
   (document.activeElement as HTMLElement | null)?.blur?.()
   await menu.dismiss()
+  // The chat is put back as it starts, and says so as a chat says what changed (files.onChanged): every entry as it is
+  // now, and the ones a case added gone — a folder read before is kept by its changes, never read again.
+  const before = ENTRIES.map((e) => e.id)
   reset()
+  const heard = (gugu.files.onChanged.mock.calls.at(-1) as unknown as [unknown, (change: unknown) => void] | undefined)?.[1]
+  heard?.({ kind: 'entries', entries: ENTRIES.map((e) => ({ ...e })), gone: before.filter((id) => !ENTRIES.some((e) => e.id === id)) })
   gugu.files.upload.mockReset().mockImplementation(async () => [])
   ;($('filter') as HTMLInputElement).value = ''
   $('filter').dispatchEvent(new Event('input'))
@@ -167,7 +172,7 @@ beforeEach(async () => {
   await refreshed()
   for (const banner of document.querySelectorAll<HTMLElement>('.banner')) banner.hidden = true
   $('conflicts').hidden = true
-  // Each folder read once, as a person who opened them: what a case left in one is not known any more.
+  // Each folder read once, as a person who opened them (the first case reads them; later ones find them kept).
   await enter('contracts')
   await enter('y2026')
   goTop()
@@ -196,8 +201,8 @@ describe('the folder on screen', () => {
     await refreshed()
     ;($('filter') as HTMLInputElement).value = 'shared'
     $('filter').dispatchEvent(new Event('input'))
-    await settle() // the whole tree, read for the search
     const ids = () => [...$('file-list').querySelectorAll<HTMLElement>('.file')].map((e) => e.dataset.id)
+    await until('the database answered the search by name', () => gugu.files.list.mock.calls.some(([place]) => (place as { name?: string } | undefined)?.name === 'shared') && ids().length === 2)
     expect(ids()).toEqual(['a-folder', 'z-folder'])
     ENTRIES.reverse()
     await refreshed()
@@ -300,7 +305,11 @@ describe('what the chat says while the folder is open', () => {
     expect(names(), 'deleted').toEqual(['附件', '合同'])
     await enter('contracts')
     await settle()
-    expect(gugu.files.list.mock.calls.length - reads, 'only 合同, read as it is entered').toBe(1)
+    expect(names(), '合同 as its changes left it').toEqual(['2026', 'notes.md'])
+    expect(gugu.files.list.mock.calls.length - reads, '合同 was read before: its changes keep it, nothing is read').toBe(0)
+    // notes.md moves back where this rig's chat has it, as the chat would say it.
+    heard({ kind: 'entries', entries: [{ ...ENTRIES.find((e) => e.id === 'notes')! }], gone: [] })
+    expect(names(), 'moved out again').toEqual(['2026'])
   })
 })
 
@@ -320,7 +329,8 @@ describe('making, moving, uploading, deleting', () => {
 
   test('「移动到…」 lists where it can go — not itself or what is in it; where it is now cannot be picked — and moves it there', async () => {
     more('contracts')!.click()
-    await menu.pick('移动到…')
+    // A folder's Rename, Move and Delete are its rare rows: under 更多 (menu-table.ts @@@menu-order).
+    await menu.pick('更多', '移动到…')
     await settle() // every folder, read for where it can go
     expect($('move-dialog').hidden).toBe(false)
     expect($('move-title').textContent).toBe('把「合同」移到')
@@ -409,7 +419,9 @@ describe('making, moving, uploading, deleting', () => {
     expect($('conflicts').hidden).toBe(false)
     ;[...$('conflict-list').querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '替换原来的')!.click()
     await until('deal2 removed', () => gugu.files.remove.mock.calls.some(([e]) => (e as { id?: string } | undefined)?.id === 'deal2'))
-    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedVersion: 1 })
+    // What it replaces is the old file as listed: its updatedAt, handed back as given (gugu-dev#1865).
+    const deal = (gugu.files.replace.mock.calls.at(-1) as unknown[])[0] as { updatedAt: string }
+    expect(gugu.files.replace).toHaveBeenCalledWith(expect.objectContaining({ id: 'deal' }), expect.any(Blob), { expectedUpdatedAt: deal.updatedAt })
     expect($('conflicts').hidden).toBe(true)
   })
 
@@ -514,8 +526,8 @@ describe('making, moving, uploading, deleting', () => {
 
   test('deleting a folder asks once more, saying how much is in it', async () => {
     more('contracts')!.click()
-    await until('delete offered', () => menu.labels().includes('删除'))
-    await menu.pick('删除')
+    await until('delete offered', () => menu.isOpen() && menu.labels().includes('更多') && menu.labels('更多').includes('删除'))
+    await menu.pick('更多', '删除')
     expect(menu.labels()).toEqual(['删除它和里面的 2 项'])
     await menu.pick('删除它和里面的 2 项')
     await until('contracts removed', () => gugu.files.remove.mock.calls.some(([e]) => (e as { id?: string } | undefined)?.id === 'contracts'))
@@ -527,7 +539,7 @@ describe('making, moving, uploading, deleting', () => {
     expect(row('far').querySelector('.file-meta')!.textContent, 'no count before it is read').not.toContain('项')
     more('far')!.click()
     await settle() // whether it can be deleted, asked as the menu opens
-    await menu.pick('删除')
+    await menu.pick('更多', '删除')
     expect(menu.labels()).toEqual(['删除它和里面的全部内容'])
     await menu.dismiss()
     await enter('far')

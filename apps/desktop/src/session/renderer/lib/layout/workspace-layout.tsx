@@ -1,7 +1,7 @@
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
-import { INNER_SIDEBAR_MIN_WIDTH_PX, innerSidebarMaxWidth, SIDEBAR_MIN_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
+import { SIDEBAR_MIN_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
 import { PanelSlot } from '@renderer/lib/layout/panel-slot';
 import { PanelResizeDragGuard, PanelResizeHandle } from '@renderer/lib/layout/panel-resize-handle';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -14,10 +14,6 @@ const SIDEBAR_MAX_SHARE = 0.4;
 interface WorkspaceLayoutProps {
   leftSidebar: ReactNode;
   mainContent: ReactNode;
-  /** #2548 内层侧栏:列表与正文之间的那一列(打开一个群 / 项目时才有,不该出现时它自己什么都不画)。 */
-  innerSidebar?: ReactNode;
-  /** #2548 ⑤ 内层栏收起时正文左上角那枚展开钮(ShellRestoreLane);不在时它自己什么都不画。 */
-  innerSidebarRestore?: ReactNode;
 }
 
 /**
@@ -30,57 +26,36 @@ interface WorkspaceLayoutProps {
  *
  * ## 这一层的几何
  *
- * 一条 flex 行:列表、内层栏两格,正文吃剩下的(flex-1)。三者是同一条 PanelTrack(panel-track.ts):格子去哪由
+ * 一条 flex 行:列表一格,正文吃剩下的(flex-1)。两者是同一条 PanelTrack(panel-track.ts):格子去哪由
  * layout-provider 推出,怎么动只由 track 定 —— 每一帧都按画出来的尺寸真排版,正文跟着让。
  *
  * #2548 the list collapses to a rail of its avatars (SIDEBAR_RAIL_PX) and is always there. Its content layer keeps the
  * list's width through a fold and is clipped at the drawn edge (@@@list-clip below).
  */
-export function WorkspaceLayout({ leftSidebar, mainContent, innerSidebar = null, innerSidebarRestore = null }: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutProps) {
   const { translate } = useSessionMessages();
   const {
     track,
     leftAnimatedWidth,
-    innerEdge,
     workspaceRootRef,
-    setWorkspaceWidth,
     setLeftWidth,
     dragLeftEdge,
     releaseLeftEdge,
-    innerShownWidth,
-    innerCardWidth,
-    setInnerWidth,
-    innerSidebarShown,
   } = useWorkspaceLayoutContext();
   const [isResizing, setIsResizing] = useState(false);
 
-  // #2642 会话页的宽:内层栏放得下多宽由它推出(窗口变窄时那一列跟着让)。
-  useLayoutEffect(() => {
-    const root = workspaceRootRef.current;
-    if (!root) return;
-    const measure = () => setWorkspaceWidth(root.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [workspaceRootRef, setWorkspaceWidth]);
-  const fillRef = useCallback((element: HTMLDivElement | null) => track.attachFill(element), [track]);
-
+  const fillRef = useCallback((element: HTMLDivElement | null) => { track.attachFill(element); }, [track]);
   const maxSidebarWidth = () => {
     const rootWidth = workspaceRootRef.current?.clientWidth ?? 0;
     return rootWidth > 0 ? rootWidth * SIDEBAR_MAX_SHARE : Number.POSITIVE_INFINITY;
   };
-  // #2642 这一下手势真改了画出来的宽才存:按下不动就松手、在上限处再按右键,画出来的宽没变 —— 存着的那个宽(可能更宽,
-  // 只是此刻被窗口夹着)❌ 被夹出来的值覆盖。
-  const innerResizedRef = useRef(false);
-
   return (
     <div
       ref={workspaceRootRef}
       className="relative flex h-full w-full overflow-clip"
       data-workspace-shell=""
     >
-      {/* @@@list-clip - the list, the inner column and the page are one PanelTrack (panel-track.ts): in every frame of a
+      {/* @@@list-clip - the list and the page are one PanelTrack (panel-track.ts): in every frame of a
           fold each is laid out at the size it is drawn at, and the page takes the rest. The list keeps its width through the
           fold and is clipped at its drawn edge (its text fades, left-sidebar); it lands on the rail's width with the rows'
           rail layout. */}
@@ -113,40 +88,10 @@ export function WorkspaceLayout({ leftSidebar, mainContent, innerSidebar = null,
           // (mock v18 拖边缘), ❌ the half-the-minimum threshold that collapsed it mid-drag.
           follow={{ onMove: (raw) => dragLeftEdge(raw, maxSidebarWidth()), onRelease: releaseLeftEdge }}
         />
-      {/* #2642 内层栏右边缘的分隔条,规矩同上面那一根(悬停才出线、拖动跟手、松手存、左右键步进),只是拖不收:这一列有自己的
-          收起钮,拖到最窄就停住。排在这一列**前面**:它和正文之间 ❌ 夹东西。 */}
-      {innerSidebarShown ? (
-        <PanelResizeHandle
-          offset={innerEdge}
-          ariaLabel={translate('task.resizeInnerSidebar')}
-          // 从该画的宽起拖:窗口窄时它可能正被夹着,从存着的宽起拖会先空拖一截。
-          getSize={innerShownWidth}
-          minSize={INNER_SIDEBAR_MIN_WIDTH_PX}
-          maxSize={() => innerSidebarMaxWidth(innerCardWidth())}
-          onSize={(size) => {
-            if (size === innerShownWidth()) return;
-            innerResizedRef.current = true;
-            setInnerWidth(size);
-          }}
-          onSizeCommit={(size) => {
-            if (!innerResizedRef.current) return;
-            innerResizedRef.current = false;
-            setInnerWidth(size, { persist: true });
-          }}
-        />
-      ) : null}
-      {/* 固定占这一格(没有内层侧栏时宽 0):正文那一格的位置不因它出现 / 收起而变,正文 ❌ 重挂。
-          #2548 有内层栏时它归列表那一层,紧挨着正文那张卡片(desktop-shell.css)。 */}
-      <PanelSlot track={track} id="inner">
-        {innerSidebar}
-      </PanelSlot>
-      <div ref={fillRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-workspace-content-surface="">
+      <div ref={fillRef} tabIndex={-1} className="relative flex min-h-0 min-w-0 flex-1 flex-col" data-workspace-content-surface="">
         {mainContent}
-        {innerSidebarRestore}
       </div>
       <PanelResizeDragGuard offset={leftAnimatedWidth} />
-      {/* #2642 正文的页签条压在内层栏分隔条的右半截上:守卫排在正文后面,那半截才是拖宽度而 ❌ 拖窗口。 */}
-      {innerSidebarShown ? <PanelResizeDragGuard offset={innerEdge} /> : null}
       {/* 左侧栏开关的控制器(快捷键、「消息」再点一下都走它);按钮本身 #2548 起在一张表侧栏的头一行。 */}
       <ShellSidebarToggle />
     </div>

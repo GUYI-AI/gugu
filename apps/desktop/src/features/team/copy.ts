@@ -1,4 +1,4 @@
-import { TeamCheckoutError } from '../../../shared/team-topup'
+import { TeamCheckoutError, teamCnyCents } from '../../../shared/team-topup'
 import type { TFunction } from 'i18next'
 import { TeamApiError, TeamResponseError } from './errors'
 import type { TeamRole, TeamStopReason } from './types'
@@ -27,8 +27,14 @@ export function teamErrorCopy(error: unknown, t: TFunction<'team'>): string {
     invalid_amount: 'topupInvalid', quote_expired: 'quoteExpired', payment_open_failed: 'paymentOpenFailed', payment_unavailable: 'paymentOpenFailed',
     checkout_pending: 'checkoutPending', recovery_invalid: 'checkoutRecoveryInvalid', storage_unavailable: 'checkoutStorageUnavailable', context_changed: 'signInRequired',
     revocation_pending: 'revokeCheckFailed',
-    invitation_storage_unavailable: 'inviteStorageUnavailable',
+    invitation_storage_unavailable: 'inviteStorageUnavailable', invitation_sending: 'inviteSending',
     invitation_invalid: 'invitationInvalid', invitation_used: 'invitationInvalid', google_failed: 'googleFailed', google_unavailable: 'googleFailed', google_cancelled: 'googleFailed',
   }
   return t(keys[error.code] ?? 'updateFailed')
+}
+
+/** A CNY amount from the server's decimal string, in the reader's language. */
+export function teamMoney(value: string, language: string): string {
+  return new Intl.NumberFormat(language, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2, minimumFractionDigits: 0 })
+    .format(teamCnyCents(value) / 100)
 }

@@ -31,7 +31,6 @@ import {
   identityShown,
   mergeDeliveryEnvelopes,
   type AgentDeliveryToolNames,
-  type ChatEnvelopeInfo,
   type GuguIdentity,
 } from './deliveryEnvelope'
 import { markAgentDeliveredMessageRead, type AgentDeliveredMessageRead } from './deliveredReadMarkers'
@@ -79,6 +78,8 @@ export interface AgentInboxUnreadRow {
   isWhisper: boolean
   /** App 以人的名义送来的那一行(`gugu.dispatch`,#6835):App 的 extension id。 */
   viaApp?: string | null
+  /** 群 Webhook 送来的那一行(#3934,没有发送者):Webhook 的 id 与它此刻的名字。 */
+  viaWebhook?: { id: string; name: string } | null
   /**
    * #7290 附件消息指向群文件夹的条目与版本(新式附件);条目删了 ⇒ itemId 为 null。从 pull_agent_inbox_v2 来的行一定带着
    * (fileRefOf 要求库回这两列);本机会话直投的行不是附件,没有。
@@ -162,7 +163,7 @@ export interface AgentInboxReaderDeps {
   /** Host-owned durable refusal intervals; suppressed rows are never marked read. */
   sessionArchival?: (agentUserId: string) => SessionArchivalState | null | Promise<SessionArchivalState | null>
   /** Host persists refused message IDs separately from read receipts. */
-  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string) => boolean | Promise<boolean>
+  sessionMessageRefused?: (agentUserId: string, messageId: string, createdAt: string, cloudRevision?: number) => boolean | Promise<boolean>
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   /** conversation 键控注入口(host 提供)。抛异常只拒收本项，保持未读、记录失败并披露，后续项继续；三态见类型。 */
@@ -200,8 +201,6 @@ export interface AgentInboxReaderDeps {
   ) => Promise<Map<string, GuguIdentity>>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
-  /** injectable:这个 agent 在这条线上、这个 seq 之后自己说过话没有(默认 chat.message_history_as,按 agent 的可见域)。 */
-  agentSpokeAfter?: (input: AgentSpokeAfterInput) => Promise<boolean>
   // @@@5856 checkAgentReplied / must-reply 违约判定已随**老 active 档**一起退役。
   // 两档之后留下的 active 是「叫得醒它,回不回它自己判断」——对这样的档位判「该回没回」,
   // 判出来的全是假违约,而它喂的是 recordDeliverOutcome 那盏异常计数灯。
@@ -305,6 +304,15 @@ function fileRefOf(raw: Record<string, unknown>): { fileItemId: string | null; f
   }
 }
 
+/** pull_agent_inbox_v2 returns the webhook's name beside its id; an id without a name is a broken row. */
+function webhookOf(raw: Record<string, unknown>): AgentInboxUnreadRow['viaWebhook'] {
+  if (raw.via_webhook === null || raw.via_webhook === undefined) return null
+  if (typeof raw.via_webhook !== 'string' || typeof raw.via_webhook_name !== 'string' || !raw.via_webhook_name) {
+    throw new Error('pull_agent_inbox_v2 returned a webhook message without its webhook name')
+  }
+  return { id: raw.via_webhook, name: raw.via_webhook_name }
+}
+
 export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnreadRow {
   const text = (value: unknown): string | null => (typeof value === 'string' ? value : null)
   const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
@@ -331,6 +339,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
       : null,
     isWhisper: raw.is_whisper === true,
     viaApp: text(raw.via_app) || null,
+    viaWebhook: webhookOf(raw),
     ...fileRefOf(raw),
     sendGroupId: text(raw.send_group_id),
     sendGroupSize: num(raw.send_group_size),
@@ -439,28 +448,6 @@ export async function postDeliveryDisclosureRow(input: DisclosureRow, accessToke
   throw new Error(`turn-failure disclosure insert failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
 }
 
-export type AgentSpokeAfterInput = { agentUserId: string; chatId: string; threadRootId: string | null; afterSeq: number }
-
-/** The agent's own non-system message on this line after `afterSeq`, read as the agent (`chat.message_history_as`). */
-export async function agentSpokeAfterViaRpc(input: AgentSpokeAfterInput, accessToken: string, fetchImpl: typeof globalThis.fetch = egress.fetch): Promise<boolean> {
-  const response = await fetchImpl(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/message_history_as`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: getSupabaseAnonKey(),
-      Authorization: `Bearer ${accessToken}`,
-      'Accept-Profile': 'chat',
-      'Content-Profile': 'chat',
-    },
-    body: JSON.stringify({ p_chat_id: input.chatId, p_as_user_id: input.agentUserId, p_thread_root_id: input.threadRootId, p_limit: 20 }),
-  })
-  if (!response.ok) throw new Error(`message_history_as failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  const rows = (await response.json()) as unknown
-  if (!Array.isArray(rows)) throw new Error('message_history_as returned no row list')
-  return rows.some((row: { seq?: unknown; sender_user_id?: unknown; content_type?: unknown }) =>
-    Number(row.seq) > input.afterSeq && row.sender_user_id === input.agentUserId && row.content_type !== 'system')
-}
-
 // ── 读者主体 ────────────────────────────────────────────────────────────────────
 /**
  * 拉一批并注入。并发触发合并进下一次运行(coalescing single-flight):任一时刻每个 agent 至多
@@ -561,12 +548,13 @@ export function __pullOnceUnguardedForTests(
   return pullOnce(agentUserId, deps)
 }
 
-async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<boolean> {
-  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt)) || sessionArchiveRefusesMessage(state, row.createdAt)
+async function refusesArchivedRow(agentUserId: string, row: AgentInboxUnreadRow, state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<boolean> {
+  const revision = row.localSessionDirect || row.app ? undefined : cloudRevision
+  return Boolean(await deps.sessionMessageRefused?.(agentUserId, row.id, row.createdAt, revision)) || sessionArchiveRefusesMessage(state, row.createdAt, revision)
 }
 
-async function filterArchivedRows(agentUserId: string, rows: AgentInboxUnreadRow[], state: SessionArchivalState | null, deps: AgentInboxReaderDeps): Promise<AgentInboxUnreadRow[]> {
-  const refused = await Promise.all(rows.map((row) => refusesArchivedRow(agentUserId, row, state, deps)))
+async function filterArchivedRows(agentUserId: string, rows: AgentInboxUnreadRow[], state: SessionArchivalState | null, deps: AgentInboxReaderDeps, cloudRevision?: number): Promise<AgentInboxUnreadRow[]> {
+  const refused = await Promise.all(rows.map((row) => refusesArchivedRow(agentUserId, row, state, deps, cloudRevision)))
   return rows.filter((_, index) => !refused[index])
 }
 
@@ -578,7 +566,8 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
 
 async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInboxPullResult> {
   if (deps.recipientIsRegistered && !(await deps.recipientIsRegistered(agentUserId))) return { pulled: 0, injected: 0, verdict: 'not-now' }
-  if ((await deps.sessionArchival?.(agentUserId))?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
+  const beforeFetch = await deps.sessionArchival?.(agentUserId)
+  if (beforeFetch?.archivedAt) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const fetchUnread = deps.fetchUnread ?? ((input: AgentInboxFetchInput) =>
     fetchUnreadViaRpc(input, deps.accessToken))
   const localRows = deps.fetchLocalUnread ? await deps.fetchLocalUnread(agentUserId) : []
@@ -602,8 +591,8 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     if (rawRows.length === 0) break
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
     if (archival?.archivedAt) { verdict = 'not-now'; break }
-    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps), deps)
-    const batchResult = await injectBatch(agentUserId, unclaimed, deps)
+    const unclaimed = await unclaimedRows(agentUserId, await filterArchivedRows(agentUserId, rawRows, archival, deps, beforeFetch?.cloudRevision), deps)
+    const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
     if (batchResult.completion) completions.push(batchResult.completion)
@@ -715,6 +704,7 @@ async function injectBatch(
   agentUserId: string,
   pulledRows: AgentInboxUnreadRow[],
   deps: AgentInboxReaderDeps,
+  cloudRevision?: number,
 ): Promise<{ injected: number; verdict: AgentInboxInjectionVerdict; completion?: Promise<void> }> {
   const env = deps.env ?? process.env
   const toolNames = deps.deliveryToolNames?.(agentUserId) ?? undefined
@@ -822,7 +812,7 @@ async function injectBatch(
       unit = sendUnit(entries)
     }
     const archival = await deps.sessionArchival?.(agentUserId) ?? null
-    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps)))).some(Boolean)) {
+    if (archival?.archivedAt || (await Promise.all(unit.members.map(({ row }) => refusesArchivedRow(agentUserId, row, archival, deps, cloudRevision)))).some(Boolean)) {
       return { injected, verdict: 'not-now', ...(completions.length ? { completion: Promise.all(completions).then(() => undefined) } : {}) }
     }
     if ('preparationError' in unit) { await reject(unit.members, unit.text, unit.preparationError); continue }
@@ -972,7 +962,7 @@ async function prepareMessage(
       const seed = threadSeedCache.get(key) ?? (async () => {
         try {
           const threadRows = await fetchThreadMessages(row.chatId, effectiveThreadRoot)
-          const senders = [...new Set(threadRows.map((entry) => entry.senderUserId))]
+          const senders = [...new Set(threadRows.flatMap((entry) => entry.senderUserId ?? []))]
           const labels = deps.resolveGuguIds
             ? await deps.resolveGuguIds(senders, deps.accessToken).catch((error: unknown) => {
                 log.warn({ err: error instanceof Error ? error.message : String(error) }, 'thread-bootstrap identity resolve failed')
@@ -1017,6 +1007,7 @@ async function prepareMessage(
       guguUserId: agentUserId,
       chatId: row.chatId,
       messageId: row.id,
+      seq: row.seq,
       senderUserId: row.senderUserId,
       contentType: row.contentType,
       widgetId: row.widgetId,
@@ -1027,49 +1018,7 @@ async function prepareMessage(
       threadRootId: effectiveThreadRoot,
       whisperTo: row.isWhisper ? row.toUserIds : null,
       viaApp: row.viaApp ?? null,
-    },
-    identities,
-    chat,
-    formatDeliveryTimestamp(row.createdAt),
-    null,
-    toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), messageContext, groupRules },
-  )
-  return {
-    row,
-    envelope: threadContext
-      ? rebuildEnvelopeWithThreadContext(agentUserId, row, content, identities, chat, toolNames, threadContext, messageContext, groupRules)
-      : envelope,
-    ...(bootstrapKey ? { bootstrapKey } : {}),
-  }
-}
-
-function rebuildEnvelopeWithThreadContext(
-  agentUserId: string,
-  row: AgentInboxUnreadRow,
-  content: string,
-  identities: Map<string, GuguIdentity>,
-  chat: ChatEnvelopeInfo,
-  toolNames: AgentDeliveryToolNames | undefined,
-  threadContext: string,
-  messageContext: string | undefined,
-  groupRules: { version: string; text: string | null } | null,
-): string {
-  return buildAgentDeliveryEnvelope(
-    {
-      guguUserId: agentUserId,
-      chatId: row.chatId,
-      messageId: row.id,
-      senderUserId: row.senderUserId,
-      contentType: row.contentType,
-      widgetId: row.widgetId,
-      content,
-      replyTo: row.replyToMessageId && row.replyToSenderUserId
-        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
-        : null,
-      threadRootId: row.threadRootId ?? (row.isThreadRoot ? row.id : null),
-      whisperTo: row.isWhisper ? row.toUserIds : null,
-      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
     },
     identities,
     chat,
@@ -1078,6 +1027,7 @@ function rebuildEnvelopeWithThreadContext(
     toolNames,
     { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
   )
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
 }
 
 /**
@@ -1118,8 +1068,11 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
  * after admission is; otherwise (a start that failed, retried later) they stay unread for that delivery.
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
-  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' }): Promise<Disclosure> {
+  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
   deps.onOutcome?.({ agentUserId, ok: false })
+  // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
+  // reader-injected unit's failed completion is.
+  if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))
   // A start that failed keeps its rows queued for the retry: said as retained, left unread for that delivery.
   if (outcome.kind === 'retained') return discloseBatchFailure(agentUserId, sources, deps, undefined, 'notAdmitted')
   // A failed row never reached the agent, so it is not an agent read: it stays unread, and the host's failed source membership
@@ -1250,16 +1203,10 @@ async function discloseBatchFailure(
       )
     }
   }
-  const spokeAfter = deps.agentSpokeAfter ?? ((input: AgentSpokeAfterInput) => agentSpokeAfterViaRpc(input, deps.accessToken))
   for (const [chatId, chatMembers] of byChat) {
     const ids = chatMembers.map((member) => beforeAdmission ? member.row.id : encodeTypedId('msg', member.row.id))
-    // The turn failed after the agent already answered on this line (a provider error on the request after its message_send):
-    // the chat has the answer, and a 「未能完成」 under it would contradict it. The failure stays in the log, not in the chat.
-    if (!beforeAdmission && completionError !== undefined && await answeredBeforeFailure(agentUserId, chatId, chatMembers, spokeAfter)) {
-      log.warn({ agentUserId, chatId, messageIds: ids, err: errorText(completionError) },
-        'turn failed after the agent replied in the source chat; no failure row posted')
-      continue
-    }
+    // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
+    // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
     // #7685 额度/模型类失败是这位 agent 的状态，不是这段对话的事：❌ 写进聊天(每条新消息都会再失败一次、刷一行,
     // 群里别的成员还会把它读成上下文)。留成「没说」:设备命令记 reply_notice=context,界面在运行条那一排亮状态位。
     if (agentFailureNeedsModelChoice(reason)) {
@@ -1287,22 +1234,6 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
-}
-
-async function answeredBeforeFailure(
-  agentUserId: string,
-  chatId: string,
-  members: readonly Pick<PreparedMessage, 'row'>[],
-  spokeAfter: (input: AgentSpokeAfterInput) => Promise<boolean>,
-): Promise<boolean> {
-  try {
-    return await spokeAfter({ agentUserId, chatId, threadRootId: members[0]!.row.threadRootId,
-      afterSeq: Math.max(...members.map((member) => member.row.seq)) })
-  } catch (error) {
-    // Not knowing whether it answered is not an answer: the failure is still said.
-    log.error({ agentUserId, chatId, err: errorText(error) }, 'could not read whether the agent replied before its turn failed')
-    return false
-  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */

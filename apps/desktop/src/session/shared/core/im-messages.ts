@@ -60,6 +60,4 @@ export interface MessageStore {
   page(accountId: string, page: ImMessagePage): Promise<ImMessagePageResult>
   throughRevision(accountId: string): Promise<string | null>
   clearAccount(accountId: string): Promise<void>
-  /** Only where the platform indexes message text (the desktop's SQLite FTS). */
-  search?(accountId: string, chatId: string, query: string, limit: number, fromUserId?: string): Promise<MessageItem[]>
 }

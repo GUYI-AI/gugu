@@ -16,6 +16,9 @@ export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
+// #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
+export { sessionModelName } from '../session/main/core/sessions/session-model-name'
+export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
 export { createDesktopAccountClosureHost } from '../session/main/core/desktop-account-closure'
@@ -54,7 +57,7 @@ export {
   emdashProjectName,
   emdashProjectRoot,
   emdashProjectOfGroup,
-  emdashTakeBirthGroup,
+  emdashBirthGroup,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
   emdashRecordLibraryMcp,
@@ -236,4 +239,5 @@ export { projectFoldersPublished } from '@main/core/extensions/extension-bridge'
 export { sessionBootTasks } from '../session/main/core/boot-tasks'
 export { flushViewState, viewStateSnapshot } from '@main/core/view-state/view-state-service'
 // @@@device-preferences — the first-frame answer (with the one-time move of the old keys) and the host's followers.
+export { onKeyboardSettingsChanged } from '@main/core/settings/keyboard-settings'
 export { answerDevicePreferences, devicePreferencesNow, onDevicePreferencesChanged } from '@main/core/settings/device-preferences'

@@ -106,7 +106,6 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({
 }));
 vi.mock('@renderer/lib/commands/registry', () => ({ commandRegistry: { dispatch: state.dispatch } }));
 // The group itself (新建空白项目 / 使用现有文件夹 / 使用远程文件夹) is the old sidebar's, tested where it lives.
-vi.mock('./add-project-menu-items', () => ({ AddProjectMenuItems: () => <div data-testid="add-project-menu-items" /> }));
 vi.mock('@/lib/sidebarChatsBridge', () => ({
   requestShellChatAction: state.request,
   useSidebarNotificationsOpen: () => {
@@ -146,7 +145,7 @@ vi.mock('@/components/ui/Popover', () => {
   };
 });
 
-const { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } = await import('./sidebar-one-list-chrome');
+const { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop, followTopRow } = await import('./sidebar-one-list-chrome');
 /** The sidebar's chrome as LeftSidebar stacks it: the head (its band and the fold row), the foot (the list between is not needed). */
 function Chrome({ innerShownFor }: { innerShownFor?: string }) {
   return (
@@ -185,6 +184,23 @@ const click = (element: HTMLElement) => act(async () => { element.click(); await
 const change = (apply: () => void) => act(async () => { apply(); state.emit(); });
 
 describe('the top: 创建智能体 and the 「+」 menu', () => {
+  it('a fold reads the row\'s width once, ❌ in every frame (each read laid the page out again mid-frame)', () => {
+    const row = document.createElement('div');
+    const plus = row.appendChild(document.createElement('button'));
+    let reads = 0;
+    Object.defineProperty(row, 'clientWidth', { get: () => { reads += 1; return 260; } });
+    Object.defineProperty(plus, 'offsetWidth', { get: () => 32 });
+    // 260 − 12 − 32 − 18 = 198 to travel, all of it in the half of the fold where the names are gone.
+    for (const progress of [1, 0.6, 0.4, 0.3, 0.2, 0.1, 0]) followTopRow(row, progress, false);
+    expect(plus.style.transform).toBe('translateX(-198px)');
+    expect(reads).toBe(1);
+    followTopRow(row, 0, true);
+    expect(plus.style.transform).toBe('');
+    // The next fold reads again (the list may have been resized in between).
+    for (const progress of [1, 0.2]) followTopRow(row, progress, false);
+    expect(reads).toBe(2);
+  });
+
   it('创建智能体 runs what 新建任务 runs (the caller hands it handleNewSession)', async () => {
     const create = vi.fn();
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={create} />);
@@ -195,11 +211,11 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('the 「+」 menu holds 新建群聊, 新建项目, 添加联系人, in that order, each the existing action', async () => {
+  it('the 「+」 menu holds 新建群聊, 添加联系人, in that order, each the existing action', async () => {
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'task.projectNew', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact']);
 
     await click(q('sidebar-create-create-group')!);
     expect(state.request).toHaveBeenLastCalledWith('create-group');
@@ -207,18 +223,6 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     await click(q('sidebar-create-add-contact')!);
     expect(state.request).toHaveBeenLastCalledWith('add-contact');
     expect(state.request).toHaveBeenCalledTimes(2);
-  });
-
-  it('新建项目 opens the old sidebar\'s 「添加项目」 group beside it, ❌ straight into a blank project', async () => {
-    await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
-    await click(q('sidebar-create-menu')!);
-    const row = q('sidebar-create-new-project')!;
-    expect(row.getAttribute('aria-haspopup')).toBe('menu');
-    expect(q('add-project-menu-items')).toBeNull();
-    await click(row);
-    expect(q('add-project-menu-items')).not.toBeNull();
-    expect(state.dispatch).not.toHaveBeenCalled();
-    expect(state.request).not.toHaveBeenCalled();
   });
 
   it('collapsing keeps the top row\'s layout until it lands on the rail and fades 创建智能体 with the progress, ❌ a jump at the start', async () => {
@@ -250,7 +254,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(q('sidebar-create-agent')!.hasAttribute('inert')).toBe(true);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'task.projectNew', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact']);
     await click(q('sidebar-create-create-agent')!);
     expect(create).toHaveBeenCalledTimes(1);
   });

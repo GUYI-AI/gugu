@@ -5,7 +5,8 @@ import { messageEntityId } from './ids';
 import type { AgentState } from '../models/agents';
 import type { SessionConfigState, SessionUsage } from '../models/config';
 import type { SessionPlans } from '../models/plan';
-import type { TranscriptTurn, TranscriptTurnOutcome } from '../models/turns';
+import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../models/turns';
+import { UNRECORDED_PROMPT } from '../native-prompt-key';
 import type { NormalizedEvent } from './normalized-event';
 import { initialState, reduce, type ParserState } from './reducer';
 
@@ -175,13 +176,30 @@ export class AcpTranscriptParser {
 
   /** Attach the native receipt to the exact client-submitted message. */
   setRevertAnchor(messageId: string, anchor: string, files = false): void {
+    this.updateUserMessage(messageId, (item) => item.revertAnchor === anchor && !!item.revertFiles === files ? item
+      : { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) });
+  }
+
+  /** The agent's own id for this submitted message (`guguNativeMessageId`): its record keeps the same id for it. */
+  setNativeMessageId(messageId: string, nativeId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.guguNativeMessageId === nativeId ? item
+      : { ...item, _meta: { ...item._meta, guguNativeMessageId: nativeId } });
+  }
+
+  /** The agent keeps no record of this input (`UNRECORDED_PROMPT`); the host journals it when its turn commits. */
+  markUnrecorded(messageId: string): void {
+    this.updateUserMessage(messageId, (item) => item._meta?.[UNRECORDED_PROMPT] === true ? item
+      : { ...item, _meta: { ...item._meta, [UNRECORDED_PROMPT]: true } });
+  }
+
+  private updateUserMessage(messageId: string, change: (item: Extract<TranscriptItem, { kind: 'message' }>) => TranscriptItem): void {
     const update = (turn: TranscriptTurn): TranscriptTurn => {
       let changed = false;
       const items = turn.items.map((item) => {
-        if (item.kind !== 'message' || item.role !== 'user' || (item.revertAnchor === anchor && !!item.revertFiles === files)
-          || !(item.id === messageId || item.id.endsWith(`:${messageId}`))) return item;
-        changed = true;
-        return { ...item, revertAnchor: anchor, ...(files ? { revertFiles: true as const } : {}) };
+        if (item.kind !== 'message' || item.role !== 'user' || !(item.id === messageId || item.id.endsWith(`:${messageId}`))) return item;
+        const next = change(item);
+        if (next !== item) changed = true;
+        return next;
       });
       return changed ? { ...turn, items } : turn;
     };
@@ -220,6 +238,12 @@ export class AcpTranscriptParser {
       transcript: { committed: index < 0 ? [] : this.history.slice(0, index), active: null },
       agents: [], plan: null, usage: null,
     };
+  }
+
+  /** The committed turns, replaced: a replay folded as history keeps what of it is history (`@@@replay-is-history`). */
+  replaceHistory(turns: readonly TranscriptTurn[]): void {
+    if (turns === this.state.transcript.committed) return;
+    this.state = { ...this.state, transcript: { ...this.state.transcript, committed: [...turns] } };
   }
 
   /** All finalized, committed turns in chronological order. */

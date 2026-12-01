@@ -29,7 +29,8 @@ export function createTreeJsonlSource(
   return createJsonlTailSource<null>(locator, options, {
     name: format.name,
     // 2: prompts carry their revert points (CodeBuddy, Qwen) and Qwen's ACP rewind forks; state saved before that has neither.
-    resumeVersion: 2,
+    // 3: a pi user message's id is its entry id; state saved before that read `pi:<entry>#0`.
+    resumeVersion: 3,
     resolve,
     initial: () => null,
     node(raw) {

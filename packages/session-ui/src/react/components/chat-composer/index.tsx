@@ -248,10 +248,14 @@ export interface ChatComposerProps {
   selectedModel?: string;
   /** The model options are not read yet: the model trigger holds the name's place (see ComposerModelMenu). */
   modelUnknown?: boolean;
-  onModelChange?: (modelId: string, effortId?: string) => void;
+  /** `effortPicked`: the person picked `effortId` themselves while switching (gugu-dev#1579), not carried over. */
+  onModelChange?: (modelId: string, effortId?: string, effortPicked?: boolean) => void;
   effortOptionsForModel?: (modelId: string) => Record<string, ComposerEffortOption> | null;
   /** 宿主要把模型面板打开:每变一次开一次(见 `ComposerModelMenu.openRequest`)。 */
   modelMenuOpenRequest?: number;
+  /** 宿主要把权限档菜单打开:每变一次开一次(#1878「这个模型不支持 Auto」那一行上的按钮)。 */
+  permissionMenuOpenRequest?: number;
+  registerModelMenuCommand?: import('./composer-model-menu').ComposerModelMenuProps['registerOpenCommand'];
   /** Failure/recovery copy stays inside the model setting; other settings remain usable. */
   modelSettingNotice?: string | null;
   /** A passing fact shown inside the open model menu only; unlike `modelSettingNotice` it does not replace the trigger. */
@@ -278,6 +282,8 @@ export interface ChatComposerProps {
    * unset state still says what will happen, rather than leaving the user to guess.
    */
   defaultEffort?: string;
+  /** The level the person picked by hand; only it follows a model switch (see `ComposerModelMenu`). */
+  pickedEffort?: string;
   /** Undefined hides Fast; supported hosts own the accepted per-session value. */
   fastMode?: boolean;
   onFastModeChange?: (enabled: boolean) => void;
@@ -288,6 +294,8 @@ export interface ChatComposerProps {
   onPermissionModeChange?: (modeId: string) => void;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
+  /** Host-owned recipient information immediately before the send action. */
+  beforeSubmit?: React.ReactNode;
   /** Render the existing model control in a host-owned phone navigation row. */
   renderPhoneHeader?: (modelControl: React.ReactNode) => React.ReactNode;
 
@@ -305,7 +313,10 @@ export interface ChatComposerProps {
   onSubmitWhileWorking?: (text: string) => void | Promise<void>;
   onStop?: () => void;
   onAttach?: () => void;
-  /** Context-window usage data for the toolbar donut indicator. Hidden when null/undefined. */
+  /**
+   * The session's context-window usage, for the toolbar ring. `null`: a session with no usage yet (the ring shows the
+   * model's window, empty, next to the model); not given: no session yet (a new task's composer), so no ring.
+   */
   contextUsage?: ContextUsage | null;
   contextThresholds?: ComposerContextThresholds;
 
@@ -454,6 +465,8 @@ export function ChatComposer({
   onModelChange,
   effortOptionsForModel,
   modelMenuOpenRequest,
+  permissionMenuOpenRequest,
+  registerModelMenuCommand,
   modelSettingNotice,
   modelUnknown,
   modelMenuNotice,
@@ -467,6 +480,7 @@ export function ChatComposer({
   selectedEffort,
   onEffortChange,
   defaultEffort,
+  pickedEffort,
   fastMode,
   onFastModeChange,
   renderFastModeHint,
@@ -474,6 +488,7 @@ export function ChatComposer({
   selectedPermissionMode,
   onPermissionModeChange,
   toolbarExtra,
+  beforeSubmit,
   renderPhoneHeader,
   onSubmit,
   onInputChange,
@@ -846,6 +861,7 @@ export function ChatComposer({
                 onModelChange={onModelChange}
                 effortOptionsForModel={effortOptionsForModel}
                 openRequest={modelMenuOpenRequest}
+                registerOpenCommand={mobile ? undefined : registerModelMenuCommand}
                 settingNotice={modelSettingNotice}
                 menuNotice={modelMenuNotice}
                 onOpen={onModelMenuOpen}
@@ -859,6 +875,7 @@ export function ChatComposer({
                 selectedEffort={selectedEffort}
                 onEffortChange={onEffortChange}
                 defaultEffort={defaultEffort}
+                pickedEffort={pickedEffort}
                 fastMode={fastMode}
                 onFastModeChange={onFastModeChange}
                 renderFastModeHint={phoneActions ? undefined : renderFastModeHint}
@@ -1023,6 +1040,7 @@ export function ChatComposer({
                   searchPlaceholder={translate('common.search')}
                   className={cx('gg-composer-permission-trigger', permissionModeIsFirst && styles.permissionModeTrigger)}
                   contentStyle={{ minWidth: '12rem' }}
+                  openRequest={permissionMenuOpenRequest}
                   // 面板自己不留内距 —— 与模型/agent 面板同一族,见 @@@composer-panel-row。
                   contentClassName={styles.composerPanelContent}
                   // 底排不画下拉箭头 —— 见 composer-model-menu.tsx 的 @@@composer-no-chevron。
@@ -1118,12 +1136,13 @@ export function ChatComposer({
                   「模型」和「推理强度」结构对称,各自显示当前值并向右飞出二级。
                   解剖与那批注释随组件一起搬去了 `composer-model-menu.tsx`(#4981 A1),
                   渲染出来的 DOM 一个字节都没变。 */}
-              {((contextUsage?.size ?? 0) > 0 || currentContextThreshold) && (
+              {contextUsage !== undefined && ((contextUsage?.size ?? 0) > 0 || currentContextThreshold) && (
                 <ContextUsageIndicator usage={contextUsage} threshold={currentContextThreshold}
                   harness={selectedAgentItem ?? undefined} disabled={disabled} />
               )}
               {!renderHeader && modelControl}
 
+              {beforeSubmit}
               {queueEdit ? (
                 <>
                   <Button type="button" variant="ghost" size="sm" disabled={!!queueEdit.pending}

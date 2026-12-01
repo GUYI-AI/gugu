@@ -1,5 +1,6 @@
 import { observer } from 'mobx-react-lite';
-import type { DragEvent, ReactNode } from 'react';
+import { useContext, type DragEvent, type ReactNode } from 'react';
+import { BlockFrameContext } from './block-frame-context';
 import { ContextMenu } from '@/components/ui/Menu';
 import { clearDraggedScreenContent, setDraggedScreenContent, type DraggedScreenContent } from '@renderer/lib/drag-screen-content';
 import { dropShapeOf, hideDropHighlight, showDropHighlight } from '@renderer/lib/drop-highlight';
@@ -8,8 +9,20 @@ import { IconButton } from '@/components/ui/IconButton';
 import { X } from '@/lib/icons';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { closeScreenBlock, openInWindow, screenBlockElement, setBlockDropPreview } from './screen-layout-actions';
+import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 
-export const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
+/** The block's frame (@@@block-frame, block-frame-context.ts): its ⋮⋮ and ×, for what it shows. */
+export function BlockFrame({ children, ...grip }: Parameters<typeof BlockGrip>[0] & { children: ReactNode }) {
+  const close = grip.blockId ? <CloseSplitBlock blockId={grip.blockId} /> : null;
+  return <BlockFrameContext.Provider value={{ grip: <BlockGrip {...grip} />, close }}>{children}</BlockFrameContext.Provider>;
+}
+
+/** 一块右上那排自己的控制,以这一块的 × 收尾(@@@block-frame)。 */
+export function BlockEdgeActions({ children }: { children?: ReactNode }) {
+  return <TabBarActionRow>{children}{useContext(BlockFrameContext).close}</TabBarActionRow>;
+}
+
+const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { blockId: string }) {
   const { translate } = useSessionMessages();
   if (screenLayout.order.length < 2) return null;
   const label = translate('screen.leaveSplit');
@@ -22,9 +35,9 @@ export const CloseSplitBlock = observer(function CloseSplitBlock({ blockId }: { 
  * 按住拖:落在一块的边上 = 这一块挪过去;落在输入框上 = 插一枚 @(会话);拖到窗口外 = 单独成窗(会话、App);
  * 拖回内层侧栏(blockReturnDropTarget),或离开自己那块、松在哪儿都不收的地方 = 这一块从这屏拿走(取消并排);
  * 按 Esc 取消拖拽 = 什么都不变(@@@grip-drop-vs-cancel)。
- * 右键菜单由调用点给。不在这屏上的块(单独成窗的会话页)没有它。
+ * 右键菜单由框给。不在这屏上的块(单独成窗的会话页)没有它。
  */
-export const BlockGrip = observer(function BlockGrip({
+const BlockGrip = observer(function BlockGrip({
   blockId,
   content,
   label,
@@ -64,32 +77,32 @@ export const BlockGrip = observer(function BlockGrip({
 });
 
 /**
- * @@@grip-sticky-reveal - 把手指着这一块的页头才显出来,但页头的空白是窗口拖拽区(app-region drag),那里页面收不到任何
- * 指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了(yangchichi 11-24)。所以一旦指到页头里收得到
- * 事件的东西(胶囊、按钮、把手)就挂上 data-grip-shown,直到页面看见一次落在这条页头之外的移动、指针离开窗口或窗口失焦
- * 才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * @@@grip-sticky-reveal - 这一块的「框」(⋮⋮ 和 ×,index.css)指着这一块的页头才显出来,但页头的空白是窗口拖拽区
+ * (app-region drag),那里页面收不到任何指针事件:只靠 :hover,指针从胶囊移向把手的半路就进了拖拽区,把手就没了
+ * (yangchichi 11-24)。所以一旦指到页头里收得到事件的东西(胶囊、按钮、×、把手)就挂上 data-grip-shown,直到页面看见一次
+ * 落在这条页头之外的移动、指针离开窗口或窗口失焦才摘掉 —— 拖拽区里没有事件,半路也就没有什么能把它藏掉。
+ * 页头 = 对话的整条页头([data-chat-workspace-header],× 可能浮在页签条之外),别的块就是它的页签条。
  */
 function stickyReveal(grip: HTMLElement | null): (() => void) | undefined {
   const bar = grip?.closest<HTMLElement>('.session-tab-bar');
   if (!grip || !bar) return undefined;
-  // Chat header actions can sit beside the tab bar. Both read the same header state.
   const header = bar.closest<HTMLElement>('[data-chat-workspace-header]') ?? bar;
-  const doc = bar.ownerDocument;
+  const doc = header.ownerDocument;
   const view = doc.defaultView ?? window;
   const show = () => { header.dataset.gripShown = ''; };
   const hide = () => { delete header.dataset.gripShown; };
   const moved = (event: PointerEvent) => {
     if (!('gripShown' in header.dataset)) return;
-    const r = bar.getBoundingClientRect();
+    const r = header.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) hide();
   };
   const left = (event: PointerEvent) => { if (!event.relatedTarget) hide(); };
-  bar.addEventListener('pointerover', show);
+  header.addEventListener('pointerover', show);
   doc.addEventListener('pointermove', moved, true);
   doc.addEventListener('pointerout', left, true);
   view.addEventListener('blur', hide);
   return () => {
-    bar.removeEventListener('pointerover', show);
+    header.removeEventListener('pointerover', show);
     doc.removeEventListener('pointermove', moved, true);
     doc.removeEventListener('pointerout', left, true);
     view.removeEventListener('blur', hide);
@@ -133,7 +146,8 @@ function blockDragImage(blockId: string, title: string): HTMLElement | null {
     Object.assign(cell.style, { width: `${card.width * GHOST_SCALE}px`, height: `${rect.height * GHOST_SCALE}px` });
     ghost.appendChild(cell);
   }
-  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim() || '';
+  ghost.firstElementChild!.textContent = title || block.querySelector('[data-chat-workspace-title]')?.textContent?.trim()
+    || block.querySelector('[data-tab-active][data-tab-label]')?.getAttribute('data-tab-label') || '';
   block.ownerDocument.body.appendChild(ghost);
   return ghost;
 }

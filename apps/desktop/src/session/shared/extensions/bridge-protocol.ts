@@ -158,9 +158,9 @@ export const EXTENSION_ASSISTANT_RULES_API_VERSION = 45;
 // box in the page). Presentation only, as 51: an older host opens the one image.
 // 58: frame-bound, App-owned projection presentation, without granting input or surface authority.
 // 59: withdrawn (the preinstalled Files App's `files.annotateSelection`, and with 60 also 54/55's `files.sendSelection`).
-// 60 (file-selection.ts): an opened file carries its selection menu (the host's table: Copy · Cite · Send);
+// 60 (file-selection.ts): an opened file carries its selection menu (the host's table: Copy · Cite · Comment, wire `send`);
 // `files.showSelection({ file, places, text?, code?, rect } | null)` draws it in the page, moved in the same frame; Cite and
-// Send pressed there go to the host in the person's gesture — a draft, or the host's own box to send from.
+// Comment pressed there go to the host in the person's gesture — a draft, or the host's comment box, into the conversation's draft.
 // 61 (app-credentials.ts): `permissions.credentials` and `gugu.credentials.read(site, url, options?)` /
 // `.write(site, method, url, body?, options?)`: a request the host sends with the saved credential the person picked for the
 // App on that website, in the declared header; answers `{ status, data, headers }`. A computer's pages only.
@@ -177,7 +177,19 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 65 (app-credentials.ts): `gugu.credentials.choose(site, { hint?, help? })` opens the host's dialog, in the person's click, to
 // pick one of their saved credentials for the App on that website or save a new one (`hint`: what to save; `help`: the https
 // page that makes one); answers `{ chosen }`. `typeof gugu.credentials.choose` tells an older host.
-export const EXTENSION_API_VERSION = 65;
+// 66: `gugu.showSession(id, { orChatWith })`: a session not on this computer or in its task list opens that agent's private
+// chat instead (`orChatWith`: the agent's id, as a tool call's `gugu/agent` gives it). From an App surface (the strip over
+// another App's window) the call also brings gugu's window forward first, as a banner's click does. An older host ignores
+// `orChatWith` and answers `not-found`, and opens the session without bringing gugu forward. Desktop only: the phone has no surfaces
+// and answers `not-found` as before.
+// 67 (app-files-core): `files.replace(file, content, { expectedVersion })` takes a text or JSON document too — its next
+// version, refused (`content-changed`) when the text changed since that version, nothing written; and `files.create` takes
+// no `contentType`: a file's name is its format. An older host refuses a document (`live-text-file`).
+// 68 (app-context-menu.ts): `showContextMenu` with `file`, `selection?` and `place?` is the host's file menu, the App's `items`
+// after it (@@@file-content-menu). An older host draws the App's rows alone.
+// 69 (extension-programs.ts): an agent's tool call to a program carries `_meta['gugu/agentFace']`, that agent's face at a public
+// address (the backend's `face` function). An older host sends no such key.
+export const EXTENSION_API_VERSION = 69;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -770,22 +782,6 @@ export type ExtensionHostEvent =
    * tool. Handed over verbatim to the background page and every live view of the extension.
    */
   | { type: 'programNotification'; server: string; method: string; params?: unknown };
-
-/** What `notify` takes. Title and body are shown under the extension's name. */
-export interface ExtensionNotificationRequest {
-  title: string;
-  body?: string;
-  /** A later banner with the same tag replaces this one instead of stacking. */
-  tag?: string;
-  /** Handed back verbatim on click. JSON-serialisable. */
-  data?: unknown;
-  /**
-   * What a click opens, as the call names it (真源原则 13 — never where the page that posts it is): one of this App's
-   * tabs in a session (`tab` defaults to its first), the App in a chat's panel, or a file where it lives. None: the
-   * App's own page, as a link naming none.
-   */
-  open?: { session: string; tab?: string } | { chat: string } | { file: unknown };
-}
 
 /** The background page's own preload argument: its `gugu` has the background's members, not a page's (`VerbFacts.only`). */
 export const BACKGROUND_PAGE_ARG = '--gugu-app-background';

@@ -1,11 +1,12 @@
+import type { ArchivedSessionRef } from '@shared/core/sessions/sessions';
 import { openRuntimeFork, runtimeFork, type RuntimeFork } from './session-life-forks';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { archiveSession, restoreSession } from './archiveSession';
+import { permanentlyDeleteSessions } from './permanently-delete-session';
 import { dehydrateSession } from './dehydrateSession';
 import { getSessions } from './getSessions';
 import { getSessionsForProject } from './getSessionsForProject';
 import { getUnarchivedSession } from './getUnarchivedSession';
-import { convertAutomationSession } from './convert-automation-session';
 import { forkSession } from './fork-session';
 import { getOutline } from './session-outline';
 import { hydrateSession } from './hydrateSession';
@@ -47,6 +48,9 @@ export const sessionController = createRPCController({
   // spec session-graph:UI 上没有恢复入口(owner 2026-09-11),但接口在 —— 归档不是删除,
   // 「数据回得来」这件事必须有代码作证。摆不摆入口是另一个决定。
   restoreSession,
+  // owner 2026-11-26:「已归档」里的永久删除,只删已归档的行;一条失败不拦别的,回执里逐条说清。
+  permanentlyDeleteSessions: (targets: ArchivedSessionRef[], options?: { withChildren?: boolean }) =>
+    permanentlyDeleteSessions(targets, options),
   // #7103 起任务失败到界面之前按层分:咕咕这一侧的只交原因码,harness 自己说的照原话(startupFailureForUser)。
   hydrateSession: (projectId: string, sessionId: string) =>
     hydrateSession(projectId, sessionId).catch((error: unknown) => {
@@ -59,7 +63,6 @@ export const sessionController = createRPCController({
   // 人在侧栏把一条会话拖到另一条上 = 挂到它下面:与 agent 的 `session_set_parent` 同一个动作(校验、落库、事件都在
   // setSessionParent 里)。同样在 child 所在的机器上做 —— agent 那边由宿主按 child 的地址转,人这边由会话页按 child 的机器选线。
   setSessionParent,
-  convertAutomationSession,
   getUnarchivedSession,
   getSessionsForProject,
   markSessionSeen,

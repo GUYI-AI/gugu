@@ -82,6 +82,8 @@ function channelProbeBundle(
             name: 'gugu',
             url: 'http://127.0.0.1:44100/native-channel-probe',
             authorizationEnv: probeAuthorizationEnv,
+            // The host tags Gugu's own server, and `antigravity` picks its chat-leg channel by that tag.
+            owner: 'gugu',
           },
         ]
       : [],
@@ -1796,6 +1798,14 @@ describe('pluginRegistry', () => {
               expect(key, `${d.metadata.id} vendor platform key`).toMatch(/^(darwin|linux|win32)-(x64|arm64)(-musl)?$/);
             }
             expect(option.registry, `${d.metadata.id} vendor-manifest has no npm source`).toBeUndefined();
+            continue;
+          }
+          if (target.backend.kind === 'github-release') {
+            expect(target.backend.repo, `${d.metadata.id} github repo`).toMatch(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
+            for (const key of Object.keys(target.backend.assets)) {
+              expect(key, `${d.metadata.id} asset platform key`).toMatch(/^(darwin|linux|win32)-(x64|arm64)(-musl)?$/);
+            }
+            expect(option.registry, `${d.metadata.id} github-release has no npm source`).toBeUndefined();
             continue;
           }
           const executables = Object.entries(target.backend.executables);

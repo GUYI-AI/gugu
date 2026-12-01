@@ -54,14 +54,14 @@ export default {
   },
   "feature": {
     "split": {
-      "title": "Drag sessions into split panes",
-      "body": "Drag a session from the list or a tab to the edge of your workspace.",
+      "title": "Drag agents into split panes",
+      "body": "Drag an agent from the list or a tab to the edge of your workspace.",
       "captions": {
-        "0": "Hold a session in the left-hand list",
+        "0": "Hold an agent in the left-hand list",
         "1": "Drag it to the right edge of the workspace",
         "2": "Release to open a split pane",
-        "3": "Compare both sessions side by side",
-        "4": "You can also drag a session tab",
+        "3": "Compare both agents side by side",
+        "4": "You can also drag an agent tab",
         "5": "Release the tab to open another pane"
       }
     },

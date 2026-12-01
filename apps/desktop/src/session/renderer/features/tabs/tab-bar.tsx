@@ -5,6 +5,8 @@ import { Button } from '@renderer/lib/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
+import { useBlockFrameGrip } from '@renderer/app/block-frame-context';
+import { RESTORE_LANE_FOLLOWER } from '@renderer/lib/components/titlebar/shell-restore-lane';
 import { isStripOverflowing, readStripTabs, wheelToHorizontal, type StripTabEntry } from './tab-bar/tab-overflow';
 import { readRendererPlatform, shellRestoreLane, WINDOW_CONTROL_BAR_HEIGHT_PX } from '@/lib/window-chrome';
 import { PaneContext, usePaneContext } from '@renderer/features/tabs/pane-context';
@@ -20,7 +22,7 @@ export const TabBar = observer(function TabBar({
   actionsSlot,
   reserveShellRestoreLane,
   leadingReservePx,
-  leadingSlot,
+  frameStart,
   toolsOnly = false,
   leadingTabsSlot,
   selectedTabId,
@@ -32,8 +34,8 @@ export const TabBar = observer(function TabBar({
   tabTrailingSlot?: ReactNode;
   /** 左端还要让出多宽(单独成窗时让开 mac 的红绿灯)。见 <TabStripShell>。 */
   leadingReservePx?: number;
-  /** 页签条最左那一点:一块左上那条放 ⋮⋮(按住整块走),见 <TabStripShell>。 */
-  leadingSlot?: ReactNode;
+  /** 这条是一块的第一条:最左那一点放这一块的 ⋮⋮,见 <TabStripShell>。 */
+  frameStart?: boolean;
   /** Fixed pane-level controls aligned to the far edge of the bar. */
   actionsSlot?: ReactNode;
   /** 这条页签条是不是贴着主内容区左缘(左边再无聊天栏/分栏)。见 <TabStripShell>。 */
@@ -90,9 +92,13 @@ export const TabBar = observer(function TabBar({
     motion.current?.revealActiveTab();
     measure();
     if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
+    // A resize is measured in a task after the frame, ❌ in the observer: there an earlier observer of the same delivery (a
+    // panel's frame) has just written styles, and reading the strip's scroll width laid the whole page out again for them,
+    // in every frame of a fold. After the frame the layout is the one just drawn.
+    let later = 0;
+    const observer = new ResizeObserver(() => { later ||= window.setTimeout(() => { later = 0; measure(); }); });
     observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); window.clearTimeout(later); };
   }, [tabCount, toolsOnly]);
 
   // 竖着拨滚轮也横着走(VS Code 的贴条);原生 wheel 监听才能 preventDefault(React 的是 passive)。
@@ -135,7 +141,7 @@ export const TabBar = observer(function TabBar({
       actionsSlot={returnBack || exitFullscreen ? <div data-tabbar-actions="" className="flex h-full shrink-0 items-center">{exitFullscreen}{returnBack}{actionsSlot}</div> : actionsSlot}
       reserveShellRestoreLane={reserveShellRestoreLane}
       leadingReservePx={leadingReservePx}
-      leadingSlot={leadingSlot}
+      frameStart={frameStart}
     >
       <TabStripMotion ref={motion} scroller={scrollContainerRef} order={stripOrder.join('\0')} activeTabId={selectedTabId ?? pane.activeTabId}>
       {leadingTabsSlot}
@@ -194,8 +200,8 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
  *    页签和它装的内容切断,那正是改版前「像分段控件、不像页签」的根。
  *  · 左内缩 12px 不是随手取的:活动页签的左耳朵要往外探 9px(见 index.css .session-tab-ears),
  *    而滚动区是 overflow-x-auto 的裁剪盒 —— 小于 9px,首个页签的耳朵会被切掉。
- *  · 这条带的左端可能贴着另一层 chrome:侧栏收起时,主内容区左上角浮着那枚
- *    「展开侧栏」按钮(零高度浮层里的 absolute 元素,**不占版面**)。所以最左那条页签条要
+ *  · 这条带的左端可能贴着另一层 chrome:一块的内层栏收起时,那一块正文左上角浮着那枚
+ *    「展开内层栏」按钮(absolute 元素,**不占版面**)。所以那一块最左那条页签条要
  *    `reserveShellRestoreLane` —— ❌ 别所有分栏都留,中间那些左边是聊天栏或拖拽把手,留了就在版面中间开一道洞。
  */
 export const TAB_STRIP_LEADING_PX = 12;
@@ -219,22 +225,22 @@ export function TabStripShell({
   actionsSlot,
   reserveShellRestoreLane,
   leadingReservePx = 0,
-  leadingSlot,
+  frameStart = false,
   testId,
-  restWidth,
+  restNarrow,
 }: {
   /**
    * 这条页签条在轨道上跟着边走时,它落定后的宽度:窄不窄按它判,❌ 按移动中每一帧画出来的宽度判(否则半路越过门槛,
-   * 右端那组控制在动画中途变样)。不在轨道上时不给,照常量整条。
+   * 右端那组控制在动画中途变样)。不在轨道上时不给,照常量整条。只给「窄不窄」:给宽度的话,拖动时每一格都是新值,整条重渲染。
    */
-  restWidth?: number;
+  restNarrow?: boolean;
   /** 左端还要让出多宽:单独成窗的那条页签条就是标题栏,mac 的红绿灯压在它左端。 */
   leadingReservePx?: number;
   /**
-   * 页签条最左那一点(⋮⋮):摆在第一枚页签左边的留白里,❌ 不挤动页签 —— 那 12px 留白本来就在
-   * (首个页签的耳朵要它),拖柄就住在它里面;侧栏收起、让位那枚钮时,它贴着让出来的那一截的右端。
+   * 这条是一块的第一条(@@@block-frame):最左那一点放这一块的 ⋮⋮(它的框给的,BlockFrame),摆在第一枚页签左边的留白里,
+   * ❌ 不挤动页签 —— 那 12px 留白本来就在(首个页签的耳朵要它);那一块的内层栏收起、让位那枚钮时,它贴着让出来的那一截的右端。
    */
-  leadingSlot?: ReactNode;
+  frameStart?: boolean;
   /** 放不下时的「全部页签」菜单;在滚动区外面,不跟着滚。 */
   overflowSlot?: ReactNode;
   scrollerRef?: RefObject<HTMLDivElement | null>;
@@ -251,20 +257,25 @@ export function TabStripShell({
   /** 取证用的名字。引擎那条不需要(它由 .session-tab-bar 定位),草稿那条要能与面板空态区分。 */
   testId?: string;
 }) {
-  const leading = Math.max(
-    TAB_STRIP_LEADING_PX,
-    reserveShellRestoreLane ? shellRestoreLane(readRendererPlatform()) : 0,
-    leadingReservePx
-  );
+  // The strip's leading room. The restore lane's share comes and goes with its button (--shell-restore-lane-shown, written on this
+  // strip, home-column.tsx @@@inner-fold-motion): through its block's column fold the first tab slides over, ❌ jumps.
+  const base = Math.max(TAB_STRIP_LEADING_PX, leadingReservePx);
+  const lane = reserveShellRestoreLane ? shellRestoreLane(readRendererPlatform()) : 0;
+  const grip = useBlockFrameGrip();
+  const leadingSlot = frameStart ? grip : null;
+  const baseCss = base === TAB_STRIP_LEADING_PX ? `var(--tab-strip-edge, ${TAB_STRIP_LEADING_PX}px)` : `${base}px`;
+  const leading = lane > base ? `(${baseCss} + (${lane}px - ${baseCss}) * var(--shell-restore-lane-shown, 1))` : baseCss;
   // 整条多宽:窄了挂标记,右端控制先让位(TAB_STRIP_NARROW_PX)。ResizeObserver,❌ 定时量。
   const barRef = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const bar = barRef.current;
     if (!bar || typeof ResizeObserver === 'undefined') return;
-    const measure = () => setNarrow(bar.getBoundingClientRect().width < TAB_STRIP_NARROW_PX);
-    measure();
-    const observer = new ResizeObserver(measure);
+    // The size the observer delivers, ❌ the box read again: an earlier observer in the same delivery may have written
+    // styles (a panel's frame), and reading the box here laid the whole page out again for it.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow((entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width) < TAB_STRIP_NARROW_PX);
+    });
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
@@ -273,14 +284,14 @@ export function TabStripShell({
       ref={barRef}
       // 页签条的空白处拖窗口,三个平台、每种块都一样(项目块、对话块、App 块原先这里什么都没有);
       // 页签、按钮这些可交互的东西由 index.css 的 @@@4259 规则默认退订,照常能点。
-      className="session-tab-bar relative flex shrink-0 items-stretch justify-between bg-tab-strip [-webkit-app-region:drag]"
+      className={cn('session-tab-bar relative flex shrink-0 items-stretch justify-between bg-tab-strip [-webkit-app-region:drag]', lane > base && RESTORE_LANE_FOLLOWER)}
       data-testid={testId}
-      data-strip-narrow={(restWidth === undefined ? narrow : restWidth < TAB_STRIP_NARROW_PX) ? '' : undefined}
+      data-strip-narrow={(restNarrow ?? narrow) ? '' : undefined}
       style={{
         height: `var(--tab-strip-height, ${WINDOW_CONTROL_BAR_HEIGHT_PX}px)`,
         // The plain edge is a variable (default 12px, the first tab's ears): a strip without ears (the tool card's) sets its own.
         // A split block's handle sits at the strip's start: the strip gives it its lane (--block-grip-lane, index.css).
-        paddingInlineStart: `calc(${leading === TAB_STRIP_LEADING_PX ? `var(--tab-strip-edge, ${TAB_STRIP_LEADING_PX}px)` : `${leading}px`} + var(--block-grip-lane, 0px))`,
+        paddingInlineStart: `calc(${leading} + var(--block-grip-lane, 0px))`,
       }}
       onClick={onClick}
     >
@@ -319,7 +330,7 @@ export function TabStripShell({
       {leadingSlot ? (
         <div
           className="absolute inset-y-0 flex items-center justify-center"
-          style={{ insetInlineStart: `${leading - TAB_STRIP_LEADING_PX}px`, width: `${TAB_STRIP_LEADING_PX}px` }}
+          style={{ insetInlineStart: lane > base ? `calc(${base - TAB_STRIP_LEADING_PX}px + ${lane - base}px * var(--shell-restore-lane-shown, 1))` : `${base - TAB_STRIP_LEADING_PX}px`, width: `${TAB_STRIP_LEADING_PX}px` }}
           data-tabstrip-leading=""
         >
           {leadingSlot}

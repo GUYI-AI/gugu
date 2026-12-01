@@ -13,4 +13,4 @@
 - 动词各要哪个能力、要不要手势:`apps/desktop/src/session/shared/extensions/bridge-protocol.ts` 的 `BRIDGE_VERBS`。
 
 产品契约见 product spec;结构与防线见 [架构](../design/session-extensions-architecture.md);
-上架见 [发布到市场](publishing-an-extension.md)。
+上架见 [发布到市场](https://github.com/GUYI-AI/gugu-apps#publish-a-local-app)。

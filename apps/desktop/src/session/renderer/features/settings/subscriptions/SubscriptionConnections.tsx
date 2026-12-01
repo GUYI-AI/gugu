@@ -13,7 +13,7 @@ import { useSurfaceModal } from '@renderer/lib/modal/modal-surface'
 import { Button } from '@renderer/lib/ui/button'
 import { SelectItem } from '@renderer/lib/ui/select'
 import { AgentHomeRow } from './AgentHomeRow'
-import { ConnectionSettingsRows } from './ConnectionSettingsRows'
+import { AccountSignInRow, ConnectionSettingsRows } from './ConnectionSettingsRows'
 import { Input } from '@renderer/lib/ui/input'
 import {
   Dialog,
@@ -39,7 +39,7 @@ import { useLibraryHost } from '@renderer/features/library/library-host'
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import { forceRefreshHarnessModelCatalog } from '@renderer/lib/stores/use-harness-model-catalog'
 import { harnessModelCredential } from '@renderer/lib/stores/agent-replicas'
-import { resolveSignInMethod } from '../agents-page/agent-account'
+import { agentSignsInOnly, resolveSignInMethod } from '../agents-page/agent-account'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
 import { useAgentSignIn } from '../agents-page/use-agent-sign-in'
 import { dropIfNeverSignedIn } from './drop-unsigned-connection'
@@ -433,7 +433,17 @@ export function SubscriptionConnections({
           agent={agent} machine={machine} account={accountMethod} vendorKey={false}
           onCreated={connection => { setModelAccountId(connection.id); onCreated(connection) }} onCliSignIn={signInCli}
           modelAccount={{ connectionId: modelAccountId, onLogin: () => { if (modelAccountId) signIn(modelAccountId) }, onClose: modelAccount.onClose, onBusyChange: modelAccount.onBusyChange }}
-        /> : settingsRows ? (
+        /> : settingsRows && agentSignsInOnly(agent) ? (
+        <AccountSignInRow
+          agentId={agent.id}
+          name={agent.name}
+          description={description}
+          signedIn={cli.row?.status === 'signed-in'}
+          canSignIn={!!cli.row?.canSignIn}
+          onSignIn={signInCli}
+          embedded={embedded}
+        />
+      ) : settingsRows ? (
         <ConnectionSettingsRows
           signIn={currentSignIn || undefined}
           connections={listed}

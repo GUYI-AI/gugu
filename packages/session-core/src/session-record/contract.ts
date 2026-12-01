@@ -149,8 +149,11 @@ export type RecordBoundary = { messageId?: string } & (
   | { kind: 'turn_end'; stopReason?: 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' }
   /** 被打断（用户 ESC、进程被杀）。 */
   | { kind: 'turn_aborted' }
-  /** 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said. */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string });
+  /**
+   * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
+   * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   */
+  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -607,6 +610,9 @@ export const AGENT_SESSION_ACTIONS = [
   'project_remove_device', 'project_restore_device', 'project_prepare_device', 'project_bind_folder',
 ] as const;
 
+/** An explicit session_spawn chat_id that leaves the child outside any chat. */
+export const NOT_IN_ANY_CHAT = 'not_in_any_chat';
+
 export type AgentSessionActionName = (typeof AGENT_SESSION_ACTIONS)[number];
 export const SESSION_DETAILS_BATCH_SIZE = 32;
 /** Previews read at the same time inside one get_many batch: bounded (never the unbounded per-row Promise.all), but enough to overlap file reads with parsing. */
@@ -707,7 +713,8 @@ export type UnreachedMachine = { deviceId: string | null; label: string | null; 
  * 界面上**不摆不存在的档**（@@@permission-three-modes 那条规矩）：摆一个按下去必失败的
  * 选择器，比不摆更糟。
  */
-export type SessionOptionChoice = { id: string; name: string; description?: string; disabled?: boolean; reviewByHaiku?: boolean };
+export type SessionOptionChoice = { id: string; name: string; description?: string; disabled?: boolean; reviewByHaiku?: boolean;
+  reviewer?: { label: string; kind: 'platform' | 'connection' } };
 
 export type SessionOptionGroup = {
   selected: string | null;
@@ -870,7 +877,10 @@ export type SessionpageScheduleDigest = {
   nextAt: string | null;
   /** 下一个要回来的那条的标题;只剩没送到的就是那一条的。 */
   title: string;
-  /** 有一条最近一次没送到:失败,或错过(机器关着过了点 / 上一次还没跑完);带它自己的标题(未必是下一个那条)。 */
+  /**
+   * 有一条最近一次没送到:失败,或错过(机器关着过了点 / 上一次还没跑完);带它自己的标题(未必是下一个那条)。
+   * 只给手机在只剩它时写一句中性的「未送达」;❌ 拿它在行上画 ⚠ —— 行上的标志只说 agent 此刻怎样。
+   */
   attention: { kind: 'failed' | 'missed'; title: string } | null;
 };
 
@@ -974,7 +984,8 @@ export type SessionpageSessionCreateModels = {
   /** Canonical native permission choices for this exact connection and model. */
   permissionOptions?: SessionOptionGroup | null;
   /** Verified on this model and selected host executable; absent on old/unknown hosts. */
-  autoReview?: { model: string; disabled?: boolean; reviewByHaiku?: boolean };
+  /** `reason`: a message key saying why Auto mode is off, when `disabled`. */
+  autoReview?: { model: string; disabled?: boolean; reason?: string; reviewByHaiku?: boolean; reviewer?: { label: string; kind: 'platform' | 'connection' } };
   customModels?: CustomModelConnection[];
   modelProtocols?: readonly ModelProtocol[];
   customModel?: { modelOptional?: true; convertFrom?: readonly ModelProtocol[] };

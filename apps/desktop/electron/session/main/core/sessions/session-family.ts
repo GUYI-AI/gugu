@@ -100,7 +100,8 @@ async function sessionGraph(options: {
  * 只顺着没归档的会话找(已经归档的那一支不再往下)。
  */
 export async function familyOf(
-  rootId: string
+  rootId: string,
+  options: { includeArchived?: boolean } = {}
 ): Promise<{ members: FamilyMember[]; unreached: UnreachedMachine[] }> {
   const [root] = await db
     .select({ createdAt: sql<string>`strftime('%Y-%m-%dT%H:%M:%SZ', ${sessions.createdAt})` })
@@ -108,7 +109,8 @@ export async function familyOf(
     .where(eq(sessions.id, rootId))
     .limit(1);
   // 现问:几秒前问过的那份可能漏了那台机器上刚派出来的子会话,收的时候不能漏下它。
-  const { nodes: all, unreached } = await sessionGraph({ includeArchived: false, since: root?.createdAt ?? null, fresh: true });
+  // 永久删除从已归档里删,子树本来就是归档的 ⇒ 要连已归档的一起找(归档只顺着没归档的那一支走)。
+  const { nodes: all, unreached } = await sessionGraph({ includeArchived: options.includeArchived ?? false, since: root?.createdAt ?? null, fresh: true });
 
   const found: FamilyMember[] = [];
   const seen = new Set([rootId]);
@@ -225,7 +227,7 @@ export async function setSessionParent(
 ): Promise<{ parent_session_id: string | null; not_reached: string[] }> {
   const { parent, not_reached } = await resolveSessionParent(childId, parentId);
   const [row] = await db
-    .select({ projectId: sessions.projectId, config: sessions.config, isPinnedToSidebar: sessions.isPinnedToSidebar })
+    .select({ projectId: sessions.projectId, config: sessions.config })
     .from(sessions)
     .where(eq(sessions.id, childId))
     .limit(1);
@@ -234,13 +236,10 @@ export async function setSessionParent(
   // 旧写法 `spawnedByRemote.nested` 也是一个父会话事实,改了父会话就不能让它再被读出来。
   const { parentRemote: _previous, ...config } = row.config ?? ({} as NonNullable<typeof row.config>);
   const spawnedByRemote = config.spawnedByRemote ? { ...config.spawnedByRemote, nested: undefined } : undefined;
-  // #2548 only a top-level session is pinned to the sidebar (setSessionPinnedToSidebar): becoming a child unpins it.
-  const unpin = parentId !== null && row.isPinnedToSidebar === 1;
   await db
     .update(sessions)
     .set({
       parentSessionId,
-      ...(unpin ? { isPinnedToSidebar: 0 } : {}),
       config: {
         ...config,
         ...(spawnedByRemote ? { spawnedByRemote } : {}),
@@ -252,7 +251,7 @@ export async function setSessionParent(
   events.emit(sessionChangedChannel, {
     sessionId: childId,
     projectId: row.projectId,
-    changes: { parentSessionId: parentId, ...(unpin ? { isPinnedToSidebar: false } : {}) },
+    changes: { parentSessionId: parentId },
   });
   return { parent_session_id: parentId, not_reached };
 }

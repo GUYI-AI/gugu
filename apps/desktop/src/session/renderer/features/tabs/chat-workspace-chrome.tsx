@@ -1,7 +1,8 @@
 import { useDndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Maximize2, Minimize2, PanelRight } from '@/lib/icons';
+import { PanelToggleIcon } from '@/components/PanelToggleIcon';
+import { Maximize2, Minimize2 } from '@/lib/icons';
 import { Button } from '@renderer/lib/ui/button';
 import { cn } from '@renderer/utils/utils';
 import { openPanelItem } from '../chats/chat-tabs/chat-layouts';
@@ -14,7 +15,7 @@ import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { PaneProvider } from './pane-context';
 import type { PaneLayoutStore } from './pane-layout-store';
-import { TabBar, TabStripShell } from './tab-bar';
+import { TAB_STRIP_NARROW_PX, TabBar, TabStripShell } from './tab-bar';
 import { CHAT_TOOL_COMPACT_HEADER_MAX_WIDTH_PX } from './chat-tool-geometry';
 import { ChatWorkspaceTabContext } from './chat-workspace-context';
 import type { CutEdge, CutEdgeRelay } from './chat-workspace-edge';
@@ -23,7 +24,6 @@ import { PANEL_LANDED_PX } from '@renderer/lib/layout/panel-track';
 export type ChatWorkspaceChromeProps = {
   actions: ReactNode;
   addTab: ReactNode;
-  leading?: ReactNode;
   reserveShellRestoreLane?: boolean;
   leadingReservePx?: number;
   embedded?: boolean;
@@ -33,7 +33,7 @@ export type ChatWorkspaceChromeProps = {
 const CAPSULE_BAR_STYLE = { '--tab-strip-height': '56px', '--tab-strip-inset-start': '0px', '--tab-strip-inset-end': '0px', '--tab-strip': 'var(--bg)', '--color-tab-strip': 'var(--bg)' } as CSSProperties;
 
 export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
-  layout, edge, actions, addTab, leading, reserveShellRestoreLane, leadingReservePx, embedded = false,
+  layout, edge, actions, addTab, reserveShellRestoreLane, leadingReservePx, embedded = false,
 }: ChatWorkspaceChromeProps & { layout: PaneLayoutStore; edge?: CutEdgeRelay }) {
   const { translate } = useSessionMessages();
   const panes = layout.chatWorkspacePanes;
@@ -81,12 +81,14 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   }, [dragging, embedded, focused, layout, mode]);
   const chatColumn = useRef<HTMLDivElement>(null);
   const toolColumn = useRef<HTMLDivElement>(null);
-  // Divided, the conversation strip's width at rest: its look (narrow or not) follows it, ❌ the width drawn mid-move.
-  const [chatRest, setChatRest] = useState<number>();
+  // Divided, whether the conversation strip is narrow at rest: its look follows its width at rest, ❌ the width drawn mid-move.
+  // Only narrow or not is kept: a width would be a new value on every frame of a move or a drag, a render each, and each render
+  // reads the workspace's style again (the layout effect below).
+  const [chatRestNarrow, setChatRestNarrow] = useState<boolean>();
   const tools = panes?.tools;
   // The tools on their way off (hidden): their tabs leave with their page (@@@leaving-panes), ❌ before it.
-  const leaving = mode === 'hidden' && !!tools && !layout.narrow && layout.isPaneShown(tools.paneId);
-  const divided = (mode === 'split' || leaving) && !!tools && !layout.narrow;
+  const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
+  const divided = (mode === 'split' || leaving) && !!tools;
   const toolsFirst = divided && layout.groups[0] === tools;
   // Side by side with the tools on the right, the conversation and the tools are two cards (index.css): each card gives half
   // the gutter out of its slot, and the conversation's slot ends in the divider's pixel.
@@ -110,7 +112,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
         const open = Math.min(from, to) < PANEL_LANDED_PX ? Math.max(from, to) : drawn;
         if (toolNode) Object.assign(toolNode.style, { left: `${drawn - open}px`, width: `${open}px` });
         if (chatNode) chatNode.style.marginInlineStart = `${drawn}px`;
-        setChatRest(extent - open);
+        setChatRestNarrow(extent - open < TAB_STRIP_NARROW_PX);
       } else if (toolCard) {
         // @@@card-head-width - the cards' heads ride the same edge as their bodies, in the same frame (the edge is written as
         // the track draws the slots): the conversation's head ends where its card does (its slot less the divider's pixel —
@@ -124,11 +126,11 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
         for (const card of [chatNode, chatCard]) if (card) card.style.marginRight = `${gap}px`;
         if (chatNode) chatNode.style.flex = `0 0 ${drawn - divider - gap}px`;
         if (toolNode) Object.assign(toolNode.style, { left: `${drawn - 1}px`, width: `calc(100% - ${toolsStart}px - var(--chat-card-half-gap))` });
-        setChatRest(Math.min(from, to));
+        setChatRestNarrow(Math.min(from, to) < TAB_STRIP_NARROW_PX);
       } else {
         if (chatNode) chatNode.style.flex = `0 1 ${drawn}px`;
         if (toolNode) Object.assign(toolNode.style, { left: `${drawn}px`, width: `calc(100% - ${toolsStart}px)` });
-        setChatRest(Math.min(from, to));
+        setChatRestNarrow(Math.min(from, to) < TAB_STRIP_NARROW_PX);
       }
     };
     // The gap goes with this run (the next one writes its own): the card may have lost [data-chat-card] by then.
@@ -138,35 +140,32 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     }
     if (chatNode) Object.assign(chatNode.style, { flex: '', marginInlineStart: '' });
     if (toolNode) Object.assign(toolNode.style, { left: '', width: '' });
-    setChatRest(undefined);
+    setChatRestNarrow(undefined);
     return undefined;
-  });
+    // Run again when what is placed changes (the columns, the card, the side the tools are on), ❌ on every render: each run
+    // reads the workspace's style, which mid-move or mid-drag restyled the page in the middle of the frame.
+  }, [edge, panes, tools, mode, divided, toolsFirst, toolCard, leaving]);
   if (!panes || !mode) return null;
   const { chat } = panes;
   const tab = chat.pane.resolvedTabs.find(({ tabId }) => tabId === layout.primaryChatTabId);
   const Title = tab && chat.pane.registry.has(tab.kind) ? chat.pane.registry.get(tab.kind).TabBarItem : null;
   const full = mode === 'full';
   const toolsShown = full || mode === 'split' || leaving;
-  const sharedStrip = full || mode === 'split' && layout.narrow;
-  const chatActive = layout.activePaneId === chat.paneId;
-  const leadingProps = { leadingSlot: leading, reserveShellRestoreLane, leadingReservePx };
+  const leadingProps = { frameStart: true, reserveShellRestoreLane, leadingReservePx };
   // The capsule row (no tools shown beside it, also while they go off; nothing merged): every button floats at its top right,
   // the block's and the view's in one row.
   const floating = !full && mode !== 'split';
 
-  const conversationTab = tab && Title ? <PaneProvider group={chat} passive isFocusedPane={chatActive}>
-    <ChatWorkspaceTabContext.Provider value={{ role: 'conversation', layout }}>
-      <Title tab={{ ...tab, pairRole: undefined, isActive: sharedStrip ? chatActive : tab.isActive }} host={chat.pane} ctx={chat.pane.ctx} />
-    </ChatWorkspaceTabContext.Provider>
-  </PaneProvider> : null;
-  const chatTitle = !sharedStrip && (
+  // The tools' full view is one row, the tools' strip: no conversation head over it (the way back is 「退出完整视图」 or the
+  // page's own 「返回对话」); the block's grip leads the strip and its buttons end the row.
+  const chatTitle = !full && (
     // 第 16 版 #8:对话自己的那条页签条只剩一颗浮动胶囊(设计稿 .capbar 56 高 / .capsule 居中);在工具旁边它仍是这颗胶囊,❌ 页签。
     // Beside the tools as a card its width is placed on the cut's edge (place, above); else it fills the row.
     <div ref={chatColumn} data-chat-workspace-chat-header="" data-chat-card-head={toolCard ? '' : undefined}
       className={toolCard ? 'min-w-0 flex-none' : 'min-w-0 flex-1'} style={CAPSULE_BAR_STYLE}>
       <PaneProvider group={chat} passive isFocusedPane={layout.activePaneId === chat.paneId}>
         <ChatWorkspaceTabContext.Provider value={{ role: 'capsule', layout }}>
-          <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : actions} restWidth={divided ? chatRest : undefined}>
+          <TabStripShell {...(!toolsFirst ? leadingProps : {})} actionsSlot={floating ? undefined : <div ref={measureCapsuleActions} className="flex">{actions}</div>} restNarrow={divided ? chatRestNarrow : undefined}>
             {tab && Title ? <Title tab={tab} host={chat.pane} ctx={chat.pane.ctx} /> : null}
           </TabStripShell>
         </ChatWorkspaceTabContext.Provider>
@@ -182,16 +181,15 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const actionRow = (
     <TabBarActionRow>
       {mode === 'empty' && <PaneProvider group={chat} passive isFocusedPane>{addTab}</PaneProvider>}
-      {tabsVisible && tools && !sharedStrip && (
+      {tabsVisible && tools && (
         <Button size="icon-sm" variant="ghost" title={maximize} aria-label={maximize} onClick={() => layout.setChatToolLayout('full')}>
           <Maximize2 className="size-3.5" />
         </Button>
       )}
       {tools && (tabsVisible || mode === 'hidden') && (
         <Button size="icon-sm" variant="ghost" title={toggleLabel} aria-label={toggleLabel} aria-pressed={tabsVisible}
-          className="aria-pressed:bg-row-selected aria-pressed:text-foreground"
           onClick={() => layout.setChatToolLayout(tabsVisible ? 'hidden' : 'split')}>
-          <PanelRight className="size-3.5" />
+          <PanelToggleIcon side="right" open={tabsVisible} className="size-3.5" />
         </Button>
       )}
       {full && (
@@ -203,14 +201,13 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     </TabBarActionRow>
   );
   const toolTabs = toolsShown && tools && (
-    <div ref={toolColumn} className={divided ? 'absolute inset-y-0 flex' : 'flex min-w-0 flex-1'} data-chat-tool-strip={divided ? '' : undefined}>
+    <div ref={toolColumn} className={divided ? 'absolute inset-y-0 flex' : 'flex min-w-0 flex-1'} data-chat-tool-strip="">
       <div className="min-w-0 flex-1">
-        <PaneProvider group={tools} passive isFocusedPane={!sharedStrip || !chatActive}>
+        <PaneProvider group={tools} passive isFocusedPane={layout.isPaneShown(tools.paneId)}>
           <ChatWorkspaceTabContext.Provider value={{ role: 'tool', layout }}>
-            <TabBar toolsOnly tabTrailingSlot={addTab}
-              leadingTabsSlot={sharedStrip ? conversationTab : undefined}
-              selectedTabId={sharedStrip ? chatActive ? tab?.tabId : tools.pane.resolvedActiveTabId : undefined}
-              {...(toolsFirst || sharedStrip ? leadingProps : {})} />
+            {/* While the conversation shows in their place, none of the tools' tabs is the selected one. */}
+            <TabBar toolsOnly tabTrailingSlot={addTab} selectedTabId={layout.isPaneShown(tools.paneId) ? undefined : tab?.tabId}
+              {...(toolsFirst || full ? leadingProps : {})} />
           </ChatWorkspaceTabContext.Provider>
         </PaneProvider>
       </div>
@@ -219,8 +216,7 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
     </div>
   );
   return (
-    <div ref={header} className={sharedStrip ? 'flex min-w-0 shrink-0 bg-tab-strip' : 'relative flex min-w-0 shrink-0'} data-chat-workspace-header={mode}
-      data-chat-tool-cards={toolCard ? '' : undefined} data-chat-tool-shared={toolsShown && sharedStrip ? '' : undefined}>
+    <div ref={header} className="relative flex min-w-0 shrink-0" data-chat-workspace-header={mode} data-chat-tool-cards={toolCard ? '' : undefined}>
       {/* Clipped (the tools' tabs ride their page in from the edge); the cards' half-pixel rings may show past it. */}
       <div className={cn('flex min-w-0 flex-1', divided && 'relative overflow-clip', toolCard && '[overflow-clip-margin:1px]')}>
         {toolsFirst && toolTabs}
@@ -231,19 +227,20 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
           float at the top right as one row and take no width, so the capsule centres on the whole card. Beside tools or
           merged into one strip they share the row. The tools going off (hidden, still on the track) take their strip with them
           but not these buttons: they are the header's from the frame the tools are hidden, ❌ after they land. */}
-      {floating ? <div ref={measureFloatingActions} className="absolute inset-y-0 right-0 flex" data-chat-capsule-actions="">
+      {floating ? <div ref={measureCapsuleActions} className="absolute inset-y-0 right-0 flex" data-chat-capsule-actions="">
         <div className="flex [--tabbar-actions-edge-gap:0px]">{actions}</div>{actionRow}
-      </div> : !toolCard && actionRow}
+      </div> : !toolCard && <>{full && actions}{actionRow}</>}
     </div>
   );
 });
 
 /**
- * The capsule row's floating buttons take no width, so the capsule centred on the card could run under them in a narrow
- * block. Their width is written on the header (--capsule-actions-lane); the capsule's layer keeps that much clear on its right
- * (index.css .conversation-capsule-layer): centred while there is room, never under a button.
+ * The capsule is centred on the whole card, so it could run under the block's buttons on its right in a narrow card (they
+ * float on the capsule row, or sit at the end of the card's head beside the tools). Their width is written on the header
+ * (--capsule-actions-lane); the capsule's layer keeps that much clear on its right (index.css .conversation-capsule-layer):
+ * centred while there is room, never under a button.
  */
-function measureFloatingActions(row: HTMLDivElement | null): (() => void) | undefined {
+function measureCapsuleActions(row: HTMLDivElement | null): (() => void) | undefined {
   const header = row?.closest<HTMLElement>('[data-chat-workspace-header]');
   if (!row || !header || typeof ResizeObserver === 'undefined') return undefined;
   const write = () => header.style.setProperty('--capsule-actions-lane', `${row.getBoundingClientRect().width}px`);

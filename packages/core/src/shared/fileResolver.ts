@@ -46,6 +46,11 @@ export interface FileRevision {
   host_online?: boolean
   relative_path?: string
   temporary_transfer?: boolean
+  /**
+   * For a reference with no version (the file as it is now): the moment its content last changed, the stamp a writer names
+   * to replace it (gugu-dev#1865). An opaque string, never a Date (it is exact to the microsecond).
+   */
+  updated_at?: string
   /** Actual workspace metadata kept at publication in the existing local revision index. */
   workspace?: { path: string; parent_id: string | null; created_at: string | null; updated_at: string | null; created_by: string | null; source_message_ids: string[] }
 }
@@ -67,6 +72,17 @@ export class FileReadRevokedError extends Error {
   constructor(readonly reason: 'access' | 'revision' | 'gone' | 'expired') { super(reason === 'gone' || reason === 'expired' ? reason : 'File access or revision changed during download') }
 }
 /**
+ * The server's refusal of a read (access withdrawn, the file gone, expired or missing, the version moved on, bytes that are
+ * not the version's): bytes already shown are taken down. Anything else (offline, a timeout, a 5xx) says nothing about them.
+ */
+export function isFileReadRefusal(error: unknown): boolean {
+  return error instanceof FileReadRevokedError || error instanceof MissingFileObjectError || isFileIntegrityError(error)
+}
+/** Of those, the ones that refuse this reader the version (access withdrawn, the file gone or expired): it is forgotten. */
+export function isFileAccessRefusal(error: unknown): boolean {
+  return error instanceof FileReadRevokedError && error.reason !== 'revision'
+}
+/**
  * A file's sha256 is its uploader's claim (the server names the object after it and never hashes it). Bytes that do not
  * match the pinned sha are refused whole: nothing is delivered, saved or shown.
  */
@@ -77,6 +93,24 @@ export class FileIntegrityError extends Error {
 /** Across a process or native boundary (Electron invoke, a Capacitor plugin) only the message arrives: it carries the code. */
 export function isFileIntegrityError(error: unknown): boolean {
   return error instanceof FileIntegrityError || error instanceof Error && error.message.includes('integrity_failed')
+}
+/**
+ * A file read's failure as a plain value, for a read run in another process (main for the desktop renderer): what the
+ * reader branches on (the class of a revocation or a missing object, an HTTP status, a code, the message) survives.
+ */
+export type FileReadFailure = { name: string; message: string; reason?: string; status?: number; code?: string }
+export function fileReadFailure(error: unknown): FileReadFailure {
+  const { message = String(error), reason, status, code } = (error ?? {}) as Partial<FileReadFailure>
+  const name = error instanceof FileReadRevokedError ? 'FileReadRevokedError' : error instanceof MissingFileObjectError ? 'MissingFileObjectError'
+    : error instanceof Error ? error.name : 'Error'
+  return { name, message, ...(typeof reason === 'string' ? { reason } : {}), ...(typeof status === 'number' ? { status } : {}), ...(typeof code === 'string' ? { code } : {}) }
+}
+export function fileReadError(failure: FileReadFailure): Error {
+  if (failure.name === 'FileReadRevokedError') return new FileReadRevokedError(failure.reason as FileReadRevokedError['reason'])
+  if (failure.name === 'MissingFileObjectError') return new MissingFileObjectError()
+  const error = Object.assign(new Error(failure.message), { ...(failure.status !== undefined ? { status: failure.status } : {}), ...(failure.code !== undefined ? { code: failure.code } : {}) })
+  if (failure.name === 'AbortError') error.name = 'AbortError'
+  return error
 }
 /** How long an agent's read waits for bytes their sender is still uploading before saying so. */
 export const ATTACHMENT_PENDING_WAIT_MS = 8_000
@@ -100,8 +134,8 @@ export interface FileBytes {
   dispose(): Promise<void>
   /** Bytes returned before the server acknowledged the read: this settles that acknowledgement. */
   readonly acknowledged?: Promise<void>
-  /** Read from this machine's own disk: they are already here, so nothing keeps another copy of them. */
-  readonly here?: true
+  /** The private file these bytes were read into, on this machine's disk (never handed out). */
+  readonly path?: string
 }
 export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   status: 'ready'
@@ -112,8 +146,6 @@ export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   stream(): AsyncIterable<Uint8Array>
   /** Opened with `showFirst`: rejects (FileReadRevokedError) when what was read must be taken down. Otherwise already settled by the first read. */
   acknowledgement?(): Promise<void>
-  /** Once read: whether its bytes came from this machine's own disk (`FileBytes.here`). */
-  fromDisk?(): Promise<boolean>
   dispose(): Promise<void>
   /** `store`: into the shared file store (`fileStoreDirectory`): read-only, one sha once. */
   saveTo?(directory: string, name: string, store?: boolean): Promise<SavedFile>
@@ -132,12 +164,18 @@ export type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired
  * for a while — the line is stuck, and the read picks up where it stopped once they flow again; the next report clears it.
  */
 export type FileProgress = (done: number, total: number, stalled?: true) => void
-export type FileContext = { ref: FileRef; actor: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
+/** `reader`: whom a read goes for when it goes as this device's owner (`actor`), an agent's read of a file held here. */
+export type FileContext = { ref: FileRef; actor: FileActor; reader?: FileActor; signal?: AbortSignal; download?: true; progress?: FileProgress }
 export interface FileProviders {
   saveTo?(revision: FileRevision, context: FileContext, directory: string, name: string, store?: boolean): Promise<SavedFile>
   download?(revision: FileRevision, context: FileContext, sink: import('./fileCipher').FileSink): Promise<FileBytes>
-  /** Must check the current account, device and project binding locally, before any cloud lookup. */
-  local(context: FileContext): Promise<{ revision: FileRevision; open(): Promise<FileBytes> } | null>
+  /** This machine's own bytes of a sha (its store, a version it holds, its file cache), verified, without the network. */
+  here?(sha256: string, context: FileContext): Promise<FileBytes | null>
+  /**
+   * This device's own version, from its records alone (never a lookup): checks the current account, device and project
+   * binding locally. `authorized`: the version a metadata lookup named, checked against them even when the records lack it.
+   */
+  local(context: FileContext, authorized?: FileRevision): Promise<{ revision: FileRevision; open(): Promise<FileBytes> } | null>
   metadata(context: FileContext): Promise<FileMetadata>
   managed(revision: FileRevision, context: FileContext): Promise<FileBytes>
   /** Only an already-held owner SSH link. Null means unavailable; ACL/integrity failures must throw. */
@@ -176,8 +214,9 @@ export function parseFileMetadata(value: unknown, ref?: FileRef): FileMetadata {
   if (row.status === 'gone') return { status: row.status, sha256: row.sha256 ?? null }
   if (row.status === 'expired') return { status: row.status, sha256: row.sha256 ?? null, ...(row.preview ? { preview: row.preview } : {}) }
   if (row.status !== 'ready') throw new Error('Invalid file metadata')
-  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer } = row
-  const revision = { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer }
+  const { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer, updated_at } = row
+  const revision = { source, item_id, version, chat_id, file_name, content_type, size_bytes, sha256, width, height, preview, host_device_id, host_project_id, host_account_id, host_label, host_online, relative_path, temporary_transfer,
+    ...(typeof updated_at === 'string' && ref && 'item_id' in ref && ref.version === undefined ? { updated_at } : {}) }
   if (source === 'managed-object' && sha256 === null && row.bucket_id === 'chat-media' && typeof row.object_name === 'string' && row.object_name &&
     ref && 'message_id' in ref && row.message_id === ref.message_id) {
     Object.assign(revision, { legacy_object: Object.freeze({ bucket_id: 'chat-media', object_name: row.object_name, message_id: row.message_id }) })
@@ -199,12 +238,15 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
     finally { await source.dispose() }
   }
   if (local) return consume(await local.open())
+  // Bytes this machine already has are read here: nothing is signed or fetched for them.
+  const kept = revision.sha256 ? await providers.here?.(revision.sha256, context) : null
+  if (kept) return consume(kept)
   if (revision.source !== 'managed-object' && context.actor.accountId === revision.host_account_id) {
     // The file's own id, however it was asked for (a message, an attachment): this device keeps versions by item. Without it
     // an agent's read of a file on this very disk would miss, and go up to the cloud and back as a temporary transfer.
     const ref = revision.item_id ? Object.freeze({ item_id: revision.item_id, version: revision.version! }) : context.ref
-    const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }) }
-    const here = await providers.local(own)
+    const own = { ...context, ref, actor: Object.freeze({ accountId: context.actor.accountId, actorId: context.actor.accountId }), reader: context.actor }
+    const here = await providers.local(own, revision)
     if (here && sameRevision(here.revision, revision)) return consume(await here.open())
     context.signal?.throwIfAborted()
     const ssh = await providers.ssh(revision, own)
@@ -218,14 +260,21 @@ export async function openFileBytes(providers: FileProviders, revision: FileRevi
 export function createFileResolver(providers: FileProviders) {
   function resolveFile(ref: FileRef, actor: FileActor, options: { localOnly: true; purpose?: 'file'; signal?: AbortSignal }): Promise<ResolvedFile | null>
   function resolveFile(ref: FileRef, actor: FileActor, options: { purpose: 'preview'; metadata?: FileMetadata; signal?: AbortSignal }): Promise<ResolvedPreview>
-  function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true }): Promise<ResolvedFile>
-  async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
+  /**
+   * `lastKnown`: the version the caller already holds (a message's file, a version it read before). When this machine has
+   * its bytes they are read at once, as this machine's own bytes are, and the server is asked once, behind them
+   * (`acknowledgement`): expiry and revocation are not all pushed. A reader that shows them takes them down only if the
+   * server refuses (`isFileReadRefusal`). Not here: the file is resolved as ever.
+   */
+  function resolveFile(ref: FileRef, actor: FileActor, options?: { purpose?: 'file'; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision }): Promise<ResolvedFile>
+  async function resolveFile(ref: FileRef, actor: FileActor, options: { purpose?: 'file' | 'preview'; metadata?: FileMetadata; localOnly?: boolean; signal?: AbortSignal; progress?: FileContext['progress']; showFirst?: true; lastKnown?: FileRevision } = {}): Promise<ResolvedFile | ResolvedPreview | null> {
     if (!actor.accountId || !actor.actorId) throw new Error('File reader is not signed in')
     fileRefKey(ref)
     const cancellation = new AbortController()
     const context: FileContext = { ref: Object.freeze({ ...ref }), actor: Object.freeze({ ...actor }), signal: options.signal, ...(options.progress ? { progress: options.progress } : {}) }
     context.signal?.throwIfAborted()
-    const local = await providers.local(context)
+    // Which version is current is the server's to say: this device's records answer a named version, a message's, or a probe.
+    const local = options.localOnly || !('item_id' in ref && ref.version === undefined) ? await providers.local(context) : null
     if (options.localOnly && !local) return null
     if (local && (local.revision.source !== 'local' || local.revision.host_account_id !== context.actor.accountId)) throw new Error('Local file is not owned by this account')
     // A message supplies display metadata only. Full-file reads always re-resolve authorization.
@@ -236,7 +285,9 @@ export function createFileResolver(providers: FileProviders) {
     if (projected && projected.status !== 'ready') return unavailable(projected)
     if (projected?.status === 'ready' && 'item_id' in ref && (projected.revision.item_id !== ref.item_id ||
       ref.version !== undefined && projected.revision.version !== ref.version)) throw new Error('File preview reference changed')
-    const metadata = local ? { status: 'ready' as const, revision: local.revision } : projected ?? await providers.metadata(context)
+    const known = !local && options.purpose !== 'preview' && options.lastKnown?.sha256 ? options.lastKnown : undefined
+    const kept = known ? await providers.here?.(known.sha256!, context) ?? null : null
+    const metadata = local ? { status: 'ready' as const, revision: local.revision } : kept ? { status: 'ready' as const, revision: known! } : projected ?? await providers.metadata(context)
     if (metadata.status !== 'ready') return unavailable(metadata)
     const revision = Object.freeze({ ...metadata.revision })
     requireFileRevision(revision)
@@ -248,13 +299,28 @@ export function createFileResolver(providers: FileProviders) {
       context.signal?.throwIfAborted()
       if (disposed) throw new Error('File handle is disposed')
     }
-    const open = () => openFileBytes(providers, revision, context, local);
+    /**
+     * Bytes of a version the caller knew, read here without asking: the one question, whether that version still stands.
+     * Asked once, at the handle's start, under no reader's signal: a page closed or a handle let go before the answer
+     * still hears a refusal.
+     */
+    const stillStands = async () => {
+      const now = await providers.metadata({ ...context, signal: undefined }).catch((error: unknown) => {
+        throw [403, 404].includes((error as { status?: number } | null)?.status ?? 0) ? new FileReadRevokedError('access') : error
+      })
+      if (now.status === 'missing') throw new MissingFileObjectError()
+      if (now.status === 'gone' || now.status === 'expired') throw new FileReadRevokedError(now.status)
+      if (now.status === 'ready' && (now.revision.sha256 !== revision.sha256 || now.revision.size_bytes !== revision.size_bytes)) throw new FileReadRevokedError('revision')
+    }
+    const standing = kept ? stillStands() : undefined
+    standing?.catch(() => undefined)
+    const open = async (): Promise<FileBytes> => kept ? { ...kept, acknowledged: standing } : openFileBytes(providers, revision, context, local)
     const get = () => opened ??= open().then(async file => {
       try {
         check()
         if (file.size !== revision.size_bytes) throw new Error('File snapshot size changed')
-        // Only a reader that can take its display down reads before the acknowledgement.
-        if (!options.showFirst) { await file.acknowledged; check() }
+        // Only a reader that can take its display down reads before the acknowledgement; this machine's own bytes are read.
+        if (!options.showFirst && !kept) { await file.acknowledged; check() }
         return file
       } catch (error) { await file.dispose(); throw error }
     })
@@ -267,6 +333,7 @@ export function createFileResolver(providers: FileProviders) {
       if (bytes.byteLength !== length) throw new Error('File snapshot length changed')
       return bytes
     }
+    if (kept) get().catch(() => undefined) // held from now, so a handle disposed unread lets them go
     const dispose = async () => {
       if (disposed) return
       disposed = true
@@ -283,10 +350,10 @@ export function createFileResolver(providers: FileProviders) {
         return revision.source === 'managed-object' && revision.content_type.startsWith('video/') ? load() : image ??= load()
       } }
     }
-    return { status: 'ready', purpose: 'file', reader: context.actor, revision, read, dispose, acknowledgement: async () => { await (await get()).acknowledged },
-      fromDisk: async () => (await opened?.catch(() => undefined))?.here === true,
+    return { status: 'ready', purpose: 'file', reader: context.actor, revision, read, dispose, acknowledgement: async () => { await (standing ?? (await get()).acknowledged) },
       ...(providers.saveTo ? { saveTo: async (directory: string, name: string, store?: boolean) => {
         check()
+        if (standing) await standing // a saved copy cannot be taken back
         try { return await providers.saveTo!(revision, context, directory, name, store) }
         finally { await dispose() }
       } } : {}),

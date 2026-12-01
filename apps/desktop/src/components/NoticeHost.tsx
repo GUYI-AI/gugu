@@ -4,13 +4,14 @@ import { Toaster } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { readEffectiveHostTheme, subscribeToHostTheme } from '@renderer/lib/theme/host-theme'
 import { readAuxLayers, subscribeAuxLayers } from '@renderer/app/aux-layers'
-import { persistentNotices, type PersistentNotice } from '@/lib/notices'
+import { isInboxNotice, persistentNotices, type PersistentNotice } from '@/lib/notices'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { AlertTriangle, ChevronLeft, ChevronRight, CheckCircle2, Info, X } from '@/lib/icons'
 import { Button } from './ui/Button'
 import { IconButton } from './ui/IconButton'
 import './notice-host.css'
 import { useNoticeComposerAnchor } from './notice-host-position'
+import { StripHover } from './notice-strip-hover'
 
 const CHANGED = 'gugu:notice-host-changed'
 let hostSeq = 0
@@ -80,18 +81,22 @@ export function NoticeHost({ closeLabel, embedded = false }: { closeLabel?: stri
   const offset = anchor && { bottom: anchor.bottom }
   return (
     <>
-      <Toaster
-        className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
-        style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
-        position="bottom-center"
-        visibleToasts={1}
-        offset={offset}
-        mobileOffset={offset}
-        theme={theme}
-        toastOptions={toastOptions}
-      />
+      <StripHover toasterId={undefined}>
+        <Toaster
+          className={anchor ? 'gugu-notices gugu-notices-above-composer' : 'gugu-notices'}
+          style={anchor && ({ '--gugu-notice-center': `${anchor.center}px` } as React.CSSProperties)}
+          position="bottom-center"
+          visibleToasts={1}
+          offset={offset}
+          mobileOffset={offset}
+          theme={theme}
+          toastOptions={toastOptions}
+        />
+      </StripHover>
       {popOuts.map(({ layer, toasterId }) => createPortal(
-        <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} theme={theme} toastOptions={toastOptions} />, layer, toasterId))}
+        <StripHover toasterId={toasterId}>
+          <Toaster id={toasterId} className="gugu-notices" position="bottom-center" visibleToasts={1} theme={theme} toastOptions={toastOptions} />
+        </StripHover>, layer, toasterId))}
       <NoticeDeck />
     </>
   )
@@ -103,7 +108,7 @@ const TIER_ICON = { error: AlertTriangle, warning: AlertTriangle, success: Check
 function NoticeDeck() {
   const { t } = useTranslation('common')
   const all = useSyncExternalStore(persistentNotices.subscribe, persistentNotices.read, persistentNotices.read)
-  const list = all.filter((notice) => !notice.deferred)
+  const list = all.filter((notice) => !isInboxNotice(notice))
   const [pick, setPick] = useState<string>()
   if (list.length === 0) return null
   // 停在用户翻到的那一张;它没了(或还没翻过)就露最新进来的那张。

@@ -81,15 +81,21 @@ export function TrackCut({
   const itemsFor = useRef(items);
   itemsFor.current = items;
   const sharesNow = (): readonly number[] => (typeof sharesFor.current === 'function' ? sharesFor.current(span()) : sharesFor.current);
+  /** The children's minimums, shrunk alike when together they do not fit the cut: each child keeps its part, ❌ runs off it. */
+  const minsNow = () => {
+    const mins = itemsFor.current.map((item) => item.min);
+    const fit = Math.min(1, span() / Math.max(1, mins.reduce((sum, min) => sum + min, 0)));
+    return mins.map((min) => min * fit);
+  };
   /** Each child's px: its share, but at least its minimum, taken from those above theirs (a narrow cut). */
   const sizes = () => {
     const whole = span();
-    const now = itemsFor.current;
-    const px = now.map((item, at) => (whole * (sharesNow()[at] ?? 0)) / 100);
-    const short = now.reduce((sum, item, at) => sum + Math.max(0, item.min - px[at]), 0);
-    const spare = now.reduce((sum, item, at) => sum + Math.max(0, px[at] - item.min), 0);
+    const mins = minsNow();
+    const px = mins.map((_, at) => (whole * (sharesNow()[at] ?? 0)) / 100);
+    const short = mins.reduce((sum, min, at) => sum + Math.max(0, min - px[at]), 0);
+    const spare = mins.reduce((sum, min, at) => sum + Math.max(0, px[at] - min), 0);
     const give = spare > 0 ? Math.min(1, short / spare) : 0;
-    return px.map((value, at) => Math.max(now[at].min, value - Math.max(0, value - now[at].min) * give));
+    return px.map((value, at) => Math.max(mins[at], value - Math.max(0, value - mins[at]) * give));
   };
   // A child at nothing has no divider after it (the pixel is its neighbour's). A pane is laid out at its drawn size in
   // every frame of a move.
@@ -127,15 +133,19 @@ export function TrackCut({
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const measure = () => {
-      const next = axis === 'x' ? root.clientWidth : root.clientHeight;
+    const measure = (next: number) => {
       if (next === extent.current) return;
       extent.current = next;
       track.measure(next);
       track.jump(targets());
     };
-    measure();
-    const observer = new ResizeObserver(measure);
+    measure(axis === 'x' ? root.clientWidth : root.clientHeight);
+    // The size the observer delivers (the cut has no padding or scrollbar: its content box is its client box, rounded as
+    // clientWidth is), ❌ the box read again: in a panel's frame an earlier observer of the same delivery has written styles,
+    // and the read laid the whole page out again for them.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) measure(Math.round(axis === 'x' ? entry.contentRect.width : entry.contentRect.height));
+    });
     observer.observe(root);
     return () => observer.disconnect();
   }, [track]);
@@ -171,7 +181,8 @@ export function TrackCut({
     const px = sizes();
     const before = px.slice(0, at).reduce((sum, value) => sum + value, 0) + at;
     const pair = px[at] + px[at + 1];
-    const first = Math.min(pair - items[at + 1].min, Math.max(items[at].min, edge - before));
+    const mins = minsNow();
+    const first = Math.min(pair - mins[at + 1], Math.max(mins[at], edge - before));
     const next = [...now];
     const total = next[at] + next[at + 1];
     next[at] = whole > 0 ? (first / whole) * 100 : next[at];

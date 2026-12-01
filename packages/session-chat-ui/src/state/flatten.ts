@@ -59,7 +59,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  * makeUnitsView(c, a)           — combine committedUnits + activeUnits.
  */
 
-import { isDeliveryEnvelope, visibleDeliveryText } from '@gugu/core/local/agent/deliveryEnvelope';
+import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf, replyItems } from '@gugu/session-core/session-record/reply-process';
 import { CONVERSATION_BLOCK_GAP, CONVERSATION_UTTERANCE_GAP, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
@@ -193,19 +193,7 @@ export function flattenTier(
   previousRow?: RenderUnit,
 ): RenderUnit[] {
   const sentReplies = ctx.settled ? withSettledSentReplies : withSentReplies;
-  turns = turns.flatMap(turn => {
-    let changed = false;
-    const items = turn.items.flatMap((item): TranscriptTurn['items'] => {
-      if (item.kind !== 'message' || item.role !== 'user') return [item];
-      const text = visibleDeliveryText(item.text);
-      if (text === item.text) return [item];
-      changed = true;
-      return text === null ? [] : [{ ...item, text }];
-    });
-    // A notice with no visible response has no conversation row of its own.
-    if (changed && items.length === 0 && (!turn.outcome || turn.outcome.kind === 'done')) return [];
-    return [sentReplies(changed ? { ...turn, items } : turn, { allDestinations: ctx.agentConversation })];
-  });
+  turns = turns.map(turn => sentReplies(turn, { allDestinations: ctx.agentConversation }));
   // A turn the agent opened because one of its own tasks finished continues the turn before it (#2587).
   if (ctx.agentConversation) turns = joinContinuedTurns(conversationMessages(turns));
   // One send, drawn once. On the session page the call itself is drawn as the agent's words (agent-send, below), so the
@@ -559,6 +547,9 @@ export function flattenTier(
           replyRow = standIn
             ? emitConversationReply(reply, [], steps, undefined, { output: output.reply, activity: replyActivity })
             : emitConversationReply(reply, [], steps, replyActivity);
+        } else if (!output.stopReason && ops.length > 0 && ops.every(op => op.kind === 'row' && op.item.kind === 'compaction')) {
+          // A turn that only compacts is that one step, ❌ a header over it (owner 2026-11-30, option A).
+          emitOps(ops, turn.id);
         } else {
           processItem({ kind: 'turn-process', ...process, turnId: turn.id,
             ...(output.silent ? { silent: true } : {}),
@@ -666,7 +657,10 @@ export function flattenTier(
     }
 
     // A refused turn ends like a done one, but it is the turn a person most needs to step back from.
-    if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal')) {
+    // A turn stopped so the harness could take a new message draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
+    // so the messages on either side of it stay one group.
+    if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal')
+      && !(turn.outcome.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message')) {
       const prompt = turnPrompt(turn);
       processItem({
         kind: 'turn-outcome',
@@ -674,6 +668,8 @@ export function flattenTier(
         turnId: turn.id,
         outcome: turn.outcome,
         ...(prompt ? { prompt: prompt.text, promptItemId: prompt.itemId } : {}),
+        ...(turn.startedAt !== undefined ? { startedAt: turn.startedAt } : {}),
+        ...(turn.endedAt !== undefined ? { endedAt: turn.endedAt } : {}),
       });
     }
 

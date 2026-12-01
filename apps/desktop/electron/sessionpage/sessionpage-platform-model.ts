@@ -17,8 +17,8 @@ import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
 
 import type { Server } from 'node:http'
 import { randomUUID } from 'node:crypto'
-import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { access, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RuntimeAuthError, type AgentModelSelection, type RuntimeAuthProvider } from '@gugu/core'
 import type { AcpPlatformInjection } from '@gugu/session-core/acp'
@@ -72,6 +72,11 @@ import { quoteShellArg } from '../session/main/utils/shellEscape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from './platform-credential-proxy'
+import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import {
+  armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
+  type ClaudeReviewRunContext,
+} from '../session/main/core/agents/claude-reviewer'
 import { assertTeamTaskSession, readTeamModelContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from '../team-model-funding'
 import { requireRuntimeAuth } from '@gugu/core'
 
@@ -439,6 +444,9 @@ async function proxyPlatformRequest(
   await proxyPlatformCredentialRequest(request, response, {
     upstream: () => new URL(`${held.relayUrl.replace(/\/$/, '')}${suffix}${search}`),
     localOnlyHeaders: LOCAL_ONLY_REQUEST_HEADERS,
+    // The Auto mode reviewer the user picked on one of their own connections leaves here, under its alias.
+    divert: reviewDivert(sessionId, suffix, search, async (connectionId) =>
+      (await import('../session/main/core/agents/custom-models')).customReviewTarget(connectionId)),
     credential: async () => {
       const token = await credential()
       await tellCredentialRefusal(sessionId, null)
@@ -924,6 +932,15 @@ async function tellCredentialRefusal(sessionId: string, error: unknown): Promise
   }
 }
 
+/**
+ * A ticket with less than this left is replaced before a request leaves the relay. The gateway checks expiry only when
+ * a request is admitted, so the margin needs to cover the hop to the gateway plus what is left of the clock skew after
+ * `serverNow`, both well under a second; 60s also absorbs a slow replacement issue (one edge call, 0.3–1.2s measured)
+ * without the old ticket running out meanwhile. Against the default 900s lease it rotates nothing the half-life renewal
+ * would have kept.
+ */
+const CREDENTIAL_EXPIRY_MARGIN_MS = 60_000
+
 export async function credentialForRuntimeRequest(sessionId: string): Promise<string> {
   const held = activeAccessSessions.get(sessionId)
   if (!held?.credentialRoute) throw new Error('platform runtime credential session is not active')
@@ -936,9 +953,11 @@ export async function credentialForRuntimeRequest(sessionId: string): Promise<st
   }
 
   // The helper/relay is the last wall-clock check before a harness sends a request. A stale timer
-  // must never turn into a stale token: expiry and an observed renewal failure both rotate
-  // the lease before the token is returned to the harness.
-  if (!held.token || platformModelIsExpired(held.launch) || held.renewalFailedAt !== undefined) {
+  // must never turn into a stale token: a lease about to expire and an observed renewal failure both
+  // rotate it before the token is returned to the harness; the 401 replay is left for a lease the
+  // gateway voided early.
+  if (!held.token || platformModelIsExpired(held.launch, serverNow() + CREDENTIAL_EXPIRY_MARGIN_MS)
+    || held.renewalFailedAt !== undefined) {
     const usable = () => Boolean(held.token) && !platformModelIsExpired(held.launch)
     const backoff = activeIssueBackoff(sessionId, held.agentUserId, held.modelId ?? null)
     if (backoff) {
@@ -990,37 +1009,12 @@ export async function assertUserModelAllowed(
 ): Promise<void> {
   const model = modelId.trim()
   if (!model) return
-  const models = pluginRegistry.get(providerId)?.capabilities.models
-  const allowlist = models?.kind === 'selectable' ? models.userAllowlist : undefined
-  if (!allowlist) return
-  const configuredRoot = allowlist.envVar ? env[allowlist.envVar]?.trim() : undefined
-  const file = configuredRoot
-    ? join(configuredRoot, allowlist.file.split('/').at(-1)!)
-    : join(env.HOME?.trim() || homedir(), allowlist.file)
-  let document: unknown
-  try {
-    document = JSON.parse(await readFile(file, 'utf8'))
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-    throw new Error(
-      `无法读取用户设置 ${file}: `
-      + `${error instanceof Error ? error.message : String(error)}`,
-    )
-  }
-  let current: unknown = document
-  for (const segment of allowlist.pointer.slice(1).split('/')) {
-    current = current && typeof current === 'object' ? (current as Record<string, unknown>)[segment] : undefined
-  }
-  const availableModels = current
-  if (!Array.isArray(availableModels)) return
-  const allowed = availableModels.some((entry) => typeof entry === 'string' && entry.trim() === model)
-  if (!allowed) {
-    const pointer = allowlist.pointer.slice(1).split('/').filter(Boolean).join('.')
-    throw new Error(
-      `你的 ~/${allowlist.file} ${pointer} 排除了该模型 '${model}'。`
-      + '请移除该限制或在引擎设置中加入该模型。',
-    )
-  }
+  const allowlist = await readUserModelAllowlist(env, providerId)
+  if (!allowlist || allowlist.models.includes(model)) return
+  throw new Error(
+    `你的 ~/${allowlist.file} ${allowlist.pointer} 排除了该模型 '${model}'。`
+    + '请移除该限制或在引擎设置中加入该模型。',
+  )
 }
 /**
  * 会话页 claude **TUI** 会话的 settings 基线:关掉 agent view。
@@ -1064,26 +1058,6 @@ export function claudeTuiBaseSettingsFile(): Promise<string> {
       }
     })
   return claudeTuiBaseSettingsPromise
-}
-
-/**
- * claude TUI 会话 argv 上「为禁掉 agent view 而追加」的那一段 —— 单一出口(#3323)。
- *
- * 三种输入三种答案,每一条都有单测钉着:
- * - 平台会话:[]。禁用键已合进它的会话 settings 文档(claude 只认一个 `--settings`,追加第二个
- *   就是两份文档抢一个槽位)。
- * - 会话 argv 里已有用户自己的 `--settings`(会话页 Extra args 显式配置):[]。claude 对重复
- *   `--settings` 是 last-wins,追加我们的会把用户整份 settings 静默顶掉 —— 显式接管 settings 层
- *   的用户保住他的配置,代价是他的 agent view 维持他自己的设置。
- * - 其余(BYOK):挂进程级静态文档。
- */
-export async function claudeTuiSettingsArgs(
-  platform: Pick<SessionpagePlatformModel, 'settingsDocumentPath'>,
-  sessionArgs: readonly string[],
-): Promise<string[]> {
-  if (platform.settingsDocumentPath) return []
-  if (sessionArgs.includes('--settings')) return []
-  return ['--settings', await claudeTuiBaseSettingsFile()]
 }
 
 /**
@@ -1461,6 +1435,11 @@ export interface SessionpagePlatformModel {
    * 「字段加在这里还不够,schema 必须同时声明它」)。
    */
   switchableModels: readonly PlatformSwitchableModel[]
+  /**
+   * Claude's Auto mode verdict as this launch armed it from the ticket's switchable models; absent for other
+   * harnesses. The Chat UI menu takes it over the account catalog's verdict (`withLaunchedReview`).
+   */
+  autoReview?: ClaudeReviewRunContext
 }
 
 /** One entry of the switchable set: each model carries its OWN window and reasoning levels. */
@@ -1703,6 +1682,30 @@ type PlatformModelForSessionInput = {
  * to be in the environment, which is exactly the fallback the spec forbids.
  */
 export async function platformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
+  // @@@one-issue-per-session - every caller that mints a session's ticket comes through here, and several do so
+  // concurrently on one start (the early issue at identity binding and the capability injector's own resolve).
+  // Each sees no held lease and mints one; the later commit wins the held record while the process may carry the
+  // other, which nobody renews: it expires one TTL later and the gateway answers `Invalid token`. A concurrent
+  // caller with the same decision therefore joins the issue in flight; a different decision waits for it to settle
+  // and then runs its own (which releases the first, as a sequential restart would).
+  const decision = JSON.stringify([input.surface, input.providerId,
+    input.platformModel === undefined ? 'agent-default' : input.platformModel?.modelId ?? null])
+  for (let inFlight = issuesInFlight.get(input.sessionId); inFlight; inFlight = issuesInFlight.get(input.sessionId)) {
+    if (inFlight.decision === decision) return inFlight.pending
+    await inFlight.pending.catch(() => undefined)
+  }
+  const pending = issuePlatformModelForSession(input)
+  issuesInFlight.set(input.sessionId, { decision, pending })
+  try {
+    return await pending
+  } finally {
+    if (issuesInFlight.get(input.sessionId)?.pending === pending) issuesInFlight.delete(input.sessionId)
+  }
+}
+
+const issuesInFlight = new Map<string, { decision: string; pending: Promise<SessionpagePlatformModel> }>()
+
+async function issuePlatformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
   // 这条会话上不了咕咕额度的一切原因都在这一处变成原因码(#7103):往上递的只有码,原文进日志。
   const platform = await resolvePlatformModelForSession(input).catch((error: unknown) => {
     throw platformAccessStartError(error, { sessionId: input.sessionId, providerId: input.providerId })
@@ -1711,6 +1714,36 @@ export async function platformModelForSession(input: PlatformModelForSessionInpu
   // 抛了(网关不可达等)= 会话没起来,不记。
   recordModelSource(input.sessionId, platform.model ? 'gugu' : 'byok')
   return platform
+}
+
+/**
+ * The Auto mode reviewer of a Claude session on this ticket, and the verdict the menu shows for it.
+ * Picks and the review rule read the stable model id (what Settings store); the CLI is told the gateway alias,
+ * so the user's allowlist is matched on the alias. A null model = none: the session's settings remove Auto mode
+ * rather than name a reviewer the CLI would swap, and the verdict says so.
+ */
+async function platformLaunchReviewer(
+  sessionId: string,
+  mainModelId: string,
+  ticket: readonly { id?: string; alias: string; displayName: string }[],
+  membershipLocked: readonly string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ model: string | null; review: ClaudeReviewRunContext }> {
+  const models = ticket.map((entry) => ({ ...entry, id: entry.id || entry.alias }))
+  const aliasOf = (modelId: string) => models.find((entry) => entry.id === modelId)?.alias ?? modelId
+  const resolution = await resolveHostClaudeReviewer({
+    route: 'platform',
+    mainModel: mainModelId,
+    platformModels: platformReviewCandidates(models.map((entry) => ({
+      id: entry.id, displayName: entry.displayName, requiresMembership: membershipLocked.includes(entry.alias),
+    }))),
+    env,
+    cliModelName: (reviewer) => reviewer.kind === 'platform' ? aliasOf(reviewer.modelId) : reviewer.modelId,
+  })
+  const review = claudeReviewRunContext(resolution)
+  const reviewer = armReviewer(sessionId, resolution)
+  if (!reviewer) return { model: null, review }
+  return { model: resolution.ok && resolution.reviewer.kind === 'platform' ? aliasOf(reviewer) : reviewer, review }
 }
 
 async function resolvePlatformModelForSession(input: PlatformModelForSessionInput): Promise<SessionpagePlatformModel> {
@@ -1869,12 +1902,19 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     }, 'platform switchable set is empty — server returned no switchable_models; '
       + 'this session can only use its designated model')
   }
+  // Claude's Auto mode reviewer, armed in the settings document with the allowlist entry the CLI needs to honour it.
+  const launchReview = input.providerId === 'claude'
+    ? await platformLaunchReviewer(input.sessionId, selection?.source === 'platform' ? selection.modelId : launch.access.modelId ?? launch.access.model,
+      launch.access.switchableModels, launch.access.membershipLocked, env)
+    : undefined
+  const autoReviewModel = launchReview?.model
   const modelCapability = buildAcpModelCapability({
     dialect,
     engineId: input.providerId,
     model: launch.access.model,
     env,
     ...(switchableModels.length > 0 ? { platformModels: switchableModels } : {}),
+    ...(autoReviewModel !== undefined ? { autoReviewModel } : {}),
     platformAccess: {
       relayUrl: platformProvider.baseUrl.replace(/\/v1$/, ''),
       token: platformProvider.apiKey,
@@ -1999,6 +2039,7 @@ async function resolvePlatformModelForSession(input: PlatformModelForSessionInpu
     reasoningEfforts: launch.access.reasoningEfforts,
     modelCapability,
     switchableModels,
+    ...(launchReview ? { autoReview: launchReview.review } : {}),
   }
   platformClosureReleaseProofs.open(input.sessionId, launch.access.accessSessionId)
   if (credentialProxyRoute) credentialRoutes.set(credentialProxyRoute, input.sessionId)
@@ -2174,6 +2215,7 @@ export async function releasePlatformModelForSession(
     )
     return
   }
+  forgetReviewRoute(sessionId)
   await performPlatformRelease(platformClosureReleaseProofs, sessionId, held, {
     log,
     detachLive: () => { activeAccessSessions.delete(sessionId); relayPersistence?.sessions.remove(sessionId) },

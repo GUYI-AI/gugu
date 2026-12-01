@@ -77,6 +77,7 @@ export default {
     "confirming": "Confirming…",
     "confirmedSource": "Invitation source confirmed: {{code}}",
     "claimUnavailable": "This account cannot currently add an invitation source.",
+    "continueNote": "Continue confirms this invitation source. You can also leave it empty and add it later in Account.",
     "optionalNote": "Use Confirm invitation source after entering a code. You can continue without one and add it later in Account.",
     "condition": {
       "verified_login": "A friend counts after their first verified login and source confirmation.",
@@ -334,6 +335,10 @@ export default {
     "tourChoiceSub": "A one-minute introduction to the left sidebar.",
     "tourChoiceStart": "Start tour (1 min)",
     "tourChoiceSkip": "Skip tour",
+    "themeTitle": "Choose a theme",
+    "themeSub": "GitHub is the default. You can change it anytime in Settings → Interface.",
+    "themeSkip": "Skip",
+    "themeDone": "Done",
     "back": "Back",
     "stepCount": "{{current}} / {{total}}",
     "terminalLater": "Change it later in Settings → General",
@@ -346,7 +351,7 @@ export default {
   "assistantUi": {
     "thread": {
       "scrollToBottom": "Jump to latest",
-      "emptyTitle": "This task has no content yet",
+      "emptyTitle": "This agent has no content yet",
       "placeholder": "Reply…",
       "composerLabel": "Reply box",
       "dictate": "Voice input",
@@ -383,7 +388,7 @@ export default {
     },
   },
   "agentWatch": {
-    "title": "Machines & tasks",
+    "title": "Machines & projects",
     "backgroundWatch_one": "Gugu is monitoring 1 machine",
     "backgroundWatch_other": "Gugu is monitoring {{count}} machines",
     "projects": {
@@ -397,23 +402,23 @@ export default {
       "loading": "Loading machines…",
       "empty": "No machines under this account yet. Install Gugu on a computer and sign in with the same account. The machine will appear here.",
       "loadFailed": "Could not load the machine list",
-      "sessionCount_one": "{{count}} task",
-      "sessionCount_other": "{{count}} tasks",
+      "sessionCount_one": "{{count}} agent",
+      "sessionCount_other": "{{count}} agents",
       "online": "Online",
       "offline": "Offline"
     },
     "sessions": {
-      "loadFailed": "Could not load tasks",
+      "loadFailed": "Could not load agents",
       "actionFailed": "Action failed",
-      "tasks": "Tasks",
+      "tasks": "Agents",
       "menu": "More",
       "cancel": "Cancel",
-      "stop": "Stop current task",
+      "stop": "Stop current agent",
       "pinned": "Pinned",
-      "expandChildren_one": "Show 1 child task",
-      "expandChildren_other": "Show {{count}} child tasks",
-      "collapseChildren_one": "Hide 1 child task",
-      "collapseChildren_other": "Hide {{count}} child tasks",
+      "expandChildren_one": "Show 1 child agent",
+      "expandChildren_other": "Show {{count}} child agents",
+      "collapseChildren_one": "Hide 1 child agent",
+      "collapseChildren_other": "Hide {{count}} child agents",
       "notStarted": "Failed to start",
       "harnessUnsupported": "Cannot view here",
       "cannotOpen": "Cannot open here",
@@ -429,7 +434,7 @@ export default {
     },
     "output": {
       "machineOnly": "Opens only on the device",
-      "notOpened": "This session has not opened this file yet.",
+      "notOpened": "This agent has not opened this file yet.",
       "editedNotOpened": "The agent edited this file. Open it on your computer.",
       "fileMissing": "The file is no longer on the device.",
       "fileChanged": "The file changed while it was being read. Try again.",
@@ -457,8 +462,8 @@ export default {
       "outputTrimmed_one": "… {{count}} char omitted from this preview",
       "outputTrimmed_other": "… {{count}} chars omitted from this preview",
       "loading": "Loading the timeline…",
-      "waitingRecord": "Task started. Waiting for the first output…",
-      "empty": "This task has no content yet.",
+      "waitingRecord": "Agent started. Waiting for the first output…",
+      "empty": "This agent has no content yet.",
       "loadFailed": "Could not open the timeline",
       "reload": "Load again",
 
@@ -503,7 +508,7 @@ export default {
     "create": {
       "title": "Create agent",
       "pickMachine": "Choose machine",
-      "welcome": "Start a new task on {{machine}}",
+      "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
       "project": "Project",
       "harness": "Harness",
@@ -546,9 +551,9 @@ export default {
         "no_usable_harness": "No usable harness on this machine.",
         "pick_harness": "Select a usable harness first."
       },
-      "creating": "Creating the task on the device",
+      "creating": "Creating the agent on the device",
       "loadingOptions": "Reading available options on this machine",
-      "failed": "Could not create the task",
+      "failed": "Could not create the agent",
       "agentRuntimeMissing": "Gugu on the device is missing a component this agent needs. Update it and try again.",
       "failure": {
         "model-service-unreachable": "The device cannot reach the Gugu model service. Check its network, or use the agent's own model.",
@@ -559,7 +564,7 @@ export default {
         "folder-unavailable": "Could not open the project folder on the device. Check that it exists, or choose another project.",
         "attachment-missing": "Some attachments did not reach the device. Add them again and resend.",
         "machine-unreachable": "The device did not respond. Check that it is online and try again.",
-        "start-failed": "Could not start the task. Try again."
+        "start-failed": "Could not start the agent. Try again."
       },
       "optionsFailed": "Could not read the projects on this machine"
     },
@@ -584,10 +589,10 @@ export default {
       "unknownValue": "Unknown",
       "open": "Options",
       "close": "Close",
-      "title": "Task options",
+      "title": "Agent options",
       "loading": "Loading…",
-      "failed": "Could not change this task's options",
-      "none": "Nothing can be changed on this task right now.",
+      "failed": "Could not change this agent's options",
+      "none": "Nothing can be changed on this agent right now.",
       "mode": "Permission mode",
       "model": "Model",
       "effort": "Reasoning effort"
@@ -738,6 +743,12 @@ export default {
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "composerHints": "Composer hints",
+      "composerListeningHint": "Active-listening hints",
+      "composerListeningHintDescription": "Show actively listening agents who will be notified",
+      "composerMentionHint": "Mention hints",
+      "composerMentionHintDescription": "Show addressed recipients and when no agents are listening",
+
       "dark": "Dark",
       "language": "Language",
       "languageOptions": {
@@ -751,7 +762,7 @@ export default {
       "notificationsChatAria": "Enable chat message notifications",
       "notificationsChatDescription": "New direct messages, and group messages addressed to you",
       "notificationsEmpty": { "title": "No notifications yet", "hint": "Shows up here when an agent is waiting on you or hits an error." },
-      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents in projects are set on the Tasks page.",
+      "notificationsScope": "These settings cover Gugu messages only. Notifications for agents in projects are set on the Projects page.",
       "notificationsBlocked": "The system is blocking Gugu's notifications.",
       "notificationsBlockedAction": "Turn on in Device control",
       "notificationsSound": "Notification sound",
@@ -782,7 +793,7 @@ export default {
       "notificationsAndroidOpen": "Open settings",
       "notificationsTestRejectedMobile": "The system did not show the notification: Gugu does not have notification permission. Turn it on in Me → Device control → Notifications.",
       "terminal": "Allow starting agents in terminal (TUI) mode",
-      "terminalDescription": "When on, a new task lets you pick General or Terminal; General stays the default. Existing tasks are unchanged.",
+      "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
       "helpImproveDescription": "When something goes wrong, automatically send an error summary (error type, code location, version, system). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
@@ -798,7 +809,7 @@ export default {
     "guguNumberUnassigned": "Gugu ID not assigned",
     "my": "Me",
     "newAgent": "Create agent",
-    "newTask": "New task",
+    "newTask": "New agent",
     "apps": {
       "intro": "Apps installed on this phone from chat cards or the market. Apps built into Gugu are not listed.",
       "empty": "No Apps installed yet.",
@@ -831,7 +842,7 @@ export default {
       "passwords": "Passwords",
       "permissions": "Device control",
       "prompts": "Saved prompts",
-      "sessions": "Tasks",
+      "sessions": "Projects",
       "team": "Team",
       "subscriptions": "Subscriptions",
       "usage": "Usage"
@@ -989,7 +1000,7 @@ export default {
       "createInProgress": "An Agent is already being created. Reopen the creation page to view its progress.",
       "localAgentOnly": "The chat page can only create local Agents",
       "retryDeviceChanged": "You cannot switch devices while retrying this Agent creation",
-      "taskBridgeUnavailable": "Tasks cannot be opened in this environment"
+      "taskBridgeUnavailable": "The projects page cannot be opened in this environment"
     },
     "features": "Features",
     "feedback": "Send feedback",
@@ -1012,7 +1023,7 @@ export default {
     "messages": "Messages",
     "my": "Me",
     "newAgent": "Create agent",
-    "newTask": "New task",
+    "newTask": "New agent",
     "usage": "Usage",
     "sessionExpired": {
       "description": "Retrying automatically. Messages cannot be sent and agents cannot be created until the connection is restored.",
@@ -1026,13 +1037,13 @@ export default {
       "hostConnectionLost": "Task host connection lost. Reconnecting.",
       "hostUnreachable": "Cannot reach the task host. Make sure it is running, then reload.",
       "hostDisconnectedDescription": "The task page in the browser needs the local task host. Make sure pnpm dev:web started it, or open the address printed in the host log.",
-      "errorDescription": "Reloading will not affect saved tasks.",
-      "errorTitle": "The task page failed to start",
-      "loading": "Loading task page",
+      "errorDescription": "Reloading will not affect saved agents.",
+      "errorTitle": "The projects page failed to start",
+      "loading": "Loading projects page",
       "reload": "Reload"
     },
     "tasks": "Projects",
-    "sessionView": "Session",
+    "sessionView": "Agent",
     "apps": "Marketplace",
     "appDockFailed": "The left rail could not be changed",
     "moreApps": "More Apps",
@@ -1050,15 +1061,15 @@ export default {
       "unreachable": "Could not open system settings. Go to Settings → Apps → 咕咕 → Permissions and turn on Camera."
     },
     "toast": {
-      "agentCreateTimeout": "The task was created, but the Agent did not start in time. Open it from Tasks to retry.",
+      "agentCreateTimeout": "The agent was created, but did not start in time. Open it from Projects to retry.",
       "openChatFailed": "Could not open the chat. Check your connection and try again.",
       "qrUnrecognized": "This QR code is not recognized.",
       "scanCameraPermissionDenied": "Camera permission denied",
       "scanFailed": "Scan failed: {{reason}}",
       "scanUnknownFailure": "The scanner could not start",
       "shareNoGuguNumber": "{{name}} does not have a Gugu ID yet, so a card cannot be created.",
-      "shareUnavailable": "This task does not have an agent identity that can be shared yet.",
-      "taskCreated": "Task created",
+      "shareUnavailable": "This agent does not have an identity that can be shared yet.",
+      "taskCreated": "Agent created",
       "unownedAgentDm": "You cannot message someone else’s Agent privately. Work with it in a shared group."
     },
     "update": {

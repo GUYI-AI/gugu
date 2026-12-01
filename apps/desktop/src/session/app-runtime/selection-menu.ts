@@ -7,7 +7,7 @@ import { guguError, type GuguHost } from './host';
  * `gugu.files.showSelection` (API 60, file-selection.ts): the host's selection menu, drawn in this page from the table its
  * file came with (`files.open`), so it is where the selection is in the same frame — nothing asked of the host until a
  * press. Not while the pointer is still selecting; not while the selection is out of view. Copy is the host's clipboard;
- * Cite and Send hand the selection to the host in the person's gesture (`filesSelectionAction`).
+ * Cite and Comment (wire `send`) hand the selection to the host in the person's gesture (`filesSelectionAction`).
  */
 export function selectionMenuApi(host: GuguHost) {
   const menus = new Map<string, SelectionMenuItem[]>();
@@ -15,11 +15,13 @@ export function selectionMenuApi(host: GuguHost) {
   let shown: Shown | null = null;
   let menu: HTMLElement | null = null;
   let pressing = false;
+  // While the file menu (showContextMenu) is open: two menus never on screen at once.
+  let held = false;
 
   const draw = () => {
     menu?.remove();
     menu = null;
-    if (!shown || pressing) return;
+    if (!shown || pressing || held) return;
     const items = menus.get(selectionFileKey(shown.file));
     if (!items?.length) return;
     const current = shown;
@@ -54,6 +56,12 @@ export function selectionMenuApi(host: GuguHost) {
   };
 
   return {
+    /** The file menu opened: the selection menu goes until the page tells a selection again, as a host preview's goes on a press. */
+    hold() {
+      held = true;
+      draw();
+      return () => { held = false; shown = null; };
+    },
     /** The table an opened file came with, kept for its selections on this page. */
     remember(entry: unknown, items: SelectionMenuItem[] | undefined) {
       if (items) menus.set(selectionFileKey(fileRefOf(entry)), items);

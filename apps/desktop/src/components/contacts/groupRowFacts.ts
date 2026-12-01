@@ -8,7 +8,7 @@ import type { DisplayIdentity } from '@/lib/displayIdentity'
 import { useChatStore } from '../../store/chatContext'
 import { useDevicesStore } from '../../store/devicesContext'
 
-// 通讯录群行与群资料要的那几样事实:谁在里面、绑的哪个项目文件夹、最近一次动静。全是客户端已有的:
+// 通讯录群行与群资料要的那几样事实:谁在里面、绑的哪些项目文件夹、最近一次动静。全是客户端已有的:
 // 会话行(活动时刻、未读:同会话列表一个口径,叫到你的数 + 其余新消息的灰点)、身份目录(成员是人还是 Agent —— 会话列表保证 member_user_ids 的身份都在)、
 // 设备 store 上各台机器记在账号上的项目(chatId → 项目)。❌ 再读一次。
 
@@ -25,22 +25,27 @@ export type GroupRowFacts = {
   humans: number
   agents: number
   /** 设备 store 还没读到项目 = null(不画,❌ 说「未绑定」)。 */
-  project: GroupProject | null
+  projects: readonly GroupProject[]
 }
 
-export function projectsByChat(devices: readonly Device[]): Map<string, GroupProject> {
-  const byChat = new Map<string, GroupProject>()
+export function projectsByChat(devices: readonly Device[]): Map<string, GroupProject[]> {
+  const byChat = new Map<string, GroupProject[]>()
   for (const device of devices) {
     for (const project of device.projects ?? []) {
-      if (project.chatId && !byChat.has(project.chatId)) byChat.set(project.chatId, { device, project })
+      if (!project.chatId) continue
+      const bound = byChat.get(project.chatId) ?? []
+      if (!bound.some((item) => item.device.device_id === device.device_id && item.project.localProjectId === project.localProjectId)) {
+        bound.push({ device, project })
+      }
+      byChat.set(project.chatId, bound)
     }
   }
   return byChat
 }
 
-export function useGroupProject(chatId: string): GroupProject | null {
+export function useGroupProjects(chatId: string): readonly GroupProject[] {
   const { devices } = useDevicesStore()
-  return useMemo(() => projectsByChat(devices).get(chatId) ?? null, [devices, chatId])
+  return useMemo(() => projectsByChat(devices).get(chatId) ?? [], [devices, chatId])
 }
 
 export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
@@ -62,7 +67,7 @@ export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
       members: [...humans, ...agents],
       humans: humans.length,
       agents: agents.length,
-      project: projects.get(group.id) ?? null,
+      projects: projects.get(group.id) ?? [],
     }
   }, [chatById, lineCalls, identitiesById, projects])
 }

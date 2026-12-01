@@ -85,7 +85,8 @@ function jsonEditRefusal(body: { error?: string; message?: string }): Error {
 }
 
 /** What this page wrote that a new replica must be given again: one replacement with its context, or JSON keys. */
-type Pending = { text: ReturnType<typeof diffOnce>; context: [string, string] } | { json: Record<string, unknown> } | null;
+/** `whole`: this page's whole text when it was asked, kept aside as a file of its own if the change cannot be replayed. */
+type Pending = { text: ReturnType<typeof diffOnce>; context: [string, string]; whole: string } | { json: Record<string, unknown> } | null;
 
 /** Back-off after the service closed a document connection for load (`rate-limited`). */
 const RETRY_MIN_MS = 1000;
@@ -669,6 +670,7 @@ export class OpenFile {
       return {
         text: change,
         context: [base.slice(Math.max(0, change.at - 32), change.at), base.slice(change.at + change.removed.length, change.at + change.removed.length + 32)],
+        whole: now,
       };
     }
     const now = this.doc.getMap('root').toJSON() as Record<string, unknown>;
@@ -807,7 +809,9 @@ export class OpenFile {
     // Written into an empty file, the needle is empty: that is one place only in an empty text (`indexOf('', 1)` still finds one).
     const unique = needle === '' ? current === '' : first >= 0 && current.indexOf(needle, first + 1) < 0;
     if (!unique) {
-      void this.host.reportError(`gugu: an unsaved change to ${this.entry.name} could not be replayed after the file was compacted`);
+      // The file is not what this change was made on any more (replaced while this page was paused or away): nothing of it is
+      // guessed into the new text, and nothing is dropped — this page's text goes beside the file as a new one (design I8).
+      void this.keepAside(pending.whole);
       return;
     }
     const at = first + before.length;
@@ -815,6 +819,26 @@ export class OpenFile {
       if (change.removed) text.delete(at, change.removed.length);
       if (change.inserted) text.insert(at, change.inserted);
     });
+  }
+
+  /**
+   * A change that could not be replayed, kept: this page's whole text as a new file in the same folder (a new file needs no
+   * lock), named after this one, and said to the person. Saying it is the floor: if even the new file cannot be written, the
+   * error says what was lost.
+   */
+  private async keepAside(whole: string): Promise<void> {
+    const path = this.entry.path ?? this.entry.name;
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : undefined;
+    const dot = this.entry.name.lastIndexOf('.');
+    const stem = dot > 0 ? this.entry.name.slice(0, dot) : this.entry.name, suffix = dot > 0 ? this.entry.name.slice(dot) : '';
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const name = `${stem} (unmerged ${stamp})${suffix}`;
+    try {
+      const kept = await this.host.appFiles.create({ place: placeOfFile(this.entry), name, content: whole, ...(folder ? { folder } : {}) });
+      void this.host.reportError(`gugu: ${this.entry.name} was replaced while your change was on its way; your text is kept as ${kept.name}`, { level: 'hint' });
+    } catch (error) {
+      void this.host.reportError(`gugu: ${this.entry.name} was replaced while your change was on its way, and your text could not be kept (${error instanceof Error ? error.message : String(error)})`);
+    }
   }
 
   private teardownProvider(): void {

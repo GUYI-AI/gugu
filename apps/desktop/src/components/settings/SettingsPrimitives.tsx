@@ -14,18 +14,15 @@ export function Toggle({
   checked,
   onChange,
   ariaLabel,
-  disabled,
 }: {
   checked: boolean
   onChange: (value: boolean) => void
   ariaLabel: string
-  disabled?: boolean
 }) {
   return (
     <Switch
       data-window-no-drag="true"
       checked={checked}
-      disabled={disabled}
       onCheckedChange={onChange}
       aria-label={ariaLabel}
     />
@@ -43,8 +40,10 @@ export function SettingsNote({ tone, className, children, ...rest }: HTMLAttribu
 }
 
 /** 分组:标题/说明 + 按内容角色排布的行 + 原有反馈。手机沿用卡片边界。 */
-export function SettingsGroup({ title, note, footer, children, className, presentation = 'form', ...rest }: Omit<HTMLAttributes<HTMLElement>, 'title'> & {
+export function SettingsGroup({ title, actions, note, footer, children, className, presentation = 'form', ...rest }: Omit<HTMLAttributes<HTMLElement>, 'title'> & {
   title?: ReactNode
+  /** Commands for the whole group, at the right end of its title. */
+  actions?: ReactNode
   note?: ReactNode
   footer?: ReactNode
   /** Content roles share controls; their composition carries the hierarchy. */
@@ -52,7 +51,7 @@ export function SettingsGroup({ title, note, footer, children, className, presen
 }) {
   return (
     <section {...rest} data-settings-group={presentation} className={cn('gg-settings-group', className)}>
-      {title !== undefined ? <SectionLabel>{title}</SectionLabel> : null}
+      {title !== undefined ? <SectionLabel trailing={actions}>{title}</SectionLabel> : null}
       {note !== undefined ? <SettingsNote>{note}</SettingsNote> : null}
       <div className="gg-settings-card window-no-drag-region">{children}</div>
       {footer}

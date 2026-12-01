@@ -17,7 +17,7 @@ export type MiseTarget = Extract<InstallTarget, { kind: 'mise' }>;
  * npm 平台包那条恒带 sha512;ACP 注册表那条只在注册表给了 sha256 时带(`acp-registry`)。
  */
 export type MiseArchiveDistribution = {
-  kind: 'platform-archive' | 'acp-registry' | 'vendor-manifest';
+  kind: 'platform-archive' | 'acp-registry' | 'vendor-manifest' | 'github-release';
   tool: string;
   version: string;
   installVersion: string;
@@ -273,15 +273,78 @@ async function resolveVendorManifestDistribution(
   const url = vendorManifestUrl(target.backend, lookupKey);
   if (!url) throw new Error('Unsupported mise target: ' + lookupKey);
   const release = await fetchVendorManifest(url, signal);
+  return httpReleaseDistribution('vendor-manifest', 'vm', target, target.backend.archiveExecutable, platform,
+    { version: release.version, url: release.url, checksum: 'sha512:' + release.sha512 });
+}
+
+type GithubReleaseBackend = Extract<MiseTarget['backend'], { kind: 'github-release' }>;
+export type GithubReleaseAsset = { version: string; url: string; checksum: string };
+
+/**
+ * The asset for one platform cell in a `releases/latest` answer. Every field is required and checked; the
+ * digest is GitHub's own sha256 of the asset bytes, so a release without one cannot be installed (❌ no
+ * unchecked download).
+ */
+export function parseGithubReleaseAsset(json: unknown, assetName: string): GithubReleaseAsset {
+  const release = json as { tag_name?: unknown; assets?: unknown } | null;
+  const version = typeof release?.tag_name === 'string' ? release.tag_name.replace(/^v/, '') : '';
+  if (!VERSION.test(version)) throw new Error('Invalid published version');
+  const asset = (Array.isArray(release?.assets) ? release.assets : [])
+    .find((entry: { name?: unknown }) => entry?.name === assetName) as { browser_download_url?: unknown; digest?: unknown } | undefined;
+  if (!asset) throw new PlatformBuildMissingError('Release ' + version + ' has no asset ' + assetName);
+  if (typeof asset.browser_download_url !== 'string' || !/^https:\/\//i.test(asset.browser_download_url)) throw new Error('GitHub release asset url must be an https URL');
+  if (typeof asset.digest !== 'string' || !/^sha256:[0-9a-f]{64}$/i.test(asset.digest)) throw new Error('GitHub release asset has no valid SHA-256 digest: ' + assetName);
+  return { version, url: asset.browser_download_url, checksum: asset.digest.toLowerCase() };
+}
+
+/** The same `releases/latest` the update check reads (LatestVersionService, releaseSource `github`). */
+export function githubLatestReleaseUrl(repo: string): string {
+  return 'https://api.github.com/repos/' + repo + '/releases/latest';
+}
+
+async function resolveGithubReleaseDistribution(
+  target: MiseTarget & { backend: GithubReleaseBackend },
+  signal: AbortSignal | undefined,
+  platform: NodeJS.Platform,
+  arch: string,
+  musl?: boolean,
+): Promise<MiseArchiveDistribution> {
+  const lookupKey = vendorPlatformLookupKey(platform, arch, musl);
+  const assetName = target.backend.assets[lookupKey];
+  if (!assetName) throw new Error('Unsupported mise target: ' + lookupKey);
+  const response = await egress.fetch(githubLatestReleaseUrl(target.backend.repo), {
+    headers: { Accept: 'application/vnd.github+json' }, timeoutMs: 20_000, signal,
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('GitHub release HTTP ' + response.status + ': ' + target.backend.repo);
+  }
+  return httpReleaseDistribution('github-release', 'gh', target, target.backend.archiveExecutable, platform,
+    parseGithubReleaseAsset(await response.json(), assetName));
+}
+
+/** One published file + its checksum → mise http backend recipe. mise downloads it and fails on a checksum mismatch. */
+function httpReleaseDistribution(
+  kind: 'vendor-manifest' | 'github-release',
+  tag: string,
+  target: MiseTarget,
+  archiveExecutable: string,
+  platform: NodeJS.Platform,
+  release: { version: string; url: string; checksum: string },
+): MiseArchiveDistribution {
   const tool = 'http:gugu-' + target.binary;
   // 同一个版本号换了 URL / 校验和就是另一份字节:指纹掺进版本目录(与 ACP 注册表那条同一个理由)。
-  const fingerprint = createHash('sha256').update(release.url + '\n' + release.sha512).digest('hex').slice(0, 32);
-  const installVersion = release.version + '-vm-' + fingerprint;
+  // vendor-manifest keeps its historical fingerprint input (url + bare sha512) so existing installs keep their directory.
+  const checksumInput = kind === 'vendor-manifest' ? release.checksum.replace(/^sha512:/, '') : release.checksum;
+  const fingerprint = createHash('sha256').update(release.url + '\n' + checksumInput).digest('hex').slice(0, 32);
+  const installVersion = release.version + '-' + tag + '-' + fingerprint;
   const archive = VENDOR_ARCHIVE.test(new URL(release.url).pathname);
   let executable: string;
   let layout: string[];
   if (archive) {
-    executable = acpRegistryExecutable(target.backend.archiveExecutable);
+    // Windows archives carry `<name>.exe`; the descriptor names the program once, without the extension.
+    const inArchive = acpRegistryExecutable(archiveExecutable);
+    executable = inArchive + (platform === 'win32' && !path.posix.extname(inArchive) ? '.exe' : '');
     layout = [
       // 写明 0:两者都省略时 mise 会在「根上只有一个目录」时自动剥一层(docs/dev-tools/backends/http.md)。
       'strip_components = 0',
@@ -295,11 +358,11 @@ async function resolveVendorManifestDistribution(
     '[tools.' + JSON.stringify(tool) + ']',
     'version = ' + JSON.stringify(installVersion),
     'url = ' + JSON.stringify(release.url),
-    'checksum = ' + JSON.stringify('sha512:' + release.sha512),
+    'checksum = ' + JSON.stringify(release.checksum),
     ...layout,
     '',
   ].join('\n');
-  return { kind: 'vendor-manifest', sampleUrl: release.url, tool, version: release.version, installVersion, executable, config };
+  return { kind, sampleUrl: release.url, tool, version: release.version, installVersion, executable, config };
 }
 
 /** Resolve the chosen distribution source; mise owns all artifact download and extraction. */
@@ -320,6 +383,9 @@ export async function resolveMiseDistribution(
   // 厂商清单同理:只有一个 URL,与 npm 下载源无关。
   if (target.backend.kind === 'vendor-manifest') {
     return resolveVendorManifestDistribution({ ...target, backend: target.backend }, signal, platform, arch, musl);
+  }
+  if (target.backend.kind === 'github-release') {
+    return resolveGithubReleaseDistribution({ ...target, backend: target.backend }, signal, platform, arch, musl);
   }
   const registry = registryBase(registryId);
   if (target.backend.kind === 'npm') {

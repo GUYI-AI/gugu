@@ -73,6 +73,9 @@ export const devicePreferencesSchema = z.object({
   chatSound: z.boolean(),
   meetingReminder: z.boolean(),
   confirmBeforeCancelAndSend: z.boolean().default(true),
+  composerListeningHint: z.boolean().default(true),
+  composerMentionHint: z.boolean().default(true),
+  composerListeningIntroSeen: z.boolean().default(false),
 }) satisfies z.ZodType<DevicePreferences>;
 
 /**
@@ -107,6 +110,8 @@ export const newSessionMemorySchema = z
         provider: z.custom<AgentProviderId>(isValidProviderId),
         model: z.string().optional(),
         effort: z.string().optional(),
+        /** The level the person picked by hand (gugu-dev#1579): only it follows a model switch. Absent = the app's level. */
+        pickedEffort: z.string().optional(),
         platformModel: z.string().optional(),
         permissionMode: z.custom<GuguPermissionMode>(isGuguPermissionMode).optional(),
         providerChosenByUser: z.boolean(),

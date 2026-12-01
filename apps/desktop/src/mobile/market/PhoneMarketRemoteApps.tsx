@@ -8,16 +8,14 @@ import { Button } from '@/components/ui/Button'
 import { ReadingSlot } from '@/components/ui/ReadingSlot'
 import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
-import { isPromotedAssistantApp } from '@shared/extensions/assistant-entry'
 import { localizedManifestText } from '@shared/extensions/catalog'
 import { PhoneMarketRow } from './PhoneMarketList'
 import { marketDeviceHost } from './marketDeviceHost'
 import { useInstalledApps } from '@renderer/features/extensions/installed-extensions'
 
-export function PhoneMarketRemoteApps({ device, devices, assistant = false }: {
+export function PhoneMarketRemoteApps({ device, devices }: {
   device: Device
   devices: readonly Device[]
-  assistant?: boolean
 }) {
   const { t } = useTranslation('main')
   const { locale, translate } = useSessionMessages()
@@ -33,7 +31,7 @@ export function PhoneMarketRemoteApps({ device, devices, assistant = false }: {
         <Button size="sm" onClick={retry}>{translate('extensions.retry')}</Button>
       </SettingsNote>}>
       {(installed) => {
-        const apps = installed.manifests.filter(app => !installed.isPreinstalled(app.id) && isPromotedAssistantApp(app.id) === assistant)
+        const apps = installed.manifests.filter(app => !installed.isPreinstalled(app.id))
         return <>
           {apps.map(app => {
             const name = localizedManifestText(app, locale).name
@@ -41,7 +39,7 @@ export function PhoneMarketRemoteApps({ device, devices, assistant = false }: {
               icon={<ExtensionMonogram name={name} iconDataUrl={installed.appIcons[app.id]} />}
               onOpen={() => setSelected(app.id)} testId={`phone-market-remote-app-${app.id}`} />
           })}
-          {!apps.length && !assistant && <SettingsNote role="status">{t('phoneMarket.noInstalled')}</SettingsNote>}
+          {!apps.length && <SettingsNote role="status">{t('phoneMarket.noInstalled')}</SettingsNote>}
         </>
       }}
     </ReadingSlot>

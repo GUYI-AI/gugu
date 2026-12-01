@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CodeBlock, defaultComponents, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
+import { CodeBlock, defaultComponents, defaultRemarkPlugins, Streamdown, type CustomRendererProps, type PluginConfig } from 'streamdown'
 import 'katex/dist/katex.min.css'
 import '@gugu/session-shared/markdown.css'
 import {
@@ -35,6 +35,8 @@ import { markdownCodeHighlighter } from './codeHighlight'
 import { PlatformCodeBlock } from './PlatformCodeBlock'
 import { PlatformCopyButton } from './PlatformCopyButton'
 import { PlatformTable } from './PlatformTable'
+import { HtmlRenderFrame } from './HtmlRenderFrame'
+import { HTML_RENDER_LANGUAGE, HTML_RENDER_MAX_BYTES, readHtmlRenderDeclaredHeight } from '@gugu/session-chat-ui/html-render'
 import { MarkdownStreamingContext } from './markdownStreaming'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { FILE_PILL_CLASS, hookFilePillCopy, rehypeGroupFilePills } from './filePills'
@@ -46,7 +48,7 @@ import { MentionPill } from './MentionPill'
 const LinkPill = lazy(() => import('./LinkPill').then(module => ({ default: module.LinkPill })))
 import { GroupFileName } from './GroupFileName'
 import { revealMarkdownAnchor } from './revealAnchor'
-import { followLink } from '../../lib/guguLinks'
+import { besideLink, followLink } from '../../lib/guguLinks'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { rehypeSourceLines } from './sourceLines'
 import type { PluggableList } from 'unified'
@@ -56,10 +58,8 @@ export type MarkdownDensity = 'compact' | 'comfortable'
 
 export interface MarkdownProps {
   content: string
-  /** Whose words these are — decides raw HTML, images and code/table controls (see the dialect). */
+  /** Whose words these are — decides raw HTML, images and table controls (see the dialect). */
   trust: MarkdownTrust
-  /** Expose only code copying on chat surfaces; the chat dialect stays unchanged. */
-  codeCopy?: boolean
   density?: MarkdownDensity
   hardBreaks?: boolean
   frontmatter?: boolean
@@ -76,7 +76,7 @@ export interface MarkdownProps {
   className?: string
   /** File previews only: project a selected DOM range back to its original source lines. */
   sourceLines?: boolean
-  /** A chat message: the chat its `msg:<prefix>` ids resolve in (the dialect's messageChat). */
+  /** A chat message: its `msg:` / `session:` ids are pills, messages resolved in this chat (the dialect's messageChat). */
   messageChat?: string
 }
 
@@ -123,11 +123,22 @@ function SvgRenderer({ code, isIncomplete }: CustomRendererProps) {
   )
 }
 
+/** A ```html-render fence: the agent's page in a sandboxed frame (HtmlRenderFrame); while it streams, its source. */
+function HtmlRenderRenderer({ code, isIncomplete, meta }: CustomRendererProps) {
+  if (!isIncomplete && new Blob([code]).size <= HTML_RENDER_MAX_BYTES) return <HtmlRenderFrame code={code} declaredHeight={readHtmlRenderDeclaredHeight(meta)} />
+  return (
+    <CodeBlock code={code} language="html" isIncomplete={isIncomplete} lineNumbers={false}>
+      <PlatformCopyButton key={code} text={code} kind="code" />
+    </CodeBlock>
+  )
+}
+
 const PLUGINS: PluginConfig = {
   code: markdownCodeHighlighter,
   renderers: [
     { language: 'mermaid', component: MermaidRenderer },
     { language: 'svg', component: SvgRenderer },
+    { language: HTML_RENDER_LANGUAGE, component: HtmlRenderRenderer },
   ],
 }
 
@@ -144,7 +155,8 @@ function pluginsFor(options: MarkdownDialectOptions) {
   let entry = pluginCache.get(key)
   if (!entry) {
     // Link pills are a chat bubble's: documents and previews keep their links as written.
-    entry = { remark: markdownRemarkPlugins(options), rehype: markdownRehypePlugins(options, options.trust === 'chat' ? [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons] : [rehypeGroupFilePills]) }
+    // codeMeta hands a fence's header to its renderer (`meta`): ```html-render height=320.
+    entry = { remark: [...markdownRemarkPlugins(options), defaultRemarkPlugins.codeMeta!], rehype: markdownRehypePlugins(options, options.trust === 'chat' ? [rehypeGroupFilePills, rehypeLinkPills, rehypeLinkIcons] : [rehypeGroupFilePills]) }
     pluginCache.set(key, entry)
   }
   return entry
@@ -157,7 +169,8 @@ function pluginsFor(options: MarkdownDialectOptions) {
 function LinkPillGate({ plain, ...props }: { plain: ReactNode } & Omit<ComponentProps<typeof LinkPill>, 'accountId'>) {
   const { user } = useAuth()
   const { chatsRead } = useChatStore('chatsRead')
-  if (!user || (linkPillTarget(props.href)?.kind === 'chat' && !chatsRead)) return <>{plain}</>
+  const kind = linkPillTarget(props.href)?.kind
+  if (!user || ((kind === 'chat' || kind === 'msg') && !chatsRead)) return <>{plain}</>
   return <Suspense fallback={plain}><LinkPill {...props} accountId={user.id} /></Suspense>
 }
 
@@ -174,7 +187,6 @@ export const Markdown = memo(function Markdown({
   content,
   trust,
   density = 'compact',
-  codeCopy = false,
   hardBreaks = false,
   frontmatter = false,
   mentionMarker,
@@ -211,10 +223,10 @@ export const Markdown = memo(function Markdown({
   const sourcePlugins = useMemo<PluggableList>(() => sourceLines ? [...plugins.rehype, [rehypeSourceLines, { source, lineOf: normalizeMarkdownSourceWithLines(displayAgentReferences(content)).lineOf }]] : plugins.rehype, [content, plugins, source, sourceLines])
   const mobile = useMobileShell()
   const phoneTable = mobile && trust === 'document'
-  const copyCode = trust === 'document' || codeCopy
   const components = useMemo(
     () => ({
-      ...(copyCode ? { code: PlatformCodeBlock } : {}),
+      // Every code block carries its copy button, whoever wrote it: copying is the reader's, the text its own.
+      code: PlatformCodeBlock,
       ...(phoneTable ? { table: PlatformTable } : {}),
       a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & { node?: unknown }) => {
         // Only this render's nonce is a mention; any other `#ggm-*` (forged, stale) renders as plain text.
@@ -237,7 +249,8 @@ export const Markdown = memo(function Markdown({
         }
         const onClick = (event: WebLinkClick & { preventDefault(): void }) => {
           // A link the host did not claim goes to the system browser only if it is a web, mail or phone link.
-          if ((href && ((messageRef.current ? followLink(href, { message: messageRef.current }) : followLink(href)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
+          const link = href && (event.metaKey || event.ctrlKey) ? besideLink(href) : href
+          if ((href && link && ((messageRef.current ? followLink(link, { message: messageRef.current }) : followLink(link)) || openLinkRef.current?.(href, event) || openWebLinkRef.current(href, event))) || !EXTERNAL_LINK.test(href ?? '')) event.preventDefault()
         }
         const groupFile = href ? parseGroupFileLink(href) : null
         const classes = typeof rest.className === 'string' ? rest.className.split(/\s+/) : []
@@ -264,7 +277,7 @@ export const Markdown = memo(function Markdown({
         )
         // A chat link to a file, chat or message is drawn in place as the file pill, read as the person reading (linkPills.ts).
         if (href && classes.includes(LINK_PILL_CLASS)) {
-          return <LinkPillGate href={href} onClick={onClick} plain={plain} rest={attributes}>{children}</LinkPillGate>
+          return <LinkPillGate href={href} onClick={onClick} plain={plain} rest={attributes} messageChat={messageChat}>{children}</LinkPillGate>
         }
         return plain
       },
@@ -275,14 +288,14 @@ export const Markdown = memo(function Markdown({
         return <DefaultImage {...rest} node={node as never} src={src} alt={alt} />
       },
     }),
-    [mentionMarker, hasImageRenderer, copyCode, phoneTable]
+    [mentionMarker, hasImageRenderer, phoneTable, messageChat]
   )
 
   if (!content) return null
   return (
     <DensityContext.Provider value={density}>
       <Streamdown
-        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${copyCode}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
+        key={`${trust}|${hardBreaks}|${frontmatter}|${mentionMarker ?? ''}|${hasImageRenderer}|${phoneTable}|${sourceLines}|${messageChat ?? ''}`}
         mode={streaming ? 'streaming' : 'static'}
         parseIncompleteMarkdown={streaming}
         isAnimating={streaming}

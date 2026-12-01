@@ -67,6 +67,8 @@ export type ChatAttachment = {
   title?: string;
   /** Data URL for inline display; absent when content can't be resolved -> fallback tile. */
   dataUrl?: string;
+  /** A picture's own pixel size, when its message knows it: its box keeps the picture's proportions before it loads. */
+  imageDimensions?: { width: number; height: number };
 };
 
 export type ChatMessage = {
@@ -469,6 +471,9 @@ export type TurnOutcomeItem = {
   prompt?: string;
   /** The user message `prompt` was read from: the point 「退回重新编辑」 steps back to. */
   promptItemId?: string;
+  /** The turn's own clock (absent in a replay); a problem report reads the logs of that time. */
+  startedAt?: number;
+  endedAt?: number;
 };
 
 /**

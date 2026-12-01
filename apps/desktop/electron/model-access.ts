@@ -5,7 +5,7 @@ import { execFile, windowsSystemProgram } from '@gugu/core/local/childProcess'
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
+import { identityFundingTaskId, assertSameTeamFunding, assertTeamTaskActor, assertTeamTaskSession, teamAuthSessionId, parseTeamTaskFunding, teamIssueContext, teamModelStopReason, TeamFundingError, type TeamTaskIdentity } from './team-model-funding'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
 import { createTaskPayerStore } from './task-payer-store'
@@ -36,7 +36,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
 import { serverNow, withServerClock } from '@gugu/core/shared/serverClock'
 import { modelContextLengths } from '@gugu/session-core/models/context-threshold'
-import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts } from '../src/session/shared/core/agents/platform-model'
+import { parsePlatformCreditMultipliers, parsePlatformReasoningEfforts, platformDefaultReasoningEffort } from '../src/session/shared/core/agents/platform-model'
 
 // Protocol membership is decided by the shared protocol table, so adding a
 // protocol never means editing a literal union in this file.
@@ -71,6 +71,8 @@ export interface PlatformModelCatalogItem {
    * 取交集;null = 目录没有这条事实(旧服务端 / 还没从 models.dev 查过)⇒ 这个模型不画推理档。
    */
   reasoningEfforts: readonly string[] | null
+  /** 目录给的默认档(`default_reasoning_effort`,gugu-dev#1556),一定在 `reasoningEfforts` 里;旧服务端不带。 */
+  defaultReasoningEffort?: string
   /** 这一档用不了、要开会员(目录 `requires_membership`,#7056)。旧服务端不带 ⇒ false。 */
   requiresMembership: boolean
   /** 他在设置「模型」页关掉了这一条 —— 不进他的模型下拉(目录 `hidden`,#7056)。旧服务端不带 ⇒ false。 */
@@ -273,6 +275,7 @@ export async function listPlatformModels(authProvider: RuntimeAuthProvider): Pro
         contextWindow: positiveIntOrNull(row.context_window),
         ...modelContextLengths(row.context_lengths, row.default_context_length, positiveIntOrNull(row.context_window)),
         reasoningEfforts: parsePlatformReasoningEfforts(row.reasoning_efforts),
+        ...platformDefaultReasoningEffort(row.default_reasoning_effort, parsePlatformReasoningEfforts(row.reasoning_efforts)),
         requiresMembership: row.requires_membership === true,
         hidden: row.hidden === true,
       }]
@@ -316,7 +319,7 @@ export async function issuePlatformModelAccess(input: {
   const prior = input.keepFromAccessSessionId ? await readAccessLedgerEntry(accessLedgerPath(input.keepFromAccessSessionId)) : null
   assertTeamTaskSession(auth, prior?.teamTask)
   if (input.keepFromAccessSessionId && teamAccountTokenHint(auth.accessToken) === 'team' && !prior?.teamTask) throw new TeamFundingError('team_identity_required')
-  const localTaskId = prior?.teamTask?.funding.task_id ?? input.sessionId ?? null
+  const localTaskId = prior?.teamTask?.funding.task_id ?? (input.sessionId ? identityFundingTaskId(auth, input.sessionId) : null)
   const issueSlot: TeamIssueSlot = { actorUserId: auth.userId, localTaskId, agentUserId: input.agentUserId,
     engineId: input.engineId, modelId: input.modelId, protocol: input.protocol, providerSessionId: input.providerSessionId ?? null,
     keepFromAccessSessionId: input.keepFromAccessSessionId ?? null }
@@ -325,7 +328,7 @@ export async function issuePlatformModelAccess(input: {
   const authSessionId = teamAccountTokenHint(auth.accessToken) === 'team' ? teamAuthSessionId(auth) : null
   if (pending && pending.auth_session_id !== authSessionId) throw new TeamFundingError('team_task_auth_session_changed')
   let taskId = pending?.body.task_id ?? localTaskId ?? randomUUID()
-  if (prior?.teamTask && input.sessionId && input.sessionId !== taskId) throw new Error('A replacement cannot change the team task')
+  if (prior?.teamTask && input.sessionId && identityFundingTaskId(auth, input.sessionId) !== taskId) throw new Error('A replacement cannot change the team task')
   const payers = createTaskPayerStore(resolveGuguHome(process.env)), existing = await payers.read(taskId)
   if (existing && existing.actorUserId !== auth.userId) throw new Error('The task belongs to another account')
   let expected = prior?.teamTask ?? existing?.teamTask
