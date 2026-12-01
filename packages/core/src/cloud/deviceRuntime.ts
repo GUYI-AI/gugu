@@ -784,19 +784,7 @@ export async function syncDeviceHeartbeat(
     options.capabilities,
     options.capabilityTimeoutMs,
   )
-  // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
-  // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
-  const appVersion = resolveAppVersion(env)
-  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(env)
-  // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
-  const capabilities = {
-    ...detectedCapabilities,
-    ...(appVersion ? { app_version: appVersion } : {}),
-    ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
-      ? { published_desktop_version: appVersion } : {}),
-    ...hostInfo,
-    ...resolveDeviceActions(options.deviceActions),
-  }
+  const capabilities = deviceHeartbeatCapabilities(detectedCapabilities, options, env)
   const timeouts = resolveDeviceOperationTimeouts(options.operationTimeouts)
   const identity = options.deviceId
     ? {
@@ -815,19 +803,7 @@ export async function syncDeviceHeartbeat(
         deviceIdCacheWriter: options.deviceIdCacheWriter,
         operationTimeouts: options.operationTimeouts,
       })
-  const deviceHostname = (options.hostname ?? hostname)()
-  const tier = resolveTier(env)
-  const registration = {
-    device_id: identity.deviceId,
-    user_id: options.userId,
-    // 这台电脑的名字(❌ 主机名直接截:macOS 上它常常是 IP,见 device/machineDisplayName.ts)。
-    label: options.label ? options.label() : machineDisplayName(),
-    hostname: deviceHostname,
-    machine_id: identity.machineId,
-    platform: (options.platform ?? platform)(),
-    tier,
-    capabilities,
-  }
+  const registration = deviceHeartbeatRegistration(identity, capabilities, options, env)
   const presence = {
     status: 'online' as const,
     last_seen_at: now,
@@ -858,6 +834,47 @@ export async function syncDeviceHeartbeat(
   } catch (error) {
     publishedCapabilities?.delete(identity.deviceId)
     throw error
+  }
+}
+
+function deviceHeartbeatCapabilities(
+  detectedCapabilities: DeviceCapabilities,
+  options: DeviceHeartbeatOptions,
+  env: NodeJS.ProcessEnv,
+) {
+  // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
+  // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
+  const appVersion = resolveAppVersion(env)
+  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(env)
+  // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
+  return {
+    ...detectedCapabilities,
+    ...(appVersion ? { app_version: appVersion } : {}),
+    ...(appVersion && env.GUGU_BUILD_DISTRIBUTION === 'published' && hostInfo.host_kind === 'desktop'
+      ? { published_desktop_version: appVersion } : {}),
+    ...hostInfo,
+    ...resolveDeviceActions(options.deviceActions),
+  }
+}
+
+function deviceHeartbeatRegistration(
+  identity: { deviceId: string; machineId: string },
+  capabilities: ReturnType<typeof deviceHeartbeatCapabilities>,
+  options: DeviceHeartbeatOptions,
+  env: NodeJS.ProcessEnv,
+) {
+  const deviceHostname = (options.hostname ?? hostname)()
+  const tier = resolveTier(env)
+  return {
+    device_id: identity.deviceId,
+    user_id: options.userId,
+    // 这台电脑的名字(❌ 主机名直接截:macOS 上它常常是 IP,见 device/machineDisplayName.ts)。
+    label: options.label ? options.label() : machineDisplayName(),
+    hostname: deviceHostname,
+    machine_id: identity.machineId,
+    platform: (options.platform ?? platform)(),
+    tier,
+    capabilities,
   }
 }
 
