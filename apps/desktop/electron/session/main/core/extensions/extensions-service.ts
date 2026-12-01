@@ -230,10 +230,7 @@ export class ExtensionsService {
       (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id: unknown) => typeof id === 'string')), 0o600);
     this.variantsFile = jsonFile(rootDir, '.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
     this.grantsFile = jsonFile(rootDir, '.granted-permissions.json', '{}', (value) => z.record(z.string(), z.object({ capabilities: z.array(z.string()), network: z.array(z.string()) })).parse(value) as Record<string, NonNullable<ExtensionManifest['permissions']>>);
-    this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', (value) => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid App settings file');
-      return value as Record<string, AppSettings>;
-    }, 0o600);
+    this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', readExtensionSettings, 0o600);
     this.revocationsFile = jsonFile(rootDir, REVOCATIONS_FILENAME, '{}', readRevocationsJson);
     this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
@@ -1244,6 +1241,11 @@ function stringList(name: string, what: string): (parsed: unknown) => string[] {
     if (!Array.isArray(parsed) || parsed.some((entry: unknown) => typeof entry !== 'string')) throw new Error(`${name} is not a list of ${what}`);
     return parsed as string[];
   };
+}
+
+function readExtensionSettings(value: unknown): Record<string, AppSettings> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid App settings file');
+  return value as Record<string, AppSettings>;
 }
 
 /** Null-prototype: an App id may be `constructor` or `toString`, which on a plain object resolve through Object.prototype. */
