@@ -2152,7 +2152,305 @@ const appDispatchHandlers = {
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
+async function dispatchFileOperation(
+  caller: BridgeCaller,
+  method:
+    | 'filesOpen'
+    | 'filesReopen'
+    | 'filesClose'
+    | 'filesList'
+    | 'filesRead'
+    | 'filesReadText'
+    | 'filesExists'
+    | 'filesDraft'
+    | 'filesWriteText'
+    | 'filesSearch'
+    | 'filesRecent'
+    | 'filesViewPreferences'
+    | 'filesCreate'
+    | 'filesRemove'
+    | 'filesReplace'
+    | 'filesCanDelete'
+    | 'filesVersions'
+    | 'filesReadVersion'
+    | 'filesRename'
+    | 'filesKeep'
+    | 'filesMkdir'
+    | 'filesMove'
+    | 'filesWriteChunk'
+    | 'filesReveal'
+    | 'filesOpenIn'
+    | 'filesOpenInApps'
+    | 'filesDownloadStop',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const { binding } = caller;
+  const files = await import('@main/core/extensions/app-files');
+  // Every call names where its file is (真源原则 13); the caller only says which file it may open as handed. Closing
+  // what it opened is never refused.
+  const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
+  if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
+    const opening = openingFolders.get(binding);
+    let read: Promise<unknown> | undefined;
+    if (method === 'filesList') {
+      // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
+      const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
+      read = key === undefined ? undefined : opening?.lists.get(key);
+      if (read) opening?.lists.delete(key!);
+      else opening?.lists.clear();
+    } else if (method === 'filesViewPreferences') {
+      read = opening?.preferences;
+      if (opening) delete opening.preferences;
+    }
+    const place = args.place as Record<string, unknown> | undefined;
+    if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return await read;
+  }
+  const listsWorkingCopy = method === 'filesList' && Boolean((args.place as { workspace?: unknown } | null)?.workspace);
+  if (listsWorkingCopy || method === 'filesReadText' || method === 'filesWriteText') workingCopyPages.add(caller.pageId);
+  // Its pieces said as a download's are: a file on another machine can take a while.
+  if (method === 'filesReadText') return await files.readAppFileText(page, args as never, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
+  const verbs = {
+    filesOpen: 'openAppFile',
+    filesReopen: 'reopenAppFile',
+    filesClose: 'closeAppFile',
+    filesList: 'listAppFiles',
+    filesRead: 'readAppFile',
+    filesExists: 'appFileExists',
+    filesDraft: 'appFileDraft',
+    filesWriteText: 'writeAppFileText',
+    filesSearch: 'searchAppFiles',
+    filesRecent: 'recentAppFiles',
+    filesCreate: 'createAppFile',
+    filesViewPreferences: 'appFileViewPreferences',
+    filesRemove: 'removeAppFile',
+    filesRename: 'renameAppFile',
+    filesKeep: 'keepAppFile',
+    filesMkdir: 'makeAppFolder',
+    filesMove: 'moveAppFile',
+    filesWriteChunk: 'writeAppFileChunk',
+    filesReveal: 'revealAppFile',
+    filesOpenIn: 'openAppFileIn',
+    filesOpenInApps: 'appOpenInApps',
+    filesDownloadStop: 'stopAppFileDownload',
+    filesReplace: 'replaceAppFile',
+    filesCanDelete: 'appFilesCanDelete',
+    filesVersions: 'appFileVersions',
+    filesReadVersion: 'readAppFileVersion',
+  } as const satisfies Record<typeof method, keyof typeof files>;
+  try {
+    const answer = await (files[verbs[method]] as (on: typeof page, input: never) => unknown)(page, args as never);
+    // 60 An opened file carries the menu a selection in it has on this page (file-selection.ts).
+    if ((method === 'filesOpen' || method === 'filesReopen') && binding && answer && typeof answer === 'object' && 'entry' in answer) {
+      return { ...answer, selectionMenu: await selectionMenuOf(binding, fileRefOf((answer as AppFileOpened).entry)) };
+    }
+    return answer;
+  } finally {
+    // The page went away while it listed: `stopPageWatches` let go before this listing's tree was kept.
+    if (listsWorkingCopy && !workingCopyPages.has(caller.pageId)) {
+      const { releaseWorkingCopies } = await import('@main/core/extensions/working-copy-files');
+      releaseWorkingCopies(caller.pageId);
+    }
+  }
+}
+
+async function dispatchFilePresentation(
+  caller: BridgeCaller,
+  method: 'filesDownload' | 'filesForward' | 'filesOpenWith' | 'showMessage',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const files = await import('@main/core/extensions/app-files');
+  const shown = thePage(caller);
+  const page = method === 'showMessage' ? caller.filePage(args) : await caller.resourcePage(args);
+  // The window the page is drawn in: dialogs sit on it, and it is the one that shows chats.
+  const owner = shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
+  if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
+  // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
+  if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
+  if (method === 'filesOpenWith') {
+    // 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who
+    // claims it (opensFiles.chat), the person's remembered choice among several — the window that shows the chat
+    // opens. `ask` is 「用别的 App 打开」: every App that opens it, the person picks (摩擦单 F2, 真源 §2.6). `at`: the
+    // place a pill in the page points at, told the App that opens it as a file link in the chat tells it (`groupFileOpener`).
+    // `peek` (G1): beside the page, in its own slot — the page stays as it is; a chat file nobody here opens shows in
+    // the host's preview there, so nothing is refused for want of an App.
+    // A folder of the page's own working copy: its list there, in this tab.
+    const folder = (args.ref as { folder?: unknown } | null)?.folder;
+    if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
+    const ask = (args as { ask?: unknown }).ask === true;
+    const peek = (args as { peek?: unknown }).peek === true;
+    const tab = openWithTabOf(args);
+    const intent = openWithIntentOf(args);
+    const ref = fileRefOf(args.ref);
+    // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
+    const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
+      ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
+        && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
+        && (ref.chat === undefined || ref.chat === binding.resourceChat)
+        && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
+      : [];
+    const current = opened.length === 1 ? opened[0] : undefined;
+    const present = () => current && current[1].resourceChat ? deliver(shown, {
+      kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
+      onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
+    }) : undefined;
+    let resumed = tab === undefined ? await present() : undefined;
+    // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
+    // and named only if the page may read it. The page's own state goes with it, kept on the page.
+    if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
+      files.mayOpen(page, ref.id);
+      const named = openingNameOf(args);
+      const at = (args as { at?: unknown }).at;
+      // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
+      return void (await deliver(shown, {
+        kind: 'openChatFile', itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
+        ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
+        ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}),
+        ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
+      }).catch((error: unknown) => { if ((error as { code?: unknown }).code !== 'timeout') throw error; log.warn('The window is still opening a file a page asked for', { itemId: ref.id }); }));
+    }
+    let target: Awaited<ReturnType<typeof files.openWithTarget>>;
+    try {
+      target = await files.openWithTarget(page, { ref, ask, peek });
+    } catch (error) {
+      if (resumed && current && bindings.get(current[0]) === current[1]
+        && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
+        void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
+      }
+      throw error;
+    }
+    if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
+    if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}) }));
+    if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
+    const choice = tab === undefined
+      ? files.openerChoice(target.target.typedName, ask)
+      : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
+    // An explicitly named tab must still claim this file before an existing replica is brought forward.
+    if (tab !== undefined) resumed = await present();
+    const { chatId, itemId } = target.target;
+    const place = placeFor(choice, (args as { at?: unknown }).at);
+    if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
+    const detail = { ...target.target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}), ...(resumed ? { background: true } : {}) };
+    if (peek) return void (await deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } }));
+    await deliver(shown, { kind: 'openWith', detail });
+    return undefined;
+  }
+  await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
+  return undefined;
+}
+
+const fileDispatchHandlers = {
+  async filesSelectionAction(caller, args) {
+    // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
+    // host's own box at the selection, sent only by the person. A page an agent works has no menu of the person's.
+    const page = thePage(caller);
+    if (page.operator.kind !== 'person') throw Object.assign(new Error('A selection menu is the person\'s: a page an agent works draws none'), { code: 'denied' });
+    const pressed = parseSelectionAction(args);
+    const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
+    const { invokeInEmbedder } = await import('@main/core/extensions/extension-bridge-relay');
+    await invokeInEmbedder(page.embedderId, EXTENSION_FILE_SELECTION_METHOD, {
+      webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
+    } satisfies FileSelectionAsk);
+    return undefined;
+  },
+  filesOpen(caller, args) { return dispatchFileOperation(caller, 'filesOpen', args); },
+  filesReopen(caller, args) { return dispatchFileOperation(caller, 'filesReopen', args); },
+  filesClose(caller, args) { return dispatchFileOperation(caller, 'filesClose', args); },
+  filesList(caller, args) { return dispatchFileOperation(caller, 'filesList', args); },
+  filesRead(caller, args) { return dispatchFileOperation(caller, 'filesRead', args); },
+  filesReadText(caller, args) { return dispatchFileOperation(caller, 'filesReadText', args); },
+  filesExists(caller, args) { return dispatchFileOperation(caller, 'filesExists', args); },
+  filesDraft(caller, args) { return dispatchFileOperation(caller, 'filesDraft', args); },
+  filesWriteText(caller, args) { return dispatchFileOperation(caller, 'filesWriteText', args); },
+  filesSearch(caller, args) { return dispatchFileOperation(caller, 'filesSearch', args); },
+  filesRecent(caller, args) { return dispatchFileOperation(caller, 'filesRecent', args); },
+  filesViewPreferences(caller, args) { return dispatchFileOperation(caller, 'filesViewPreferences', args); },
+  filesCreate(caller, args) { return dispatchFileOperation(caller, 'filesCreate', args); },
+  filesRemove(caller, args) { return dispatchFileOperation(caller, 'filesRemove', args); },
+  filesReplace(caller, args) { return dispatchFileOperation(caller, 'filesReplace', args); },
+  filesCanDelete(caller, args) { return dispatchFileOperation(caller, 'filesCanDelete', args); },
+  filesVersions(caller, args) { return dispatchFileOperation(caller, 'filesVersions', args); },
+  filesReadVersion(caller, args) { return dispatchFileOperation(caller, 'filesReadVersion', args); },
+  filesRename(caller, args) { return dispatchFileOperation(caller, 'filesRename', args); },
+  filesKeep(caller, args) { return dispatchFileOperation(caller, 'filesKeep', args); },
+  filesMkdir(caller, args) { return dispatchFileOperation(caller, 'filesMkdir', args); },
+  filesMove(caller, args) { return dispatchFileOperation(caller, 'filesMove', args); },
+  filesWriteChunk(caller, args) { return dispatchFileOperation(caller, 'filesWriteChunk', args); },
+  filesReveal(caller, args) { return dispatchFileOperation(caller, 'filesReveal', args); },
+  filesOpenIn(caller, args) { return dispatchFileOperation(caller, 'filesOpenIn', args); },
+  filesOpenInApps(caller, args) { return dispatchFileOperation(caller, 'filesOpenInApps', args); },
+  filesDownloadStop(caller, args) { return dispatchFileOperation(caller, 'filesDownloadStop', args); },
+  async filesWatch(caller, args) {
+    if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
+    await watchFiles(caller, args.watchId, placeOf(args.place), args.on !== false, folderOf((args.place as { folder?: unknown } | null)?.folder), typeof (args.place as { id?: unknown } | null)?.id === 'string' ? (args.place as { id: string }).id : undefined);
+    return undefined;
+  },
+  async filesUpload(caller, args) {
+    const files = await import('@main/core/extensions/app-files');
+    const page = asCallingAgent(caller, await caller.resourcePage(args), args);
+    const place = placeOf(args.place);
+    // `pick` is a page's, in its gesture (the door refuses it from anyone else): a background page or a program uploads
+    // the bytes it has (G5), it never opens the person's picker.
+    // The window the page is drawn in: the picker sits on it.
+    const shown = args.pick === true ? thePage(caller) : null;
+    const owner = shown?.embedderId == null ? null : (webContents.fromId(shown.embedderId) ?? null);
+    const picked = args.pick === true ? await files.pickFilesToUpload(owner) : (args.files as never);
+    if (!Array.isArray(picked)) throw Object.assign(new Error('files.upload takes files, or none to pick'), { code: 'invalid' });
+    // 子文件夹: the folder they go in, when the call names one.
+    if (picked.length === 0) return [];
+    if (args.keep !== undefined) return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep);
+    return args.folder === undefined
+      ? await files.uploadAppFiles(page, place, picked, args.sourceMessageIds)
+      : await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder);
+  },
+  filesDownload(caller, args) { return dispatchFilePresentation(caller, 'filesDownload', args); },
+  filesForward(caller, args) { return dispatchFilePresentation(caller, 'filesForward', args); },
+  filesOpenWith(caller, args) { return dispatchFilePresentation(caller, 'filesOpenWith', args); },
+  showMessage(caller, args) { return dispatchFilePresentation(caller, 'showMessage', args); },
+  async showSession(caller, args) {
+    // The session the call names, wherever the page is (真源原则 13): here, or on another computer the task list shows.
+    // The window's list is asked over the App command channel (the relay imports this file: imported when asked).
+    const [{ showSession, sessionHere }, { listedSessionProject }] = await Promise.all([
+      import('@main/core/extensions/extension-show-session'),
+      import('@main/core/extensions/extension-bridge-relay'),
+    ]);
+    // `peek` (G1): the session's own page beside the page that asked, in its slot — found the same way.
+    if ((args as { peek?: unknown }).peek === true) {
+      const bringUp = async (session: { sessionId: string; projectId: string }) => { await deliver(thePage(caller), { kind: 'peek', target: { kind: 'session', ...session } }); };
+      await showSession(args.id, { projectHere: sessionHere, projectListed: listedSessionProject, bringUp });
+      return undefined;
+    }
+    const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
+    // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
+    if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
+    // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
+    const { openLink } = await import('./gugu-links');
+    const outcome = await openLink({ kind: 'session', sessionId });
+    // `orChatWith` (66): no such session here — that agent's private chat, as a click on its name in a chat opens it.
+    if (chatWith && outcome.kind === 'failed' && outcome.reason === 'no-session') {
+      await (await import('./extension-bridge-relay')).actInWindow({ kind: 'openLinkTarget', target: { kind: 'sender', userId: chatWith } });
+      return undefined;
+    }
+    if (outcome.kind === 'failed') {
+      throw Object.assign(new Error(outcome.reason === 'no-session'
+        ? `Session ${sessionIdOf(args.id)} is not on this computer or in your task list`
+        : `The task page did not answer (${outcome.detail ?? outcome.reason}): try again once it shows`), { code: outcome.reason === 'no-session' ? 'not-found' : 'failed' });
+    }
+    return undefined;
+  },
+  async openLink(caller, args) {
+    const { openLink } = await import('./gugu-links');
+    // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
+    const page = caller.binding;
+    const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
+    if (outcome.kind !== 'opened') {
+      throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
+    }
+    return undefined;
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
 const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+  ...fileDispatchHandlers,
   ...appDispatchHandlers,
   ...pageDispatchHandlers,
   ...bindingDispatchHandlers({
@@ -2195,21 +2493,8 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
     if (method === 'taskPageUnmount') return extensionTaskPages.unmount(caller, args.id);
   }
   if (isMachineVerb(method)) return await machineCall(caller, method, args);
-  const { binding, extensionId } = caller;
+  const { extensionId } = caller;
   switch (method) {
-    case 'filesSelectionAction': {
-      // 60 Cite or Send pressed on the menu the runtime drew (file-selection.ts), in the person's gesture: a draft, or the
-      // host's own box at the selection, sent only by the person. A page an agent works has no menu of the person's.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A selection menu is the person\'s: a page an agent works draws none'), { code: 'denied' });
-      const pressed = parseSelectionAction(args);
-      const { conversation, file } = await selectionTarget(page, pressed.file, pressed.version);
-      const { invokeInEmbedder } = await import('@main/core/extensions/extension-bridge-relay');
-      await invokeInEmbedder(page.embedderId, EXTENSION_FILE_SELECTION_METHOD, {
-        webContentsId: caller.pageId, action: pressed.action, conversation, file, pick: pressed.pick, rect: pressed.rect, viewport: pressed.viewport,
-      } satisfies FileSelectionAsk);
-      return undefined;
-    }
     case 'taskMessage': {
       const service = extensionsService();
       service.get(extensionId);
@@ -2225,252 +2510,6 @@ async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMe
         const service = extensionsService(); service.get(id);
         if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
       } });
-    }
-
-    case 'filesOpen':
-    case 'filesReopen':
-    case 'filesClose':
-    case 'filesList':
-    case 'filesRead':
-    case 'filesReadText':
-    case 'filesExists':
-    case 'filesDraft':
-    case 'filesWriteText':
-    case 'filesSearch':
-    case 'filesRecent':
-    case 'filesViewPreferences':
-    case 'filesCreate':
-    case 'filesRemove':
-    case 'filesReplace':
-    case 'filesCanDelete':
-    case 'filesVersions':
-    case 'filesReadVersion':
-    case 'filesRename':
-    case 'filesKeep':
-    case 'filesMkdir':
-    case 'filesMove':
-    case 'filesWriteChunk':
-    case 'filesReveal':
-    case 'filesOpenIn':
-    case 'filesOpenInApps':
-    case 'filesDownloadStop': {
-      const files = await import('@main/core/extensions/app-files');
-      // Every call names where its file is (真源原则 13); the caller only says which file it may open as handed. Closing
-      // what it opened is never refused.
-      const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
-      if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
-        const opening = openingFolders.get(binding);
-        let read: Promise<unknown> | undefined;
-        if (method === 'filesList') {
-          // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
-          const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
-          read = key === undefined ? undefined : opening?.lists.get(key);
-          if (read) opening?.lists.delete(key!);
-          else opening?.lists.clear();
-        } else if (method === 'filesViewPreferences') {
-          read = opening?.preferences;
-          if (opening) delete opening.preferences;
-        }
-        const place = args.place as Record<string, unknown> | undefined;
-        if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return await read;
-      }
-      const listsWorkingCopy = method === 'filesList' && Boolean((args.place as { workspace?: unknown } | null)?.workspace);
-      if (listsWorkingCopy || method === 'filesReadText' || method === 'filesWriteText') workingCopyPages.add(caller.pageId);
-      // Its pieces said as a download's are: a file on another machine can take a while.
-      if (method === 'filesReadText') return await files.readAppFileText(page, args as never, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
-      const verbs = {
-        filesOpen: 'openAppFile',
-        filesReopen: 'reopenAppFile',
-        filesClose: 'closeAppFile',
-        filesList: 'listAppFiles',
-        filesRead: 'readAppFile',
-        filesExists: 'appFileExists',
-        filesDraft: 'appFileDraft',
-        filesWriteText: 'writeAppFileText',
-        filesSearch: 'searchAppFiles',
-        filesRecent: 'recentAppFiles',
-        filesCreate: 'createAppFile',
-        filesViewPreferences: 'appFileViewPreferences',
-        filesRemove: 'removeAppFile',
-        filesRename: 'renameAppFile',
-        filesKeep: 'keepAppFile',
-        filesMkdir: 'makeAppFolder',
-        filesMove: 'moveAppFile',
-        filesWriteChunk: 'writeAppFileChunk',
-        filesReveal: 'revealAppFile',
-        filesOpenIn: 'openAppFileIn',
-        filesOpenInApps: 'appOpenInApps',
-        filesDownloadStop: 'stopAppFileDownload',
-        filesReplace: 'replaceAppFile',
-        filesCanDelete: 'appFilesCanDelete',
-        filesVersions: 'appFileVersions',
-        filesReadVersion: 'readAppFileVersion',
-      } as const satisfies Record<typeof method, keyof typeof files>;
-      try {
-        const answer = await (files[verbs[method]] as (on: typeof page, input: never) => unknown)(page, args as never);
-        // 60 An opened file carries the menu a selection in it has on this page (file-selection.ts).
-        if ((method === 'filesOpen' || method === 'filesReopen') && binding && answer && typeof answer === 'object' && 'entry' in answer) {
-          return { ...answer, selectionMenu: await selectionMenuOf(binding, fileRefOf((answer as AppFileOpened).entry)) };
-        }
-        return answer;
-      } finally {
-        // The page went away while it listed: `stopPageWatches` let go before this listing's tree was kept.
-        if (listsWorkingCopy && !workingCopyPages.has(caller.pageId)) {
-          const { releaseWorkingCopies } = await import('@main/core/extensions/working-copy-files');
-          releaseWorkingCopies(caller.pageId);
-        }
-      }
-    }
-
-    case 'filesWatch':
-      if (typeof args.watchId !== 'string' || !args.watchId) throw Object.assign(new Error('A file watch needs its subscription id'), { code: 'invalid' });
-      await watchFiles(caller, args.watchId, placeOf(args.place), args.on !== false, folderOf((args.place as { folder?: unknown } | null)?.folder), typeof (args.place as { id?: unknown } | null)?.id === 'string' ? (args.place as { id: string }).id : undefined);
-      return undefined;
-
-    case 'filesUpload': {
-      const files = await import('@main/core/extensions/app-files');
-      const page = asCallingAgent(caller, await caller.resourcePage(args), args);
-      const place = placeOf(args.place);
-      // `pick` is a page's, in its gesture (the door refuses it from anyone else): a background page or a program uploads
-      // the bytes it has (G5), it never opens the person's picker.
-      // The window the page is drawn in: the picker sits on it.
-      const shown = args.pick === true ? thePage(caller) : null;
-      const owner = shown?.embedderId == null ? null : (webContents.fromId(shown.embedderId) ?? null);
-      const picked = args.pick === true ? await files.pickFilesToUpload(owner) : (args.files as never);
-      if (!Array.isArray(picked)) throw Object.assign(new Error('files.upload takes files, or none to pick'), { code: 'invalid' });
-      // 子文件夹: the folder they go in, when the call names one.
-      if (picked.length === 0) return [];
-      if (args.keep !== undefined) return await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder, args.keep);
-      return args.folder === undefined
-        ? await files.uploadAppFiles(page, place, picked, args.sourceMessageIds)
-        : await files.uploadAppFiles(page, place, picked, args.sourceMessageIds, args.folder);
-    }
-
-    case 'filesDownload':
-    case 'filesForward':
-    case 'filesOpenWith':
-    case 'showMessage': {
-      const files = await import('@main/core/extensions/app-files');
-      const shown = thePage(caller);
-      const page = method === 'showMessage' ? caller.filePage(args) : await caller.resourcePage(args);
-      // The window the page is drawn in: dialogs sit on it, and it is the one that shows chats.
-      const owner = shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
-      if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
-      // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
-      if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
-      if (method === 'filesOpenWith') {
-        // 「用 X 打开」 where the file lives: a working-copy file opens in its session's pane, here; a chat file — who
-        // claims it (opensFiles.chat), the person's remembered choice among several — the window that shows the chat
-        // opens. `ask` is 「用别的 App 打开」: every App that opens it, the person picks (摩擦单 F2, 真源 §2.6). `at`: the
-        // place a pill in the page points at, told the App that opens it as a file link in the chat tells it (`groupFileOpener`).
-        // `peek` (G1): beside the page, in its own slot — the page stays as it is; a chat file nobody here opens shows in
-        // the host's preview there, so nothing is refused for want of an App.
-        // A folder of the page's own working copy: its list there, in this tab.
-        const folder = (args.ref as { folder?: unknown } | null)?.folder;
-        if (typeof folder === 'string') return void (await deliver(shown, { kind: 'openSessionFolder', folder: folderOf(folder) ?? '' }));
-        const ask = (args as { ask?: unknown }).ask === true;
-        const peek = (args as { peek?: unknown }).peek === true;
-        const tab = openWithTabOf(args);
-        const intent = openWithIntentOf(args);
-        const ref = fileRefOf(args.ref);
-        // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
-        const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
-          ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
-            && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
-            && (ref.chat === undefined || ref.chat === binding.resourceChat)
-            && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
-          : [];
-        const current = opened.length === 1 ? opened[0] : undefined;
-        const present = () => current && current[1].resourceChat ? deliver(shown, {
-          kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
-          onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
-        }) : undefined;
-        let resumed = tab === undefined ? await present() : undefined;
-        // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
-        // and named only if the page may read it. The page's own state goes with it, kept on the page.
-        if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
-          files.mayOpen(page, ref.id);
-          const named = openingNameOf(args);
-          const at = (args as { at?: unknown }).at;
-          // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
-          return void (await deliver(shown, {
-            kind: 'openChatFile', itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
-            ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
-            ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}),
-            ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
-          }).catch((error: unknown) => { if ((error as { code?: unknown }).code !== 'timeout') throw error; log.warn('The window is still opening a file a page asked for', { itemId: ref.id }); }));
-        }
-        let target: Awaited<ReturnType<typeof files.openWithTarget>>;
-        try {
-          target = await files.openWithTarget(page, { ref, ask, peek });
-        } catch (error) {
-          if (resumed && current && bindings.get(current[0]) === current[1]
-            && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
-            void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
-          }
-          throw error;
-        }
-        if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
-        if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}) }));
-        if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
-        const choice = tab === undefined
-          ? files.openerChoice(target.target.typedName, ask)
-          : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
-        // An explicitly named tab must still claim this file before an existing replica is brought forward.
-        if (tab !== undefined) resumed = await present();
-        const { chatId, itemId } = target.target;
-        const place = placeFor(choice, (args as { at?: unknown }).at);
-        if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
-        const detail = { ...target.target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}), ...(resumed ? { background: true } : {}) };
-        if (peek) return void (await deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } }));
-        await deliver(shown, { kind: 'openWith', detail });
-        return undefined;
-      }
-      await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
-      return undefined;
-    }
-
-    case 'showSession': {
-      // The session the call names, wherever the page is (真源原则 13): here, or on another computer the task list shows.
-      // The window's list is asked over the App command channel (the relay imports this file: imported when asked).
-      const [{ showSession, sessionHere }, { listedSessionProject }] = await Promise.all([
-        import('@main/core/extensions/extension-show-session'),
-        import('@main/core/extensions/extension-bridge-relay'),
-      ]);
-      // `peek` (G1): the session's own page beside the page that asked, in its slot — found the same way.
-      if ((args as { peek?: unknown }).peek === true) {
-        const bringUp = async (session: { sessionId: string; projectId: string }) => { await deliver(thePage(caller), { kind: 'peek', target: { kind: 'session', ...session } }); };
-        await showSession(args.id, { projectHere: sessionHere, projectListed: listedSessionProject, bringUp });
-        return undefined;
-      }
-      const sessionId = sessionIdOf(args.id), chatWith = chatPeerOf(args.orChatWith);
-      // A surface floats over another App, outside gugu's window: its click brings gugu forward first, as a banner's does.
-      if (caller.binding?.surface) (await import('@main/core/agent-hooks/notification')).focusAppFromNotification();
-      // Otherwise it opens the one way every session is opened (gugu-links.openLink); its failure in this API's codes.
-      const { openLink } = await import('./gugu-links');
-      const outcome = await openLink({ kind: 'session', sessionId });
-      // `orChatWith` (66): no such session here — that agent's private chat, as a click on its name in a chat opens it.
-      if (chatWith && outcome.kind === 'failed' && outcome.reason === 'no-session') {
-        await (await import('./extension-bridge-relay')).actInWindow({ kind: 'openLinkTarget', target: { kind: 'sender', userId: chatWith } });
-        return undefined;
-      }
-      if (outcome.kind === 'failed') {
-        throw Object.assign(new Error(outcome.reason === 'no-session'
-          ? `Session ${sessionIdOf(args.id)} is not on this computer or in your task list`
-          : `The task page did not answer (${outcome.detail ?? outcome.reason}): try again once it shows`), { code: outcome.reason === 'no-session' ? 'not-found' : 'failed' });
-      }
-      return undefined;
-    }
-
-    case 'openLink': {
-      const { openLink } = await import('./gugu-links');
-      // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
-      const page = caller.binding;
-      const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
-      if (outcome.kind !== 'opened') {
-        throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
-      }
-      return undefined;
     }
 
     default:
