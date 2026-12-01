@@ -197,7 +197,7 @@ export function createNativeFileHost(deps: {
         if (entry.written !== entry.size || entry.hash!.digest('hex') !== entry.sha) throw new FileIntegrityError()
         await entry.sink.commit(); await check(scope, entry.owner, entry.epoch)
         const directory = join(deps.root, `open-${entry.sha}`), path = join(directory, entry.name!)
-        const existing = await stat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error })
+        const existing = await stat(path).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
         const hash = createHash('sha256')
         if (existing?.size === entry.size) for await (const bytes of createReadStream(path)) hash.update(bytes)
         if (existing?.size !== entry.size || hash.digest('hex') !== entry.sha) {
