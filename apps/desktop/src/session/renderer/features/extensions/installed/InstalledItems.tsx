@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlignJustify, ArrowUp, Check, LayoutGrid, X } from '@/lib/icons'
 import { messageForUser } from '@/lib/userFacingError'
@@ -74,6 +74,13 @@ function ItemTile({ item, layout, selected, managing, onSelect }: {
       )}
     </div>
   )
+}
+
+/** Rows under their `group` headings, in first-seen order; rows without one form a single headless run. */
+function groupsOf(items: readonly InstalledItem[]): [string | undefined, InstalledItem[]][] {
+  const groups = new Map<string | undefined, InstalledItem[]>()
+  for (const item of items) groups.set(item.group, [...(groups.get(item.group) ?? []), item])
+  return [...groups]
 }
 
 export function InstalledItems({ items, loading, error, offline, section, layout, setLayout, remoteLabel, itemsRef, scroll, focusId, query, setQuery, searchLabel: searchLabelOverride, readOnly = false }: {
@@ -182,10 +189,13 @@ export function InstalledItems({ items, loading, error, offline, section, layout
           : offline ? <p className="gg-installed-empty">{t('installedManager.offline')}</p>
           : error ? <p className="gg-installed-empty">{t('installedManager.readFailed')}</p>
           : shown.length === 0 ? <p className="gg-installed-empty">{t(query.trim() ? 'installedManager.noResults' : 'installedManager.empty', { section: phrase })}</p>
-          : <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
-            {shown.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
-              selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
-          </div>}
+          : groupsOf(shown).map(([group, rows]) => <Fragment key={group ?? ''}>
+            {group && <h4 className="gg-installed-group">{group}</h4>}
+            <div className={layout === 'grid' ? 'gg-installed-grid' : 'gg-installed-list'}>
+              {rows.map((item) => <ItemTile key={item.id} item={item} layout={layout} managing={managing}
+                selected={selected.has(item.id)} onSelect={() => toggle(item.id)} />)}
+            </div>
+          </Fragment>)}
       </div>
       {confirming && <Sheet ariaLabel={t('installedManager.removeTitle', { section: phrase })}
         dimNested zIndex="var(--z-settings-modal)" onClose={() => setConfirming(false)}>

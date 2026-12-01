@@ -131,6 +131,8 @@ export default {
     "projects": "项目",
     "readOnly": "只读",
     "projectNote": "{{project}} 里的{{section}}由各家 Agent 在这个项目里自己读取，不进「{{device}}」的共享列表。",
+    "projectRootFolder": "根目录 · {{path}}",
+    "projectAttachedFolder": "挂上的文件夹 · {{path}}",
     "searchProject": "搜索 {{project}} 里的{{section}}",
     "projectReaders": "{{names}} 读取 · {{root}}",
     "projectMcpReaders": "{{names}} 读取 · {{target}}",

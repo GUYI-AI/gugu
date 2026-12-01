@@ -145,3 +145,13 @@
   font-size: var(--font-caption);
 }
 .gg-installed-version { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-installed-group {
+  margin: var(--spacing-md) 0 var(--spacing-xs);
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--font-caption);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gg-installed-group:first-child { margin-top: 0; }

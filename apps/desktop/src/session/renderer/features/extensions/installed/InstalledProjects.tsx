@@ -53,12 +53,14 @@ export function ProjectReadOnly({ section, projectId, deviceLabel, layout, setLa
   const phrase = t(`installedManager.names.${section}`)
   // Rows only from a value; until then the list draws its loading or failure line (`loading` / `error` below), not rows.
   const items: InstalledItem[] = []
-  if (section === 'skills' && skills.state === 'value') for (const skill of skills.value) items.push({
-    id: skill.dir, name: skill.name, icon: skillIcon,
+  const groupOf = (folder: { kind: 'root' | 'attached'; path: string }) =>
+    t(folder.kind === 'root' ? 'installedManager.projectRootFolder' : 'installedManager.projectAttachedFolder', { path: folder.path })
+  if (section === 'skills' && skills.state === 'value') for (const { folder, items: found } of skills.value) for (const skill of found) items.push({
+    id: skill.dir, name: skill.name, icon: skillIcon, group: groupOf(folder),
     version: t('installedManager.projectReaders', { names: names(skill.readers), root: skill.root }),
   })
-  if (section === 'connectors' && servers.state === 'value') for (const { server, readers } of servers.value) items.push({
-    id: `${readers.join(',')}:${server.name}`, name: server.name, icon: mcpIcon,
+  if (section === 'connectors' && servers.state === 'value') for (const { folder, items: found } of servers.value) for (const { server, readers } of found) items.push({
+    id: `${folder.path}:${readers.join(',')}:${server.name}`, name: server.name, icon: mcpIcon, group: groupOf(folder),
     version: t('installedManager.projectMcpReaders', {
       names: names(readers), target: server.url ?? [server.command, ...(server.args ?? [])].filter(Boolean).join(' '),
     }),

@@ -135,6 +135,8 @@ export default {
     "projects": "Projects",
     "readOnly": "Read only",
     "projectNote": "In {{project}}, {{section}} are read by each agent itself and stay out of the shared list on {{device}}.",
+    "projectRootFolder": "Root folder · {{path}}",
+    "projectAttachedFolder": "Attached folder · {{path}}",
     "searchProject": "Search {{section}} in {{project}}",
     "projectReaders": "Read by {{names}} · {{root}}",
     "projectMcpReaders": "Read by {{names}} · {{target}}",

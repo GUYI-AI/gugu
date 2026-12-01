@@ -21,3 +21,10 @@ export type LibrarySkill = { id: string; name: string; description: string; dir:
 
 /** 项目里的一个技能:`root` 是相对项目目录的那一层(如 `.claude/skills`),`readers` 是在那里读它的几家。 */
 export type ProjectSkill = { name: string; description: string; dir: string; root: string; readers: string[] };
+
+/**
+ * One folder of a project (its root, or a folder attached to it) and what the agents read there themselves. A project is
+ * a group's folders on this machine (group = project), and each agent reads project-level files from the folder its
+ * session runs in, so the read-only view goes folder by folder.
+ */
+export type ProjectFolderReading<T> = { folder: { kind: 'root' | 'attached'; path: string }; items: T[] };

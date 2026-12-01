@@ -1,15 +1,17 @@
 import type { LibraryMcpProjectServer } from '@shared/mcp-library';
-import type { LibrarySkill, ProjectSkill } from '@shared/skill-library';
+import type { LibrarySkill, ProjectFolderReading, ProjectSkill } from '@shared/skill-library';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { listPlugins } from '../agents/plugin-registry';
 import { mcpLibraryService } from '../mcp-library/service';
 import { readProjects } from '../projects/operations/getProjects';
+import { listProjectFolderRefs, type ProjectFolderRef } from '../projects/operations/project-folders';
 import { skillLibraryService } from './service';
 
-function projectDir(projectId: string): string {
-  const project = readProjects().find((one) => one.id === projectId);
-  if (!project) throw new Error(`Project is unavailable on this device: ${projectId}`);
-  return project.path;
+/** The project's folders on this machine: its root unless detached, then the attached ones (`listProjectFolderRefs`). */
+async function eachFolder<T>(projectId: string, read: (dir: string) => Promise<T[]>): Promise<ProjectFolderReading<T>[]> {
+  const folders: ProjectFolderRef[] | undefined = await listProjectFolderRefs(projectId);
+  if (!folders) throw new Error(`Project is unavailable on this device: ${projectId}`);
+  return Promise.all(folders.map(async ({ kind, path }) => ({ folder: { kind, path }, items: await read(path) })));
 }
 
 /**
@@ -22,7 +24,8 @@ export const skillLibraryController = createRPCController({
   addFolder: (path: string): Promise<LibrarySkill> => skillLibraryService.addFolder(path),
   remove: (id: string): Promise<void> => skillLibraryService.remove(id),
   projects: async (): Promise<{ id: string; name: string }[]> => readProjects().map((one) => ({ id: one.id, name: one.name })),
-  projectSkills: (projectId: string): Promise<ProjectSkill[]> => skillLibraryService.projectSkills(projectDir(projectId)),
-  projectMcp: (projectId: string): Promise<LibraryMcpProjectServer[]> =>
-    mcpLibraryService.projectServers(listPlugins().map((plugin) => plugin.metadata.id), projectDir(projectId)),
+  projectSkills: (projectId: string): Promise<ProjectFolderReading<ProjectSkill>[]> =>
+    eachFolder(projectId, (dir) => skillLibraryService.projectSkills(dir)),
+  projectMcp: (projectId: string): Promise<ProjectFolderReading<LibraryMcpProjectServer>[]> =>
+    eachFolder(projectId, (dir) => mcpLibraryService.projectServers(listPlugins().map((plugin) => plugin.metadata.id), dir)),
 });
