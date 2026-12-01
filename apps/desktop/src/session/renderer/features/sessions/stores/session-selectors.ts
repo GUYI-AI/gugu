@@ -11,8 +11,8 @@ import {
   isUnprovisioned,
   isUnregistered,
   registeredSessionData,
-  type SessionPageStore,
-} from './session-store';
+} from './session-page-guards';
+import type { SessionPageStore } from './session-store';
 import { terminalRegistry } from './terminal-registry';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { workspaceRegistry } from './workspace-registry';
