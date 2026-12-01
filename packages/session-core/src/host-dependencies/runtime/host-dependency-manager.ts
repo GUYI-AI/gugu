@@ -1189,6 +1189,15 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     await this.ctx.refreshShellEnv?.();
     this.detector.invalidate();
 
+    const pending = this.recordPendingInstall(id, option, command, installResult);
+
+    const state = await this.probe(id);
+    return this.finishInstall(id, option, pending, state);
+  }
+
+  private recordPendingInstall(
+    id: DependencyId, option: InstallOption, command: string, installResult: { data?: InstallCommandOutcome },
+  ): PendingInstall {
     const pending: PendingInstall = {
       method: option?.method,
       registry: option?.target?.kind === 'mise' ? installResult.data?.registry ?? null : pinnedRegistryIn(command, option?.registry),
@@ -1196,8 +1205,10 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     };
     this.pendingInstall.set(id, pending);
     this.lastInstallRecords.delete(id);
+    return pending;
+  }
 
-    const state = await this.probe(id);
+  private finishInstall(id: DependencyId, option: InstallOption, pending: PendingInstall, state: DependencyState): DependencyInstallResult {
     if (state.status !== 'available' || (option?.target && !this.lastInstallRecords.get(id))) {
       // 说清「没找到」是哪一种:装的那份在哪儿找过、找到了什么、每一份探出来是什么。
       this.logOperation('install', 'failed', id, {
@@ -1235,16 +1246,8 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
       return err({ type: 'unknown-dependency', id });
     }
 
-    const updates = descriptor.updates;
-    if (!updates || updates.kind !== 'supported') {
-      return err({ type: 'no-update-strategy', id });
-    }
-
-    if (updates.update.kind === 'none') {
-      const state = this.state.get(id);
-      if (state) return ok(state);
-      return err({ type: 'no-update-strategy', id });
-    }
+    const initialResult = this.updateWithoutCommand(id, descriptor);
+    if (initialResult) return initialResult;
 
     // 要更新的就是这一份。基线与事后校验都盯着它 —— 两头问同一个文件,才答得出「它动了没有」。
     const { targetPath, blocked, effectiveMethod, effectiveRegistry } =
@@ -1288,12 +1291,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
         await this.refreshAfterFailedOperation(id);
         return err(runResult.error);
       }
-      this.pendingInstall.set(id, {
-        method: plan.option.method,
-        registry: plan.option.target?.kind === 'mise' ? runResult.data?.registry ?? null : pinnedRegistryIn(plan.command, plan.option.registry),
-        target: plan.option.target,
-      });
-      this.lastInstallRecords.delete(id);
+      this.recordPendingInstall(id, plan.option, plan.command, runResult);
     } else {
       this.logOperation('update', 'failed', id, { error: 'no-update-strategy' });
       return err({ type: 'no-update-strategy', id });
@@ -1303,10 +1301,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.detector.invalidate();
 
     const state = await this.probe(id);
-    if (
-      state.status !== 'available' ||
-      (plan.kind === 'package-manager' && plan.option.target && !this.lastInstallRecords.get(id))
-    ) {
+    if (!this.detectedUpdate(id, plan, state)) {
       this.logOperation('update', 'failed', id, { error: 'not-detected-after-update' });
       return err({ type: 'not-detected-after-update', id });
     }
@@ -1316,12 +1311,42 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     // 命令 exit 0、PATH 上也还有东西 —— 但真正要回答的是「**你选的那一份**动了没有」。
     // 所以回去问同一个路径,而不是问 PATH 上的赢家:那两个可以是不同的文件,而报错里报出
     // 哪一份,决定了用户看到的是一句能和面板对上的话,还是一句自相矛盾的话。#4271
-    const verificationPath = plan.kind === 'package-manager' && plan.option.target?.kind === 'mise'
-      ? this.lastInstallRecords.get(id)?.realpath ?? targetPath
-      : targetPath;
+    const verificationPath = this.updateVerificationPath(id, plan, targetPath);
     const versionAfter = verificationPath
       ? await this.probeVersionAt(descriptor, verificationPath)
       : state.version;
+    return this.finishUpdate(id, state, targetPath, verificationPath, versionBefore, versionAfter);
+  }
+
+  private updateWithoutCommand(id: DependencyId, descriptor: DependencyDescriptor): DependencyUpdateResult | undefined {
+    const updates = descriptor.updates;
+    if (!updates || updates.kind !== 'supported') {
+      return err({ type: 'no-update-strategy', id });
+    }
+
+    if (updates.update.kind === 'none') {
+      const state = this.state.get(id);
+      if (state) return ok(state);
+      return err({ type: 'no-update-strategy', id });
+    }
+    return undefined;
+  }
+
+  private detectedUpdate(id: DependencyId, plan: ReturnType<HostDependencyManager['resolveUpdatePlan']>, state: DependencyState): boolean {
+    return !(state.status !== 'available' ||
+      (plan.kind === 'package-manager' && plan.option.target && !this.lastInstallRecords.get(id)));
+  }
+
+  private updateVerificationPath(id: DependencyId, plan: ReturnType<HostDependencyManager['resolveUpdatePlan']>, targetPath: string | null): string | null {
+    return plan.kind === 'package-manager' && plan.option.target?.kind === 'mise'
+      ? this.lastInstallRecords.get(id)?.realpath ?? targetPath
+      : targetPath;
+  }
+
+  private finishUpdate(
+    id: DependencyId, state: DependencyState, targetPath: string | null, verificationPath: string | null,
+    versionBefore: string | null, versionAfter: string | null,
+  ): DependencyUpdateResult {
     if (versionBefore !== null && versionAfter === versionBefore) {
       this.logOperation('update', 'failed', id, {
         error: 'version-unchanged',
