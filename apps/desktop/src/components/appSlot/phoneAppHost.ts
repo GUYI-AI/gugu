@@ -14,13 +14,12 @@ import { readCachedDevices } from '../../store/devicesCache'
 import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
-import { AppFileError, contentTypeOf, rosterMoved, tooLargeError, viewedAmongOf, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
+import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
 import { pickDispatchTarget } from '@/lib/chatDispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
-  APP_FILE_MAX_BYTES,
   APP_FRAME_MARKER,
   SYNC_PORT_WINDOW_MESSAGE,
   fileRefOf,
@@ -40,7 +39,6 @@ import {
   placeOf,
   sessionIdOf,
   type AppFileUpload,
-  type AppInChat,
   type AppOpenWithDetail,
   type AppShowMessageDetail,
   type FrameToHost,
@@ -61,7 +59,7 @@ import {
 } from '../../session/shared/extensions/bridge-protocol'
 import { coalescedReads } from '../../session/shared/extensions/coalesced-reads'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
-import { openerChoice, placeFor, placeLink, requireOwnTabChoice, type FileOpenerCandidate } from '../../session/shared/extensions/file-openers'
+import { openerChoice, placeFor, requireOwnTabChoice } from '../../session/shared/extensions/file-openers'
 import { opensInChats, withCoveredCapabilities, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
 import { appFrameChannel } from './appOrigin'
@@ -81,6 +79,8 @@ import { parseSelectionAction, selectionConversationOf, selectionMenu, type File
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
 import { log, frames, phoneModals, relay, installedNow, appsHereNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
+import { pickFiles, OPENING_LINK_TTL_MS, openingLinks, holdPlaceForOpeningPage, takeOpeningLinks } from './phoneChatFiles'
+export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
 
 
 /**
@@ -112,113 +112,8 @@ const ACTIVATION_LIFETIME_MS = 5000
 /** A frame's binding as kept here: its granted words with the narrower ones they cover, so a check for those finds them. */
 const granted = (binding: PhoneAppBinding): PhoneAppBinding => ({ ...binding, capabilities: withCoveredCapabilities(binding.capabilities) })
 
-/** A chat document's place and the files its page names beside it, for its preview (chat-folder-preview-registration.ts). */
-export function chatDocumentPlace(itemId: string) {
-  return files.documentPlace(itemId)
-}
-export function besideChatDocument(chatId: string, path: string) {
-  return files.besideDocument(chatId, path)
-}
-
-/** Human tools save with the renderer's same workspace publisher and membership contract. */
-export function saveFilesToChatFolder(chatId: string, picked: readonly AppFileUpload[], sourceMessageIds?: string[]) {
-  return files.upload(chatId, picked, { sourceMessageIds })
-}
-
-/** The phone's own picker, inside the person's gesture. Cancelled is an empty list. */
-function pickFiles(): Promise<AppFileUpload[]> {
-  return new Promise((resolve, reject) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.multiple = true
-    input.addEventListener('cancel', () => resolve([]), { once: true })
-    input.addEventListener(
-      'change',
-      () => {
-        const picked = [...(input.files ?? [])]
-        const tooLarge = picked.filter((file) => file.size > APP_FILE_MAX_BYTES).map((file) => file.name)
-        if (tooLarge.length > 0) return reject(tooLargeError(tooLarge))
-        Promise.all(
-          picked.map(async (file) => ({ name: file.name, contentType: file.type || contentTypeOf(file.name), bytes: await file.arrayBuffer() })),
-        ).then(resolve, reject)
-      },
-      { once: true },
-    )
-    input.click()
-  })
-}
-
 function refused(code: string, message: string): never {
   throw Object.assign(new Error(message), { code })
-}
-
-type Result<T> = { success: true; data: T } | { success: false; error: string }
-const failure = (error: unknown): { success: false; error: string } => ({ success: false, error: error instanceof Error ? error.message : String(error) })
-
-/**
- * App 引用 pill: places pills point at, each for the page about to open its file in that chat (`groupFileOpener`), handed
- * over when a page of that file first asks for its context — the runtime is up then; the frame holds it until `onLink`
- * (framed-host) — or when a page is moved to that file (`update`). In the order they came: the page keeps the last.
- * Never to a page of another file of the chat (复核 71c15165 要改 1). Bounded in time, as the desktop's.
- */
-const OPENING_LINK_TTL_MS = 30_000
-const openingLinks: { extensionId: string; chatId: string | null; itemId: string | null; sessionId?: string; event: ExtensionHostEvent; expiresAt: number }[] = []
-function holdPlaceForOpeningPage(chatId: string, itemId: string, candidate: FileOpenerCandidate, at: Record<string, string>): void {
-  const event = placeLink(candidate, at, itemId)
-  // A page of that file already open is told now: its tab is brought forward, not opened again.
-  const open = [...frames.values()].filter(({ binding }) => binding.extensionId === candidate.extensionId && binding.chatId === chatId
-    && binding.itemId === itemId && (event.type !== 'link' || event.tab === binding.tabName))
-  for (const hosted of open) hosted.deliver(event)
-  if (open.length === 0) openingLinks.push({ extensionId: candidate.extensionId, chatId, itemId, event, expiresAt: Date.now() + OPENING_LINK_TTL_MS })
-}
-function takeOpeningLinks(binding: PhoneAppBinding): ExtensionHostEvent[] {
-  const now = Date.now()
-  const taken: ExtensionHostEvent[] = []
-  for (let i = 0; i < openingLinks.length; ) {
-    const opening = openingLinks[i]!
-    // Told every page where it opened: a session's tab is at its working copy and in its agent's chat both (`AppWhere`).
-    const mine = opening.extensionId === binding.extensionId
-      && (opening.sessionId ? opening.sessionId === binding.session?.id : opening.chatId ? opening.chatId === binding.chatId : !binding.chatId && !binding.session)
-      && (opening.event.type !== 'link' || opening.event.tab === binding.tabName)
-      && (opening.itemId === null ? !binding.itemId : opening.itemId === binding.itemId)
-    if (opening.expiresAt < now || mine) {
-      openingLinks.splice(i, 1)
-      if (opening.expiresAt >= now) taken.push(opening.event)
-    } else {
-      i += 1
-    }
-  }
-  return taken
-}
-
-/**
- * A file of this group opened from the shell — a link (摩擦单 F10), an App card's 「Open」 (F51): which App opens it, as
- * a tap in an App decides it (`openerChoice`; `none`: the panel offers an App that would) — main's `groupFileOpener` on
- * the desktop, this page's on the phone.
- */
-export async function groupFileOpener(args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }): Promise<Result<AppOpenWithDetail>> {
-  try {
-    // API 57: the images an App page showed with it, read while the file is — main's `groupFileOpener` too.
-    const among = viewedAmongOf(files.viewedAmong, args)
-    const target = await files.groupFile(args.chatId, args.itemId)
-    const choice = openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered)
-    // App 引用 pill: the place, for the page about to open the file — main's `deliverToOpeningPage` on the desktop.
-    const place = placeFor(choice, args.at)
-    if (place) holdPlaceForOpeningPage(target.chatId, target.itemId, place.candidate, place.at)
-    const images = await among(target, choice)
-    return { success: true, data: { ...target, choice, ...(images.length ? { among: images } : {}) } }
-  } catch (error) {
-    return failure(error)
-  }
-}
-
-/** An App opened in a chat other than as a page of its own: the file it names there, or its files there — main's answer too. */
-export async function appInChat(args: { chatId: string; extensionId: string }): Promise<Result<AppInChat>> {
-  try {
-    return { success: true, data: await files.appInChat(args.chatId, appsHereNow().find((manifest) => manifest.id === args.extensionId)) }
-  } catch (error) {
-    return failure(error)
-  }
 }
 
 /**
