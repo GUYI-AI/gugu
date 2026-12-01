@@ -212,20 +212,7 @@ export class SessionManager implements InboundRouter {
     const operation = (invalidation
       ? invalidation.then(() => this.startUncoordinated(startInput))
       : this.startUncoordinated(startInput)
-    ).then((result) => {
-      if (result.success) {
-        if (lostRecord) this.disposeLostRecord(lostRecord);
-      } else if (lostRecord) {
-        // A failed reconnect must remain an actionable lost state, with its original cause and
-        // transcript still available for the next explicit attempt.
-        this.restoreLostRecord(lostRecord);
-      } else {
-        // 等这次启动的人拿到的,与摘要里写的是同一句「卡在哪一步、等了多久」。
-        const message = this.settleFailedStart(startInput, result.error);
-        if (message !== null) return { ...result, error: { ...result.error, message } };
-      }
-      return result;
-    }, (error: unknown) => {
+    ).then((result) => this.settleStartResult(startInput, lostRecord, result), (error: unknown) => {
       if (lostRecord) this.restoreLostRecord(lostRecord);
       else this.settleFailedStart(startInput, acpErr.initializeFailed(toSerializedError(error)).error);
       throw error;
@@ -242,6 +229,25 @@ export class SessionManager implements InboundRouter {
     };
     void operation.then(clear, clear);
     return operation;
+  }
+
+  private settleStartResult(
+    input: AcpStartInput,
+    lostRecord: Extract<SessionRecord, { phase: 'lost' }> | undefined,
+    result: Result<{ providerSessionId: string }, AcpStartSessionError>,
+  ): Result<{ providerSessionId: string }, AcpStartSessionError> {
+    if (result.success) {
+      if (lostRecord) this.disposeLostRecord(lostRecord);
+    } else if (lostRecord) {
+      // A failed reconnect must remain an actionable lost state, with its original cause and
+      // transcript still available for the next explicit attempt.
+      this.restoreLostRecord(lostRecord);
+    } else {
+      // 等这次启动的人拿到的,与摘要里写的是同一句「卡在哪一步、等了多久」。
+      const message = this.settleFailedStart(input, result.error);
+      if (message !== null) return { ...result, error: { ...result.error, message } };
+    }
+    return result;
   }
 
   /**
