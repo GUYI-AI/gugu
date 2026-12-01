@@ -765,43 +765,7 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
       await checkAgentHomeImportSpace([
         { home, groups: options.groups, historyPaths: options.historyPaths }
       ]);
-    const apply = async (target: ResolvedAgentHome) => {
-      const existing = target === home ? originalMarker : await readAgentHomeMarker(target);
-      if (existing && (!existing.skipped || !options.groups.size)) return { marker: existing, issues: [] };
-      stage = 'configuration';
-      if (existing?.skipped) {
-        const { entries } = await diffAgentHome(target);
-        const conflict = entries.find((entry) => options.groups.has(entry.group) && entry.state === 'bothChanged');
-        if (conflict) throw new Error(`Managed configuration already differs at ${conflict.path}; review the differences in Settings → Subscriptions before importing`);
-      }
-      await makeDirectory(target, target.configRoot);
-      const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
-      const { items, issues } = options.groups.size ? await collect(target, {
-        root, groups: options.groups, strict: () => true,
-        consume: async (snapshots) => {
-          for (const entries of byTarget(snapshots)) {
-            const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
-            await writeItem(target, entries, mode);
-          }
-        }
-          }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
-      stage = 'history';
-      if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
-      issues.push(...options.historyIssues ?? []);
-      const marker: AgentHomeMarker = {
-        importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot,
-        groups: [...options.groups], files: Object.fromEntries(items.map((item) => [item.id, item.hash])),
-        ...(options.skip ? { skipped: true as const } : {}),
-        ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
-        ...options.upgradeSummary?.(issues)
-      };
-      stage = 'marker';
-      if (options.prepareAfterPublish) {
-        await writeMarker(target, marker, AGENT_HOME_PENDING);
-        if (existing?.skipped) await disk.rm(join(target.shadowHome, AGENT_HOME_MARKER), { force: true });
-      } else await writeMarker(target, marker);
-      return { marker, issues };
-    };
+    const apply = (target: ResolvedAgentHome) => applyAgentHomeImport(home, target, options, originalMarker, (next) => { stage = next; });
     const result = pendingMarker ? { marker: pendingMarker, issues: pendingMarker.upgradeIssues ?? [] }
       : options.migratedFrom ? await stageAgentHomeUpgrade(home, apply) : await apply(home);
     stage = 'history';
@@ -820,6 +784,57 @@ export async function importAgentHome(home: ResolvedAgentHome, options: AgentHom
     if (options.migratedFrom) throw new AgentHomeMigrationFailure(stage, error);
     throw error;
   }
+}
+
+async function applyAgentHomeImport(
+  home: ResolvedAgentHome, target: ResolvedAgentHome, options: AgentHomeImportOptions,
+  originalMarker: AgentHomeMarker | null, setStage: (stage: AgentHomeImportStage) => void,
+): Promise<{ marker: AgentHomeMarker; issues: AgentHomeImportIssue[] }> {
+  const existing = target === home ? originalMarker : await readAgentHomeMarker(target);
+  if (existing && (!existing.skipped || !options.groups.size)) return { marker: existing, issues: [] };
+  setStage('configuration');
+  if (existing?.skipped) {
+    const { entries } = await diffAgentHome(target);
+    const conflict = entries.find((entry) => options.groups.has(entry.group) && entry.state === 'bothChanged');
+    if (conflict) throw new Error(`Managed configuration already differs at ${conflict.path}; review the differences in Settings → Subscriptions before importing`);
+  }
+  await makeDirectory(target, target.configRoot);
+  const root = options.groups.size || options.historyPaths?.length ? await realSource(home.userConfigRoot) : home.userConfigRoot;
+  const { items, issues } = options.groups.size ? await collect(target, {
+    root, groups: options.groups, strict: () => true,
+    consume: (snapshots) => importSnapshotItems(target, snapshots, options, existing),
+  }) : { items: [] as Item[], issues: [] as AgentHomeImportIssue[] };
+  setStage('history');
+  if (options.historyPaths?.length) issues.push(...(await copyAgentHomeHistory(target, options.historyPaths, root)));
+  issues.push(...options.historyIssues ?? []);
+  const marker = agentHomeImportMarker(home, options, items, issues);
+  setStage('marker');
+  if (options.prepareAfterPublish) {
+    await writeMarker(target, marker, AGENT_HOME_PENDING);
+    if (existing?.skipped) await disk.rm(join(target.shadowHome, AGENT_HOME_MARKER), { force: true });
+  } else await writeMarker(target, marker);
+  return { marker, issues };
+}
+
+async function importSnapshotItems(
+  target: ResolvedAgentHome, snapshots: SnapshotItem[], options: AgentHomeImportOptions, existing: AgentHomeMarker | null,
+): Promise<void> {
+  for (const entries of byTarget(snapshots)) {
+    const mode = existing?.skipped ? 'repair' : options.migratedFrom === 'shared' ? 'upgrade' : 'import';
+    await writeItem(target, entries, mode);
+  }
+}
+
+function agentHomeImportMarker(
+  home: ResolvedAgentHome, options: AgentHomeImportOptions, items: readonly Item[], issues: readonly AgentHomeImportIssue[],
+): AgentHomeMarker {
+  return {
+    importedAt: (options.now ?? new Date()).toISOString(), sourceRoot: home.userConfigRoot,
+    groups: [...options.groups], files: Object.fromEntries(items.map((item) => [item.id, item.hash])),
+    ...(options.skip ? { skipped: true as const } : {}),
+    ...(options.migratedFrom ? { migratedFrom: options.migratedFrom } : {}),
+    ...options.upgradeSummary?.(issues)
+  };
 }
 
 /** Stream resumable transcripts separately from the configuration-file budget. */
