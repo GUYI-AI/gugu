@@ -17,7 +17,7 @@ import { extensionProjections } from './extension-projection-bridge';
 import { closeAppPageResources, layoutAppPageResources } from './app-page-resources';
 import { sendTaskMessage } from './task-message';
 import { log } from '@main/lib/logger';
-import { rendererDrawingId } from '../../../../window-drawer';
+import { rendererDrawingId } from '../../../../foundation/window-drawer';
 import { events } from '@main/lib/events';
 import { extensionProgramNotifiedChannel } from '@shared/extensions/marketEvents';
 import { knownSessionMachine, type SessionMachine } from './app-programs-elsewhere';
