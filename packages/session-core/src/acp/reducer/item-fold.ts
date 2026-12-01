@@ -609,6 +609,14 @@ function foldToolEntity(
     return upsertToolCallItem(items, { ...next, kind: 'patch-tool-call' });
   }
   if (merged._meta !== undefined) next._meta = merged._meta;
+  return placeToolEntity(items, event, next);
+}
+
+function placeToolEntity(
+  items: TranscriptItem[],
+  event: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' }>,
+  next: ToolCallItem,
+): TranscriptItem[] {
   const first = items.findIndex(item => isToolCallItem(item) && item.toolCallId === event.toolCallId);
   if (first < 0) return [...items, next];
   return items.flatMap((item, i) => isToolCallItem(item) && item.toolCallId === event.toolCallId ? i === first ? [next] : [] : [item]);
