@@ -192,7 +192,7 @@ import {
 import { createSessionInboxHost } from './sessionpage/inbox-host'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
-import { relayTurnLifecycleEvent, type TurnLifecycleEdge } from './sessionpage/turn-lifecycle-relay'
+import './sessionpage/turn-lifecycle-relay' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/sessionpage-session-runtime-registry' // load order only: used by ./sessionpage-pty-start
 import { fatalSessionpageBoot as showFatalSessionpageBoot, type FatalBootDeps } from './sessionpage/fatal-boot'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
@@ -215,7 +215,6 @@ import {
 } from './sessionpage/sessionpage-delivery-owner-registry'
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import type { SessionTuiHostContext } from './sessionpage/session-tui-host-start'
 import { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
@@ -405,14 +404,14 @@ import { enterUserDataDirectory } from './working-directory'
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
-import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
+import { sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
-import { createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
+import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { startSessionBootRoster } from './sessionpage/boot-roster'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
@@ -2588,60 +2587,17 @@ app.whenReady().then(async () => {
       (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
         ?? Promise.reject(new Error('Platform closure release unavailable')))
     emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))
-    // Sidecar-backed session-TUI legs (codex app-server, opencode serve) deliver over their own socket and
-    // publish turn boundaries back through this one relay; the host never writes to the PTY for them.
-    // 被打断的 stop 与等待边也走这一条;翻法只有 `relayTurnLifecycleEvent` 一处。
-    const sessionpageProvisionDeps = {
-      ...sessionpageIdentityDeps,
-      onTurnLifecycle: (
-        info: {
-          sessionId: string
-          providerId: string
-          projectId?: string | null
-        },
-        edge: TurnLifecycleEdge,
-      ) => {
-        if (!info.projectId) {
-          console.error(
-            `[sessionpage] cannot relay ${info.providerId} turn lifecycle without a project id: ${info.sessionId}`,
-          )
-          return
-        }
-        emdash.emitSessionpageAgentEvent(relayTurnLifecycleEvent(
-          edge,
-          {
-            sessionId: info.sessionId,
-            providerId: info.providerId,
-            projectId: info.projectId,
-          },
-          Date.now(),
-        ))
-      },
-    }
-    // Platform model quota applies to whatever session-page agent is starting, so it wraps the
-    // provider-specific hook rather than being repeated inside each branch. A provider that
-    // needs no divert still gets its argv back unchanged, plus the relay environment.
-    const sessionTuiHostContext: SessionTuiHostContext = {
-      provisionDeps: sessionpageProvisionDeps,
-      runtime(what) {
-        if (!authProvider) throw new Error(`${what}:runtime auth provider 未就绪`)
-        return { authProvider, env: process.env }
-      },
-      mcpHost(what) {
-        if (!primaryGuguMcpHost) throw new Error(`${what}:Gugu MCP host 未就绪`)
-        return primaryGuguMcpHost
-      },
-      socialBridge(info, host) {
-        const sessionContext = ptySessionCallerContext(info)
-        return sessionSocialBridge(host, info.sessionId, (action, auth, signal) => runLocalSessionAction(auth, sessionContext, action, signal), 'terminal')
-      },
-      platformRecovery: () => sessionpagePlatformRecovery,
-      recordFailedSessionDirectMessage(params, message, error) {
-        const emdash = loadEmdashBridge()
-        if (!emdash) throw new Error('opencode serve/attach: session-page bridge unavailable while surfacing first-turn failure')
-        emdash.recordFailedSessionDirectMessage(params, message, error)
-      },
-    }
+    const sessionTuiHostContext = createDesktopSessionTuiHostContext({
+      emdash,
+      provisionDeps: sessionpageIdentityDeps,
+      readAuthProvider: () => authProvider,
+      getMcpHost: () => primaryGuguMcpHost,
+      sessionSocialBridge,
+      runLocalSessionAction,
+      getPlatformRecovery: () => sessionpagePlatformRecovery,
+      loadEmdashBridge,
+    })
+    const sessionpageProvisionDeps = sessionTuiHostContext.provisionDeps
     if (process.env.GUGU_DEBUG_AUTONOMY === '1') {
       autonomyDebugLogger.warn({}, 'main PTY hook installed')
     }

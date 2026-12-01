@@ -38,7 +38,7 @@ function install() {
     loadEmdashBridge: () => current.bridge,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    const sessionpageProvisionDeps = {')
+  const start = source.indexOf('    const sessionTuiHostContext = createDesktopSessionTuiHostContext')
   const end = source.indexOf('    // TEST-ONLY, env-gated', start)
   if (start < 0 || end < 0) throw new Error('Missing terminal startup wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({sessionpageProvisionDeps, sessionTuiHostContext})`, {
@@ -50,7 +50,15 @@ function install() {
     get primaryGuguMcpHost() { return current.primaryGuguMcpHost },
     get sessionpagePlatformRecovery() { return current.sessionpagePlatformRecovery },
   }
-  const wiring = runInNewContext(outputText, scope) as {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-pty-start.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createDesktopSessionTuiHostContext = runInNewContext(
+    `${helperJs}\nexports.createDesktopSessionTuiHostContext`,
+    { ...scope, exports: {}, require: () => globals },
+  )
+  const wiring = runInNewContext(outputText, Object.assign(scope, { createDesktopSessionTuiHostContext })) as {
     sessionpageProvisionDeps: { onTurnLifecycle: (info: { sessionId: string; providerId: string; projectId?: string }, edge: string) => void }
     sessionTuiHostContext: {
       runtime: (what: string) => unknown
