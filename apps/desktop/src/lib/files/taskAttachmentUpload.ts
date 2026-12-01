@@ -1,5 +1,7 @@
 import { ATTACHMENT_UPLOAD_CHUNK_BYTES, type AttachmentUploadSpec, type AttachmentUploadState, type AttachmentUploadChunk } from '@gugu/session-core/session-record/contract';
 
+type RejectedAttachmentChunk = { status: 'rejected'; reason: unknown };
+
 export type AttachmentUploadTransport = {
   begin(spec: AttachmentUploadSpec): Promise<AttachmentUploadState>;
   status(spec: AttachmentUploadSpec): Promise<AttachmentUploadState>;
@@ -63,7 +65,7 @@ export async function resumeTaskAttachment(input: {
     let offset = confirmed;
     while (offset < spec.size) {
       signal?.throwIfAborted();
-      const batch: Promise<PromiseSettledResult<void>>[] = [];
+      const batch: Promise<PromiseFulfilledResult<void> | RejectedAttachmentChunk>[] = [];
       let preparationFailure: { error: unknown } | undefined;
       try {
         // Two ordered requests can cross one RTT together; the receiver serializes each upload.
@@ -81,13 +83,13 @@ export async function resumeTaskAttachment(input: {
             if (!signal?.aborted) input.onProgress?.(confirmed, spec.size);
           });
           // 请求一发出就接住拒绝；下一段准备失败也必须等待已有请求收口。
-          batch.push(request.then(() => ({ status: 'fulfilled', value: undefined } as const), reason => ({ status: 'rejected', reason } as const)));
+          batch.push(request.then(() => ({ status: 'fulfilled', value: undefined } as const), (reason: unknown) => ({ status: 'rejected', reason } as const)));
           offset = end;
         }
       } catch (error) { preparationFailure = { error }; }
       const settled = await Promise.all(batch);
       if (preparationFailure) throw preparationFailure.error;
-      const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+      const failed = settled.find((result): result is RejectedAttachmentChunk => result.status === 'rejected');
       if (failed) throw failed.reason;
     }
     signal?.throwIfAborted();
