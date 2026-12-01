@@ -208,6 +208,48 @@ function repositoryTarget(host: string, nameWithOwner?: string): string {
   return nameWithOwner ? `${nameWithOwner} on ${host}` : `this repository on ${host}`;
 }
 
+function rateLimitedOrForbidden(error: unknown, host: string | undefined, status: number | null, message: string): GitHubApiOperationError | null {
+  if (host && status && isRateLimitError(error, status, message)) {
+    return {
+      type: 'rate_limited',
+      host,
+      status: status === 200 || status === 429 ? status : 403,
+      resetAt: rateLimitResetAt(error),
+      message,
+    };
+  }
+
+  if (host && !status && isRateLimitMessage(error, message)) {
+    return {
+      type: 'rate_limited',
+      host,
+      status: 200,
+      resetAt: rateLimitResetAt(error),
+      message,
+    };
+  }
+
+  if (host && !status && hasGraphQlForbiddenError(error)) {
+    return {
+      type: 'forbidden',
+      host,
+      status: 403,
+      message,
+    };
+  }
+
+  if (host && status === 403) {
+    return {
+      type: 'forbidden',
+      host,
+      status,
+      message,
+    };
+  }
+
+  return null;
+}
+
 export function classifyGitHubApiError(
   error: unknown,
   context: GitHubApiErrorContext
@@ -261,43 +303,8 @@ export function classifyGitHubApiError(
     };
   }
 
-  if (host && status && isRateLimitError(error, status, message)) {
-    return {
-      type: 'rate_limited',
-      host,
-      status: status === 200 || status === 429 ? status : 403,
-      resetAt: rateLimitResetAt(error),
-      message,
-    };
-  }
-
-  if (host && !status && isRateLimitMessage(error, message)) {
-    return {
-      type: 'rate_limited',
-      host,
-      status: 200,
-      resetAt: rateLimitResetAt(error),
-      message,
-    };
-  }
-
-  if (host && !status && hasGraphQlForbiddenError(error)) {
-    return {
-      type: 'forbidden',
-      host,
-      status: 403,
-      message,
-    };
-  }
-
-  if (host && status === 403) {
-    return {
-      type: 'forbidden',
-      host,
-      status,
-      message,
-    };
-  }
+  const limitedOrForbidden = rateLimitedOrForbidden(error, host, status, message);
+  if (limitedOrForbidden) return limitedOrForbidden;
 
   if (host && isNetworkConnectivityError(error)) {
     return { type: 'host_unreachable', host, reason: errorText(error) };
