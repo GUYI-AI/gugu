@@ -295,7 +295,7 @@ function InnerLayout({
   const [appDetail, setAppDetail] = useState<import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink>()
   const clearAppDetail = useCallback(() => setAppDetail(undefined), [])
   useLinkNavigation({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts,
-    openSender: (target, sourceChatId, beside) => handleSwitchToChat(target, undefined, sourceChatId, !beside, beside),
+    openSender: (target, beside) => handleSwitchToChat(target, undefined, undefined, !beside, beside),
     openAppDetail: target => {
       if (target.deviceId || target.variant) throw new Error(translateSessionMessage('extensions.appLinkOnPhone'))
       setAppDetail(target)

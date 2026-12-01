@@ -280,7 +280,7 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
-const sessionPageViewRequests = { openChat: vi.fn(), openSession: vi.fn() }
+const sessionPageViewRequests = { openChat: vi.fn(), openSession: vi.fn(), openGroupChat: vi.fn() }
 const notificationClicks = vi.hoisted(() => ({
   listener: null as ((click: { chatId: string | null }) => void) | null,
   unsubscribe: vi.fn(),
@@ -1543,6 +1543,16 @@ describe('MainLayout: agent sender-name entry', () => {
       expect(sessionPageViewRequests.openChat).toHaveBeenCalledWith('sender-dm', false, undefined, true)
       expect(chatServiceMock.getOrCreateDM).not.toHaveBeenCalled()
     }
+  })
+
+  it('a name clicked in a group opens the 1:1 the way the profile card does, not beside the group', async () => {
+    const peer = { id: 'sender-person', type: 'human', display_name: 'Sender person' }
+    taskRoute.contacts = [peer]
+    chatStoreMock.chats = [{ id: 'group-1', kind: 'group' }, { id: 'sender-dm', kind: 'dm', peer_user_id: peer.id }] as never
+    await renderMainLayoutWithToast()
+    await act(async () => { await openLinkTarget({ kind: 'sender', userId: peer.id, sourceChatId: 'group-1' }) })
+    expect(sessionPageViewRequests.openChat).toHaveBeenCalledWith('sender-dm', false, undefined, true)
+    expect(sessionPageViewRequests.openGroupChat).not.toHaveBeenCalled()
   })
 })
 
