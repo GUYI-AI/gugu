@@ -40,7 +40,7 @@ import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { rendererImagePreview, rendererScaleImage } from './imagePreview'
 import { createNativeFileHost, registerNativeFileIpc } from './nativeFileHost'
 import { registerExternalImportIpc } from './external-import/ipc'
-import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
+import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
 import { writeTaskCopy } from './projectFilePublication'
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
@@ -74,7 +74,7 @@ import {
   systemPreferences,
   webContents
 } from 'electron'
-import { listAgents, listReapedAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
+import { listAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
@@ -191,7 +191,6 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
-import type { SessionMessage } from '@shared/core/sessions/sessions'
 import '@shared/window-chrome-native' // load order only: used by ./main-window
 import { isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -200,7 +199,6 @@ import './phone-device-file' // load order only: used by ./local-session-actions
 import { resolveSessionpageCredentialLifecycle } from '@gugu/session-plugins/agents'
 // Session-page delivery is the only local agent runtime bridge. Unmapped agents fail loud.
 import {
-  SessionWakeError,
   SessionpageLocalDeliveryRouter,
 } from './sessionpage/session-injection'
 import {
@@ -221,7 +219,7 @@ import '@shared/core/sessions/session-life' // load order only: used by ./local-
 import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
 import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
-import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
+import './unified-session-message' // load order only: used by ./session-message-routing
 import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
 import './sessionpage/question-card' // load order only: used by ./local-session-actions
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -230,7 +228,6 @@ import {
   type LocalSessionPeer,
 } from './sessionpage/emdash-agent-registry'
 import {
-  resolveSessionpageSenderBinding,
   resolveSessionpageSessionPeers,
 } from './sessionpage/session-addressing'
 import { kickInboxWhenAuthed } from './sessionpage/agent-inbox-kick'
@@ -346,15 +343,13 @@ import {
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
 import { startDeviceRuntime } from './device-runtime-start'
-import { guguAgentUserIdForSession } from './sessionpage/sessionpage-session-agent'
+import './sessionpage/sessionpage-session-agent' // load order only: used by ./session-message-routing
 // 零依赖常量模块:与会话页模块共用同一个 scheme 字面量,不把它抄成两份(见 @@@2374-ext-scheme)。
 import { EXTENSION_SCHEME } from '../src/session/shared/extensions/scheme'
 // 同上:零依赖常量模块。❌ 别从 files/preview-protocol 里取 —— 那条会把会话页主进程图提上来。
 import { previewSchemePrivilege } from '../src/session/shared/preview/preview-url'
 import { adoptEmdashBridge } from './emdash-bridge-loader'
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
-// 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
-import type { SessionAction } from './sessionpage/emdash-main-bridge'
 
 // @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
 // <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
@@ -414,11 +409,9 @@ import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
-import type { SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
 import { CrossMachineError, type CrossMachineSessions } from './cross-machine-sessions'
 import { sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
 import './activity-summary-query' // load order only: used by ./local-session-actions
-import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
 import {
   createSshMachineStore,
   defaultSshMachinesFile,
@@ -483,6 +476,7 @@ import { createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, cre
 import { createSessionpageMcpInjector } from './sessionpage-mcp-injector'
 import { createSessionpageBootContinuation } from './sessionpage-boot-continuation'
 import { installSessionTestHooks } from './session-test-hooks'
+import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -3046,151 +3040,22 @@ app.whenReady().then(async () => {
             : (invokeRendererAuth('getSessionOwner', { waitMs }) as Promise<BootOwnerAnswer>),
         ms,
       )
-    const sessionMessageRouter = async (sessionId: string, message: SessionMessage, signal?: AbortSignal, beforeAdmission?: () => void) => {
-      signal?.throwIfAborted()
-      beforeAdmission?.()
-      const ready = await sessionpagePlatformRecovery?.ensureReady(sessionId, `session-message:${message.kind ?? 'ordinary'}`)
-      signal?.throwIfAborted()
-      beforeAdmission?.()
-      if (ready?.status === 'failed') {
-        createLogger('session-message').error({ sessionId, messageId: message.id, error: ready.error }, 'platform credential recovery failed; message remains pending')
-        return {
-          status: 'not-ready' as const,
-          preserve: true,
-          reason: `platform model access could not be restored (${ready.error})`,
-        }
-      }
-      const attempt = async () => {
-        signal?.throwIfAborted()
-        beforeAdmission?.()
-        const result = await localDelivery.tryInjectSessionMessage(sessionId, message, beforeAdmission)
-        return result === false ? 'not-live' as const : result
-      }
-      let accepted: Exclude<Awaited<ReturnType<typeof attempt>>, 'not-live'>
-      if (message.kind === 'session-direct') {
-        // #6546 冷目标:与收件箱同一个唤醒入口,等准入后再投一次;叫不醒带着原因报回发送方。
-        try {
-          accepted = await localDelivery.injectWithWake(sessionId, attempt, signal, beforeAdmission)
-        } catch (error) {
-          if (!(error instanceof SessionWakeError)) throw error
-          return { status: 'not-ready' as const, reason: `target session not live — ${error.message}` }
-        }
-      } else {
-        const first = await localDelivery.tryInjectOrWake(sessionId, message, beforeAdmission)
-        if (first === false) return { status: 'not-ready' as const }
-        accepted = first
-      }
-      if (accepted !== true) {
-        void accepted.completion.catch((error) => {
-          createLogger('session-message').warn({
-            sessionId,
-            messageId: message.id,
-            turnId: accepted.turnId,
-            error: error instanceof Error ? error.message : String(error),
-          }, 'native session message turn failed after acceptance')
-        })
-      }
-      return {
-        status: 'accepted' as const,
-        messageId: message.id,
-        ...(accepted === true ? {} : { nativeReceiptId: accepted.turnId }),
-      }
-    }
+    const sessionMessageRouter = createSessionMessageRouter({
+      sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
+      localDelivery,
+    })
     emdash.setSessionMessageRouter(sessionMessageRouter)
-    const senderBinding = async (context: LocalSessionBridgeContext, ownerUserId: string | null) => {
-      return resolveSessionpageSenderBinding(context.sessionId, {
-        listRoster: () => listAgents(process.env, { includeGuests: true }),
-        ownerUserId,
-      })
-    }
-    /**
-     * 身份写法的收件人在本机是哪条会话(本机名录 → 它的投递属主报的会话),以及哪些已被删除 —— reaper 的墓碑是唯一能把
-     * 「不可达」说成「已删除」的证据。只读;投递与 `session:` 同一条路(编排层的 message 动作)。
-     */
-    const localSessionsOfAgents = async (userIds: string[]) => {
-      const tombstones = await listReapedAgents(process.env)
-      const deletedRecipients = tombstones
-        .filter((tombstone) => userIds.includes(tombstone.gugu_user_id))
-        .map((tombstone) => ({ userId: tombstone.gugu_user_id, name: tombstone.name }))
-      const sessions = new Map(userIds.flatMap((userId) => {
-        const sessionId = localDelivery.sessionIdForAgent(userId)
-        return sessionId ? [[userId, sessionId] as const] : []
-      }))
-      return { sessions, deletedRecipients }
-    }
-    // agent 的 session_* 跨机器:发起方自述 —— 另一台机器执行时,凡本机从发起方会话行上读的都由它带过去。
-    const remoteCaller = async (auth: RuntimeAuth, context: LocalSessionBridgeContext): Promise<RemoteSessionCaller> => {
-      const machine = await crossMachine().thisDevice()
-      const agentUserId = await senderBinding(context, auth.userId).then((binding) => binding.guguAgentUserId, () => null)
-      const facts = await emdash.sessionCallerFacts(context)
-      return { deviceId: machine.deviceId, deviceLabel: machine.label, agentUserId, ...facts }
-    }
+    const senderBinding = createSenderBinding()
+    const localSessionsOfAgents = createLocalSessionsOfAgents({ localDelivery })
+    const remoteCaller = createRemoteCaller({ emdash, crossMachine, senderBinding })
     // Owner 2026-11-15: a session id / Agent ID written as its first 8+ characters — every addressing entry resolves it
     // through crossMachine().resolveIdPrefixes, with this machine's session list as the local half.
     const localAddressRows = async () => (await emdash.listLocalSessions()).sessions
       .map((session) => ({ sessionId: session.conversationId, agentUserId: session.agent?.userId ?? null, title: session.title }))
-    const resolvePrefixes = (input: { sessionIds: string[]; agentIds: string[] }, signal?: AbortSignal) =>
-      crossMachine().resolveIdPrefixes(input, localAddressRows, signal)
-    // #4562 —— 本机直投唯一入口 session_message 的宿主收敛点。寻址解析在 unified-session-message.ts(可单测);
-    // 投递只有一条:会话页后端编排的 message 动作(身份写法先换成它那条会话)。
-    const unifiedSessionMessage = async (
-      auth: RuntimeAuth,
-      context: LocalSessionBridgeContext,
-      record: Record<string, unknown>,
-      signal: AbortSignal,
-    ): Promise<unknown> => {
-      signal.throwIfAborted()
-      const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
-          await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
-          const sender = await senderBinding(context, auth.userId)
-          if (!sender.guguAgentUserId || !auth.accessToken) throw new Error('Session file handoff requires an Agent identity')
-          const caller = await remoteCaller(auth, context)
-          const recipients: string[] = []
-          for (const target of targets) {
-            let agentId: string | null = target.agentId ?? null
-            if (agentId) { recipients.push(agentId); continue }
-            if (!target.deviceId) agentId = await guguAgentUserIdForSession(target.sessionId, process.env)
-            else {
-              const peers = await crossMachine().runOnDevice(target.deviceId, caller, { action: 'peers', session_id: target.sessionId }, signal) as Array<Record<string, unknown>>
-              const peer = peers.find(row => row.sessionId === target.sessionId || row.session_id === target.sessionId)
-              const identity = peer?.identity as { users?: { id?: string } } | undefined
-              agentId = typeof peer?.agentUserId === 'string' ? peer.agentUserId : typeof peer?.agent_user_id === 'string' ? peer.agent_user_id.replace(/^user:/, '') : identity?.users?.id ?? null
-            }
-            if (!agentId) throw new Error(`Session attachment recipient has no Agent identity: session:${target.sessionId}`)
-            recipients.push(agentId)
-          }
-          const endpoint = await accountAttachmentsEndpoint({ supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => auth.accessToken })
-          signal.throwIfAborted()
-          return uploadSessionFiles(endpoint, files, { agentId: sender.guguAgentUserId, sessionId: context.sessionId, recipients, beforeCommit: async () => signal.throwIfAborted() })
-      }
-      return handleUnifiedSessionMessage(record, {
-        prepareFiles,
-        graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
-          context,
-          { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,
-          signal,
-        ) as { recipients: UnifiedRecipientResult[] },
-        // 调用者是谁(判自指):分叉的 context 已被改写成来源会话。
-        caller: { sessionId: context.sessionId, runtimeFork: context.sourceSessionId !== undefined },
-        localSessionsOfAgents,
-        // #5048 `gugu:<号>` 是 `user:` 键的短写法:名录就是 session_peers 那一份,❌ 不另开一条查号的路。
-        resolveLocalGuguNumbers: async (numbers) => {
-          const peers = await localSessionPeers(emdash, auth)
-          const byNumber = new Map<number, string>()
-          for (const peer of Array.isArray(peers) ? peers : []) {
-            const users = peer?.identity?.users
-            if (typeof users?.gugu_number === 'number' && typeof users?.id === 'string' && numbers.includes(users.gugu_number)) {
-              byNumber.set(users.gugu_number, users.id)
-            }
-          }
-          return byNumber
-        },
-        resolvePrefixes: (input) => resolvePrefixes(input, signal),
-        receivedMessageIds: (prefix) => emdash.receivedMessageIds(context.sessionId, prefix),
-        localSessionIds: (sessionIds) => emdash.localSessionIds(sessionIds),
-        remote: crossMachine().messageDeps(() => remoteCaller(auth, context), signal),
-      })
-    }
+    const resolvePrefixes = createResolvePrefixes({ crossMachine, localAddressRows })
+    const unifiedSessionMessage = createUnifiedSessionMessage({
+      emdash, crossMachine, localSessionPeers, senderBinding, remoteCaller, localSessionsOfAgents, resolvePrefixes,
+    })
     localSessionActionDispatcher = createLocalSessionActionDispatcher({
       emdash, authProvider: () => authProvider, senderBinding, remoteCaller, resolvePrefixes, unifiedSessionMessage,
       crossMachine, deviceActionCaller, deviceActionsRuntime, getSessionpageLocalDelivery, localSessionPeers,
