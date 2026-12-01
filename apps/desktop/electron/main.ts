@@ -256,7 +256,7 @@ import {
 } from './sessionpage/claude-session-delivery'
 import './capability-bundle' // load order only: used by ./sessionpage-mcp-injector, ./sessionpage-boot-continuation
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
-import { createExtensionGatewayHost, inScopeOf, type ExtensionGatewayHost } from './extension-gateway'
+import './extension-gateway' // load order only: used by ./extension-gateway-runtime-host
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
 import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
@@ -389,7 +389,7 @@ import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import './working-directory' // load order only: used by ./desktop-startup-environment
 import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
-import { sessionpageSurfaceKey } from './sessionpage/session-surface'
+import './sessionpage/session-surface' // load order only: used by ./extension-gateway-runtime-host
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
@@ -414,6 +414,7 @@ import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
+import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -648,33 +649,13 @@ const integrationMcp = installSessionIntegrationMcp({
   persistence: () => stableMcpPersistence('integration-mcp'),
   logger: integrationMcpLogger,
 })
-let extensionGatewayHost: ExtensionGatewayHost | null = null
-
-/** #6615 扩展网关:会话经它调 main 托管的扩展程序。 */
-function getExtensionGatewayHost(): ExtensionGatewayHost {
-  return (extensionGatewayHost ??= createExtensionGatewayHost(() => {
-    const emdash = loadEmdashBridge()
-    if (!emdash) throw new Error('session-page extensions are unavailable')
-    return emdash.emdashExtensionPrograms()
-  }, stableMcpPersistence('extension-gateway'), { sessionContext: extensionCallerSessionContext }))
-}
-
-/** #6615 问题 11 The caller's task and working copy, stamped into every extension program call's `_meta`. */
-function extensionCallerSessionContext(agentId: string) {
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error('session-page extensions are unavailable')
-  return emdash.emdashAgentSessionContext(agentId)
-}
-
-/** #6634 问题 14 app_* for one session-page session: a relative folder its agent passes is taken from its working copy. */
-function extensionActionsFor(sessionId: string) {
-  return (action: unknown, signal?: AbortSignal) => emdashBridge!.runEmdashExtensionAction(action, {
-    sessionId: sessionId,
-    ...(signal ? { signal } : {}),
-    workspaceRoot: async () => (await extensionCallerSessionContext(sessionId))?.workspaceRoot ?? null,
-    hasApp: (extensionId) => inScopeOf(sessionpageSurfaceKey(sessionId), extensionId),
-  })
-}
+const {
+  currentHost: currentExtensionGatewayHost, getExtensionGatewayHost, extensionCallerSessionContext, extensionActionsFor,
+} = createExtensionGatewayRuntimeHost({
+  stableMcpPersistence,
+  loadEmdashBridge,
+  emdashBridge: () => emdashBridge,
+})
 let sessionpageArchival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
 let sessionpageLocalDelivery: SessionpageLocalDeliveryRouter | null = null
 // 开机重注册那一份 promise。一开始就**挂着**,boot 开始那一刻(见 `bootEmdashModule` 之后)接上真正的那一份:
@@ -731,7 +712,7 @@ function createDeviceSessionpageBridge() {
 
 const { revokeAgentCards, onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent } = createSessionAgentRosterHost({
   loadEmdashBridge,
-  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost],
+  mcpHosts: () => [primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost()],
   assistantRetireLogger,
 })
 
@@ -2221,7 +2202,7 @@ app.whenReady().then(async () => {
       info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
     /** 订阅要在起引擎进程之前(注入器返回之后才起),错不过那几次 `tools/list`;等与预算在开通道那一步。 */
     const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
-      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost], servers, sessionId)
+      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcp.currentHost(), currentExtensionGatewayHost()], servers, sessionId)
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => authProvider,
       primaryGuguMcpHost: () => primaryGuguMcpHost,

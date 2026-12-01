@@ -23,13 +23,20 @@ function setup() {
     emdashBridge: emdash, inScopeOf, sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let extensionGatewayHost:')
+  const start = source.indexOf('const {\n  currentHost: currentExtensionGatewayHost')
   const end = source.indexOf('let sessionpageArchival:', start)
   if (start < 0 || end < 0) throw new Error('Missing extension gateway startup wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\n;({
-    getExtensionGatewayHost, extensionActionsFor, extensionCallerSessionContext, currentHost: () => extensionGatewayHost,
+    getExtensionGatewayHost, extensionActionsFor, extensionCallerSessionContext, currentHost: currentExtensionGatewayHost,
   })`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const host = runInNewContext(outputText, globals) as {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/extension-gateway-runtime-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createExtensionGatewayRuntimeHost = runInNewContext(`${helperJs}\nexports.createExtensionGatewayRuntimeHost`, {
+    exports: {}, require: () => globals,
+  })
+  const host = runInNewContext(outputText, { ...globals, createExtensionGatewayRuntimeHost }) as {
     getExtensionGatewayHost: () => object; currentHost: () => object | null
     extensionActionsFor: (session: string) => (action: unknown, signal?: AbortSignal) => ReturnType<typeof emdash.runEmdashExtensionAction>
     extensionCallerSessionContext: (agent: string) => Promise<{ workspaceRoot: string }>
