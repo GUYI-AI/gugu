@@ -124,7 +124,7 @@ function remoteSource(size: number, key: string, cache: FileChunkCache, sign: (r
         chain = chain.then(() => runner.chunk(index).then(() => undefined))
         ahead.set(index, chain)
       }
-      running.push(chain.catch(error => { if (failure === undefined && !stop.signal.aborted) { failure = error; failed?.(error) } }))
+      running.push(chain.catch((error: unknown) => { if (failure === undefined && !stop.signal.aborted) { failure = error; failed?.(error) } }))
     }
     return ahead
   }
@@ -256,7 +256,7 @@ export function cloudFileProviders(deps: {
         write: async () => {}, abort: () => writing.abort(),
         async commit() {
           const staged = await staging.take!(key, chunks)
-          const adopted = staged !== null && await sink!.adopt!(staged).then(() => true, error => { if (error?.code !== 'ENOENT') throw error; return false })
+          const adopted = staged !== null && await sink!.adopt!(staged).then(() => true, (error: { readonly code?: unknown } | null | undefined) => { if (error?.code !== 'ENOENT') throw error; return false })
           if (adopted) return writing.commit()
           // Another read of this same file ended first and took or cleared the chunks: read once more, into the sink.
           const again = openSource()
