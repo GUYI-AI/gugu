@@ -2017,6 +2017,57 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(JSON.parse(text(await client.callTool({ name: 'message_rules', arguments: { chat_id: '00000000-0000-4000-8000-000000000001' } }))).group_prompt).toBe('be nice')
     await client.close()
   })
+  test('message_conversations interleaves owner and agent rows and preserves ties', async () => {
+    const h = harness()
+    const sharedTime = '2026-09-10T12:00:00Z'
+    const agentChats = [
+      { chat_id: 'group-tie', kind: 'group', last_message_at: sharedTime },
+      { chat_id: 'group-invalid', kind: 'group', last_message_at: 'invalid' },
+      { chat_id: 'group-empty', kind: 'group', last_message_at: null },
+    ]
+    const ownerChats = [
+      { chat_id: 'owner-new', kind: 'dm', last_message_at: '2026-09-11T12:00:00Z' },
+      { chat_id: 'owner-tie', kind: 'dm', last_message_at: sharedTime },
+    ]
+    const restRpc = async (name: string, body: Record<string, unknown>) => {
+      if (name === 'list_my_chats_as') return body.p_as_user_id === 'agent-1' ? agentChats : ownerChats
+      return h.deps.restRpc(name, body)
+    }
+    const restGet = async (path: string) => {
+      if (path.startsWith('active_friendships?')) return [
+        { user_a_id: 'owner-1', user_b_id: 'alice' },
+        { user_a_id: 'bob', user_b_id: 'owner-1' },
+      ]
+      if (path.startsWith('active_members?chat_id=in.')) return [
+        { chat_id: 'owner-new', user_id: 'owner-1' }, { chat_id: 'owner-new', user_id: 'alice' },
+        { chat_id: 'owner-tie', user_id: 'owner-1' }, { chat_id: 'owner-tie', user_id: 'bob' },
+      ]
+      if (path.startsWith('users?id=in.')) return [
+        { id: 'alice', type: 'human', display_name: 'Alice' },
+        { id: 'bob', type: 'human', display_name: 'Bob' },
+      ]
+      if (path.startsWith('contact_overrides?')) return [{ contact_user_id: 'alice', alias: 'Al' }]
+      if (path.startsWith('active_members?user_id=eq.owner-1&is_pinned=')) return [{ chat_id: 'owner-tie' }]
+      return h.deps.restGet(path)
+    }
+
+    const result = JSON.parse(await callTool('message_conversations', {}, { ...h.deps, restRpc, restGet }))
+    expect(result.items.map((row: { id: string }) => row.id))
+      .toEqual(['owner-new', 'group-tie', 'owner-tie', 'group-invalid', 'group-empty'])
+    expect(result.items[0]).toMatchObject({ owner_dm: true, name: 'Al', friend_display_name: 'Alice', pinned: false })
+    expect(result.items[2]).toMatchObject({ owner_dm: true, name: 'Bob', friend_display_name: 'Bob', pinned: true })
+  })
+
+  test('message_rules returns null when the rules lookup has no chat row', async () => {
+    const h = harness()
+    const rpc = vi.fn(h.deps.restRpc)
+    const result = await callTool('message_rules', {
+      chat_id: '00000000-0000-4000-8000-000000000001',
+    }, { ...h.deps, restGet: async () => [], restRpc: rpc })
+    expect(JSON.parse(result)).toBeNull()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   test('message_rules returns a one-time join history hint without gating the first send', async () => {
     const h = harness(['agent-1', 'alice', 'bob'])
     // @@@5856 同上:只截 get_agent_join_context,kind / 成员名单交回底座桩。
