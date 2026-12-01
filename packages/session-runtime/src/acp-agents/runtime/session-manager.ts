@@ -1241,14 +1241,18 @@ export class SessionManager implements InboundRouter {
     if (modeId && live?.permission?.channel === 'acp-config-option' && live.permission.configId) {
       entries.push({ configId: live.permission.configId, value: modeId });
     }
-    const custom = input.runContext?.customModel;
-    const model = !input.platformModel && input.model
-      ? (custom?.model === input.model ? custom.runtimeOption : input.model)
-      : undefined;
+    const model = this.initialConfigModel(input);
     if (model && live?.model?.channel === 'acp-config-option' && live.model.configId) {
       entries.push({ configId: live.model.configId, value: model });
     }
     return entries.length > 0 ? { [INITIAL_CONFIG_OPTIONS_META]: entries } : undefined;
+  }
+
+  private initialConfigModel(input: AcpStartInput): string | undefined {
+    const custom = input.runContext?.customModel;
+    return !input.platformModel && input.model
+      ? (custom?.model === input.model ? custom.runtimeOption : input.model)
+      : undefined;
   }
 
   /**
