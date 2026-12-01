@@ -208,8 +208,6 @@ export function archiveScopeOf(args: {
 /** 筛选栏「时间」:最后更新在那之前(一周前 / 一个月前 / 三个月前 / 自定义日期)。 */
 export type HistoryTimeFilter = { kind: 'any' } | { kind: 'days'; days: 7 | 30 | 90 } | { kind: 'date'; date: string };
 
-export const TIME_PRESETS = [7, 30, 90] as const;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** 截止时刻(epoch ms):最后更新早于它的才留下。自定义日期 = 那天本地零点(「那天之前」不含那天)。 */

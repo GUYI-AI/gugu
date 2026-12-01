@@ -48,7 +48,7 @@ export function createModelName(models: SessionpageSessionCreateModels, id: stri
   return option ? (option.shortName ?? option.name) : null
 }
 
-export type SessionModelView = {
+type SessionModelView = {
   groups: Array<{ label: string; items: ComposerModelItem[] }>
   selectedId: string | undefined
   /** 点中一条之后怎么换:当场换 / 重开换计费路 / 到不了 —— 与桌面会话菜单同一个判定。 */

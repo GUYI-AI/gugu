@@ -29,12 +29,12 @@ export const FRAME = {
   data: 0x44, // 'D'
 } as const;
 
-export type FrameType = (typeof FRAME)[keyof typeof FRAME];
+type FrameType = (typeof FRAME)[keyof typeof FRAME];
 
 export type Frame = { type: number; payload: Buffer };
 
 /** 单帧上限。超过 = 对端不是我们的协议,当场断。 */
-export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 
 const HEADER_BYTES = 5;
 
@@ -145,7 +145,7 @@ export function parseJson<T>(payload: Buffer): T | null {
 
 // ── 一问一答(open-url)────────────────────────────────────────────────────
 
-export type AttachCall = { v: number; type: string; payload: unknown };
+type AttachCall = { v: number; type: string; payload: unknown };
 
 const RPC_TYPE = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -163,7 +163,7 @@ export function parseCall(payload: Buffer): AttachCall | AttachError {
 
 // ── 设备连接(link)─────────────────────────────────────────────────────────────
 
-export type LinkHello = { v: number };
+type LinkHello = { v: number };
 
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);

@@ -89,6 +89,11 @@ vi.mock('@renderer/lib/stores/app-state', async () => {
     },
   };
 });
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 const { ChatListSlotHost } = await import('@/components/ChatListSlotHost');
 const { SidebarOneList } = await import('@renderer/features/sidebar/sidebar-one-list');

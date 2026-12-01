@@ -7,16 +7,14 @@ import {
 import type {
   AgentAccountStatus,
   AgentActivityStatus,
-  AgentConversationActivityStatus,
   AgentDesiredStatus,
   AgentDisplayStatus,
   AgentRuntimeStatus,
 } from '../types/chat'
 
-export const AGENT_ACCOUNT_STATUSES: AgentAccountStatus[] = ['active', 'removed']
-export const AGENT_ACTIVITY_STATUSES: AgentActivityStatus[] = ['idle', 'running']
+const AGENT_ACCOUNT_STATUSES: AgentAccountStatus[] = ['active', 'removed']
+const AGENT_ACTIVITY_STATUSES: AgentActivityStatus[] = ['idle', 'running']
 
-export const DEFAULT_AGENT_ACTIVITY_STATUS: AgentActivityStatus = 'idle'
 export const DEFAULT_AGENT_DISPLAY_STATUS: AgentDisplayStatus = 'offline'
 
 export const STARTING_AGENT_RUNTIME_STATUS: Extract<AgentRuntimeStatus, 'starting'> = 'starting'
@@ -27,14 +25,6 @@ export function isAgentAccountStatus(value: unknown): value is AgentAccountStatu
 
 export function isAgentActivityStatus(value: unknown): value is AgentActivityStatus {
   return typeof value === 'string' && AGENT_ACTIVITY_STATUSES.includes(value as AgentActivityStatus)
-}
-
-export function normalizeAgentActivityStatus(value: unknown): AgentActivityStatus {
-  return isAgentActivityStatus(value) ? value : DEFAULT_AGENT_ACTIVITY_STATUS
-}
-
-export function normalizeAgentConversationStatus(value: unknown): AgentConversationActivityStatus {
-  return value === STARTING_AGENT_RUNTIME_STATUS ? STARTING_AGENT_RUNTIME_STATUS : normalizeAgentActivityStatus(value)
 }
 
 /** 有一轮在飞(运行条、忙态、头像脉冲按它)。后台在跑不是:回合已经关了,照收投递。 */

@@ -31,7 +31,7 @@ const sessionListSchema = z.record(
 );
 type SessionList = z.infer<typeof sessionListSchema>;
 
-export function runningPhase(list: SessionList, sessionId: string): RunningPhase {
+function runningPhase(list: SessionList, sessionId: string): RunningPhase {
   const row = list[sessionId] ?? Object.values(list).find((entry) => entry.sessionId === sessionId);
   if (!row || row.closing || row.lifecycle === 'closed' || row.lifecycle === 'lost') return 'stopped';
   return row.lifecycle === 'starting' || row.lifecycle === 'replaying' ? 'starting' : 'running';

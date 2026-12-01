@@ -139,7 +139,7 @@ function pendingPromptInHistory(prompt: PendingPrompt, committed: readonly Trans
 }
 
 /** Keep the input visible when a native turn starts before its user-message echo arrives. */
-export function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPrompt | null, committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
+function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPrompt | null, committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
   if (!prompt) return turn;
   // History already draws the input: keep only its running header until the live turn takes over, or it is drawn twice.
   if (!turn) return pendingPromptInHistory(prompt, committed) ? { ...pendingPromptTurn(prompt), items: [] } : pendingPromptTurn(prompt);

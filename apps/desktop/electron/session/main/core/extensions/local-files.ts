@@ -55,7 +55,7 @@ import { canonicalPath, inWorkingCopy, placeUnder, type CanonicalPath } from '@g
  */
 
 /** Who the pages are: this machine's signed-in person, as the group's file service would stamp them. */
-export interface LocalActor {
+interface LocalActor {
   /** `user:<uuid>`, as `AppFileOpened.self.userId`. */
   userId: string;
   name: string;
@@ -177,7 +177,7 @@ function bytesOf(text: string, shape: DiskShape): Buffer {
 }
 
 /** Where a file is: its real path, its working copy's real path, and its path in it (POSIX). Read live: a rename moves it. */
-export interface WatchedFile {
+interface WatchedFile {
   abs: string;
   root: CanonicalPath;
   rel: string;
@@ -585,7 +585,7 @@ export function createLocalFileService(options: {
   };
 }
 
-export type LocalFileService = ReturnType<typeof createLocalFileService>;
+type LocalFileService = ReturnType<typeof createLocalFileService>;
 
 /**
  * The folder a call names (`{ session }`'s working copy, `{ project }`'s root), as main found it on this computer, and who

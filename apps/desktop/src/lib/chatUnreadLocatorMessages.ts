@@ -10,7 +10,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 type OpenableLocator = ChatUnreadLocator & { message_id: string; message_seq: number }
 
-export type UnreadLocatorWindowPages = {
+type UnreadLocatorWindowPages = {
   /** `seq <= 锚点` 的最近一页，正序，必定含锚点本身。 */
   anchorRows: MessageItem[]
   /** `seq > 锚点` 的最早一页，正序。 */

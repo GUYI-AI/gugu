@@ -1,7 +1,7 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
 
-export const modelOptionSchema = z.object({
+const modelOptionSchema = z.object({
   name: z.string(),
   /**
    * Compact label for tight spots — the composer's trigger and the settings panel's

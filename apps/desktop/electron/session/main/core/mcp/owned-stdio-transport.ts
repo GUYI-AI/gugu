@@ -18,7 +18,7 @@ const STDERR_TAIL_BYTES = 4096;
  */
 const hostPath = () => (process.platform === 'win32' ? getWindowsEnvValue(process.env, 'PATH') : process.env.PATH) ?? '';
 
-export interface OwnedStdioSpawn {
+interface OwnedStdioSpawn {
   command: string;
   args: string[];
   cwd: string;

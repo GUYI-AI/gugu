@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
-export type AskpassQuestion = {
+type AskpassQuestion = {
   prompt: string
   /** ssh 给的 SSH_ASKPASS_PROMPT:''(要回答)、'confirm'(是/否)、'none'(只是提醒)。 */
   mode: string

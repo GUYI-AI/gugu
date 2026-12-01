@@ -707,7 +707,7 @@ const _OPEN_IN_APPS = {
 
 export type OpenInAppId = keyof typeof _OPEN_IN_APPS;
 
-export type OpenInAppConfig = OpenInAppConfigShape & { id: OpenInAppId };
+type OpenInAppConfig = OpenInAppConfigShape & { id: OpenInAppId };
 
 // Re-export as a properly typed Record so Object.values() yields OpenInAppConfig[]
 // and app.id is narrowed to OpenInAppId throughout the codebase.
@@ -716,7 +716,7 @@ export const OPEN_IN_APPS: Record<OpenInAppId, OpenInAppConfig> = _OPEN_IN_APPS 
   OpenInAppConfig
 >;
 
-export const OPEN_IN_APP_IDS = Object.keys(OPEN_IN_APPS) as [OpenInAppId, ...OpenInAppId[]];
+const OPEN_IN_APP_IDS = Object.keys(OPEN_IN_APPS) as [OpenInAppId, ...OpenInAppId[]];
 
 export const openInAppIdSchema = z.enum(OPEN_IN_APP_IDS);
 

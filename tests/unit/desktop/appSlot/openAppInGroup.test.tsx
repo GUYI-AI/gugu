@@ -33,6 +33,9 @@ vi.mock('../../../../apps/desktop/src/components/extensionBundle/sharedPackages'
 const { phoneRuns } = await import('../../../../apps/desktop/src/components/appSlot/phoneAppHost')
 const { useChatOpener } = await import('../../../../apps/desktop/src/components/appSlot/useChatOpener')
 const { ExtensionBundleCard } = await import('../../../../apps/desktop/src/components/extensionBundle/ExtensionBundleCard')
+// remote-hosts-store reads the store through app-state-ref, which app-state binds when it loads; this import loaded
+// app-state only through remote-hosts-store, so load it here as before.
+await import('@renderer/lib/stores/app-state')
 const { ChatStoreProvider } = await import('../../../../apps/desktop/src/store/chatContext')
 const { installedExtensions } = await import('../../../../apps/desktop/src/session/renderer/features/extensions/installed-extensions')
 const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')

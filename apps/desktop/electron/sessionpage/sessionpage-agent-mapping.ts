@@ -26,7 +26,7 @@ export interface SessionpageOpenTarget {
 }
 
 /** roster 记录里本解析用到的那一小片(便于测试传入,不必造整条记录)。 */
-export interface SessionpageMappingCandidate {
+interface SessionpageMappingCandidate {
   gugu_user_id?: string | null
   cache?: Record<string, unknown> | null
 }
@@ -36,7 +36,7 @@ export interface SessionpageMappingCandidate {
  *
  * 两个 id 必须同时在:少任何一个都打不开一处确定的会话,宁可不渲染入口,也不要打开半个。
  */
-export function resolveSessionpageOpenTarget(
+function resolveSessionpageOpenTarget(
   agents: readonly SessionpageMappingCandidate[],
   guguAgentUserId: string,
 ): SessionpageOpenTarget | null {

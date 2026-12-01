@@ -31,7 +31,7 @@ function legacyModelId(model: string | undefined, listed: readonly string[], har
   return name && listed.includes(name) ? name : model;
 }
 
-export type CustomModelMigration = {
+type CustomModelMigration = {
   namespace: string; from: string;
   /** `models:custom/<id>` a former API connection moved to; absent when only its vendor-key marker was set. */
   to?: string; sessions: number; automations: number;

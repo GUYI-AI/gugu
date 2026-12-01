@@ -8,7 +8,7 @@ import { serializeComposerCard } from '@gugu/core/shared/ui/taskCardModels'
 import { makeChatClient } from '../supabase'
 import { agentSettlementQuestions, type AgentQuestionInput } from '../session/main/core/sessions/agent-question-model'
 
-export interface QuestionCardInput {
+interface QuestionCardInput {
   auth: { accessToken: string; userId: string }
   /** The asking session, as the host knows it (its agent, this machine). */
   caller: Pick<RemoteSessionCaller, 'agentUserId' | 'deviceId' | 'deviceLabel' | 'sessionId'>

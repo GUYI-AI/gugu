@@ -10,7 +10,7 @@ import type { InstalledItem } from './installed-item'
 import { skillIcon, useAgentNames } from './InstalledSkills'
 import { libraryProjects, projectMcp, projectSkills } from './use-skill-library'
 
-export type ProjectSection = 'skills' | 'connectors'
+type ProjectSection = 'skills' | 'connectors'
 
 /**
  * #1800 The 「项目」 group under 「设备」: the projects on the selected machine. Shown whenever there are projects, whatever the

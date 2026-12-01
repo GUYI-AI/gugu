@@ -27,7 +27,7 @@ import { useRoomCollab } from '../../hooks/useRoomCollab'
 // 从 ChatAreaPanel 拆出来的(那份文件行数冻结,#7199 给它加「吃一个会话 id」时腾的位置)。
 // 群信息 / 会话信息(owner 10-26):成员、公告、设置合成一枚页签(chat-info),桌面在对话旁边、手机是整页。
 // 页签本身就是标题和 ×:桌面上一级页不画页头,手机左上返回 = 关掉这一页。
-export type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean }
+type ChatSettingsPanelProps = ChatRightPanelBodyProps & { mobile?: boolean }
 
 export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanelProps) {
   const { activeChat, onClose } = body
@@ -56,7 +56,7 @@ export function ChatSettingsPanel({ mobile = false, ...body }: ChatSettingsPanel
   )
 }
 
-export function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper }: { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean; onWhisper?: ChatRightPanelBodyProps['onWhisper'] }) {
+function TopicMembers({ topic, sourceChatId, onClose, mobile, onWhisper }: { topic: ChatItem; sourceChatId: string; onClose: () => void; mobile: boolean; onWhisper?: ChatRightPanelBodyProps['onWhisper'] }) {
   const { t } = useTranslation('messaging')
   const closeTopic = useCloseTopic()
   const { snapshot, error, reload, authorityRevision } = useRoomCollab(topic.id, 'topic', sourceChatId)

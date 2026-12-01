@@ -18,12 +18,12 @@ import { projectGroupHost } from '../project-group-host';
 import { isAppKeptDirectory } from '../app-kept-directory';
 
 const PREFIX = 'assistant-project-cleanup:';
-export type AssistantProjectCandidate = {
+type AssistantProjectCandidate = {
   projectId: string; path: string; sessionId: string; assistantId: string; deviceId: string; ownerId: string;
   /** Only an explicit, exact-record owner action may set this. */
   ownerConfirmed?: { projectId: string; path: string; createdAt?: string; originFingerprint?: string };
 };
-export type AssistantProjectCleanupEntry = AssistantProjectCandidate & {
+type AssistantProjectCleanupEntry = AssistantProjectCandidate & {
   status: 'retained' | 'removed'; reason: string; backup?: string; taskProjectId?: string;
 };
 const keyOf = (projectId: string) => PREFIX + projectId;

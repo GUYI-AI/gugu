@@ -35,7 +35,7 @@ const ANSI_PATTERN = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)
  * 一趟登录 / 一份读数的键 —— 「哪一家 × 哪个程序」(#6335)。主程序就是 providerId 本身
  * (与改之前逐字节一致);伴随程序另占一格,两个程序的登录进程与读数互不顶替。
  */
-export function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
+function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
   const key = program === undefined ? providerId : `${providerId}\u0000${program}`;
   return connectionId ? `${key}\u0000connection:${connectionId}` : key;
 }
@@ -114,7 +114,7 @@ type StatusProbe = {
  *    (`forgetRecentReadings`),所以在咕咕里登录、换账号之后的第一次读数一定是新探的。
  *    代价如实记:在咕咕之外(自己的终端里)登录,咕咕最多晚这一个窗口才看到,与「已登录」这一侧一直以来的代价相同。
  */
-export const AUTH_PROBE_REUSE_MS = 5 * 60_000;
+const AUTH_PROBE_REUSE_MS = 5 * 60_000;
 
 export class AgentAuthManager {
   private readonly scope: Scope;

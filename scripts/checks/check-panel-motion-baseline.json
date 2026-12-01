@@ -1,10 +1,6 @@
 {
   "_doc": "check-panel-motion.mjs: what is not on PanelTrack yet, each with its reason. Only shrinks.",
   "layoutTransitions": {
-    "apps/desktop/src/components/assistant-ui/elements/surfaces.tsx": {
-      "count": 2,
-      "reason": "in-panel disclosure height and the tool-row width reveal (I2): motion inside a row, not a panel"
-    },
     "apps/desktop/src/components/ui/Collapse.tsx": {
       "count": 1,
       "reason": "in-panel disclosure (grid-template-rows); vertical disclosures are out of scope (owner 11-21)"

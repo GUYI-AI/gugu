@@ -19,7 +19,7 @@ import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
  *
  * 形状照会话列表那颗「+」（ChatListPanel 的 PlusMenuItems），❌ 别另发明一套下拉。
  */
-export function AddContactMenu({
+function AddContactMenu({
   mobile,
   onAddContact,
   onJoinGroup,

@@ -7,7 +7,7 @@
  * Colours come from `--agent-mark-<kind>` / `--agent-mark-<kind>-ink` (tokens.css), one pair per theme.
  * Every surface that draws one of these states draws it through this component.
  */
-export type AgentMarkKind = 'warn' | 'error' | 'offline'
+type AgentMarkKind = 'warn' | 'error' | 'offline'
 
 export function AgentMarkGlyph({ kind, size = 10, className }: { kind: AgentMarkKind; size?: number; className?: string }) {
   const fill = `var(--agent-mark-${kind})`

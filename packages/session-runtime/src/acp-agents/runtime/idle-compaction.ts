@@ -3,7 +3,7 @@
  * cache expires. 50 min idle, and no compaction once the last real request is over 55 min old: the compaction
  * request itself needs a still-warm cache with room to spare (owner 11-18: 59 min was too tight).
  */
-export const CLAUDE_CACHE_IDLE_COMPACT_MS = 50 * 60_000;
+const CLAUDE_CACHE_IDLE_COMPACT_MS = 50 * 60_000;
 export const CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS = 55 * 60_000;
 /** Claude Code's default `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, and its floor. */
 export const CLAUDE_CACHE_IDLE_COMPACT_TOKENS = 200_000;
@@ -27,7 +27,7 @@ export function claudeCacheIdleCompaction(minTokens = CLAUDE_CACHE_IDLE_COMPACT_
   return { delayMs: CLAUDE_CACHE_IDLE_COMPACT_MS, minTokens, anchor: 'lastWork' };
 }
 
-export interface IdleCompactionState {
+interface IdleCompactionState {
   idle: boolean;
   contextTokens: number | null;
   /** Changes only when real input or a native history load is admitted. */

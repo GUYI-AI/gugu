@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../../../../apps/desktop/electron/sessionpage/platform-credential-proxy'
+import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../../../../apps/desktop/electron/foundation/platform-credential/platform-credential-proxy'
 import { egress, EgressError } from '@gugu/core/shared/egress'
 import { deferred } from '../../../support/testHarness'
 

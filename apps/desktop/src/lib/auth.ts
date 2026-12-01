@@ -11,7 +11,7 @@ import { accountKindFromMetadata } from '@/features/team/accountKind'
 
 const authLog = rendererLogger('auth/otp')
 
-export interface AuthUser {
+interface AuthUser {
   id: string
   accountKind?: import('../features/team/types').TeamAccountKind
   gugu_number?: number | null
@@ -22,7 +22,7 @@ export interface AuthUser {
   onboardedAt?: string | null
 }
 
-export interface AuthResult {
+interface AuthResult {
   success: boolean
   userId?: string
   session?: Session
@@ -31,7 +31,7 @@ export interface AuthResult {
   otpRejected?: boolean
 }
 
-export type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
+type LoginOtpResult = AuthResult & { status?: number; code?: string; retryAfterSeconds?: number; reason?: 'signup_consent_required' }
 function loginOtpFailure(error: unknown, metadata: LoginOtpMetadata, intent?: LoginOtpIntent): LoginOtpResult {
   const detail = error as { status?: number; code?: string; message?: string } | undefined
   const status = metadata.status ?? detail?.status

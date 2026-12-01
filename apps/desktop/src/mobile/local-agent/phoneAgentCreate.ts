@@ -1,6 +1,6 @@
 import { taskFlowText } from '@/components/session-watch/task-flow-catalog'
 
-export interface PhoneAgentCreateAttempt {
+interface PhoneAgentCreateAttempt {
   version: 1
   id: string
   ownerId: string
@@ -9,13 +9,6 @@ export interface PhoneAgentCreateAttempt {
   prompt: string
   model: string
   chatId?: string
-}
-
-export interface PhoneAgentCreated {
-  sessionId: string
-  agentUserId: string
-  chatId?: string
-  birthGroup?: { chatId: string; status: 'joined' | 'pending_approval' | 'failed'; error?: string }
 }
 
 type CreationStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>

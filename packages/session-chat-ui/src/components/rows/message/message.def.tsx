@@ -266,7 +266,7 @@ function AssistantRender(props: { data: ChatMessage; ctx: RenderCtx; vars: Messa
  * User-role dispatch shared by the virtualized row and the pinned overlay:
  * delivered and typed inputs share UserMessageCard; deliveries add their source metadata.
  */
-export function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
+function UserMessageRender(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars }) {
   return (
     <Show
       when={props.data.guguDelivery}

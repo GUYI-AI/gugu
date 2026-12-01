@@ -114,6 +114,8 @@ vi.mock('@renderer/lib/ipc', () => ({
   },
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: io.navigate } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: io.logError, warn: vi.fn() } }));
 
 const { SampleComposer, SAMPLE_DRAFT_KEY } = await import('./sample-composer');

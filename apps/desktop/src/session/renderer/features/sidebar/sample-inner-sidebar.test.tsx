@@ -47,6 +47,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     idleExpandedProjectIds: new Set<string>(),
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('@renderer/app/screen-layout', () => ({
   screenLayout: {
     get focusedBlockId() { return state.live.screen.focusedBlockId; },

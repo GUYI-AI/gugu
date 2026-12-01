@@ -103,7 +103,7 @@ type IntegrationsRpc = typeof rpc.integrations
 type IntegrationList = Awaited<ReturnType<IntegrationsRpc['list']>>
 type ConnectionStatuses = Awaited<ReturnType<IntegrationsRpc['checkAllConnections']>>
 type ConfiguredConnections = Awaited<ReturnType<IntegrationsRpc['checkConfiguredConnections']>>
-export type IntegrationAccounts =
+type IntegrationAccounts =
   | { supported: true; accounts: Awaited<ReturnType<IntegrationsRpc['accounts']>> }
   /** The host is older than accounts per provider (#7240): the detail draws one account. */
   | { supported: false }

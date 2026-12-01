@@ -8,7 +8,7 @@ import {
 import { openCodeFamilyProvider, openCodeFamilyReasoningEntry } from './opencode-family-model-config';
 
 /** The id Gugu gives the provider block it injects into an opencode session. */
-export const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
+const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform'
 
 // OpenCode validates custom model entries against its current models.dev shape. The
 // served GLM-5.2 catalog entry is context=1,000,000 and output=131,072; keep the

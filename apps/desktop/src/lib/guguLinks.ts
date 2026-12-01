@@ -5,6 +5,7 @@ import type { TabOpenIntent } from '@shared/view-state'
 import type { ViewBox } from '@shared/extensions/app-runtime-protocol'
 import { platform } from '../platform'
 import { notify } from './notices'
+import { loadPhoneHost } from './phoneHost'
 import { readMobileShell } from '../hooks/useMobileShell'
 
 /** One shell request for a resolved target, shared by the main and session renderer roots. */
@@ -81,7 +82,7 @@ export async function openTarget(target: OpenTarget, groupParticipantRequestId?:
   try {
     const outcome = platform.kind === 'electron'
       ? await (await import('../session/renderer/lib/ipc')).rpc.extensions.openLink({ target, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}), ...(source ? { source } : {}) })
-      : await (await import('../components/appSlot/phoneAppHost')).openPhoneLink(target, source)
+      : await (await loadPhoneHost()).openPhoneLink(target, source)
     if (outcome.kind === 'not-gugu-link') return false
     if (outcome.kind === 'failed') throw new Error(`${outcome.name}: ${outcome.detail ?? outcome.reason}`)
     return true

@@ -24,6 +24,8 @@ vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<obj
 vi.mock('@/hooks/useAgentHarnessIdentity', () => ({ useAgentHarnessIdentity: () => 'codex' }))
 
 const { FileTextContent } = await import('@/components/preview/FileTextContent')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { MessageList } = await import('@/components/chat/MessageList')
 const { useMentionRender } = await import('@/components/chat/useMentionRender')
 const { usePhoneBackgroundTasks } = await import('@/components/session-watch/background-tasks')

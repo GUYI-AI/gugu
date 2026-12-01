@@ -9,7 +9,7 @@ export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prom
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../session/main/core/sessions/password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
@@ -20,8 +20,8 @@ export { sessionModelName } from '../session/main/core/sessions/session-model-na
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
-export { createDesktopAccountClosureHost } from '../session/main/core/desktop-account-closure'
-export { createDesktopAccountClosureV2Host } from '../session/main/core/desktop-account-closure-v2'
+export { createDesktopAccountClosureHost } from './desktop-account-closure'
+export { createDesktopAccountClosureV2Host } from './desktop-account-closure-v2'
 // Session ids written as a prefix are matched against this machine's session list (main.ts localAddressRows).
 export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
 // session_message's reply_to_message_id written short is matched against the deliveries the caller was given.

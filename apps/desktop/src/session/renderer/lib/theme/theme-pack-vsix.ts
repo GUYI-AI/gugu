@@ -7,9 +7,9 @@ import JSZip from 'jszip';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import { modeOfBackground, modeOfUiTheme, paletteFromVSCode, type RawPalette, type ThemeMode } from './theme-packs';
 
-export type VsixTheme = { label: string; uiTheme: string; mode: ThemeMode | null; palette: RawPalette | null };
+type VsixTheme = { label: string; uiTheme: string; mode: ThemeMode | null; palette: RawPalette | null };
 
-export type VsixContents = {
+type VsixContents = {
   name: string;
   displayName: string;
   publisher: string;

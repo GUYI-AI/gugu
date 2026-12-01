@@ -40,7 +40,7 @@ import {
   deliveryVars,
 } from './delivery-card.css';
 
-export type DeliveryVars = {
+type DeliveryVars = {
   padY: number;
   /** Vertical gap between bands. */
   gap: number;
@@ -64,7 +64,7 @@ export function deliveryFactsId(messageId: string): string {
   return `${messageId}:delivery-facts`;
 }
 
-export type DeliveryFactEntry = {
+type DeliveryFactEntry = {
   /** Suffix of the `transcript.deliveryFact.*` translation key. */
   key: 'at' | 'sender' | 'route' | 'whisperTo' | 'viaApp' | 'thread' | 'message' | 'listen' | 'then' | 'replyTo' | 'threadContext' | 'messageContext';
   value: string;
@@ -76,7 +76,7 @@ export type DeliveryFactEntry = {
  * label, so here the sender row adds the id and the route row the raw chat
  * anchor — the things a person asks for when a delivery looks wrong.
  */
-export function deliveryFactEntries(facts: DeliveryReadFacts, translate: ChatTranslator = defaultChatTranslator): DeliveryFactEntry[] {
+function deliveryFactEntries(facts: DeliveryReadFacts, translate: ChatTranslator = defaultChatTranslator): DeliveryFactEntry[] {
   const entries: DeliveryFactEntry[] = [];
   const push = (key: DeliveryFactEntry['key'], value: string | null | undefined) => {
     if (value) entries.push({ key, value });

@@ -34,7 +34,7 @@ const CreateSessionPage = lazy(() => import('./CreateSessionPage').then((m) => (
  * 不是套在 SettingsPanel 的 PaneHeader 之下 —— 套着会出现两个返回箭头,
  * 而其中一个会把人一路弹回「我的」,和这张页里的层级不是一回事。
  */
-export type AgentWatchRoute =
+type AgentWatchRoute =
   /**
    * 根:账号名下所有机器上的项目与会话,一页(机器是项目分区的属性,#7199)。
    * `reveal` = 点名定位:一条打不开的行被 App 点名(gugu.showSession),落在它所在的分区、滚到它。

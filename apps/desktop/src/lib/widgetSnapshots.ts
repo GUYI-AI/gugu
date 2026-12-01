@@ -1,15 +1,15 @@
 import { createIndexedDbHandle } from './indexedDbHandle'
 
-export const WIDGET_SNAPSHOT_MAX_BYTES = 200 * 1024
-export const WIDGET_SNAPSHOT_ACCOUNT_BYTES = 20 * 1024 * 1024
+const WIDGET_SNAPSHOT_MAX_BYTES = 200 * 1024
+const WIDGET_SNAPSHOT_ACCOUNT_BYTES = 20 * 1024 * 1024
 type Capture = { accountId: string; generation: number }
 interface Snapshot { key: string; accountId: string; blob: Blob; usedAt: number }
 /** The width a picture is kept for: pictures within 40 px of each other are the same one. */
 export const widgetWidthBucket = (width: number) => Math.floor(width / 40)
-export const widgetSnapshotKey = (accountId: string, widgetId: string, theme: string, width: number) => JSON.stringify([accountId, widgetId, theme, widgetWidthBucket(width)])
+const widgetSnapshotKey = (accountId: string, widgetId: string, theme: string, width: number) => JSON.stringify([accountId, widgetId, theme, widgetWidthBucket(width)])
 
 /** Local pictures only: no spec, network storage or cross-account reuse. */
-export class WidgetSnapshots {
+class WidgetSnapshots {
   private accountId: string | null = null
   private generation = 0
   private tail: Promise<unknown> = Promise.resolve()

@@ -48,7 +48,7 @@ export function projectSessionPendingDeliveries(previous: readonly PendingPrompt
 }
 
 /** Unknown receipts may already belong to an older page. Resolve those pages before publishing a tail bubble. */
-export const PENDING_DELIVERY_HISTORY_BUDGET = { pages: 6, bytes: 768 * 1024, milliseconds: 1500 } as const
+const PENDING_DELIVERY_HISTORY_BUDGET = { pages: 6, bytes: 768 * 1024, milliseconds: 1500 } as const
 
 /** `readOlder` gives the page before the oldest one read so far, and whether anything lies before that. */
 export async function loadPendingDeliveryHistory(newest: readonly TranscriptTurn[], hasOlder: boolean,

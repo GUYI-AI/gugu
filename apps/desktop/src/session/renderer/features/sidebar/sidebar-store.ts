@@ -6,7 +6,7 @@ import {
 } from '@renderer/features/sessions/session-tree';
 import { type ProjectStore } from '@renderer/features/projects/stores/project';
 import type { ProjectManagerStore } from '@renderer/features/projects/stores/project-manager';
-import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
+import { pageSessions } from '@renderer/features/sessions/page-sessions-order';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import type { Snapshottable } from '@renderer/lib/stores/snapshottable';
 import { sidebarFolds, type SidebarFold } from './sidebar-folds';

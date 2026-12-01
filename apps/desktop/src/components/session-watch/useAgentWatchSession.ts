@@ -4,8 +4,6 @@ import { phoneTimelineClient } from '../../mobile/local-agent/phoneTimelineClien
 import { sessionTimelineClient } from '@/components/session-watch/sessionTimelineClient'
 import { MOBILE_RESPONDER_ID } from './responder'
 
-export type { AgentWatchPhase, AgentWatchSession } from './use-timeline-session'
-
 /** 手机打开一台在线机器上的一条会话;同步逻辑见 use-timeline-session(与桌面会话页同一份)。 */
 export function useAgentWatchSession(
   deviceId: string | null,

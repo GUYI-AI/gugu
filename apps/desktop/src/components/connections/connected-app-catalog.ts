@@ -46,7 +46,7 @@ const FEATURED_CANDIDATES = {
   en: ['notion', 'github', 'asana', 'dida']
 } as const
 
-export function catalogLanguage(locale: string): 'zh-CN' | 'en' {
+function catalogLanguage(locale: string): 'zh-CN' | 'en' {
   return locale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en'
 }
 
@@ -101,7 +101,7 @@ function searchApps<T extends CatalogApp>(apps: readonly T[], query: string): T[
     .map((row) => row.app)
 }
 
-export function isMyConnection(app: CatalogApp): boolean {
+function isMyConnection(app: CatalogApp): boolean {
   return app.saved || app.state === 'connected' || !!app.connectionStatus
 }
 

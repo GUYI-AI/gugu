@@ -47,7 +47,7 @@ export const GUGU_LISTED_TOOLS: ReadonlySet<string> = new Set([
  * Tool names that are gone, and what does their job now. Not registered anywhere: a call by an old name (an agent's memory,
  * an old skill) is refused with the new way, never served by a second path.
  */
-export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
+const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   message_send_file: 'message_send with file or file_path (its text is the caption)',
   message_send_file_as_owner: 'message_send_as_owner with file_path',
   guide_topics: 'guide_read without a topic',
@@ -57,7 +57,7 @@ export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
 }
 
 /** The refusal for a retired name, or null. */
-export function retiredToolRefusal(name: string): string | null {
+function retiredToolRefusal(name: string): string | null {
   const now = RETIRED_TOOLS[name]
   return now ? `${name} was retired: use ${now}` : null
 }
@@ -80,17 +80,17 @@ export interface CatalogTool {
  * skips what cannot hold it, so a lookup never waits on a program that does not give the name (10-19: every catalog call
  * waited on one App's program that never started).
  */
-export type CatalogSource = (name?: string) => CatalogTool[] | Promise<CatalogTool[]>
+type CatalogSource = (name?: string) => CatalogTool[] | Promise<CatalogTool[]>
 /** The Agent Skills of the Apps whose tools the catalog holds (#6387): listed with them, so an App installed after the session opened brings its skill the way it brings its tools. */
-export type CatalogSkills = () => ExtensionSkill[] | Promise<ExtensionSkill[]>
+type CatalogSkills = () => ExtensionSkill[] | Promise<ExtensionSkill[]>
 /** #6634 问题 16 What the catalog leaves out right now and why, one line each; read after the source, when a name is missing. */
-export type CatalogLeftOut = () => string[] | Promise<string[]>
+type CatalogLeftOut = () => string[] | Promise<string[]>
 
 /**
  * 这台 server 上注册了、但没列出来的工具。执行走它注册时的那个回调、先过它注册时的 schema ——
  * 与 SDK 处理原生 tools/call 是同一段代码,grant、toolScope、分叉拒绝也就是同一套。
  */
-export function unlistedTools(server: McpServer, listedTools = GUGU_LISTED_TOOLS): CatalogTool[] {
+function unlistedTools(server: McpServer, listedTools = GUGU_LISTED_TOOLS): CatalogTool[] {
   const registered = (server as unknown as { _registeredTools: Record<string, RegisteredTool> })._registeredTools
   return Object.entries(registered)
     .filter(([name, tool]) => !listedTools.has(name) && tool.enabled)

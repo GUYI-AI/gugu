@@ -20,7 +20,7 @@ import { useAgent } from '@renderer/lib/stores/use-agents'
 
 const log = rendererLogger('chat/conversation-options')
 
-export type ConversationTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean; /** false while that machine is away: nothing to ask; asked again once it is back. */ reachable?: boolean }
+type ConversationTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean; /** false while that machine is away: nothing to ask; asked again once it is back. */ reachable?: boolean }
 
 /** A conversation's model / effort / permission options as its host answers; no push, read on every open (`fresh: 0`). */
 const conversationOptions = replica({

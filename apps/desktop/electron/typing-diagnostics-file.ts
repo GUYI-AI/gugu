@@ -2,7 +2,7 @@ import { appendFile, lstat, mkdir, open, rename, unlink } from 'node:fs/promises
 import { join } from 'node:path'
 import { TYPING_DIAGNOSTICS_BYTES, TYPING_DIAGNOSTICS_FILES } from '../shared/beta-typing-diagnostics'
 
-export type TypingWriteResult = { accepted: true; records: number } | { accepted: false; reason: 'busy' | 'storage' | 'oversize' }
+type TypingWriteResult = { accepted: true; records: number } | { accepted: false; reason: 'busy' | 'storage' | 'oversize' }
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
 
 /** One serialized async writer. Only these fixed slots belong to the recorder. */

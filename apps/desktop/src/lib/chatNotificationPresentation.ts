@@ -20,7 +20,7 @@ export interface PresentationSources {
   groupFace(group: { id: string; name: string; avatar: string | null }): Promise<string | null>
 }
 
-export interface PresentedMessage {
+interface PresentedMessage {
   presentation: ChatNotificationPresentation
   /**
    * Set when something was still being drawn at `budgetMs`: the presentation went out without it. Resolves to the same

@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { quoteShellArg } from '@main/utils/shellEscape';
 
-export const BROWSER_HELPER = 'gugu-browser';
+const BROWSER_HELPER = 'gugu-browser';
 /** 旧版装过的冒名 xdg-open:启动时删掉(gugu-node 把这个目录放在 PATH 上)。 */
 const RETIRED_XDG_OPEN = 'xdg-open';
 

@@ -10,7 +10,7 @@ export type PlatformRecovery = {
   error?: string
 }
 
-export interface SessionpageOpenTarget {
+interface SessionpageOpenTarget {
   projectId: string
   sessionId: string
 }
@@ -28,7 +28,7 @@ export interface SessionpageAgentContext extends SessionpageOpenTarget {
 
 export type SessionpageSessionView = 'code' | 'general'
 
-export function parseSessionpageSessionView(value: unknown): SessionpageSessionView | null {
+function parseSessionpageSessionView(value: unknown): SessionpageSessionView | null {
   if (value == null) return null
   if (value === 'code' || value === 'general') return value
   throw new Error('session-page agent context has an invalid view')
@@ -59,7 +59,7 @@ export function parseProviderBlocker(value: unknown): ProviderBlocker | null {
   }
 }
 
-export function parsePlatformRecovery(value: unknown): PlatformRecovery | null {
+function parsePlatformRecovery(value: unknown): PlatformRecovery | null {
   if (value == null) return null
   if (!value || typeof value !== 'object') throw new Error('session-page agent context has an invalid platform recovery state')
   const row = value as Record<string, unknown>

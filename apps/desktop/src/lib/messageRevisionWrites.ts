@@ -1,7 +1,12 @@
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch, ImMessageWrite } from '../session/shared/core/im-messages'
-import type { AccountRevisionOperation } from './accountRevisionRuntime'
-import { readMemberRosterRevision, readMessageCreatedRevision, readMessageRefreshRevision, readRevisionResourceKey } from './accountRevisionCoordinator'
+import {
+  readMemberRosterRevision,
+  readMessageCreatedRevision,
+  readMessageRefreshRevision,
+  readRevisionResourceKey,
+  type AccountRevisionOperation,
+} from './accountRevisionOperations'
 import { entityKey, membershipId, splitMembershipId, type ProjectionCache } from './chatProjectionAlgebra'
 import { rendererLogger } from './log'
 

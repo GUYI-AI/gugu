@@ -31,7 +31,7 @@ export interface FlowListHandle {
 const rowAt = (content: HTMLElement, index: number) => content.querySelector<HTMLElement>(`:scope > [aria-posinset="${index + 1}"]`)
 
 /** 把列表放到落点:最新一条贴底;锚点行的上沿离视口顶 -offset 像素(与滚动记忆离开时量的同一个矩形)。 */
-export function placeAtLanding(scroller: HTMLElement, content: HTMLElement, landing: ListLanding): void {
+function placeAtLanding(scroller: HTMLElement, content: HTMLElement, landing: ListLanding): void {
   if (landing.index === 'LAST') { scroller.scrollTop = scroller.scrollHeight; return }
   const row = rowAt(content, landing.index)
   if (!row) { scroller.scrollTop = scroller.scrollHeight; return }

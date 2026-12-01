@@ -54,7 +54,7 @@ const MAX_CAUSE_DEPTH = 5
 /** 崩溃记录的文件名。append-only,❌ 不随启动轮转 —— 上一次崩溃的现场必须还在。 */
 export const CRASH_LOG_BASENAME = 'crash.log'
 
-export type FatalVerdict = 'environment' | 'defect'
+type FatalVerdict = 'environment' | 'defect'
 
 const errnoOf = (err: Error): string | null => {
   const code = (err as NodeJS.ErrnoException).code

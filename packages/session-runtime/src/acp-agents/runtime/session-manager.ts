@@ -257,7 +257,7 @@ export interface HistoryPage {
  * ❌ 不允许在没有系统通道时"退回"塞进用户消息：那会让「这条会话的 agent 没收到平台块」这件事
  * 以「用户消息里多了 8000 字」的形态存活下去，看着正常、无人报错。
  */
-export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, unknown> } {
+function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, unknown> } {
   // ⚠️ 走用户级载体的那一份(behavior `agent-context-injection` 的 ③)**不进这里**。
   //    同一段字节只去一个地方:进了 `_meta` 又进首轮 = 一场会话里说两遍;两边都不进 = 静默
   //    没送到。路由位就是为了让这件事只有一种可能。
@@ -279,7 +279,7 @@ export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, 
  * The host supplied this session's credential: a Gugu platform ticket, or the person's own key from a model connection.
  * A refusal then speaks about that credential, never about the harness's sign-in on this machine (#6264).
  */
-export function usesHostCredentials(input: { platformAccessSessionId?: string; runContext: { customModel?: unknown } }): boolean {
+function usesHostCredentials(input: { platformAccessSessionId?: string; runContext: { customModel?: unknown } }): boolean {
   return Boolean(input.platformAccessSessionId || input.runContext.customModel);
 }
 
@@ -309,7 +309,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * ❌ 别退化成「只对某个 provider 加」:走到这里的每一条都是运行时分叉(`forkFromSessionId` 只有
  * 侧边聊天会给),没有哪一条 ACP 分叉是该留历史的。
  */
-export function ephemeralForkMeta(
+function ephemeralForkMeta(
   meta: Record<string, unknown> | undefined
 ): Record<string, unknown> {
   const base = meta ?? {};
@@ -3302,7 +3302,7 @@ type IAcpBehaviorDiscover = NonNullable<
 >;
 
 /** 合并两张命令表:这一家自己报的排前、同名以它为准;补出来的只补它没有的名字。 */
-export function mergeCommands(
+function mergeCommands(
   provider: readonly SessionCommandDefinition[],
   supplemental: readonly SessionCommandDefinition[] | undefined
 ): SessionCommandDefinition[] {

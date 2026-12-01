@@ -111,7 +111,7 @@ const FALLBACK_ICONS: Record<string, IconComponent> = {
 /** 两档:列表行 28px、详情页大图 48px。尺寸走类名,❌ 行内 style(ui 视觉规范的行内样式计数)。 */
 const ICON_BOX = { row: { px: 28, box: 'size-7', glyph: 16 }, hero: { px: 48, box: 'size-12', glyph: 26 } } as const
 
-export function GroupIcon({ group, size }: { group: { id: string; icon?: string }; size: keyof typeof ICON_BOX }) {
+function GroupIcon({ group, size }: { group: { id: string; icon?: string }; size: keyof typeof ICON_BOX }) {
   const dims = ICON_BOX[size]
   if (group.icon) return <img src={group.icon} alt="" width={dims.px} height={dims.px} className="shrink-0" draggable={false} />
   const Icon = FALLBACK_ICONS[group.id] ?? Settings

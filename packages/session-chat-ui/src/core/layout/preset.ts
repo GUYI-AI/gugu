@@ -35,7 +35,7 @@ export function isDoubleColumnLayout(layout: ChatLayout | undefined): boolean {
   return layout?.preset === 'double';
 }
 
-export function sameLayout(a: ChatLayout, b: ChatLayout): boolean {
+function sameLayout(a: ChatLayout, b: ChatLayout): boolean {
   return a.preset === b.preset && a.userGutter === b.userGutter && a.agentConversation === b.agentConversation;
 }
 

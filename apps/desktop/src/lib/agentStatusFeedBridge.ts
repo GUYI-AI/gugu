@@ -14,8 +14,8 @@ import { desktopIpc, type DesktopIpc } from '../platform/desktopIpc'
 //   ③ 每一条按 agentId 写进那张唯一的表(setLocalAgentStatus)。
 // 先后只看宿主盖的版本(宿主进程里单调递增的一个数,出现、变化、消失都盖):快照与变化谁先到结果都一样,
 // 比已知旧的那一句对已知的没有话可说。❌ 不轮询、❌ 不在读的时候顺手纠正、❌ 自己推导状态。
-export const AGENT_STATUS_FEED_EVENT = 'agent-status-feed'
-export const AGENT_STATUS_FEED_SNAPSHOT = 'agent-status-feed:snapshot'
+const AGENT_STATUS_FEED_EVENT = 'agent-status-feed'
+const AGENT_STATUS_FEED_SNAPSHOT = 'agent-status-feed:snapshot'
 
 /** 每个 agent 已经写进表的那一句的版本。它存在只为了认出乱序到达的旧话。 */
 const applied = new Map<string, number>()

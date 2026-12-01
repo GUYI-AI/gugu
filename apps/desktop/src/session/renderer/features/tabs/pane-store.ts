@@ -516,7 +516,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     }
     if (!this.registry.has(kind)) return;
     const def = this.registry.get(kind);
-    const state = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
+    const state: unknown = def.onBeforeOpen ? def.onBeforeOpen(args as never, this._ctx) : args;
     if (state === null) return;
     if (from && (config?.intent ?? 'navigate') === 'navigate') this.navigate(from, kind, state);
     else this.openWithState(kind, state, { activate: config?.activate, after: from ?? undefined, openerTabId: from ?? undefined });
@@ -957,7 +957,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
     entry.history = history;
     entry.openerTabId = openerTabId;
     const def = this.registry.get(kind);
-    const resource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
+    const resource: TabResource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
     this.entries.set(entry.tabId, entry);
     entryHolders.set(entry, this);
     this._resources.set(entry.tabId, resource);
@@ -972,7 +972,7 @@ export class PaneStore<R extends TabRegistry = TabRegistry>
       return;
     }
     const def = this.registry.get(entry.kind);
-    const resource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
+    const resource: TabResource = def.initialize(entry as never, this._buildHandle(entry), this._ctx);
     this.entries.set(entry.tabId, entry);
     entryHolders.set(entry, this);
     this._resources.set(entry.tabId, resource);

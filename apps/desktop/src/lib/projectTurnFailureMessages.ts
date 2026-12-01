@@ -3,7 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { turnFailureReason } from '@gugu/core/shared/ui/systemNotice'
 
 export type TurnFailureGroup = { count: number; recovered: boolean }
-export type TurnFailureMessage = MessageItem & { turnFailure?: TurnFailureGroup }
+type TurnFailureMessage = MessageItem & { turnFailure?: TurnFailureGroup }
 
 /** Render-only grouping. The stored rows, markers and retry command identities are untouched. */
 export function projectTurnFailureMessages(messages: readonly MessageItem[]): TurnFailureMessage[] {

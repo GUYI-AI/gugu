@@ -8,7 +8,7 @@ interface RightSidebarContextValue {
 
 const RightSidebarContext = React.createContext<RightSidebarContextValue | undefined>(undefined);
 
-export interface RightSidebarProviderProps {
+interface RightSidebarProviderProps {
   children: React.ReactNode;
   defaultCollapsed?: boolean;
 }
@@ -35,10 +35,3 @@ export function RightSidebarProvider({
   return <RightSidebarContext.Provider value={value}>{children}</RightSidebarContext.Provider>;
 }
 
-export function useRightSidebar() {
-  const context = React.useContext(RightSidebarContext);
-  if (!context) {
-    throw new Error('useRightSidebar must be used within a RightSidebarProvider');
-  }
-  return context;
-}

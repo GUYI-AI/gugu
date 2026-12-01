@@ -5,7 +5,7 @@ import { chatAttention } from '@gugu/core/shared/ui/chatModels'
  * 一段对话一行:话题的数并进它的来源行(手机消息列表、桌面一个列表同一个并法,❌ 各写一份)。
  * 每条会话记几由调用方从 chatAttention 里挑;没有来源的话题不记(列表里没有那一行)。并的时候不看搜索与沉降。
  */
-export function chatLineCounts(chats: readonly ChatItem[], count: (chat: ChatItem) => number): ReadonlyMap<string, number> {
+function chatLineCounts(chats: readonly ChatItem[], count: (chat: ChatItem) => number): ReadonlyMap<string, number> {
   const counts = new Map<string, number>()
   for (const chat of chats) {
     const source = chat.kind === 'topic' ? chat.source_chat_id : chat.id

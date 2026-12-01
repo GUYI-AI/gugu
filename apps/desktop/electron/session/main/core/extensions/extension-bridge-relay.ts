@@ -1,9 +1,8 @@
 import {
   pushAppStateToAllSurfaces,
   pushContextToAllSurfaces,
-  setExtensionBridgeHost,
-  type ExtensionBridgeHost,
 } from '@main/core/extensions/extension-bridge';
+import { setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from './projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';

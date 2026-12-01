@@ -1,4 +1,4 @@
-export type ChatListNavigationDirection = 1 | -1
+type ChatListNavigationDirection = 1 | -1
 
 /** Return the next visible chat without wrapping at either end. */
 export function nextChatId(

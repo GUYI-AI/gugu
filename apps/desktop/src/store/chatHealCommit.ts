@@ -3,7 +3,7 @@
 // 取回的新消息却从没进窗口,要等下一条事件才出现。现在:会话仍在屏上 ⇒ 抛错,让修订派发按退避重补
 // (重补会用新的 epoch 和游标);会话已切走 ⇒ 不必补,重新打开时会按游标冷拉。
 
-export class SupersededHealError extends Error {
+class SupersededHealError extends Error {
   constructor(chatId: string) {
     super(`heal result for chat ${chatId} was superseded by a newer snapshot; retrying`)
     this.name = 'SupersededHealError'

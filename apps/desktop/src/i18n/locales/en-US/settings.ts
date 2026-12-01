@@ -1,3 +1,5 @@
+import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "The result of this step is unconfirmed. Retrying is not available.",
@@ -578,37 +580,7 @@ export default {
         "os_permission": "System permission missing",
         "unsupported": "Not supported"
       },
-      "group": {
-        "sms": "SMS",
-        "recordings": "Recordings",
-        "photos": "Photos",
-        "calendar": "Calendar",
-        "reminders": "Reminders",
-        "contacts": "Contacts",
-        "notes": "Notes",
-        "mail": "Mail",
-        "messages": "Messages",
-        "files_desktop": "Desktop",
-        "files_documents": "Documents",
-        "files_downloads": "Downloads",
-        "files_other": "Other files",
-        "files": "Files",
-        "screen": "Screen",
-        "clipboard": "Clipboard",
-        "location": "Location",
-        "device": "Device",
-        "system": "System",
-        "shell": "Terminal & automation",
-        "notification": "Notifications",
-        "url": "Open links",
-        "shortcuts": "Shortcuts",
-        "notifications": "Notifications",
-        "alarm": "Alarms",
-        "dnd": "Do Not Disturb",
-        "timer": "Timer",
-        "health": "Health",
-        "perf": "Performance readings"
-      },
+      "group": enUSDeviceActionGroups,
       "groupDesc": {
         "calendar": "Used to view and manage calendars and events on this computer.",
         "reminders": "Used to view and manage reminders on this computer.",

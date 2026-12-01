@@ -2,6 +2,17 @@ import { isDeepStrictEqual } from 'node:util'
 
 type Parsed = ReturnType<typeof JSON.parse>
 
+// Paths whose change makes a pull request run every job (`full=true`): CI, toolchain, dependencies,
+// native code (Swift helper, Go media), repository scripts and their tests (the tooling project), test
+// configuration and the e2e specs.
+// Other source PRs run Source checks and the unit shards only.
+// The classifier below embeds this list verbatim, and fullRunDue() reads it, so the two cannot drift.
+export const FULL_RUN_PATTERNS: readonly string[] = [
+  '.github/*', '.node-version', '.npmrc', 'package.json', '*/package.json', '*/package-lock.json',
+  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/*', 'apps/desktop/native/*', 'scripts/*', 'tests/unit/scripts/*',
+  'vitest.config.ts', 'playwright.config.mts', 'tests/e2e/*',
+]
+
 // The only permitted conditional-test classifier: exact command, job and allowed environment.
 // Output names alone cannot prove new source/spec files will actually execute.
 export const DOCS_CLASSIFIER_RUN = [
@@ -10,6 +21,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "desktop_linux=true",
   "android=true",
   "tests=true",
+  "full=true",
   "# Preserve the approved exact same-repository integration full-validation window.",
   "if [ \"$EVENT_NAME\" = pull_request ] && {",
   "  [ \"$GITHUB_REPOSITORY\" != GUYI-AI/gugu ] ||",
@@ -21,6 +33,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "  desktop_linux=false",
   "  android=false",
   "  tests=false",
+  "  full=false",
   "  changed=$(git diff --name-only HEAD^1 HEAD)",
   "  # An empty/unavailable change list must never silently exempt a source PR.",
   "  test -n \"$changed\"",
@@ -31,6 +44,12 @@ export const DOCS_CLASSIFIER_RUN = [
   "    esac",
   "    tests=true",
   "    build=true",
+  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.",
+  "    case \"$file\" in",
+  `      ${FULL_RUN_PATTERNS.join('|')})`,
+  "        full=true",
+  "        ;;",
+  "    esac",
   "    # Mobile-only inputs still build the web renderer and Android, but no desktop app.",
   "    case \"$file\" in",
   "      apps/mobile/*|capacitor.config.ts|scripts/build/android-gradle-build.sh|scripts/build/phone-web-dir.mts)",
@@ -51,6 +70,13 @@ export const DOCS_CLASSIFIER_RUN = [
   "        ;;",
   "    esac",
   "  done <<< \"$changed\"",
+  "  # Other source PRs build nothing; packaging is checked on workflow_dispatch.",
+  "  if [ \"$full\" != true ]; then",
+  "    build=false",
+  "    desktop_mac=false",
+  "    desktop_linux=false",
+  "    android=false",
+  "  fi",
   "fi",
   "{",
   "  echo \"build=$build\"",
@@ -58,8 +84,9 @@ export const DOCS_CLASSIFIER_RUN = [
   "  echo \"desktop-linux=$desktop_linux\"",
   "  echo \"android=$android\"",
   "  echo \"tests=$tests\"",
+  "  echo \"full=$full\"",
   "} >> \"$GITHUB_OUTPUT\"",
-  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests\"",
+  "echo \"::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full\"",
   "",
 ].join('\n')
 
@@ -81,7 +108,8 @@ const CHANGES_JOB = {
     "desktop-mac": "${{ steps.classify.outputs.desktop-mac }}",
     "desktop-linux": "${{ steps.classify.outputs.desktop-linux }}",
     "tests": "${{ steps.classify.outputs.tests }}",
-    "android": "${{ steps.classify.outputs.android }}"
+    "android": "${{ steps.classify.outputs.android }}",
+    "full": "${{ steps.classify.outputs.full }}"
   },
   "steps": [
     {
@@ -108,4 +136,16 @@ export function hasVerifiedDocsClassifier(workflow: Parsed): boolean {
   return workflow?.defaults === undefined
     && isDeepStrictEqual(workflow.env, WORKFLOW_ENV)
     && isDeepStrictEqual(workflow.jobs?.changes, CHANGES_JOB)
+}
+
+// Shell `case` globbing: `*` also matches `/`.
+const FULL_RUN_PATH = new RegExp(`^(?:${FULL_RUN_PATTERNS
+  .map((pattern) => pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*'))
+  .join('|')})$`)
+
+/** The verified classifier's `full` output for a pull request that changes `changedPaths`. */
+export function fullRunDue(changedPaths: readonly string[]): boolean {
+  return changedPaths.some((file) => file !== ''
+    && !file.endsWith('.md') && !file.startsWith('docs/')
+    && FULL_RUN_PATH.test(file))
 }

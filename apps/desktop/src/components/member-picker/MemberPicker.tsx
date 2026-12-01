@@ -48,7 +48,7 @@ type PickerSelection = {
   onConfirm: (ids: string[]) => Promise<readonly string[] | void> | void
 }
 
-export type MemberPickerProps = PickerSelection & {
+type MemberPickerProps = PickerSelection & {
   title: string
   confirmLabel: (count: number) => string
   onClose: () => void

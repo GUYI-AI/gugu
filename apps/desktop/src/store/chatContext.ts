@@ -331,7 +331,7 @@ export function useActiveChatIdentity(): ChatStoreValue['activeChat'] {
 
 // Drop a chat's entry from a per-chat record (drafts / mentions / attachments); no-op if absent. Shared
 // by the delete-chat / leave-group cleanup so the identical "copy → delete key" block isn't repeated per map.
-export function dropChatKey<T>(setState: Dispatch<SetStateAction<Record<string, T>>>, chatId: string): void {
+function dropChatKey<T>(setState: Dispatch<SetStateAction<Record<string, T>>>, chatId: string): void {
   setState((prev) => {
     if (!(chatId in prev)) return prev
     const next = { ...prev }

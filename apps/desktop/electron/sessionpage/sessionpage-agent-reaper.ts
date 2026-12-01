@@ -16,12 +16,12 @@ import { createLogger } from '../lib/logger'
 import { listProjectGroupIds } from './sessionpage-project-groups'
 
 /** The existence inventory includes archived conversations and their retained identities. */
-export interface SessionpageInventory {
+interface SessionpageInventory {
   sessionIds: string[]
   projectIds: string[]
 }
 
-export interface SessionpageReapDeps {
+interface SessionpageReapDeps {
   onFailure?: (operation: string, taskId: string, error: unknown) => void
   getAuth: () => Promise<{ accessToken: string; refreshToken: string; userId: string } | null>
   resolveDeviceId: () => Promise<string | null>
@@ -37,7 +37,7 @@ export interface SessionpageReapDeps {
   env?: NodeJS.ProcessEnv
 }
 
-export interface SessionpageReapResult {
+interface SessionpageReapResult {
   /** 名册段:名册行还在、会话没了的 agent。 */
   reapedAgents: number
   archivedGroups: number
@@ -114,7 +114,7 @@ function serialize<T>(fn: () => Promise<T>): Promise<T> {
  * 本进程生命周期内一次都没读出过非空会话清单时,空清单不算阴性读数,不授权按缺席删除;
  * 读出过之后,空清单就是真的空,照常回收(否则用户真删光了会永远收不掉)。
  */
-export function emptyInventoryCanAuthorizeReap(input: {
+function emptyInventoryCanAuthorizeReap(input: {
   liveSessionCount: number
   boundAgentCount: number
   everSawNonEmptyInventory: boolean

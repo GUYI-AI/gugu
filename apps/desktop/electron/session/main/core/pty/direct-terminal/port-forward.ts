@@ -73,8 +73,8 @@ export type LocalPortProbes = {
   canConnect(port: number, host: string): Promise<boolean>;
 };
 
-export const LOCAL_BIND_HOSTS = ['127.0.0.1', '::1', '0.0.0.0', '::'] as const;
-export const LOCAL_CONNECT_HOSTS = ['127.0.0.1', '::1'] as const;
+const LOCAL_BIND_HOSTS = ['127.0.0.1', '::1', '0.0.0.0', '::'] as const;
+const LOCAL_CONNECT_HOSTS = ['127.0.0.1', '::1'] as const;
 
 export async function isLocalPortFree(port: number, probes: LocalPortProbes): Promise<boolean> {
   for (const host of LOCAL_CONNECT_HOSTS) if (await probes.canConnect(port, host)) return false;

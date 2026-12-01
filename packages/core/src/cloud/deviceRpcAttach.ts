@@ -39,7 +39,7 @@ import { MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION, SERVER_UPDATE_CONTROL_RPC
 /** 订上一条私有 topic 之后手里的那一条:往上发,关掉(交回的 promise 在这条退完时落定)。 */
 export type DeviceTopic = { send(message: unknown): Promise<void>; close(): void | Promise<void> }
 
-export type DeviceTopicHandlers = {
+type DeviceTopicHandlers = {
   onMessage(payload: unknown): void
   /** 这条订上过、断了又重新订上了(频道那层的看门狗判死后重订也算):中间的帧可能丢了。 */
   onRejoined(): void
@@ -50,7 +50,7 @@ export type DeviceTopicHandlers = {
 /** 订上一条 topic;订上了才 resolve,订不上就 reject。 */
 export type JoinDeviceTopic = (topic: string, handlers: DeviceTopicHandlers) => Promise<DeviceTopic>
 
-export type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
+type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
   deviceId: string
   /** 这个发问端的 id:一个请求方实例一个,整段生命里不变(❌ 用会话页窗口的 client —— 它每开一次窗口都换)。 */
   asker: string
@@ -65,7 +65,7 @@ export type AttachedDeviceRpcPipeOptions = DeviceRpcPipeHandlers & {
   watchdog?: { staleMs?: number; checkEveryMs?: number; now?: () => number }
 }
 
-export const DEVICE_RPC_ATTACH_TIMEOUT_MS = 12_000
+const DEVICE_RPC_ATTACH_TIMEOUT_MS = 12_000
 
 /**
  * 同名的 topic 退完再订。realtime-js(2.103)的 channel(topic) 在同名那条还没退完(phx_leave 的应答还没回)时把它交回来:

@@ -7,7 +7,7 @@ import {
 } from '@gugu/session-core/agents/plugins/helpers';
 import { claudePresenceFile } from './presence';
 
-export const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
+const CLAUDE_SETTINGS_PATH = '.claude/settings.local.json';
 
 /** 停下来等人回答的工具。它们的对话框也报 `permission_prompt`,只有工具名分得开批准与问题。 */
 const QUESTION_TOOL_WAIT_KINDS: Readonly<Record<string, HookWaitKind>> = {
@@ -150,7 +150,7 @@ function parseClaudeHookEvent(
 }
 
 /** 咕咕给 Claude 装的全部 hook 条目。 */
-export function claudeHookSpecs(): HookSpec[] {
+function claudeHookSpecs(): HookSpec[] {
   return [
     { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },
     // 这一发进程真实的会话 id(`session_id`)。`--fork-session` 的子 id 由 claude 铸,子 transcript 也正是在第一句话

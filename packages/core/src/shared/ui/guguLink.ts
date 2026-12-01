@@ -22,7 +22,7 @@ export interface GroupFileLink {
   at?: FilePlace
 }
 
-export type FileLinkClassification =
+type FileLinkClassification =
   | { kind: 'workspace-file'; path: string; at?: FilePlace }
   | ({ kind: 'group-file' } & GroupFileLink)
   | { kind: 'external' }
@@ -171,7 +171,7 @@ export function classifyFileLink(href: string): FileLinkClassification {
 }
 
 /** A conversation, optionally one message in it. The reader still checks access when opening it. */
-export type ConversationLink = { chatId: string; messageId?: string }
+type ConversationLink = { chatId: string; messageId?: string }
 
 const MESSAGE_UUID = new RegExp(`^${UUID}$`, 'i')
 const LINK = new RegExp(`^gugu-chat://(${UUID})(?:/(${UUID}))?/?$`, 'i')
@@ -204,7 +204,7 @@ export function parseConversationLink(href: string): ConversationLink | null {
  * reader resolves it as it can see them (idPrefix.ts): a message in the chat the text is a message of, a session among
  * the reader's own.
  */
-export type ShortRef = { kind: 'msg' | 'session'; id: string }
+type ShortRef = { kind: 'msg' | 'session'; id: string }
 
 const SHORT_REF = /^(msg|session):([0-9a-f]{8}[0-9a-f-]{0,28})$/i
 /** Where one stands in prose: not inside a word, a path or a link. */
@@ -218,11 +218,11 @@ export function parseShortRef(text: string): ShortRef | null {
   return { kind: match[1]!.toLowerCase() as ShortRef['kind'], id }
 }
 
-export type WidgetLink = { widgetId: string }
+type WidgetLink = { widgetId: string }
 const WIDGET_LINK = /^gugu-widget:\/\/([^/?#\s<>]+)\/?$/i
 
 /** Widget ids are database text ids, including historical message ids that are not UUIDs. */
-export function parseWidgetLink(href: string): WidgetLink | null {
+function parseWidgetLink(href: string): WidgetLink | null {
   const match = WIDGET_LINK.exec(href.trim())
   if (!match) return null
   try {
@@ -241,7 +241,7 @@ export function widgetLink(widgetId: string): string {
 /** Beyond this a link stops being a link and starts being a payload. */
 const MAX_EXTENSION_LINK_LENGTH = 2048;
 
-export interface ParsedExtensionLink {
+interface ParsedExtensionLink {
   extensionId: string;
   tab: string;
   path: string;
@@ -313,7 +313,7 @@ export type GuguLinkTarget =
   | { kind: 'server-login'; code: string }
 
 /** An agent's session, found by the one opening a link (its machine's mapping, else its machine's session list). Not a URL. */
-export type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string }
+type AgentSessionTarget = { kind: 'session'; agentId: string; deviceId?: string }
 /** What a click may open: any link target, or an agent's session named by the agent. */
 export type OpenTarget = GuguLinkTarget | AgentSessionTarget
 

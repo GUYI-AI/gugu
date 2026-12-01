@@ -1,7 +1,7 @@
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
-import type { RunningToken } from '../components/RunningTokenBar'
-import { latestRecentAction } from '../components/agentRecentActionModel'
+import type { RunningToken } from './runningToken'
+import { latestRecentAction } from './agentRecentActionModel'
 import type { AgentRecentActivity } from '../hooks/useAgentDisplayStatus'
 import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from './displayIdentity'
@@ -39,7 +39,7 @@ export function groupRunningTokens(input: {
  * order, after. Only speaking reorders: a tool call (presence) would make the bar jump. The person's own agents come first
  * among equals.
  */
-export function selectGroupRunningAgents<T extends { id: string }>(input: {
+function selectGroupRunningAgents<T extends { id: string }>(input: {
   agents: readonly T[]
   statuses: Readonly<Record<string, AgentDisplayStatus>>
   identities: Readonly<Record<string, Pick<DisplayIdentity, 'owner_user_id'> | undefined>>

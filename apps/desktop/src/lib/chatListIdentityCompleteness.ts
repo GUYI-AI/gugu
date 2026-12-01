@@ -20,7 +20,7 @@ export async function readChatListIdentities(
   return identities
 }
 
-export function hasCompleteChatListIdentities(
+function hasCompleteChatListIdentities(
   requiredIds: readonly string[],
   identities: readonly { id: string }[],
 ): boolean {

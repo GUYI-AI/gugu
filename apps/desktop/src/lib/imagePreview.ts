@@ -1,5 +1,4 @@
-export type ScaleImage = { fit: 'width' | 'edge'; max: number; type: 'image/webp' | 'image/jpeg'; quality?: number }
-export type ScaledImage = { blob: Blob; width: number; height: number }
+import { IMAGE_PREVIEW, type ScaleImage, type ScaledImage } from '../../shared/image-preview'
 
 /**
  * An image scaled down in a renderer: upright, no wider (`fit: 'width'`) or no longer on its long edge (`fit: 'edge'`)
@@ -26,9 +25,6 @@ export async function imageSize(file: Blob): Promise<{ width: number; height: nu
   if (!bitmap) return undefined
   try { return { width: bitmap.width, height: bitmap.height } } finally { bitmap.close() }
 }
-
-/** An image's preview: 560 px wide at most. Drawn where the sender has a canvas: the phone, the web, and the desktop window for its main process too. */
-export const IMAGE_PREVIEW: ScaleImage = { fit: 'width', max: 560, type: 'image/webp' }
 
 export async function imagePreview(file: Blob): Promise<Blob> {
   return (await scaleImage(file, IMAGE_PREVIEW)).blob

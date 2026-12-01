@@ -23,6 +23,7 @@ import {
 } from '../../lib/realtimeChannel'
 import { rendererLogger } from '../../lib/log'
 import { platform } from '../../platform'
+import { closedPhoneOwnerQuiesceEntry, phoneClosureQuiesceEntry } from '../../platform/mobileRuntimeRegistry'
 import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
@@ -66,20 +67,20 @@ const log = rendererLogger('mobile/phone-device')
 /** 心跳间隔。库那边 2 分钟没心跳判离线(gugu_devices 的离线清扫),30 秒留足三次失手的余量。 */
 export const PHONE_HEARTBEAT_MS = 30_000
 
-export type PhoneDeviceLink =
+type PhoneDeviceLink =
   | { state: 'off' }
   | { state: 'connecting' }
   | { state: 'online'; since: number }
   | { state: 'error'; message: string; at: number }
 
 /** 「最近调用」的一条:host 记下的那份 + 动作的中文名。 */
-export interface PhoneActionCall extends DeviceActionCallRecord {
+interface PhoneActionCall extends DeviceActionCallRecord {
   title: string
 }
 
-export const RECENT_CALLS_LIMIT = 30
+const RECENT_CALLS_LIMIT = 30
 
-export interface PhoneDeviceSnapshot {
+interface PhoneDeviceSnapshot {
   link: PhoneDeviceLink
   deviceId: string | null
   /** 最近一次心跳成功的时刻。 */
@@ -97,7 +98,7 @@ function publish(next: Partial<PhoneDeviceSnapshot>): void {
   for (const listener of [...listeners]) listener()
 }
 
-export function subscribePhoneDevice(listener: () => void): () => void {
+function subscribePhoneDevice(listener: () => void): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
@@ -623,6 +624,9 @@ export async function quiesceClosedPhoneOwner(ownerId: string): Promise<void> {
   await previousSessionDrain.catch(() => undefined)
   sameOwner()
 }
+// The platform's account-closure bridge and the session coordinator reach these without importing this module.
+phoneClosureQuiesceEntry.register(quiescePhoneForAccountClosure)
+closedPhoneOwnerQuiesceEntry.register(quiesceClosedPhoneOwner)
 
 export async function withdrawPhoneForAccountClosure(ownerId: string, deviceId: string): Promise<void> {
   const sameOwner = () => {

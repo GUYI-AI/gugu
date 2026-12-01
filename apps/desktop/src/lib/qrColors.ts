@@ -1,4 +1,4 @@
-import { tokenColor } from '../components/usage/useChartTheme'
+import { tokenColor } from './tokenColor'
 
 /**
  * 二维码的深字浅底(theme batch D):`--qr-ink` / `--qr-paper`,两套主题同值 —— 扫码要对比度,不随主题变。

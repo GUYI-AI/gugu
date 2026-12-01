@@ -15,13 +15,13 @@ import { replica } from './replica'
 
 declare const __GUGU_CHANGELOG_URL__: string
 
-export const RELEASE_NOTES_SEEN_KEY = 'gugu:releaseNotes:lastSeenVersion'
+const RELEASE_NOTES_SEEN_KEY = 'gugu:releaseNotes:lastSeenVersion'
 
 /**
  * feed 里的一条。应用只用得上 version(判这一版有没有说明)与 url(带他去哪儿)——
  * 标题、正文、配图都在网页上,❌ 不在这儿留一份副本。
  */
-export interface ChangelogEntry {
+interface ChangelogEntry {
   /** 这条说明描述的版本。 */
   version: string
   /** 这一条在网页上的地址(站点生成 feed 时逐条写进来)。 */
@@ -33,7 +33,7 @@ export interface ChangelogEntry {
  * 一条都没有网址时返回 null —— ❌ 不在这儿拼一个地址:拼出来的那份要跟站点的目录结构同步,
  * 而渲染层根本看不见站点。
  */
-export function releaseNotesPageUrl(entries: ChangelogEntry[]): string | null {
+function releaseNotesPageUrl(entries: ChangelogEntry[]): string | null {
   for (const entry of entries) {
     if (typeof entry.url !== 'string' || entry.url.length === 0) continue
     try {
@@ -61,7 +61,7 @@ export function releaseNotesUrlFor(entries: ChangelogEntry[], version: string): 
  * 去掉预发布后缀:beta 包的版本号形如 0.2.43-beta.641.1,它描述的仍是 0.2.43 这一版的内容。
  * 前导的 v 也一并去掉(feed 与 tag 两边写法不一致)。
  */
-export function baseVersion(version: string): string {
+function baseVersion(version: string): string {
   const withoutV = version.trim().replace(/^v/i, '')
   const cut = withoutV.search(/[-+]/)
   return cut === -1 ? withoutV : withoutV.slice(0, cut)
@@ -71,7 +71,7 @@ export function baseVersion(version: string): string {
  * 精确取这个版本的那一条(忽略预发布后缀)。取不到返回 null —— ❌ 不退回上一条:
  * 拿上一版的说明当这一版的介绍,比什么都不显示更糟。
  */
-export function findEntryForVersion(
+function findEntryForVersion(
   entries: ChangelogEntry[],
   version: string,
 ): ChangelogEntry | null {
@@ -79,7 +79,7 @@ export function findEntryForVersion(
   return entries.find((entry) => baseVersion(entry.version) === target) ?? null
 }
 
-export interface AutoOpenDecision {
+interface AutoOpenDecision {
   /** 这次启动要不要带他去看。 */
   open: boolean
   /**
@@ -130,7 +130,7 @@ export function writeLastSeenVersion(version: string): void {
 }
 
 /** 取回来的东西是别人写的文件,逐条验形状:缺 version 的条目直接丢掉,❌ 别让它把判断搅乱。 */
-export function parseChangelog(raw: unknown): ChangelogEntry[] {
+function parseChangelog(raw: unknown): ChangelogEntry[] {
   if (!Array.isArray(raw)) return []
   return raw
     .filter((item): item is ChangelogEntry =>
@@ -146,7 +146,7 @@ export function parseChangelog(raw: unknown): ChangelogEntry[] {
 }
 
 /** 去官网取一次 feed;取不到就抛错(❌ 吞成 null / 空表:「这次没取到」≠「没有更新说明」)。 */
-export async function fetchChangelog(): Promise<ChangelogEntry[]> {
+async function fetchChangelog(): Promise<ChangelogEntry[]> {
   // @@@5758 桌面端**必须由主进程去取**:渲染层的 origin 是 gugu-app://app,对站点是跨源。
   // (2026-09-18 在同一个 scheme 下起了一个最小 Electron 实测复现:渲染层失败,主进程 net.fetch 200;
   //  当时下载站一个 Access-Control-Allow-Origin 都不发,失败表现为 TypeError: Failed to fetch。)

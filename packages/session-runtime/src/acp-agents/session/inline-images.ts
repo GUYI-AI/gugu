@@ -8,7 +8,7 @@
 
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 
-export type InlinePromptPart = { text: string } | { image: number };
+type InlinePromptPart = { text: string } | { image: number };
 
 /** The words cut at their pictures, or null when none of them is a picture sent as an image (keep the usual layout). */
 export function inlinePromptParts(text: string, imageOf: (itemId: string) => number | null): InlinePromptPart[] | null {

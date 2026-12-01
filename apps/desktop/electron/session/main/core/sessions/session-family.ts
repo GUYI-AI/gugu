@@ -1,18 +1,21 @@
 import { eq, sql } from 'drizzle-orm';
-import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import type { UnreachedMachine } from '@gugu/session-core/session-record/contract';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { SESSION_PARENT_CYCLE } from '@shared/core/sessions/sessions';
 import { sessionParentId, storedParent, type SessionParent } from './utils';
+import type { OtherMachines } from '../../../../../shared/other-machines';
+
+export type { OtherMachines };
 
 /**
  * 「连同子会话」(owner 2026-10-01「一起收」「链路统一」):先按父子关系找出要收哪些 —— 父会话这条边(与侧栏建树、
  * session_children 同一个关系;派出去但没挂的不算,owner 10-08)、传递、哪台机器上的都算 —— 再对每一条走它所在
  * 机器上的单条归档。收起会话只有归档(#6949),删除不带子树。
  */
-export type FamilyMember = {
+type FamilyMember = {
   id: string;
   projectId: string;
   /** 在别的机器上时那台机器;本机为 null。 */
@@ -21,33 +24,6 @@ export type FamilyMember = {
 };
 
 type Linked = FamilyMember & { parentId: string | null };
-
-/**
- * 别的机器,由宿主接上(列会话、收一条,与手机同一套方法;App 发一条消息);没接上(单测、单机)= 只有本机。
- */
-export type OtherMachines = {
-  devices(): Promise<Array<{ deviceId: string; label: string; online: boolean; thisMachine: boolean }>>;
-  isThisDevice(deviceId: string): Promise<boolean>;
-  appSpawn(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppSpawnAction): Promise<{ agentId: string }>;
-  /**
-   * 别的机器上的会话(界面那份列表的整行);够不着的报在 unreached。`since` 之前就离线的机器不报,null = 都报。
-   * 同一台几秒内问过就用那一次的;`fresh` = 现问。`listsAgents` = 那台的行带 agent(老宿主不带)。
-   */
-  sessions(since: string | null, options?: { fresh?: boolean }): Promise<{
-    sessions: Array<{ deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean }>;
-    unreached: UnreachedMachine[];
-  }>;
-  /** The machine one session is on: the first machine to list it (the rest are not waited for); null when none does. */
-  sessionHome(sessionId: string): Promise<{
-    found: { deviceId: string; label: string; session: SessionpageSessionSummary; listsAgents: boolean } | null;
-    unreached: UnreachedMachine[];
-  }>;
-  archive(deviceId: string, sessionId: string, removeSocialIdentity?: boolean): Promise<void>;
-  /** 这台机器上的一个 App 给别的机器上的一条会话发消息(`agents:control:all-machines`)。 */
-  appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
-  /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
-  appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
-};
 
 let others: OtherMachines | null = null;
 

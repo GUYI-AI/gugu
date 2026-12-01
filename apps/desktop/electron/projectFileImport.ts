@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { execFile } from '@gugu/core/local/childProcess'
 import { coreLogger } from '@gugu/core/log'
-import { etagOf, inWorkspace } from './session/main/core/files/workspace-transfer'
+import { etagOf, inWorkspace } from './sessionpage/host-api/project-files'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 
 const clone = promisify(execFile)

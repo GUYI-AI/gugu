@@ -16,7 +16,7 @@ export type AgentActivityEvent = {
   live: boolean;
 };
 export type AgentActivityGroup = { id: string; events: readonly AgentActivityEvent[]; messageIds?: readonly string[] };
-export const activityId = (id: string) => `agent-activity:${id}`;
+const activityId = (id: string) => `agent-activity:${id}`;
 
 type ActivityContext = Pick<SegmentCtx, 'actor' | 'chatName' | 'chatKind' | 'translate' | 'viewerId'>;
 

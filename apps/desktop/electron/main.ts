@@ -2,22 +2,24 @@ import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config
 import { createTeamPaymentCheckout } from './team-payment-checkout'
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import { openTeamPaymentWindow } from './team-payment-window'
-import { releaseCustomModelForwarders } from './session/main/core/agents/custom-model-forwarder'
-import { releaseConversionRouters } from './session/main/core/agents/conversion-routers'
-import { inspectHtmlPreviewAnnotation } from './session/main/core/browser/html-preview-annotation'
-import { HTML_PREVIEW_ANNOTATION_CHANNEL, type HtmlPreviewAnnotationRequest } from '../src/session/shared/preview/html-preview-annotation'
+import {
+  releaseCustomModelForwarders,
+  releaseConversionRouters,
+  emdashPlatformReleaseIntent,
+  loadContextThreshold,
+  loadCustomModels,
+} from './sessionpage/host-api/platform-models'
+import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
 import { egress } from '@gugu/core/shared/egress'
 import { localFileResponse } from './lib/file-response'
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
-import { followAppPresence } from './app-presence'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
-import { isNativeAccountSender, registerDesktopClosureIpc } from './account-closure/ipc'
+import { registerDesktopClosureIpc } from './account-closure/ipc'
 import { closureV2Auth } from './account-closure/v2-auth'
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import type { createDesktopClosureV2Service } from './account-closure/v2-service'
-import { CUSTOM_MODEL_KEY_CHANNEL } from '@gugu/session-core/models/custom-model'
 import { createClosureAuthChange } from './account-closure/auth-change'
 import { ClosureFailure } from './account-closure/receipts'
 import type { createDesktopClosureService } from './account-closure/service'
@@ -36,8 +38,8 @@ import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { renderFirstTurn, type FirstTurnRender } from '@gugu/core/local/agent/firstTurnRender'
 import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
 import { PROJECT_FILE_STREAM } from './projectFileHost'
-import { createWorkingCopyStreamer } from './session/main/core/extensions/working-copy-files'
-import { MACHINE_FILE_STREAM, setMachineFileStreams } from './session/main/core/files/machine-file-streams'
+import { createWorkingCopyStreamer, loadAppFiles, loadExtensionNotifications, loadFileSync } from './sessionpage/host-api/app-host'
+import { MACHINE_FILE_STREAM, loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
 import { remoteFileStreams } from './projectFileSsh'
 import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
 import { rendererImagePreview, rendererScaleImage } from './imagePreview'
@@ -46,8 +48,16 @@ import { registerExternalImportIpc } from './external-import/ipc'
 import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
 import { writeTaskCopy } from './projectFilePublication'
 import { resourceMonitorWindow } from './resource-monitor-window'
-import { linkProjectDevice } from './session/main/core/projects/project-device-link'
-import { killAllMiseProcessesSync } from './session/main/core/dependencies/mise-process'
+import { linkProjectDevice, loadProjectUtils } from './sessionpage/host-api/projects'
+import {
+  killAllMiseProcessesSync,
+  captureReading,
+  currentReading,
+  historyReading,
+  setMacFootprintReader,
+  clearTraceLeftovers,
+  writeSharedUserDataPointer,
+} from './sessionpage/host-api/resources'
 import {
   app,
   // @@@5747 Electron 自带的那个 autoUpdater(Squirrel 的直接封装),与 electron-updater 的同名导出
@@ -70,31 +80,25 @@ import {
   screen,
   desktopCapturer,
   systemPreferences,
-  webContents,
-  type OpenDialogOptions
+  webContents
 } from 'electron'
 import { listAgents, listDevices, listReapedAgents, provisionSessionpageAgentOneTrip, resolveMachineHardwareId, type DeviceTableClient, type RuntimeAuthProvider } from '@gugu/core'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
 import { askForCapability } from './device-actions/capability-ask'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
-import { captureReading, currentReading, historyReading } from './session/main/core/resource-monitor/reading'
-import { setMacFootprintReader } from './session/main/core/resource-monitor/footprint'
-import { clearTraceLeftovers } from './session/main/core/resource-monitor/capture'
 import { createScreenCapture } from './device-actions/screen-capture'
 import { applyNativeThemePreference } from './native-appearance'
 import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
-import type { DeviceActionResult } from '@gugu/core/shared/deviceActions'
 import {
   createLogger,
   currentLogFile,
   initLogging,
   installConsoleBridge,
   switchLogFileForOwner,
-  RENDERER_LOG_CHANNEL,
 } from './lib/logger'
+import { registerAccountSessionIpcHandlers } from './account-session-ipc'
 import { createRendererLogForwarder } from './local-renderer-diagnostics'
 import { collectFeedbackAttachments } from './lib/feedback-bundle'
-import type { FeedbackContext } from '../shared/feedback-attachments'
 import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
@@ -130,8 +134,6 @@ import {
 import { givesAgentTools } from '@shared/extensions/app-places'
 import { readDocumentNow } from '@shared/extensions/chat-folder-text'
 import { buildProbePlatformCredentials, buildNativeHistoryProbeCredentials } from './harness-catalog-probe-env'
-import { runWindowMenuCommand } from './window-menu-commands'
-import { isWindowMenuCommand } from '../shared/window-menu-commands'
 import { purgeStaleUpdaterCache, updaterCacheBaseDir } from './updaterCache'
 import { installerFailureLogPath, reportInstallerFailures } from './installer-failure-log'
 import { detectLocalSigning, downloadDmg, pickMacDmgFile, shouldUseDmgPath } from './macDmgUpdater'
@@ -141,15 +143,13 @@ import { isOAuthCallback } from '../shared/oauth-callback'
 import { isTeamInvitationLink } from '../shared/team-invitation-link'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { OpenedLinkMailbox } from './opened-link-mailbox'
-import { googleAuthorizationUrl, googleIdentityLinkUrl } from '../shared/google-authorization-url'
-import { isOAuthAttemptRedirect } from '../shared/oauth-attempt'
+import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import {
   cleanupRemoteFileDirectory,
   cleanupStaleRemoteFileDirectories,
   trackRemoteFileDirectory,
 } from './remoteFileOpen'
 import {
-  changelogUrl,
   resolveUpdateChannel,
   updateFeedOptions,
   updateFeedUrl,
@@ -174,7 +174,28 @@ import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadc
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
-import type { MessagePreviewHostDeps } from './session/main/core/session-timeline/preview-rpc'
+import {
+  type MessagePreviewHostDeps,
+  type PendingRow as SessionLifePendingRow,
+  allAgentQuestionRecords,
+  markPublicQuestionCardSynced,
+  onAgentQuestionRecordsChanged,
+  rememberPublicQuestionCard,
+  providerSessionIdForSession,
+  sessionEvents,
+  applyGeneratedTitle,
+  sessionTitleIsFallback,
+  appSettingsService,
+  mcpService,
+  connectedSessionIntegrations,
+  providerAccountRegistry,
+  platformCredentials,
+  connectedCliSkills,
+  integrationCredentialStore,
+  listAgentCreationTools,
+  type EmdashSessionStartInfo as EmdashStartInfo,
+  type SessionPromptDelivery,
+} from './sessionpage/host-api/session-state'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import { createDeviceLinkHost } from './server/device-link-host'
 import { desktopServerChannel } from './server/server-names'
@@ -222,7 +243,7 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageFilePath, requiredSessionpageLeg } from './ipc-args'
+import { requiredIpcString, requiredSessionpageAgentId } from './ipc-args'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
@@ -237,7 +258,6 @@ import {
 } from './sessionpage/session-injection'
 import {
   agentInboxDepsFromBridge,
-  createDeviceCommandHoldingResolver,
   resolveGuguIds as resolveGuguIdsForInbox,
   type AgentRosterRemovalReason,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
@@ -251,7 +271,6 @@ import {
   type AgentInboxReaderDeps,
   type AgentInboxSource,
 } from '@gugu/core/local/agent/agentInboxReader'
-import type { PendingRow as SessionLifePendingRow } from './session/main/core/sessions/session-life-adapter'
 import { displayStatus } from '@shared/core/sessions/session-life'
 import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
@@ -263,7 +282,6 @@ import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unif
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
-import { allAgentQuestionRecords, markPublicQuestionCardSynced, onAgentQuestionRecordsChanged, rememberPublicQuestionCard } from './session/main/core/sessions/agent-question-store'
 import {
   emdashAgentRegistry,
   type LocalSessionPeer,
@@ -277,7 +295,7 @@ import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-d
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
 import { relayTurnLifecycleEvent, type TurnLifecycleEdge } from './sessionpage/turn-lifecycle-relay'
 import { teardownSessionpageSessionRuntimes } from './sessionpage/sessionpage-session-runtime-registry'
-import { fatalSessionpageBoot as showFatalSessionpageBoot, reportFatalBoot, watchNavigations, type FatalBootDeps } from './sessionpage/fatal-boot'
+import { fatalSessionpageBoot as showFatalSessionpageBoot, watchNavigations, type FatalBootDeps } from './sessionpage/fatal-boot'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 // 该模块的加载副作用把 app-server 认领者注册进投递注册表(spec session-injection「认领者是注册表」)。
 import {
@@ -327,13 +345,12 @@ import {
   createHostLocalSessionSource,
   type HostLocalSessionSource,
 } from './sessionpage/local-session-source'
-import { resolveSessionpageAgentCard } from './sessionpage/sessionpage-agent-card'
 import { loadSessionpageCanonicalAgentIdentities } from './sessionpage/sessionpage-agent-identity'
-import { SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
+import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { sessionpageAgentProvisionedEvent, sessionpageBirthGroupJoinEvent } from '../src/session/shared/lib/ipc/sessionpage-identity-contract'
-import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
+import { onSessionpageBirthGroupJoin } from './sessionpage/sessionpage-birth-group-join'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
+import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { createSessionpageIdentityHost } from './sessionpage/sessionpage-identity-host'
 import { createSessionpageProjectGroupHost, ensureProjectNoticeAccess } from './sessionpage/sessionpage-project-group-binding'
 import { prepareProjectAgentNotice } from './sessionpage/project-agent-notice'
@@ -348,7 +365,7 @@ import {
   readLocalSessionInjectionAuditForTest,
   readLocalSessionDeliveryFailuresForTest,
 } from './sessionpage/local-session-delivery'
-import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, listPlatformModels, settleResidualPlatformModelAccess } from './model-access'
+import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   findInjectionContract,
   hasCredentialSink,
@@ -376,22 +393,12 @@ import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-sig
 import {
   SessionpagePlatformRecoveryCoordinator,
 } from './sessionpage/sessionpage-platform-recovery'
-import {
-  SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
-  sessionpagePlatformCatalog,
-  sessionpagePlatformGate,
-} from './sessionpage/sessionpage-platform-catalog'
-import { sessionPlatformModel } from './session/main/core/sessions/platform-model-selection'
-import { providerSessionIdForSession } from './session/main/core/sessions/provider-session-id'
+import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
-import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { createSessionTitleNamer } from './session-title-namer'
-import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
-import { sessionEvents } from './session/main/core/sessions/session-events'
-import { applyGeneratedTitle, sessionTitleIsFallback } from './session/main/core/sessions/renameSession'
-import { appSettingsService } from './session/main/core/settings/settings-service'
+import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   claudeSessionDelivery,
@@ -415,9 +422,7 @@ import {
   setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
-import { mcpService } from './session/main/core/mcp/services/McpService'
-import { toolsRuntimePath } from './session/main/core/extensions/app-runtime-dir'
-import { cloudExtensionMarket } from './session/main/core/extensions/market-catalog-root'
+import { cloudExtensionMarket, toolsRuntimePath } from './sessionpage/host-api/app-market'
 import { buildExtensionGateway, createExtensionCatalog, createExtensionGatewayHost, forgetSessionAppScope, inScopeOf, setSessionAppScope, type ExtensionGatewayHost } from './extension-gateway'
 import { appScopeOf, inAppScope } from './app-scope'
 import {
@@ -425,11 +430,6 @@ import {
   createIntegrationMcpHost,
   type IntegrationMcpHost,
 } from './integration-mcp-bridge'
-import { connectedSessionIntegrations } from './session/main/core/integrations/session-integrations'
-import { providerAccountRegistry } from './session/main/core/provider-accounts/provider-account-registry-instance'
-import { platformCredentials } from './session/main/core/integrations/platform-credentials-instance'
-import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
-import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isRetiredAssistant, isRetiredAssistantAgent, retiredAssistantSessionBindings } from './sessionpage/retired-assistant'
@@ -461,7 +461,6 @@ import { agentAppsOf, extensionAgentPrograms } from './extension-session-mcp'
 // 仅类型:编译期擦除,不会把会话页主进程图提升到 app.setPath 之前(运行时加载见 whenReady 里的动态 import)。
 import type { SessionAction } from './sessionpage/emdash-main-bridge'
 import type { AgentEvent } from '../src/session/shared/core/agents/agentEvents'
-import { listAgentCreationTools } from './session/main/core/agents/plugin-registry'
 
 // @@@gugu-app-scheme — 生产渲染层走自定义协议而非 file://。file:// 下动态插入的
 // <script type=module> 被 Chromium 静默拒载(会话页子应用白屏根因),且 file://
@@ -538,16 +537,10 @@ import {
   sshTargetOf,
   findSshMachine,
 } from './server/ssh-machines'
-import { setAccountAccessTokenReader, setAccountFileResolver } from '@main/core/extensions/account-token'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { announceLocalDeviceIdentity } from './local-device-identity'
 import { createDeviceProjectsPublisher, type DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import type { DeviceProjectsRpcClient } from '@gugu/core/cloud/deviceProjects'
-import { emdashPlatformReleaseIntent } from './session/main/core/acp/emdash-platform-injector'
-import type {
-  EmdashSessionStartInfo as EmdashStartInfo,
-  SessionPromptDelivery,
-} from './session/main/core/acp/emdash-mcp-injector'
 import { createRuntimeBeforeQuitHandler, runShutdownPhase, type ShutdownPhaseEvent } from './runtime-quit'
 import { createProjectionDeviceRuntime } from './projection-device-runtime'
 import { openProjectionDevicePipe } from './projection-device-transport'
@@ -574,29 +567,27 @@ import {
   probeBusNameHasOwner,
   resolveSessionBusPath,
 } from './linux-notification-service'
-import { HostLocaleStore, hostCopy, hostLocaleInstalled, hostLocaleStore, installHostLocaleStore } from './host-locale-store'
+import { HostLocaleStore, hostCopy, hostLocaleStore, installHostLocaleStore } from './host-locale-store'
 import {
   OVERLAY_BADGE_SIZE,
   buildOverlayBadgeBitmap,
   formatBadgeCount,
   paintBadgeOnBitmap,
 } from './tray-badge'
-import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
-import { HOST_SYSTEM_LANGUAGES_CHANNEL, hostText, updateRestartCopy } from '../shared/host-localization'
+import { hostText, updateRestartCopy } from '../shared/host-localization'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
-// CLI arg (preferred): --user-data-dir=/path/to/dir ; env fallback: GUGU_USER_DATA_DIR=/path/to/dir
-function getArgValue(flag: string): string | undefined {
-  const arg = process.argv.find((a) => a.startsWith(`${flag}=`))
-  return arg ? arg.slice(flag.length + 1) : undefined
-}
 
-import { writeSharedUserDataPointer } from './session/headless/shared-user-data'
 import { removeLegacyBrowserLogins } from './lib/remove-legacy-browser-logins'
 import { removeLegacyAssistantPanelState } from './lib/remove-legacy-assistant-panel-state'
 import { enterUserDataDirectory } from './working-directory'
+import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
+import { definedEnv, getArgValue } from './process-args'
+import { appInstallFrom, hoistDevicePictures } from './device-action-results'
+import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
+import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -842,18 +833,6 @@ if (SERVER_MODE) {
 // F33 渲染进程推来的会话(见下面 human-auth-session:write / clear)。桌面模式的 getAuth 平时就用它。
 let pushedHumanAuth: PushedRuntimeAuth = undefined
 let humanAuthRevision = 0
-/**
- * #7290 `app_install { device }` from another machine of the owner's (`fromDevice`), as this machine's App action: a part of
- * their folder's package, sent over the device channel (`package_part`); then that package, installed here as a folder
- * (`package_upload` + `package_digest` → `install_folder_package`, only from the bytes of that digest); or a card, by its
- * message.
- */
-function appInstallFrom(fromDevice: string, action: Record<string, unknown>): Record<string, unknown> {
-  const { package_part: part, package_upload: upload, package_digest: digest, action: _app, device: _device, ...rest } = action
-  if (part !== undefined) return { ...(part as Record<string, unknown>), action: 'receive_package_part', from_device: fromDevice }
-  if (upload !== undefined || digest !== undefined) return { ...rest, action: 'install_folder_package', from_device: fromDevice, upload_id: upload, digest }
-  return { ...action, action: 'install_attachment' }
-}
 
 function desktopAuthProvider(): RuntimeAuthProvider {
   return (authProvider ??= createPushedRuntimeAuthProvider(() => pushedHumanAuth))
@@ -1931,7 +1910,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
         return null
       },
       notify: async (...args) => {
-        const { showDeviceNotification } = await import('./session/main/core/extensions/extension-notifications')
+        const { showDeviceNotification } = await loadExtensionNotifications()
         return showDeviceNotification(...args)
       },
       openExternal: (url) => shell.openExternal(url),
@@ -2177,87 +2156,19 @@ async function getLocalDeviceSelfSnapshot(): Promise<LocalDeviceSelfSnapshot | n
   }
 }
 
-// IPC: 渲染层报「未读聊天消息数」,它就是角标的全部(#6433)。
-// ❌ 别在这里直接 setBadgeCount —— 托盘图、任务栏 overlay 与角标开关都在 applyUnreadBadge 里一起算。
-ipcMain.on('set-badge', (_event, count: number) => {
-  unreadChatMessages = Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
-  applyUnreadBadge()
-})
-
-// @@@822 frameless 自绘标题栏的窗口控制 —— Windows/Linux 无原生边框时,renderer 的 <WindowControls> 经此驱动。
-// 用事件来源窗口(BrowserWindow.fromWebContents)而非全局 mainWindow,兼容多窗(widget)。
-ipcMain.on('window:minimize', (event) => BrowserWindow.fromWebContents(event.sender)?.minimize())
-ipcMain.on('window:maximize', (event) => {
-  const win = BrowserWindow.fromWebContents(event.sender)
-  if (!win) return
-  if (win.isMaximized()) win.unmaximize()
-  else win.maximize()
-})
-ipcMain.on('window:close', (event) => BrowserWindow.fromWebContents(event.sender)?.close())
-// File → Exit in the Windows title bar. Every quit entry (this, the tray, the native menu, Cmd+Q) is app.quit();
-// before-quit raises isQuitting and runs the shutdown, so the close-to-tray interception lets the window go.
-ipcMain.on('app:quit', () => app.quit())
-ipcMain.on('window:is-maximized-sync', (event) => { event.returnValue = BrowserWindow.fromWebContents(event.sender)?.isMaximized() ?? false })
-// @@@app-active 「App 在前台」= 咕咕有一扇窗口拿着焦点(快速聊天小窗也是主窗渲染层画的,它在前台也算)。
-// 渲染层的 visibilityState 答不了这个:主窗关了 backgroundThrottling,最小化、被遮住、切到别的应用时页面照样 visible,
-// 眼前那条会话就永远不弹通知、新消息一到就被标成已读(lib/onScreenChat.ts 读的就是这里)。
-const isAppActive = (): boolean => BrowserWindow.getFocusedWindow() !== null
-ipcMain.handle('app:is-active', () => isAppActive())
-const sendAppActive = (): void => { mainWindow?.webContents.send('app:active-changed', isAppActive()) }
-app.on('browser-window-focus', sendAppActive)
-// 「跟随系统」的语言:系统语言可能在咕咕不在前台时变了,回到前台时重新解析一次(变了才动托盘、菜单)。
-app.on('browser-window-focus', () => { if (hostLocaleInstalled()) applyHostLocale() })
-app.on('browser-window-blur', sendAppActive)
-// @@@app-presence — in Gugu or not, for the reads on a return (electron/app-presence.ts).
-const appPresence = followAppPresence((present) => {
-  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('app:presence-changed', present)
-})
-ipcMain.handle('app:is-present', () => appPresence.present())
-// @@@win-titlebar-row — Windows 标题栏「编辑 / 视图」菜单的命令(清单与理由见 window-menu-commands.ts)。
-ipcMain.on('window:menu-command', (event, command: unknown) => {
-  const window = BrowserWindow.fromWebContents(event.sender)
-  if (!window) return
-  if (!isWindowMenuCommand(command)) {
-    windowMenuLogger.error({ command }, '标题栏菜单送来了清单外的命令,已拒收')
-    return
-  }
-  void runWindowMenuCommand(command, { contents: event.sender, window }).catch(error => windowMenuLogger.error({ error }, 'Window menu command failed'))
-})
-ipcMain.on('window-chrome:get-labels', (event) => {
-  event.returnValue = hostCopy().windowChrome
-})
-// @@@window-tone — 渲染层是主题真值的唯一写入者,落属性时顺带告诉主进程,主进程只被告知。
-ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined) => {
-  // @@@app-theme-colors 主题的配色只听主窗的:别的窗口也发 tone,但它们的文档不带主题样式表。
-  const colorsChanged = event.sender === mainWindow?.webContents && JSON.stringify(colors) !== JSON.stringify(hostThemeColors)
-  if (colorsChanged) hostThemeColors = colors
-  const toneBefore = readWindowTone()
-  syncWindowTone(tone)
-  if (colorsChanged && readWindowTone() === toneBefore) tellHostPresentationChanged()
-})
-// @@@host-system-languages — renderer 判定「跟随系统」的唯一真值源。**不能**让 renderer 自己读
-// navigator.languages:Electron 把 Chromium 界面语言排在那个列表首位(中文 macOS 实测 ['en-US',
-// 'zh-Hans-CN']),会把中文系统解析成 en-US。同步应答,因为 renderer 首帧前就要用。
-ipcMain.on(HOST_SYSTEM_LANGUAGES_CHANNEL, (event) => {
-  event.returnValue = app.getPreferredSystemLanguages()
-})
-// @@@first-frame — the renderer's view state and this device's preferences before its first frame (shared/first-frame.ts),
-// with the one-time move of the old preference keys. The window loads after the session page module
-// (loadMainWindowContents), so it is there; a part that fails is logged and answered with null (and nothing settled).
-ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-  const answer: FirstFrameAnswer = { viewState: null, devicePreferences: null, settled: [] }
-  try {
-    answer.viewState = emdashBridgeModule?.viewStateSnapshot() ?? null
-  } catch (error) {
-    createLogger('view-state').error({ error: String(error) }, 'view state snapshot failed; the renderer starts without it')
-  }
-  try {
-    const preferences = emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
-    if (preferences) Object.assign(answer, preferences)
-  } catch (error) {
-    createLogger('device-preferences').error({ error: String(error) }, 'device preferences could not be read; the renderer reads them later, the old keys stay')
-  }
-  event.returnValue = answer
+// The window chrome's IPC (badge, title bar, app focus and presence, tone, system languages, first frame): window-chrome-ipc.ts.
+const { appPresence } = registerWindowChromeIpcHandlers({
+  setUnreadChatMessages: (count) => { unreadChatMessages = count },
+  applyUnreadBadge,
+  mainWindow: () => mainWindow,
+  applyHostLocale,
+  windowMenuLogger,
+  hostThemeColors: () => hostThemeColors,
+  setHostThemeColors: (colors) => { hostThemeColors = colors },
+  readWindowTone,
+  syncWindowTone,
+  tellHostPresentationChanged,
+  emdashBridgeModule: () => emdashBridgeModule,
 })
 // @@@logging (#2382) - renderer 的日志回传到主进程,和主进程日志同流、同脱敏、同落盘:
 // 渲染侧崩在用户机器上时,`console` 只活在 devtools 里,拿不回来。
@@ -2270,50 +2181,17 @@ const typingDiagnostics = createBetaTypingDiagnosticsHandler({
   captureTarget: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
 })
 const forwardRendererLog = createRendererLogForwarder({ getMetrics: () => app.getAppMetrics(), typing: typingDiagnostics })
-ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL, (event, args: HtmlPreviewAnnotationRequest) => {
-  if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) throw new Error('HTML preview requires the host window')
-  return inspectHtmlPreviewAnnotation(args, event.sender.id)
-})
-ipcMain.handle(RENDERER_LOG_CHANNEL, (event, payload: unknown) => forwardRendererLog(event.sender, payload, Boolean(event.senderFrame) && event.senderFrame === event.sender.mainFrame))
-
-// What a feedback report carries, gathered before its form draws (lib/feedback-bundle.ts). Uploaded only on submit.
-ipcMain.handle('feedback:collect', (event, context: FeedbackContext) => {
-  // The bundle carries session transcripts: only the main window's own page may ask, not an App's webview or a subframe.
-  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Feedback attachments are only collected for the main window')
-  return collectFeedbackAttachments(event.sender, context ?? {})
-})
-
-ipcMain.handle('updates:check', () => updateChecks.check())
-// @@@5837 界面随时可以来问「现在是什么状态」—— 横幅与「设置→关于」挂载时各问一次,所以
-// 整窗重载、用户关掉横幅、下好那一刻窗口不在,都不会让「包已下好、等你按一下」这条事实消失。
-// 渲染层那一侧是可选能力(AppPlatform.updateState):web/移动端没有更新这件事,答不上来就跳过。
-ipcMain.handle('updates:state', () => updaterState.current)
-ipcMain.handle('updates:download', () => downloadUpdate()) // @@@1578 用户点「更新」才下
-ipcMain.handle('updates:install', () => installUpdate())
-// @@@5758 更新说明**由主进程去取**。渲染层的 origin 是 gugu-app://app(corsEnabled),去下载站属于
-// 跨源,而下载站一个 Access-Control-Allow-Origin 都不发 —— 浏览器层当场拦掉,产品里就是那句
-// 「暂时取不到更新说明」。2026-09-18 在同样的 scheme 下实测:渲染层 TypeError: Failed to fetch,
-// 主进程云请求 200。主进程没有同源策略,这条路本来就不该走渲染层。
-// 取不到返回 null(调用方回落本机缓存,❌ 不当成「没有更新说明」),但原因必须进日志 ——
-// 之前渲染层那个空 catch 把它吞了,查了一轮才找到。
-ipcMain.handle('updates:changelog', async (): Promise<unknown> => {
-  // @@@5813 按**运行时**的平台取 —— 站上每个端一条自己的版本线。
-  const url = changelogUrl(process.platform)
-  if (url === null) {
-    updaterLogger.warn({ platform: process.platform }, '[updater] 这个平台在帮助中心里没有发布说明页')
-    return null
-  }
-  try {
-    const res = await egress.fetch(url, { cache: 'no-cache' })
-    if (!res.ok) {
-      updaterLogger.warn({ url, status: res.status }, '[updater] 更新说明取回来了但状态码不对')
-      return null
-    }
-    return await res.json()
-  } catch (error) {
-    updaterLogger.warn({ url, err: error instanceof Error ? error.message : String(error) }, '[updater] 更新说明取不回来')
-    return null
-  }
+registerAppServicesIpcHandlers({
+  mainWindow: () => mainWindow,
+  inspectHtmlPreviewAnnotation,
+  collectFeedbackAttachments,
+  forwardRendererLog,
+  // Declared further down this file: read when a channel is invoked, never here.
+  updateChecks: () => updateChecks,
+  updaterState: () => updaterState,
+  downloadUpdate,
+  installUpdate,
+  updaterLogger: () => updaterLogger,
 })
 const teamPaymentCheckout = createTeamPaymentCheckout({
   auth: () => desktopAuthProvider().getAuth(), url: getSupabaseUrl, anonKey: getSupabaseAnonKey, fetch: egress.fetch,
@@ -2330,25 +2208,7 @@ ipcMain.handle('team-payment:open', (event, input: unknown) => {
   return teamPaymentCheckout.request(input)
 })
 app.on('before-quit', () => teamPaymentCheckout.close())
-ipcMain.handle('app:get-version', () => app.getVersion())
-ipcMain.handle('auth:oauth-redirect', () => `${GUGU_LINK_SCHEME}://auth/callback`)
-ipcMain.handle('opened-links:take', (event) => {
-  if (event.sender !== mainWindow?.webContents) throw new Error('Opened links are only available to the main window')
-  return openedLinks.take()
-})
-ipcMain.handle('auth:open-browser', async (event, raw: unknown) => {
-  if (event.sender !== mainWindow?.webContents || typeof raw !== 'string') throw new Error('Invalid OAuth browser request')
-  const redirectTo = new URL(raw).searchParams.get('redirect_to')
-  if (!redirectTo || !isOAuthAttemptRedirect(redirectTo, `${GUGU_LINK_SCHEME}://auth/callback`)) throw new Error('Invalid OAuth attempt callback')
-  await shell.openExternal(googleAuthorizationUrl(raw, getSupabaseUrl(), redirectTo))
-})
-ipcMain.handle('auth:open-link-browser', async (event, value: unknown) => {
-  if (event.sender !== mainWindow?.webContents || !value || typeof value !== 'object') throw new Error('Invalid identity linking browser request')
-  const { url, redirectTo } = value as { url?: unknown; redirectTo?: unknown }
-  if (typeof url !== 'string' || typeof redirectTo !== 'string'
-    || !isOAuthAttemptRedirect(redirectTo, `${GUGU_LINK_SCHEME}://auth/callback`)) throw new Error('Invalid identity linking callback')
-  await shell.openExternal(googleIdentityLinkUrl(url, getSupabaseUrl()))
-})
+registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
 const remoteFileOpenDirectories = new Set<string>()
 const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider().getAuth(), tempRoot: remoteFileTempRoot,
@@ -2393,13 +2253,13 @@ const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments
   stored: sha256 => desktopFiles.here(sha256),
   versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
   serve: async (sha256, contentType, file) => {
-    const { createBytesPreview, releasePreview } = await import('./session/main/core/files/preview-protocol')
+    const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
     const { url, previewId } = createBytesPreview(sha256, contentType, file)
     return { url, release: () => releasePreview(previewId) }
   },
   cloud: { ...desktopFiles.cloud,
     download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-      async () => (await import('./session/main/core/extensions/app-files')).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+      async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
   },
 })
 /**
@@ -2415,7 +2275,7 @@ function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAct
     resolveFile: desktopFiles.resolve,
     // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
     readDocument: async (itemId, accessToken, actorId) => {
-      const { fileServiceUrl } = await import('./session/main/core/extensions/file-sync')
+      const { fileServiceUrl } = await loadFileSync()
       return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
     },
     publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
@@ -2444,45 +2304,7 @@ function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.
   remoteShellHandlers.set(channel, handler)
 }
 
-// @@@2503 会话页 composer 的「咕咕提供的模型」分组。走通用 electronAPI.invoke(会话页渲染层与咕咕
-// 共用同一座桥),按将要启动的 provider 过滤,顺带回该会话的预选默认值。
-handleShellChannel(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event, input: unknown) => {
-  const row = (input ?? {}) as { providerId?: unknown; surface?: unknown; sessionId?: unknown }
-  // The composer can ask for its first catalog before the device-runtime bootstrap reaches
-  // startDeviceRuntimeWhenRendererReady. Lazily create the same renderer-backed auth provider
-  // here so an early request cannot be cached as an empty catalog until the user changes agents.
-  const catalogAuthProvider = desktopAuthProvider()
-  return sessionpagePlatformCatalog({
-    authProvider: catalogAuthProvider,
-    providerId: requiredIpcString(row.providerId, 'providerId'),
-    surface: requiredSessionpageLeg(row.surface),
-    sessionId: typeof row.sessionId === 'string' ? row.sessionId : null,
-    sessionSelectionResolver: sessionPlatformModel,
-    env: process.env,
-  })
-})
-
-// 会话页一侧(App 文件、App 发消息)的账号令牌来源:与上面那个平台模型目录同一个 provider,❌ 不另造一条问法。
-setAccountAccessTokenReader(async () => {
-  const provider = desktopAuthProvider()
-  const auth = await provider.getAuth()
-  return auth?.accessToken ?? null
-})
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })
-
-// #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
-ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
-  const models = await listPlatformModels(desktopAuthProvider())
-  return models
-    .filter((model) => model.enabled && !model.hidden && model.protocols.includes('openai-chat-completions'))
-    .map((model) => ({ id: model.id, displayName: model.displayName, requiresMembership: model.requiresMembership }))
-})
-
-// #7103 人点的重试:这条会话下一次签咕咕额度真去问一次(自动唤醒照旧被取票退避挡着)。
-handleShellChannel(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event, sessionId: unknown) => {
-  if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
-  clearPlatformIssueBackoff(sessionId.trim())
-})
+registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, desktopFiles })
 
 // 后端恢复(这个宿主的心跳失败过又答上,见 backendReachability):起不来、还压着消息的会话各自重来一次,
 // 先清它的取票退避 —— 和人点重试同一条路。没有窗口的宿主也一样。
@@ -2557,13 +2379,7 @@ handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, async (_event, input: unk
   }
 })
 
-// @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
-// 必须 await 再 return true:否则 renderer 那句 await 会在剪贴板真正写好之前就拿到「成功」。
-ipcMain.handle('clipboard:write-text', async (_event, value: unknown) => {
-  await clipboard.writeText(typeof value === 'string' ? value : String(value ?? ''))
-  return true
-})
-ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))
+registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
 let adoptCloudTaskNames: (() => Promise<void>) | null = null
@@ -2776,11 +2592,6 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     })
   },
 })
-// A model key in plain text goes only to this computer's own window: device and browser connections never reach ipcMain.
-ipcMain.handle(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
-  return (await import('./session/main/core/agents/custom-models')).readCustomModelKey(connectionId)
-})
 let mainRendererDocument = 0
 const identityMigrationPause = new IdentityMigrationPause({
   owner: humanAuthUserId,
@@ -2791,61 +2602,18 @@ const identityMigrationPause = new IdentityMigrationPause({
   },
   resume: async owner => { if (sessionLifeBooted) await bootedSessionLife().resumeAfterIdentityMigration(owner) },
 })
-ipcMain.handle('account-identity-migration:prepare', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') {
-    throw new Error('Account identity migration owner changed')
-  }
-  await identityMigrationPause.prepare(ownerId, mainRendererDocument)
+registerAccountSessionIpcHandlers({
+  mainWindow: () => mainWindow,
+  mainRendererDocument: () => mainRendererDocument,
+  identityMigrationPause,
+  humanAuthUserId,
+  humanAuthSessionIpc,
+  desktopFiles,
+  deviceRuntimeHost: () => deviceRuntimeHost,
+  getLocalDeviceSelfSnapshot,
 })
-ipcMain.handle('account-identity-migration:finish', async (event, ownerId: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow) || typeof ownerId !== 'string') return
-  await identityMigrationPause.finish(ownerId)
-})
-ipcMain.handle('human-auth-session:write', async (event, session: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  const document = mainRendererDocument
-  const written = await humanAuthSessionIpc.write(session as Parameters<typeof writeHumanAuthSession>[0])
-  await identityMigrationPause.reconnected(humanAuthUserId(), document)
-  return written
-})
-ipcMain.handle('human-auth-session:clear', async (event, reason: unknown) => {
-  if (!isNativeAccountSender(event, mainWindow)) throw new ClosureFailure('wrong_local_owner')
-  const leaving = humanAuthUserId()
-  const cleared = await humanAuthSessionIpc.clear(reason)
-  // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
-  if (reason === 'signed-out' && leaving) await desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-versions').warn({ error: String(error) }, 'File versions not forgotten at sign-out'))
-  return cleared
-})
-// #5906 —— 渲染层刚把一条设备命令放回了 pending(失败条的「重试」)。那是 UPDATE,库那侧的 `command_created`
-// 广播只挂在 INSERT 上 ⇒ 没有任何事件会叫醒宿主;由发起方在这里说一声。
-ipcMain.on('device-runtime:commands-changed', () => {
-  deviceRuntimeHost?.notifyCommandsChanged()
-})
-// 渲染层刚建 / 改 / 删了定时任务。agent_scheduled_tasks 上没有任何事件,宿主只在兜底周期(wake 订着时 5 分钟)重读 ⇒ 由发起方说一声。
-ipcMain.on('device-runtime:scheduled-tasks-changed', () => {
-  deviceRuntimeHost?.notifyScheduledTasksChanged()
-})
-// @@@local-device-self - The renderer should not ask the cloud whether its own machine
-ipcMain.handle('device:get-self-snapshot', () => getLocalDeviceSelfSnapshot())
 
-ipcMain.handle('dialog:select-file', async () => {
-  const options: OpenDialogOptions = { properties: ['openFile'] }
-  const result = mainWindow
-    ? await dialog.showOpenDialog(mainWindow, options)
-    : await dialog.showOpenDialog(options)
-  if (result.canceled) return null
-  return result.filePaths[0] ?? null
-})
-ipcMain.handle('dialog:select-directory', async () => {
-  const options: OpenDialogOptions = {
-    properties: ['openDirectory', 'createDirectory']
-  }
-  const result = mainWindow
-    ? await dialog.showOpenDialog(mainWindow, options)
-    : await dialog.showOpenDialog(options)
-  if (result.canceled) return null
-  return result.filePaths[0] ?? null
-})
+registerDialogIpcHandlers({ mainWindow: () => mainWindow })
 
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 // @@@5576 更新方式(product spec,owner 2026-09-13 改的是「下载」这一步):
@@ -3668,14 +3436,6 @@ type EmdashSessionStartInfo = Omit<EmdashStartInfo, 'lifecycle'>
 // `contextWindow` 时就漏了它,typecheck 照样绿:属性是**展开**进去的,而 TS 的多余属性检查只管
 // 字面量、不管展开,所以那条边界上一个编译期保护都没有。删掉副本、认真身,才谈得上「加字段会被编译器拦住」。
 type LocalSessionBridgeContext = EmdashSessionStartInfo
-// 会话页那侧把 override.env 合进 Record<string, string> 再交给 pty;NodeJS.ProcessEnv 的值类型是
-// string | undefined,过不了编译期契约(@@@4865 之前被运行时 createRequire 的 cast 掩住)。
-// 运行时 process.env 从不含 undefined 值(赋 undefined 会被转成字符串),这里只是把类型说实。
-function definedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(env)) if (value !== undefined) out[key] = value
-  return out
-}
 let emdashBridge: EmdashBridgeModule | null = null
 let reconcileSessionpagePlatformOnResume: (() => Promise<void>) | null = null
 let sessionpagePlatformRecovery: SessionpagePlatformRecoveryCoordinator | null = null
@@ -3693,16 +3453,6 @@ let localSessionActionDispatcher: ((
 let crossMachineSessions: CrossMachineSessions | null = null
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
 let deviceActionCallerInstance: DeviceActionCaller | null = null
-/**
- * 设备动作结果里的图(截图、剪贴板里的图)在 data.pictures:提到顶层 `pictures`,交给 MCP 那层变成图片块给 agent 看
- * (withPictures),❌ 让 base64 以文字进上下文。
- */
-function hoistDevicePictures(result: DeviceActionResult): unknown {
-  if (!result.ok || !result.data || typeof result.data !== 'object' || Array.isArray(result.data)) return result
-  const { pictures, ...data } = result.data as { pictures?: unknown }
-  if (!Array.isArray(pictures) || pictures.length === 0) return result
-  return { ...result, data, pictures }
-}
 
 /**
  * Agent native actions stay on this computer; other devices are discovery-only.
@@ -3979,35 +3729,6 @@ function runLocalSessionAction(
   return localSessionActionDispatcher(auth, context, action, signal)
 }
 
-// @@@session-graph PTY caller coordinates — the session coordinates a session-page TUI's gugu tools bind to.
-// Same five ids the ACP path binds; the PTY start info now CARRIES workspaceId rather than the host
-// filling in '' (which every workspace check downstream then read as "workspace not ready", refusing
-// spawn/open_in_tab on a session that had a perfectly good workspace). A projection, not a defaults site:
-// a missing id must fail where it is missing, not be papered over here.
-function ptySessionCallerContext(info: EmdashPtySessionpageStartInfo): EmdashSessionStartInfo {
-  return {
-    sessionId: info.sessionId,
-    projectId: info.projectId,
-    workspaceId: info.workspaceId,
-    providerId: info.providerId,
-    cwd: info.cwd,
-  }
-}
-
-/**
- * 会话页那条会话的咕咕格子号。
- *
- * 一条 conversation 一个格子（不是一个 agent 一个）：同一个会话页会话可能先后走 claude TUI、
- * codex app-server 与 GUI ACP 三条腿，它们说的是同一条会话，工具面也该是同一个。
- *
- * 前缀故意还叫 `taskpage:`(PR-2 没改):这个 key 是 `<name>-grants.json` 里每一行的主键。tmux 里跑着的 agent 手上的卡
- * 只有地址(slot)和 capability,宿主重启后靠 capability 找回盘上那一行(gugu-mcp-host.ts dormantFor),再从这个 key
- * 认出是哪条会话(stable-mcp-persistence.ts)。改前缀就得迁 grants 文件,不迁的话跑着的卡就认不回来。
- */
-function sessionpageSurfaceKey(sessionId: string): string {
-  return `taskpage:${sessionId}`
-}
-
 // @@@fail-loud(owner 拍板 2026-07-24):会话页起不来(桥缺件/资产损坏/boot 失败)= 应用级
 // 顶级错误,App 直接拒绝启动并显式报错——❌ 半残运行(聊天活着、会话页永远转)。
 // 诊断日志必须先打(冒烟/CI 靠 FAILED 行断言)再退。错误框挂在主窗口上、不堵主线程,被导航打断的不算
@@ -4051,84 +3772,13 @@ ipcMain.handle('app:relaunch', () => {
   })
 })
 
-ipcMain.handle(SESSION_SHELL_CHANNELS.fatalBoot, (event, message: unknown) => {
-  reportFatalBoot(event, message, fatalBootDeps)
-})
-
-// This machine's rows of the canonical roster (same resolver as session_peers). The renderer adds the
-// other machines' rows from the session directory and never invents a mapping.
-handleShellChannel(SESSION_SHELL_CHANNELS.sessionPeers, async (_event, sessionId?: string) => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) throw new Error('任务页本机会话名册不可用：未登录')
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error('任务页运行时不可用')
-  return localSessionPeers(emdash, auth, sessionId)
-})
-
-// @@@sessionpage TASKPAGE-FUSION 分享 — 会话页头部的分享入口需要两件事,都在这:
-//  1) `sessionpage:agent-card`:当前**会话**绑定的是哪个 agent(名字用于按钮提示;null → 入口置灰,❌ 死按钮)。
-//  2) `sessionpage:share-agent`:请 gugu 渲染层打开它**已有的** SharePosterDialog(contact QR 名片)。分享 UI
-//     不在会话页后端重造,也不由 main 拼装 —— main 只转达「分享这个 agent」,渲染层用自己的通讯录数据
-//     (咕咕号 / 头像)出卡片,单一数据源。
-// 两条都按 conversationId 查:一个 task 里 N 条会话 N 个 agent,按 task 查没有确定答案(见 sessionpage-agent-card.ts)。
-handleShellChannel(SESSION_SHELL_CHANNELS.agentCard, async (_event, sessionId: unknown) => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) return null
-  return resolveSessionpageAgentCard(
-    String(sessionId ?? ''),
-    process.env,
-    auth.userId,
-    (agentUserIds) => loadSessionpageCanonicalAgentIdentities(auth, agentUserIds),
-  )
-})
-handleShellChannel(SESSION_SHELL_CHANNELS.birthGroupJoin, async (_event, sessionId: unknown) => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) return null
-  return sessionpageBirthGroupJoin(String(sessionId ?? ''), process.env, auth.userId)
-})
-handleShellChannel(SESSION_SHELL_CHANNELS.retryBirthGroupJoin, async (_event, sessionId: unknown) => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) throw new Error('Sign in to retry joining the group')
-  return retrySessionpageBirthGroupJoin(String(sessionId ?? ''), process.env,
-    { accessToken: auth.accessToken, userId: auth.userId }, createLogger('sessionpage/provision'))
-})
-// 侧栏逐行 hover 要说「这一行是谁」(#5818):就是本机名册(session_peers)那一份的投影,名字同样取自
-// identity.users.display_name。
-handleShellChannel(SESSION_SHELL_CHANNELS.agentNames, async () => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) return []
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error('任务页运行时不可用')
-  return agentNamesFromPeers(await localSessionPeers(emdash, auth))
-})
-ipcMain.handle(SESSION_SHELL_CHANNELS.shareAgent, async (_event, sessionId: unknown, remoteCard?: unknown) => {
-  const auth = await authProvider?.getAuth()
-  if (!auth?.accessToken || !auth.userId) {
-    sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgentUnavailable, hostCopy().hostErrors.shareAgentUnavailable)
-    return false
-  }
-  // #6264 会话在别的机器上:名片由那台机器答过了(绑定记在那台机器上),这里只负责画;null = 那台机器说它还没有身份。
-  const card = remoteCard !== undefined ? (remoteCard as Awaited<ReturnType<typeof resolveSessionpageAgentCard>>) : await resolveSessionpageAgentCard(
-    String(sessionId ?? ''),
-    process.env,
-    auth.userId,
-    (agentUserIds) => loadSessionpageCanonicalAgentIdentities(auth, agentUserIds),
-  )
-  if (!card) {
-    // 点了必须有反应:说明为什么不能分享,而不是一个点下去毫无动静的入口(实机反馈「点击没反应」)。
-    sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgentUnavailable, hostCopy().hostErrors.shareAgentUnavailable)
-    return false
-  }
-  // 分享浮层里要摆会话 id(#6093),而名片本身是「会话 → agent」的答案,不带问题那一半 —— 这里补上。
-  sendUiEvent(MAIN_UI_EVENTS.sessionpageShareAgent, { ...card, sessionId: String(sessionId ?? '') })
-  return true
-})
-
-// 会话页里的「报障」入口(出错那一轮的「报告问题」、命令面板、GitHub 登录弹窗的 Having trouble)。会话页侧不自建
-// 反馈通路,main 只转达(连同那一轮的 id),由渲染层打开那一个问题反馈。
-ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: FeedbackContext) => {
-  sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
-  return true
+registerSessionpageShellIpcHandlers({
+  handleShellChannel,
+  fatalBootDeps,
+  authProvider: () => authProvider,
+  loadEmdashBridge,
+  localSessionPeers,
+  sendUiEvent,
 })
 
 async function ensureSessionpageSessionReady(
@@ -4235,66 +3885,14 @@ ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown)
   }
 })
 
-ipcMain.handle('sessionpage:ensure-session-ready', async (_event, agentUserId: unknown) => {
-  const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-  return target ? ensureSessionpageSessionReady(target.sessionId, 'chat-send') : { status: 'ready' as const }
-})
-
-ipcMain.handle('sessionpage:retry-platform-recovery', async (_event, sessionId: unknown) => {
-  if (typeof sessionId !== 'string' || !sessionId.trim()) {
-    throw new Error('session id is required for platform recovery retry')
-  }
-  const normalized = sessionId.trim()
-  clearPlatformIssueBackoff(normalized)
-  const result = await (sessionpagePlatformRecovery?.retry(normalized)
-    ?? Promise.resolve({ status: 'failed' as const, error: 'platform recovery coordinator is unavailable' }))
-  if (result.status === 'ready') {
-    const agentUserId = await guguAgentUserIdForSession(normalized, process.env)
-    if (agentUserId) kickInboxForAgent(agentUserId, 'platform-recovery-retry')
-  }
-  return result
-})
-
-// (重)连接时的那一次对账:这台机器上每个 agent 此刻的条目。之后渲染层只吃 `agent-status-feed`。
-// Local reachability uses the command queue's holding fact, including live sibling instances.
-ipcMain.handle('agent-status-feed:holding', async (_event, agents: unknown) => {
-  if (!Array.isArray(agents)) throw new Error('Agent holding request must be an array')
-  const deviceId = await localDeviceId()
-  if (!deviceId) throw new Error('This computer is not identified')
-  const local = agents.filter(row => row?.deviceId === deviceId)
-  if (!local.length) return {}
-  const lease = deviceRuntimeHost?.getRuntimeLease()
-  const auth = await desktopAuthProvider().getAuth()
-  if (!lease || lease.deviceId !== deviceId || !auth || auth.userId !== lease.ownerId) throw new Error('Local agent host is not ready')
-  const resolve = createDeviceCommandHoldingResolver({
-    client: makeIdentityClient(auth.accessToken) as unknown as DeviceRuntimeIdentityClient,
-    deviceId, instanceId: lease.runtimeInstanceId, env: process.env,
-  })
-  const holdings = await Promise.all(local.map(async row => {
-    const id = requiredSessionpageAgentId(row.agentUserId)
-    return [id, await resolve({ type: 'agent.deliver', payload: { agent_user_id: id } })] as const
-  }))
-  if (deviceRuntimeHost?.getRuntimeLease()?.ownerId !== auth.userId) throw new Error('Agent holding owner changed')
-  return Object.fromEntries(holdings)
-})
-ipcMain.handle('agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
-
-ipcMain.handle('sessionpage:open-agent-file', async (
-  _event,
-  agentUserId: unknown,
-  filePath: unknown,
-) => {
-  const path = requiredSessionpageFilePath(filePath)
-  const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-  if (!target) throw new Error('这个 Agent 在本机没有可打开的任务会话映射')
-  const emdash = loadEmdashBridge()
-  if (!emdash) throw new Error('任务页运行时不可用')
-  if (!(await emdash.emdashSessionExists(target))) {
-    throw new Error('映射的任务或 Session 已不存在')
-  }
-  // 会话已经由打开会话的那一条路(gugu-links.openLink)打开了,这里只开它工作区里的文件。
-  await emdash.emdashOpenSessionFile(target, path)
-  return target
+registerSessionpageAgentIpcHandlers({
+  loadEmdashBridge,
+  ensureSessionpageSessionReady,
+  sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
+  kickInboxForAgent,
+  localDeviceId,
+  deviceRuntimeHost: () => deviceRuntimeHost,
+  desktopAuthProvider,
 })
 // 主进程 → 界面的事件只经这一个口发,通道名取自 MAIN_UI_EVENTS(preload 按同一份定义转发),❌ 手写通道字符串。
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
@@ -5364,7 +4962,7 @@ app.whenReady().then(async () => {
       // A session binds its own custom provider independently of harness account defaults.
       // 动态 import:连接那一层在加载时读库,与 agent-run-context 里同一个理由。
       connectionModel: async ({ providerId, surface, sessionId, sourceSessionId }) => {
-        const { resolveCustomModelLaunch } = await import('./session/main/core/agents/custom-models')
+        const { resolveCustomModelLaunch } = await loadCustomModels()
         const connection = await resolveCustomModelLaunch(providerId, sessionId, sourceSessionId)
         if (!connection) return null
         const { connectionModelLaunch } = await import('./sessionpage/connection-model-launch')
@@ -6407,7 +6005,7 @@ app.whenReady().then(async () => {
               [PROJECT_FILE_STREAM]: desktopFiles.stream,
               // The link's own account: a working copy streams only to it, as its app calls answer only it.
               [MACHINE_FILE_STREAM]: createWorkingCopyStreamer(async () => process.env.GUGU_SERVER_ACCOUNT ?? '', async (projectId, workspaceId) => {
-                const { resolveWorkspace } = await import('./session/main/core/projects/utils')
+                const { resolveWorkspace } = await loadProjectUtils()
                 const workspace = await resolveWorkspace(projectId, workspaceId)
                 if (!workspace) throw new Error(`No workspace ${workspaceId} in project ${projectId}`)
                 return workspace.path
@@ -6523,7 +6121,7 @@ app.whenReady().then(async () => {
           return { ...gateway, skills, apps }
         })
         setSessionContextThresholdReader(async (id) => {
-          const { sessionContextThreshold } = await import('./session/main/core/agents/context-threshold')
+          const { sessionContextThreshold } = await loadContextThreshold()
           return sessionContextThreshold(id)
         })
         // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、

@@ -29,8 +29,8 @@ const compatSchema = z.object({
   bridges: z.record(z.string(), bridgeSchema),
 });
 
-export type CompatRelease = z.infer<typeof releaseSchema>;
-export type CompatBridge = z.infer<typeof bridgeSchema>;
+type CompatRelease = z.infer<typeof releaseSchema>;
+type CompatBridge = z.infer<typeof bridgeSchema>;
 export type CompatTable = z.infer<typeof compatSchema>;
 
 /** 一份配对表连同它是哪一版 `@gugu-acp/compat`(新旧按它比,不按拿到的先后)。 */
@@ -52,7 +52,7 @@ export function parseCliVersion(output: string, versionLine?: RegExp): string | 
 }
 
 /** 只比 x.y.z 三段数字;预发布后缀不参与(配对表里只写正式版)。 */
-export function compareVersions(a: string, b: string): number {
+function compareVersions(a: string, b: string): number {
   const pa = SEMVER.exec(a);
   const pb = SEMVER.exec(b);
   if (!pa || !pb) throw new Error(`not a version: ${!pa ? a : b}`);
@@ -75,7 +75,7 @@ function sortedReleases(bridge: CompatBridge): CompatRelease[] {
 }
 
 /** 这张表对这个桥接「知道」到哪个 CLI 版本为止:所有 cliFrom 与 verified 里最大的那个。 */
-export function highestKnownCli(bridge: CompatBridge): string {
+function highestKnownCli(bridge: CompatBridge): string {
   let top = bridge.releases[0]!.cliFrom;
   for (const r of bridge.releases) {
     for (const v of [r.cliFrom, ...r.verified.map((x) => x.cli)]) {
@@ -85,7 +85,7 @@ export function highestKnownCli(bridge: CompatBridge): string {
   return top;
 }
 
-export type ReleasePick =
+type ReleasePick =
   | { release: CompatRelease; reason: 'in-range' }
   /** 用户的 CLI 比表里最低的 cliFrom 还旧:没有哪个发布声明过管它,取最低的那个并如实记下。 */
   | { release: CompatRelease; reason: 'below-lowest' };
@@ -102,7 +102,7 @@ export function pickRelease(bridge: CompatBridge, cliVersion: string): ReleasePi
 /** 上一次为哪个 CLI 版本联网查过表(没查到更新也记,免得每开一次会话就查一次)。 */
 export type CompatCheck = { cli: string; at: number };
 
-export const COMPAT_RECHECK_MS = 6 * 60 * 60 * 1000;
+const COMPAT_RECHECK_MS = 6 * 60 * 60 * 1000;
 
 /**
  * 要不要联网取最新的表 —— 只在「用户的 CLI 比手上这张表知道的都新」时才要(#6394 的约定:

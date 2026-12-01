@@ -20,7 +20,7 @@ import {
 } from '../../shared/ssh-link'
 import type { TunnelMachines } from './tunnel-machines'
 import type { SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
-import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'
+import type { DirectTerminalAskpass } from '../sessionpage/host-api/server'
 import { createSshAutoUpgrader, sshServerUpgradeRunner, type SshAutoUpgrader } from './ssh-install/auto-upgrade'
 import { buildEnsureMasterArgs, changedHostKey, classifySshFailure, hostForKnownHosts } from './ssh-install/logic'
 import { systemSpawnSsh } from './ssh-install/system'

@@ -1,7 +1,7 @@
 import type { ThemePreference } from '../shared/device-preferences'
 
 /** `electron.nativeTheme` 里同步原生外观要用的那一项。 */
-export interface NativeAppearanceTheme {
+interface NativeAppearanceTheme {
   themeSource: 'system' | 'light' | 'dark'
 }
 

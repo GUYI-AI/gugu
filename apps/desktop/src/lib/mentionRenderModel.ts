@@ -15,7 +15,7 @@ import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 import { displayAgentReferences, injectBackedMentions, survivingMarkedNames, MENTION_MARKER_PREFIX } from './mentionMdast'
 
 /** 一条消息的渲染模型:注入 nonce marker 后的正文 + 兜底徽标名单。 */
-export interface MentionRenderModel {
+interface MentionRenderModel {
   /** 交给 Markdown 渲染的正文(已把被路由 @token 注入为本次 nonce marker link)。 */
   content: string
   /** 路由有、但正文里没有一个能真正渲成高亮的 @token 的对象(兜底徽标:displayName / 「全员」)。 */
@@ -26,7 +26,7 @@ export interface MentionRenderModel {
  * 从路由真源 `to_user_ids` + 正文 + 本次渲染 `marker`(nonce)构建渲染模型。
  * `nameOf` 解析显示名,解析不到回退裸 id(fail-loud);`excludeIds`(如 reply 被回复者)未高亮时不挂徽标。按 id 去重。
  */
-export function buildMentionRender(
+function buildMentionRender(
   body: string,
   toUserIds: string[] | null | undefined,
   opts: { nameOf: (id: string) => string | undefined; excludeIds?: readonly string[]; marker: string },

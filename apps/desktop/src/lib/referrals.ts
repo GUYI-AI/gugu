@@ -20,7 +20,7 @@ export interface ReferralSummary {
 }
 
 /** Deliberately reject missing fields. A failed read never becomes zero invitations. */
-export function readReferralSummary(value: unknown): ReferralSummary {
+function readReferralSummary(value: unknown): ReferralSummary {
   const row = value as ReferralSummary | null
   if (!row || row.status !== 'ok' || !/^[A-F0-9]{12}$/.test(row.code)
     || typeof row.code_enabled !== 'boolean' || typeof row.claim_available !== 'boolean'
@@ -66,7 +66,7 @@ export interface ReferralActivityItem {
   credited: boolean
   credited_cny: string
 }
-export interface ReferralActivityPage { status: 'ok'; items: ReferralActivityItem[]; next_cursor: string | null }
+interface ReferralActivityPage { status: 'ok'; items: ReferralActivityItem[]; next_cursor: string | null }
 export async function getMyReferralActivity(expectedUserId: string, cursor: string | null): Promise<ReferralActivityPage> {
   if (await getCurrentAuthUserId() !== expectedUserId) throw new Error('Referral account changed')
   const { data, error } = await dataClient.schema('billing').rpc('referral_activity', { p_cursor: cursor, p_limit: 30 })

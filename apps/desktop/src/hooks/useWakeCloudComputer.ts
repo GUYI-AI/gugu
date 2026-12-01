@@ -7,7 +7,7 @@ import { rendererLogger } from '../lib/log'
 const log = rendererLogger('agent-watch/cloud-computer')
 
 /** 叫醒没成是哪一类(给人看的只有这几类,原文进日志)。 */
-export type CloudComputerWakeIssue = { kind: CloudComputerFailureKind }
+type CloudComputerWakeIssue = { kind: CloudComputerFailureKind }
 
 /**
  * #7199 打开 / 在它上面新建会话的那一页挂上时,这台是睡着的云电脑就叫醒它(规定草稿 cloud-computer:

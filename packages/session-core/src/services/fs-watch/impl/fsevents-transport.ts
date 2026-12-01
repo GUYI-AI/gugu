@@ -31,7 +31,7 @@ type FseventsModule = {
  * 攒批再回调。原生层每个路径一次回调,而消费者按批处理；不攒批的话一次 `pnpm install`
  * 会把 JS 线程打满。25ms 取自 @parcel/watcher 自身 Debounce 的同量级。
  */
-export const FSEVENTS_BATCH_MS = 25;
+const FSEVENTS_BATCH_MS = 25;
 
 /** 与 `requiresResync()` 对齐:事件可能丢了,消费者必须整体重扫。 */
 const RESCAN_MESSAGE = 'Events were dropped by the FSEvents client. File system must be re-scanned.';
@@ -79,7 +79,7 @@ async function toParcelEvent(eventPath: string, event: FseventsInfo['event']): P
   }
 }
 
-export type FseventsSubscribe = (
+type FseventsSubscribe = (
   root: string,
   callback: (err: Error | null, events: ParcelEvent[]) => unknown,
   options?: Options

@@ -195,7 +195,7 @@ export const ptyStartedChannel = defineEvent<{
   id: string;
 }>('pty:started');
 
-export type PlanEvent = {
+type PlanEvent = {
   type: 'write_blocked' | 'remove_blocked';
   root: string;
   path: string;

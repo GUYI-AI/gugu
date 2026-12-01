@@ -7,6 +7,7 @@ import { openRetiredAssistantChat } from '../../../../apps/desktop/src/lib/retir
 import { installShellIdentityBridge, publishShellIdentity, type ShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { NavigationStore } from '../../../../apps/desktop/src/session/renderer/lib/stores/navigation-store'
+import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { sessionViewCanActivate } from '../../../../apps/desktop/src/session/renderer/features/sessions/session-view-guard'
 
 const OWNER = '11000000-0000-4000-8000-000000000001'
@@ -16,6 +17,8 @@ const ASSISTANT = 'assistant-agent'
 const session = vi.hoisted(() => ({ agentId: 'assistant-agent' }))
 vi.mock('@renderer/lib/modal/modal-store', () => ({ modalStore: { closeModal: vi.fn() } }))
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { start: vi.fn(), push: vi.fn() }, sidebar: { revealActiveSession: vi.fn() }, navigation: { currentViewId: 'home', viewParamsStore: {}, navigate: vi.fn() } } }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: session.agentId }) } }))
 vi.mock('@renderer/features/projects/project-presence', () => ({ projectPresence: () => 'present' }))
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionManagerStore: () => ({ listState: 'read', sessions: new Map([['task', { data: { archivedAt: null } }]]) }) }))
@@ -63,7 +66,7 @@ describe('every route into the retired assistant', () => {
   })
 
   it('restoring the window to the assistant\'s own session view: its chat opens as any chat; the person is not left on a blank page', async () => {
-    const store = new NavigationStore()
+    const store = new NavigationStore(appState.history)
     store.registerView('session')
     store.registerView('home')
     store.registerView('app')
@@ -77,7 +80,7 @@ describe('every route into the retired assistant', () => {
   })
 
   it('navigating to the assistant\'s own session (a notification, a link, an old layout) opens its chat as any chat, exactly once', async () => {
-    const store = new NavigationStore()
+    const store = new NavigationStore(appState.history)
     store.registerView('session')
     store.registerView('home')
     store.registerGuard('session', sessionViewCanActivate)
@@ -96,7 +99,7 @@ describe('every route into the retired assistant', () => {
 
   it('opens nothing for the assistant\'s session while it is not known which chat is its chat: nothing is guessed', async () => {
     publishShellIdentity(shell({ retiredAssistantState: 'loading', retiredAssistantChatId: null }))
-    const store = new NavigationStore()
+    const store = new NavigationStore(appState.history)
     store.registerView('session')
     store.registerView('home')
     store.registerGuard('session', sessionViewCanActivate)

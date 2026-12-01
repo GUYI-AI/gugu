@@ -9,7 +9,7 @@ export interface PersonPrincipal { kind: 'person' | 'agent'; userId: string }
 export function requirePermissionOwner(principal: PersonPrincipal, ownerId: string): void {
   if (principal.kind !== 'person' || principal.userId !== ownerId) throw new Error('Only the owning person may administer service permissions')
 }
-export interface PrivatePermissionRecord {
+interface PrivatePermissionRecord {
   id: string
   at: string
   phase: 'before' | 'after' | 'administration'

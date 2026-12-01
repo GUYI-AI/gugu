@@ -1,12 +1,12 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { StateAddress } from 'libsodium-wrappers'
-import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileResolver'
+import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileRevision'
 
 // Versioned framing, not a cipher: libsodium supplies the nonce, authentication and stream state.
 const MAGIC = new TextEncoder().encode('GGFILE01')
 const HEADER_BYTES = 24
 const AUTH_BYTES = 17
-export const FILE_FRAME_BYTES = 256 * 1024
+const FILE_FRAME_BYTES = 256 * 1024
 export interface FileSink {
   /** Private staging only; commit atomically publishes the authenticated result. */
   write(bytes: Uint8Array): Promise<void>
@@ -33,7 +33,7 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
  * against ~220 ms in noble), so a kept copy checked before it is shown costs nothing visible. A larger one streams through
  * noble, never held whole in memory.
  */
-export const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
+const ONE_SHOT_DIGEST_BYTES = 64 * 1024 ** 2
 /** A whole Blob's sha256 (hex), the fastest way this runtime has (@@@native-file-sha256). */
 export async function blobSha256(blob: Blob): Promise<string> {
   const subtle = globalThis.crypto?.subtle

@@ -116,7 +116,7 @@ function UnitDebugOverlay(props: {
 
 // ── UnitRowProps ──────────────────────────────────────────────────────────────
 
-export type UnitRowProps = {
+type UnitRowProps = {
   unit: RenderUnit;
   /** Absolute unit index in the flat units array (used by virt.setSize). */
   index: number;

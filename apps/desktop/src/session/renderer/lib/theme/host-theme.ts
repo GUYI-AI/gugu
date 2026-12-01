@@ -35,12 +35,12 @@ function prefersDarkQuery(): MediaQueryList | null {
 }
 
 /** 系统外观当下是不是深色。拿不到 matchMedia(测试/SSR)时按浅色。 */
-export function systemPrefersDark(): boolean {
+function systemPrefersDark(): boolean {
   return prefersDarkQuery()?.matches === true;
 }
 
 /** 把偏好解析成明暗真值:`system` 查系统外观。 */
-export function resolveThemePreference(preference: ThemePreference): HostTheme {
+function resolveThemePreference(preference: ThemePreference): HostTheme {
   if (preference === 'system') return systemPrefersDark() ? 'dark' : 'light';
   return preference;
 }

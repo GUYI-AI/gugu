@@ -13,7 +13,7 @@ import { usePhoneWatchZoom } from './phone-watch-zoom'
 import { usePhoneWatchSmallAction } from './phone-watch-small-action'
 import './phone-watch-window.css'
 
-export interface PhoneWatchSource extends LiveWindowSource {
+interface PhoneWatchSource extends LiveWindowSource {
   picture: ReactNode
 }
 

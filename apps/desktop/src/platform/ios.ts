@@ -12,6 +12,7 @@ import { rendererLogger } from '../lib/log'
 import { nativeTextSelection } from './nativeTextSelection'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { iosCalendarPermissionsAvailable } from '../mobile/ios-calendar/iosCalendarPermissionsAvailability'
+import { iosOwnerSnapshotEntry } from './mobileRuntimeRegistry'
 
 const push = registerPlugin<{
   requestAuthorization(input: { expectedBinding: IOSOwnerBinding }): Promise<{ visibleAlertsAllowed: boolean }>
@@ -36,8 +37,7 @@ export const iosPlatform: AppPlatform = {
   },
   async requestSystemPermission(permission) {
     if (permission !== 'notifications') return 'unreadable'
-    const { getIOSOwnerPublicationSnapshot } = await import('../mobile/ios-runtime/startIOSOwnerPublication')
-    const owner = getIOSOwnerPublicationSnapshot()
+    const owner = iosOwnerSnapshotEntry.get()()
     if (owner.status !== 'ready' || !owner.binding) throw new Error('Current native owner is unavailable')
     const result = await push.requestAuthorization({ expectedBinding: owner.binding })
     window.dispatchEvent(new Event('gugu:ios-push-permission'))

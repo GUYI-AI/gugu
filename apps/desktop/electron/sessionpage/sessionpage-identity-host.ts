@@ -50,7 +50,7 @@ import { createNativePublicationTransport } from './native-publication-transport
 export type SessionpageIdentityAuthSnapshot = { accessToken: string; refreshToken: string; userId: string }
 
 /** 会话页引擎回答「这条会话是谁、在哪、属于哪个任务」的那一格(embedded-boot.emdashSessionProvisionInput)。 */
-export interface SessionpageSessionFacts {
+interface SessionpageSessionFacts {
   sessionId: string
   providerId: string
   surface: 'acp' | 'tui'
@@ -59,7 +59,7 @@ export interface SessionpageSessionFacts {
   displayName?: string
 }
 
-export interface SessionpageIdentityHostDeps {
+interface SessionpageIdentityHostDeps {
   beforeIdentityRemoval?: (agentUserId: string) => ((removed: boolean) => void) | Promise<(removed: boolean) => void>
   getAuth: () => Promise<SessionpageIdentityAuthSnapshot | null>
   resolveDeviceId: LocalDeviceIdResolver
@@ -73,7 +73,7 @@ export interface SessionpageIdentityHostDeps {
 }
 
 /** 会话启动时引擎交出来的事实(ACP 注入点 / PTY 钩子两处同形的那一小片)。 */
-export interface SessionpageSessionStartFacts {
+interface SessionpageSessionStartFacts {
   sessionId: string
   sourceSessionId?: string
   providerId: string
@@ -84,7 +84,7 @@ export interface SessionpageSessionStartFacts {
   lifecycle?: 'fresh' | 'fork' | 'resume'
 }
 
-export interface SessionpageIdentityHost extends SessionIdentityHost {
+interface SessionpageIdentityHost extends SessionIdentityHost {
   readonly provisionDeps: SessionpageProvisionDeps
   readonly nativePublication: ReturnType<typeof createNativePublicationTransport>
   /** The default name a new task is created with on this host (task-name.ts `TaskNamer`). */

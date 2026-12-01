@@ -69,7 +69,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
-export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
+type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
 
 /**
  * Optional component overrides for the thread. `AssistantMessage` and
@@ -80,7 +80,7 @@ export type ThreadGroupPart = MessagePrimitive.GroupedParts.GroupPart;
  * by name (toolkit `render`, `useAssistantDataUI`) take precedence over
  * `ToolFallback`.
  */
-export type ThreadComponents = {
+type ThreadComponents = {
   AssistantMessage?: ComponentType | undefined;
   UserMessage?: ComponentType | undefined;
   Welcome?: ComponentType | undefined;
@@ -99,16 +99,16 @@ export type ThreadComponents = {
   groupBy?: ThreadGroupBy | undefined;
 };
 
-export type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
+type ThreadGroupBy = ComponentProps<typeof MessagePrimitive.GroupedParts>["groupBy"];
 
 /** 官方模板的分组:思考与工具调用各自成组,外面再套一层 chain-of-thought;独立展示的工具调用不进组。 */
-export const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
+const DEFAULT_GROUP_BY: ThreadGroupBy = groupPartByType({
   reasoning: ["group-chainOfThought", "group-reasoning"],
   "tool-call": ["group-chainOfThought", "group-tool"],
   "standalone-tool-call": [],
 });
 
-export type ThreadProps = {
+type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
   /** Touch keyboards keep Enter for a new line; the visible send control submits. */
@@ -419,7 +419,7 @@ const MessageError: FC = () => {
   );
 };
 
-export const AssistantMessage: FC = () => {
+const AssistantMessage: FC = () => {
   const c = useAuiCopy();
   const {
     ToolFallback: ToolFallbackComponent = ToolFallback,
@@ -562,7 +562,7 @@ const AssistantActionBar: FC = () => {
 
 // 咕咕没有分支、也没有重发:官方模板里的分支切换器(BranchPicker)、编辑重发、重新生成都删了。
 // 消息下面冒出「‹ 2/2 ›」只会是仓库里多了一份幽灵行(#6901);上游重新拷这个文件时 ❌ 把它们带回来。
-export const UserMessage: FC = () => {
+const UserMessage: FC = () => {
   const enters = useEntersAnimated();
   return (
     <MessagePrimitive.Root

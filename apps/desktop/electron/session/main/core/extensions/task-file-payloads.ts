@@ -4,8 +4,8 @@ import type { BridgeCaller } from './extension-bridge';
 import type { DesktopFilePage } from './app-files';
 
 /** `live`: a live text file, whose content now is its text (no version holds it; gugu-dev#1865). */
-export type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
-export type TaskFileSource = {
+type TaskFileMetadata = { id: string; chat: string; name: string; contentType: string; version: number; size: number | null; live?: boolean };
+type TaskFileSource = {
   metadata(page: DesktopFilePage, ref: { id: string; chat: string }): Promise<TaskFileMetadata>;
   version(page: DesktopFilePage, ref: { id: string; chat: string }, version: number): Promise<AppFileVersionContent>;
   /** A live text file's text now (`live` in its metadata). */

@@ -26,7 +26,7 @@ type AuthorityHost = {
   cleanup(binding: CredentialUseBinding): Promise<CredentialUseCleanup>;
 };
 
-export class CredentialUseAuthorityError extends Error {
+class CredentialUseAuthorityError extends Error {
   constructor(readonly code: 'capability_unavailable' | 'binding_mismatch' | 'isolation_unavailable') { super(code); }
 }
 

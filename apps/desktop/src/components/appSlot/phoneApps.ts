@@ -83,7 +83,7 @@ interface AppStorePlugin {
 const appStore = registerPlugin<AppStorePlugin>('GuguAppStore')
 
 /** What the phone tells of an App installed here (`phoneApps.installRecord`). */
-export interface PhoneInstallRecord {
+interface PhoneInstallRecord {
   origin: 'attachment' | 'market'
   marketSource: MarketCodeSource | null
   manifestDigest: string
@@ -494,7 +494,7 @@ function installedHere(id: string): InstalledApp | undefined {
   return record ? { manifest: record.manifest, origin: record.origin ?? 'attachment', publisher: record.publisher, revokedPermissions: [] } : undefined
 }
 
-export type PhoneInstallOutcome = {
+type PhoneInstallOutcome = {
   installed: boolean
   outcome: 'confirmed' | 'declined' | 'dismissed' | 'timeout' | 'held'
   id: string
@@ -614,7 +614,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
 }
 
 /** What a market install answers, as main's installExtensionFromMarket does (an `ask` for `return`). */
-export type PhoneMarketOutcome =
+type PhoneMarketOutcome =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
   | { installed: false; outcome: 'declined' | 'dismissed' | 'timeout'; id: string; name: string; version: string }

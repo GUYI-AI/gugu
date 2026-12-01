@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useDevicesStore } from '../../store/devicesContext'
 import { listedSession, useLiveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
-import { SessionTimelinePage } from './SessionTimelinePage'
+import { sessionTimelinePage } from './sessionTimelinePageRegistry'
 
 /**
  * G1 on the phone: a session beside an App (`showSession(id, { peek: true })`) is its timeline over the App's frame — the
@@ -18,5 +18,6 @@ export function PeekSessionTimeline({ sessionId, deviceId, local, fallback = nul
   const listed = listedSession(deviceId ? devices.filter((one) => one.device_id === deviceId) : devices, useLiveDeviceSessions(), sessionId)
   const device = 'row' in listed ? devices.find((one) => one.device_id === listed.row.deviceId) : undefined
   if (!('row' in listed) || !device) return fallback
+  const SessionTimelinePage = sessionTimelinePage()
   return <SessionTimelinePage key={`${device.device_id}:${sessionId}`} device={device} session={listed.row.session} local={local} onBack={onBack} />
 }

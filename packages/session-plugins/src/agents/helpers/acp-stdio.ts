@@ -25,7 +25,7 @@ const LEGACY_SESSION_UPDATES = new Set([
   'compaction_summary_chunk', 'notice',
 ]);
 
-export type NativeAcpOptions = {
+type NativeAcpOptions = {
   interruptAtToolBoundary?: boolean;
   /**
    * Answers a vendor permission request that needs no person: Gugu's own tools, for a harness with no way to declare
@@ -34,7 +34,7 @@ export type NativeAcpOptions = {
   preApprove?: (request: RequestPermissionRequest) => string | undefined;
 };
 
-export function routeSessionUpdates(
+function routeSessionUpdates(
   source: ReadableStream<Uint8Array>,
   deliver: (notification: SessionNotification) => void,
 ): ReadableStream<Uint8Array> {

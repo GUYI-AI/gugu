@@ -461,7 +461,7 @@ export function fileSearchOf(value: unknown): AppFileSearch {
   if (typeof value !== 'object' || Array.isArray(value)) throw invalidPlace('files.search({ query, suffixes, limit }) takes an object');
   const { query, suffixes, limit } = value as Record<string, unknown>;
   if (query !== undefined && typeof query !== 'string') throw invalidPlace('query is text: a piece of the path');
-  if (suffixes !== undefined && !(Array.isArray(suffixes) && suffixes.every((one) => typeof one === 'string' && /^\.[^./\\\s]+$/.test(one)))) {
+  if (suffixes !== undefined && !(Array.isArray(suffixes) && suffixes.every((one: unknown) => typeof one === 'string' && /^\.[^./\\\s]+$/.test(one)))) {
     throw invalidPlace("suffixes are like ['.md', '.pptx']");
   }
   if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= 200)) {

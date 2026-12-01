@@ -5,14 +5,14 @@
 // 桥只由壳装;会话页 bundle 只读 window 上那一个对象,❌ 自己装(会装上一个永远空的副本)。App 的页面够不着这里。
 
 /** App id → the conversation the shell may draw beside its main page now. Absent: that App's page opens alone. */
-export type AppConversationSurfaces = Readonly<Record<string, string>>
+type AppConversationSurfaces = Readonly<Record<string, string>>
 
-export interface AppConversationSurfaceBridge {
+interface AppConversationSurfaceBridge {
   getSnapshot(): AppConversationSurfaces
   subscribe(listener: () => void): () => void
 }
 
-export const APP_CONVERSATION_SURFACE_BRIDGE_KEY = '__GUGU_APP_CONVERSATION_SURFACES__' as const
+const APP_CONVERSATION_SURFACE_BRIDGE_KEY = '__GUGU_APP_CONVERSATION_SURFACES__' as const
 type BridgeWindow = Window & { [APP_CONVERSATION_SURFACE_BRIDGE_KEY]?: AppConversationSurfaceBridge }
 
 const NONE: AppConversationSurfaces = Object.freeze({})

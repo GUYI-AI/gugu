@@ -7,12 +7,12 @@ const START_MS = 60_000;
 const TARGET_KEYS = ['accountId', 'installationId', 'agentId', 'sessionId', 'browserId', 'loginSurfaceId', 'loginSurfaceEpoch', 'documentId', 'frameId',
   'formFingerprint', 'credentialId', 'credentialVersion', 'lockEpoch', 'origin', 'operation'] as const;
 type Target = Omit<CredentialUseBinding, 'requestId' | 'useId'>;
-export type CredentialApprovalStatus = 'pending' | 'approved' | 'started' | 'submission_claimed'
+type CredentialApprovalStatus = 'pending' | 'approved' | 'started' | 'submission_claimed'
   | 'rejected' | 'cancelled' | 'expired' | 'invalidated';
 declare const approvalClaim: unique symbol;
 /** A start claim is NOT a VaultUseCapability. Isolated-login/audit integration must supply that later. */
 export type CredentialApprovalClaim = Readonly<{ [approvalClaim]: true }>;
-export type CredentialApprovalView = Readonly<{
+type CredentialApprovalView = Readonly<{
   requestId: string; useId: string; status: CredentialApprovalStatus; requestExpiresAt: number;
   startBefore?: number; effectPossible: boolean;
 }>;
@@ -27,7 +27,7 @@ type ApprovalHost = {
 };
 type StateError = 'request_unavailable' | 'owner_verification_required' | 'guard_unavailable' | 'target_invalidated'
   | 'not_approved' | 'already_consumed' | 'caller_mismatch' | 'approval_expired';
-export class CredentialApprovalError extends Error {
+class CredentialApprovalError extends Error {
   constructor(readonly code: StateError) { super(code); }
 }
 

@@ -32,7 +32,7 @@ export type AppSearchSource = () => Promise<{ apps: AppSearchHit[]; market?: str
  * Chinese characters are 570, a long `next` 250); seven with the facets stay under 7.5 KB, inside one output's 8 000 bytes
  * (TOOL_OUTPUT_BYTE_BUDGET, Codex cuts the middle past it). More is a next page, never a longer one.
  */
-export const APP_SEARCH_PAGE_ROWS = 7
+const APP_SEARCH_PAGE_ROWS = 7
 
 const DESCRIPTION = `Find Apps — installed here (on, switched off, not given to you, unusable) and in the market — by keywords, state, category, risk or a file they open; at most ${APP_SEARCH_PAGE_ROWS} rows per call, follow next for more. Each row says what to do next; facets count what narrowing would leave.`
 

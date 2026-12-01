@@ -3,7 +3,7 @@ type SkillSource = { sessionCreateSkills: (input: { harness: string; projectId?:
   ok: boolean; value?: { skills: CreationSkill[] }; error?: { code?: string; message: string }
 }> }
 
-export class CreationSkillsReadError extends Error {
+class CreationSkillsReadError extends Error {
   constructor(readonly code: string, message: string) {
     super(message)
     this.name = 'CreationSkillsReadError'

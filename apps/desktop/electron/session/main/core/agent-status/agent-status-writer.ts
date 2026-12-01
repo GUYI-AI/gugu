@@ -1,5 +1,5 @@
 import { sessionBootTasks } from '../boot-tasks';
-import type { IDisposable, IInitializable } from '@gugu/session-shared';
+import type { IDisposable } from '@gugu/session-shared';
 import { eq, inArray } from 'drizzle-orm';
 import {
   parseAgentStatus,
@@ -7,7 +7,7 @@ import {
   type AgentStatus,
   type AgentStatusReading,
 } from '@gugu/core/shared/agentStatus';
-import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
+import type { AgentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import { maybeShowNotification } from '@main/core/agent-hooks/notification';
 import { isSessionAutoApproved } from '@main/core/agent-hooks/turn-autonomy';
 import { getPlugin } from '@main/core/agents/plugin-registry';
@@ -77,7 +77,7 @@ type PublishMeta = { event?: AgentEvent; timestamp: number };
 /** 一条会话出生时写下的那一行(建行的列值来自出生规则 `birthStatusColumns`)。 */
 export type SessionBirth = Pick<Session, 'id' | 'projectId' | 'agentStatus' | 'agentStatusDetail'>;
 
-class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentStatusWriterHooks> {
+class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks> {
   private readonly logs = new Map<string, SessionStatusLog>();
   private readonly providerReviewGates = new Map<string, ProviderReviewGate>();
   private readonly providerBlockers = new Map<string, ProviderBlocker>();
@@ -578,9 +578,9 @@ class AgentStatusWriter implements IInitializable, IDisposable, Hookable<AgentSt
     });
   }
 
-  initialize(): void {
+  initialize(hooks: Pick<AgentHookService, 'on'>): void {
     this.disposers.push(
-      agentHookService.on('agent:event', (event) => {
+      hooks.on('agent:event', (event) => {
         if (event.type === 'start' && event.payload.origin !== 'subagent') {
           this.providerReviewGates.delete(event.sessionId);
           this.providerBlockers.delete(event.sessionId);
