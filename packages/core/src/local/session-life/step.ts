@@ -292,44 +292,58 @@ function stepStarting(state: Extract<Life, { kind: 'starting' }>, event: Rowless
   }
 }
 
+/** A delivery while ready: dispatched now only when admission is free and the queue has a head. */
+function readyDeliver(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'deliver' }>, q: PendingView): Transition {
+  if (state.admission.kind !== 'free') return unchanged(state)
+  if (head(q) === null) return protocol(state, event)
+  return pump(state, q)
+}
+
+/** The receipt of the awaited row: restart on a lost channel, wait for idle on an idle-only channel, else pump on. */
+function readyReceipt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'receipt' }>, q: PendingView, ctx: StepContext): Transition {
+  if (state.admission.kind !== 'awaiting' || state.admission.seq !== event.seq) return protocol(state, event)
+  const effects = receiptEffects(event)
+  // #552: the row is back in the queue and this run's channel is gone: like an exit, but the row is its head.
+  if (event.result === 'channel-lost') {
+    const [next, run] = start(ctx, false)
+    return [next, [...effects, { e: 'teardown', gen: state.gen, have: state.have }, ...run]]
+  }
+  if (event.result === 'accepted' && state.have.channel.timing === 'idle-only') {
+    return [seal({ ...state, admission: { kind: 'busy' } }), effects]
+  }
+  const [next, dispatch] = pump(state, q)
+  return [next, [...effects, ...dispatch]]
+}
+
+/** The process exited while ready: an awaited row's fate is unknown; rest when the queue is empty, else start again. */
+function readyExit(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'exit' }>, q: PendingView, ctx: StepContext): Transition {
+  const effects: Effect[] = state.admission.kind === 'awaiting' ? unknownRows([state.admission.seq]) : []
+  effects.push({ e: 'teardown', gen: state.gen, have: state.have })
+  if (head(q) === null) return [seal({ kind: 'dormant', hold: null, lastExit: event.exit }), effects]
+  const [next, run] = start(ctx, false)
+  return [next, [...effects, ...run]]
+}
+
+/** An interrupt while ready: an idle reap waits for an idle, empty session; anything else stops it. */
+function readyInterrupt(state: Extract<Life, { kind: 'ready' }>, event: Extract<RowlessEvent, { k: 'interrupt' }>, q: PendingView): Transition {
+  if (event.reason === 'idle-reap' && (state.admission.kind !== 'free' || head(q) !== null)) return unchanged(state)
+  return [seal({ kind: 'stopping', gen: state.gen, have: state.have, destination: destination(event, q) }),
+    [{ e: 'teardown', gen: state.gen, have: state.have }]]
+}
+
 function stepReady(state: Extract<Life, { kind: 'ready' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
-    case 'deliver':
-      if (state.admission.kind !== 'free') return unchanged(state)
-      if (head(q) === null) return protocol(state, event)
-      return pump(state, q)
+    case 'deliver': return readyDeliver(state, event, q)
     case 'start': return unchanged(state)
-    case 'receipt': {
-      if (state.admission.kind !== 'awaiting' || state.admission.seq !== event.seq) return protocol(state, event)
-      const effects = receiptEffects(event)
-      // #552: the row is back in the queue and this run's channel is gone: like an exit, but the row is its head.
-      if (event.result === 'channel-lost') {
-        const [next, run] = start(ctx, false)
-        return [next, [...effects, { e: 'teardown', gen: state.gen, have: state.have }, ...run]]
-      }
-      if (event.result === 'accepted' && state.have.channel.timing === 'idle-only') {
-        return [seal({ ...state, admission: { kind: 'busy' } }), effects]
-      }
-      const [next, dispatch] = pump(state, q)
-      return [next, [...effects, ...dispatch]]
-    }
+    case 'receipt': return readyReceipt(state, event, q, ctx)
     case 'turn-busy':
       if (state.have.channel.timing !== 'idle-only') return protocol(state, event)
       return state.admission.kind === 'free' ? [seal({ ...state, admission: { kind: 'busy' } }), []] : unchanged(state)
     case 'turn-idle':
       if (state.have.channel.timing !== 'idle-only') return protocol(state, event)
       return state.admission.kind === 'busy' ? pump(state, q) : unchanged(state)
-    case 'exit': {
-      const effects: Effect[] = state.admission.kind === 'awaiting' ? unknownRows([state.admission.seq]) : []
-      effects.push({ e: 'teardown', gen: state.gen, have: state.have })
-      if (head(q) === null) return [seal({ kind: 'dormant', hold: null, lastExit: event.exit }), effects]
-      const [next, run] = start(ctx, false)
-      return [next, [...effects, ...run]]
-    }
-    case 'interrupt':
-      if (event.reason === 'idle-reap' && (state.admission.kind !== 'free' || head(q) !== null)) return unchanged(state)
-      return [seal({ kind: 'stopping', gen: state.gen, have: state.have, destination: destination(event, q) }),
-        [{ e: 'teardown', gen: state.gen, have: state.have }]]
+    case 'exit': return readyExit(state, event, q, ctx)
+    case 'interrupt': return readyInterrupt(state, event, q)
     case 'fault': return faulted(state, event, q)
     case 'stage-ok': case 'stage-fail': case 'settled': case 'restore': case 'signed-in':
       return protocol(state, event)
