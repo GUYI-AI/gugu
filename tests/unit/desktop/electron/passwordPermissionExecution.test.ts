@@ -3,7 +3,7 @@ import { PasswordPermissionRevalidator, PasswordPermissionError, type PasswordPe
 import type { LivePasswordFact } from '../../../../apps/desktop/electron/permissions/password-facts'
 import { PASSWORD_PROTECTIONS, PasswordFeatureReadiness, type PasswordExecutionMode, type PasswordProtectionFacts } from '../../../../apps/desktop/electron/permissions/password-readiness'
 import { defaultPermissionPolicy, type PermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
-import type { CredentialUseBinding } from '../../../../apps/desktop/electron/session/main/core/browser/credential-use-contract'
+import type { CredentialUseBinding } from '../../../../apps/desktop/electron/password-vault/credential/credential-use-contract'
 
 const binding: CredentialUseBinding = {
   requestId: 'request', useId: 'use', accountId: 'owner', installationId: 'installation', agentId: 'agent', sessionId: 'session',

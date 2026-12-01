@@ -3,16 +3,15 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { app, type Session } from 'electron';
 import type { BrowserContext, Page } from 'playwright-core';
-import { findAppBrowser } from './app-browser';
-import { setupExtensionProtocol, type ExtensionBundle } from '../sessionpage/host-api/server-extension-background';
-import type { BackgroundRuntime } from '../sessionpage/host-api/server-extension-background';
-import { decideExtensionRequest, applyExtensionCorsGrant, extensionCorsRequest } from '../sessionpage/host-api/server-extension-background';
-import { backgroundWire, BACKGROUND_HOST_EVENT } from '../../src/session/shared/extensions/background-wire';
-import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '../../src/session/shared/extensions/app-runtime-protocol';
-import type { ExtensionHostEvent } from '../../src/session/shared/extensions/bridge-protocol';
-import { log } from '../sessionpage/host-api/server-extension-background';
-import { extensionsService } from '../sessionpage/host-api/server-extension-background';
-import { loadExtensionBridge, loadFileSync } from '../sessionpage/host-api/server-extension-background';
+import { findAppBrowser } from '../../../../foundation/server/app-browser';
+import { setupExtensionProtocol, type ExtensionBundle } from './extension-protocol';
+import type { BackgroundRuntime } from './extension-background';
+import { decideExtensionRequest, applyExtensionCorsGrant, extensionCorsRequest } from './extension-network-policy';
+import { backgroundWire, BACKGROUND_HOST_EVENT } from '../../../../../src/session/shared/extensions/background-wire';
+import { APP_FRAME_MARKER, type FrameToHost, type HostToFrame } from '../../../../../src/session/shared/extensions/app-runtime-protocol';
+import type { ExtensionHostEvent } from '../../../../../src/session/shared/extensions/bridge-protocol';
+import { log } from '../../lib/logger';
+import { extensionsService } from './extensions-root';
 
 let nextId = 1;
 // A quick disable/enable must wait for the previous browser to release this App's persistent partition.
@@ -111,8 +110,8 @@ export function serverExtensionBackground(bundle: ExtensionBundle, entry: string
     context.on('close', () => { destroyed = true; detach?.(); released(); });
     context.on('page', (opened) => { if (opened !== backgroundPage) void opened.close(); });
     page.on('crash', () => { runtime.destroy(); log.error('Server App background process gone', { extensionId: bundle.extensionId }); });
-    const { answerCall, stopPageWatches } = await loadExtensionBridge();
-    const { fileSync } = await loadFileSync();
+    const { answerCall, stopPageWatches } = await import('./extension-bridge');
+    const { fileSync } = await import('./file-sync');
     const sync = fileSync.attachPort(id, bundle.extensionId, { post: (data) => tell({ m: APP_FRAME_MARKER, t: 'sync', data }), close: () => {} });
     detach = () => { fileSync.pageGone(id); stopPageWatches(id); };
     await page.exposeBinding('__guguBackgroundPost', async ({ frame }, payload: unknown) => {

@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron';
-import { assertCredentialWebsite } from './credential-website';
+import { assertCredentialWebsite } from '../../foundation/credential-website';
 
 /** Its own isolated world in the Agent's page: the page's scripts never see this code or its arguments. */
 const FILL_WORLD = 998;

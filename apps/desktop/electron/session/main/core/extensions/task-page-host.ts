@@ -7,7 +7,7 @@ import { sessionEvents } from '../sessions/session-events';
 import { projectEvents } from '../projects/project-events';
 import path from 'node:path';
 import { app, BrowserWindow, type WebContents } from 'electron';
-import type { ServerTaskBrowser, TaskPageScreenTarget } from '../../../../server/server-task-browser';
+import type { ServerTaskBrowser, TaskPageScreenTarget } from '../browser/server-task-browser';
 import { leaseBrowserPagePresentation, browserPagePresentation, onBrowserPagePresentation } from '../browser/browser-page-views';
 import { extensionPagePresentation } from './extension-bridge';
 import { log } from '@main/lib/logger';
@@ -86,7 +86,7 @@ export async function serverTaskPrivateLogin(sessionId: string, input: Parameter
 
 async function accountTaskBrowser(): Promise<ServerTaskBrowser> {
   if (!serverBrowser) {
-    const { createServerTaskBrowser } = await import('../../../../server/server-task-browser');
+    const { createServerTaskBrowser } = await import('../browser/server-task-browser');
     const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerTaskBrowser({ binary: () => findAppBrowser(process.env), log,
       profile: path.join(app.getPath('userData'), 'TaskBrowser') });

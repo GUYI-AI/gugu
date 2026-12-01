@@ -1,7 +1,7 @@
 import { VaultError, type VaultBrowserSink, type VaultDependencies } from './contracts'
 import { captureBrowserSink } from './browser-use'
 import { LocalPasswordVault } from './service'
-import type { FixedOutcomeAuditPort } from '../sessionpage/host-api/password-vault'
+import type { FixedOutcomeAuditPort } from './credential/credential-settlement-contract'
 
 export type VaultStorageDependencies = Omit<VaultDependencies, 'browser' | 'acquireFeatureGuard'>
 export type VaultFeatureGuardProvider = NonNullable<VaultDependencies['acquireFeatureGuard']>

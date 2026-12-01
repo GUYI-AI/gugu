@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CredentialApprovalState, type CredentialApprovalClaim } from './credential-approval-state';
-import type { CredentialUseBinding } from './credential-use-contract';
+import { CredentialApprovalState, type CredentialApprovalClaim } from '../../../apps/desktop/electron/password-vault/credential/credential-approval-state';
+import type { CredentialUseBinding } from '../../../apps/desktop/electron/password-vault/credential/credential-use-contract';
 
 const target = { accountId: 'owner', installationId: 'install', agentId: 'agent', sessionId: 'session', browserId: 'tab',
   loginSurfaceId: 'private-login', loginSurfaceEpoch: 'private-epoch', documentId: 'document', frameId: 'top-frame',

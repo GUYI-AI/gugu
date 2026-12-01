@@ -1,15 +1,9 @@
 # Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
 # Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
 layer renderer-never-imports-main apps/desktop/src/components/appSlot/phoneApps.ts -> apps/desktop/electron/updateFeeds.json
-layer session-is-self-contained apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge-deps.ts -> apps/desktop/electron/engine-downloader.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge.ts -> apps/desktop/electron/lib/logger.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog-wiring.ts -> apps/desktop/electron/lib/logger.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog.ts -> apps/desktop/electron/lib/logger.ts
-layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-agent-actions.ts -> apps/desktop/electron/extension-agent-lines.ts
-layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-background.ts -> apps/desktop/electron/server/extension-background.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/realtime-channel.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/supabase.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/market-catalog-root.ts -> apps/desktop/electron/updateFeeds.json
-layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/task-page-host.ts -> apps/desktop/electron/server/server-task-browser.ts [lazy]
-layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/migrations/task-to-session/index.ts
-layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/sessionpage/tmux-backend.ts

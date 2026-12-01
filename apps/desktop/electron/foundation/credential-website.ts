@@ -4,6 +4,7 @@ class CredentialWebsiteError extends Error {
 
 /** No URLs, queries or lower-layer errors are returned in validation failures. */
 function httpsUrl(value: string): URL {
+  // eslint-disable-next-line no-control-regex -- rejecting control characters in a URL is the point of this check
   if (typeof value !== 'string' || /[\u0000-\u0020\u007f]/.test(value)) throw new CredentialWebsiteError();
   let url: URL;
   try { url = new URL(value); } catch { throw new CredentialWebsiteError(); }
