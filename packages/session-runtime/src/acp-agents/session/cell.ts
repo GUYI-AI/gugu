@@ -605,46 +605,20 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
-      const request = this.requests.get(event.requestId);
-      if (event.error && request) this.promptEchoes.settle(request, event.error);
-      if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
-      const dequeueAfterFailure = this.dequeueAfterFailure;
-      if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
-      if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
-        // A refused token needs the next foreground/token boundary, not another immediate steer.
-        const { queueTiming: _timing, ...retry } = request.prompt;
-        const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
-        if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
-      }
-      if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
-        && this.machine.phase.kind === 'ready') {
-        const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
-        this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
-      }
-      if (event.error && request && !request.dispatched) {
-        request.completion.resolve(this.failedPrompt(event.error, event.requestId));
-        this.requests.delete(event.requestId);
-        if (dequeueAfterFailure) this.releaseDispatch();
-      }
+      this.pushPromptResult(event);
       return;
     }
+    this.pushTranscriptEvent(event, submitted);
+  }
+
+  private pushTranscriptEvent(event: NormalizedEvent, submitted: boolean): void {
     if (this.replayingHistory && !this.foldingReplay) {
       this.replayedEvents.push(event);
       return;
     }
-    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
-    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
-    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
-      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
-      if (!resolved) return;
-      event = resolved;
-      // Multiple inserted user messages can belong to the same foreground cycle.
-      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
-    }
+    const prepared = this.prepareTranscriptEvent(event, submitted);
+    if (!prepared) return;
+    event = prepared;
     if (
       this.deps.sessionModes === 'none'
       && (event.kind === 'modes_state' || event.kind === 'mode_selected')
@@ -652,25 +626,8 @@ export class SessionCell {
       return;
     }
 
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return;
-    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
-      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
-        sessionId: this.sessionId,
-        providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
-        text: event.text,
-      });
-      return;
-    }
-    this.trackSubagentSession(event);
-    if (!this.replayingHistory && event.kind === 'tool_call') {
-      this.pendingNativeSteers = this.pendingNativeSteers.filter(
-        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
-      );
-    }
-    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
-      this.turnHadAgentOutput = true;
-    }
+    if (this.ignoreProviderFailureText(event)) return;
+    this.updateTranscriptActivity(event);
 
     // 不自报状态的家:请求已答复之后到的内容只能是上一段的尾巴(#6191)。自报的家开工会先报 running。
     const updatesExistingEntity = this.transcript.hasEntity(event);
@@ -687,6 +644,81 @@ export class SessionCell {
       return;
     }
 
+    this.commitTranscriptEvent(event);
+  }
+
+  private pushPromptResult(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>): void {
+    this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
+    const request = this.requests.get(event.requestId);
+    if (event.error && request) this.promptEchoes.settle(request, event.error);
+    if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
+    const dequeueAfterFailure = this.dequeueAfterFailure;
+    if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
+    this.requeueTokenBoundaryPrompt(event, request);
+    if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
+      && this.machine.phase.kind === 'ready') {
+      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
+        hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+        credentialRefusal: this.credentialRefusal });
+      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
+      this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
+    }
+    if (event.error && request && !request.dispatched) {
+      request.completion.resolve(this.failedPrompt(event.error, event.requestId));
+      this.requests.delete(event.requestId);
+      if (dequeueAfterFailure) this.releaseDispatch();
+    }
+  }
+
+  private requeueTokenBoundaryPrompt(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>, request: PromptRequest | undefined): void {
+    if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
+      // A refused token needs the next foreground/token boundary, not another immediate steer.
+      const { queueTiming: _timing, ...retry } = request.prompt;
+      const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
+      if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
+    }
+  }
+
+  private prepareTranscriptEvent(event: NormalizedEvent, submitted: boolean): NormalizedEvent | null {
+    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
+    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
+    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
+      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
+      if (!resolved) return null;
+      event = resolved;
+      // Multiple inserted user messages can belong to the same foreground cycle.
+      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
+    }
+    return event;
+  }
+
+  private ignoreProviderFailureText(event: NormalizedEvent): boolean {
+    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
+    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
+      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
+        sessionId: this.sessionId,
+        providerId: this.deps.providerId,
+        refusal: this.credentialRefusal,
+        text: event.text,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private updateTranscriptActivity(event: NormalizedEvent): void {
+    this.trackSubagentSession(event);
+    if (!this.replayingHistory && event.kind === 'tool_call') {
+      this.pendingNativeSteers = this.pendingNativeSteers.filter(
+        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
+      );
+    }
+    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
+      this.turnHadAgentOutput = true;
+    }
+  }
+
+  private commitTranscriptEvent(event: NormalizedEvent): void {
     // 什么都没在跑时,开着的轮只可能是懒开的(后台命令「跑完了」那一行):notice 归进去,一起落定。
     // 没有请求在飞也是事实:自报状态的家发出一句到它报 running 之间,别把那一组提前收口。
     const nothingRunning = this.machine.phase.kind === 'ready' && this.activeTurnCompletion === null;
