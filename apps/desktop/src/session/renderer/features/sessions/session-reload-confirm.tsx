@@ -90,7 +90,7 @@ export function SessionReloadConfirm({
       ? translate('chat.reloadInProgressPermission', { agentName })
       : translate('chat.reloadInProgress')
     : reason === 'manual'
-      ? translate('task.manualReload')
+      ? translate('session.manualReload')
       : translate(
           reason === 'mcp-toggle'
             ? 'chat.reloadConfirmTitleMcp'

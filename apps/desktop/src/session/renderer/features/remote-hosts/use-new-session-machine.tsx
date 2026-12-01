@@ -37,7 +37,7 @@ export function useNewSessionMachine(initialDeviceId?: string | null): {
   }, [pendingTarget]);
   // 顺序(本机 → 在线 → 离线)由选择器自己排(orderMachines),各入口同一份。
   const devices: MachineChoice[] = [
-    localMachineChoice(LOCAL_DEVICE, translate('task.deviceLocal')),
+    localMachineChoice(LOCAL_DEVICE, translate('session.deviceLocal')),
     ...remoteHostsStore.pickableMachineIds().map(id => remoteChoice(id, translate)),
   ];
   const devicePicker = (
@@ -64,6 +64,6 @@ export function remoteChoice(deviceId: string, translate: Translate): MachineCho
     device,
     remoteHostsStore.connectionState(deviceId),
     // 通用 / 编程在这台机器上能不能开,悬停时说一句(behavior gugu-server:编程只给 SSH 装上的机器)。
-    translate(device.directTerminal ? 'task.deviceHintBoth' : device.cloudComputer ? 'task.deviceHintCloudComputer' : 'task.deviceHintGeneralOnly')
+    translate(device.directTerminal ? 'session.deviceHintBoth' : device.cloudComputer ? 'session.deviceHintCloudComputer' : 'session.deviceHintGeneralOnly')
   );
 }

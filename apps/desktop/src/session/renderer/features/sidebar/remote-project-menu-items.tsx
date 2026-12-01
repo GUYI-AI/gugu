@@ -28,7 +28,7 @@ export const RemoteProjectMenuItems = observer(function RemoteProjectMenuItems()
   useEffect(() => remoteHostsStore.start(), [])
   const machines = orderMachines(
     deviceScopeTrayDevices(
-      translate('task.deviceLocal'),
+      translate('session.deviceLocal'),
       [...remoteHostsStore.hosts.values()].map(({ device }) => ({
         device,
         connection: remoteHostsStore.connectionState(device.id)
@@ -80,7 +80,7 @@ export const RemoteProjectMenuItems = observer(function RemoteProjectMenuItems()
             {machines.length > 0 ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem onClick={() => remoteHostsStore.openAddMachine()} data-testid="sidebar-add-machine">
               <Plus className="size-3.5" />
-              <span>{translate('task.deviceAdd')}</span>
+              <span>{translate('session.deviceAdd')}</span>
             </DropdownMenuItem>
           </>
         ) : null}

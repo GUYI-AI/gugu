@@ -812,7 +812,7 @@ export class TextModelRegistry {
           await this.readDisk(this.toDiskUri(uri), disk, false, true);
           return this.writeModelToDisk(uri, true);
         }
-        throw new Error(result.error.type === 'not_found' ? translateSessionMessage('taskError.fileNotFound', { path: '[path]' }) : result.error.message);
+        throw new Error(result.error.type === 'not_found' ? translateSessionMessage('sessionError.fileNotFound', { path: '[path]' }) : result.error.message);
       }
 
       this.markSaved(uri, content);
@@ -919,7 +919,7 @@ export class TextModelRegistry {
     const bufferUri = uri.replace(/^disk:\/\//, 'file://');
     if (!res.success) {
       if (requireComplete) throw new Error(res.error.type === 'not_found'
-        ? translateSessionMessage('taskError.fileNotFound', { path: '[path]' }) : res.error.message);
+        ? translateSessionMessage('sessionError.fileNotFound', { path: '[path]' }) : res.error.message);
       if (!entry.external) {
         const exists = await workspaceRpc(entry.projectId).files.fileExists(entry.projectId, entry.workspaceId, entry.filePath);
         if (exists.success && !exists.data.exists) runInAction(() => this.deletedOnDisk.add(bufferUri));

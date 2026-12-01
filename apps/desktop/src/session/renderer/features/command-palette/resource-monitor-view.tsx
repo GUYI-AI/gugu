@@ -373,7 +373,7 @@ function CopyReportButton({
       }, 1500);
     } catch (error) {
       rendererLogger('actions/resource-monitor-view').error({ error: error }, 'action failed');
-      toast({ title: translate('task.copyFailed'), description: messageForUser(error), tier: 'error' });
+      toast({ title: translate('session.copyFailed'), description: messageForUser(error), tier: 'error' });
       setCopied(false);
     }
   }, [snapshot, groups]);

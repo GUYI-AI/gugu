@@ -135,7 +135,7 @@ function GithubDeviceFlowModalBody({ onSuccess, onClose, onError }: Omit<GithubD
         log.error('Failed to copy:', err);
         if (!isAutomatic) {
           toast({
-            title: translateSessionMessage('task.copyFailed'),
+            title: translateSessionMessage('session.copyFailed'),
             description: messageForUser(err),
             variant: 'destructive',
           });

@@ -182,31 +182,31 @@ export function machineUnavailableReason(
   /** 离线的原因是登录没了(见 RemoteHostDevice.signInExpiredAt)。 */
   signInExpiredAt?: string | null
 ): string {
-  const device = label ?? translate('task.deviceOffline');
+  const device = label ?? translate('session.deviceOffline');
   if (connection === 'offline' && signInExpiredAt !== undefined) return translate('remoteHost.status.signedOut', { device });
   if (isSshAttention(connection)) return translate(`remoteHost.ssh.${connection}`);
   switch (connection) {
     // 云电脑:休眠中 = 开始输入就叫醒它(看一眼不叫);正在醒 = 醒了发送键自己亮;❌ 说「离线」。
     case 'asleep':
-      return translate('task.remoteDeviceAsleep', { device });
+      return translate('session.remoteDeviceAsleep', { device });
     case 'waking':
-      return translate('task.remoteDeviceWaking', { device });
+      return translate('session.remoteDeviceWaking', { device });
     case 'wake-failed':
       return wakeFailure ?? translate('remoteHost.status.wakeFailed', { device });
     case 'sign-in':
-      return translate('task.remoteDeviceSignIn', { device });
+      return translate('session.remoteDeviceSignIn', { device });
     case 'updating':
-      return translate('task.remoteDeviceUpdating', { device });
+      return translate('session.remoteDeviceUpdating', { device });
     case 'update-failed':
-      return translate('task.remoteDeviceUpdateFailed', { device });
+      return translate('session.remoteDeviceUpdateFailed', { device });
     case 'outdated':
-      return translate('task.remoteDeviceTooOld', { device });
+      return translate('session.remoteDeviceTooOld', { device });
     case 'connecting':
       return translate('remoteHost.status.connecting', { device });
     case 'reconnecting':
       return translate('remoteHost.status.reconnecting', { device });
     default:
-      return translate('task.remoteDeviceOffline', { device });
+      return translate('session.remoteDeviceOffline', { device });
   }
 }
 

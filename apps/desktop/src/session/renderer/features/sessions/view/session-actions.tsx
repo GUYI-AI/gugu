@@ -77,7 +77,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
       const result = await requestSessionReload({ sessionId: pending.sessionId, reason: 'manual' });
       if (!result.ok) {
         showConfirm({
-          title: translate('task.manualReload'),
+          title: translate('session.manualReload'),
           description: result.error ?? '',
           confirmLabel: translate('common.close'),
           onSuccess: () => undefined,
@@ -143,7 +143,7 @@ export const SessionActionsProvider = observer(function SessionActionsProvider({
           if (!next && !reloading) setPendingReload(null);
         }}
         reason="manual"
-        target={translate('task.manualReload')}
+        target={translate('session.manualReload')}
         isReloading={reloading}
         onConfirm={confirmReload}
       />

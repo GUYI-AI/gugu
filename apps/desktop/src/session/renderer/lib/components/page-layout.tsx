@@ -82,7 +82,7 @@ export function PageLoading() {
   const { translate } = useSessionMessages();
   return (
     <div className="flex min-h-64 items-center justify-center text-foreground-muted">
-      <LoadingIndicator ariaLabel={translate('task.loading')} />
+      <LoadingIndicator ariaLabel={translate('session.loading')} />
     </div>
   );
 }

@@ -176,13 +176,13 @@ export function sessionErrorMessage(
   if (isUnregistered(store) && store.phase === 'create-error') {
     return store.failure
       ? describeSessionFailure(store.failure, translate)
-      : translate('task.createTaskFailed');
+      : translate('session.createTaskFailed');
   }
   if (isUnprovisioned(store)) {
     if (store.phase === 'provision-error') {
       return store.failure
         ? describeSessionFailure(store.failure, translate)
-        : translate('task.setUpWorkspaceFailed');
+        : translate('session.setUpWorkspaceFailed');
     }
   }
   return undefined;
@@ -193,9 +193,9 @@ export function projectMountErrorMessage(projectId: string, translate: SessionTr
   const store = getProjectManagerStore().projects.get(projectId);
   // store.error 是主进程原样抛回的诊断，逐字返回；缺席时才落到本地化外壳。
   if (store && isUnmountedProject(store) && store.phase === 'error') {
-    return store.error ?? translate('task.openProjectFailed');
+    return store.error ?? translate('session.openProjectFailed');
   }
-  return translate('task.openProjectFailed');
+  return translate('session.openProjectFailed');
 }
 
 /** The session this window shows, on this computer or another, by its id alone: its project here and its view. */

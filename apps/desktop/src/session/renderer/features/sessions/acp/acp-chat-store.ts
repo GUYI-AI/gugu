@@ -1534,7 +1534,7 @@ export class AcpChatStore {
         if (!result.success) {
           this.modelSettingError = failureReason(displayReason ?? '')
             ? failureText(displayReason ?? '', translateSessionMessage)
-            : translateSessionMessage('taskError.settingFailedRetry');
+            : translateSessionMessage('sessionError.settingFailedRetry');
         } else if (result.data.status === 'applied') {
           this.modelSettingError = null;
         }
@@ -1551,7 +1551,7 @@ export class AcpChatStore {
       runInAction(() => {
         this.modelSettingError = failureReason(displayReason ?? '')
             ? failureText(displayReason ?? '', translateSessionMessage)
-            : translateSessionMessage('taskError.settingFailedRetry');
+            : translateSessionMessage('sessionError.settingFailedRetry');
       });
       this._toastError('acpFailure.changeModel', error, displayReason);
       return rejection;
@@ -3073,7 +3073,7 @@ export class AcpChatStore {
       ? translateSessionMessage('acpFailure.sessionUnavailable')
       : !inputAction || failureReason(displayReason ?? cause ?? '')
         ? failureText(displayReason ?? cause ?? '', translateSessionMessage)
-        : translateSessionMessage('taskError.settingFailedRetry');
+        : translateSessionMessage('sessionError.settingFailedRetry');
     const notice = { title: translateSessionMessage(title), description, variant: 'destructive' as const };
     if (attempt) attempt.failed(notice);
     else toast({ ...notice, key: inputAction ? `session-action:${this.sessionId}:${title}` : undefined });

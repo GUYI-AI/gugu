@@ -99,7 +99,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
   const homeFailure = home.state === 'error' ? describeImplicitProjectFailure(home.error, translate) : null;
   const host = context?.host ?? machineLibraryHost(null);
   const labelOf = (id: string | null) => !id || id === localDeviceId
-    ? translate('task.deviceLocal')
+    ? translate('session.deviceLocal')
     : remoteHostsStore.device(id)?.label ?? id;
   const selectedLabel = choice ? folderName(choice.path) : translate('groupAgent.noFolder');
 
@@ -155,7 +155,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
       </div>
       <div className={sessionComposerDockBandClassName}>
         <div ref={dock} className={sessionComposerDockedWidthClassName} data-testid="group-agent-creation-composer">
-          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('taskDispatch.projectMemoryFailed')}</button> : null}
+          {readFailed ? <button type="button" className="mb-1 px-2 text-xs underline" onClick={() => void retryGroupFolderMemory()}>{translate('sessionDispatch.projectMemoryFailed')}</button> : null}
           <ComposerTray
             projectPicker={null}
             devicePicker={
@@ -237,7 +237,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
             <NewSessionComposer
               draftKey={draftKey}
               placeholder={translate('groupAgent.placeholder')}
-              verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
+              verb={composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
               taskChatId={chatId}
               birthChatId={chatId}
               workspaceId={choice?.workspaceId ?? null}
@@ -251,7 +251,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
                   const saved = choice ? { deviceId: choice.deviceId, projectId: choice.projectId, workspaceId: choice.workspaceId } : deviceId ? { deviceId } : null;
                   void rememberGroupFolder(userId, chatId, saved).catch((error: unknown) => {
                     log.warn('[group-agent] could not remember the folder', { error });
-                    toast({ title: translate('task.newSessionMemoryNotSaved'), tier: 'warning' });
+                    toast({ title: translate('session.newSessionMemoryNotSaved'), tier: 'warning' });
                   });
                 }
                 setComposerVerb(chatId, null);

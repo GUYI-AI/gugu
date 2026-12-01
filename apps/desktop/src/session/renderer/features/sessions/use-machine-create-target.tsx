@@ -22,18 +22,18 @@ export function describeImplicitProjectFailure(failure: unknown, translate: Tran
   if (failure instanceof ImplicitSessionHomeProjectError) {
     switch (failure.reason) {
       case 'unavailable':
-        return translate('task.homeProjectUnavailable');
+        return translate('session.homeProjectUnavailable');
       case 'pending':
-        return translate('task.homeProjectPending');
+        return translate('session.homeProjectPending');
       case 'create-failed':
-        return translate('task.homeProjectCreateFailed');
+        return translate('session.homeProjectCreateFailed');
       case 'open-failed':
         return failure.detail
-          ? translate('task.homeProjectOpenFailedDetail', { detail: failure.detail })
-          : translate('task.homeProjectOpenFailed');
+          ? translate('session.homeProjectOpenFailedDetail', { detail: failure.detail })
+          : translate('session.homeProjectOpenFailed');
     }
   }
-  return translate('task.homeProjectFailed', {
+  return translate('session.homeProjectFailed', {
     detail: failure instanceof Error ? failure.message : String(failure)
   });
 }

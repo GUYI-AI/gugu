@@ -59,7 +59,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
           : [
               {
                 id: 'session:rename',
-                label: translateSessionMessage('task.rename'),
+                label: translateSessionMessage('session.rename'),
                 group: 'edit',
                 shortcut: 'session.tabRename',
                 run: () => host.requestRename(tab.tabId),

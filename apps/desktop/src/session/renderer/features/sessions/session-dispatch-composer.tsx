@@ -122,8 +122,8 @@ export const SessionDispatchComposer = observer(function SessionDispatchComposer
     chatId,
     birthChip: joinChat && chatName ? <ComposerBirthGroupChip name={chatName} /> : null,
     composer: {
-      placeholder: translate('taskDispatch.placeholderAgent'),
-      verb: composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(verbKey, draftKey), testId: 'task-dispatch' }),
+      placeholder: translate('sessionDispatch.placeholderAgent'),
+      verb: composerVerbLook('task', { label: translate('sessionDispatch.agent'), onCancel: () => cancelComposerVerb(verbKey, draftKey), testId: 'task-dispatch' }),
       taskChatId: chatId,
       birthChatId: joinChat ? chatId : undefined,
       onSessionCreated: (result: { projectId: string; sessionId: string }) => {
@@ -140,7 +140,7 @@ export const SessionDispatchComposer = observer(function SessionDispatchComposer
         selection.failed ? (
           <div className="flex h-[132px] w-full items-start gap-3 p-3" data-testid="task-dispatch-project-failed">
             <ComposerProjectPicker selectedId={undefined} onSelect={pickProject} />
-            <ReadFailedLine message={translate('taskDispatch.projectMemoryFailed')} onRetry={retryMemory} />
+            <ReadFailedLine message={translate('sessionDispatch.projectMemoryFailed')} onRetry={retryMemory} />
           </div>
         ) : <Unknown className="h-[132px] w-full" />
       ) : selectedId ? (

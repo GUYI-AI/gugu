@@ -145,8 +145,8 @@ const ProjectSessionDock = observer(function ProjectSessionDock({ chatId, projec
         <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
-          verb={composerVerbLook('task', { label: translate('taskDispatch.task'), onCancel: () => cancelComposerVerb(chatId, projectDraftKey(projectId)), testId: 'task-dispatch' })}
-          placeholder={(agent) => translate('taskDispatch.placeholder', { agent })}
+          verb={composerVerbLook('task', { label: translate('sessionDispatch.task'), onCancel: () => cancelComposerVerb(chatId, projectDraftKey(projectId)), testId: 'task-dispatch' })}
+          placeholder={(agent) => translate('sessionDispatch.placeholder', { agent })}
           onSessionCreated={close}
           focusOnOpen
         />

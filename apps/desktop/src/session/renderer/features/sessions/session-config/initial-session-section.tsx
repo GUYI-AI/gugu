@@ -1079,7 +1079,7 @@ export function useInitialSessionState(
     openAgentAppDetail(navigate, providerId);
   };
   const harnessAction = upgradeCodex || harnessNoticeMessage?.action === 'install'
-    ? (!machine && providerId ? { label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agentDisplayName }), onClick: openInstaller } : undefined)
+    ? (!machine && providerId ? { label: translate('sessionError.runtimeUpgradeOpenInstaller', { harnessName: agentDisplayName }), onClick: openInstaller } : undefined)
     : harnessNoticeMessage?.action === 'login'
       ? (harnessSignIn ? { label: translate('harnessLogin.signIn'), onClick: () => harnessSignIn() } : undefined)
       : harnessNoticeMessage?.action === 'retry' && providerId
@@ -1774,10 +1774,10 @@ export function InitialSessionField({
   const grokPermissionNotice = state.provider === 'grok' ? (
     <span
       role="status"
-      title={translate('taskConfig.grokPermissionWarning')}
+      title={translate('sessionSettings.grokPermissionWarning')}
       className="min-w-0 max-w-[28rem] truncate px-1 text-xs text-foreground-destructive"
     >
-      {translate('taskConfig.grokPermissionWarning')}
+      {translate('sessionSettings.grokPermissionWarning')}
     </span>
   ) : undefined;
 

@@ -221,7 +221,7 @@ export const BlockHomeColumn = observer(function BlockHomeColumn({
         <>
           <PanelResizeHandle
             offset={edge}
-            ariaLabel={translate('task.resizeInnerSidebar')}
+            ariaLabel={translate('session.resizeInnerSidebar')}
             getSize={() => width}
             minSize={INNER_SIDEBAR_MIN_WIDTH_PX}
             maxSize={() => innerSidebarMaxWidth(hostWidth)}

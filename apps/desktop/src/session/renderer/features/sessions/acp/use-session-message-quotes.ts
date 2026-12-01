@@ -57,7 +57,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const t = latest.current.translate;
       void platform.writeClipboardText(adjusted?.()?.trim() ? adjusted()! : text).then(() => notifyCopied(t('transcript.copied'))).catch(error => {
         log.error({ error }, 'Message copy failed');
-        toast({ title: t('task.copyFailed'), tier: 'error' });
+        toast({ title: t('session.copyFailed'), tier: 'error' });
       });
     };
     // A right press selects the word under it (macOS) before the menu event: only what was selected before it counts.

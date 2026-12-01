@@ -174,8 +174,8 @@ export class ProjectSessionsStore {
         const label = type[0].toUpperCase() + type.slice(1);
         notify({
           title: sessionName
-            ? translateSessionMessage('taskError.scriptFailedForTask', { label, sessionName })
-            : translateSessionMessage('taskError.scriptFailed', { label }),
+            ? translateSessionMessage('sessionError.scriptFailedForTask', { label, sessionName })
+            : translateSessionMessage('sessionError.scriptFailed', { label }),
           // description 是用户自己那段脚本的输出,不是内部报错 —— 留着。
           description: message,
           tier: 'error',

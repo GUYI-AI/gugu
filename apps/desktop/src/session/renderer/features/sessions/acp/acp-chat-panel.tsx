@@ -259,7 +259,7 @@ const ComposerForStore = observer(function ComposerForStore({
       ? sessionStartupFailureCopy(diagnostic, translate)
       : typeof diagnostic === 'string' && diagnostic.trim()
         ? failureText(diagnostic, translate)
-        : translate('taskError.settingFailedRetry')), diagnostic });
+        : translate('sessionError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
@@ -1618,7 +1618,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 版本低于下界:说出要几、现在是几(与终端腿 #6341 同一句),给更新入口;升好了点重试。
           return {
             code: 'start-failed',
-            label: translate('taskError.runtimeUpgradeRequired', {
+            label: translate('sessionError.runtimeUpgradeRequired', {
               harnessName: agent?.name ?? providerId ?? '',
               supportedFloor: error.supportedFloor,
               installedVersion: error.installedVersion,
@@ -1627,7 +1627,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             actions: [
               ...(providerId
                 ? [{
-                    label: translate('taskError.runtimeUpgradeOpenInstaller', { harnessName: agent?.name ?? providerId }),
+                    label: translate('sessionError.runtimeUpgradeOpenInstaller', { harnessName: agent?.name ?? providerId }),
                     run: () => openAgentAppDetail(navigate, providerId, machine),
                   }]
                 : []),
@@ -1708,7 +1708,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
           const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartupFailureCopy(error, translate);
           if (!reason) return { code: 'start-failed', label: text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
-            ? [{ label: translate('taskError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
+            ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
             code: membership ? 'membership-required' : 'start-failed',

@@ -43,7 +43,7 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
         <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
-          verb={composerVerbLook('task', { label: translate('taskDispatch.task') })}
+          verb={composerVerbLook('task', { label: translate('sessionDispatch.task') })}
           placeholder={translate('projects.home.hero', { projectName: stage.displayName })}
         />
       </div>

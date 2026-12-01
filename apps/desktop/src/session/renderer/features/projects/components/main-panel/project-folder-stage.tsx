@@ -43,7 +43,7 @@ export function useProjectFolderStage(projectId: string, { floating = false, onC
     : sidebarStore.projectMembersOf(sidebarStore.rowProjectIdOf(projectId));
   const rowId = header ? memberIds[0] ?? header.chatId : sidebarStore.rowProjectIdOf(projectId);
   const folders = useProjectFolders(rowId, memberIds);
-  const thisComputer: AttachMachine = { id: null, label: translate('task.deviceLocal'), online: true, kind: 'computer' };
+  const thisComputer: AttachMachine = { id: null, label: translate('session.deviceLocal'), online: true, kind: 'computer' };
   const describeMachine = (deviceId: string): AttachMachine => {
     const device = remoteHostsStore.device(deviceId);
     return {

@@ -83,7 +83,7 @@ describe('a tab opened in its own window, while its session leaves ready', () =>
       )
     ).not.toThrow();
     expect(query('tab-content')).toBeNull();
-    expect(query('loading')?.textContent).toBe('task.settingUpWorkspace');
+    expect(query('loading')?.textContent).toBe('session.settingUpWorkspace');
 
     act(() =>
       runInAction(() => {

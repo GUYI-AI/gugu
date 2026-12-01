@@ -52,8 +52,8 @@ function ComposerVerbTag({ tone, agentId, label, onCancel, testId }: {
       {onCancel ? (
         <button
           type="button"
-          aria-label={translate('taskDispatch.cancel')}
-          title={translate('taskDispatch.cancel')}
+          aria-label={translate('sessionDispatch.cancel')}
+          title={translate('sessionDispatch.cancel')}
           onClick={onCancel}
           className="grid size-4 place-items-center rounded-full opacity-70 hover:opacity-100"
           data-testid={testId ? `${testId}-cancel` : undefined}

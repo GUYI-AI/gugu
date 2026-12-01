@@ -145,7 +145,7 @@ export function HtmlPreviewFrame({ fileName, rawContent, register, onLink, reloa
         <HtmlPreviewSurface fileName={fileName} url={url} document={preview.document} onLink={onLink} scrollPosition={scrollPosition} anchor={anchor} annotation={annotation} />
       ) : (
         <div className="flex h-full items-center justify-center">
-          <LoadingIndicator ariaLabel={translateSessionMessage('task.loading')} />
+          <LoadingIndicator ariaLabel={translateSessionMessage('session.loading')} />
         </div>
       )}
     </div>

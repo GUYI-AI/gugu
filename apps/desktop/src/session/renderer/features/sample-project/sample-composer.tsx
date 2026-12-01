@@ -48,7 +48,7 @@ export const SampleComposer = observer(function SampleComposer({ ownerId, conten
   const { translate, locale } = useSessionMessages();
   const agentNotice = useSampleAgentNotice();
   const name = translate('projects.sample.name');
-  const verb = useMemo(() => composerVerbLook('task', { label: translate('taskDispatch.task') }), [translate]);
+  const verb = useMemo(() => composerVerbLook('task', { label: translate('sessionDispatch.task') }), [translate]);
   const progress = sampleConversionOf(ownerId);
   const working = progress.status === 'working';
   const failure = progress.failure;

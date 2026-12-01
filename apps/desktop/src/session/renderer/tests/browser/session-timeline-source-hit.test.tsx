@@ -35,7 +35,7 @@ it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside
       <ConversationSourcePopover label="Show original message" text="Peer：the exact source" onOpenOriginal={reveal} />
     </div>
   </div>, { contacts: {} });
-  const navigation = page.getByRole('button', { name: translateSessionMessage('task.jumpToTurn', { prompt }), exact: true });
+  const navigation = page.getByRole('button', { name: translateSessionMessage('session.jumpToTurn', { prompt }), exact: true });
   await expect.element(navigation).toBeVisible();
   const arrow = harness.container.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
   const box = arrow.getBoundingClientRect();

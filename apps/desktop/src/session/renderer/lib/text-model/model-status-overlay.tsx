@@ -6,12 +6,12 @@ export function ModelStatusOverlay({ status }: { status: ReturnType<typeof useMo
   const { translate } = useSessionMessages();
   const message =
     status === 'error'
-      ? translate('task.readFileFailed')
+      ? translate('session.readFileFailed')
       : status === 'binary'
-        ? translate('task.unsupportedFileFormat')
+        ? translate('session.unsupportedFileFormat')
       : status === 'too-large'
-        ? translate('task.fileTooLarge')
-        : translate('task.loading');
+        ? translate('session.fileTooLarge')
+        : translate('session.loading');
 
   return (
     <div className="absolute inset-0 flex items-center justify-center bg-background-secondary-1 text-xs text-foreground-passive">

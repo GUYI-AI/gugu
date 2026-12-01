@@ -322,9 +322,9 @@ export const newSessionView = {
 // 三条都是本机 Codex / Claude 在任意项目或任务工作区里就能做的事)。点一下 = 把那句话放进下面的输入框(与 App 页
 // 「对 agent 说」同一条路:composerDrafts),不直接发;输入框里有字了起手句就收起,不和用户自己写的话抢位置。
 const STARTERS = [
-  ['task.starterExplain', 'task.starterExplainPrompt'],
-  ['task.starterFixTest', 'task.starterFixTestPrompt'],
-  ['task.starterSummarize', 'task.starterSummarizePrompt'],
+  ['session.starterExplain', 'session.starterExplainPrompt'],
+  ['session.starterFixTest', 'session.starterFixTestPrompt'],
+  ['session.starterSummarize', 'session.starterSummarizePrompt'],
 ] as const;
 
 const NewSessionHero = observer(function NewSessionHero() {
@@ -333,8 +333,8 @@ const NewSessionHero = observer(function NewSessionHero() {
     <ComposerEmptyHero
       testId="new-task-hero"
       starterTestId="new-task-starter"
-      title={translate('task.newTask')}
-      hint={translate('task.newTaskHint')}
+      title={translate('session.newTask')}
+      hint={translate('session.newTaskHint')}
       starters={STARTERS.map(([label, prompt]) => ({ label: translate(label), prompt: translate(prompt) }))}
       draftKey={NEW_SESSION_DRAFT_KEY}
     />

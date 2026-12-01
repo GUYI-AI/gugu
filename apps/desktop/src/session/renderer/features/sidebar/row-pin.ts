@@ -25,7 +25,7 @@ export function rowPinOf(projectId: string, sessionId: string, session: RowPin):
       pinned: chat.summary.pinned === true,
       setPinned: (pinned) => void pinChatRow(chat.chatId, pinned).catch((error: unknown) => {
         log.error('[session-menu] pin chat row failed', { sessionId, chatId: chat.chatId, error: String(error) });
-        toast({ title: translateSessionMessage('task.pinFailed'), description: messageForUser(error), variant: 'destructive' });
+        toast({ title: translateSessionMessage('session.pinFailed'), description: messageForUser(error), variant: 'destructive' });
       }),
     };
   }

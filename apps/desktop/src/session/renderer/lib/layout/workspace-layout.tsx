@@ -74,7 +74,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
       {/* #2548 a sidebar that collapses to a rail keeps its edge: dragging the rail's edge opens it. */}
       <PanelResizeHandle
           offset={leftAnimatedWidth}
-          ariaLabel={translate('task.resizeSidebar')}
+          ariaLabel={translate('session.resizeSidebar')}
           // #2548 the sidebar as one list draws no line on its edge: hovering it only shows the resize cursor.
           className="hover:bg-transparent"
           // A drag starts from where the edge is now (the rail, or mid-animation).

@@ -321,7 +321,7 @@ export function useCreateSessionCallback({
       // retry needs no second write.
       void input.rememberStartedConfiguration(sessionId).catch((error: unknown) => {
         log.error('remember the started configuration failed', { error: error instanceof Error ? error.message : String(error) });
-        toast({ title: translateSessionMessage('task.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
+        toast({ title: translateSessionMessage('session.newSessionMemoryNotSaved'), description: messageForUser(error), tier: 'warning' });
       });
       // The first ACP turn is already queued; its dispatch waits until DM placement (including SSH upload) has finished.
       try {

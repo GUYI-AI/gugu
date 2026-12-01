@@ -404,7 +404,7 @@ describe('createSessionCommandProvider', () => {
     expect(archiveSession).toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
     expect(mocks.toast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'task.archiveTaskFailed', variant: 'destructive' })
+      expect.objectContaining({ title: 'session.archiveTaskFailed', variant: 'destructive' })
     );
   });
 
@@ -426,7 +426,7 @@ describe('createSessionCommandProvider', () => {
 
     it.each([
       [false, 'task.pin'],
-      [true, 'task.unpin'],
+      [true, 'session.unpin'],
     ])('reports and toggles the current task pin state', (isPinned, label) => {
       const setPinned = vi.fn();
       mocks.getSessionPageStore.mockReturnValue({

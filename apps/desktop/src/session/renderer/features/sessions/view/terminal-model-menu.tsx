@@ -181,7 +181,7 @@ export function TerminalModelMenu({
           showConfirm({
             title: translate('chat.modelSwitchFailedTitle', { target: target.label }),
             description: startupReason ? sessionStartupFailureCopy({ startupReason }, translate) : result.error ?? '',
-            confirmLabel: translate(providerFailure ? 'taskError.codexChooseModel' : 'common.close'),
+            confirmLabel: translate(providerFailure ? 'sessionError.codexChooseModel' : 'common.close'),
             onSuccess: () => {
               if (providerFailure) {
                 setPending(null);

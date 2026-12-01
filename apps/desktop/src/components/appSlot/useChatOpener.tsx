@@ -164,7 +164,7 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
         if (open) {
           openPanelItem(chatId, open.item, { ...(from ? { from } : {}), intent: 'navigate' })
           void Promise.resolve(onShow?.(chatId, open.tabId)).catch(error => log.warn({ error: String(error) }, 'the open file could not be shown'))
-        } else void show(chatId, waitingItem(itemId, fileName || translateSessionMessage('task.loading'), waitId, message), { ...(message ? { message } : {}), ...(from ? { from } : {}), ...(intent ? { intent } : {}) })
+        } else void show(chatId, waitingItem(itemId, fileName || translateSessionMessage('session.loading'), waitId, message), { ...(message ? { message } : {}), ...(from ? { from } : {}), ...(intent ? { intent } : {}) })
           .catch(error => log.warn({ error: String(error) }, 'the waiting page could not be shown'))
         return
       }

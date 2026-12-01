@@ -52,7 +52,7 @@ export const TabBarAddMenu = observer(function TabBarAddMenu({ chatId }: { chatI
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={translate('task.addPanel')}
+            aria-label={translate('session.addPanel')}
             data-testid={chatId ? 'block-panel-plus' : undefined}
           />
         }

@@ -81,8 +81,8 @@ export function SessionViewControl({
   const { translate } = useSessionMessages();
   const collapsed = useToolbarOutOfRoom();
   const segments: ReadonlyArray<{ view: SessionView; label: string }> = [
-    { view: 'code', label: translate('taskConfig.sessionViewCode') },
-    { view: 'general', label: translate('taskConfig.sessionViewGeneral') },
+    { view: 'code', label: translate('sessionSettings.sessionViewCode') },
+    { view: 'general', label: translate('sessionSettings.sessionViewGeneral') },
   ];
   const lockReason = lock ? lockReasonText(lock.reason, agentName, translate) : undefined;
   const isSegmentLocked = (view: SessionView) => (lock ? lock.view !== view : false);
@@ -112,7 +112,7 @@ export function SessionViewControl({
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
-          aria-label={translate('taskConfig.sessionView')}
+          aria-label={translate('sessionSettings.sessionView')}
           data-testid="session-view-control"
           data-locked={lock ? lock.view : undefined}
           data-collapsed="true"
@@ -158,7 +158,7 @@ export function SessionViewControl({
 
   return (
     <RadioGroup
-      aria-label={translate('taskConfig.sessionView')}
+      aria-label={translate('sessionSettings.sessionView')}
       data-testid="session-view-control"
       data-locked={lock ? lock.view : undefined}
       title={lockReason}
@@ -245,12 +245,12 @@ function lockReasonText(
 ): string {
   switch (reason) {
     case 'general-only':
-      return translate('taskConfig.sessionViewGeneralOnly', { name: agentName });
+      return translate('sessionSettings.sessionViewGeneralOnly', { name: agentName });
     case 'general-required-here':
-      return translate('taskConfig.sessionViewGeneralRequiredHere', { name: agentName });
+      return translate('sessionSettings.sessionViewGeneralRequiredHere', { name: agentName });
     case 'code-only':
-      return translate('taskConfig.sessionViewCodeOnly', { name: agentName });
+      return translate('sessionSettings.sessionViewCodeOnly', { name: agentName });
     case 'remote-needs-ssh':
-      return translate('taskConfig.sessionViewRemoteNeedsSsh');
+      return translate('sessionSettings.sessionViewRemoteNeedsSsh');
   }
 }

@@ -10,7 +10,7 @@ const LINK = '\u0000';
  * slot, so each language puts the link where it reads naturally.
  */
 export function ArchivedToastHint() {
-  const parts = translateSessionMessage('task.archivedToastHint', { link: LINK }).split(LINK);
+  const parts = translateSessionMessage('session.archivedToastHint', { link: LINK }).split(LINK);
   if (parts.length !== 2) throw new Error('task.archivedToastHint must hold exactly one {link}');
   return (
     <>
