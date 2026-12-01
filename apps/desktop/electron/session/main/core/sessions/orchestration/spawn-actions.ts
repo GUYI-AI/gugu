@@ -205,6 +205,26 @@ type AppSessionSpawnInput = AppSpawnAction['spawn'] & {
   prompt: string;
 };
 
+async function modelForAppSpawn(input: AppSessionSpawnInput) {
+  const requestedHarness = input.harness?.trim() || undefined;
+  const requestedModel = input.model?.trim() || undefined;
+  // A harness named is that one, offered here — as session_spawn takes it; none named is the new-session box's answer.
+  const memory = await newSessionMemory();
+  const provider = requestedHarness ? assertOfferedHarness(requestedHarness) : await newSessionEngine(memory);
+  // The box's shape on that engine's own legs; on the engine it last started, the model it started with.
+  const transport: SessionRuntime = input.transport
+    ?? (sessionpageLegFor(getPlugin(provider).capabilities.sessionBundle.sessionpage, sessionpageLegOfView(memory.sessionView)) === 'acp' ? 'acp' : 'pty');
+  await assertSpawnableSurface(provider, transport);
+  const last = !requestedHarness && memory.lastStarted?.provider === provider ? memory.lastStarted : null;
+  const selection = await spawnModelSelection(provider, transport, requestedModel, last);
+  return {
+    provider,
+    transport,
+    model: selection.kind === 'gugu' ? undefined : selection.model,
+    platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel || last ? null : undefined,
+  };
+}
+
 export function spawnSessionForApp(input: AppSessionSpawnInput & { device?: undefined }): Promise<SessionRow>;
 export function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }>;
 export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }> {
@@ -232,17 +252,7 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     project ? (/[/\\~]/.test(project) ? { project_path: project } : { project_id: project }) : {},
     project ? `project ${project}` : 'this machine\'s home project',
   );
-  const requestedHarness = input.harness?.trim() || undefined;
-  const requestedModel = input.model?.trim() || undefined;
-  // A harness named is that one, offered here — as session_spawn takes it; none named is the new-session box's answer.
-  const memory = await newSessionMemory();
-  const provider = requestedHarness ? assertOfferedHarness(requestedHarness) : await newSessionEngine(memory);
-  // The box's shape on that engine's own legs; on the engine it last started, the model it started with.
-  const transport: SessionRuntime = input.transport
-    ?? (sessionpageLegFor(getPlugin(provider).capabilities.sessionBundle.sessionpage, sessionpageLegOfView(memory.sessionView)) === 'acp' ? 'acp' : 'pty');
-  await assertSpawnableSurface(provider, transport);
-  const last = !requestedHarness && memory.lastStarted?.provider === provider ? memory.lastStarted : null;
-  const selection = await spawnModelSelection(provider, transport, requestedModel, last);
+  const { provider, transport, model, platformModel } = await modelForAppSpawn(input);
   const row = await createChildSession({
     ledger,
     projectId,
@@ -252,8 +262,8 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     prompt,
     title: input.title,
     envelope: input.envelope,
-    model: selection.kind === 'gugu' ? undefined : selection.model,
-    platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel || last ? null : undefined,
+    model,
+    platformModel,
     ...(input.chat ? { birthGroup: { chatId: input.chat, asTask: false } } : {}),
     awaitStart: true,
     bindIdentityFirst: true,

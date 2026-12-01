@@ -87,6 +87,57 @@ export async function readSessionDetails(sessionIds: readonly string[], signal?:
   return result;
 }
 
+async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Promise<SessionSnapshot> {
+  signal?.throwIfAborted();
+  await stopSessionTransport(target);
+  const { withdrawAll } = await import('../../asks');
+  withdrawAll(target.id, 'agent-question');
+  signal?.throwIfAborted();
+  // #6095 —— 回执要是 stop **之后**的状态。两件事让它成立:
+  //   ① transport 那一步已经把「被打断」经状态写入者落了库(pty 在 stopSession 里、ACP 在
+  //      stopSessionTransport 里),所以这里重读的行不是调用瞬间的旧快照;
+  //   ② summaries 要读**真的那一份**。此前这里传 `{}`,于是 ACP 会话 stop 完永远回
+  //      `unknown` —— 那不是一个读数,是「我没读」披着读数的皮,而一毫秒后的 `session_get`
+  //      会对同一条会话给出另一个答案。
+  const [fresh, summaries] = await Promise.all([
+    projectSessionRows(target.projectId),
+    readAcpSessionSummaries(),
+  ]);
+  const refreshed = fresh.find((row) => row.id === target.id);
+  signal?.throwIfAborted();
+  if (!refreshed) throw new Error('session disappeared after stop');
+  return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
+}
+
+async function archiveTargetSession(
+  target: SessionRow,
+  action: Extract<SessionAction, { action: 'archive' }>,
+  signal?: AbortSignal,
+) {
+  // spec session-graph:agent 收起会话只有归档,走人在会话页点的同一个 `archiveSession`(范围 =
+  // 确认框里那个「连同子会话」勾选),人能在会话历史里恢复。归档不删 task 也不删工作目录,所以没有
+  // 「工作目录不许一个 task 都不剩」那道闸。❌ 给 agent 删除:删除永久、撤不回来,只归人(owner 2026-09-28)。
+  // with_children is that box; with live children under the target it has no default (archiving only the parent leaves them running without it).
+  if (action.with_children === undefined) {
+    const { members } = await familyOf(target.id);
+    if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);
+  }
+  signal?.throwIfAborted();
+  const withChildren = action.with_children === true;
+  const { archived, unreached } = await archiveSession(target.projectId, target.id, { withChildren, removeSocialIdentity: action.remove_social_identity });
+  signal?.throwIfAborted();
+  if (archived.length === 0) throw new Error('session is already archived');
+  return {
+    session_id: target.id,
+    archived: true,
+    with_children: withChildren,
+    // 清单是这一次真正收走的行(含别的机器上的),点名的那条在最后。
+    children_archived: archived.length - 1,
+    // 够不着的机器上由这棵树派出去的 child 原样留着,要说出来。
+    ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
+  };
+}
+
 /** 指名一条会话的动作。发起方在别的机器上时 session_id 必须给(children 省略 = 这台上挂在它下面的那些)。 */
 export async function runTargetAction(
   caller: SessionRow | RemoteSessionCaller,
@@ -122,52 +173,9 @@ export async function runTargetAction(
     return { ...snapshot(target, summaries, await sessionModel(target), await machineOutwardProjectIds()), preview: await sessionPreview(target.id) };
   }
 
-  if (action.action === 'stop') {
-    signal?.throwIfAborted();
-    await stopSessionTransport(target);
-    const { withdrawAll } = await import('../../asks');
-    withdrawAll(target.id, 'agent-question');
-    signal?.throwIfAborted();
-    // #6095 —— 回执要是 stop **之后**的状态。两件事让它成立:
-    //   ① transport 那一步已经把「被打断」经状态写入者落了库(pty 在 stopSession 里、ACP 在
-    //      stopSessionTransport 里),所以这里重读的行不是调用瞬间的旧快照;
-    //   ② summaries 要读**真的那一份**。此前这里传 `{}`,于是 ACP 会话 stop 完永远回
-    //      `unknown` —— 那不是一个读数,是「我没读」披着读数的皮,而一毫秒后的 `session_get`
-    //      会对同一条会话给出另一个答案。
-    const [fresh, summaries] = await Promise.all([
-      projectSessionRows(target.projectId),
-      readAcpSessionSummaries(),
-    ]);
-    const refreshed = fresh.find((row) => row.id === target.id);
-    signal?.throwIfAborted();
-    if (!refreshed) throw new Error('session disappeared after stop');
-    return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
-  }
+  if (action.action === 'stop') return stopTargetSession(target, signal);
 
-  if (action.action === 'archive') {
-    // spec session-graph:agent 收起会话只有归档,走人在会话页点的同一个 `archiveSession`(范围 =
-    // 确认框里那个「连同子会话」勾选),人能在会话历史里恢复。归档不删 task 也不删工作目录,所以没有
-    // 「工作目录不许一个 task 都不剩」那道闸。❌ 给 agent 删除:删除永久、撤不回来,只归人(owner 2026-09-28)。
-    // with_children is that box; with live children under the target it has no default (archiving only the parent leaves them running without it).
-    if (action.with_children === undefined) {
-      const { members } = await familyOf(target.id);
-      if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);
-    }
-    signal?.throwIfAborted();
-    const withChildren = action.with_children === true;
-    const { archived, unreached } = await archiveSession(target.projectId, target.id, { withChildren, removeSocialIdentity: action.remove_social_identity });
-    signal?.throwIfAborted();
-    if (archived.length === 0) throw new Error('session is already archived');
-    return {
-      session_id: target.id,
-      archived: true,
-      with_children: withChildren,
-      // 清单是这一次真正收走的行(含别的机器上的),点名的那条在最后。
-      children_archived: archived.length - 1,
-      // 够不着的机器上由这棵树派出去的 child 原样留着,要说出来。
-      ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
-    };
-  }
+  if (action.action === 'archive') return archiveTargetSession(target, action, signal);
 
   // 不认识的动作名当场拒绝:没有落空的默认分支(此前落空的是 wait,删掉以后不能让归档接手)。
   throw new Error(`${(action as { action: string }).action} is not a session action`);
