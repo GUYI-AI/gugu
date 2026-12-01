@@ -50,7 +50,7 @@ const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104
 // gugu-dev#1969 (a new one now offers the models its address lists to check).
 const unnamed = (group: 'custom' | 'api' = 'custom'): CustomModelConnection => {
   const preset = group === 'api' ? providerPresets.find(item => item.group === 'api') : undefined;
-  return { ...record(), name: '', preset: preset?.id ?? null, endpoints: preset?.endpoints ?? [{ protocol: 'openai-chat-completions', baseUrl: '' }] };
+  return { ...record(), name: '', preset: preset?.id ?? null, ...(preset ? { endpoints: preset.endpoints } : {}) };
 };
 const toastSink = { toast: (...args: unknown[]) => { state.toasts.push(args); } };
 const render = (content: React.ReactNode) => root.render(<QueryClientProvider client={queryClient}><SessionLocalizationProvider><ToastContext.Provider value={toastSink}>{content}</ToastContext.Provider></SessionLocalizationProvider></QueryClientProvider>);
