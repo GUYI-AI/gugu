@@ -307,6 +307,37 @@ function ledgerAccessors(options: HostDependencyManagerOptions): {
   };
 }
 
+function attributePendingInstall(
+  pending: PendingInstall,
+  installations: Installation[],
+): { installed: Installation | undefined; record: InstallRecord | null } {
+  // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
+  // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
+  const candidates = pending.method
+    ? installations.filter(
+        (i) =>
+          i.provenance.kind === pending.method &&
+          i.provenance.confidence === 'confirmed',
+      )
+    : [];
+  const targetCandidates = pending.targetRealpaths?.length
+    ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
+    : [];
+  const installed = pending.target
+    ? targetCandidates.find((i) => i.status === 'available')
+    : candidates.find((i) => i.isActive) ?? candidates[0];
+  const record: InstallRecord | null =
+    installed && (pending.method !== undefined || pending.registry !== null)
+      ? {
+          ...(pending.method ? { method: pending.method } : {}),
+          ...(pending.registry !== null ? { registry: pending.registry } : {}),
+          realpath: installed.realpath,
+          version: installed.version,
+        }
+      : null;
+  return { installed, record };
+}
+
 function knownMethodOption(
   descriptor: DependencyDescriptor,
   platform: Platform,
@@ -785,30 +816,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const pending = this.pendingInstall.get(id);
     if (pending !== undefined) {
       this.pendingInstall.delete(id);
-      // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
-      // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
-      const candidates = pending.method
-        ? installations.filter(
-            (i) =>
-              i.provenance.kind === pending.method &&
-              i.provenance.confidence === 'confirmed',
-          )
-        : [];
-      const targetCandidates = pending.targetRealpaths?.length
-        ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
-        : [];
-      const installed = pending.target
-        ? targetCandidates.find((i) => i.status === 'available')
-        : candidates.find((i) => i.isActive) ?? candidates[0];
-      const record: InstallRecord | null =
-        installed && (pending.method !== undefined || pending.registry !== null)
-          ? {
-              ...(pending.method ? { method: pending.method } : {}),
-              ...(pending.registry !== null ? { registry: pending.registry } : {}),
-              realpath: installed.realpath,
-              version: installed.version,
-            }
-          : null;
+      const { installed, record } = attributePendingInstall(pending, installations);
       await this.setInstallRecord(id, record);
       this.lastInstallRecords.set(id, record);
       if (record && installed) {
