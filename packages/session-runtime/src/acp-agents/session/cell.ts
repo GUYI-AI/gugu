@@ -80,6 +80,8 @@ import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn
 import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
 import { withoutReplayedContext } from './cell-replay-context';
 import { isOwnerOrigin, promptTrigger } from './cell-prompt-trigger';
+import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
+import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -2798,32 +2800,8 @@ export class SessionCell {
   }
 }
 
-function isUnsupportedSessionClose(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const candidate = error as { code?: unknown; message?: unknown };
-  if (candidate.code === -32601) return true;
-  const message = typeof candidate.message === 'string' ? candidate.message : String(error);
-  return /method not found/i.test(message) && /session\/close/.test(message);
-}
-
-function isInvalidToken(error: { message?: string; cause?: { message?: string } }): boolean {
-  return /\binvalid token\b/i.test(`${error.message ?? ''} ${error.cause?.message ?? ''}`);
-}
-
 /** dev 已有的接纳看门狗:communication 的原生 receipt 这么久不来 ⇒ 传输层 cancel,以 prompt_admission_timeout 失败。 */
 const PROMPT_ADMISSION_TIMEOUT_MS = 60_000;
 
 /** 「一个字都没回就正常结束」时,等 stderr 那行失败说明的最长时间。 */
 const STDERR_FAILURE_GRACE_MS = 300;
-function revertAvailable(revert: SessionCellDeps['revert'], agentVersion: string | undefined): boolean {
-  return !!revert && (revert.available?.(agentVersion) ?? true);
-}
-
-/** A harness that does not name a turn's revert point in this long leaves that turn without one. */
-const REVERT_POINT_TIMEOUT_MS = 5_000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms); });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
