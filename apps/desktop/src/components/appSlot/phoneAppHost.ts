@@ -6,13 +6,10 @@ import { findContentMenuItem } from '../../session/shared/content-context-menu'
 import { hostCatalog } from '../../../shared/host-localization'
 import { FALLBACK_LOCALE, matchSupportedLocale } from '../../../shared/locale'
 import { fileBlob } from '@gugu/core/shared/fileResolver'
-import { guguLink, guguLinkScheme, linkTargetOf, type OpenTarget } from '@gugu/core/shared/ui/guguLink'
-import { openLinkWith } from '../../session/shared/extensions/open-link'
-import { openLinkTarget, type LinkSource } from '../../lib/guguLinks'
-import { resourceChatIdOf } from '../../session/shared/extensions/app-files-core'
+import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 import { readCachedDevices } from '../../store/devicesCache'
-import { directoryRows, listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
-import type { ExtensionHostAction, ExtensionHostActionResult } from '../../session/shared/extensions/host-actions'
+import { listedSession, liveDeviceSessions } from '../../session/shared/remote-sessions/session-directory'
+import type { ExtensionHostAction } from '../../session/shared/extensions/host-actions'
 import { platform } from '../../platform'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
@@ -61,7 +58,6 @@ import { coalescedReads } from '../../session/shared/extensions/coalesced-reads'
 import { localizedManifestText } from '../../session/shared/extensions/catalog'
 import { openerChoice, placeFor, requireOwnTabChoice } from '../../session/shared/extensions/file-openers'
 import { opensInChats, withCoveredCapabilities, type ExtensionManifest } from '../../session/shared/extensions/manifest'
-import { fetchInstalledApps, PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
 import { appFrameChannel } from './appOrigin'
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { cachedPhoneAgents, phoneDispatch } from './phoneDispatch'
@@ -79,8 +75,10 @@ import { parseSelectionAction, selectionConversationOf, selectionMenu, type File
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
 import { log, frames, phoneModals, relay, installedNow, appsHereNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
-import { pickFiles, OPENING_LINK_TTL_MS, openingLinks, holdPlaceForOpeningPage, takeOpeningLinks } from './phoneChatFiles'
+import { pickFiles, holdPlaceForOpeningPage, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
+import { phoneLinkScheme, openPhoneLink } from './phoneLinks'
+export { phoneLinkScheme, openPhoneLink } from './phoneLinks'
 
 
 /**
@@ -843,57 +841,4 @@ export function hostAppFrame(
       frames.delete(pageId)
     },
   }
-}
-
-declare const __GUGU_TIER__: string
-export const phoneLinkScheme = () => guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'undefined' ? undefined : __GUGU_TIER__, devLaunch: false })
-
-/**
- * Host facts and transports only; target parsing and opening order are shared with main. `asker`: an App page's link,
- * handed to the window as that page's own action (where it is drawn), as main does for a desktop page.
- */
-export async function openPhoneLink(target: string | OpenTarget, source?: Pick<LinkSource, 'message'>, asker?: (action: ExtensionHostAction) => Promise<ExtensionHostActionResult>) {
-  // No App store on the web: no Apps there (a fact of the platform, not a list unread).
-  const installed = platform.capabilities.mobileApps ? await fetchInstalledApps(PHONE_HOST) : null
-  return openLinkWith({
-    installed: () => (installed ? installed.manifests.map((manifest) => ({ manifest })) : []),
-    isEnabled: (id) => installed?.isEnabled(id) === true,
-    locale: () => document.documentElement.lang,
-    resourceChat: async (chatId) => { const { token, userId } = await sendPlatform.account(); return resourceChatIdOf(token, chatId, userId) },
-    sessionProject: async (sessionId) => { const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId); return 'row' in listed ? listed.row.session.projectId : null },
-    // The phone's session directory carries each row's agent: the same lookup the DM header does (useAgentSessionRow).
-    agentSession: async (agentId) => {
-      const row = directoryRows(readCachedDevices(), liveDeviceSessions()).find(({ session }) => session.agent?.userId === agentId)
-      return row ? { sessionId: row.session.conversationId, deviceId: row.deviceId } : null
-    },
-    reveal: async ({ sessionId, tabKind }) => {
-      const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId)
-      if (!('row' in listed)) throw new Error('Session is not in your task list')
-      const { APP_SHOW_SESSION_EVENT } = await import('../../session/shared/extensions/app-runtime-protocol')
-      window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: { ...listed.row, tabKind } }))
-    },
-    openApp: async (extensionId, tab, chatId) => {
-      const opened = await openLinkTarget({ kind: 'app', extensionId, tab, path: '', query: {}, place: chatId ? { chat: chatId } : null })
-      if (!opened) throw new Error('The App did not open')
-      return opened
-    },
-    openResource: async (resource) => {
-      if (!asker) return openLinkTarget(resource, source)
-      const opened = await asker({ kind: 'openLinkTarget', target: resource, ...(source ? { source } : {}) })
-      if (opened && typeof opened === 'object' && 'navigated' in opened) throw new Error('Unexpected navigation response')
-      return opened
-    },
-    bringUp: async ({ sessionId }) => {
-      const listed = listedSession(readCachedDevices(), liveDeviceSessions(), sessionId)
-      if (!('row' in listed)) throw new Error('Session is not in your task list')
-      const { APP_SHOW_SESSION_EVENT } = await import('../../session/shared/extensions/app-runtime-protocol')
-      window.dispatchEvent(new CustomEvent(APP_SHOW_SESSION_EVENT, { detail: listed.row }))
-    },
-    deliver: (extensionId, event, opened) => {
-      const place = opened === 'own' ? null : opened
-      const sessionId = place && isWorkspace(place) ? workspaceSession(place) : null
-      openingLinks.push({ extensionId, event, chatId: place && 'chat' in place ? place.chat : null, itemId: null, ...(sessionId ? { sessionId } : {}), expiresAt: Date.now() + OPENING_LINK_TTL_MS })
-      for (const frame of frames.values()) for (const waiting of takeOpeningLinks(frame.binding)) frame.deliver(waiting)
-    },
-  }, target)
 }
