@@ -28,6 +28,7 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
 import type { QueuedPrompt } from '../acp/models/prompt';
 import type { SessionLiveReply } from './live-reply';
 export type { SessionLiveReply } from './live-reply';
+export type { TurnHandover, TurnNameMiss } from './host-prompts';
 
 /**
  * D-31 (owner 10-06「怎么符合用户思维和操作路径怎么来」): an approval the host asks on an agent's behalf — not one its
