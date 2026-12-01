@@ -8,7 +8,7 @@ import { normalizeRepositoryHost } from '@shared/repository-ref';
 const GITHUB_CLI_AUTH_STATUS_TIMEOUT_MS = 5_000;
 
 /** One authenticated host entry as reported by `gh auth status`. */
-export type GitHubCliAccount = {
+type GitHubCliAccount = {
   host: string;
   login: string;
   token: string;

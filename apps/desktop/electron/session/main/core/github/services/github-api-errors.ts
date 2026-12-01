@@ -1,6 +1,6 @@
 import { githubApiAuthRequired } from './github-api-auth-errors';
 
-export type GitHubApiErrorContext = {
+type GitHubApiErrorContext = {
   host?: string;
   nameWithOwner?: string;
   fallback: string;
