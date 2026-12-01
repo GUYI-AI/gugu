@@ -8,7 +8,7 @@ import type { AnnotationConversation } from '@shared/browser-annotation';
 import { log } from '@main/lib/logger';
 
 /** What the bridge knows of the file an App's menu is about (API 68): where its quotes go and the name it is read by. */
-export interface AppFileMenuTarget {
+interface AppFileMenuTarget {
   conversation: AnnotationConversation | null;
   file: FileReference | null;
   embedderId: number | null;
