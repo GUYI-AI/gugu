@@ -1,6 +1,6 @@
 import { decodePermissionRequest, decodeSessionUpdate } from '@gugu/session-core/acp';
-import type { SessionUpdate } from '@agentclientprotocol/sdk';
-import type { IAcpBehavior } from '@gugu/session-core/agents/plugins';
+import type { SessionConfigOption, SessionUpdate } from '@agentclientprotocol/sdk';
+import type { IAcpBehavior, LiveSettingsCapability } from '@gugu/session-core/agents/plugins';
 import { err, isOk } from '@gugu/session-shared';
 import { describe, expect, it, vi } from 'vitest';
 import { until } from '../../../../../tests/support/awaitCondition';
@@ -40,6 +40,143 @@ async function startHarness(
   expect(isOk(result)).toBe(true);
   return { h, rt, client: h.client(), providerSessionId: 'session-1', sessionId };
 }
+
+function startupSettingsConfig(effort = 'medium', fast = 'off'): SessionConfigOption[] {
+  return [
+    {
+      id: 'reasoning_effort',
+      category: 'thought_level',
+      name: 'Effort',
+      type: 'select',
+      currentValue: effort,
+      options: [
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+    {
+      id: 'fast',
+      category: 'model_config',
+      name: 'Fast',
+      type: 'select',
+      currentValue: fast,
+      options: [
+        { value: 'off', name: 'Off' },
+        { value: 'on', name: 'On' },
+      ],
+    },
+  ];
+}
+
+function startupSettingsHarness() {
+  const setter: LiveSettingsCapability['effort'] = {
+    channel: 'acp-config-option', ack: 'ack-read-back', busy: 'queue-next-turn',
+    reloadRequired: false, recovery: 'none',
+  };
+  const h = makeAcpHarness({ liveSettings: { permission: setter, model: setter, effort: setter, fast: setter } });
+  let effort = 'medium';
+  let fast = 'off';
+  h.agent.setSessionConfigOption.mockImplementation(async ({ configId, value }) => {
+    if (configId === 'reasoning_effort') effort = value;
+    if (configId === 'fast') fast = value;
+    return { configOptions: startupSettingsConfig(effort, fast) };
+  });
+  return h;
+}
+
+describe('startup effort and Fast', () => {
+  it('applies choices made during session creation before sending the first queued prompt', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    const created = Promise.withResolvers<{ sessionId: string; configOptions: SessionConfigOption[] }>();
+    h.agent.newSession.mockReturnValueOnce(created.promise);
+    const sessionId = 'startup-choices';
+    const start = rt.startSession(makeStartInput({
+      sessionId,
+      effort: 'medium',
+      fastMode: false,
+      initialQueue: [{ text: 'first turn', origin: 'manual' }],
+    }));
+
+    try {
+      await h.agent.called('newSession');
+      const effort = rt.setModelOption(sessionId, 'effort', 'high');
+      const fast = rt.setModelOption(sessionId, 'fast', 'on');
+      expect(h.agent.setSessionConfigOption).not.toHaveBeenCalled();
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+
+      created.resolve({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+      await expect(start).resolves.toEqual({ success: true, data: { providerSessionId: 'session-1' } });
+      await expect(effort).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'high' } });
+      await expect(fast).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'on' } });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+        { sessionId: 'session-1', configId: 'reasoning_effort', value: 'high' },
+        { sessionId: 'session-1', configId: 'fast', value: 'on' },
+      ]);
+      expect(h.agent.setSessionConfigOption.mock.invocationCallOrder[1]).toBeLessThan(h.agent.prompt.mock.invocationCallOrder[0]);
+    } finally {
+      created.resolve({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('waits for startup before applying a choice for an already sealed dimension', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+    const firstEffort = Promise.withResolvers<{ configOptions: SessionConfigOption[] }>();
+    h.agent.setSessionConfigOption.mockReturnValueOnce(firstEffort.promise);
+    const sessionId = 'startup-sealed-effort';
+    const start = rt.startSession(makeStartInput({ sessionId, effort: 'high' }));
+
+    try {
+      await h.agent.called('setSessionConfigOption');
+      const next = rt.setModelOption(sessionId, 'effort', 'medium');
+      expect(h.agent.setSessionConfigOption).toHaveBeenCalledTimes(1);
+      firstEffort.resolve({ configOptions: startupSettingsConfig('high') });
+
+      await expect(start).resolves.toMatchObject({ success: true });
+      await expect(next).resolves.toMatchObject({ success: true, data: { status: 'applied', effectiveValue: 'medium' } });
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([{ configId, value }]) => [configId, value])).toEqual([
+        ['reasoning_effort', 'high'],
+        ['fast', 'off'],
+        ['reasoning_effort', 'medium'],
+      ]);
+    } finally {
+      firstEffort.resolve({ configOptions: startupSettingsConfig('high') });
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('stops startup before the first prompt when the provider refuses Fast', async () => {
+    const h = startupSettingsHarness();
+    const rt = new AcpRuntime(h.deps);
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'session-1', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('Fast unavailable'));
+    const sessionId = 'startup-fast-refused';
+
+    try {
+      const result = await rt.startSession(makeStartInput({
+        sessionId,
+        fastMode: true,
+        initialQueue: [{ text: 'first turn', origin: 'manual' }],
+      }));
+      expect(result).toMatchObject({ success: false });
+      expect(JSON.stringify(result)).toContain("Provider did not confirm startup Fast 'on'");
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([request]) => request)).toEqual([
+        { sessionId: 'session-1', configId: 'fast', value: 'on' },
+        { sessionId: 'session-1', configId: 'fast', value: 'off' },
+      ]);
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+      expect(rt.sessionLiveModels(sessionId)).toBeNull();
+    } finally {
+      await rt.dispose();
+    }
+  });
+});
 
 function platformInjection() {
   return {
