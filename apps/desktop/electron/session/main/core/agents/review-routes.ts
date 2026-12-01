@@ -7,7 +7,7 @@ import type { CredentialProxyDivert } from '../../../../sessionpage/platform-cre
  * per-session alias; the session's local relay (platform credential relay or custom-model forwarder) sends that one
  * model's requests to the reviewer's connection with the real model id. The alias never collides with a real id.
  */
-export type ReviewTarget = { connectionId: string; modelId: string };
+type ReviewTarget = { connectionId: string; modelId: string };
 type TargetResolver = (connectionId: string) => Promise<{ endpoint: string; apiKey: string } | null>;
 
 const routes = new Map<string, { alias: string; target: ReviewTarget }>();

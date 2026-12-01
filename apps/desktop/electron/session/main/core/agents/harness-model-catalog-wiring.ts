@@ -236,7 +236,7 @@ function legConfigRootEnv(pluginId: string, leg: SessionpageLeg): Record<string,
  * 目录缓存键:两条腿读的配置根不同(声明了 `acpConfigRoot`)才按腿分开,否则一家一份(#6246)。
  * 未知插件交给探针自己报 `not-installed`,这里不先判。
  */
-export function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
+function harnessCatalogKey(pluginId: string, leg: SessionpageLeg): string {
   let declaresLegRoot = false;
   try {
     declaresLegRoot = !!getPlugin(pluginId).capabilities.sessionBundle.acpConfigRoot;

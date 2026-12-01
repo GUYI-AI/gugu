@@ -81,7 +81,7 @@ export function getCustomModelEffortResolver(): CustomModelEffortResolver | null
 export type GuguModelsOffer = { offered: true } | { offered: false; reason: string };
 /** `agents.modelCatalog` 的回包:harness 自家那一份 + 咕咕那一组的门。 */
 export type AgentModelCatalogAnswer = HarnessCatalogLookup & { gugu: GuguModelsOffer };
-export type PlatformModelGate = (query: PlatformModelCatalogQuery) => string | null;
+type PlatformModelGate = (query: PlatformModelCatalogQuery) => string | null;
 
 let gate: PlatformModelGate | null = null;
 
