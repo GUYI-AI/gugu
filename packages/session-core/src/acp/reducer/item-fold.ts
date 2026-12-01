@@ -653,29 +653,20 @@ function foldItemContent(
   const streamed = updateStreamedItem(items, event, turnId, at);
   if (streamed) return streamed;
 
+  return foldIntoTree(items, event, turnId, at, stampAt);
+}
+
+function foldIntoTree(
+  items: TranscriptItem[],
+  event: FoldEvent,
+  turnId: string,
+  at: number,
+  stampAt: number | undefined
+): TranscriptItem[] {
   const flatItems = flattenItems(items);
   switch (event.kind) {
-    case 'message': {
-      const id = messageEntityId(turnId, event);
-      // 已经在这个回合里的消息由 `updateStreamedItem` 接走了(那条路不重建树),走到这里的一律是新消息。
-      // New message.
-      const base = finalizeOpenThinking(flatItems, at);
-      const newMsg: TranscriptMessage = foldMessageContent({
-        kind: 'message',
-        id,
-        seq: nextSeq(base),
-        role: event.role,
-        text: '',
-        ...(event.attachments?.length ? { attachments: event.attachments } : {}),
-        ...(event.files?.length ? { files: event.files } : {}),
-        ...(event.annotations?.length ? { annotations: event.annotations } : {}),
-        ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
-        ...(event.revertFiles ? { revertFiles: true as const } : {}),
-        // 只在**新建**这条消息时写:它说的是这条消息什么时候开始到的,后面的分片不该把它往后推。
-        ...(stampAt !== undefined ? { at: stampAt } : {}),
-      }, event);
-      return normalizeToolStructure([...base, newMsg], turnId);
-    }
+    case 'message':
+      return foldNewMessage(flatItems, event, turnId, at, stampAt);
 
     case 'thinking': {
       const id = makeThinkingId(turnId, event.messageId);
@@ -697,109 +688,26 @@ function foldItemContent(
      * `compactionId` 落回同一行:`in_progress` 立行,`completed`/`failed` 就地改状态,
      * 摘要分块往上接。❌ 不新开行 —— 一次压缩在界面上只能是一条线。
      */
-    case 'compaction': {
-      const id = makeCompactionId(turnId, event.compactionId);
-      const base = finalizeOpenThinking(flatItems, at);
-      const idx = base.findIndex((it) => it.kind === 'compaction' && it.id === id);
-      if (idx >= 0) {
-        const row = base[idx] as TranscriptCompaction;
-        const updated: TranscriptCompaction = {
-          ...row,
-          // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
-          ...(event.status !== undefined ? { status: event.status } : {}),
-          // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
-          // 不带就保留已经拼好的,❌ 别把它清空。
-          ...(event.summary !== undefined ? { summary: event.summary } : {}),
-          // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
-          // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
-          ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-          ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-          ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-          ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-          ...(event.error !== undefined ? { error: event.error } : {}),
-        };
-        return normalizeToolStructure(
-          base.map((it, i) => (i === idx ? updated : it)),
-          turnId
-        );
-      }
-      const row: TranscriptCompaction = {
-        kind: 'compaction',
-        id,
-        seq: nextSeq(base),
-        compactionId: event.compactionId,
-        status: event.status ?? 'in_progress',
-        summary: event.summary ?? '',
-        startedAt: at,
-        ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-        ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-        ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-        ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-        ...(event.error !== undefined ? { error: event.error } : {}),
-      };
-      return normalizeToolStructure([...base, row], turnId);
-    }
+    case 'compaction':
+      return foldCompaction(flatItems, event, turnId, at);
 
-    case 'compaction_summary_chunk': {
-      const id = makeCompactionId(turnId, event.compactionId);
-      const idx = flatItems.findIndex((it) => it.kind === 'compaction' && it.id === id);
-      // 摘要先于边界到达是不该发生的顺序;真发生了就丢弃这一块,
-      // ❌ 别凭一块摘要凭空立一条「压缩过」——那会在没压缩的会话上画出一条线。
-      if (idx < 0) return items;
-      const row = flatItems[idx] as TranscriptCompaction;
-      return normalizeToolStructure(
-        flatItems.map((it, i) => (i === idx ? { ...row, summary: row.summary + event.text } : it)),
-        turnId
-      );
-    }
+    case 'compaction_summary_chunk':
+      return foldCompactionSummaryChunk(items, flatItems, event, turnId);
 
     /**
      * 引擎接不上、已替这条会话开了一条新的。一条会话的一次重开只画一条线 ——
      * 重复推送落回同一行,❌ 不叠成两条。
      */
-    case 'context_reset': {
-      const id = makeContextResetId(turnId);
-      const base = finalizeOpenThinking(flatItems, at);
-      if (base.some((it) => it.kind === 'context-reset' && it.id === id)) {
-        return normalizeToolStructure(base, turnId);
-      }
-      const row: TranscriptContextReset = {
-        kind: 'context-reset',
-        id,
-        seq: nextSeq(base),
-        reason: event.reason,
-        at: stampAt ?? at,
-      };
-      return normalizeToolStructure([...base, row], turnId);
-    }
+    case 'context_reset':
+      return foldContextReset(flatItems, event, turnId, at, stampAt);
 
     /**
      * 这条会话的运行条件出了事（模型没了 / 模型被换了），但会话照常开
      * （spec `session-always-openable`）。同一件事只画一行，重复推送落回同一行 ——
      * 与 `context_reset` 同一个约定，❌ 不叠成两条。
      */
-    case 'session_notice': {
-      const base = finalizeOpenThinking(flatItems, at);
-      // 供应商提示每来一次是一件事(停了两条命令就是两行)⇒ id 带序号,❌ 按 code 并成一行。
-      const id = event.code === 'provider-notice'
-        ? `${makeSessionNoticeId(turnId, event.code)}:${nextSeq(base)}`
-        : makeSessionNoticeId(turnId, event.code);
-      if (base.some((it) => it.kind === 'session-notice' && it.id === id)) {
-        return normalizeToolStructure(base, turnId);
-      }
-      const row: TranscriptSessionNotice = {
-        kind: 'session-notice',
-        id,
-        seq: nextSeq(base),
-        code: event.code,
-        detail: event.detail,
-        ...(event.effectiveValue !== undefined ? { effectiveValue: event.effectiveValue } : {}),
-        ...(event.previousValue !== undefined ? { previousValue: event.previousValue } : {}),
-        ...(event.title !== undefined ? { title: event.title } : {}),
-        ...(stampAt !== undefined ? { at: stampAt } : {}),
-      };
-      return normalizeToolStructure([...base, row], turnId);
-    }
+    case 'session_notice':
+      return foldSessionNotice(flatItems, event, turnId, at, stampAt);
 
     case 'tool_call':
     case 'tool_update': {
@@ -815,76 +723,11 @@ function foldItemContent(
       return upsertSpecialEvent(base, event, turnId, at);
     }
 
-    case 'subagent_done': {
-      // owner 2026-09-06:「子智能体运行完你就当 toolcall 渲染就行了」——
-      // 派发一行、跑完另一行,两行都是工具调用。
-      //
-      // ⚠️ 这一行的 `toolCallId` 是**通知自己的**(`task-notification:<派发 id>`),
-      // ❌ 不复用派发那次调用的 id:复用了 fold 会把它认成同一次调用的更新,
-      // 「跑完了」又变回对派发行的一次状态改写 —— 那正是 owner 否掉的模型。
-      const base = finalizeOpenThinking(flatItems, at);
-      const toolCallId = `task-notification:${event.toolCallId}`;
-      const id = makeToolId(turnId, toolCallId);
-      const existing = base.find(
-        (item): item is ToolCallItem => isToolCallItem(item) && item.id === id
-      );
-      const next: ToolCallItem = {
-        ...(existing?.kind === 'subagent-done-tool-call' ? existing : {}),
-        kind: 'subagent-done-tool-call',
-        id,
-        seq: existing?.seq ?? nextSeq(base),
-        toolCallId,
-        launchToolCallId: event.toolCallId,
-        agentId: event.agentId,
-        // 名字由 reducer 从登记册查好塞进来;查不到就空串,行上落到通用词,❌ 不编。
-        title: event.name ?? '',
-        name: event.name ?? '',
-        // 通知到了,这次「调用」就完成了 —— 跑成/跑砸是它带回来的内容,写在 outcome 里。
-        // ❌ 不写成 status:'error':通用工具行会为它打 ❌,而行名已经说了「子智能体失败」
-        // (owner 2026-09-06)。
-        // 说「还在跑」的通知(供应商允许同一 task 通知多次)这一行也还在跑 —— 面板那张卡
-        // 靠它判要不要撤(见 subagent-roster `collectNotified`)。
-        status:
-          event.status === 'completed' || event.status === 'failed' || event.status === 'stopped'
-            ? 'done'
-            : 'running',
-        outcome:
-          event.status === 'failed' ? 'failed' : event.status === 'stopped' ? 'stopped' : 'completed',
-        ...(event.summary !== undefined ? { summary: event.summary } : {}),
-        // 它回给主智能体的正文(#5117):这一行是「它跑完了」这次调用,正文就是这次调用的
-        // 结果 —— 通用工具行展开后按 `outputText` 显示,与别的工具调用同一形态。
-        ...(event.outputText !== undefined ? { outputText: event.outputText } : {}),
-        ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
-      };
-      return normalizeToolStructure(upsertToolCallItem(base, next), turnId);
-    }
+    case 'subagent_done':
+      return foldSubagentDone(flatItems, event, turnId, at);
 
-    case 'background_command_done': {
-      // 「后台命令跑完了」与「子智能体跑完了」同一形态:自己一行,❌ 不复用命令卡的 id
-      // (复用了就变回对命令卡的一次状态改写)。同一条命令的终态可能来两次(`stopped` 暂定后被
-      // `completed` 纠正),按 id 合并,后到的赢。
-      const base = finalizeOpenThinking(flatItems, at);
-      const toolCallId = `command-done:${event.toolCallId}`;
-      const id = makeToolId(turnId, toolCallId);
-      const existing = base.find(
-        (item): item is ToolCallItem => isToolCallItem(item) && item.id === id
-      );
-      const next: ToolCallItem = {
-        ...(existing?.kind === 'background-command-done-tool-call' ? existing : {}),
-        kind: 'background-command-done-tool-call',
-        id,
-        seq: existing?.seq ?? nextSeq(base),
-        toolCallId,
-        launchToolCallId: event.toolCallId,
-        title: event.name,
-        name: event.name,
-        // 通知到了,这次「调用」就完成了;跑成/跑砸写在 outcome 里(与 subagent-done 同一约定)。
-        status: 'done',
-        outcome: event.outcome,
-        ...(event.summary !== undefined ? { summary: event.summary } : {}),
-      } as ToolCallItem;
-      return normalizeToolStructure(upsertToolCallItem(base, next), turnId);
-    }
+    case 'background_command_done':
+      return foldBackgroundCommandDone(flatItems, event, turnId, at);
 
     case 'plan': {
       const base = finalizeOpenThinking(flatItems, at);
@@ -900,6 +743,232 @@ function foldItemContent(
     default:
       return items;
   }
+}
+
+function foldNewMessage(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'message' }>,
+  turnId: string,
+  at: number,
+  stampAt: number | undefined
+): TranscriptItem[] {
+  const id = messageEntityId(turnId, event);
+  // 已经在这个回合里的消息由 `updateStreamedItem` 接走了(那条路不重建树),走到这里的一律是新消息。
+  // New message.
+  const base = finalizeOpenThinking(flatItems, at);
+  const newMsg: TranscriptMessage = foldMessageContent({
+    kind: 'message',
+    id,
+    seq: nextSeq(base),
+    role: event.role,
+    text: '',
+    ...(event.attachments?.length ? { attachments: event.attachments } : {}),
+    ...(event.files?.length ? { files: event.files } : {}),
+    ...(event.annotations?.length ? { annotations: event.annotations } : {}),
+    ...(event.revertAnchor ? { revertAnchor: event.revertAnchor } : {}),
+    ...(event.revertFiles ? { revertFiles: true as const } : {}),
+    // 只在**新建**这条消息时写:它说的是这条消息什么时候开始到的,后面的分片不该把它往后推。
+    ...(stampAt !== undefined ? { at: stampAt } : {}),
+  }, event);
+  return normalizeToolStructure([...base, newMsg], turnId);
+}
+
+function foldCompaction(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'compaction' }>,
+  turnId: string,
+  at: number
+): TranscriptItem[] {
+  const id = makeCompactionId(turnId, event.compactionId);
+  const base = finalizeOpenThinking(flatItems, at);
+  const idx = base.findIndex((it) => it.kind === 'compaction' && it.id === id);
+  if (idx >= 0) {
+    const row = base[idx] as TranscriptCompaction;
+    const updated: TranscriptCompaction = {
+      ...row,
+      // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
+      ...(event.status !== undefined ? { status: event.status } : {}),
+      // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
+      // 不带就保留已经拼好的,❌ 别把它清空。
+      ...(event.summary !== undefined ? { summary: event.summary } : {}),
+      // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
+      // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
+      ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+      ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
+      ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
+      ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+      ...(event.error !== undefined ? { error: event.error } : {}),
+    };
+    return normalizeToolStructure(
+      base.map((it, i) => (i === idx ? updated : it)),
+      turnId
+    );
+  }
+  const row: TranscriptCompaction = {
+    kind: 'compaction',
+    id,
+    seq: nextSeq(base),
+    compactionId: event.compactionId,
+    status: event.status ?? 'in_progress',
+    summary: event.summary ?? '',
+    startedAt: at,
+    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+    ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
+    ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
+    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+    ...(event.error !== undefined ? { error: event.error } : {}),
+  };
+  return normalizeToolStructure([...base, row], turnId);
+}
+
+function foldCompactionSummaryChunk(
+  items: TranscriptItem[],
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'compaction_summary_chunk' }>,
+  turnId: string
+): TranscriptItem[] {
+  const id = makeCompactionId(turnId, event.compactionId);
+  const idx = flatItems.findIndex((it) => it.kind === 'compaction' && it.id === id);
+  // 摘要先于边界到达是不该发生的顺序;真发生了就丢弃这一块,
+  // ❌ 别凭一块摘要凭空立一条「压缩过」——那会在没压缩的会话上画出一条线。
+  if (idx < 0) return items;
+  const row = flatItems[idx] as TranscriptCompaction;
+  return normalizeToolStructure(
+    flatItems.map((it, i) => (i === idx ? { ...row, summary: row.summary + event.text } : it)),
+    turnId
+  );
+}
+
+function foldContextReset(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'context_reset' }>,
+  turnId: string,
+  at: number,
+  stampAt: number | undefined
+): TranscriptItem[] {
+  const id = makeContextResetId(turnId);
+  const base = finalizeOpenThinking(flatItems, at);
+  if (base.some((it) => it.kind === 'context-reset' && it.id === id)) {
+    return normalizeToolStructure(base, turnId);
+  }
+  const row: TranscriptContextReset = {
+    kind: 'context-reset',
+    id,
+    seq: nextSeq(base),
+    reason: event.reason,
+    at: stampAt ?? at,
+  };
+  return normalizeToolStructure([...base, row], turnId);
+}
+
+function foldSessionNotice(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'session_notice' }>,
+  turnId: string,
+  at: number,
+  stampAt: number | undefined
+): TranscriptItem[] {
+  const base = finalizeOpenThinking(flatItems, at);
+  // 供应商提示每来一次是一件事(停了两条命令就是两行)⇒ id 带序号,❌ 按 code 并成一行。
+  const id = event.code === 'provider-notice'
+    ? `${makeSessionNoticeId(turnId, event.code)}:${nextSeq(base)}`
+    : makeSessionNoticeId(turnId, event.code);
+  if (base.some((it) => it.kind === 'session-notice' && it.id === id)) {
+    return normalizeToolStructure(base, turnId);
+  }
+  const row: TranscriptSessionNotice = {
+    kind: 'session-notice',
+    id,
+    seq: nextSeq(base),
+    code: event.code,
+    detail: event.detail,
+    ...(event.effectiveValue !== undefined ? { effectiveValue: event.effectiveValue } : {}),
+    ...(event.previousValue !== undefined ? { previousValue: event.previousValue } : {}),
+    ...(event.title !== undefined ? { title: event.title } : {}),
+    ...(stampAt !== undefined ? { at: stampAt } : {}),
+  };
+  return normalizeToolStructure([...base, row], turnId);
+}
+
+function foldSubagentDone(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'subagent_done' }>,
+  turnId: string,
+  at: number
+): TranscriptItem[] {
+  // owner 2026-09-06:「子智能体运行完你就当 toolcall 渲染就行了」——
+  // 派发一行、跑完另一行,两行都是工具调用。
+  //
+  // ⚠️ 这一行的 `toolCallId` 是**通知自己的**(`task-notification:<派发 id>`),
+  // ❌ 不复用派发那次调用的 id:复用了 fold 会把它认成同一次调用的更新,
+  // 「跑完了」又变回对派发行的一次状态改写 —— 那正是 owner 否掉的模型。
+  const base = finalizeOpenThinking(flatItems, at);
+  const toolCallId = `task-notification:${event.toolCallId}`;
+  const id = makeToolId(turnId, toolCallId);
+  const existing = base.find(
+    (item): item is ToolCallItem => isToolCallItem(item) && item.id === id
+  );
+  const next: ToolCallItem = {
+    ...(existing?.kind === 'subagent-done-tool-call' ? existing : {}),
+    kind: 'subagent-done-tool-call',
+    id,
+    seq: existing?.seq ?? nextSeq(base),
+    toolCallId,
+    launchToolCallId: event.toolCallId,
+    agentId: event.agentId,
+    // 名字由 reducer 从登记册查好塞进来;查不到就空串,行上落到通用词,❌ 不编。
+    title: event.name ?? '',
+    name: event.name ?? '',
+    // 通知到了,这次「调用」就完成了 —— 跑成/跑砸是它带回来的内容,写在 outcome 里。
+    // ❌ 不写成 status:'error':通用工具行会为它打 ❌,而行名已经说了「子智能体失败」
+    // (owner 2026-09-06)。
+    // 说「还在跑」的通知(供应商允许同一 task 通知多次)这一行也还在跑 —— 面板那张卡
+    // 靠它判要不要撤(见 subagent-roster `collectNotified`)。
+    status:
+      event.status === 'completed' || event.status === 'failed' || event.status === 'stopped'
+        ? 'done'
+        : 'running',
+    outcome:
+      event.status === 'failed' ? 'failed' : event.status === 'stopped' ? 'stopped' : 'completed',
+    ...(event.summary !== undefined ? { summary: event.summary } : {}),
+    // 它回给主智能体的正文(#5117):这一行是「它跑完了」这次调用,正文就是这次调用的
+    // 结果 —— 通用工具行展开后按 `outputText` 显示,与别的工具调用同一形态。
+    ...(event.outputText !== undefined ? { outputText: event.outputText } : {}),
+    ...(event.outputFile !== undefined ? { outputFile: event.outputFile } : {}),
+  };
+  return normalizeToolStructure(upsertToolCallItem(base, next), turnId);
+}
+
+function foldBackgroundCommandDone(
+  flatItems: TranscriptItem[],
+  event: Extract<FoldEvent, { kind: 'background_command_done' }>,
+  turnId: string,
+  at: number
+): TranscriptItem[] {
+  // 「后台命令跑完了」与「子智能体跑完了」同一形态:自己一行,❌ 不复用命令卡的 id
+  // (复用了就变回对命令卡的一次状态改写)。同一条命令的终态可能来两次(`stopped` 暂定后被
+  // `completed` 纠正),按 id 合并,后到的赢。
+  const base = finalizeOpenThinking(flatItems, at);
+  const toolCallId = `command-done:${event.toolCallId}`;
+  const id = makeToolId(turnId, toolCallId);
+  const existing = base.find(
+    (item): item is ToolCallItem => isToolCallItem(item) && item.id === id
+  );
+  const next: ToolCallItem = {
+    ...(existing?.kind === 'background-command-done-tool-call' ? existing : {}),
+    kind: 'background-command-done-tool-call',
+    id,
+    seq: existing?.seq ?? nextSeq(base),
+    toolCallId,
+    launchToolCallId: event.toolCallId,
+    title: event.name,
+    name: event.name,
+    // 通知到了,这次「调用」就完成了;跑成/跑砸写在 outcome 里(与 subagent-done 同一约定)。
+    status: 'done',
+    outcome: event.outcome,
+    ...(event.summary !== undefined ? { summary: event.summary } : {}),
+  } as ToolCallItem;
+  return normalizeToolStructure(upsertToolCallItem(base, next), turnId);
 }
 
 /**
