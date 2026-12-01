@@ -54,7 +54,7 @@ const REMOTE_DENIED_EXTENSIONS = /^extensions\.(bindSurface|retargetSurface|invo
 /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
 const REMOTE_DENIED_CHANNELS = new Set(['sessions.reportSessionsOnScreen']);
 
-export const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
+const remoteInvokePolicy: FrameInvokePolicy = (channel) => {
   const namespace = channel.split('.', 1)[0] ?? '';
   if (REMOTE_DENIED_NAMESPACES.has(namespace) || REMOTE_DENIED_CHANNELS.has(channel)) return false;
   if (namespace === 'app') return REMOTE_ALLOWED_APP.has(channel);
@@ -95,7 +95,7 @@ export const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
 let shellLookup: ((channel: string) => HostHandler | undefined) | null = null;
 
 /** 别的设备能问的那几条壳口(远端桌面经窗口问、手机经设备 RPC 问,同一个 handler)。 */
-export function remoteShellHandler(channel: string): HostHandler | undefined {
+function remoteShellHandler(channel: string): HostHandler | undefined {
   return REMOTE_SHELL_CHANNELS.has(channel) ? shellLookup?.(channel) : undefined;
 }
 
