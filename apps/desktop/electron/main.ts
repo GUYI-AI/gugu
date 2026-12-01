@@ -164,12 +164,7 @@ import {
 import {
   resolveGuguIds as resolveGuguIdsForInbox,
 } from '@gugu/core/local/agent/deviceCommandRuntime'
-import {
-  agentsWithInbox,
-  discloseInboxRowsFailed,
-  DisclosedFailure,
-  markInboxRowsRead,
-} from '@gugu/core/local/agent/agentInboxReader'
+import { agentsWithInbox } from '@gugu/core/local/agent/agentInboxReader'
 import '@shared/core/sessions/session-life' // load order only: used by ./local-session-actions
 import '@gugu/core/cloud/threadMessagesRest' // load order only: used by ./sessionpage/inbox-host
 // #4280 —— 壳的唯一 producer 住在这里,三条渠道都从它出字节。
@@ -179,10 +174,8 @@ import './sessionpage/task-card-first-turn' // load order only: used by ./sessio
 import './sessionpage/question-card' // load order only: used by ./sessionpage/question-card-store
 import './sessionpage/question-card-sync' // load order only: used by ./sessionpage/question-card-store
 import { startQuestionCardSync } from './sessionpage/question-card-store'
-import {
-  emdashAgentRegistry,
-  type LocalSessionPeer,
-} from './sessionpage/emdash-agent-registry'
+import './sessionpage/emdash-agent-registry' // load order only: used by ./sessionpage/life-source-host
+import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import {
   resolveSessionpageSessionPeers,
 } from './sessionpage/session-addressing'
