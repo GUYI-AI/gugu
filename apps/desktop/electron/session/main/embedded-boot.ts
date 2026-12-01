@@ -19,7 +19,7 @@ import { hasAgentInstallsInProgress } from './core/agents/install-progress-ledge
 // emdash-main-bridge.cjs with electron + native addons (better-sqlite3, node-pty, @parcel/watcher)
 // externalized (required at runtime).
 import { takeLastExit } from '../../foundation/lib/exit-reason'
-import { setGuguToolsOffReader } from '../../acp-engine-utils'
+import { setGuguToolsOffReader } from './core/mcp-library/gugu-tools-off'
 import { resumeHostUpdate } from './core/agent-status/resume-host-update'
 export { readCurrentActivityInput } from './core/sessions/session-activity-source'
 import { installActivityCollector } from '@main/core/activity/collector'
