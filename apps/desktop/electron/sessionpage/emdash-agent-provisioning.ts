@@ -1231,7 +1231,41 @@ function startCloudProvision(job: CloudProvisionJob): void {
   const startedAt = Date.now()
   cloudStateByAgent.set(job.guguAgentUserId, 'pending')
   const tracked = runCloudProvision(job, log, startedAt)
-    .catch((error: unknown) => failCloudProvision(job, log, startedAt, error))
+    .catch(async (error: unknown) => {
+      cloudStateByAgent.set(job.guguAgentUserId, 'failed')
+      pendingProvisionedEvents.delete(job.sessionId)
+      log.error(
+        {
+          sessionId: job.sessionId,
+          agentUserId: job.guguAgentUserId,
+          error: error instanceof Error ? error.message : String(error),
+          tookMs: Date.now() - startedAt,
+          withdrewLocalRow: job.provisionalLocalRow,
+        },
+        job.provisionalLocalRow
+          // #5419 会话本体照跑,但它此后没有 gugu 身份 —— ❌ 不留一个服务端查不到、却在名册里占着名字的联系人。
+          ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; the session keeps running without a gugu identity'
+          : '#5331 cloud identity provisioning failed — the session keeps running on its local identity; public-facing capabilities stay unavailable until the next start',
+      )
+      try {
+        await job.afterBinding
+        if (job.provisionalLocalRow) {
+          // 一次创建从用户视角是一个事务:公网身份没铸出来 ⇒ 这次创建没有产生 agent。
+          // identityRemoved:false —— 云端那一行**从来没存在过**,这不是删除,不立碑:
+          // 这条会话下次起来照常重新开户(「随后落地被接纳」的另一支)。
+          await releaseAgentLocalFootprint({ agentUserId: job.guguAgentUserId, identityRemoved: false, env: job.env })
+          // No cloud identity was created; withdraw the provisional binding rather than retaining it for Restore.
+          await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
+          withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
+        } else {
+          const current = (await listAgents(job.env, { includeGuests: true })).find((a) => a.gugu_user_id === job.guguAgentUserId)
+          await updateAgent({ guguUserId: job.guguAgentUserId }, {
+            cache: { ...(current?.cache ?? {}), [CLOUD_STATE_CACHE_KEY]: 'failed' },
+          }, job.env)
+        }
+      } catch { /* 名册写不进去就只剩日志 */ }
+      throw error
+    })
     .finally(() => {
       if (cloudWorkByAgent.get(job.guguAgentUserId) === tracked) cloudWorkByAgent.delete(job.guguAgentUserId)
     })
@@ -1331,47 +1365,6 @@ async function runCloudProvision(job: CloudProvisionJob, log: ReturnType<typeof 
   emitProvisioned(pending
     ? { ...pending, displayName: minted.displayName, ...renamed }
     : { sessionId: job.sessionId, agentUserId: job.guguAgentUserId, displayName: minted.displayName, chatId: '', ...renamed })
-}
-
-async function failCloudProvision(
-  job: CloudProvisionJob,
-  log: ReturnType<typeof createLogger>,
-  startedAt: number,
-  error: unknown,
-): Promise<never> {
-  cloudStateByAgent.set(job.guguAgentUserId, 'failed')
-  pendingProvisionedEvents.delete(job.sessionId)
-  log.error(
-    {
-      sessionId: job.sessionId,
-      agentUserId: job.guguAgentUserId,
-      error: error instanceof Error ? error.message : String(error),
-      tookMs: Date.now() - startedAt,
-      withdrewLocalRow: job.provisionalLocalRow,
-    },
-    job.provisionalLocalRow
-      // #5419 会话本体照跑,但它此后没有 gugu 身份 —— ❌ 不留一个服务端查不到、却在名册里占着名字的联系人。
-      ? '#5331/#5419 cloud identity provisioning failed — withdrawing the local row this creation pre-generated; the session keeps running without a gugu identity'
-      : '#5331 cloud identity provisioning failed — the session keeps running on its local identity; public-facing capabilities stay unavailable until the next start',
-  )
-  try {
-    await job.afterBinding
-    if (job.provisionalLocalRow) {
-      // 一次创建从用户视角是一个事务:公网身份没铸出来 ⇒ 这次创建没有产生 agent。
-      // identityRemoved:false —— 云端那一行**从来没存在过**,这不是删除,不立碑:
-      // 这条会话下次起来照常重新开户(「随后落地被接纳」的另一支)。
-      await releaseAgentLocalFootprint({ agentUserId: job.guguAgentUserId, identityRemoved: false, env: job.env })
-      // No cloud identity was created; withdraw the provisional binding rather than retaining it for Restore.
-      await removeAgents((agent) => agent.gugu_user_id === job.guguAgentUserId, job.env)
-      withdrawnIdentityBySession.set(job.sessionId, job.guguAgentUserId)
-    } else {
-      const current = (await listAgents(job.env, { includeGuests: true })).find((a) => a.gugu_user_id === job.guguAgentUserId)
-      await updateAgent({ guguUserId: job.guguAgentUserId }, {
-        cache: { ...(current?.cache ?? {}), [CLOUD_STATE_CACHE_KEY]: 'failed' },
-      }, job.env)
-    }
-  } catch { /* 名册写不进去就只剩日志 */ }
-  throw error
 }
 
 /**
