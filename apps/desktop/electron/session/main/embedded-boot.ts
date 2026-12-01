@@ -154,7 +154,8 @@ import { resolveAgentSessionProject } from '@main/core/projects/operations/resol
 import { resolveAssistantSessionWorkspace } from '@main/core/projects/operations/task-directory-workspace'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 export { setAssistantProjectCleanupOwner, runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
-import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils'
+import { persistedWorkspacePath, resolveSession, setWorkspaceRestorer } from '@main/core/projects/utils'
+import { workspaceBootstrapService } from './core/workspaces/workspace-bootstrap-service'
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { archiveSession } from '@main/core/sessions/archiveSession'
 import { getSessions } from '@main/core/sessions/getSessions'
@@ -487,6 +488,9 @@ export type SessionHostBootOptions = {
 export async function bootSessionHostCore(options: SessionHostBootOptions): Promise<void> {
   options = { ...options, hostIpc: withDatabaseActivity(options.hostIpc) }
   setHostIpc(options.hostIpc)
+  setWorkspaceRestorer((projectId, workspaceId) =>
+    workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
+  )
   agentHookService.setAuthExpiryWriter({
     mark: markAgentAuthExpired,
     clear: clearAgentAuthExpired,
