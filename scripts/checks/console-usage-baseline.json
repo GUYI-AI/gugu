@@ -66,11 +66,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/components/AgentTurnFailureBar.tsx",
-    "count": 2
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/src/components/AppErrorBoundary.tsx",
     "count": 1
   },
@@ -88,6 +83,11 @@
     "rule": "console-member",
     "file": "apps/desktop/src/components/SharePosterDialog.tsx",
     "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/src/components/agentStatus/AgentTurnFailureBar.tsx",
+    "count": 2
   },
   {
     "rule": "console-member",
