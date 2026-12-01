@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import type { StateAddress } from 'libsodium-wrappers'
-import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileResolver'
+import { FILE_CHUNK_BYTES, FileIntegrityError, requireFileRevision, type FileBytes, type FileRevision } from './fileRevision'
 
 // Versioned framing, not a cipher: libsodium supplies the nonce, authentication and stream state.
 const MAGIC = new TextEncoder().encode('GGFILE01')
