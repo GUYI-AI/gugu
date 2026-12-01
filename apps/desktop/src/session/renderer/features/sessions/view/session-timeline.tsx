@@ -70,7 +70,7 @@ function useSessionTimelineProjection<T>(
 const selectTurns = (turns: TimelineTurn[]) => turns;
 const selectHasTurns = (turns: TimelineTurn[]) => turns.length > 0;
 
-export function useSessionTimelineTurns(sessionId: string | undefined) {
+function useSessionTimelineTurns(sessionId: string | undefined) {
   return useSessionTimelineProjection(sessionId, selectTurns);
 }
 

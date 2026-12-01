@@ -44,7 +44,7 @@ import {
  * 「×0.7」/「×2.5」。倍率是相对值不是绝对积分数,取不到就返回 null —— 调用方省掉数字,
  * 但「按积分计费」照写:少一个倍率不该让一条目录条目看起来像不花钱。
  */
-export function formatCreditMultiplier(multiplier: number | null): string | null {
+function formatCreditMultiplier(multiplier: number | null): string | null {
   if (multiplier === null || !Number.isFinite(multiplier) || multiplier <= 0) return null;
   return `×${Number(multiplier.toFixed(2))}`;
 }
@@ -56,7 +56,7 @@ export function formatCreditMultiplier(multiplier: number | null): string | null
  * (粗体名 + 灰色小字),而第二行的职责正是「这条与别条的差别」。名字里再挂一个 `×0.7`
  * 等于把同一件事说两遍,还把粗体那行撑长。
  */
-export function platformOptionRowLabel(model: PlatformModelRow): string {
+function platformOptionRowLabel(model: PlatformModelRow): string {
   return model.displayName;
 }
 
@@ -71,7 +71,7 @@ export function platformOptionRowLabel(model: PlatformModelRow): string {
  * 倍率取不到就没有第二行(上游的 description 本来也是可选的),❌ 不猜一个数 ——
  * 「花不花积分」由组头承载,不靠这一行。
  */
-export function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
+function platformOptionRowDescription(model: PlatformModelRow): string | undefined {
   const multiplier = formatCreditMultiplier(model.creditMultiplier);
   return multiplier ? translateSessionMessage(PLATFORM_RATE_KEY, { multiplier }) : undefined;
 }
@@ -193,7 +193,7 @@ function decorate(
   };
 }
 
-export interface ComposerModelDecor {
+interface ComposerModelDecor {
   /**
    * 用户自己那档的**一级**组头,已翻好的成品串(如「你的 Codex 模型」)。
    *

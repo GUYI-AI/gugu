@@ -23,7 +23,7 @@ export function splitPath(filePath: string) {
 }
 
 /** 纯语义：把已知 fetch 失败映射成领域 kind。不成句、不读 locale、不认识 catalog。 */
-export function fetchErrorFailure(error: FetchError): GitFetchFailure {
+function fetchErrorFailure(error: FetchError): GitFetchFailure {
   return match<FetchError, GitFetchFailure>(error)
     .with({ type: 'no_remote' }, () => ({ kind: 'no-remote' }))
     .with({ type: 'auth_failed' }, (e): GitFetchFailure =>
@@ -38,7 +38,7 @@ export function fetchErrorFailure(error: FetchError): GitFetchFailure {
 }
 
 /** 渲染边界：领域 kind → catalog 外壳。 */
-export function describeGitFetchFailure(failure: GitFetchFailure, translate: Translate): string {
+function describeGitFetchFailure(failure: GitFetchFailure, translate: Translate): string {
   const machine = translate('git.machineLocal');
   switch (failure.kind) {
     case 'no-remote':

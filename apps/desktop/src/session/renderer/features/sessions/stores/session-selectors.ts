@@ -74,7 +74,7 @@ export function pageSessions(store: SessionPageStore): SessionStore[] {
   return Array.from(mgr.sessions.values()).sort((a, b) => compareByRecentActivity(stamp(a), stamp(b)));
 }
 
-export type SessionViewKind =
+type SessionViewKind =
   | 'missing'
   | 'project-mounting' // project is still opening — task data not yet available
   | 'project-error' // project failed to open

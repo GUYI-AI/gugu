@@ -37,7 +37,7 @@ export type PlatformModelCatalog = {
   catalogError: string | null;
 };
 
-export type PlatformModelCatalogState = PlatformModelCatalog & {
+type PlatformModelCatalogState = PlatformModelCatalog & {
   /** The catalog and what it rests on are read; while false `models` means nothing (❌ the harness route drawn, then replaced). */
   known: boolean;
   /** Read in this run (not the last run's snapshot) without a failure: an empty list here proves no retirement. */
@@ -67,9 +67,9 @@ export const NO_PLATFORM_CATALOG: PlatformModelCatalog = {
  */
 const CATALOG_TIMEOUT_MS = 8_000;
 /** A session's catalog entry (its preselection) is dropped this long after its last reader leaves. */
-export const SESSION_CATALOG_GC_MS = 5 * 60_000;
+const SESSION_CATALOG_GC_MS = 5 * 60_000;
 /** 这一侧问宿主没问到(IPC 失败 / 超时)。 */
-export const PLATFORM_CATALOG_RETRY_ERROR = guguCatalogReasonCode('host-not-ready');
+const PLATFORM_CATALOG_RETRY_ERROR = guguCatalogReasonCode('host-not-ready');
 
 /**
  * `catalogError` → 界面上那一句(按界面语言)+ 旁边给不给「重试」。
@@ -142,7 +142,7 @@ function parseModel(value: unknown): PlatformModelOption | null {
 }
 
 /** 跨进程边界的响应按不可信处理:形状不对的条目丢掉,而不是让 composer 崩在一个空字段上。 */
-export function parsePlatformModelCatalog(response: unknown): PlatformModelCatalog {
+function parsePlatformModelCatalog(response: unknown): PlatformModelCatalog {
   if (typeof response !== 'object' || response === null) return NO_PLATFORM_CATALOG;
   const raw = response as Record<string, unknown>;
   const models = Array.isArray(raw.models)

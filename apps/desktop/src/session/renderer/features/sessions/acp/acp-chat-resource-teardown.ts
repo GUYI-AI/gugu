@@ -1,4 +1,4 @@
-export interface RuntimeStoreLike {
+interface RuntimeStoreLike {
   readonly isTransient: boolean;
   dispose(): void;
 }

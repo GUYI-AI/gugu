@@ -42,7 +42,7 @@ export function describeImplicitProjectFailure(failure: unknown, translate: Tran
  * 在别的机器上准备项目失败:线上的事(那台机器的咕咕 server 太旧 / 此刻问不到)说成人话,
  * ❌ 把传输层的原文(英文的「连接已断开」之类)摆给人;那台机器自己答的失败照旧走上面那条。
  */
-export function describeMachineProjectFailure(failure: unknown, device: string, translate: Translate): string {
+function describeMachineProjectFailure(failure: unknown, device: string, translate: Translate): string {
   if (failure instanceof ImplicitSessionHomeProjectError) return describeImplicitProjectFailure(failure, translate);
   const code = remoteErrorCode(failure);
   if (code && TOO_OLD_CODES.has(code)) return translate('deviceScope.serverTooOld', { device });
@@ -50,7 +50,7 @@ export function describeMachineProjectFailure(failure: unknown, device: string, 
   return describeImplicitProjectFailure(failure, translate);
 }
 
-export type MachineCreateTarget = {
+type MachineCreateTarget = {
   deviceId: string;
   /** 那台机器上这个项目的本地项目(项目块定好的);缺省 = 那台机器的任务工作区。 */
   projectId?: string;

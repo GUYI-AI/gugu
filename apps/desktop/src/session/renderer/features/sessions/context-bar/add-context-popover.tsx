@@ -55,7 +55,7 @@ function CreatePromptRowView({ draft }: { draft: PromptDraft }) {
 }
 type AddContextPopoverSide = 'top' | 'bottom';
 
-export function ActionItemBaseRow({
+function ActionItemBaseRow({
   icon,
   label,
   text,
@@ -125,7 +125,7 @@ function PromptRowActions({
   );
 }
 
-export function ActionItemRow({
+function ActionItemRow({
   action,
   onEditPrompt,
   onDeletePrompt,
@@ -165,7 +165,7 @@ export function ActionItemRow({
   }
 }
 
-export interface AddContextPopoverProps {
+interface AddContextPopoverProps {
   actions: ContextAction[];
   disabled: boolean;
   /** 缺省 = 词表里那句「没有可加入的内容」。 */
