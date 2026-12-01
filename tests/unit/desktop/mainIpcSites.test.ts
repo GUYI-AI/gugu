@@ -13,6 +13,9 @@ const EXTRACTED: Record<string, string> = {
   registerSessionpageAgentIpcHandlers: './sessionpage-shell-ipc.ts',
   registerAppServicesIpcHandlers: './app-services-ipc.ts',
   registerAuthLinkIpcHandlers: './app-services-ipc.ts',
+  registerSessionpagePlatformIpcHandlers: './sessionpage-platform-ipc.ts',
+  registerClipboardNotificationIpcHandlers: './sessionpage-platform-ipc.ts',
+  registerDialogIpcHandlers: './sessionpage-platform-ipc.ts',
 }
 
 describe('main.ts IPC registration sites', () => {

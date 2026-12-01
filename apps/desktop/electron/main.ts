@@ -5,7 +5,6 @@ import { openTeamPaymentWindow } from './team-payment-window'
 import {
   releaseCustomModelForwarders,
   releaseConversionRouters,
-  sessionPlatformModel,
   emdashPlatformReleaseIntent,
   loadContextThreshold,
   loadCustomModels,
@@ -81,8 +80,7 @@ import {
   screen,
   desktopCapturer,
   systemPreferences,
-  webContents,
-  type OpenDialogOptions
+  webContents
 } from 'electron'
 import { listAgents, listDevices, listReapedAgents, provisionSessionpageAgentOneTrip, resolveMachineHardwareId, type DeviceTableClient, type RuntimeAuthProvider } from '@gugu/core'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
@@ -197,8 +195,6 @@ import {
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
   type SessionPromptDelivery,
-  setAccountAccessTokenReader,
-  setAccountFileResolver,
 } from './sessionpage/host-api/session-state'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import { createDeviceLinkHost } from './server/device-link-host'
@@ -247,7 +243,7 @@ import type { SessionMessage } from '@shared/core/sessions/sessions'
 import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
-import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageLeg } from './ipc-args'
+import { requiredIpcString, requiredSessionpageAgentId } from './ipc-args'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
   clearSessionpageSessionIntegrationOverridesForTest,
@@ -369,7 +365,7 @@ import {
   readLocalSessionInjectionAuditForTest,
   readLocalSessionDeliveryFailuresForTest,
 } from './sessionpage/local-session-delivery'
-import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, listPlatformModels, settleResidualPlatformModelAccess } from './model-access'
+import { assertAgentModelSelectionOpen, listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
   findInjectionContract,
   hasCredentialSink,
@@ -397,17 +393,12 @@ import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-sig
 import {
   SessionpagePlatformRecoveryCoordinator,
 } from './sessionpage/sessionpage-platform-recovery'
-import {
-  SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
-  sessionpagePlatformCatalog,
-  sessionpagePlatformGate,
-} from './sessionpage/sessionpage-platform-catalog'
+import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-catalog'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
-import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
 import { createSessionTitleNamer } from './session-title-namer'
-import { SESSION_TITLE_MODELS_CHANNEL } from '../src/session/shared/core/sessions/session-title-namer'
+import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import { platformWebSearchForSession } from './sessionpage/sessionpage-platform-search'
 import {
   claudeSessionDelivery,
@@ -2314,45 +2305,7 @@ function handleShellChannel(channel: string, handler: Parameters<typeof ipcMain.
   remoteShellHandlers.set(channel, handler)
 }
 
-// @@@2503 会话页 composer 的「咕咕提供的模型」分组。走通用 electronAPI.invoke(会话页渲染层与咕咕
-// 共用同一座桥),按将要启动的 provider 过滤,顺带回该会话的预选默认值。
-handleShellChannel(SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, async (_event, input: unknown) => {
-  const row = (input ?? {}) as { providerId?: unknown; surface?: unknown; sessionId?: unknown }
-  // The composer can ask for its first catalog before the device-runtime bootstrap reaches
-  // startDeviceRuntimeWhenRendererReady. Lazily create the same renderer-backed auth provider
-  // here so an early request cannot be cached as an empty catalog until the user changes agents.
-  const catalogAuthProvider = desktopAuthProvider()
-  return sessionpagePlatformCatalog({
-    authProvider: catalogAuthProvider,
-    providerId: requiredIpcString(row.providerId, 'providerId'),
-    surface: requiredSessionpageLeg(row.surface),
-    sessionId: typeof row.sessionId === 'string' ? row.sessionId : null,
-    sessionSelectionResolver: sessionPlatformModel,
-    env: process.env,
-  })
-})
-
-// 会话页一侧(App 文件、App 发消息)的账号令牌来源:与上面那个平台模型目录同一个 provider,❌ 不另造一条问法。
-setAccountAccessTokenReader(async () => {
-  const provider = desktopAuthProvider()
-  const auth = await provider.getAuth()
-  return auth?.accessToken ?? null
-})
-setAccountFileResolver(desktopFiles.resolveAccount, desktopFiles.publish, { knownFile: desktopFiles.knownVersion, forgetFile: desktopFiles.forgetFile })
-
-// #7337 设置页「用模型给会话起名」的候选:这个账号能在 Chat Completions 上用的在售平台模型(起名走的就是这条协议)。
-ipcMain.handle(SESSION_TITLE_MODELS_CHANNEL, async () => {
-  const models = await listPlatformModels(desktopAuthProvider())
-  return models
-    .filter((model) => model.enabled && !model.hidden && model.protocols.includes('openai-chat-completions'))
-    .map((model) => ({ id: model.id, displayName: model.displayName, requiresMembership: model.requiresMembership }))
-})
-
-// #7103 人点的重试:这条会话下一次签咕咕额度真去问一次(自动唤醒照旧被取票退避挡着)。
-handleShellChannel(SESSIONPAGE_PLATFORM_RETRY_CHANNEL, (_event, sessionId: unknown) => {
-  if (typeof sessionId !== 'string' || !sessionId.trim()) throw new Error('session id is required for a platform retry')
-  clearPlatformIssueBackoff(sessionId.trim())
-})
+registerSessionpagePlatformIpcHandlers({ handleShellChannel, desktopAuthProvider, desktopFiles })
 
 // 后端恢复(这个宿主的心跳失败过又答上,见 backendReachability):起不来、还压着消息的会话各自重来一次,
 // 先清它的取票退避 —— 和人点重试同一条路。没有窗口的宿主也一样。
@@ -2427,13 +2380,7 @@ handleShellChannel(SESSIONPAGE_SESSION_RELOAD_CHANNEL, async (_event, input: unk
   }
 })
 
-// @@@electron44-clipboard (#4394) — electron 44 起 clipboard.writeText 返回 Promise。
-// 必须 await 再 return true:否则 renderer 那句 await 会在剪贴板真正写好之前就拿到「成功」。
-ipcMain.handle('clipboard:write-text', async (_event, value: unknown) => {
-  await clipboard.writeText(typeof value === 'string' ? value : String(value ?? ''))
-  return true
-})
-ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))
+registerClipboardNotificationIpcHandlers({ showAppNotification })
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
 let adoptCloudTaskNames: (() => Promise<void>) | null = null
@@ -2667,24 +2614,7 @@ registerAccountSessionIpcHandlers({
   getLocalDeviceSelfSnapshot,
 })
 
-ipcMain.handle('dialog:select-file', async () => {
-  const options: OpenDialogOptions = { properties: ['openFile'] }
-  const result = mainWindow
-    ? await dialog.showOpenDialog(mainWindow, options)
-    : await dialog.showOpenDialog(options)
-  if (result.canceled) return null
-  return result.filePaths[0] ?? null
-})
-ipcMain.handle('dialog:select-directory', async () => {
-  const options: OpenDialogOptions = {
-    properties: ['openDirectory', 'createDirectory']
-  }
-  const result = mainWindow
-    ? await dialog.showOpenDialog(mainWindow, options)
-    : await dialog.showOpenDialog(options)
-  if (result.canceled) return null
-  return result.filePaths[0] ?? null
-})
+registerDialogIpcHandlers({ mainWindow: () => mainWindow })
 
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 // @@@5576 更新方式(product spec,owner 2026-09-13 改的是「下载」这一步):
