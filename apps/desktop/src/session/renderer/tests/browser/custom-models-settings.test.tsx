@@ -646,7 +646,9 @@ const refusedProbe = (refused?: CustomModelProtocolProbe['refused']): CustomMode
 async function fillRefused() {
   await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
   await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-refused');
-  await userEvent.fill(page.getByTestId('custom-model-name'), 'relay/model');
+  // The refused key leaves the list unread, so a new connection takes the model name typed by hand (gugu-dev#1969).
+  await userEvent.fill(page.getByRole('textbox', { name: translateSessionMessage('customModels.modelName'), exact: true }), 'relay/model');
+  await userEvent.click(page.getByRole('button', { name: translateSessionMessage('customModels.add'), exact: true }));
 }
 it('a refused key does not stop the save: it keeps the key, saves the path that answered 401 and marks it unverified', async () => {
   setLocalePreference('zh-CN');
