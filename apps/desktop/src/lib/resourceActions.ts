@@ -10,6 +10,7 @@ import { composeChatDraft, composeTaskDraft } from './composeDraft'
 import { pickDispatchTarget } from '@/components/chat/dispatchAsk'
 import { notify } from './notices'
 import { notifyCopied } from './copyFeedback'
+import { loadPhoneHost } from './phoneHost'
 
 /** One URL producer and one draft picker for every resource host; nothing is sent here. */
 export function resourceMenuItems(resource: ResourceContext) {
@@ -21,7 +22,7 @@ export async function runResourceAction(id: (typeof RESOURCE_ACTIONS)[number]['i
   try {
     const url = resource.target.kind === 'file' ? guguLink(resource.target)
       : platform.kind === 'electron' ? await (await import('@/session/renderer/lib/ipc')).rpc.extensions.resourceLink(resource.target)
-        : guguLink(resource.target, (await import('@/components/appSlot/phoneAppHost')).phoneLinkScheme())
+        : guguLink(resource.target, (await loadPhoneHost()).phoneLinkScheme())
     await platform.writeClipboardText(url)
     if (id === 'copy-resource-url') {
       notifyCopied(i18n.t('message.copied', { ns: 'messaging' }))
