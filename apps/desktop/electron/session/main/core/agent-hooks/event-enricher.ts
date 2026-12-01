@@ -9,7 +9,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import type { RawHookRequest } from './hook-server';
 import { learnHarnessConfigRoot } from './harness-config-roots';
 
-export type SessionContext = {
+type SessionContext = {
   sessionId: string;
   projectId: string;
   providerId: string;

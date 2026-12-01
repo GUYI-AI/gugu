@@ -10,7 +10,7 @@ import { log } from '@main/lib/logger';
 import { claudeReviewModelPolicy } from './claude-model-policy';
 import { forgetReviewRoute, reviewRouteAlias } from './review-routes';
 
-export { readUserModelAllowlist, type UserModelAllowlist } from './claude-model-policy';
+export { readUserModelAllowlist } from './claude-model-policy';
 
 type HostClaudeReviewInput = Omit<ClaudeReviewInput, 'preference' | 'connections'> & {
   env?: NodeJS.ProcessEnv;
