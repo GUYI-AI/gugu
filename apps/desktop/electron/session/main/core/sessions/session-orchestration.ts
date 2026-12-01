@@ -1362,6 +1362,26 @@ type AppSessionSpawnInput = AppSpawnAction['spawn'] & {
   prompt: string;
 };
 
+async function modelForAppSpawn(input: AppSessionSpawnInput) {
+  const requestedHarness = input.harness?.trim() || undefined;
+  const requestedModel = input.model?.trim() || undefined;
+  // A harness named is that one, offered here — as session_spawn takes it; none named is the new-session box's answer.
+  const memory = await newSessionMemory();
+  const provider = requestedHarness ? assertOfferedHarness(requestedHarness) : await newSessionEngine(memory);
+  // The box's shape on that engine's own legs; on the engine it last started, the model it started with.
+  const transport: SessionRuntime = input.transport
+    ?? (sessionpageLegFor(getPlugin(provider).capabilities.sessionBundle.sessionpage, sessionpageLegOfView(memory.sessionView)) === 'acp' ? 'acp' : 'pty');
+  await assertSpawnableSurface(provider, transport);
+  const last = !requestedHarness && memory.lastStarted?.provider === provider ? memory.lastStarted : null;
+  const selection = await spawnModelSelection(provider, transport, requestedModel, last);
+  return {
+    provider,
+    transport,
+    model: selection.kind === 'gugu' ? undefined : selection.model,
+    platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel || last ? null : undefined,
+  };
+}
+
 export function spawnSessionForApp(input: AppSessionSpawnInput & { device?: undefined }): Promise<SessionRow>;
 export function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }>;
 export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<SessionRow | { agentId: string }> {
@@ -1389,17 +1409,7 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     project ? (/[/\\~]/.test(project) ? { project_path: project } : { project_id: project }) : {},
     project ? `project ${project}` : 'this machine\'s home project',
   );
-  const requestedHarness = input.harness?.trim() || undefined;
-  const requestedModel = input.model?.trim() || undefined;
-  // A harness named is that one, offered here — as session_spawn takes it; none named is the new-session box's answer.
-  const memory = await newSessionMemory();
-  const provider = requestedHarness ? assertOfferedHarness(requestedHarness) : await newSessionEngine(memory);
-  // The box's shape on that engine's own legs; on the engine it last started, the model it started with.
-  const transport: SessionRuntime = input.transport
-    ?? (sessionpageLegFor(getPlugin(provider).capabilities.sessionBundle.sessionpage, sessionpageLegOfView(memory.sessionView)) === 'acp' ? 'acp' : 'pty');
-  await assertSpawnableSurface(provider, transport);
-  const last = !requestedHarness && memory.lastStarted?.provider === provider ? memory.lastStarted : null;
-  const selection = await spawnModelSelection(provider, transport, requestedModel, last);
+  const { provider, transport, model, platformModel } = await modelForAppSpawn(input);
   const row = await createChildSession({
     ledger,
     projectId,
@@ -1409,8 +1419,8 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     prompt,
     title: input.title,
     envelope: input.envelope,
-    model: selection.kind === 'gugu' ? undefined : selection.model,
-    platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel || last ? null : undefined,
+    model,
+    platformModel,
     ...(input.chat ? { birthGroup: { chatId: input.chat, asTask: false } } : {}),
     awaitStart: true,
     bindIdentityFirst: true,
@@ -1876,6 +1886,77 @@ function checkedMessage(
   return { targets, plan };
 }
 
+function currentRecipientNote(target: SessionRow) {
+  // Another recipient or source bookkeeping may have yielded since preflight.
+  // Check the committed row immediately before storing even a deferred message.
+  const current = db.select({ archivedAt: sessions.archivedAt, agentStatus: sessions.agentStatus }).from(sessions).where(eq(sessions.id, target.id)).get();
+  if (!current) throw new Error(`Session not found: ${target.id}`);
+  if (current.archivedAt) throw new SessionArchivedError();
+  return agentReceiptNote(sessionStatus({ ...target, ...current }));
+}
+
+function directDeliveryReceipt(
+  targetId: string,
+  result: Awaited<ReturnType<typeof sendMessage>>,
+  hasClientMessageId: boolean,
+  note: ReturnType<typeof agentReceiptNote>,
+): SessionDirectRecipientResult {
+  const admitted = result.status === 'delivered' || (hasClientMessageId && result.status === 'accepted');
+  // The receipt is the recipient queue's own: a durably queued message is queued, never a failure (a failure invites a
+  // resend, and a resend without a stable id is one more copy). A caller with its own stable id (the cloud's
+  // client_message_id) keeps its protocol: it holds the message pending until accepted and its resends dedupe here.
+  const queued = !admitted && result.status === 'queued' && !hasClientMessageId;
+  return {
+    to: encodeTypedId('session', targetId),
+    status: admitted ? 'delivered' : queued ? 'queued' : 'failed',
+    message_id: result.id,
+    ...(admitted || queued
+      ? (note ? { recipient_note: note } : {})
+      : {
+          error: result.status === 'outcome-unknown'
+            // 耐久收据停在 dispatching = **仍在飞**,不是失败。塌成 failed 会诱发重发,
+            // 所以它有自己的码;调用方要重试得先自己判幂等。
+            ? { code: 'SESSION_DIRECT_OUTCOME_UNKNOWN', message: 'delivery is still in flight — the durable receipt has not settled' }
+            : result.status === 'queued'
+              ? { code: 'SESSION_DIRECT_QUEUED', message: 'message is durably queued but has not been admitted' }
+              : { code: 'SESSION_DIRECT_DELIVERY_FAILED', message: `delivery ended in status ${result.status}` },
+        }),
+  };
+}
+
+function directDeliveryFailure(
+  targetId: string,
+  error: unknown,
+  recipients: readonly SessionDirectRecipientResult[],
+): SessionDirectRecipientResult {
+  // 本工具的合同是「每个收件人各自有一句判决」。所以**一旦有人已经收到,这个调用就不许再抛** ——
+  // 抛出去会把已投递的那几个连同它们的 message_id 一起丢掉,调用方无从知道谁收到了。
+  // 还没有人收到时照旧抛:那时没有要保护的部分结果,响亮失败更清楚。
+  if (error instanceof SessionDirectDeliveryError || error instanceof SessionArchivedError) {
+    return {
+      to: encodeTypedId('session', targetId),
+      status: 'failed',
+      error: { code: error.code, message: error.message },
+    };
+  }
+  if (!recipients.some((entry) => entry.status !== 'failed')) throw error;
+  return {
+    to: encodeTypedId('session', targetId),
+    status: 'failed',
+    error: { code: 'SESSION_DIRECT_HOST_ERROR', message: error instanceof Error ? error.message : String(error) },
+  };
+}
+
+function prepareDirectMessageText(action: Extract<SessionAction, { action: 'message' }>): string {
+  if (!action.text.trim()) throw new Error('message text is required');
+  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments);
+  if (!text) throw new Error('message text is required');
+  if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
+    throw new Error('message requires at least one session target');
+  }
+  return text;
+}
+
 async function sendSessionMessage(
   /** 本机发起方的会话 id;发起方在别的机器上时为 null(它不在本机的行里)。 */
   callerSessionId: string | null,
@@ -1887,12 +1968,7 @@ async function sendSessionMessage(
   signal?: AbortSignal,
 ): Promise<{ recipients: SessionDirectRecipientResult[] }> {
   signal?.throwIfAborted();
-  if (!action.text.trim()) throw new Error('message text is required');
-  const text = withSessionAttachments(withActivitySource(action.text.trim(), action.source_link), action.attachments);
-  if (!text) throw new Error('message text is required');
-  if (!Array.isArray(action.session_ids) || action.session_ids.length === 0) {
-    throw new Error('message requires at least one session target');
-  }
+  const text = prepareDirectMessageText(action);
   const { targets, plan } = checkedMessage(action, keyScope, rows, callerSessionId);
   const recipients: SessionDirectRecipientResult[] = [];
   for (const target of targets) {
@@ -1900,12 +1976,7 @@ async function sendSessionMessage(
     const messageId = action.client_message_id ?? sessionDirectMessageId(keyScope, target.id, action);
     try {
       if (action.source_link) await rememberActivitySource(target.id, action.source_link);
-      // Another recipient or source bookkeeping may have yielded since preflight.
-      // Check the committed row immediately before storing even a deferred message.
-      const current = db.select({ archivedAt: sessions.archivedAt, agentStatus: sessions.agentStatus }).from(sessions).where(eq(sessions.id, target.id)).get();
-      if (!current) throw new Error(`Session not found: ${target.id}`);
-      if (current.archivedAt) throw new SessionArchivedError();
-      const note = agentReceiptNote(sessionStatus({ ...target, ...current }));
+      const note = currentRecipientNote(target);
       // 附带:目标已经在运行中就当场按普通发送投出;否则存下来(不叫醒),等它进入运行中那一刻再投(session-deferred-messages.ts)。
       if (plan && 'defer' in plan && !sessionIsWorking(target.id)) {
         storeDeferredMessage({ sessionId: target.id, id: messageId, text: envelope(messageId, text), ...plan.defer });
@@ -1923,46 +1994,10 @@ async function sendSessionMessage(
         ...(signal ? { signal } : {}),
         ...(plan && 'queue' in plan ? { delivery: plan.queue } : {}),
       });
-      const admitted = result.status === 'delivered' || (action.client_message_id !== undefined && result.status === 'accepted');
-      // The receipt is the recipient queue's own: a durably queued message is queued, never a failure (a failure invites a
-      // resend, and a resend without a stable id is one more copy). A caller with its own stable id (the cloud's
-      // client_message_id) keeps its protocol: it holds the message pending until accepted and its resends dedupe here.
-      const queued = !admitted && result.status === 'queued' && action.client_message_id === undefined;
-      recipients.push({
-        to: encodeTypedId('session', target.id),
-        status: admitted ? 'delivered' : queued ? 'queued' : 'failed',
-        message_id: result.id,
-        ...(admitted || queued
-          ? (note ? { recipient_note: note } : {})
-          : {
-              error: result.status === 'outcome-unknown'
-                // 耐久收据停在 dispatching = **仍在飞**,不是失败。塌成 failed 会诱发重发,
-                // 所以它有自己的码;调用方要重试得先自己判幂等。
-                ? { code: 'SESSION_DIRECT_OUTCOME_UNKNOWN', message: 'delivery is still in flight — the durable receipt has not settled' }
-                : result.status === 'queued'
-                  ? { code: 'SESSION_DIRECT_QUEUED', message: 'message is durably queued but has not been admitted' }
-                  : { code: 'SESSION_DIRECT_DELIVERY_FAILED', message: `delivery ended in status ${result.status}` },
-            }),
-      });
+      recipients.push(directDeliveryReceipt(target.id, result, action.client_message_id !== undefined, note));
     } catch (error) {
       if (signal?.aborted) throw error;
-      // 本工具的合同是「每个收件人各自有一句判决」。所以**一旦有人已经收到,这个调用就不许再抛** ——
-      // 抛出去会把已投递的那几个连同它们的 message_id 一起丢掉,调用方无从知道谁收到了。
-      // 还没有人收到时照旧抛:那时没有要保护的部分结果,响亮失败更清楚。
-      if (error instanceof SessionDirectDeliveryError || error instanceof SessionArchivedError) {
-        recipients.push({
-          to: encodeTypedId('session', target.id),
-          status: 'failed',
-          error: { code: error.code, message: error.message },
-        });
-        continue;
-      }
-      if (!recipients.some((entry) => entry.status !== 'failed')) throw error;
-      recipients.push({
-        to: encodeTypedId('session', target.id),
-        status: 'failed',
-        error: { code: 'SESSION_DIRECT_HOST_ERROR', message: error instanceof Error ? error.message : String(error) },
-      });
+      recipients.push(directDeliveryFailure(target.id, error, recipients));
     }
   }
   return { recipients };
@@ -2235,6 +2270,57 @@ async function readSessionDetails(sessionIds: readonly string[], signal?: AbortS
   return result;
 }
 
+async function stopTargetSession(target: SessionRow, signal?: AbortSignal): Promise<SessionSnapshot> {
+  signal?.throwIfAborted();
+  await stopSessionTransport(target);
+  const { withdrawAll } = await import('../asks');
+  withdrawAll(target.id, 'agent-question');
+  signal?.throwIfAborted();
+  // #6095 —— 回执要是 stop **之后**的状态。两件事让它成立:
+  //   ① transport 那一步已经把「被打断」经状态写入者落了库(pty 在 stopSession 里、ACP 在
+  //      stopSessionTransport 里),所以这里重读的行不是调用瞬间的旧快照;
+  //   ② summaries 要读**真的那一份**。此前这里传 `{}`,于是 ACP 会话 stop 完永远回
+  //      `unknown` —— 那不是一个读数,是「我没读」披着读数的皮,而一毫秒后的 `session_get`
+  //      会对同一条会话给出另一个答案。
+  const [fresh, summaries] = await Promise.all([
+    projectSessionRows(target.projectId),
+    readAcpSessionSummaries(),
+  ]);
+  const refreshed = fresh.find((row) => row.id === target.id);
+  signal?.throwIfAborted();
+  if (!refreshed) throw new Error('session disappeared after stop');
+  return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
+}
+
+async function archiveTargetSession(
+  target: SessionRow,
+  action: Extract<SessionAction, { action: 'archive' }>,
+  signal?: AbortSignal,
+) {
+  // spec session-graph:agent 收起会话只有归档,走人在会话页点的同一个 `archiveSession`(范围 =
+  // 确认框里那个「连同子会话」勾选),人能在会话历史里恢复。归档不删 task 也不删工作目录,所以没有
+  // 「工作目录不许一个 task 都不剩」那道闸。❌ 给 agent 删除:删除永久、撤不回来,只归人(owner 2026-09-28)。
+  // with_children is that box; with live children under the target it has no default (archiving only the parent leaves them running without it).
+  if (action.with_children === undefined) {
+    const { members } = await familyOf(target.id);
+    if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);
+  }
+  signal?.throwIfAborted();
+  const withChildren = action.with_children === true;
+  const { archived, unreached } = await archiveSession(target.projectId, target.id, { withChildren, removeSocialIdentity: action.remove_social_identity });
+  signal?.throwIfAborted();
+  if (archived.length === 0) throw new Error('session is already archived');
+  return {
+    session_id: target.id,
+    archived: true,
+    with_children: withChildren,
+    // 清单是这一次真正收走的行(含别的机器上的),点名的那条在最后。
+    children_archived: archived.length - 1,
+    // 够不着的机器上由这棵树派出去的 child 原样留着,要说出来。
+    ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
+  };
+}
+
 /** 指名一条会话的动作。发起方在别的机器上时 session_id 必须给(children 省略 = 这台上挂在它下面的那些)。 */
 async function runTargetAction(
   caller: SessionRow | RemoteSessionCaller,
@@ -2270,52 +2356,9 @@ async function runTargetAction(
     return { ...snapshot(target, summaries, await sessionModel(target), await machineOutwardProjectIds()), preview: await sessionPreview(target.id) };
   }
 
-  if (action.action === 'stop') {
-    signal?.throwIfAborted();
-    await stopSessionTransport(target);
-    const { withdrawAll } = await import('../asks');
-    withdrawAll(target.id, 'agent-question');
-    signal?.throwIfAborted();
-    // #6095 —— 回执要是 stop **之后**的状态。两件事让它成立:
-    //   ① transport 那一步已经把「被打断」经状态写入者落了库(pty 在 stopSession 里、ACP 在
-    //      stopSessionTransport 里),所以这里重读的行不是调用瞬间的旧快照;
-    //   ② summaries 要读**真的那一份**。此前这里传 `{}`,于是 ACP 会话 stop 完永远回
-    //      `unknown` —— 那不是一个读数,是「我没读」披着读数的皮,而一毫秒后的 `session_get`
-    //      会对同一条会话给出另一个答案。
-    const [fresh, summaries] = await Promise.all([
-      projectSessionRows(target.projectId),
-      readAcpSessionSummaries(),
-    ]);
-    const refreshed = fresh.find((row) => row.id === target.id);
-    signal?.throwIfAborted();
-    if (!refreshed) throw new Error('session disappeared after stop');
-    return snapshot(refreshed, summaries, await sessionModel(refreshed), await machineOutwardProjectIds());
-  }
+  if (action.action === 'stop') return stopTargetSession(target, signal);
 
-  if (action.action === 'archive') {
-    // spec session-graph:agent 收起会话只有归档,走人在会话页点的同一个 `archiveSession`(范围 =
-    // 确认框里那个「连同子会话」勾选),人能在会话历史里恢复。归档不删 task 也不删工作目录,所以没有
-    // 「工作目录不许一个 task 都不剩」那道闸。❌ 给 agent 删除:删除永久、撤不回来,只归人(owner 2026-09-28)。
-    // with_children is that box; with live children under the target it has no default (archiving only the parent leaves them running without it).
-    if (action.with_children === undefined) {
-      const { members } = await familyOf(target.id);
-      if (members.length > 0) throw new Error(`session has ${members.length} child session(s): pass with_children=true to archive them with it, or with_children=false to archive only this one and leave them running, no longer listed under it`);
-    }
-    signal?.throwIfAborted();
-    const withChildren = action.with_children === true;
-    const { archived, unreached } = await archiveSession(target.projectId, target.id, { withChildren, removeSocialIdentity: action.remove_social_identity });
-    signal?.throwIfAborted();
-    if (archived.length === 0) throw new Error('session is already archived');
-    return {
-      session_id: target.id,
-      archived: true,
-      with_children: withChildren,
-      // 清单是这一次真正收走的行(含别的机器上的),点名的那条在最后。
-      children_archived: archived.length - 1,
-      // 够不着的机器上由这棵树派出去的 child 原样留着,要说出来。
-      ...(unreached.length > 0 ? { not_reached: unreached.map((machine) => machine.detail) } : {}),
-    };
-  }
+  if (action.action === 'archive') return archiveTargetSession(target, action, signal);
 
   // 不认识的动作名当场拒绝:没有落空的默认分支(此前落空的是 wait,删掉以后不能让归档接手)。
   throw new Error(`${(action as { action: string }).action} is not a session action`);
