@@ -56,6 +56,12 @@ import type {
 import * as styles from './prompt-editor.css';
 import { FileMark } from '../../../file-mark';
 
+function mentionPopupDescription(item: MentionItem, name: string, isStackedAgent: boolean, filePath?: string): string | undefined {
+  if (filePath !== undefined) return filePath;
+  if (item.role === 'agent') return isStackedAgent ? `${name}: agent` : undefined;
+  return item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined);
+}
+
 function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMentionIcon): ComboboxPopupItem {
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
   const name = item.name ?? item.label;
@@ -73,13 +79,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     // information and make same-name files look like duplicates.
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
-    description: isFile
-      ? filePath
-      : item.role === 'agent'
-      ? isStackedAgent
-        ? `${name}: agent`
-        : undefined
-      : item.description ?? item.role ?? (item.name && item.label !== item.name ? item.label : undefined),
+    description: mentionPopupDescription(item, name, isStackedAgent, filePath),
     stacked: isStackedAgent || isFile,
     descriptionMono: isStackedAgent || isFile,
   };
