@@ -726,15 +726,7 @@ export const extensionsController = createRPCController({
     }
   },
 
-  /**
-   * 首启默认组里还在路上的 App(161 10-16):群面板对它们会开的文件说「正在装好」。之后的变化推 firstRunArrivingChannel。
-   */
-  firstRunArriving: async () => {
-    const { firstRunArriving } = await import('./first-run-apps');
-    return { success: true as const, data: firstRunArriving() };
-  },
-
-  /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后,结果看 firstRunArriving。 */
+  /** 再装一次还没装上的那几个(有人打开了它们会开的文件):答在这一趟装完以后。 */
   retryFirstRun: async () => {
     try {
       const { runFirstRunApps } = await import('./first-run-apps');
