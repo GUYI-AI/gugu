@@ -21,7 +21,8 @@ env:
 jobs:
   # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
   # and every other test job run only when `full` is true: on workflow_dispatch, and on PRs that
-  # change CI, the toolchain, dependencies, repository scripts, test configuration or the e2e specs.
+  # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
+  # e2e specs.
   # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
   # Manual diagnostic runs always build and test everything.
   changes:
@@ -77,9 +78,9 @@ jobs:
               esac
               tests=true
               build=true
-              # CI, toolchain, dependency, script and test-configuration changes run every job.
+              # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.
               case "$file" in
-                .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)
+                .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|apps/desktop/native/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)
                   full=true
                   ;;
               esac

@@ -51,8 +51,11 @@ describe('PR macOS path classification', () => {
     expect(classify([file])).toEqual({ ...allBuilds, tests: 'true', full: 'true' })
   })
 
-  it('a nested lockfile is a full run that requires Mac without adding Android', () => {
-    expect(classify(['apps/desktop/session-tooling/node-deps/package-lock.json']))
+  it.each([
+    'apps/desktop/session-tooling/node-deps/package-lock.json', 'apps/desktop/native/mac-helper/Sources/GuguMacHelper/main.swift',
+    'apps/desktop/native/projection-media/encoder.go', 'apps/desktop/native/projection-media/node/host.mjs',
+  ])('%s is a full run that requires Mac without adding Android', file => {
+    expect(classify([file]))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true' })
   })
 
@@ -71,7 +74,7 @@ describe('PR macOS path classification', () => {
   )
 
   it.each([
-    'apps/desktop/src/App.tsx', 'apps/desktop/native/addon.cc', 'vite.config.mts', 'electron-builder.cjs',
+    'apps/desktop/src/App.tsx', 'apps/desktop/nativeBridge.ts', 'vite.config.mts', 'electron-builder.cjs',
     'build-resources/icon.icns', 'apps/mobile/src/main.ts', 'capacitor.config.ts', 'tests/unit/desktop/example.test.ts',
   ])('%s runs the unit shards and builds nothing on a pull request', file => {
     expect(classify([file])).toEqual({ ...noBuilds, tests: 'true', full: 'false' })
@@ -80,16 +83,16 @@ describe('PR macOS path classification', () => {
   it('keeps the per-file build rules on a full run', () => {
     expect(classify(['apps/mobile/src/main.ts', 'scripts/ci/check-verdict.mts']))
       .toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'true', tests: 'true', full: 'true' })
-    expect(classify(['apps/desktop/native/addon.cc', 'tests/e2e/ci/local/next.spec.ts']))
+    expect(classify(['apps/desktop/native/projection-media/flv.go', 'tests/e2e/ci/local/next.spec.ts']))
       .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true' })
   })
 
   it('preserves documentation skips and combines mixed file lists', () => {
     expect(classify(['README.md', 'docs/guide.txt', '.github/actions/README.md']))
       .toEqual({ ...noBuilds, tests: 'false', full: 'false' })
-    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/addon.cc', 'apps/mobile/src/main.ts', '.github/README.md']))
+    expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
       .toEqual({ ...noBuilds, tests: 'true', full: 'false' })
-    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/addon.cc', 'apps/mobile/src/main.ts', 'pnpm-lock.yaml']))
+    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/projection-media/flv.go', 'apps/mobile/src/main.ts']))
       .toEqual({ ...allBuilds, tests: 'true', full: 'true' })
   })
 

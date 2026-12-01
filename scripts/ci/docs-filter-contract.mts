@@ -3,12 +3,13 @@ import { isDeepStrictEqual } from 'node:util'
 type Parsed = ReturnType<typeof JSON.parse>
 
 // Paths whose change makes a pull request run every job (`full=true`): CI, toolchain, dependencies,
-// repository scripts and their tests (the tooling project), test configuration and the e2e specs.
+// native code (Swift helper, Go media), repository scripts and their tests (the tooling project), test
+// configuration and the e2e specs.
 // Other source PRs run Source checks and the unit shards only.
 // The classifier below embeds this list verbatim, and fullRunDue() reads it, so the two cannot drift.
 export const FULL_RUN_PATTERNS: readonly string[] = [
   '.github/*', '.node-version', '.npmrc', 'package.json', '*/package.json', '*/package-lock.json',
-  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/*', 'scripts/*', 'tests/unit/scripts/*',
+  'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/*', 'apps/desktop/native/*', 'scripts/*', 'tests/unit/scripts/*',
   'vitest.config.ts', 'playwright.config.mts', 'tests/e2e/*',
 ]
 
@@ -43,7 +44,7 @@ export const DOCS_CLASSIFIER_RUN = [
   "    esac",
   "    tests=true",
   "    build=true",
-  "    # CI, toolchain, dependency, script and test-configuration changes run every job.",
+  "    # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.",
   "    case \"$file\" in",
   `      ${FULL_RUN_PATTERNS.join('|')})`,
   "        full=true",
