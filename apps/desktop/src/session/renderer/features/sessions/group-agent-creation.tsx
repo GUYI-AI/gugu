@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
-import { ArrowLeft, ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
+import { ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
 import { useReplica } from '@/lib/replica';
@@ -17,6 +17,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { composerDrafts } from './composer-drafts';
 import { implicitSessionHome } from './implicit-session-home-project';
 import { NewSessionComposer } from './new-session-page';
+import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
 import { sessionComposerDockedWidthClassName } from './session-composer-styles';
 import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
@@ -143,15 +144,9 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
 
   return (
     <section data-testid="group-agent-creation" className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-end">
-      <button
-        type="button"
-        className="pointer-events-auto absolute start-2 top-1 inline-flex h-6 items-center gap-1 rounded-md px-2 text-[length:var(--font-body)] text-(--em-foreground-muted) hover:bg-(--em-surface-base-hover)"
-        onClick={() => setComposerVerb(chatId, null)}
-      ><ArrowLeft size={14} />{translate('groupAgent.back')}</button>
       <div className="bg-[linear-gradient(to_bottom,transparent,var(--em-surface-base)_34%)] px-4 pb-2 pt-[clamp(32px,11vh,96px)]">
         <div className={sessionComposerDockedWidthClassName}>
           <div className="mb-[clamp(12px,4.6vh,42px)] text-center">
-            <span aria-hidden="true" className="mx-auto mb-[18px] block size-2.5 rounded-full bg-(--em-foreground) ring-[6px] ring-(--em-surface-base-hover)" />
             <h2 className="text-[22px] font-semibold leading-[30px]">{translate('groupAgent.title')}</h2>
             <p className="mt-2 text-sm leading-[22px] text-(--em-foreground-muted)">{translate('groupAgent.description')}</p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -246,6 +241,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
               <NewSessionComposer
                 draftKey={draftKey}
                 placeholder={translate('groupAgent.placeholder')}
+                verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
                 taskChatId={chatId}
                 birthChatId={chatId}
                 workspaceId={choice?.workspaceId ?? null}
