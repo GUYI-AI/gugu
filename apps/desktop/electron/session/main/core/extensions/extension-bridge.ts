@@ -2728,96 +2728,7 @@ export function registerExtensionBridge(): void {
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(extensionProgramNotifiedChannel, { extensionId, server, method: notification.method, ...params });
   });
-  ipcMain.handle(
-    EXTENSION_BRIDGE_CHANNEL,
-    async (event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> => {
-      const request = (raw ?? {}) as ExtensionBridgeRequest;
-      const method = typeof request.method === 'string' ? request.method : '';
-      const args = (request.args ?? {}) as Record<string, unknown>;
-
-      // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
-      if (method === 'modalHost') {
-        try {
-          const modal = appModals.get(String(args.id ?? ''));
-          if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
-          switch (args.type) {
-            case 'bind': {
-              if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
-              const source = modal.binding;
-              const child = webContents.fromId(args.webContentsId);
-              if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
-                throw new Error('The App modal and its opener must be in the same window');
-              }
-              appModals.bind(modal.id, args.webContentsId);
-              try {
-                await bindExtensionSurface({
-                  webContentsId: args.webContentsId, extensionId: source.extensionId,
-                  tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
-                  workspace: source.workspace,
-                  conversation: source.conversation,
-                  ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
-                  ...(source.widget ? { widget: source.widget } : {}),
-                  ...(source.itemId ? { itemId: source.itemId } : {}),
-                  ...(source.filePath ? { filePath: source.filePath } : {}),
-                  operator: source.operator, modal: { id: modal.id, data: modal.options.data },
-                });
-              } catch (error) {
-                await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
-                throw error;
-              }
-              break;
-            }
-            case 'dismiss':
-              await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
-              break;
-            case 'focus':
-              if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
-              if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
-              break;
-            default: throw new Error('Unknown modal host action');
-          }
-          return { ok: true, value: undefined };
-        } catch (error) { return failure('host', 'modalHost', error); }
-      }
-
-      // Identity from the session the call arrived on. Everything else in the
-      // payload is data an untrusted page chose.
-      const extensionId = extensionIdForSession(event.sender.session);
-      if (!extensionId) {
-        return denied('This surface is not an App surface');
-      }
-      // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
-      const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
-      if (documentWatches) {
-        const contents = webContents.fromId(event.sender.id);
-        if (contents) observeDocument(contents);
-      }
-
-      // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
-      // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
-      if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
-        return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
-      }
-      // A person's task shortcut belongs to the binding at admission. Runtime startup
-      // calls may wait below; a click must never borrow a task bound after it arrived.
-      if (method === 'taskMessage') {
-        const atClick = bindings.get(event.sender.id);
-        if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
-          return denied('A task message needs a page bound when the click arrives');
-        }
-        return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
-      }
-      // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
-      // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
-      if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
-      if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
-      const binding = bindings.get(event.sender.id);
-      if (!binding || binding.extensionId !== extensionId) {
-        return { ok: false, code: 'failed', message: 'This page is not bound yet' };
-      }
-      return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
-    }
-  );
+  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleExtensionBridgeCall);
   // The theme a page loads in, for its first paint (EXTENSION_THEME_CHANNEL): what its context will say. The page is
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
@@ -2825,6 +2736,101 @@ export function registerExtensionBridge(): void {
     const own = bindings.get(event.sender.id)?.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
+}
+
+async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
+  const request = (raw ?? {}) as ExtensionBridgeRequest;
+  const method = typeof request.method === 'string' ? request.method : '';
+  const args = (request.args ?? {}) as Record<string, unknown>;
+
+  // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
+  if (method === 'modalHost') return await answerModalHost(event, args);
+
+  // Identity from the session the call arrived on. Everything else in the
+  // payload is data an untrusted page chose.
+  const extensionId = extensionIdForSession(event.sender.session);
+  if (!extensionId) {
+    return denied('This surface is not an App surface');
+  }
+  // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
+  const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
+  if (documentWatches) {
+    const contents = webContents.fromId(event.sender.id);
+    if (contents) observeDocument(contents);
+  }
+
+  // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
+  // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
+  if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
+    return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
+  }
+  // A person's task shortcut belongs to the binding at admission. Runtime startup
+  // calls may wait below; a click must never borrow a task bound after it arrived.
+  if (method === 'taskMessage') {
+    const atClick = bindings.get(event.sender.id);
+    if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
+      return denied('A task message needs a page bound when the click arrives');
+    }
+    return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
+  }
+  // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
+  // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
+  if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
+  if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
+  const binding = bindings.get(event.sender.id);
+  if (!binding || binding.extensionId !== extensionId) {
+    return { ok: false, code: 'failed', message: 'This page is not bound yet' };
+  }
+  return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
+}
+
+async function answerModalHost(event: IpcMainInvokeEvent, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  try {
+    const modal = appModals.get(String(args.id ?? ''));
+    if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
+    switch (args.type) {
+      case 'bind':
+        await bindAppModalPage(modal, args);
+        break;
+      case 'dismiss':
+        await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
+        break;
+      case 'focus':
+        if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
+        if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
+        break;
+      default: throw new Error('Unknown modal host action');
+    }
+    return { ok: true, value: undefined };
+  } catch (error) { return failure('host', 'modalHost', error); }
+}
+
+async function bindAppModalPage(
+  modal: ReturnType<typeof appModals.get>, args: Record<string, unknown>,
+): Promise<void> {
+  if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
+  const source = modal.binding;
+  const child = webContents.fromId(args.webContentsId);
+  if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
+    throw new Error('The App modal and its opener must be in the same window');
+  }
+  appModals.bind(modal.id, args.webContentsId);
+  try {
+    await bindExtensionSurface({
+      webContentsId: args.webContentsId, extensionId: source.extensionId,
+      tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
+      workspace: source.workspace,
+      conversation: source.conversation,
+      ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
+      ...(source.widget ? { widget: source.widget } : {}),
+      ...(source.itemId ? { itemId: source.itemId } : {}),
+      ...(source.filePath ? { filePath: source.filePath } : {}),
+      operator: source.operator, modal: { id: modal.id, data: modal.options.data },
+    });
+  } catch (error) {
+    await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
 }
 
 /** Test seam: read a binding without going through Electron. */
