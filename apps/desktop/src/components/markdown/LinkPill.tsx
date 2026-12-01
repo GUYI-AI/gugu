@@ -13,14 +13,14 @@ import { GroupFileName } from './GroupFileName'
 import { MentionPill } from './MentionPill'
 import { linkPillTarget } from './linkPills'
 import { conversationLink, groupFileLink, parseShortRef } from '@gugu/core/shared/ui/guguLink'
-import type { MessageItem } from '@gugu/core/shared/types/chat'
+import type { Device, MessageItem } from '@gugu/core/shared/types/chat'
 import { messagesByIdPrefix } from '../../lib/messageIdPrefix'
 import { shownMemberName } from '../../lib/memberFallbackName'
 import type { DisplayIdentity } from '../../lib/displayIdentity'
 import { followLink } from '../../lib/guguLinks'
 import { DropdownMenu, MenuItem } from '../ui/Menu'
 import { Bot, ListChecks, MessageSquare, Reply, User, Users } from '@/lib/icons'
-import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices } from '../../session/shared/remote-sessions/session-directory'
+import { deviceSessionsOf, directoryRows, unreadDevices, useDeviceSessions, useDirectoryDevices, type DeviceSessions } from '../../session/shared/remote-sessions/session-directory'
 import { idPrefixMatches } from '@gugu/core/shared/idPrefix'
 import { RowHoverCardController } from '../ui/rowHoverCardController'
 import { useChatPreviewHover } from '../chatPreviewHover'
@@ -185,6 +185,21 @@ function ChatPill({ href, onClick, children, rest, chatId, messageId }: DrawProp
   </>
 }
 
+/** SessionPill's read of the session directory: the sessions its link names, and whether that is still being read. */
+function sessionLinkListing(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>, short: boolean, sessionId: string) {
+  const rows = directoryRows(devices, live)
+  // Only the short form is a prefix: a link names its session whole.
+  const found = (short ? idPrefixMatches(sessionId, rows, (row) => row.session.conversationId).map(([, row]) => row) : rows.filter((row) => row.session.conversationId === sessionId))
+    .map(({ deviceId, session }): SessionLinkSubject => {
+      // Where it runs, as the directory knows it: its workspace, else its project's folder on that machine.
+      const device = devices.find((row) => row.device_id === deviceId)
+      const project = device ? deviceSessionsOf(device, live).projects.find((row) => row.id === session.projectId) : undefined
+      return { id: session.conversationId, title: session.title, deviceId, deviceLabel: device?.label ?? deviceId, workspacePath: session.cwd, projectPath: project?.path }
+    })
+  // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
+  return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
+}
+
 /**
  * A session (a task), by its link or `session:<id or prefix>`: the task mark and its title. Found where a click finds it:
  * the account's session directory (every machine's list, this computer's included — the one remote hosts and the task
@@ -196,19 +211,7 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
   const { t } = useTranslation('messaging')
   const devices = useDirectoryDevices()
   const short = parseShortRef(href) !== null
-  const listed = useDeviceSessions((live) => {
-    const rows = directoryRows(devices, live)
-    // Only the short form is a prefix: a link names its session whole.
-    const found = (short ? idPrefixMatches(sessionId, rows, (row) => row.session.conversationId).map(([, row]) => row) : rows.filter((row) => row.session.conversationId === sessionId))
-      .map(({ deviceId, session }): SessionLinkSubject => {
-        // Where it runs, as the directory knows it: its workspace, else its project's folder on that machine.
-        const device = devices.find((row) => row.device_id === deviceId)
-        const project = device ? deviceSessionsOf(device, live).projects.find((row) => row.id === session.projectId) : undefined
-        return { id: session.conversationId, title: session.title, deviceId, deviceLabel: device?.label ?? deviceId, workspacePath: session.cwd, projectPath: project?.path }
-      })
-    // No machines yet: the account's device list has not arrived (it always holds this one), so nothing was read.
-    return { found, reading: found.length === 0 && (devices.length === 0 || unreadDevices(devices, live).length > 0) }
-  })
+  const listed = useDeviceSessions((live) => sessionLinkListing(devices, live, short, sessionId))
   // A Ctrl/Cmd-click opens it beside what the screen view shows, as every link and row does (Markdown's besideLink).
   const open = (id: string, beside = false) => followLink({ kind: 'session', sessionId: id, ...(beside ? { beside: true as const } : {}) })
   // The one session it names shows its identity card on hover (no native tooltip over it); several have no card.
