@@ -91,10 +91,7 @@ function splitTools(items: readonly ToolNode[], anchor: string, suffix: string):
   }
 }
 
-/** A new history seed or an unrelated active turn is not a receipt for this input. */
-function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): PendingPrompt['nativeEcho'] {
-  const deliveryIds = prompt.received ? sourceMessageIds(prompt.text) : [];
-  const baseline = new Set((prompt.baselineMessageIds ?? []).map(nativeMessageKey));
+function pendingEchoAnchor(prompt: PendingPrompt, turns: readonly TranscriptTurn[], baseline: ReadonlySet<string>): number {
   let anchor = turns.findIndex(turn => turn.id === prompt.afterTurnId);
   // Persisting a runtime turn renumbers its display prefix. Its native user identity remains the same anchor.
   if (anchor < 0 && prompt.afterTurnId !== undefined) {
@@ -102,24 +99,39 @@ function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly Transcript
       if (turn.items.some(item => item.kind === 'message' && item.role === 'user' && baseline.has(nativeMessageKey(item.id)))) anchor = index;
     });
   }
-  const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
+  return anchor;
+}
+
+function normalizedPromptText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function matchesPendingEcho(
+  prompt: PendingPrompt, item: TranscriptTurn['items'][number], deliveryIds: string[],
+  baseline: ReadonlySet<string>, anchor: number, index: number,
+): boolean {
+  if (item.kind !== 'message' || item.role !== 'user') return false;
+  if (prompt.nativeEcho) return nativeMessageKey(item.id) === nativeMessageKey(prompt.nativeEcho.itemId);
+  if (item._meta?.guguClientMessageId === prompt.id) return true;
+  if (item.id === prompt.id || (prompt.id.length >= 16 && item.id.includes(prompt.id))) return true;
+  if (deliveryIds.length) {
+    const nativeIds = new Set(sourceMessageIds(item.text));
+    if (deliveryIds.every(id => nativeIds.has(id))) return true;
+  }
+  if (baseline.has(nativeMessageKey(item.id))) return false;
+  if (normalizedPromptText(item.text) !== normalizedPromptText(prompt.text)) return false;
+  // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
+  return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
+}
+
+/** A new history seed or an unrelated active turn is not a receipt for this input. */
+function findPendingPromptEcho(prompt: PendingPrompt, turns: readonly TranscriptTurn[]): PendingPrompt['nativeEcho'] {
+  const deliveryIds = prompt.received ? sourceMessageIds(prompt.text) : [];
+  const baseline = new Set((prompt.baselineMessageIds ?? []).map(nativeMessageKey));
+  const anchor = pendingEchoAnchor(prompt, turns, baseline);
   let echo: PendingPrompt['nativeEcho'];
   turns.forEach((turn, index) => turn.items.forEach(item => {
-    const matches = () => {
-      if (item.kind !== 'message' || item.role !== 'user') return false;
-      if (prompt.nativeEcho) return nativeMessageKey(item.id) === nativeMessageKey(prompt.nativeEcho.itemId);
-      if (item._meta?.guguClientMessageId === prompt.id) return true;
-      if (item.id === prompt.id || (prompt.id.length >= 16 && item.id.includes(prompt.id))) return true;
-      if (deliveryIds.length) {
-        const nativeIds = new Set(sourceMessageIds(item.text));
-        if (deliveryIds.every(id => nativeIds.has(id))) return true;
-      }
-      if (baseline.has(nativeMessageKey(item.id))) return false;
-      if (flat(item.text) !== flat(prompt.text)) return false;
-      // Sender and host clocks are independent. An empty baseline anchors a first input before the first turn.
-      return prompt.afterTurnId === undefined ? baseline.size === 0 : anchor >= 0 && index > anchor;
-    };
-    if (matches()) echo = { turnId: turn.id, itemId: item.id };
+    if (matchesPendingEcho(prompt, item, deliveryIds, baseline, anchor, index)) echo = { turnId: turn.id, itemId: item.id };
   }));
   return echo;
 }
@@ -167,21 +179,28 @@ export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: Pendin
   let items = [...active.items];
   const inserted = new Map<string, string>();
   for (const input of waiting) {
-    const boundary = input.position && `${input.position.turnId ?? ''}\0${input.position.afterItemId ?? ''}`;
-    const position = positionInTurn(input.position, active);
-    const anchor = boundary !== undefined ? inserted.get(boundary) ?? position?.afterItemId : undefined;
-    const offset = position ? (anchor ? items.findIndex(item => item.id === anchor) + 1 : 0) : items.length;
-    const groupIndex = anchor && offset === 0 ? items.findIndex(item => item.kind === 'tool-group'
-      && splitTools(item.children, anchor, input.id)) : -1;
-    const group = items[groupIndex];
-    if (group?.kind === 'tool-group') {
-      const split = splitTools(group.children, anchor!, input.id)!;
-      items = [...items.slice(0, groupIndex), { ...group, children: split.before }, ...pendingPromptTurn(input).items,
-        ...(split.after.length ? [{ ...group, id: `${group.id}@${input.id}`, children: split.after }] : []), ...items.slice(groupIndex + 1)];
-    } else items = [...items.slice(0, offset), ...pendingPromptTurn(input).items, ...items.slice(offset)];
-    if (boundary !== undefined) inserted.set(boundary, input.id);
+    items = insertActiveInput(items, input, active, inserted);
   }
   return { ...active, items };
+}
+
+function insertActiveInput(
+  items: TranscriptTurn['items'][number][], input: PendingPrompt, active: TranscriptTurn, inserted: Map<string, string>,
+): TranscriptTurn['items'][number][] {
+  const boundary = input.position && `${input.position.turnId ?? ''}\0${input.position.afterItemId ?? ''}`;
+  const position = positionInTurn(input.position, active);
+  const anchor = boundary !== undefined ? inserted.get(boundary) ?? position?.afterItemId : undefined;
+  const offset = position ? (anchor ? items.findIndex(item => item.id === anchor) + 1 : 0) : items.length;
+  const groupIndex = anchor && offset === 0 ? items.findIndex(item => item.kind === 'tool-group'
+    && splitTools(item.children, anchor, input.id)) : -1;
+  const group = items[groupIndex];
+  if (group?.kind === 'tool-group') {
+    const split = splitTools(group.children, anchor!, input.id)!;
+    items = [...items.slice(0, groupIndex), { ...group, children: split.before }, ...pendingPromptTurn(input).items,
+      ...(split.after.length ? [{ ...group, id: `${group.id}@${input.id}`, children: split.after }] : []), ...items.slice(groupIndex + 1)];
+  } else items = [...items.slice(0, offset), ...pendingPromptTurn(input).items, ...items.slice(offset)];
+  if (boundary !== undefined) inserted.set(boundary, input.id);
+  return items;
 }
 
 /** A native echo can exist while its receipt is unknown. Decorate it once instead of adding a second bubble. */
@@ -190,17 +209,32 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
 } {
   if (!incoming.length) return { committed, active, waiting: incoming };
   const all = [...committed, ...(active ? [active] : [])];
-  const bindings = new Map<string, PendingPrompt>();
-  const waiting: PendingPrompt[] = [];
   const remembered = rememberedEchoes(incoming, cache);
+  const native = nativeInputTurns(all, active, cache);
+  const { bindings, waiting } = bindIncomingInputs(incoming, all, native, remembered);
+  const { inserted, remaining } = placeWaitingInputs(waiting, committed);
+  if (!bindings.size && !inserted.size) return { committed, active, waiting };
+  const decorate = (turn: TranscriptTurn) => decorateInputTurn(turn, active, inserted, bindings, cache);
+  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+}
+
+function nativeInputTurns(all: readonly TranscriptTurn[], active: TranscriptTurn | null, cache?: PendingMessageProjectionCache) {
   // Committed native messages are immutable. Do not reparse their full envelopes for every streaming token.
-  const native = all.map(turn => {
+  return all.map(turn => {
     const previous = turn === active ? undefined : cache?.get(turn);
     const messages = previous?.native ?? turn.items.flatMap(item => item.kind === 'message' && item.role === 'user'
       ? [{ item, sourceIds: new Set(sourceMessageIds(item.text)) }] : []);
     if (turn !== active && !previous?.native) cache?.set(turn, { inputs: [], turn, ...previous, native: messages });
     return { turn, messages };
   });
+}
+
+function bindIncomingInputs(
+  incoming: readonly PendingPrompt[], all: readonly TranscriptTurn[], native: ReturnType<typeof nativeInputTurns>,
+  remembered: ReturnType<typeof rememberedEchoes>,
+) {
+  const bindings = new Map<string, PendingPrompt>();
+  const waiting: PendingPrompt[] = [];
   for (const input of incoming) {
     const ids = input.received ? sourceMessageIds(input.text) : [];
     const known = input.nativeEcho ?? remembered?.get(input.id) ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
@@ -208,6 +242,10 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); remembered?.set(input.id, match); }
     else if (!known) waiting.push(input);
   }
+  return { bindings, waiting };
+}
+
+function placeWaitingInputs(waiting: readonly PendingPrompt[], committed: readonly TranscriptTurn[]) {
   // A turn can finish before the provider echoes its injected message. Keep the same boundary
   // when it moves into the committed tier, rather than returning all its tools to the old head.
   const inserted = new Map<TranscriptTurn, PendingPrompt[]>();
@@ -218,26 +256,29 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     inserted.set(target, [...(inserted.get(target) ?? []), input]);
     return false;
   });
-  if (!bindings.size && !inserted.size) return { committed, active, waiting };
-  const decorate = (turn: TranscriptTurn): TranscriptTurn => {
-    const added = inserted.get(turn) ?? [];
-    const inputs = [...turn.items.map(item => bindings.get(`${turn.id}\0${item.id}`)), ...added];
-    const previous = turn === active ? undefined : cache?.get(turn);
-    if (previous && previous.inputs.length === inputs.length && previous.inputs.every((input, index) => input === inputs[index])) return previous.turn;
-    let changed = false;
-    const items = turn.items.map((item, index) => {
-      const input = inputs[index];
-      // A native user input is positive delivery evidence, even when its turn ended in an error.
-      if (!input?.delivery || input.delivery.state === 'unknown') return item;
-      changed = true;
-      return { ...item, sendStatus: input.delivery };
-    });
-    const decorated = changed ? { ...turn, items } : turn;
-    const result = added.length ? activeTurnWithInputs(decorated, null, added)! : decorated;
-    if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
-    return result;
-  };
-  return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+  return { inserted, remaining };
+}
+
+function decorateInputTurn(
+  turn: TranscriptTurn, active: TranscriptTurn | null, inserted: Map<TranscriptTurn, PendingPrompt[]>,
+  bindings: Map<string, PendingPrompt>, cache?: PendingMessageProjectionCache,
+): TranscriptTurn {
+  const added = inserted.get(turn) ?? [];
+  const inputs = [...turn.items.map(item => bindings.get(`${turn.id}\0${item.id}`)), ...added];
+  const previous = turn === active ? undefined : cache?.get(turn);
+  if (previous && previous.inputs.length === inputs.length && previous.inputs.every((input, index) => input === inputs[index])) return previous.turn;
+  let changed = false;
+  const items = turn.items.map((item, index) => {
+    const input = inputs[index];
+    // A native user input is positive delivery evidence, even when its turn ended in an error.
+    if (!input?.delivery || input.delivery.state === 'unknown') return item;
+    changed = true;
+    return { ...item, sendStatus: input.delivery };
+  });
+  const decorated = changed ? { ...turn, items } : turn;
+  const result = added.length ? activeTurnWithInputs(decorated, null, added)! : decorated;
+  if (turn !== active) cache?.set(turn, { inputs, turn: result, native: previous?.native });
+  return result;
 }
 
 /** The cache's remembered echoes, created on first use and pruned to the inputs still incoming. */
