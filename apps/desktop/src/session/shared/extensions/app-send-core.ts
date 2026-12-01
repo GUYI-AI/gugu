@@ -2,7 +2,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { stringifyMention } from '@gugu/session-shared/markdown';
 import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
-import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
+import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
 
 /**
  * `gugu.dispatch` (15, app-dispatch-core.ts): what the call is, where it goes and what goes — the same on the desktop
@@ -325,6 +325,23 @@ export interface AppDispatchPlatform extends AppSendPlatform {
   };
 }
 
+async function pickInSheet(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, text: string, visible: boolean): Promise<DispatchPicked> {
+  const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
+  if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
+  const { token, userId } = await platform.account();
+  const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
+  // The person is not among whom they hand it to: a whisper to oneself is refused.
+  const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
+  return platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+}
+
+async function draftIntoChat(platform: AppDispatchPlatform, call: DispatchCall, here: DispatchHere, to: NonNullable<DispatchPicked>['to'] | null, text: string): Promise<{ to: DispatchTarget }> {
+  const composed = await composeInChat(platform, { text, chat: to && 'chat' in to ? to.chat : undefined, refs: call.refs, images: call.images });
+  const detail = here.conversation && composed.chatId === here.conversation.files ? { ...composed, chatId: here.conversation.chat } : composed;
+  await platform.draftInChat(detail);
+  return { to: { chat: detail.chatId } };
+}
+
 /**
  * `gugu.dispatch(text, options)`, after the door: the target named, or picked by the person in the platform's sheet
  * (which shows the text, every pill and the target, and lets them change the text — it goes as theirs), then the one
@@ -346,13 +363,7 @@ export async function dispatchFromApp(
   let namedByCall = to !== null;
   // A draft of pills goes into their chat's composer: the refs name the place, as they always did.
   if (!to && !(call.draft && named(call.refs))) {
-    const offers = dispatchOffers(call, { inChat: here.chat !== null, agents: platform.agents !== undefined });
-    if (offers.length === 0) throw new AppSendError('not-found', 'Nothing here to hand it to: name a target (to)');
-    const { token, userId } = await platform.account();
-    const pills = named(call.refs) ? (await pillsOf(token, refsOf(call.refs))).pills.map((pill) => pill.label) : [];
-    // The person is not among whom they hand it to: a whisper to oneself is refused.
-    const chat = here.chat && { ...here.chat, members: (here.readMembers ? await here.readMembers() : here.chat.members).filter((member) => member.id !== `user:${userId}`) };
-    const picked = await platform.pick({ draft: call.draft, offers, text, pills, chat, preselect: here.preselect, ...(call.draft && here.local ? { local: here.local } : {}), ...(here.spawnOn !== undefined ? { spawnOn: here.spawnOn } : {}), visible });
+    const picked = await pickInSheet(platform, call, here, text, visible);
     if (!picked) return { cancelled: true };
     ({ to, visible } = picked);
     namedByCall = false;
@@ -366,10 +377,7 @@ export async function dispatchFromApp(
   };
   if (call.draft) {
     if (to && 'agent' in to) return { to: { agent: await agents().draft(agentOf(to), text) } };
-    const composed = await composeInChat(platform, { text, chat: to && 'chat' in to ? to.chat : undefined, refs: call.refs, images: call.images });
-    const detail = here.conversation && composed.chatId === here.conversation.files ? { ...composed, chatId: here.conversation.chat } : composed;
-    await platform.draftInChat(detail);
-    return { to: { chat: detail.chatId } };
+    return draftIntoChat(platform, call, here, to, text);
   }
   if (!to) throw new AppSendError('invalid', 'Say whom: to { chat, member }, { agent } or { new: true }');
   if ('member' in to) {
