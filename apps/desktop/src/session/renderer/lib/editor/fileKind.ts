@@ -90,11 +90,6 @@ export function getFileKind(filePath: string): Exclude<ManagedFileKind, 'too-lar
   return 'text';
 }
 
-/** True for file kinds that default to rendered/preview mode. */
-export function isPreviewableKind(kind: ManagedFileKind): boolean {
-  return kind === 'svg' || kind === 'markdown' || kind === 'html' || kind === 'csv';
-}
-
 /**
  * True for kinds whose renderer goes and fetches its own bytes(#5269)。
  *

@@ -15,10 +15,6 @@ type SlotsContextValue = {
   pageView: ViewId | null;
 };
 
-export type WrapParamsContextValue = {
-  wrapParams: Record<string, unknown>;
-};
-
 export function useWorkspaceSlots(): SlotsContextValue {
   return useObserver(() => {
     const viewId = appState.navigation.currentViewId;
