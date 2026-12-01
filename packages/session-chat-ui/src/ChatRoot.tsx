@@ -47,7 +47,6 @@ import type { ChatContext } from './chat-context';
 import { buildActiveLayout } from './chat-root/active-tier';
 import { buildCommittedTier, type CommittedBuild } from './chat-root/committed-tier';
 import { createComposerLayout } from './chat-root/composer-layout';
-import { itemScrollTarget } from './core/scroll-to-item';
 import { collectSubagentRoster } from './lib/subagent-roster';
 import type { ChatCommands, ScrollToItemOptions } from './commands';
 import { DebugContext } from './components/contexts/debug-context';
@@ -67,9 +66,12 @@ import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
 import { mountViewport } from './chat-root/viewport-mount';
 import { renderViewport } from './chat-root/viewport-render';
+import {
+  createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage, sameScrollMode,
+  scrollItemEdgeIndex, scrollViewportToBottom, scrollViewportToItem, scrollViewportToTop,
+} from './chat-root/viewport-scroll';
 import { genericEstimate } from './core/layout/generic-estimate';
-import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitReservedHeight } from './core/units';
+import { keepUnchangedUnits, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
@@ -388,7 +390,7 @@ export function ChatRoot(props: ChatRootProps) {
   const segmentCtx = (active = false) => segmentCtxFor(props.context, state(), caches(), active,
     active ? latestTurnId() : committedLatestTurnId());
 
-  let itemScrollGeneration = 0;
+  const itemScrollEpoch = createItemScrollEpoch(state);
   // The plain per-frame state (chat-root/frame-state.ts, one field per former `let`). Declared here, before the
   // committed-tier computation below, which clears `frame.pendingSizeDeltas` on its first, synchronous run.
   const frame: FrameState = {
@@ -410,7 +412,7 @@ export function ChatRoot(props: ChatRootProps) {
     lastActiveUserVisible: undefined,
     lastLayout: null,
   };
-  onCleanup(() => { itemScrollGeneration++; });
+  onCleanup(itemScrollEpoch.invalidate);
   // An incremental append only reads the new tail's fold keys. Keep the full
   // fold snapshot reactive so older headers still rebuild their hidden rows.
   const committedFolds = createMemo(() => viewState().snapshot());
@@ -449,7 +451,7 @@ export function ChatRoot(props: ChatRootProps) {
   createComputed(on(committedBuild, (build, previous) => {
     if (!build) return;
     if (previous?.state === build.state && !build.reseed) return;
-    if (previous?.state !== build.state) itemScrollGeneration++;
+    if (previous?.state !== build.state) itemScrollEpoch.invalidate();
     else {
       keepReadingAnchor(previous, build);
       const m = untrack(anchor);
@@ -801,124 +803,20 @@ export function ChatRoot(props: ChatRootProps) {
     return itemBlockInView(units(), idx, virt, st, vh, pt);
   }
 
-  // ── Scroll intent (ScrollMode) ────────────────────────────────────────────
-  //
-  // A declarative intent loaded from ChatState on mount/swap and persisted back
-  // ── Scroll anchor (event-sourced intent) ─────────────────────────────────
-  //
-  // `anchor` is the single source of truth for scroll intent. It changes only
-  // on named events: user scroll (readPhase), expand/collapse, send, host
-  // setScrollMode, scrollToBottom/scrollToItem. It is NEVER re-derived from
-  // geometry on idle frames — that feedback loop is what caused scroll jumps.
-  //
-  // `expectedScrollTop` tracks the last value we wrote so readPhase can tell
-  // a real user scroll (st !== expected) from an idle frame or our own write
-  // (st === expected). Deterministic; replaces the old microtask-fragile counter.
-
-  // Structural equality for the anchor signal. Avoids JSON.stringify allocations
-  // on every setAnchor call (which happens on every user scroll tick).
-  const sameScrollMode = (a: ScrollMode, b: ScrollMode): boolean => {
-    if (a.kind !== b.kind) return false;
-    if (a.kind === 'anchor' && b.kind === 'anchor') {
-      return a.itemId === b.itemId && a.edge === b.edge && a.offset === b.offset;
-    }
-    return true; // both 'tail'
-  };
-
-  // Seeded from the current model's persisted intent (may be default 'tail').
-  const [anchor, setAnchorSignal] = createSignal<ScrollMode>(untrack(state).scroll.get(), {
-    equals: sameScrollMode,
+  // The persisted scroll intent changes on reader or host actions. Frame geometry projects it.
+  const scrollGeometry = { frame, scroller: () => scrollEl, state, virt, padTop, padBottom, maxScrollTop };
+  const { anchor, setAnchorSignal, setAnchor, writeScrollTop, projectAnchor } = createViewportIntent({
+    ...scrollGeometry, props, canvas: () => canvasEl, contentH, viewHeight, unitIndexOf, activityLaneRanges,
+    requestFrame: () => scheduler.request(),
   });
 
-  // Persist intent to ChatState and update the local signal atomically.
-  const setAnchor = (m: ScrollMode) => {
-    frame.activityCollapse = null;
-    setAnchorSignal(m);
-    state().scroll.set(m);
-  };
-
-  const writeScrollTop = (top: number) => {
-    if (!scrollEl) return;
-    // Synchronously update canvas height so scrollTop is never clamped: every
-    // caller may be running before this frame's commit() has grown the canvas.
-    if (canvasEl) canvasEl.style.height = `${contentH()}px`;
-    // Clamp arithmetically: the canvas now has contentH(), so maxScrollTop()
-    // matches what the browser would compute. Avoiding the read-back (scrollEl.scrollTop
-    // after the write) eliminates the forced layout reflow that the read-back caused. Safe because
-    // USER_SCROLL_EPSILON filters any sub-pixel divergence in readPhase.
-    const clamped = Math.max(0, Math.min(top, maxScrollTop()));
-    scrollEl.scrollTop = clamped;
-    frame.expectedScrollTop = clamped;
-    frame.aboveResidue = 0;
-    // Arm the scheduler so the write phase re-derives the visible set for the
-    // new scroll position (the scroll event may not fire for programmatic sets).
-    scheduler.request();
-  };
-
-  // O(1) lookup: first unit index for the given itemId.
-  // Committed tier uses committedIndexById (maintained in lock-step with
-  // committedUnits()); active tier falls back to a small linear scan
-  // (activeTurn is always short — typically ≤ 5 units per streaming turn).
-  // Called from projectAnchor every frame when intent is 'anchor', and from
-  // lastUserUnitIdx. Declared as a function (not const) so it is hoisted and
-  // accessible from memos created earlier in the component body.
+  // Hoisted for the latest user row memo, created earlier in the component.
   function firstUnitIndexOf(id: string): number {
-    const committedIdx = committedBuild()!.indexById.get(id);
-    if (committedIdx !== undefined) return committedIdx;
-    const active = untrack(activeUnits);
-    const base = committedUnits().length;
-    for (let i = 0; i < active.length; i++) {
-      if (unitContainsItem(active[i], id)) return base + i;
-    }
-    return -1;
+    return firstScrollUnitIndex(id, committedBuild, committedUnits, activeUnits);
   }
-
   function unitIndexOf(id: string, edge: 'top' | 'bottom' = 'top'): number {
-    let i = firstUnitIndexOf(id);
-    if (i < 0 || edge === 'top') return i;
-    // Bottom anchors refer to the whole source item, including every unit.
-    const us = units();
-    while (us.at(i + 1)?.itemId === id) i++;
-    return i;
+    return scrollItemEdgeIndex(firstUnitIndexOf(id), id, edge, units);
   }
-
-  // The ONE function that writes scrollTop. writeScrollTop flushes canvas height
-  // first so the browser never clamps scrollTop to a stale (outgoing) canvas
-  // height — this is the root cause of "open at top after tab switch".
-  const projectAnchor = (m: ScrollMode) => {
-    if (!scrollEl) return;
-
-    if (m.kind === 'anchor') {
-      const i = unitIndexOf(m.itemId, m.edge);
-      if (i >= 0) {
-        const rowTop = virt.top(i) + padTop();
-        const offset = m.offset;
-        if (frame.activityCollapse) {
-          // The reader's row holds still through the content-height tween, including offscreen children.
-          const collapse = frame.activityCollapse, lane = activityLaneRanges().find(lane => lane.id === collapse.id);
-          if (!(collapse.model === state() && collapse.itemId === m.itemId && m.edge === 'top' && lane)
-            || virt.top(lane.end) - virt.top(lane.index + 1) < 0.5) frame.activityCollapse = null;
-        }
-        const target =
-          m.edge === 'top' ? rowTop + offset : rowTop + virt.size(i) - viewHeight() + padBottom() + offset;
-        const next = Math.max(0, Math.min(target, maxScrollTop()));
-        // Sub-pixel no-op guard: if the settle correction is smaller than 1 px
-        // (anchor already matches the current position), skip the write so the
-        // browser thumb is never perturbed by a near-zero adjustment.
-        // Compare against expectedScrollTop (our last written value) rather than
-        // reading scrollEl.scrollTop to preserve the no-DOM-read-in-write-phase
-        // invariant established by Option B.
-        if (Math.abs(next - frame.expectedScrollTop) < 1) return;
-        writeScrollTop(next);
-        return;
-      }
-      return; // Reconciliation can temporarily hide a reading anchor; it cannot authorize following.
-    }
-    // Tail intent alone authorizes following content growth.
-    if (props.stickToBottom !== false) {
-      writeScrollTop(maxScrollTop());
-    }
-  };
 
   // ── Per-frame height coalescing ───────────────────────────────────────────
   // queueTotalFlush, onHeightChanged, applyAboveCompensation and shiftScrollBy live in chat-root/height-coalesce.ts.
@@ -1185,38 +1083,9 @@ export function ChatRoot(props: ChatRootProps) {
     else cancelPrefetch();
   });
 
-  // ── Scroll helpers ────────────────────────────────────────────────────────
-  const doScrollToTop = (opts?: { behavior?: ScrollBehavior }) => {
-    const el = scrollEl;
-    if (!el) return;
-    const firstUnit = units().at(0);
-    if (firstUnit) {
-      setAnchor({ kind: 'anchor', itemId: firstUnit.itemId, edge: 'top', offset: -padTop() });
-    }
-    if (opts?.behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = 0;
-      el.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      writeScrollTop(0);
-    }
-  };
-
-  const doScrollToBottom = (opts?: { behavior?: ScrollBehavior }) => {
-    const el = scrollEl;
-    if (!el) return;
-    const target = maxScrollTop();
-    setAnchor({ kind: 'tail' });
-    // Already there: no animation. A smooth scroll of zero length still opened the settle window, and the rows of the
-    // send that asked for it (the composer returns the reader to the end) waited it out below the view, ~120 ms.
-    if (opts?.behavior === 'smooth' && target - el.scrollTop > SCROLL_END_EPSILON_PX) {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = target;
-      el.scrollTo({ top: target, behavior: 'smooth' });
-    } else {
-      writeScrollTop(target);
-    }
-  };
+  const scrollActions = { ...scrollGeometry, units, setAnchor, writeScrollTop, itemScrollEpoch };
+  const doScrollToTop: EngineControls['scrollToTop'] = (opts) => scrollViewportToTop(scrollActions, opts);
+  const doScrollToBottom: EngineControls['scrollToBottom'] = (opts) => scrollViewportToBottom(scrollActions, opts);
 
   const committedViewerInput = createMemo(() => latestViewerInput(projectedCommitted(), props.context.selfIdentity()?.userId));
   createEffect(() => {
@@ -1234,81 +1103,8 @@ export function ChatRoot(props: ChatRootProps) {
     });
   });
 
-  const doScrollToItem = (id: string, opts?: ScrollToItemOptions) => {
-    const el = scrollEl;
-    if (!el) return;
-    const targetState = state(), generation = ++itemScrollGeneration;
-    const ownsScroll = () => generation === itemScrollGeneration && state() === targetState;
-
-    const us = units();
-    let unitIdx = -1;
-    for (let i = 0; i < us.length; i++) {
-      if (unitContainsItem(us.at(i), id)) {
-        unitIdx = i;
-        break;
-      }
-    }
-    if (unitIdx < 0) return;
-
-    let itemTotalH = 0;
-    for (let i = unitIdx; i < us.length; i++) {
-      if (!unitContainsItem(us.at(i), id)) break;
-      itemTotalH += virt.size(i);
-    }
-
-    const idx = unitIdx;
-    const rowH = itemTotalH;
-
-    const align = opts?.align ?? 'start';
-    const extraOffset = opts?.offset ?? 0;
-    const behavior = opts?.behavior ?? 'auto';
-
-    const computeTarget = () => itemScrollTarget({ rowTop: virt.top(idx) + padTop(), rowHeight: rowH,
-      viewportHeight: Math.max(0, el.clientHeight - padBottom()), align, offset: extraOffset });
-
-    const t0 = computeTarget();
-    if (us.at(idx)?.children) requestAnimationFrame(() => {
-      if (!ownsScroll()) return;
-      const step = Array.from(el.querySelectorAll<HTMLElement>('[data-process-step]')).find(node => node.dataset.itemId === id);
-      const viewport = step?.closest<HTMLElement>('[data-slot="conversation-process-steps"]');
-      if (step && viewport) {
-        viewport.scrollTop += step.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-        viewport.dispatchEvent(new Event('scroll'));
-      }
-    });
-
-    // Keep the requested reading edge anchored. End alignment follows the
-    // measured composer height when its draft or attachments resize the slot.
-    const anchorUnit = us.at(idx);
-    if (anchorUnit) {
-      const newOffset = t0 - (virt.top(idx) + padTop());
-      setAnchor({
-        kind: 'anchor',
-        itemId: anchorUnit.itemId,
-        edge: align === 'end' ? 'bottom' : 'top',
-        offset: align === 'end' ? extraOffset : newOffset,
-      });
-    }
-
-    if (behavior === 'smooth') {
-      frame.smoothScrolling = true;
-      frame.smoothScrollTarget = t0;
-      el.scrollTo({ top: t0, behavior: 'smooth' });
-    } else {
-      writeScrollTop(t0);
-      requestAnimationFrame(() => {
-        if (!ownsScroll()) return;
-        const t1 = computeTarget();
-        writeScrollTop(t1);
-      });
-    }
-  };
-
-  // An older page is one more rebuild of the committed tier, like any other prepend or seed: the rebuild reseeds the
-  // virtualizer by row identity and moves the scroll offset with the reader's row (@@@rebuild-moves-with-reader).
-  const doLoadOlder = (turns: TranscriptTurn[]) => {
-    if (turns.length > 0) state().transcript.history.prepend(turns);
-  };
+  const doScrollToItem: EngineControls['scrollToItem'] = (id, opts) => scrollViewportToItem(scrollActions, id, opts);
+  const doLoadOlder: EngineControls['loadOlder'] = (turns) => prependOlderPage(state, turns);
 
   // ── Snapshot / restore helpers ────────────────────────────────────────────
   //
