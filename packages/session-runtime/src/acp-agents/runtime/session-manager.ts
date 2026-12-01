@@ -50,7 +50,7 @@ import {
   RECENT_ACTION_WINDOW_MS,
 } from '@gugu/session-core/acp';
 import { applyStartupSettings, chooseStartupSetting, type StartupSettingsDeps } from './startup-settings';
-import type { Result } from '@gugu/session-shared';
+import type { Lease, Result } from '@gugu/session-shared';
 import { ok, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
 import { acquireAsResult } from '@gugu/session-wire/util';
@@ -71,11 +71,12 @@ import {
   makeAcpConnectionKey,
   type AcpConnectionContext,
   type AcpConnectionSource,
+  type PooledAcpProcess,
 } from '../connection/source';
 import { SessionCell, type AcpChatHistory } from '../session/cell';
 import { pendingPermissionWaits } from '../session/permission-broker';
 import { classifyTurnFailure } from '../session/turn-failure';
-import type { LiveSettingApplyResult, SessionCellCallbacks, TurnEnvelope } from '../session/cell-deps';
+import type { LiveSettingApplyResult, SessionCellCallbacks, SessionCellDeps, TurnEnvelope } from '../session/cell-deps';
 import { historyUnknownReason } from './history-recovery';
 import {
   createAcpSessionLiveHost,
@@ -104,6 +105,47 @@ export type { HistoryPage } from './session-manager-record';
 
 /** 流式正文的显示节拍(毫秒):一拍里的改动合成一次推送。 */
 const TRANSCRIPT_TICK_MS = 100;
+
+type StartupProgram = {
+  providerSessionId: AcpStartInput['providerSessionId'];
+  sessionProgram: string | null;
+  contextResetReason: string | null;
+};
+
+type StartupFork = {
+  behavior: IAcpBehavior;
+  resolveForkSource: IAcpBehavior['resolveForkSource'];
+  sourceConnection: Parameters<NonNullable<IAcpBehavior['resolveForkSource']>>[0]['sourceConnection'];
+  isPersistentFork: boolean;
+  forkMeta: ReturnType<NonNullable<IAcpBehavior['forkViaNewSessionMeta']>>;
+};
+
+type StartupOpening = {
+  input: AcpStartInput;
+  record: SessionRecord;
+  acquired: Lease<PooledAcpProcess>;
+  observeMetadata: (response: unknown) => Promise<void>;
+  startupNotices: StartupNotice[];
+  initialQueueAdmitted: boolean;
+  neverRanMissing: unknown;
+};
+
+type StartupResult = Result<{ providerSessionId: string }, AcpStartSessionError>;
+
+type StartupOpenFailure = Extract<Result<never, AcpStartSessionError>, { success: false }>;
+
+// 接回原 provider session 的两条 ACP 标准路,按适配器 initialize 声明的能力挑:`session/load` 把历史重放
+// 回来;`session/resume` 只接上上下文、不重放(会话页的历史本来就在宿主自己的库里)。两样都没声明 ⇒ 下面
+// 退回 `session/new`。两样都声明时走 load:重放是更强的那一个,行为与只认 load 时一样。
+function startupReattach(connection: PooledAcpProcess) {
+  if (connection.supportsLoadSession && connection.agent.loadSession) {
+    return { replays: true, open: connection.agent.loadSession.bind(connection.agent) };
+  }
+  if (connection.supportsResumeSession && connection.agent.resumeSession) {
+    return { replays: false, open: connection.agent.resumeSession.bind(connection.agent) };
+  }
+  return null;
+}
 
 export class SessionManager implements InboundRouter {
   readonly sessionHost: AcpSessionLiveHost = createAcpSessionLiveHost();
@@ -321,7 +363,145 @@ export class SessionManager implements InboundRouter {
   private async startUncoordinated(
     input: AcpStartInput
   ): Promise<Result<{ providerSessionId: string }, AcpStartSessionError>> {
+    const restored = this.restoreStartupQueue(input);
+    if (!restored.success) return restored;
+    input = restored.data;
 
+    const binding = this.deps.agentHost.resolveAcp(input.providerId);
+    if (!binding) {
+      return acpErr.providerUnsupported(input.providerId);
+    }
+
+    const canStartFreshWhenMissing = !input.forkFromProviderSessionId && input.freshIfProviderSessionMissing === true;
+    const { behavior } = binding;
+    const program = this.resolveStartupProgram(input, behavior, canStartFreshWhenMissing);
+    if (!program.success) return program;
+    const { sessionProgram, contextResetReason } = program.data;
+
+    this.upsertSessionSummary(input, null, {
+      lifecycle: 'starting',
+      isGenerating: false,
+      pendingPermissionCount: 0,
+      backgroundAgentCount: 0,
+      backgroundCommandCount: 0,
+      queuedPromptCount: input.initialQueue?.length ?? 0,
+    });
+
+    const fork = this.readStartupFork(input, behavior);
+    const processKey = makeAcpConnectionKey(
+      input.providerId,
+      input.workspaceId,
+      input.sessionId,
+    );
+    const record: SessionRecord = this.createRecord(input, contextResetReason === null ? input.providerSessionId ?? '' : '');
+    record.sessionProgram = sessionProgram;
+    const queue = this.admitStartupQueue(record);
+    if (!queue.success) return queue;
+
+    this.syncRecord(record);
+    this.discoverSupplementalCommands(record, behavior);
+    await this.attachProviderRules(record, behavior);
+    if (behavior.prepareSession) {
+      await this.prepareProviderSession(input, behavior, sessionProgram);
+    }
+    // A stop while preparation had not opened the connection has no process to invalidate yet.
+    if (this.abandonedStarts.has(input.sessionId)) {
+      this.removeRecord(input.sessionId, false, false, true);
+      return acpErr.invalidState('Session stopped during startup');
+    }
+    this.deps.logger.warn('SessionManager: starting provider process', { sessionId: input.sessionId, providerId: input.providerId, reason: this.reconnectingSessions.get(input.sessionId)?.kind ?? (input.providerSessionId ? 'resume-unspecified' : 'startup'), hostPid: process.pid, model: input.platformModel ?? null });
+    const acquire = await this.acquireStartupConnection(processKey, record, behavior, sessionProgram);
+    if (!acquire.success) {
+      // The adapter may fail before `session/new` (spawn or ACP initialize). Keep the
+      // structured provider error at the session boundary so the host log can explain the
+      // renderer's generic HANDLER_ERROR.
+      this.deps.logger.error('SessionManager: ACP connection acquire failed', {
+        sessionId: input.sessionId,
+        providerId: input.providerId,
+        error: acquire.error,
+      });
+      this.removeRecord(input.sessionId, false, false, true);
+      return acquire;
+    }
+    return this.openStartupConnection(
+      record, acquire.data, queue.data, { ...program.data, canStartFreshWhenMissing }, fork,
+    );
+  }
+
+  private readStartupFork(input: AcpStartInput, behavior: IAcpBehavior) {
+    // Every conversation owns its adapter process. Runtime-only forks still use provider metadata
+    // (Claude's `resume + forkSession`) to derive a child from the parent's durable transcript,
+    // but they never reuse the parent's live connection.
+    const isPersistentFork = Boolean(input.forkFromProviderSessionId) && !input.sourceSessionId;
+    const forkMeta =
+      input.forkFromProviderSessionId && !isPersistentFork
+        ? behavior.forkViaNewSessionMeta?.(input.forkFromProviderSessionId)
+        : undefined;
+    const sourceReady = this.findReadyForkSource(input);
+    return { behavior, isPersistentFork, forkMeta, sourceReady };
+  }
+
+  private async openStartupConnection(
+    record: SessionRecord,
+    acquired: Lease<PooledAcpProcess>,
+    initialQueueAdmitted: boolean,
+    program: StartupProgram & { canStartFreshWhenMissing: boolean },
+    fork: ReturnType<SessionManager['readStartupFork']>,
+  ): Promise<Result<{ providerSessionId: string }, AcpStartSessionError>> {
+    const { behavior, sourceReady, isPersistentFork, forkMeta } = fork;
+    const { input } = record;
+    this.markStartStage(input, 'opening-session', null);
+
+    const connection = acquired.value;
+    Object.assign(record, { processKey: connection.key, connectionLease: acquired });
+    record.cell.setAgent(connection.agent);
+    record.cell.setAcceptsImagePrompts(connection.supportsImagePrompt);
+    record.cell.setSupportsSteering(connection.supportsSteering);
+    record.cell.setAgentVersion(connection.agentVersion);
+    record.cell.setCanReattach(connection.supportsLoadSession || connection.supportsResumeSession);
+    this.deps.onForkHandshake?.(input.providerId, connection.supportsForkSession);
+
+    try {
+      // Provider-specific runtime forks may need a control plane outside ACP. The provider owns
+      // that transport and returns only the session id the fresh adapter should load.
+      const sourceConnection = sourceReady
+        ? {
+            supportsForkSession: sourceReady.connectionLease.value.supportsForkSession,
+            agent: sourceReady.connectionLease.value.agent,
+          }
+        : undefined;
+      const resolveForkSource = behavior.resolveForkSource;
+      // Bound before any native new/load/fork request leaves (see `IAcpBehavior.observeSessionMetadata`).
+      const observeMetadata = await this.beginSessionMetadata(record, behavior);
+      const opening: StartupOpening = {
+        input, record, acquired, observeMetadata, startupNotices: [],
+        initialQueueAdmitted, neverRanMissing: undefined,
+      };
+      return await this.openProviderSession(
+        opening, program,
+        { behavior, resolveForkSource, sourceConnection, isPersistentFork, forkMeta },
+      );
+    } catch (e) {
+      if (record) this.removeRecord(record.input.sessionId, false, false, true);
+      await acquired.release();
+      if (isAuthRequiredError(e)) {
+        return acpErr.authRequired(toSerializedError(e));
+      }
+      return acpErr.initializeFailed(toSerializedError(e));
+    }
+  }
+
+  private findReadyForkSource(input: AcpStartInput) {
+    const source = input.sourceSessionId ? this.cells.get(input.sourceSessionId) : undefined;
+    if (source?.phase === 'ready'
+      && source.input.providerId === input.providerId
+      && source.cell.acpSessionId === input.forkFromProviderSessionId) {
+      return source;
+    }
+    return undefined;
+  }
+
+  private restoreStartupQueue(input: AcpStartInput): Result<AcpStartInput, AcpStartSessionError> {
     try {
       const persistedQueue = this.deps.promptQueueStore?.load(input.sessionId) ?? [];
       if (persistedQueue.length > 0) {
@@ -336,18 +516,17 @@ export class SessionManager implements InboundRouter {
       });
       return acpErr.initializeFailed(toSerializedError(error));
     }
+    return ok(input);
+  }
 
-    const binding = this.deps.agentHost.resolveAcp(input.providerId);
-    if (!binding) {
-      return acpErr.providerUnsupported(input.providerId);
-    }
-
-    const canStartFreshWhenMissing = !input.forkFromProviderSessionId && input.freshIfProviderSessionMissing === true;
+  private resolveStartupProgram(
+    input: AcpStartInput, behavior: IAcpBehavior, canStartFreshWhenMissing: boolean,
+  ): Result<StartupProgram, AcpStartSessionError> {
     let providerSessionId = input.forkFromProviderSessionId ?? input.providerSessionId;
     let sessionProgram: string | null = null;
     let contextResetReason: string | null = null;
     try {
-      if (providerSessionId) sessionProgram = binding.behavior.sessionProgram?.({ env: providerEnv(input), providerSessionId }) ?? null;
+      if (providerSessionId) sessionProgram = behavior.sessionProgram?.({ env: providerEnv(input), providerSessionId }) ?? null;
     } catch (error) {
       const cause = toSerializedError(error);
       if (!providerSessionId || !isProviderSessionMissingError(error, { resumingProviderSessionId: providerSessionId })) {
@@ -362,77 +541,46 @@ export class SessionManager implements InboundRouter {
       providerSessionId = null;
       contextResetReason = 'The saved provider conversation could not be found.';
     }
+    return ok({ providerSessionId, sessionProgram, contextResetReason });
+  }
 
-    this.upsertSessionSummary(input, null, {
-      lifecycle: 'starting',
-      isGenerating: false,
-      pendingPermissionCount: 0,
-      backgroundAgentCount: 0,
-      backgroundCommandCount: 0,
-      queuedPromptCount: input.initialQueue?.length ?? 0,
-    });
-
-    // Every conversation owns its adapter process. Runtime-only forks still use provider metadata
-    // (Claude's `resume + forkSession`) to derive a child from the parent's durable transcript,
-    // but they never reuse the parent's live connection.
-    const isPersistentFork = Boolean(input.forkFromProviderSessionId) && !input.sourceSessionId;
-    const forkMeta =
-      input.forkFromProviderSessionId && !isPersistentFork
-        ? binding.behavior.forkViaNewSessionMeta?.(input.forkFromProviderSessionId)
-        : undefined;
-    const sourceRecord = input.sourceSessionId
-      ? this.cells.get(input.sourceSessionId)
-      : undefined;
-    const sourceReady = sourceRecord?.phase === 'ready' ? sourceRecord : undefined;
-    const hasMatchingSource = Boolean(
-      sourceReady
-      && sourceReady.input.providerId === input.providerId
-      && sourceReady.cell.acpSessionId === input.forkFromProviderSessionId
-    );
-    const processKey = makeAcpConnectionKey(
-      input.providerId,
-      input.workspaceId,
-      input.sessionId,
-    );
-    const record: SessionRecord = this.createRecord(input, contextResetReason === null ? input.providerSessionId ?? '' : '');
-    record.sessionProgram = sessionProgram;
-    let initialQueueAdmitted = false;
+  private admitStartupQueue(record: SessionRecord): Result<boolean, InvalidStateError> {
+    const { input } = record;
     if (input.initialQueue?.length) {
       const queueResult = this.queueInitialPrompts(record);
       if (!queueResult.success) {
         this.removeRecord(input.sessionId, false, false, true);
         return queueResult;
       }
-      initialQueueAdmitted = true;
+      return ok(true);
     }
-    this.syncRecord(record);
-    this.discoverSupplementalCommands(record, binding.behavior);
-    await this.attachProviderRules(record, binding.behavior);
-    if (binding.behavior.prepareSession) {
-      await binding.behavior
-        .prepareSession({ cwd: input.cwd, env: providerEnv(input), homeDir: os.homedir(), sessionProgram })
-        .catch((error: unknown) => {
-          this.deps.logger.warn('SessionManager: provider session preparation failed', {
-            sessionId: input.sessionId,
-            providerId: input.providerId,
-            error: error instanceof Error ? error.message : String(error),
-          });
+    return ok(false);
+  }
+
+  private prepareProviderSession(input: AcpStartInput, behavior: IAcpBehavior, sessionProgram: string | null) {
+    return behavior
+      .prepareSession?.({ cwd: input.cwd, env: providerEnv(input), homeDir: os.homedir(), sessionProgram })
+      .catch((error: unknown) => {
+        this.deps.logger.warn('SessionManager: provider session preparation failed', {
+          sessionId: input.sessionId,
+          providerId: input.providerId,
+          error: error instanceof Error ? error.message : String(error),
         });
-    }
-    // A stop while preparation had not opened the connection has no process to invalidate yet.
-    if (this.abandonedStarts.has(input.sessionId)) {
-      this.removeRecord(input.sessionId, false, false, true);
-      return acpErr.invalidState('Session stopped during startup');
-    }
-    this.deps.logger.warn('SessionManager: starting provider process', { sessionId: input.sessionId, providerId: input.providerId, reason: this.reconnectingSessions.get(input.sessionId)?.kind ?? (input.providerSessionId ? 'resume-unspecified' : 'startup'), hostPid: process.pid, model: input.platformModel ?? null });
-    const acquire = await acquireAsResult(
+      });
+  }
+
+  private acquireStartupConnection(
+    processKey: string, record: SessionRecord, behavior: IAcpBehavior, sessionProgram: string | null,
+  ) {
+    const { input } = record;
+    return acquireAsResult(
       this.connections,
       processKey,
       {
         providerId: input.providerId,
         workspaceId: input.workspaceId,
         cwd: input.cwd,
-        behavior: binding.behavior,
+        behavior,
         runContext: input.runContext,
         sessionProgram,
         platform: input.platform,
@@ -441,488 +589,536 @@ export class SessionManager implements InboundRouter {
         buildClient: (_agent, context) => buildAgentClient(context, this, this.ports),
         onStderrLine: (line: string) => {
           noteCodexPreparation(input.providerId, line, this.startProgress, input.sessionId, () => this.syncRecord(record));
-          const failure = binding.behavior.turnFailure?.fromStderrLine?.(line);
+          const failure = behavior.turnFailure?.fromStderrLine?.(line);
           if (failure) record.cell.noteProviderStderrFailure(failure);
         },
         onStage: (stage, executable) => this.markStartStage(input, stage, executable),
       },
       isAcpConnectionError
     );
-    if (!acquire.success) {
-      // The adapter may fail before `session/new` (spawn or ACP initialize). Keep the
-      // structured provider error at the session boundary so the host log can explain the
-      // renderer's generic HANDLER_ERROR.
-      this.deps.logger.error('SessionManager: ACP connection acquire failed', {
-        sessionId: input.sessionId,
-        providerId: input.providerId,
-        error: acquire.error,
-      });
-      this.removeRecord(input.sessionId, false, false, true);
-      return acquire;
-    }
-    this.markStartStage(input, 'opening-session', null);
+  }
 
-    const acquired = acquire.data;
+  private async openProviderSession(
+    opening: StartupOpening,
+    program: StartupProgram & { canStartFreshWhenMissing: boolean },
+    fork: StartupFork,
+  ): Promise<Result<{ providerSessionId: string }, AcpStartSessionError>> {
+    const { input, record, acquired } = opening;
     const connection = acquired.value;
-    Object.assign(record, { processKey: connection.key, connectionLease: acquired });
-    record.cell.setAgent(connection.agent);
-    record.cell.setAcceptsImagePrompts(connection.supportsImagePrompt);
-    record.cell.setSupportsSteering(connection.supportsSteering);
-    record.cell.setAgentVersion(connection.agentVersion);
-    record.cell.setCanReattach(connection.supportsLoadSession || connection.supportsResumeSession);
-    this.deps.onForkHandshake?.(input.providerId, connection.supportsForkSession);
+    const { providerSessionId, sessionProgram, canStartFreshWhenMissing } = program;
+    let { contextResetReason } = program;
+    const { isPersistentFork, forkMeta } = fork;
+    let loadProviderSessionId = providerSessionId ?? undefined;
+    let resolvedFork = false;
+    if (input.forkFromProviderSessionId) {
+      const target = await this.resolveForkLoadTarget(opening, sessionProgram, fork);
+      if (!target.success) return target;
+      ({ loadProviderSessionId, resolvedFork } = target.data);
+    }
+    const reattach = loadProviderSessionId ? startupReattach(connection) : null;
 
-    try {
-      // Provider-specific runtime forks may need a control plane outside ACP. The provider owns
-      // that transport and returns only the session id the fresh adapter should load.
-      const sourceConnection = sourceRecord
-        && sourceReady
-        && hasMatchingSource
-        ? {
-            supportsForkSession: sourceReady.connectionLease.value.supportsForkSession,
-            agent: sourceReady.connectionLease.value.agent,
-          }
-        : undefined;
-      const resolveForkSource = binding.behavior.resolveForkSource;
-      // Bound before any native new/load/fork request leaves (see `IAcpBehavior.observeSessionMetadata`).
-      const observeMetadata = await this.beginSessionMetadata(record, binding.behavior);
-      let resolvedFork: { loadProviderSessionId: string } | undefined;
-      if (input.forkFromProviderSessionId && input.sourceSessionId && resolveForkSource) {
-        if (!input.forkSourceSession) {
-          throw new Error(
-            `Provider '${input.providerId}' runtime fork source facts are unavailable for session `
-              + `${input.sourceSessionId}`,
-          );
-        }
-        resolvedFork = await resolveForkSource({
-          sourceProviderSessionId: input.forkFromProviderSessionId,
-          sourceSession: input.forkSourceSession,
-          host: { cwd: input.cwd, workspaceId: input.workspaceId },
-          ...(sourceConnection ? { sourceConnection } : {}),
-        });
-      }
+    if (input.forkFromProviderSessionId && !forkMeta && !resolvedFork && !isPersistentFork) {
+      return this.openEphemeralFork(opening, input.forkFromProviderSessionId);
+    }
+    if (loadProviderSessionId && reattach) {
+      const result = await this.openReattachedSession(
+        opening, loadProviderSessionId, reattach, resolvedFork, canStartFreshWhenMissing,
+      );
+      if (result) return result;
+    }
 
-      // 这一家的 `session/fork` 不可用、分叉由宿主在它自己的存档上做(见 `forkSessionInStorage`)。
-      // 持久分叉与运行时分叉同走这一条:拿到新 id,下面照常 `session/load`。
-      const storageFork = binding.behavior.forkSessionInStorage;
-      if (input.forkFromProviderSessionId && !resolvedFork && storageFork) {
-        const forked = await storageFork({
-          sourceProviderSessionId: input.forkFromProviderSessionId,
-          sessionProgram,
-          cwd: input.cwd,
-          env: providerEnv(input),
-          homeDir: os.homedir(),
-        });
-        resolvedFork = { loadProviderSessionId: forked.providerSessionId };
-      }
+    const { neverRanMissing } = opening;
+    if (neverRanMissing !== undefined) {
+      contextResetReason = neverRanMissing instanceof Error ? neverRanMissing.message : String(neverRanMissing);
+    }
+    if (record.phase === 'starting') {
+      return this.openFreshSession(opening, forkMeta, loadProviderSessionId, contextResetReason);
+    }
 
-      if (input.forkFromProviderSessionId) {
-        this.deps.logger.info('session/acp-fork: strategy selected', {
-          providerId: input.providerId,
-          sessionId: input.sessionId,
-          sourceProviderSessionId: input.forkFromProviderSessionId,
-          strategy: resolvedFork
-            ? 'provider-resolved'
-            : isPersistentFork
-              ? 'session-fork-persistent'
-              : forkMeta
-                ? 'new-session-meta'
-                : 'session-fork-ephemeral',
-        });
-      }
+    return this.finishOpeningSession(opening);
+  }
 
-      // 持久分叉先把 id 拿到手,随后**原样走 `session/load` 那一支** —— 重开走的也是它,
-      // 两条路合一:分叉继承来的历史会照常回放进界面,和 pty 分叉的观感一致。
-      //
-      // 运行时分叉也携带来源的 provider session id,但它不是一个要 load 的目标:它是
-      // `session/new` 的 resume/fork 输入。若先按这个字段走 `session/load`,side chat
-      // 会重新绑定到 parent,而下面的 fork metadata 分支永远不可达。分叉身份优先于
-      // 这个可选的持久化 session id;持久分叉仍在上面拿到独立 id 后进入 load。
-      let loadProviderSessionId = input.forkFromProviderSessionId ? undefined : providerSessionId;
-      // The engine's "no such session" for a session the host declared never-ran (#7223): what the reset line says.
-      let neverRanMissing: unknown;
-      // 启动期的降级通知(模型用不了 / 模型被换掉)。**不杀会话** —— 会话照常开,
-      // 这些事实在 ready 之后画成转录里的一行(spec `session-always-openable`)。
-      const startupNotices: StartupNotice[] = [];
-      if (resolvedFork) {
-        loadProviderSessionId = resolvedFork.loadProviderSessionId;
-      }
-      // 收窄成一个局部 const,下面每一处都用它 —— `input.forkFromSessionId` 在类型上仍是可空的,
-      // 而"这里一定有值"是 `isPersistentFork` 的定义带来的,不该靠 `!` 去替编译器打包票。
-      const persistentForkSource = isPersistentFork && !resolvedFork ? input.forkFromProviderSessionId : undefined;
-      if (persistentForkSource) {
-        if (!connection.supportsForkSession || !connection.agent.unstable_forkSession) {
-          await acquired.release();
-          return acpErr.newSessionFailed(
-            toSerializedError(
-              new Error(`Provider '${input.providerId}' does not support ACP session/fork`)
-            )
-          );
-        }
-        let neverRan = false;
-        try {
-          const forked = await connection.agent.unstable_forkSession(
-            buildForkSessionRequest(this.deps, input, persistentForkSource, false, connection)
-          );
-          loadProviderSessionId = forked.sessionId;
-          this.deps.logger.info('session/acp-fork: session forked', {
-            sessionId: input.sessionId,
-            sourceProviderSessionId: persistentForkSource,
-            forkedProviderSessionId: forked.sessionId,
-            keepsAgent: input.forkKeepsAgent === true,
-            connectionKey: connection.key,
-          });
-        } catch (e) {
-          if (isAuthRequiredError(e)) throw e;
-          const missing = isProviderSessionMissingError(e, { resumingProviderSessionId: persistentForkSource });
-          // A route-switch fork of a session that never ran (#7223): the engine has nothing to fork, exactly as a
-          // resume of it has nothing to load, so it takes the same first start below. Any other fork stays loud.
-          neverRan = missing && input.forkKeepsAgent === true && input.freshIfProviderSessionMissing === true;
-          if (!neverRan) {
-            await acquired.release();
-            if (missing) return acpErr.providerSessionMissing(toProviderSerializedError(e));
-            return acpErr.newSessionFailed(toProviderSerializedError(e));
-          }
-          this.deps.logger.warn(
-            'SessionManager: provider session missing and the session never ran; starting a new session',
-            { sessionId: input.sessionId, cause: toSerializedError(e) }
-          );
-          neverRanMissing = e;
-        }
-        if (!loadProviderSessionId && !neverRan) {
-          await acquired.release();
-          return acpErr.newSessionFailed(
-            toSerializedError(new Error('ACP session/fork returned no session id'))
-          );
-        }
-      }
+  private async resolveForkLoadTarget(
+    opening: StartupOpening, sessionProgram: string | null, fork: StartupFork,
+  ): Promise<Result<{ resolvedFork: boolean; loadProviderSessionId: string | undefined }, AcpStartSessionError>> {
+    const { input, acquired } = opening;
+    const connection = acquired.value;
+    const resolvedFork = await this.resolveStartupFork(input, sessionProgram, fork);
+    const { isPersistentFork, forkMeta } = fork;
+    this.logStartupForkStrategy(input, resolvedFork, isPersistentFork, forkMeta);
 
-      if (resolvedFork && (!connection.supportsLoadSession || !connection.agent.loadSession)) {
-        await acquired.release();
-        return acpErr.newSessionFailed(
-          toSerializedError(new Error(`Provider '${input.providerId}' cannot load a resolved fork session`)),
+    // 持久分叉先把 id 拿到手,随后**原样走 `session/load` 那一支** —— 重开走的也是它,
+    // 两条路合一:分叉继承来的历史会照常回放进界面,和 pty 分叉的观感一致。
+    //
+    // 运行时分叉也携带来源的 provider session id,但它不是一个要 load 的目标:它是
+    // `session/new` 的 resume/fork 输入。若先按这个字段走 `session/load`,side chat
+    // 会重新绑定到 parent,而下面的 fork metadata 分支永远不可达。分叉身份优先于
+    // 这个可选的持久化 session id;持久分叉仍在上面拿到独立 id 后进入 load。
+    let loadProviderSessionId = resolvedFork?.loadProviderSessionId;
+    // 收窄成一个局部 const,下面每一处都用它 —— `input.forkFromSessionId` 在类型上仍是可空的,
+    // 而"这里一定有值"是 `isPersistentFork` 的定义带来的,不该靠 `!` 去替编译器打包票。
+    const persistentForkSource = isPersistentFork && !resolvedFork ? input.forkFromProviderSessionId : undefined;
+    if (persistentForkSource) {
+      const forked = await this.openPersistentFork(opening, persistentForkSource);
+      if (!forked.success) return forked;
+      loadProviderSessionId = forked.data;
+    }
+
+    if (resolvedFork && (!connection.supportsLoadSession || !connection.agent.loadSession)) {
+      await acquired.release();
+      return acpErr.newSessionFailed(
+        toSerializedError(new Error(`Provider '${input.providerId}' cannot load a resolved fork session`)),
+      );
+    }
+
+    return ok({ resolvedFork: Boolean(resolvedFork), loadProviderSessionId });
+  }
+
+  private async resolveStartupFork(
+    input: AcpStartInput, sessionProgram: string | null, fork: StartupFork,
+  ): Promise<{ loadProviderSessionId: string } | undefined> {
+    const { behavior, resolveForkSource, sourceConnection } = fork;
+    let resolvedFork: { loadProviderSessionId: string } | undefined;
+    if (input.forkFromProviderSessionId && input.sourceSessionId && resolveForkSource) {
+      if (!input.forkSourceSession) {
+        throw new Error(
+          `Provider '${input.providerId}' runtime fork source facts are unavailable for session `
+            + `${input.sourceSessionId}`,
         );
       }
-
-      // 接回原 provider session 的两条 ACP 标准路,按适配器 initialize 声明的能力挑:`session/load` 把历史重放
-      // 回来;`session/resume` 只接上上下文、不重放(会话页的历史本来就在宿主自己的库里)。两样都没声明 ⇒ 下面
-      // 退回 `session/new`。两样都声明时走 load:重放是更强的那一个,行为与只认 load 时一样。
-      const reattach = !loadProviderSessionId
-        ? null
-        : connection.supportsLoadSession && connection.agent.loadSession
-          ? { replays: true, open: connection.agent.loadSession.bind(connection.agent) }
-          : connection.supportsResumeSession && connection.agent.resumeSession
-            ? { replays: false, open: connection.agent.resumeSession.bind(connection.agent) }
-            : null;
-
-      if (input.forkFromProviderSessionId && !forkMeta && !resolvedFork && !isPersistentFork) {
-        if (!connection.supportsForkSession || !connection.agent.unstable_forkSession) {
-          await acquired.release();
-          return acpErr.newSessionFailed(
-            toSerializedError(new Error(`Provider '${input.providerId}' does not support ACP session/fork`))
-          );
-        }
-        let response: Awaited<ReturnType<NonNullable<typeof connection.agent.unstable_forkSession>>>;
-        const request = buildForkSessionRequest(this.deps, input, input.forkFromProviderSessionId, true, connection);
-        try {
-          response = await connection.agent.unstable_forkSession(request);
-        } catch (e) {
-          if (isAuthRequiredError(e)) throw e;
-          await acquired.release();
-          if (isProviderSessionMissingError(e, { resumingProviderSessionId: input.forkFromProviderSessionId })) {
-            return acpErr.providerSessionMissing(toProviderSerializedError(e));
-          }
-          return acpErr.newSessionFailed(toProviderSerializedError(e));
-        }
-        // 分叉产出的**那个 id** 必须留痕:`SessionCell: prompt failed` 只记 `acpSessionId`
-        // (真正发出去的那个),两者对不上时**没有任何地方看得出来**。
-        // ⚠️ 2026-09-07 实撞的形状:claude 的分叉 prompt 拿到 `Session not found` ——
-        //    「适配器给了个没登记的 id」与「我们发的时候用错了 id」在读数上**完全同形**,
-        //    而责任一个在上游、一个在咕咕。分不开就没法决定该改哪一边。
-        this.deps.logger.info('session/acp-fork: session forked', {
-          sessionId: input.sessionId,
-          sourceProviderSessionId: input.forkFromProviderSessionId,
-          forkedProviderSessionId: response.sessionId,
-          connectionKey: connection.key,
-        });
-        record.cell.setAcpSessionId(response.sessionId);
-        // 路由必须在**拿到 sessionId 的那一刻**就登记 —— 见下面 newSession 分支的说明。
-        this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
-        await observeMetadata(response);
-        if (response.availableCommands) record.providerCommands = response.availableCommands;
-        record.cell.applySessionMeta({
-          modes: response.modes,
-          configOptions: response.configOptions,
-          availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
-        });
-        const forkSettings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
-        if (!forkSettings.ok) {
-          this.removeRecord(input.sessionId, false, false, forkSettings.step === 'model');
-          await acquired.release();
-          return forkSettings.result;
-        }
-        startupNotices.push(...forkSettings.notices);
-        record.cell.applySessionReady();
-        Object.assign(record, { phase: 'ready' });
-      } else if (loadProviderSessionId && reattach) {
-        record.cell.setAcpSessionId(loadProviderSessionId);
-        this.providerRoutes.addLoading(connection.key, input.sessionId);
-        this.providerRoutes.registerRoute(connection.key, loadProviderSessionId, input.sessionId);
-        // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
-        // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
-        record.replaying = true;
-        record.cell.beginReplay();
-        // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
-        // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
-        if (input.replayHistory === false || !reattach.replays) {
-          record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
-          record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
-        }
-
-        try {
-          const loadingCell = record.cell;
-          const response = await reattach.open(
-            buildLoadSessionRequest(this.deps, input, loadProviderSessionId, connection)
-          ).catch((error: unknown): Awaited<ReturnType<typeof reattach.open>> => {
-            const reason = historyUnknownReason(error, loadProviderSessionId);
-            if (reason === null) throw error;
-            loadingCell.markReplayHistoryUnknown();
-            startupNotices.push({
-              code: 'provider-notice',
-              detail: `History unknown: ${reason}. Recovered deliveries may already have been received.`,
-            });
-            return {};
-          });
-          await observeMetadata(response);
-          if (response.availableCommands) record.providerCommands = response.availableCommands;
-          record.cell.applySessionLoaded({
-            modes: response.modes,
-            configOptions: response.configOptions,
-            availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
-          });
-          const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
-          if (!settings.ok) {
-            // 模型那一步只剩 invalid_state 走这里 —— 那是「这条会话已经不在了」这个生命周期事实,
-            // 不是配置问题。❌ 不回落到 session/new 重开一条。
-            this.removeRecord(input.sessionId, false, false, settings.step === 'model');
-            await acquired.release();
-            return settings.result;
-          }
-          startupNotices.push(...settings.notices);
-          if (!initialQueueAdmitted) {
-            const queueResult = this.queueInitialPrompts(record);
-            if (!queueResult.success) {
-              this.removeRecord(input.sessionId, false, false, true);
-              await acquired.release();
-              return queueResult;
-            }
-            initialQueueAdmitted = true;
-          }
-          record.cell.endReplay(
-            Date.now(),
-            this.reconnectingSessions.has(input.sessionId)
-              ? classifyTurnFailure({
-                  at: 'connection-lost',
-                  failure: this.reconnectingSessions.get(input.sessionId) ?? null,
-                }).outcome
-              : undefined,
-          );
-          Object.assign(record, { phase: 'ready' });
-        } catch (e) {
-          if (isAuthRequiredError(e)) throw e;
-          const missing = isProviderSessionMissingError(e, { resumingProviderSessionId: loadProviderSessionId });
-          // #7223 建来常驻、一句没聊过的 agent(宿主说的,见 `freshIfProviderSessionMissing`):引擎没有这条 =
-          // 它缺的只是一次还没发生的启动 ⇒ 照下面的降级退回 `session/new`,同一张票、同一条 record,
-          // 启动途中排进来的话都还在。聊过的(没带这一格)照旧如实报 missing。
-          const neverRan = missing && canStartFreshWhenMissing;
-          if (missing && !neverRan) {
-            this.removeRecord(input.sessionId, false, false, true);
-            await acquired.release();
-            return acpErr.providerSessionMissing(toSerializedError(e));
-          }
-          if (resolvedFork) {
-            this.removeRecord(input.sessionId, false, false, true);
-            await acquired.release();
-            return acpErr.newSessionFailed(toProviderSerializedError(e));
-          }
-          // A failed resume is not permission to replace an existing provider history.
-          // Only the host's explicit never-ran declaration may create its first session.
-          if (!neverRan) throw e;
-          this.deps.logger.warn(
-            'SessionManager: provider session missing and the session never ran; starting a new session',
-            { sessionId: input.sessionId, cause: toSerializedError(e) }
-          );
-          neverRanMissing = e;
-          record.cell.abandonReplay(Date.now());
-        } finally {
-          this.providerRoutes.removeLoading(connection.key, input.sessionId);
-          // 重放窗口关。放在 finally:失败路径上也必须关,否则这条 record 之后所有真实回合
-          // 都会被标成 replay,主进程按「库里有行就丢弃」的策略把它们全扔掉 —— 历史从此不再增长。
-          // catch 里几条出口会先把 record 置空(那条 record 已经被移除),此处照顾到即可。
-          if (record) record.replaying = false;
-        }
-      }
-
-      if (neverRanMissing !== undefined) {
-        contextResetReason = neverRanMissing instanceof Error ? neverRanMissing.message : String(neverRanMissing);
-      }
-      if (record.phase === 'starting') {
-        // Own the startup queue in the runtime from the moment the adapter connection exists.
-        // The provider session id is not known yet, but queued prompts do not need an ACP address
-        // until SessionReady drains them. This removes the renderer-side handoff window.
-        let response: Awaited<ReturnType<typeof connection.agent.newSession>>;
-        // 走 `session/new` 分叉的那一家:把它那份 `_meta` 并进来。
-        // ⚠️ 底仍然是 `ephemeralForkMeta(...)` —— 分叉**不落库**这件事对两条路都成立,
-        //    只在 fork 这条路上把它漏掉,分叉就会在用户的 harness 里留下一条会话。
-        const request = forkMeta
-          ? {
-              ...buildNewSessionRequest(this.deps, input, connection),
-              _meta: {
-                ...mergeClaudeOptions(ephemeralForkMeta(sessionOpenMeta(input)._meta), forkMeta),
-                ...initialConfigMeta(this.deps, input, connection),
-              },
-            }
-          : buildNewSessionRequest(this.deps, input, connection);
-        if (forkMeta) {
-          const requestMeta = isRecord(request._meta) ? request._meta : undefined;
-          const claudeCode = requestMeta && isRecord(requestMeta.claudeCode)
-            ? requestMeta.claudeCode
-            : undefined;
-          const claudeOptions = claudeCode && isRecord(claudeCode.options)
-            ? claudeCode.options
-            : undefined;
-          this.deps.logger.info('session/acp-fork: request metadata', {
-            providerId: input.providerId,
-            sessionId: input.sessionId,
-            resume: typeof claudeOptions?.resume === 'string' ? claudeOptions.resume : null,
-            forkSession: claudeOptions?.forkSession === true,
-            persistSession: claudeOptions?.persistSession === false,
-            connectionKey: connection.key,
-          });
-        }
-        try {
-          response = await connection.agent.newSession(request);
-        } catch (e) {
-          if (isAuthRequiredError(e)) throw e;
-          // Keep the provider's original failure beside the generic wire error. The renderer
-          // only receives HANDLER_ERROR, so without this record a Claude/Codex startup failure
-          // cannot be distinguished from a host transport failure.
-          this.deps.logger.error('SessionManager: newSession failed', {
-            sessionId: input.sessionId,
-            providerId: input.providerId,
-            cause: toProviderSerializedError(e),
-          });
-          this.removeRecord(input.sessionId, false, false, true);
-          await acquired.release();
-          return acpErr.newSessionFailed(toSerializedError(e));
-        }
-        if (forkMeta && input.forkFromProviderSessionId && response.sessionId === input.forkFromProviderSessionId) {
-          this.removeRecord(input.sessionId, false, false, true);
-          await acquired.release();
-          return acpErr.newSessionFailed(
-            toSerializedError(
-              new Error(
-                'adapter returned the source session id for a runtime fork — fork-session shim did not '
-                  + 'take effect; refusing to register a fork that would overwrite the live parent'
-              )
-            )
-          );
-        }
-        record.cell.setAcpSessionId(response.sessionId);
-        // #5143 —— **拿到 sessionId 的那一刻就登记路由**,不能等模型/档位/初始队列都摆完。
-        //
-        // agent 完全可以在 `newSession` 一返回就推通知(`claude-agent-acp` 就是这么干的:
-        // 响应之后 `setTimeout(0)` 发 `available_commands_update`)。而这条路从前只在函数
-        // 末尾登记一次,中间还隔着 `applyInitialModel` 的一次真 RPC 往返 —— 那段时间里
-        // `onSessionUpdate` 解不出 conversationId,通知被丢掉,产品面就是「**新建的会话
-        // `/` 面板是空的,重开的却是满的**」(`session/load` 一直是调用前就登记的)。
-        //
-        // ⚠️ 这不是给 claude 打补丁:**中间每一次 await 都是一扇窗**,今天漏的是命令表,
-        //    换个推得快的 agent 就是别的东西。codex 那条腿之所以没露馅,只是因为它先
-        //    `await` 了一次 `skills/list` 往返、恰好错开了窗口 —— 那是运气,不是设计。
-        this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
-        this.deps.logger.info('session/acp-fork: runtime child registered', {
-          providerId: input.providerId,
-          sessionId: input.sessionId,
-          sourceSessionId: input.sourceSessionId,
-          sourceProviderSessionId: input.forkFromProviderSessionId,
-          childProviderSessionId: response.sessionId,
-          connectionKey: connection.key,
-        });
-        record.cell.recordRaw({
-          kind: 'session_new',
-          sessionId: response.sessionId,
-          request: {
-            cwd: request.cwd,
-            mcpServerNames: request.mcpServers.map((server) => server.name),
-          },
-          response: {
-            sessionId: response.sessionId,
-            modes: response.modes,
-            configOptions: response.configOptions,
-            availableCommands: response.availableCommands,
-          },
-        });
-        await observeMetadata(response);
-        if (response.availableCommands) record.providerCommands = response.availableCommands;
-        record.cell.applySessionMeta({
-          modes: response.modes,
-          configOptions: response.configOptions,
-          availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
-        });
-        const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'new-session', response.configOptions);
-        if (!settings.ok) {
-          this.removeRecord(input.sessionId, false, false, settings.step === 'model');
-          await acquired.release();
-          return settings.result;
-        }
-        startupNotices.push(...settings.notices);
-        const opening = record.cell.config.modelOptions?.selected;
-        if (opening && this.deps.agentHost.resolveAcp(input.providerId)?.behavior.modelsLeakingToolCallMarkers?.includes(opening)) {
-          startupNotices.push({
-            code: 'model-leaks-tool-markers',
-            detail: `${opening} may show raw tool-call markers in its replies`,
-            effectiveValue: opening,
-          });
-        }
-        if (loadProviderSessionId && !initialQueueAdmitted) {
-          const queueResult = this.queueInitialPrompts(record);
-          if (!queueResult.success) {
-            this.removeRecord(input.sessionId, false, false, true);
-            await acquired.release();
-            return queueResult;
-          }
-        }
-        record.cell.applySessionReady();
-        Object.assign(record, { phase: 'ready' });
-        // #5381 ④ 引擎接不上旧会话、这条是新开的 ⇒ 在转录开头画一条界。
-        // ⚠️ 放在 `applySessionReady()` **之后**:在那之前 cell 还没进可收事件的状态。
-        // 也只在**降级**这条路上画 —— 用户主动新建的会话没有「上面的内容」,画了是噪音。
-        if (contextResetReason !== null) {
-          record.cell.push({ kind: 'context_reset', reason: contextResetReason });
-        }
-      }
-
-      if (record.phase !== 'ready') {
-        throw new Error(`SessionManager: session ${input.sessionId} did not reach ready phase`);
-      }
-      // 启动期的降级一律在这里落成转录里的一行 —— **一个落点,覆盖上面每一条分支**。
-      // ⚠️ 放在 ready 之后:在那之前 cell 还没进可收事件的状态(同 context_reset 那条)。
-      for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
-        this.pushSessionNotice(record, notice);
-      }
-      this.providerRoutes.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
-
-      this.syncRecord(record);
-      return ok({ providerSessionId: record.cell.acpSessionId });
-    } catch (e) {
-      if (record) this.removeRecord(record.input.sessionId, false, false, true);
-      await acquired.release();
-      if (isAuthRequiredError(e)) {
-        return acpErr.authRequired(toSerializedError(e));
-      }
-      return acpErr.initializeFailed(toSerializedError(e));
+      resolvedFork = await resolveForkSource({
+        sourceProviderSessionId: input.forkFromProviderSessionId,
+        sourceSession: input.forkSourceSession,
+        host: { cwd: input.cwd, workspaceId: input.workspaceId },
+        ...(sourceConnection ? { sourceConnection } : {}),
+      });
     }
+
+    // 这一家的 `session/fork` 不可用、分叉由宿主在它自己的存档上做(见 `forkSessionInStorage`)。
+    // 持久分叉与运行时分叉同走这一条:拿到新 id,下面照常 `session/load`。
+    const storageFork = behavior.forkSessionInStorage;
+    if (input.forkFromProviderSessionId && !resolvedFork && storageFork) {
+      const forked = await storageFork({
+        sourceProviderSessionId: input.forkFromProviderSessionId,
+        sessionProgram,
+        cwd: input.cwd,
+        env: providerEnv(input),
+        homeDir: os.homedir(),
+      });
+      resolvedFork = { loadProviderSessionId: forked.providerSessionId };
+    }
+    return resolvedFork;
+  }
+
+  private logStartupForkStrategy(
+    input: AcpStartInput, resolvedFork: { loadProviderSessionId: string } | undefined,
+    isPersistentFork: boolean, forkMeta: StartupFork['forkMeta'],
+  ): void {
+    if (input.forkFromProviderSessionId) {
+      this.deps.logger.info('session/acp-fork: strategy selected', {
+        providerId: input.providerId,
+        sessionId: input.sessionId,
+        sourceProviderSessionId: input.forkFromProviderSessionId,
+        strategy: resolvedFork
+          ? 'provider-resolved'
+          : isPersistentFork
+            ? 'session-fork-persistent'
+            : forkMeta
+              ? 'new-session-meta'
+              : 'session-fork-ephemeral',
+      });
+    }
+  }
+
+  private async openPersistentFork(
+    opening: StartupOpening, persistentForkSource: string,
+  ): Promise<Result<string | undefined, AcpStartSessionError>> {
+    const { acquired } = opening;
+    const connection = acquired.value;
+    const { input } = opening;
+    let loadProviderSessionId: string | undefined;
+    if (!connection.supportsForkSession || !connection.agent.unstable_forkSession) {
+      await acquired.release();
+      return acpErr.newSessionFailed(
+        toSerializedError(
+          new Error(`Provider '${input.providerId}' does not support ACP session/fork`)
+        )
+      );
+    }
+    let neverRan = false;
+    try {
+      const forked = await connection.agent.unstable_forkSession(
+        buildForkSessionRequest(this.deps, input, persistentForkSource, false, connection)
+      );
+      loadProviderSessionId = forked.sessionId;
+      this.deps.logger.info('session/acp-fork: session forked', {
+        sessionId: input.sessionId,
+        sourceProviderSessionId: persistentForkSource,
+        forkedProviderSessionId: forked.sessionId,
+        keepsAgent: input.forkKeepsAgent === true,
+        connectionKey: connection.key,
+      });
+    } catch (e) {
+      if (isAuthRequiredError(e)) throw e;
+      const missing = isProviderSessionMissingError(e, { resumingProviderSessionId: persistentForkSource });
+      // A route-switch fork of a session that never ran (#7223): the engine has nothing to fork, exactly as a
+      // resume of it has nothing to load, so it takes the same first start below. Any other fork stays loud.
+      neverRan = missing && input.forkKeepsAgent === true && input.freshIfProviderSessionMissing === true;
+      if (!neverRan) {
+        await acquired.release();
+        if (missing) return acpErr.providerSessionMissing(toProviderSerializedError(e));
+        return acpErr.newSessionFailed(toProviderSerializedError(e));
+      }
+      this.deps.logger.warn(
+        'SessionManager: provider session missing and the session never ran; starting a new session',
+        { sessionId: input.sessionId, cause: toSerializedError(e) }
+      );
+      opening.neverRanMissing = e;
+    }
+    if (!loadProviderSessionId && !neverRan) {
+      await acquired.release();
+      return acpErr.newSessionFailed(
+        toSerializedError(new Error('ACP session/fork returned no session id'))
+      );
+    }
+    return ok(loadProviderSessionId);
+  }
+
+  private async openEphemeralFork(opening: StartupOpening, sourceProviderSessionId: string): Promise<StartupResult> {
+    const { input, record, acquired, observeMetadata, startupNotices } = opening;
+    const connection = acquired.value;
+    if (!connection.supportsForkSession || !connection.agent.unstable_forkSession) {
+      await acquired.release();
+      return acpErr.newSessionFailed(
+        toSerializedError(new Error(`Provider '${input.providerId}' does not support ACP session/fork`))
+      );
+    }
+    let response: Awaited<ReturnType<NonNullable<typeof connection.agent.unstable_forkSession>>>;
+    const request = buildForkSessionRequest(this.deps, input, sourceProviderSessionId, true, connection);
+    try {
+      response = await connection.agent.unstable_forkSession(request);
+    } catch (e) {
+      if (isAuthRequiredError(e)) throw e;
+      await acquired.release();
+      if (isProviderSessionMissingError(e, { resumingProviderSessionId: sourceProviderSessionId })) {
+        return acpErr.providerSessionMissing(toProviderSerializedError(e));
+      }
+      return acpErr.newSessionFailed(toProviderSerializedError(e));
+    }
+    // 分叉产出的**那个 id** 必须留痕:`SessionCell: prompt failed` 只记 `acpSessionId`
+    // (真正发出去的那个),两者对不上时**没有任何地方看得出来**。
+    // ⚠️ 2026-09-07 实撞的形状:claude 的分叉 prompt 拿到 `Session not found` ——
+    //    「适配器给了个没登记的 id」与「我们发的时候用错了 id」在读数上**完全同形**,
+    //    而责任一个在上游、一个在咕咕。分不开就没法决定该改哪一边。
+    this.deps.logger.info('session/acp-fork: session forked', {
+      sessionId: input.sessionId,
+      sourceProviderSessionId,
+      forkedProviderSessionId: response.sessionId,
+      connectionKey: connection.key,
+    });
+    record.cell.setAcpSessionId(response.sessionId);
+    // 路由必须在**拿到 sessionId 的那一刻**就登记 —— 见下面 newSession 分支的说明。
+    this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
+    await observeMetadata(response);
+    if (response.availableCommands) record.providerCommands = response.availableCommands;
+    record.cell.applySessionMeta({
+      modes: response.modes,
+      configOptions: response.configOptions,
+      availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
+    });
+    const forkSettings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
+    if (!forkSettings.ok) {
+      this.removeRecord(input.sessionId, false, false, forkSettings.step === 'model');
+      await acquired.release();
+      return forkSettings.result;
+    }
+    startupNotices.push(...forkSettings.notices);
+    record.cell.applySessionReady();
+    Object.assign(record, { phase: 'ready' });
+    return this.finishOpeningSession(opening);
+  }
+
+  private async openReattachedSession(
+    opening: StartupOpening,
+    loadProviderSessionId: string,
+    reattach: NonNullable<ReturnType<typeof startupReattach>>,
+    resolvedFork: boolean,
+    canStartFreshWhenMissing: boolean,
+  ): Promise<StartupResult | null> {
+    const { input, record, acquired, observeMetadata, startupNotices } = opening;
+    const connection = acquired.value;
+    record.cell.setAcpSessionId(loadProviderSessionId);
+    this.providerRoutes.addLoading(connection.key, input.sessionId);
+    this.providerRoutes.registerRoute(connection.key, loadProviderSessionId, input.sessionId);
+    // #5381 重放窗口开:这期间提交的回合是**重放回来的**,不是刚发生的。窗口由这里开合,
+    // ❌ 不去问状态机——`endReplay()` 先切 phase 后发变更,那一刻问 phase 会把最后一回合报错。
+    record.replaying = true;
+    record.cell.beginReplay();
+    // #980 不重放(宿主说不要,或这一家只会 resume)⇒ 补投去重的那份「agent 收到过什么」由宿主从记录里读好
+    // 带进来,没带 = 读不出来;回合序号从宿主给的库尾接着数。
+    if (input.replayHistory === false || !reattach.replays) {
+      record.cell.useRecordedDeliveries(input.recordedDeliveryIds ?? null);
+      record.cell.continueTurnIndexAt(input.turnIndexBase ?? 0);
+    }
+
+    try {
+      const loadingCell = record.cell;
+      const response = await reattach.open(
+        buildLoadSessionRequest(this.deps, input, loadProviderSessionId, connection)
+      ).catch((error: unknown): Awaited<ReturnType<typeof reattach.open>> => {
+        const reason = historyUnknownReason(error, loadProviderSessionId);
+        if (reason === null) throw error;
+        loadingCell.markReplayHistoryUnknown();
+        startupNotices.push({
+          code: 'provider-notice',
+          detail: `History unknown: ${reason}. Recovered deliveries may already have been received.`,
+        });
+        return {};
+      });
+      await observeMetadata(response);
+      if (response.availableCommands) record.providerCommands = response.availableCommands;
+      record.cell.applySessionLoaded({
+        modes: response.modes,
+        configOptions: response.configOptions,
+        availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
+      });
+      const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'existing-provider-session', response.configOptions);
+      if (!settings.ok) {
+        // 模型那一步只剩 invalid_state 走这里 —— 那是「这条会话已经不在了」这个生命周期事实,
+        // 不是配置问题。❌ 不回落到 session/new 重开一条。
+        this.removeRecord(input.sessionId, false, false, settings.step === 'model');
+        await acquired.release();
+        return settings.result;
+      }
+      startupNotices.push(...settings.notices);
+      if (!opening.initialQueueAdmitted) {
+        const queueResult = this.queueInitialPrompts(record);
+        if (!queueResult.success) {
+          this.removeRecord(input.sessionId, false, false, true);
+          await acquired.release();
+          return queueResult;
+        }
+        opening.initialQueueAdmitted = true;
+      }
+      record.cell.endReplay(
+        Date.now(),
+        this.reconnectingSessions.has(input.sessionId)
+          ? classifyTurnFailure({
+              at: 'connection-lost',
+              failure: this.reconnectingSessions.get(input.sessionId) ?? null,
+            }).outcome
+          : undefined,
+      );
+      Object.assign(record, { phase: 'ready' });
+    } catch (error) {
+      return await this.recoverReattachment(opening, loadProviderSessionId, resolvedFork, canStartFreshWhenMissing, error);
+    } finally {
+      this.providerRoutes.removeLoading(connection.key, input.sessionId);
+      // 重放窗口关。放在 finally:失败路径上也必须关,否则这条 record 之后所有真实回合
+      // 都会被标成 replay,主进程按「库里有行就丢弃」的策略把它们全扔掉 —— 历史从此不再增长。
+      // catch 里几条出口会先把 record 置空(那条 record 已经被移除),此处照顾到即可。
+      if (record) record.replaying = false;
+    }
+    return this.finishOpeningSession(opening);
+  }
+
+  private async recoverReattachment(
+    opening: StartupOpening, loadProviderSessionId: string, resolvedFork: boolean, canStartFreshWhenMissing: boolean, e: unknown,
+  ): Promise<StartupOpenFailure | null> {
+    const { input, record, acquired } = opening;
+    if (isAuthRequiredError(e)) throw e;
+    const missing = isProviderSessionMissingError(e, { resumingProviderSessionId: loadProviderSessionId });
+    // #7223 建来常驻、一句没聊过的 agent(宿主说的,见 `freshIfProviderSessionMissing`):引擎没有这条 =
+    // 它缺的只是一次还没发生的启动 ⇒ 照下面的降级退回 `session/new`,同一张票、同一条 record,
+    // 启动途中排进来的话都还在。聊过的(没带这一格)照旧如实报 missing。
+    const neverRan = missing && canStartFreshWhenMissing;
+    if (missing && !neverRan) {
+      this.removeRecord(input.sessionId, false, false, true);
+      await acquired.release();
+      return acpErr.providerSessionMissing(toSerializedError(e));
+    }
+    if (resolvedFork) {
+      this.removeRecord(input.sessionId, false, false, true);
+      await acquired.release();
+      return acpErr.newSessionFailed(toProviderSerializedError(e));
+    }
+    // A failed resume is not permission to replace an existing provider history.
+    // Only the host's explicit never-ran declaration may create its first session.
+    if (!neverRan) throw e;
+    this.deps.logger.warn(
+      'SessionManager: provider session missing and the session never ran; starting a new session',
+      { sessionId: input.sessionId, cause: toSerializedError(e) }
+    );
+    opening.neverRanMissing = e;
+    record.cell.abandonReplay(Date.now());
+    return null;
+  }
+
+  private async openFreshSession(
+    opening: StartupOpening,
+    forkMeta: StartupFork['forkMeta'],
+    loadProviderSessionId: string | null | undefined,
+    contextResetReason: string | null,
+  ): Promise<StartupResult> {
+    const { input, record, acquired, observeMetadata, startupNotices, initialQueueAdmitted } = opening;
+    const connection = acquired.value;
+    // Own the startup queue in the runtime from the moment the adapter connection exists.
+    // The provider session id is not known yet, but queued prompts do not need an ACP address
+    // until SessionReady drains them. This removes the renderer-side handoff window.
+    let response: Awaited<ReturnType<typeof connection.agent.newSession>>;
+    const request = this.buildFreshSessionRequest(input, connection, forkMeta);
+    try {
+      response = await connection.agent.newSession(request);
+    } catch (e) {
+      if (isAuthRequiredError(e)) throw e;
+      // Keep the provider's original failure beside the generic wire error. The renderer
+      // only receives HANDLER_ERROR, so without this record a Claude/Codex startup failure
+      // cannot be distinguished from a host transport failure.
+      this.deps.logger.error('SessionManager: newSession failed', {
+        sessionId: input.sessionId,
+        providerId: input.providerId,
+        cause: toProviderSerializedError(e),
+      });
+      this.removeRecord(input.sessionId, false, false, true);
+      await acquired.release();
+      return acpErr.newSessionFailed(toSerializedError(e));
+    }
+    if (forkMeta && input.forkFromProviderSessionId && response.sessionId === input.forkFromProviderSessionId) {
+      this.removeRecord(input.sessionId, false, false, true);
+      await acquired.release();
+      return acpErr.newSessionFailed(
+        toSerializedError(
+          new Error(
+            'adapter returned the source session id for a runtime fork — fork-session shim did not '
+              + 'take effect; refusing to register a fork that would overwrite the live parent'
+          )
+        )
+      );
+    }
+    record.cell.setAcpSessionId(response.sessionId);
+    // #5143 —— **拿到 sessionId 的那一刻就登记路由**,不能等模型/档位/初始队列都摆完。
+    //
+    // agent 完全可以在 `newSession` 一返回就推通知(`claude-agent-acp` 就是这么干的:
+    // 响应之后 `setTimeout(0)` 发 `available_commands_update`)。而这条路从前只在函数
+    // 末尾登记一次,中间还隔着 `applyInitialModel` 的一次真 RPC 往返 —— 那段时间里
+    // `onSessionUpdate` 解不出 conversationId,通知被丢掉,产品面就是「**新建的会话
+    // `/` 面板是空的,重开的却是满的**」(`session/load` 一直是调用前就登记的)。
+    //
+    // ⚠️ 这不是给 claude 打补丁:**中间每一次 await 都是一扇窗**,今天漏的是命令表,
+    //    换个推得快的 agent 就是别的东西。codex 那条腿之所以没露馅,只是因为它先
+    //    `await` 了一次 `skills/list` 往返、恰好错开了窗口 —— 那是运气,不是设计。
+    this.providerRoutes.registerRoute(connection.key, response.sessionId, input.sessionId);
+    this.deps.logger.info('session/acp-fork: runtime child registered', {
+      providerId: input.providerId,
+      sessionId: input.sessionId,
+      sourceSessionId: input.sourceSessionId,
+      sourceProviderSessionId: input.forkFromProviderSessionId,
+      childProviderSessionId: response.sessionId,
+      connectionKey: connection.key,
+    });
+    record.cell.recordRaw({
+      kind: 'session_new',
+      sessionId: response.sessionId,
+      request: {
+        cwd: request.cwd,
+        mcpServerNames: request.mcpServers.map((server) => server.name),
+      },
+      response: {
+        sessionId: response.sessionId,
+        modes: response.modes,
+        configOptions: response.configOptions,
+        availableCommands: response.availableCommands,
+      },
+    });
+    await observeMetadata(response);
+    if (response.availableCommands) record.providerCommands = response.availableCommands;
+    record.cell.applySessionMeta({
+      modes: response.modes,
+      configOptions: response.configOptions,
+      availableCommands: response.availableCommands && mergeCommands(response.availableCommands, record.supplementalCommands),
+    });
+    const settings = await applyStartupSettings(this.startupSettingsDeps(), record, input, 'new-session', response.configOptions);
+    if (!settings.ok) {
+      this.removeRecord(input.sessionId, false, false, settings.step === 'model');
+      await acquired.release();
+      return settings.result;
+    }
+    startupNotices.push(...settings.notices);
+    const openingModel = record.cell.config.modelOptions?.selected;
+    if (openingModel && this.deps.agentHost.resolveAcp(input.providerId)?.behavior.modelsLeakingToolCallMarkers?.includes(openingModel)) {
+      startupNotices.push({
+        code: 'model-leaks-tool-markers',
+        detail: `${openingModel} may show raw tool-call markers in its replies`,
+        effectiveValue: openingModel,
+      });
+    }
+    if (loadProviderSessionId && !initialQueueAdmitted) {
+      const queueResult = this.queueInitialPrompts(record);
+      if (!queueResult.success) {
+        this.removeRecord(input.sessionId, false, false, true);
+        await acquired.release();
+        return queueResult;
+      }
+    }
+    record.cell.applySessionReady();
+    Object.assign(record, { phase: 'ready' });
+    // #5381 ④ 引擎接不上旧会话、这条是新开的 ⇒ 在转录开头画一条界。
+    // ⚠️ 放在 `applySessionReady()` **之后**:在那之前 cell 还没进可收事件的状态。
+    // 也只在**降级**这条路上画 —— 用户主动新建的会话没有「上面的内容」,画了是噪音。
+    if (contextResetReason !== null) {
+      record.cell.push({ kind: 'context_reset', reason: contextResetReason });
+    }
+    return this.finishOpeningSession(opening);
+  }
+
+  private buildFreshSessionRequest(input: AcpStartInput, connection: PooledAcpProcess, forkMeta: StartupFork['forkMeta']) {
+    // 走 `session/new` 分叉的那一家:把它那份 `_meta` 并进来。
+    // ⚠️ 底仍然是 `ephemeralForkMeta(...)` —— 分叉**不落库**这件事对两条路都成立,
+    //    只在 fork 这条路上把它漏掉,分叉就会在用户的 harness 里留下一条会话。
+    const request = forkMeta
+      ? {
+          ...buildNewSessionRequest(this.deps, input, connection),
+          _meta: {
+            ...mergeClaudeOptions(ephemeralForkMeta(sessionOpenMeta(input)._meta), forkMeta),
+            ...initialConfigMeta(this.deps, input, connection),
+          },
+        }
+      : buildNewSessionRequest(this.deps, input, connection);
+    if (forkMeta) {
+      const requestMeta = isRecord(request._meta) ? request._meta : undefined;
+      const claudeCode = requestMeta && isRecord(requestMeta.claudeCode)
+        ? requestMeta.claudeCode
+        : undefined;
+      const claudeOptions = claudeCode && isRecord(claudeCode.options)
+        ? claudeCode.options
+        : undefined;
+      this.deps.logger.info('session/acp-fork: request metadata', {
+        providerId: input.providerId,
+        sessionId: input.sessionId,
+        resume: typeof claudeOptions?.resume === 'string' ? claudeOptions.resume : null,
+        forkSession: claudeOptions?.forkSession === true,
+        persistSession: claudeOptions?.persistSession === false,
+        connectionKey: connection.key,
+      });
+    }
+    return request;
+  }
+
+  private finishOpeningSession(opening: StartupOpening): StartupResult {
+    const { input, record, acquired, startupNotices } = opening;
+    const connection = acquired.value;
+    if (record.phase !== 'ready') {
+      throw new Error(`SessionManager: session ${input.sessionId} did not reach ready phase`);
+    }
+    // 启动期的降级一律在这里落成转录里的一行 —— **一个落点,覆盖上面每一条分支**。
+    // ⚠️ 放在 ready 之后:在那之前 cell 还没进可收事件的状态(同 context_reset 那条)。
+    for (const notice of [...startupNotices, ...record.announcedNotices.splice(0)]) {
+      this.pushSessionNotice(record, notice);
+    }
+    this.providerRoutes.registerRoute(connection.key, record.cell.acpSessionId, input.sessionId);
+
+    this.syncRecord(record);
+    return ok({ providerSessionId: record.cell.acpSessionId });
   }
 
   async prompt(input: SendPromptInput): Promise<Result<{ queued: boolean }, AcpSendPromptError>> {
@@ -1068,13 +1264,8 @@ export class SessionManager implements InboundRouter {
     const pending = this.stoppingSessions.get(sessionId);
     if (pending) return pending;
     let record = this.cells.get(sessionId);
-    if (onlyIfIdle && record) {
-      const state = record.cell.sessionState;
-      if (record.phase !== 'ready' || state.lifecycle !== 'ready' || state.isGenerating || record.cell.hasInFlightPrompt
-        || state.pendingPermissions.length > 0 || state.queuedPrompts.length > 0
-        || state.backgroundAgentCount > 0 || state.backgroundCommandCount > 0) {
-        return acpErr.stopFailed(toSerializedError(new Error('Session is no longer idle; reclamation declined')));
-      }
+    if (onlyIfIdle && record && this.hasStopReclamationBlock(record)) {
+      return acpErr.stopFailed(toSerializedError(new Error('Session is no longer idle; reclamation declined')));
     }
     // A lost record outlives an ordinary stop (a crash teardown stops it too): the next start reconnects through it.
     // `forgetLost` is for an owner who replaced the engine session (it went missing): the next start must not load the
@@ -1119,6 +1310,18 @@ export class SessionManager implements InboundRouter {
     try { return await operation; } finally {
       if (this.stoppingSessions.get(sessionId) === operation) this.stoppingSessions.delete(sessionId);
     }
+  }
+
+  private hasStopReclamationBlock(record: SessionRecord): boolean {
+    const state = record.cell.sessionState;
+    return record.phase !== 'ready'
+      || state.lifecycle !== 'ready'
+      || state.isGenerating
+      || record.cell.hasInFlightPrompt
+      || state.pendingPermissions.length > 0
+      || state.queuedPrompts.length > 0
+      || state.backgroundAgentCount > 0
+      || state.backgroundCommandCount > 0;
   }
 
   private async stopReadyRecord(
@@ -1671,75 +1874,8 @@ export class SessionManager implements InboundRouter {
   ): SessionRecord {
     const record = {} as SessionRecord;
     const provider = this.deps.agentHost.get(input.providerId);
-    const callbacks: SessionCellCallbacks = {
-      onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
-      onSessionStateChanged: () => this.syncRecord(record),
-      onTranscriptChanged: () => {
-        // Queue the durable turn before an empty active-turn snapshot can release its list preview.
-        this.emitCommittedTurns(record);
-        this.publishOnTick(record);
-      },
-      onDraftChanged: () => this.syncRecord(record),
-      onAgentEvent: (phase) => {
-        if (phase !== 'stop') return;
-        if (record.cell.isCompacting) return;
-        this.runTurnEndHook(record);
-        this.pullListedSessionTitle(record);
-      },
-      onClosed: () => {
-        if (this.processingProcessClose.has(input.sessionId)) return;
-        this.removeRecord(input.sessionId, true, true);
-      },
-      onPromptRejected: async () => {
-        await record.connectionLease?.value.stopProcess();
-      },
-    };
-    const cell = new SessionCell({
-      sessionId: input.sessionId,
-      projectId: input.projectId,
-      providerId: input.providerId,
-      acpSessionId,
-      billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
-      ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
-      ...(input.runContext.customModel ? { customModelKey: true } : {}),
-      ...(provider?.capabilities.acp.liveSettings
-        ? { liveSettings: provider.capabilities.acp.liveSettings }
-        : {}),
-      ...(provider?.capabilities.acp.sessionModes
-        ? { sessionModes: provider.capabilities.acp.sessionModes }
-        : {}),
-      historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
-      revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
-      ...(() => {
-        const turnFailure = this.deps.agentHost.resolveAcp(input.providerId)?.behavior.turnFailure;
-        return turnFailure
-          ? {
-              turnFailure: {
-                ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
-                watchesStderr: Boolean(turnFailure.fromStderrLine),
-                ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
-              },
-            }
-          : {};
-      })(),
-      // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
-      autoApprovePermissions: isAutoApproveIntent(input),
-      ...(provider?.capabilities.autoApprove.kind === 'supported'
-        && provider.capabilities.autoApprove.modes
-        ? { permissionModeMap: provider.capabilities.autoApprove.modes }
-        : {}),
-      resolveAttachment: this.deps.resolveAttachment,
-      acceptsImagePrompts: false,
-      ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
-      ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
-      logger: this.deps.logger,
-      // ③:没有系统位的家,会话级系统提示词以用户级载体随首轮进去(见 cell-deps 抬头)。
-      // ⚠️ 与上面 `sessionOpenMeta` 互斥 —— 路由位决定去哪一边,不会两边都去。
-      ...(input.sessionPromptCarrier === 'session-context' && input.sessionPrompt
-        ? { sessionContext: input.sessionPrompt, ...(input.sessionContextSent ? { sessionContextSent: input.sessionContextSent } : {}) }
-        : {}),
-      callbacks,
-    });
+    const callbacks = this.createCellCallbacks(input, record);
+    const cell = new SessionCell(this.createCellOptions(input, acpSessionId, provider, callbacks));
     Object.assign(record, {
       input,
       phase: 'starting',
@@ -1764,6 +1900,92 @@ export class SessionManager implements InboundRouter {
     this.cells.set(input.sessionId, record);
     if (input.providerId === 'claude') this.armClaudeIdleCompaction(record, cell);
     return record;
+  }
+
+  private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
+    return {
+      onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onSessionStateChanged: () => this.syncRecord(record),
+      onTranscriptChanged: () => {
+        // Queue the durable turn before an empty active-turn snapshot can release its list preview.
+        this.emitCommittedTurns(record);
+        this.publishOnTick(record);
+      },
+      onDraftChanged: () => this.syncRecord(record),
+      onAgentEvent: (phase) => {
+        if (phase !== 'stop') return;
+        if (record.cell.isCompacting) return;
+        this.runTurnEndHook(record);
+        this.pullListedSessionTitle(record);
+      },
+      onClosed: () => {
+        if (this.processingProcessClose.has(input.sessionId)) return;
+        this.removeRecord(input.sessionId, true, true);
+      },
+      onPromptRejected: async () => {
+        await record.connectionLease?.value.stopProcess();
+      },
+    };
+  }
+
+  private createCellOptions(
+    input: AcpStartInput,
+    acpSessionId: string,
+    provider: ReturnType<AcpRuntimeDeps['agentHost']['get']>,
+    callbacks: SessionCellCallbacks,
+  ): SessionCellDeps {
+    return {
+      sessionId: input.sessionId,
+      projectId: input.projectId,
+      providerId: input.providerId,
+      acpSessionId,
+      billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
+      ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
+      ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(provider?.capabilities.acp.liveSettings
+        ? { liveSettings: provider.capabilities.acp.liveSettings }
+        : {}),
+      ...(provider?.capabilities.acp.sessionModes
+        ? { sessionModes: provider.capabilities.acp.sessionModes }
+        : {}),
+      historyRecovery: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.historyRecovery,
+      revert: this.deps.agentHost.resolveAcp(input.providerId)?.behavior.revert,
+      ...this.cellTurnFailure(input.providerId),
+      // 完全访问档的 request_permission 由 cell 当场作答 —— 判据与 TUI 推 flag 同一条表达式。
+      autoApprovePermissions: isAutoApproveIntent(input),
+      ...(provider?.capabilities.autoApprove.kind === 'supported'
+        && provider.capabilities.autoApprove.modes
+        ? { permissionModeMap: provider.capabilities.autoApprove.modes }
+        : {}),
+      resolveAttachment: this.deps.resolveAttachment,
+      acceptsImagePrompts: false,
+      ...(this.deps.mergeEnvelopes ? { mergeEnvelopes: this.deps.mergeEnvelopes } : {}),
+      ...(this.deps.recoverDelivery ? { recoverDelivery: this.deps.recoverDelivery } : {}),
+      logger: this.deps.logger,
+      // ③:没有系统位的家,会话级系统提示词以用户级载体随首轮进去(见 cell-deps 抬头)。
+      // ⚠️ 与上面 `sessionOpenMeta` 互斥 —— 路由位决定去哪一边,不会两边都去。
+      ...this.sessionContextForCell(input),
+      callbacks,
+    };
+  }
+
+  private cellTurnFailure(providerId: string): Pick<SessionCellDeps, 'turnFailure'> {
+    const turnFailure = this.deps.agentHost.resolveAcp(providerId)?.behavior.turnFailure;
+    return turnFailure
+      ? {
+          turnFailure: {
+            ...(turnFailure.fromAgentMessage ? { fromAgentMessage: turnFailure.fromAgentMessage } : {}),
+            watchesStderr: Boolean(turnFailure.fromStderrLine),
+            ...(turnFailure.cancelledWithoutCancel ? { cancelledWithoutCancel: true } : {}),
+          },
+        }
+      : {};
+  }
+
+  private sessionContextForCell(input: AcpStartInput): Pick<SessionCellDeps, 'sessionContext' | 'sessionContextSent'> {
+    return input.sessionPromptCarrier === 'session-context' && input.sessionPrompt
+      ? { sessionContext: input.sessionPrompt, ...(input.sessionContextSent ? { sessionContextSent: input.sessionContextSent } : {}) }
+      : {};
   }
 
   private idleCompactionFor(

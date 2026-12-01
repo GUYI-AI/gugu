@@ -178,6 +178,241 @@ describe('startup effort and Fast', () => {
   });
 });
 
+describe('session startup boundaries', () => {
+  it('stops before spawning when the persisted prompt queue cannot be read', async () => {
+    const h = makeAcpHarness({
+      promptQueueStore: {
+        load: vi.fn(() => { throw new Error('queue snapshot unreadable'); }),
+        save: vi.fn(),
+        clear: vi.fn(),
+      },
+    });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId: 'queue-read-error' }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'initialize_failed', cause: { message: 'queue snapshot unreadable' } },
+      });
+      expect(h.children).toEqual([]);
+      expect(rt.sessionLiveModels('queue-read-error')).toBeNull();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it.each([
+    { missing: false, mayStartFresh: true, outcome: 'initialize_failed' },
+    { missing: true, mayStartFresh: false, outcome: 'provider_session_missing' },
+    { missing: true, mayStartFresh: true, outcome: 'fresh' },
+  ])('handles a provider program lookup failure as $outcome', async ({ missing, mayStartFresh, outcome }) => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const lookup = vi.fn(() => {
+      if (missing) throw { code: -32002, message: 'Resource not found' };
+      throw new Error('program config unreadable');
+    });
+    behavior.sessionProgram = lookup;
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'missing-program';
+
+    try {
+      const result = await rt.startSession(makeStartInput({
+        sessionId,
+        providerSessionId: 'saved-session',
+        freshIfProviderSessionMissing: mayStartFresh,
+      }));
+      expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ providerSessionId: 'saved-session' }));
+      expect(h.agent.loadSession).not.toHaveBeenCalled();
+      if (outcome === 'fresh') {
+        expect(result).toEqual({ success: true, data: { providerSessionId: 'session-1' } });
+        expect(h.agent.newSession).toHaveBeenCalledOnce();
+        expect(JSON.stringify(rt.getChatHistory(sessionId)))
+          .toContain('The saved provider conversation could not be found.');
+      } else {
+        expect(result).toMatchObject({ success: false, error: { type: outcome } });
+        expect(h.children).toEqual([]);
+      }
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('continues after preparation rejection and registers metadata observation before opening', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const order: string[] = [];
+    behavior.prepareSession = async () => {
+      order.push('prepare');
+      throw new Error('preparation rejected');
+    };
+    const observer = vi.fn(async () => { order.push('observe'); });
+    behavior.observeSessionMetadata = async () => {
+      order.push('register');
+      return observer;
+    };
+    h.agent.newSession.mockImplementationOnce(async () => {
+      order.push('open');
+      return { sessionId: 'observed-session' };
+    });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId: 'metadata-order' })))
+        .resolves.toEqual({ success: true, data: { providerSessionId: 'observed-session' } });
+      expect(order).toEqual(['prepare', 'register', 'open', 'observe']);
+      expect(observer).toHaveBeenCalledWith({ sessionId: 'observed-session' });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('declines idle reclamation while preparing and lets an explicit stop cancel before spawning', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const entered = Promise.withResolvers<void>();
+    const prepared = Promise.withResolvers<void>();
+    behavior.prepareSession = async () => {
+      entered.resolve();
+      await prepared.promise;
+    };
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'stop-during-preparation';
+    const start = rt.startSession(makeStartInput({ sessionId }));
+
+    try {
+      await entered.promise;
+      await expect(rt.stopSession(sessionId, true)).resolves.toMatchObject({
+        success: false,
+        error: { type: 'stop_failed', cause: { message: 'Session is no longer idle; reclamation declined' } },
+      });
+      const stop = rt.stopSession(sessionId);
+      prepared.resolve();
+      await expect(stop).resolves.toEqual({ success: true, data: undefined });
+      await expect(start).resolves.toMatchObject({ success: false });
+      expect(h.children).toEqual([]);
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId]).toBeUndefined();
+    } finally {
+      prepared.resolve();
+      await start;
+      await rt.dispose();
+    }
+  });
+
+  it('forks in storage before loading the returned conversation', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    const fork = vi.fn().mockResolvedValue({ providerSessionId: 'stored-child' });
+    behavior.forkSessionInStorage = fork;
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'storage-fork',
+        forkFromProviderSessionId: 'stored-parent',
+      }))).resolves.toEqual({ success: true, data: { providerSessionId: 'stored-child' } });
+      expect(fork).toHaveBeenCalledWith(expect.objectContaining({
+        sourceProviderSessionId: 'stored-parent', sessionProgram: null, cwd: '/tmp/workspace',
+      }));
+      expect(h.agent.loadSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'stored-child' }));
+      expect(fork.mock.invocationCallOrder[0]).toBeLessThan(h.agent.loadSession.mock.invocationCallOrder[0]);
+      expect(h.agent.unstable_forkSession).not.toHaveBeenCalled();
+      expect(h.agent.newSession).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('fails when the adapter cannot load a provider-resolved fork', async () => {
+    const h = makeAcpHarness();
+    const behavior = h.deps.agentHost.resolveAcp('claude')?.behavior;
+    if (!behavior) throw new Error('test provider missing');
+    behavior.forkSessionInStorage = async () => ({ providerSessionId: 'stored-child' });
+    h.agent.initialize.mockResolvedValueOnce({ protocolVersion: 1, agentCapabilities: {} });
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'storage-fork-no-load',
+        forkFromProviderSessionId: 'stored-parent',
+      }))).resolves.toMatchObject({
+        success: false,
+        error: {
+          type: 'new_session_failed',
+          cause: { message: "Provider 'claude' cannot load a resolved fork session" },
+        },
+      });
+      expect(h.agent.loadSession).not.toHaveBeenCalled();
+      expect(h.agent.newSession).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('forgets the summary of a failed startup when explicitly stopped', async () => {
+    const h = makeAcpHarness();
+    h.agent.newSession.mockRejectedValueOnce(new Error('provider rejected the session'));
+    const rt = new AcpRuntime(h.deps);
+    const sessionId = 'failed-start-summary';
+
+    try {
+      await expect(rt.startSession(makeStartInput({ sessionId }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'new_session_failed', cause: { message: 'provider rejected the session' } },
+      });
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId])
+        .toMatchObject({ lifecycle: 'lost', failure: { kind: 'start-failed' } });
+      expect(rt.sessionLiveModels(sessionId)).toBeNull();
+      await expect(rt.stopSession(sessionId)).resolves.toEqual({ success: true, data: undefined });
+      expect(rt.sessionsListLiveModel().states.list.snapshot().data[sessionId]).toBeUndefined();
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('publishes a draft change through the live models of the created session', async () => {
+    const { rt, sessionId } = await startHarness('startup-draft');
+    try {
+      const live = rt.sessionLiveModels(sessionId);
+      if (!live) throw new Error('session live models missing');
+      const draft = { rev: 7, input: { text: 'still editing' } };
+      expect(rt.setPromptDraft(sessionId, draft)).toMatchObject({ success: true });
+      expect(live.states.draft.snapshot().data).toMatchObject({ rev: draft.rev, text: draft.input.text });
+    } finally {
+      await rt.dispose();
+    }
+  });
+
+  it('reasserts the reported effort before draining prompts when the requested effort fails', async () => {
+    const h = startupSettingsHarness();
+    h.agent.newSession.mockResolvedValueOnce({ sessionId: 'effort-recovery', configOptions: startupSettingsConfig() });
+    h.agent.setSessionConfigOption.mockRejectedValueOnce(new Error('effort unavailable on this model'));
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'effort-recovery',
+        effort: 'high',
+        initialQueue: [{ text: 'first after effort confirmation', origin: 'manual' }],
+      }))).resolves.toEqual({ success: true, data: { providerSessionId: 'effort-recovery' } });
+      await h.agent.called('prompt');
+      expect(h.agent.setSessionConfigOption.mock.calls.slice(0, 2).map(([request]) => request)).toEqual([
+        { sessionId: 'effort-recovery', configId: 'reasoning_effort', value: 'high' },
+        { sessionId: 'effort-recovery', configId: 'reasoning_effort', value: 'medium' },
+      ]);
+      expect(h.agent.setSessionConfigOption.mock.invocationCallOrder[1])
+        .toBeLessThan(h.agent.prompt.mock.invocationCallOrder[0]);
+      expect(JSON.stringify(rt.getChatHistory('effort-recovery'))).toContain('effort-unavailable');
+    } finally {
+      await rt.dispose();
+    }
+  });
+});
+
 function platformInjection() {
   return {
     model: 'gpt-5.6-sol',
@@ -2047,6 +2282,34 @@ describe('AcpRuntime session manager', () => {
       value: 'gpt-9',
     });
     expect(rt.sessionLiveModels('conv-model-rejected')).not.toBeNull();
+  });
+
+  it('fails startup when the provider also rejects the reported fallback model', async () => {
+    const h = makeAcpHarness();
+    h.agent.newSession.mockResolvedValueOnce({
+      sessionId: 'fallback-model-rejected',
+      configOptions: modelConfigOptions('gpt-5.4-mini'),
+    });
+    h.agent.setSessionConfigOption
+      .mockRejectedValueOnce(new Error('requested model rejected'))
+      .mockRejectedValueOnce(new Error('fallback model rejected'));
+    const rt = new AcpRuntime(h.deps);
+
+    try {
+      await expect(rt.startSession(makeStartInput({
+        sessionId: 'fallback-model-rejected',
+        model: 'gpt-5.5',
+        initialQueue: [{ text: 'first turn', origin: 'manual' }],
+      }))).resolves.toMatchObject({
+        success: false,
+        error: { type: 'set_config_failed', cause: { message: 'fallback model rejected' } },
+      });
+      expect(h.agent.setSessionConfigOption.mock.calls.map(([{ value }]) => value))
+        .toEqual(['gpt-5.5', 'gpt-5.4-mini']);
+      expect(h.agent.prompt).not.toHaveBeenCalled();
+    } finally {
+      await rt.dispose();
+    }
   });
 
   it('opens the session when a harness never publishes its late model option', async () => {
