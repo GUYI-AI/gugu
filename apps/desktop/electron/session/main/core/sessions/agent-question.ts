@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { ask } from '../asks/ask';
+import { ask } from '../asks';
 import { deliverAgentQuestionAnswer, questionDeliveryPayload } from './agent-question-delivery';
 import { agentSettlementQuestions, type AgentQuestionInput } from './agent-question-model';
 
