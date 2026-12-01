@@ -21,6 +21,7 @@ import {
   sessionMcpProtocolServers,
 } from '../../helpers/session-mcp';
 import { sessionContextPrompt } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import { isLegacyAntigravityConversation } from './acp-routing';
 
 /**
@@ -734,13 +735,9 @@ export function materializeAntigravitySessionBundle(
   if (bundle.model?.platformProvider) {
     throw new Error(`Antigravity session adapter cannot deliver a Gugu platform model: ${platformModelUnnameable.reason}`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // http 的凭据另有去处(中继读的那两个变量 / 旧服务的 `session/new` 请求头),原来那格 ❌ 不再留在子进程环境里。
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   if (ctx.surface === 'tui') return materializeSessionTui(ctx, bundle, env);
 
