@@ -227,7 +227,7 @@ export class ExtensionsService {
       (value) => value === 'person' || (!!value && typeof value === 'object' && Object.keys(value).length === 1
         && (typeof (value as { host?: unknown }).host === 'string' || (value as { host?: unknown }).host === null))), 0o600);
     this.credentialChoicesFile = jsonFile(rootDir, CREDENTIAL_CHOICES_FILENAME, '{}', mapOf<Record<string, string>>(CREDENTIAL_CHOICES_FILENAME, 'credential choices',
-      (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id) => typeof id === 'string')), 0o600);
+      (value) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((id: unknown) => typeof id === 'string')), 0o600);
     this.variantsFile = jsonFile(rootDir, '.variants.json', '{}', (value) => Object.assign(Object.create(null) as Record<string, AppVariants>, z.record(z.string(), appVariantsSchema).parse(value)));
     this.grantsFile = jsonFile(rootDir, '.granted-permissions.json', '{}', (value) => z.record(z.string(), z.object({ capabilities: z.array(z.string()), network: z.array(z.string()) })).parse(value) as Record<string, NonNullable<ExtensionManifest['permissions']>>);
     this.settingsFile = jsonFile(rootDir, SETTINGS_FILENAME, '{}', (value) => {
@@ -238,10 +238,10 @@ export class ExtensionsService {
     this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
     this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
-    this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab) => typeof tab === 'string')));
+    this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
     this.autoUpdateOffFile = jsonFile(rootDir, AUTO_UPDATE_OFF_FILENAME, '[]', stringList(AUTO_UPDATE_OFF_FILENAME, 'App ids'));
     this.givenHereFile = jsonFile(rootDir, GIVEN_HERE_FILENAME, '{}', mapOf<string[]>(GIVEN_HERE_FILENAME, 'places',
-      (value) => Array.isArray(value) && value.every((place) => typeof place === 'string')));
+      (value) => Array.isArray(value) && value.every((place: unknown) => typeof place === 'string')));
     this.originsFile = jsonFile(rootDir, ORIGINS_FILENAME, '{}', mapOf<ExtensionOrigin>(ORIGINS_FILENAME, 'extension origins',
       (origin) => (EXTENSION_ORIGINS as readonly unknown[]).includes(origin)));
     this.publishersFile = jsonFile(rootDir, PUBLISHERS_FILENAME, '{}', mapOf<ExtensionPublisher>(PUBLISHERS_FILENAME, 'extension publishers',
@@ -1241,7 +1241,7 @@ function jsonFile<T>(rootDir: string, name: string, empty: '{}' | '[]', validate
 
 function stringList(name: string, what: string): (parsed: unknown) => string[] {
   return (parsed) => {
-    if (!Array.isArray(parsed) || parsed.some((entry) => typeof entry !== 'string')) throw new Error(`${name} is not a list of ${what}`);
+    if (!Array.isArray(parsed) || parsed.some((entry: unknown) => typeof entry !== 'string')) throw new Error(`${name} is not a list of ${what}`);
     return parsed as string[];
   };
 }
@@ -1267,7 +1267,7 @@ function readRevocationsJson(parsed: unknown): Record<string, string[]> {
   }
   const result: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   for (const [extensionId, hosts] of Object.entries(parsed as Record<string, unknown>)) {
-    if (!Array.isArray(hosts) || hosts.some((host) => typeof host !== 'string')) {
+    if (!Array.isArray(hosts) || hosts.some((host: unknown) => typeof host !== 'string')) {
       throw new Error(`${REVOCATIONS_FILENAME}: "${extensionId}" is not a list of hosts`);
     }
     result[extensionId] = hosts as string[];

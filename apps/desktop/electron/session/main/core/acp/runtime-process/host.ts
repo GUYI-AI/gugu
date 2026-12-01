@@ -270,7 +270,7 @@ const acpWorker = lazyWorker(
         await handle.client.promptSteered.subscribe(undefined, {
           onEvent: ({ sessionId }) => {
             void import('../../asks/human-tool-wait').then(({ yieldHumanToolWaits }) => yieldHumanToolWaits(sessionId))
-              .catch(error => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
+              .catch((error: unknown) => log.error('Human tool steering notification failed', { sessionId, error: String(error) }));
           },
         })
       );
@@ -292,7 +292,7 @@ const acpWorker = lazyWorker(
       handle.scope.add(() => runningTurns.dispose());
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
-          void observeCommittedTurn(event).catch(error => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
+          void observeCommittedTurn(event).catch((error: unknown) => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           void applyTurnToAuthExpiry(event, authExpiryWriter);
           void journalCommittedTurn(event);
           if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
@@ -306,7 +306,7 @@ const acpWorker = lazyWorker(
       handle.scope.add(() => conversationPreviews.dispose());
       handle.scope.add(await handle.client.conversationActivity.subscribe(undefined, {
         onEvent: event => {
-          void conversationPreviews.update(event).catch(error => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
+          void conversationPreviews.update(event).catch((error: unknown) => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
         },
       }));
       // #881 Each provider request's turn admission is answered here, in the host, for the runtime.
@@ -321,7 +321,7 @@ const acpWorker = lazyWorker(
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
           // Nor the turns it was running: they never commit.
-          void commitLeftRunningTurns().catch(error => log.error('Running turns of the old worker were not committed', { error: String(error) }));
+          void commitLeftRunningTurns().catch((error: unknown) => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。

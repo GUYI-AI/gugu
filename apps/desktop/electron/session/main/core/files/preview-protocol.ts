@@ -615,7 +615,7 @@ async function serveBesideDocument(previewId: string, registration: PreviewRegis
   const path = resolved.replace(/^\/+/, '');
   const copy = chatFolderCopy(registration.failureCopy);
   const csp = chatFolderPreviewCsp(`${PREVIEW_SCHEME}:`);
-  const beside = (registration.beside ??= new Map());
+  const beside = (registration.beside ??= new Map<string, Promise<BesideFile | null>>());
   let pending = beside.get(path);
   if (!pending) {
     pending = import('@main/core/extensions/app-files').then(({ besideChatDocument }) => besideChatDocument(chatId, path));

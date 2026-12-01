@@ -45,7 +45,7 @@ export function cancelCodexTaskImport() { running?.abort(); }
 /** Only source IDs/revisions cross RPC; paths/cwd/native IDs are reread by the host. */
 export async function importCodexTasks(params: readonly ImportCodexTaskParams[]): Promise<CodexTaskImportResult> {
   if (running) throw importError('codex-import-busy');
-  if (!Array.isArray(params) || params.some(item => !item || typeof item.id !== 'string' || typeof item.revision !== 'string')) throw importError('codex-import-selection-required');
+  if (!Array.isArray(params) || params.some((item: ImportCodexTaskParams) => !item || typeof item.id !== 'string' || typeof item.revision !== 'string')) throw importError('codex-import-selection-required');
   const controller = new AbortController();
   running = controller;
   const signal = anySignal([controller.signal, closing.signal]);
@@ -61,7 +61,7 @@ export async function importCodexTasks(params: readonly ImportCodexTaskParams[])
     if (scan.status !== 'ready') throw importError('codex-import-index-unreadable');
     const available = new Map(scan.rows.map(row => [row.id, row]));
     const selected: CodexTaskSourceRow[] = [];
-    for (const request of new Map(params.map(item => [item.id, item])).values()) {
+    for (const request of new Map(params.map((item: ImportCodexTaskParams) => [item.id, item])).values()) {
       const row = available.get(request.id);
       if (!row) { result.items.push({ id: request.id, status: 'missing' }); continue; }
       if (row.revision !== request.revision) { result.items.push({ id: request.id, status: 'changed' }); continue; }

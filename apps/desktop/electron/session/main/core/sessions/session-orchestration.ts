@@ -2099,7 +2099,7 @@ async function childMetadata(parentSessionId: string, signal?: AbortSignal) {
 
 /** One page batch owns one sessions query, one summaries read and one selected model-KV query. */
 async function readSessionDetails(sessionIds: readonly string[], signal?: AbortSignal) {
-  if (!Array.isArray(sessionIds) || sessionIds.length > SESSION_DETAILS_BATCH_SIZE || sessionIds.some(id => typeof id !== 'string' || !id)) {
+  if (!Array.isArray(sessionIds) || sessionIds.length > SESSION_DETAILS_BATCH_SIZE || sessionIds.some((id: unknown) => typeof id !== 'string' || !id)) {
     throw new Error(`get_many requires at most ${SESSION_DETAILS_BATCH_SIZE} session ids`);
   }
   if (!sessionIds.length) return [];
@@ -2115,7 +2115,7 @@ async function readSessionDetails(sessionIds: readonly string[], signal?: AbortS
   const worker = async () => {
     for (let i = next++; i < sessionIds.length; i = next++) {
       signal?.throwIfAborted();
-      const id = sessionIds[i];
+      const id: string = sessionIds[i];
       const row = byId.get(id);
       if (!row) { result[i] = { session_id: id, preview: { error: { code: 'session_not_found', message: '这台机器上没有这条会话' } } }; continue; }
       const value = snapshot(row, summaries, sessionModelFromDecision(models.get(id), row.config?.model ?? null), outward);

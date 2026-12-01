@@ -50,7 +50,8 @@ export async function listEndpointModels(
     const models = [
       ...new Set(
         data
-          .map((entry) => entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') as unknown } : undefined)
+          .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
+            entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
           .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry))
           .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
       ),

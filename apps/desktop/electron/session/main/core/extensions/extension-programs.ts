@@ -154,7 +154,7 @@ export function handedIds(tool: Tool | undefined, args: Record<string, unknown> 
   for (const [key, schema] of Object.entries(properties)) {
     const value = args?.[key];
     const given = schema?.format === format ? [value] : schema?.items?.format === format && Array.isArray(value) ? value : [];
-    for (const text of given.map((one) => handedText(one, format))) if (text !== undefined) ids.push(text);
+    for (const text of given.map((one: unknown) => handedText(one, format))) if (text !== undefined) ids.push(text);
   }
   return [...new Set(ids)];
 }
@@ -164,7 +164,7 @@ function handedFileVersions(tool: Tool | undefined, args: Record<string, unknown
   const versions = new Map<string, number[]>();
   for (const [key, schema] of Object.entries((tool?.inputSchema.properties ?? {}) as FormatSchema)) {
     const value = args?.[key];
-    const files = schema?.format === HANDED_FILE_FORMAT ? [value]
+    const files: unknown[] = schema?.format === HANDED_FILE_FORMAT ? [value]
       : schema?.items?.format === HANDED_FILE_FORMAT && Array.isArray(value) ? value : [];
     for (const file of files) {
       const link = typeof file === 'string' ? parseGroupFileLink(file) : null;

@@ -12,6 +12,8 @@ import { extensionProjections } from './extension-projection-bridge';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { closeProgramResources, programResourceCount } from './program-resource-lifetime';
 
+type AppResourceRpcReply = { data: unknown; error: { message: string; hint?: string } | null };
+
 /**
  * An App's MCP program as a caller of the App (摩擦单 F16, 真源 §4): the same `gugu` a page has but for a page's own
  * verbs, reached over the child's IPC channel (`gugu-program.mjs`, L3) and answered by the bridge as every page is
@@ -106,7 +108,7 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
         ...(given.versions ? { handedVersions: given.versions } : {}) };
     }
     // Several files at once (`files.canDelete([...])`), every one handed to this call: asked as the agent that handed them.
-    const refs = call && Array.isArray(args.refs) && args.refs.length ? args.refs.map((one) => fileRefOf(one)) : [];
+    const refs = call && Array.isArray(args.refs) && args.refs.length ? args.refs.map((one: unknown) => fileRefOf(one)) : [];
     const all = refs.map((one) => ('id' in one && !isWorkspace(one) ? call?.files.find((file) => file.itemId === one.id) : undefined));
     if (all.length && all.every(Boolean)) return { ...scope, handed: null, asAgent: all[0]!.agentUserId };
     const place = !ref && args.place && typeof args.place === 'object' ? (args.place as { chat?: unknown }) : null;
@@ -243,7 +245,7 @@ export async function handedChatsAs(agentUserId: string, chatIds: readonly strin
       const refusal = new Error(`${named}: not a chat you are in, so it was not handed over`);
       let chatId = named.trim();
       if (/^\d+$/.test(chatId)) {
-        const { data, error } = await client.rpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId });
+        const { data, error }: AppResourceRpcReply = await client.rpc('chat_facts', { p_chat_id: chatId, p_as_user_id: agentUserId });
         if (error) throw doorFailed(named, 'which chat this number is', error);
         const rows = (data as { id: string }[] | null) ?? [];
         if (rows.length !== 1) throw refusal;
@@ -268,7 +270,7 @@ export async function handedFilesAs(agentUserId: string, itemIds: readonly strin
   const client = await signedInChatClient('chat file');
   return Promise.all(
     itemIds.map(async (itemId) => {
-      const { data, error } = await client.rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: agentUserId });
+      const { data, error }: AppResourceRpcReply = await client.rpc('workspace_get_as', { p_item_id: itemId, p_as_user_id: agentUserId });
       if (error && error.hint !== 'workspace_item_not_found') throw doorFailed(itemId, 'that you can open this file', error);
       const row = (Array.isArray(data) ? data[0] : data) as { chat_id?: string } | null;
       if (error || !row?.chat_id) throw new Error(`${itemId}: not a chat file you can open, so it was not handed over`);

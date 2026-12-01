@@ -65,7 +65,7 @@ function endpoint(): Promise<{ server: Server; endpoint: string }> {
         } catch { response.writeHead(400).end('{}'); return; }
         const access = await route.read(options);
         response.end(JSON.stringify(access));
-      })().catch(error => {
+      })().catch((error: unknown) => {
         // Neither the source document nor CLI stderr goes to an HTTP error/log/renderer.
         const revoked = /refresh token.*(?:revoked|reused)|refresh_token_(?:revoked|reused)/i.test(error instanceof Error ? error.message : '');
         if (!response.headersSent) response.writeHead(503);

@@ -308,7 +308,7 @@ export class SessionLife {
       for (const seq of unknown) this.logReceipt(sessionId, seq, { state: 'unknown' });
       // Rows an earlier run left mid-dispatch: unknown outcome, reported to their sources once (like an exit's).
       if (unknown.length) void this.ports.reportFailure(unknown.map(seq => this.ports.store(sessionId).row(sessionId, seq)), OUTCOME_UNKNOWN)
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
       const entry = this.entry(sessionId);
       if (entry.life.kind === 'dormant' && entry.life.hold?.reason === 'sign-out') {
         this.send(sessionId, { k: 'signed-in', userId });
@@ -552,7 +552,7 @@ export class SessionLife {
     if (!this.ports.nativeInputs || !this.ports.store(sessionId).unaccepted(sessionId).some(row => row.state === 'unknown')) return;
     if (this.reconciling.has(sessionId)) { this.reconcileAgain.add(sessionId); return; }
     const operation = this.reconcileUnknownRows(sessionId, this.ports.nativeInputs(sessionId))
-      .catch(error => this.ports.failed(sessionId, error))
+      .catch((error: unknown) => this.ports.failed(sessionId, error))
       .finally(() => {
         if (this.reconciling.get(sessionId) === operation) this.reconciling.delete(sessionId);
         if (this.reconcileAgain.delete(sessionId)) this.reconcileNativeInputs(sessionId);
@@ -683,12 +683,12 @@ export class SessionLife {
 
   private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch(error => { this.ports.failed(sessionId, error); });
+    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
     entry.effects = current;
     if (removed) {
       this.draining.set(sessionId, current);
       void current.then(() => { if (this.draining.get(sessionId) === current) this.draining.delete(sessionId); })
-        .catch(error => this.ports.failed(sessionId, error));
+        .catch((error: unknown) => this.ports.failed(sessionId, error));
     }
     void current.then(() => {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
@@ -697,7 +697,7 @@ export class SessionLife {
       if (this.entries.get(sessionId) === entry && entry.effects === current && entry.life.kind === 'stopping') {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
-    }).catch(error => this.ports.failed(sessionId, error));
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
   }
 
   private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
@@ -732,7 +732,7 @@ export class SessionLife {
         let out: StageResult;
         try {
           const aborted = await untilAborted(runStage(run, effect), run.abort.signal,
-            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch(error => this.ports.failed(sessionId, error)); });
+            late => { void run.adapter.teardown({ [late.at]: late.value }, { gen: run.gen }).catch((error: unknown) => this.ports.failed(sessionId, error)); });
           if (aborted === ABORTED) return;
           out = aborted;
         } catch (error) {
@@ -807,7 +807,7 @@ export class SessionLife {
     const row = this.ports.store(sessionId).row(sessionId, seq);
     if (row.state !== 'accepted') return;
     void this.ports.markRead(row).then(() => this.ports.store(sessionId).settleRead(sessionId, seq))
-      .catch(error => this.ports.failed(sessionId, error));
+      .catch((error: unknown) => this.ports.failed(sessionId, error));
   }
 
   private view(sessionId: string, entry: Omit<Entry, 'events'>): LifeView {
@@ -872,7 +872,7 @@ function untilAborted(stage: Promise<StageResult>, signal: AbortSignal, teardown
       signal.removeEventListener('abort', onAbort);
       if (signal.aborted) teardownLate(out);
       resolve(out);
-    }, error => { signal.removeEventListener('abort', onAbort); reject(error); });
+    }, (error: unknown) => { signal.removeEventListener('abort', onAbort); reject(error); });
   });
 }
 
