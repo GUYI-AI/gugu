@@ -16,18 +16,23 @@ type Auth = { accessToken: string; userId: string }
 export function createConnectionRuntime(input: {
   getAuth(): Promise<Auth | null>; instanceId(): string | null; deviceId(): Promise<string>
   local: Pick<typeof assistantPanelLocal,'applyConnection'> & Partial<Pick<typeof assistantPanelLocal,'integrations' | 'integrationCatalog' | 'integrationCustody' | 'onIntegrationsChanged'>>; guguHome: string
+  /** The owner's connection change hint (`connection_changed`: another device's change for this one, a cutover). Calls
+   * `changed` on each hint and on each (re)subscription; returns its stop. */
+  subscribeChanges?(ownerId: string, changed: () => void): Promise<() => void>
   failed?(error: unknown): void
 }) {
   let active: { ownerId: string; deviceId: string; worker: ReturnType<typeof worker> } | undefined
+  let watching: { ownerId: string; stop: Promise<(() => void) | undefined> } | undefined
   let tail: Promise<unknown> = Promise.resolve()
   let disposed = false
   const getAuth = () => withBoundedOperation(2000,() => new ConnectionError('read-timeout','CONNECTION_AUTH_TIMEOUT'),input.getAuth)
   async function current() {
     if (disposed) throw new ConnectionError('disposed','CONNECTION_RUNTIME_DISPOSED')
     const auth = await getAuth()
-    if (!auth) { active = undefined; return null }
+    if (!auth) { active = undefined; unwatch(); return null }
     const deviceId = await input.deviceId()
     if (active?.ownerId !== auth.userId || active.deviceId !== deviceId) active = { ownerId: auth.userId,deviceId,worker: worker(auth.userId,deviceId) }
+    watch(auth.userId)
     return active.worker
   }
   function worker(ownerId: string, deviceId: string) {
@@ -191,16 +196,28 @@ export function createConnectionRuntime(input: {
     scheduled = setTimeout(() => { void prepare().catch(error => input.failed?.(error)) },100)
     scheduled.unref()
   }
+  // What changes the work: this device's integrations, and the owner's change hint (another device's change, a cutover; its
+  // (re)subscription reads once for what was missed). Neither depends on an assistant or a renderer. ❌ A poll: it read the
+  // authority every 15 s on every desktop. Legacy mode performs only the explicit authority read, never owner application RPCs.
   const stop = input.local.onIntegrationsChanged?.(schedule)
-  // Reconnect/poll repair does not depend on an assistant or a renderer. Legacy
-  // mode performs only the explicit authority read, never owner application RPCs.
-  const refresh = setInterval(() => { if (input.instanceId()) schedule() },15_000)
-  refresh.unref()
+  function watch(ownerId: string) {
+    if (!input.subscribeChanges || disposed || watching?.ownerId === ownerId) return
+    unwatch()
+    const changed = () => { if (watching?.ownerId === ownerId && input.instanceId()) schedule() }
+    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch(error => { input.failed?.(error); return undefined }) }
+  }
+  function unwatch() {
+    const previous = watching
+    watching = undefined
+    void previous?.stop.then(stop => stop?.())
+  }
   return { prepare,authority: () => serial(worker => worker.authority()),
+    /** Hear this account's connection changes from now on (the device runtime holds a lease): reads once when subscribed. */
+    watch: () => { void serial(async () => undefined).catch(() => undefined) },
     hold: (provider: string,id: string,expectedEpoch?: string) => serial(worker => worker.hold(provider,id,expectedEpoch)),
     release: (provider: string,id: string) => serial(worker => worker.release(provider,id)),
     commitAuthorization: (intent: NativeConnectionAuthorization) => serial(worker => worker.commitAuthorization(intent)),
     commitAuthorizationBatch: (intent: NativeConnectionAuthorizationBatch) => serial(worker => worker.commitAuthorizationBatch(intent)),
-    dispose() { disposed = true; active = undefined; clearTimeout(scheduled); clearInterval(refresh); stop?.() },
+    dispose() { disposed = true; active = undefined; clearTimeout(scheduled); unwatch(); stop?.() },
   }
 }

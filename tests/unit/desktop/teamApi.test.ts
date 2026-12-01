@@ -36,10 +36,9 @@ describe('team HTTP contract boundary', () => {
     expect(members({ members: [{ ...person, state: 'provisioning' }], next_cursor: null }).members[0].identity_id).toBeNull()
     expect(() => members({ members: [{ ...person, state: 'active' }], next_cursor: null })).toThrow()
   })
-  it('requires the complete top-level Realtime namespace and matching membership revision in verified profiles', () => {
+  it('requires a matching membership revision in verified profiles; a profile names no Realtime namespace', () => {
     const value = teamProfile()
-    expect(profile(value).realtime_namespace).toBe(value.realtime_namespace)
-    expect(() => profile({ ...value, realtime_namespace: undefined })).toThrow()
+    expect(profile(value)).not.toHaveProperty('realtime_namespace')
     expect(() => profile({ ...value, membership_revision: value.membership_revision + 1 })).toThrow()
   })
   it('uses GET for reads, carries only the opaque cursor, and keeps personal cap headroom separate', async () => {

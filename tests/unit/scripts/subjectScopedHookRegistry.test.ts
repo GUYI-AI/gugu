@@ -37,9 +37,8 @@ const HOWTO = [
 describe('#3922 主体作用域 hook 登记闸', () => {
   it('[阳控] 扫描器确实扫到了东西,而且包含已知的那几个 —— 空名单不算通过', () => {
     expect(found.length, '扫描器返回空 = 仪器坏了,不是「没有这类 hook」').toBeGreaterThan(5)
-    // 这三个是已知实例;少了任何一个说明扫描器又开始漏了(正则版正是漏在 useAgentDisplayStatuses 上)。
+    // 这是已知实例;少了它说明扫描器又开始漏了(正则版正是漏在 useAgentDisplayStatuses 上)。
     for (const known of [
-      `${HOOKS_DIR}/useSessionpageAgentProjection.ts::useSessionpageAgentProjection`,
       `${HOOKS_DIR}/useAgentDisplayStatus.ts::useAgentDisplayStatuses`,
     ]) {
       expect(found, `[阳控] 扫描器必须能看见 ${known}`).toContain(known)

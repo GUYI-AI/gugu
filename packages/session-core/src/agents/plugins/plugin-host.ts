@@ -407,23 +407,26 @@ export class AgentPluginHost {
    * ctx 与登录读数同一套(宿主定的 CLI、按家的 fs、`fsFollowsConfigRoot` 成对给)—— 读的必须是这家会话
    * 真会用的那一份凭据。没声明 `subscription` 的家答 `unknown` / `unavailable`,❌ 报错:那是读数本身。
    * 用量读数把套餐读数一起交给插件，由它决定问不问(只有订阅才去问厂商)。
+   * `signIn` 是调用方(AgentAuthManager)这一刻的登录读数:登录态只在那一处问,这里 ❌ 再起一次检查(gugu-dev#1874)。
    */
   async readSubscription(
     providerId: string,
-    runContext: AgentRunContext
+    runContext: AgentRunContext,
+    signIn: AgentAuthStatus
   ): Promise<Result<SubscriptionPlanReading, AgentHostError>> {
     if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
     if (runContext.vendorKeyAccount) return ok({ payer: 'api-key' });
     const behavior = this.subscriptionBehavior(providerId);
-    if (!behavior) return ok(await this.planFromAuth(providerId, runContext, { payer: 'unknown' }, true));
+    if (!behavior) return ok(planFromAuth({ payer: 'unknown' }, signIn, true));
     const ctx = await this.credentialContext(providerId, runContext);
     if (!ctx.success) return ctx;
-    return ok(await this.planFromAuth(providerId, runContext, await behavior.readPlan(ctx.data), false));
+    return ok(planFromAuth(await behavior.readPlan(ctx.data, signIn), signIn, false));
   }
 
   async readSubscriptionUsage(
     providerId: string,
-    runContext: AgentRunContext
+    runContext: AgentRunContext,
+    signIn: AgentAuthStatus
   ): Promise<Result<SubscriptionUsageReading, AgentHostError>> {
     if (!this.registry.get(providerId)) return err({ type: 'unknown-provider', providerId });
     if (runContext.vendorKeyAccount) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
@@ -431,32 +434,9 @@ export class AgentPluginHost {
     if (!behavior) return ok({ kind: 'unavailable', reason: 'not-reported', readAt: Date.now() });
     const ctx = await this.credentialContext(providerId, runContext);
     if (!ctx.success) return ctx;
-    const plan = await this.planFromAuth(providerId, runContext, await behavior.readPlan(ctx.data), false);
+    const plan = planFromAuth(await behavior.readPlan(ctx.data, signIn), signIn, false);
     if (plan.payer === 'not-signed-in') return ok({ kind: 'unavailable', reason: 'not-signed-in', readAt: Date.now() });
     return ok(await behavior.readUsage(ctx.data, plan));
-  }
-
-  /**
-   * 读不出套餐(`unknown`)时由登录读数兜(#2507):没登录就答「未登录」—— 订阅页这一行才给「登录」,
-   * ❌ 把读套餐那一步撞出来的原始报错摆给用户(Copilot 没登 gh 时就是一句 `gh api … 失败`);
-   * 这家根本没有套餐读法(`noReader`)而登录了,就按凭据说谁付钱,❌ 说「读取失败」。
-   * 读出了套餐的照原样,登录读数判不出的也照原样。
-   */
-  private async planFromAuth(
-    providerId: string,
-    runContext: AgentRunContext,
-    plan: SubscriptionPlanReading,
-    noReader: boolean
-  ): Promise<SubscriptionPlanReading> {
-    if (plan.payer !== 'unknown') return plan;
-    const auth = await this.checkAuthStatus(providerId, runContext);
-    if (!auth.success) return plan;
-    if (auth.data.kind === 'unauthenticated') return { payer: 'not-signed-in' };
-    // 凭据种类没说的不猜(订阅还是 Key 判错了,付钱那行就是一句假话)。
-    if (noReader && auth.data.kind === 'authenticated' && auth.data.credentialKind) {
-      return { payer: auth.data.credentialKind };
-    }
-    return plan;
   }
 
   private subscriptionBehavior(providerId: string) {
@@ -866,4 +846,18 @@ export class AgentPluginHost {
     }
     return ok(provider.behavior.mcp);
   }
+}
+
+/**
+ * 读不出套餐(`unknown`)时由登录读数兜(#2507):没登录就答「未登录」—— 订阅页这一行才给「登录」,
+ * ❌ 把读套餐那一步撞出来的原始报错摆给用户(Copilot 没登 gh 时就是一句 `gh api … 失败`);
+ * 这家根本没有套餐读法(`noReader`)而登录了,就按凭据说谁付钱,❌ 说「读取失败」。
+ * 读出了套餐的照原样,登录读数判不出的也照原样。
+ */
+function planFromAuth(plan: SubscriptionPlanReading, signIn: AgentAuthStatus, noReader: boolean): SubscriptionPlanReading {
+  if (plan.payer !== 'unknown') return plan;
+  if (signIn.kind === 'unauthenticated') return { payer: 'not-signed-in' };
+  // 凭据种类没说的不猜(订阅还是 Key 判错了,付钱那行就是一句假话)。
+  if (noReader && signIn.kind === 'authenticated' && signIn.credentialKind) return { payer: signIn.credentialKind };
+  return plan;
 }

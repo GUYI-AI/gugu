@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   stopAndSettle: vi.fn(async (_client: unknown, _id: string) => undefined),
   inject: vi.fn(),
   logError: vi.fn(),
+  reportTurnFailure: vi.fn(async (_row: unknown, _cause: unknown) => {}),
   turnFiles: vi.fn(),
   release: vi.fn(async (_id: string, _generation?: string) => undefined),
   preparePlatform: vi.fn(async (_info: unknown): Promise<string | null> => null),
@@ -55,6 +56,7 @@ vi.mock('../session-timeline/turn-files', () => ({ turnFileText: h.turnFiles }))
 vi.mock('./inject-prompt', () => ({ injectEmdashPromptDetached: h.inject }));
 vi.mock('../agents/harness-model-catalog', () => ({ lookupHarnessModelCatalog: async () => ({ state: h.catalog, refreshing: false }) }));
 vi.mock('@main/lib/logger', () => ({ log: { error: h.logError } }));
+vi.mock('../sessions/session-life-host', () => ({ sessionLifeSources: { reportTurnFailure: h.reportTurnFailure } }));
 vi.mock('./emdash-platform-injector', async original => ({
   ...await original<typeof import('./emdash-platform-injector')>(), prepareEmdashPlatformSession: h.preparePlatform,
 }));
@@ -294,9 +296,15 @@ describe('session-life ACP leg', () => {
       completion: Promise.resolve({ success: false, error: { name: 'WireError', code, message: 'request ended' } }) });
     expect(await adapter.dispatch({} as StageOut, row, ctx())).toEqual({ result: 'accepted', nativeReceiptId: 'request-owned' });
     await Promise.resolve();
-    if (code === 'CANCELLED') expect(h.logError).not.toHaveBeenCalled();
-    else expect(h.logError).toHaveBeenCalledExactlyOnceWith('ACP prompt completion failed',
-      expect.objectContaining({ sessionId: 's', requestId: 'request-owned', error: expect.objectContaining({ code }) }));
+    if (code === 'CANCELLED') {
+      expect(h.logError).not.toHaveBeenCalled();
+      expect(h.reportTurnFailure).not.toHaveBeenCalled();
+    } else {
+      expect(h.logError).toHaveBeenCalledExactlyOnceWith('ACP prompt completion failed',
+        expect.objectContaining({ sessionId: 's', requestId: 'request-owned', error: expect.objectContaining({ code }) }));
+      // The accepted row's chats hear that its turn failed.
+      expect(h.reportTurnFailure).toHaveBeenCalledExactlyOnceWith(row, expect.objectContaining({ code }));
+    }
   });
 
   it('treats worker disconnection as cancellation only after this attempt began teardown', async () => {

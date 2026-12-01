@@ -100,6 +100,25 @@ function decode(event: Record<string, unknown>): RecordEntry[] {
         }
       ];
     }
+    case 'session.compaction_start':
+    case 'session.compaction_complete': {
+      // One compaction, paired by `compactionAttemptId` (schemas/session-events.schema.json, copilot 1.0.117).
+      const compactionId = typeof data.compactionAttemptId === 'string' && data.compactionAttemptId ? data.compactionAttemptId : id;
+      const reading = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+      const trigger = data.trigger === 'manual' ? 'manual' as const : typeof data.trigger === 'string' ? 'automatic' as const : undefined;
+      if (event.type === 'session.compaction_start') {
+        return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId, status: 'in_progress', ...(trigger ? { trigger } : {}) } }];
+      }
+      const preTokens = reading(data.preCompactionTokens), postTokens = reading(data.postCompactionTokens);
+      const durationMs = reading(asRecord(data.attemptMetrics)?.durationMs);
+      return [{ key: key(0), ...stamp, event: { kind: 'compaction', compactionId,
+        status: data.success === true ? 'completed' : 'failed',
+        ...(trigger ? { trigger } : {}),
+        ...(preTokens !== undefined ? { preTokens } : {}), ...(postTokens !== undefined ? { postTokens } : {}),
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(typeof data.summaryContent === 'string' && data.summaryContent ? { summary: data.summaryContent } : {}),
+        ...(data.success !== true && typeof data.error === 'string' && data.error ? { error: data.error } : {}) } }];
+    }
     case 'abort':
       return [boundary({ kind: 'turn_aborted' })];
     case 'session.error':

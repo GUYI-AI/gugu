@@ -322,12 +322,12 @@ export const extensionsController = createRPCController({
    * pill): when one App opens it, that App gets the place as the `link` event a gugu link brings — opened and placed here,
    * as `openExtensionLinkWith` opens and places (148 17:21). Several to choose from: the person picks, and no App is told.
    */
-  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[] }) => {
+  groupFileOpener: async (args: { chatId?: string; itemId: string; at?: Record<string, string>; among?: string[]; version?: number }) => {
     try {
       const [files, { viewedAmongOf }] = await Promise.all([import('@main/core/extensions/app-files'), import('@shared/extensions/app-files-core')]);
       // API 57: the images an App page showed with it, read while the file is (`viewedAmong`, the phone's too).
       const among = viewedAmongOf(files.viewedAmong, args);
-      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''));
+      const target = await files.groupFile(args?.chatId === undefined ? undefined : String(args.chatId), String(args?.itemId ?? ''), typeof args?.version === 'number' ? args.version : undefined);
       const choice = files.openerChoice(target.typedName);
       const place = placeFor(choice, args?.at);
       if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, target.itemId), target.chatId, target.itemId);
@@ -972,17 +972,6 @@ export const extensionsController = createRPCController({
    * the account's own assistant chat by the host (assistant-app-entry.ts). Answers whether that App is the trusted one; a
    * binding written is told as a choice in the App's permissions is.
    */
-  /**
-   * Entry switch (G6): the tab the person last had open on the built-in assistant page, handed to the trusted assistant App
-   * once (assistant-app-entry.ts `handOverAssistantPage`). True: held for its page.
-   */
-  handOverAssistantPage: async (args: { ownerId: string; tab: string }) => {
-    try {
-      const { handOverAssistantPage } = await import('./assistant-app-entry');
-      return { success: true as const, data: { held: await handOverAssistantPage(args) } };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
   syncAssistantAppEntry: async (args: { ownerId: string; chatId: string | null }) => {
     try {
       const { syncAssistantAppEntry } = await import('./assistant-app-entry');

@@ -75,7 +75,7 @@ describe('#3500 发送只走 custody', () => {
     expect(toasts).toEqual([]);
   });
 
-  it('exposes the submit capability after a recoverable startup failure, not after a terminal one', () => {
+  it('keeps the submit capability after a startup failure, a missing engine included: sending is how it starts again', () => {
     const store = makeStore();
     const seen: boolean[] = [];
     const dispose = reaction(() => store.affordances.canSubmit, value => seen.push(value), { fireImmediately: true });
@@ -88,8 +88,8 @@ describe('#3500 发送只走 custody', () => {
       store.submitPrompt('wait for sign-in');
       expect(custody).toHaveBeenCalledWith(store, 'wait for sign-in', [], [], []);
       runInAction(() => { store.loadError = { kind: 'harness_not_installed', message: 'install first' }; });
-      expect(store.affordances.canSubmit).toBe(false);
-      expect(seen).toEqual([true, false]);
+      expect(store.affordances.canSubmit).toBe(true);
+      expect(seen).toEqual([true]);
     } finally { dispose(); }
   });
 });

@@ -36,8 +36,8 @@ export async function retireClosedMessageAccount(accountId: string): Promise<voi
 
 /** Read-only access cannot acquire either renderer write method. */
 export function localMessageQueries(): Omit<MessageStore, 'ingest' | 'clearAccount'> {
-  const { windows, page, search, throughRevision } = store()
-  return { windows, page, search, throughRevision }
+  const { windows, page, throughRevision } = store()
+  return { windows, page, throughRevision }
 }
 
 export function initializeMessages(accountId: string): void {

@@ -635,6 +635,8 @@ export interface DependencyDescriptor {
   commands: string[];
   /** Vendor install locations tried when no `commands` entry is on PATH (`HostDependencyDescriptor.knownPaths`). */
   knownPaths?: HostDependencyDescriptor['knownPaths'];
+  /** What the program file must be (`HostDependencyDescriptor.programKind`); discovery skips other files of the same name. */
+  programKind?: HostDependencyDescriptor['programKind'];
   /** Args passed when probing for a version string. Defaults to ['--version']. */
   versionArgs?: string[];
   /** The line of its `--version` output that is its own (`HostDependencyDescriptor.versionLine`). */

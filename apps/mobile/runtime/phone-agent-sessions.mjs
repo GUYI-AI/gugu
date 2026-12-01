@@ -3,7 +3,7 @@ import { revokeSessionAttachment } from '../../../packages/core/src/cloud/sessio
 import { authorizedPhoneArtifact } from './phone-agent-files.mjs'
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js'
 import { SESSION_TOOL_DEFS } from '../../desktop/electron/mcp/gugu-session-tool.ts'
-import { registerSessionpageTools } from '../../desktop/electron/mcp/sessionpage-tool-registrar.ts'
+import { registerSessionpageTools, withResolvedChatId } from '../../desktop/electron/mcp/sessionpage-tool-registrar.ts'
 import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
 import { createCrossMachineSessions } from '../../desktop/electron/cross-machine-sessions.ts'
 import { handleUnifiedSessionMessage } from '../../desktop/electron/unified-session-message.ts'
@@ -133,7 +133,8 @@ export function createPhoneSessionTools({ agent, job, cloud, store, deviceId, wo
         const args = definition.schema.parse(rawArgs)
         let run
         // Reuse the real registrar's typed ID, list-window and per-item preview logic without an MCP transport.
-        registerSessionpageTools({ registerTool: (_name, _options, handler) => { run = handler } }, [definition], (action, innerSignal) => dispatch(action, callId, innerSignal), () => 'The phone session host is not ready yet', async (work) => work)
+        // The same chat_id boundary as desktop (a spawn's NOT_IN_ANY_CHAT becomes no chat); the phone's provisioner resolves a named chat itself.
+        registerSessionpageTools({ registerTool: (_name, _options, handler) => { run = handler } }, [definition], withResolvedChatId((action, innerSignal) => dispatch(action, callId, innerSignal), { chat: async (chatId) => chatId, ownerGroup: async (chatId) => chatId }), () => 'The phone session host is not ready yet', async (work) => work)
         const answer = await run(args, { signal })
         if (answer.isError) throw new Error(answer.content?.[0]?.text ?? 'The session tool failed')
         return { ...answer, details: answer.content?.[0]?.text ? JSON.parse(answer.content[0].text) : null }

@@ -26,7 +26,8 @@ function fakeCloud() {
   const calls = []
   const messages = []
   const notices = []
-  const inboxRows = []
+  const inboxRows = [], delivered = []
+  const history = []
   const devices = []
   const users = [{ id: agentId, type: 'agent', owner_user_id: ownerId, device_id: deviceId, display_name: '手机 Agent', desired_status: 'online' }, { id: ownerId, type: 'human', display_name: '主人' }]
   let provision
@@ -118,7 +119,9 @@ function fakeCloud() {
       if (name === 'settle_agent_provision_terminal') { assert.equal(commands.find((command) => command.id === provision.create_command_id).status, 'done'); provision.phase = 'ready'; return provision }
       if (name === 'complete_agent_provision') { assert.equal(provision.phase, 'ready'); provision.phase = 'completed'; return { already: false } }
       if (name === 'pull_agent_inbox_v2') return inboxRows
-      if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
+      // A delivered message stays readable in its chat (a reply reads its source, and its thread, as the agent).
+      if (name === 'messages_by_id_as') return [...history, ...delivered].filter((row) => row.chat_id === args.p_chat_id && (args.p_id.startsWith('#') ? `#${row.seq}` === args.p_id : row.id === args.p_id))
+      if (name === 'mark_read_on_deliver') { delivered.push(...inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1)); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
       if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }
@@ -126,7 +129,7 @@ function fakeCloud() {
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },
   }
-  return { cloud, commands, calls, messages, notices, inboxRows, devices, users }
+  return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
 async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, preparationOptions = {} } = {}) {
@@ -820,6 +823,26 @@ test('real phone device IDs register honestly, and remote spawn completes the ca
   } finally { await fx.close() }
 })
 
+test('the envelope carries the message seq, and a reply written as #<seq> lands on that message', async () => {
+  const fx = await fixture(async (command, hooks) => {
+    if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
+    const seq = command.prompt.match(/ seq="(\d+)"/)[1]
+    await hooks.extraTools.find((item) => item.name === 'message_send')
+      .execute('call-seq', { chat_id: chatId, text: '收到', to_user_ids: [`user:${ownerId}`], reply_to_message_id: `#${seq}` })
+    return { status: 'done', text: '已回复' }
+  })
+  const messageId = randomUUID()
+  const row = { chat_id: chatId, chat_kind: 'dm', chat_public_id: null, id: messageId, seq: 3, sender_user_id: ownerId, sender_type: 'human', sender_display_name: '主人', content: '看一下', content_type: 'text', to_user_ids: [agentId], is_whisper: false, file_item_id: null, file_version: null, file_blob_id: null, group_rules: null, named_identities: {}, created_at: new Date().toISOString() }
+  fx.inboxRows.push(row)
+  fx.history.push({ ...row, seq: 2, id: randomUUID() }, row, { ...row, seq: 4, id: randomUUID() })
+  try {
+    await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', model: 'platform:free', prompt: '看一下' }], 'local-seq-request')
+    await until(() => fx.messages.some((message) => message.p_sender_user_id === agentId), fx.events)
+    assert.equal(fx.messages.find((message) => message.p_sender_user_id === agentId).p_reply_to_message_id, messageId)
+    assert.deepEqual(fx.calls.filter(([name]) => name === 'messages_by_id_as').map(([, args]) => args.p_id), ['#3'])
+  } finally { await fx.close() }
+})
+
 test('a local initial message enters the shared inbox envelope and replies with its own identity and stable message ID', async () => {
   const fx = await fixture(async (command, hooks) => {
     if (!command.prompt.includes('gugu_delivery')) return { status: 'done', text: '[NO_REPLY]' }
@@ -1369,7 +1392,7 @@ test('same-phone session_spawn persists its trusted input proof and never execut
   const fx = await fixture(async (command, hooks) => {
     if (command.agentUserId !== sourceId) { childTurns += 1; return { status: 'done', text: '[NO_REPLY]' } }
     await hooks.extraTools.find((tool) => tool.name === 'fixture_read').execute()
-    child = await hooks.extraTools.find((tool) => tool.name === 'session_spawn').execute('spawn-with-calendar', { harness: 'pi', prompt: '创建子任务中的日历秘密' })
+    child = await hooks.extraTools.find((tool) => tool.name === 'session_spawn').execute('spawn-with-calendar', { harness: 'pi', prompt: '创建子任务中的日历秘密', chat_id: 'not_in_any_chat' })
     await gate
     return { status: 'done', text: '[NO_REPLY]' }
   }, { prepare: async (input) => { agents = await seedPhoneAgents(input, [sourceId]) }, actionFactory: delegatedCalendarActions })

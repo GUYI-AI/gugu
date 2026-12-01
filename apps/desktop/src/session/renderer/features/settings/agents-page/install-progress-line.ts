@@ -65,6 +65,7 @@ export function installProgressLine(
 
   const heading = parts.join(metadataSeparator())
   const detailStart = parts.length
+  if (progress.sourceSwitched) parts.push(translate('agentsPage.installSourceSwitched'))
   const done = progress.bytesDone ?? 0
   if (done > 0) {
     parts.push(

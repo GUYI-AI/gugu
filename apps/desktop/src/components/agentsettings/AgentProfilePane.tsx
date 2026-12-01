@@ -7,7 +7,6 @@ import { Image, Palette } from '@/lib/icons'
 import type { AgentSettingsPaneProps } from './types'
 import { useContactsStore } from '../../store/contactsContext'
 import { useAuth } from '../../store/auth'
-import { closeIfMyAssistant } from '../../lib/assistantClose'
 import { useToast } from '../toastContext'
 import { asClass, profileInputClass } from './agentSettingsStyles'
 import { useIsAssistantAvatar } from '../../lib/avatarIdentity'
@@ -94,8 +93,6 @@ export function AgentProfilePane({ agent, onClose, onOpenTab }: AgentSettingsPan
 
   async function handleDelete() {
     if (!isOwnedAgent) return
-    // #7350 删的是咕咕:换成关闭咕咕那一份确认(写清记忆、性格、它开过的会话),这个设置窗让给它。
-    if (closeIfMyAssistant(user?.id, agent.id)) return onClose?.()
     setRemoving(true)
     try {
       if (!(await confirmOwnedAgentArchive(agent.id, agent.display_name, removeOwnedAgent))) { setRemoving(false); return }

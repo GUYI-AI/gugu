@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { InvitationPanel } from './InvitationPanel'
-import { ReferralClaimField } from './ReferralClaimField'
+import { ReferralClaimField, type ClaimOnContinue } from './ReferralClaimField'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
 import { SharePosterDialog, type SharePosterDialogProps } from '../SharePosterDialog'
@@ -128,7 +128,7 @@ function ReferralAccountEntry() {
   </>
 }
 
-export function ReferralCodePreview({ userId }: { userId: string }) {
+export function ReferralCodePreview({ userId, claimOnContinue }: { userId: string; claimOnContinue: ClaimOnContinue }) {
   if (!referralEnabled()) return null
-  return <ReferralClaimField key={userId} userId={userId} />
+  return <ReferralClaimField key={userId} userId={userId} claimOnContinue={claimOnContinue} />
 }

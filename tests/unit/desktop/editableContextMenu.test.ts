@@ -12,7 +12,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { fromWebContents: (contents: { owner: BrowserWindow }) => contents.owner },
   clipboard: {},
 }))
-const labels = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'Select All', quoteSelection: 'Quote Selection', quoteFile: 'Quote File' }
+const labels = { undo: 'Undo', redo: 'Redo', cut: 'Cut', copy: 'Copy', comment: 'Comment', paste: 'Paste', selectAll: 'Select All', quoteFile: 'Quote File' }
 const originalHitTest = document.elementFromPoint
 afterEach(() => {
   document.body.replaceChildren()
@@ -86,7 +86,7 @@ describe('editable content menus', () => {
       hostWebContents: { mainFrame: frame },
       paste: () => { order.push('paste'); paste() },
     })
-    const captured = await captureEditableContext(contents, frame, vi.fn())
+    const captured = (await captureEditableContext(contents, frame, vi.fn()))!
     other.focus()
     await captured.run('paste')
     expect(order).toEqual(['guest-frame-focus', 'paste'])
@@ -96,7 +96,7 @@ describe('editable content menus', () => {
 
   it('does not edit a different field after the original target is removed', async () => {
     const { target, other, frame, contents, paste } = source()
-    const captured = await captureEditableContext(contents, frame, vi.fn())
+    const captured = (await captureEditableContext(contents, frame, vi.fn()))!
     target.remove()
     other.focus()
     await expect(captured.run('paste')).rejects.toThrow('target was removed')

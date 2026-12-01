@@ -1,7 +1,6 @@
 // #1931 The one validator of a personal-assistant rules folder (`contributes.assistantRules`): its files in, the typed
 // rules out (@gugu/core/shared/assistantRulesFormat). Pure: the desktop reads the folder from disk (electron
-// assistant-product-rules.ts), the phone from the market's package (phoneAssistantRules.ts), the build from the pinned
-// package (scripts/build/assistant-rules-seed.ts) — all three through here. Text and data only: nothing here runs App code.
+// assistant-product-rules.ts), the build from the pinned package (scripts/build/assistant-rules-seed.ts) — both through here. Text and data only: nothing here runs App code.
 //
 // Everything that is not exactly the format is refused with the file and the reason — never repaired, defaulted or
 // partly accepted.

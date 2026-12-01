@@ -13,7 +13,7 @@ import { refreshAssistantContext, personalAssistantContext } from '../../apps/de
 import type { Materialization } from '../../apps/desktop/electron/capability-bundle'
 import { GUGU_PLATFORM_BLOCK } from '../../apps/desktop/electron/product-platform-prompt'
 import { SESSION_TOOL_DEFS } from '../../apps/desktop/electron/mcp/gugu-session-tool'
-import { PROJECT_TOOL_DEFS } from '../../apps/desktop/electron/mcp/gugu-project-tool'
+import { GROUP_MOUNTS_TOOLS } from '../../apps/desktop/electron/mcp/gugu-project-tool'
 import { assistantHomePaths, assistantRecoveryContext } from '../../packages/core/src/shared/assistantPolicy'
 import { readAssistantProductRules } from '../../apps/desktop/electron/assistant-product-rules'
 import { assistantCases, type AssistantCase } from './cases'
@@ -184,7 +184,7 @@ async function run(test: AssistantCase) {
     ['project_create', 'Create a new project.', { name: z.string() }],
   ] as const
   const makeServer = () => createSdkMcpServer({ name: 'gugu', version: '1.0.0', tools: definitions.map(([name, description, schema]) => {
-    const actual = [...SESSION_TOOL_DEFS, ...PROJECT_TOOL_DEFS].find(definition => definition.name === name)
+    const actual = [...SESSION_TOOL_DEFS, ...GROUP_MOUNTS_TOOLS].find(definition => definition.name === name)
     return tool(name, actual?.description ?? description, actual?.schema instanceof z.ZodObject ? actual.schema.shape : schema, async input => {
       const value = await invoke(name, input)
       return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] }

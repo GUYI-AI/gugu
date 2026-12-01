@@ -3,8 +3,9 @@ description: Install the pinned public toolchain without internal runners or cre
 inputs:
   save-cache:
     description: >-
-      Save installed dependencies after an exact miss, only on a dev push. Exactly one job per
-      runner OS sets this; PR/manual callers always restore without writing PR-scoped archives.
+      Save installed dependencies after an exact miss, only on a dev push: only the Linux cache seeder
+      writes (PR Mac jobs run self-hosted on local caches); PR/manual callers always restore without
+      writing PR-scoped archives.
     required: false
     default: 'false'
 outputs:
@@ -75,6 +76,11 @@ runs:
     - if: steps.cache-paths.outputs.local-cache != 'true'
       shell: bash
       run: pnpm install --frozen-lockfile --prefer-offline --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
+    # A new key starts from the previous lockfile's store (restore-keys) and would carry every package that lockfile
+    # dropped into the next snapshot: keep only what this install references, so every job downloads less.
+    - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm store prune --store-dir "$GITHUB_WORKSPACE/.ci-cache/pnpm"
     - if: steps.cache-paths.outputs.local-cache != 'true' && inputs.save-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.pnpm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:

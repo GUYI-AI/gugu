@@ -1,5 +1,6 @@
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
 import { describe, expect, it, vi } from 'vitest';
+import { claudeAuthStatus } from './auth';
 import {
   claudePlanName,
   parseClaudeUsageText,
@@ -93,7 +94,7 @@ describe('Claude 套餐', () => {
     });
   });
 
-  it('readClaudePlan 读 auth status 与 .claude.json(没登录时 exit 1 的那份 JSON 也认)', async () => {
+  it('the sign-in reading carries the plan from the same auth status + .claude.json; readClaudePlan never runs the CLI (gugu-dev#1874)', async () => {
     const files = {
       '.claude.json': JSON.stringify({
         oauthAccount: {
@@ -104,37 +105,55 @@ describe('Claude 套餐', () => {
       }),
     };
     const exec = vi.fn().mockResolvedValue({ stdout: JSON.stringify(SIGNED_IN_MAX, null, 2), stderr: '' });
-    await expect(readClaudePlan(ctx({ exec, files }))).resolves.toEqual({
+    const signIn = await claudeAuthStatus(ctx({ exec, files }));
+    expect(signIn).toMatchObject({
+      kind: 'authenticated',
+      plan: { payer: 'subscription', plan: 'Claude Max 20x', planAsOf: Date.parse('2026-10-12T14:29:00.000Z') },
+    });
+    expect(exec).toHaveBeenCalledTimes(1);
+    await expect(readClaudePlan(ctx({ exec, files }), signIn)).resolves.toEqual({
       payer: 'subscription',
       plan: 'Claude Max 20x',
       planAsOf: Date.parse('2026-10-12T14:29:00.000Z'),
     });
+    expect(exec).toHaveBeenCalledTimes(1);
 
+    // 没登录:套餐判不出,由宿主按登录读数说「未登录」(planFromAuth)。
     const signedOut = vi.fn().mockRejectedValue({
       code: 1,
       stdout: JSON.stringify({ loggedIn: false, authMethod: 'none', apiProvider: 'firstParty' }),
     });
-    await expect(readClaudePlan(ctx({ exec: signedOut }))).resolves.toEqual({ payer: 'not-signed-in' });
+    const out = await claudeAuthStatus(ctx({ exec: signedOut }));
+    expect(out).toEqual({ kind: 'unauthenticated' });
+    await expect(readClaudePlan(ctx({ exec: signedOut }), out)).resolves.toEqual({ payer: 'unknown' });
+    expect(signedOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('a key from settings.json or the environment pays: api-key, no CLI run', async () => {
+    const exec = vi.fn();
+    await expect(readClaudePlan(ctx({ exec }), { kind: 'authenticated', credentialKind: 'api-key', credentialSource: 'config-file' }))
+      .resolves.toEqual({ payer: 'api-key' });
+    expect(exec).not.toHaveBeenCalled();
   });
 
   it('用户挪了 CLAUDE_CONFIG_DIR 而 fs 照不到 ⇒ 不读 .claude.json,只认到家族', async () => {
     const files = { '.claude.json': JSON.stringify({ oauthAccount: { organizationRateLimitTier: 'default_claude_max_20x' } }) };
     const exec = vi.fn().mockResolvedValue({ stdout: JSON.stringify(SIGNED_IN_MAX), stderr: '' });
     await expect(
-      readClaudePlan(ctx({ exec, files, env: { CLAUDE_CONFIG_DIR: '/elsewhere' } }))
-    ).resolves.toMatchObject({ plan: 'Claude Max', tierUnknown: true });
+      claudeAuthStatus(ctx({ exec, files, env: { CLAUDE_CONFIG_DIR: '/elsewhere' } }))
+    ).resolves.toMatchObject({ plan: { plan: 'Claude Max', tierUnknown: true } });
   });
 
   it('reads the selected connection’s tier inside its own config directory', async () => {
     const exec = vi.fn().mockResolvedValue({ stdout: JSON.stringify(SIGNED_IN_MAX), stderr: '' });
-    await expect(readClaudePlan(ctx({ exec, env: { CLAUDE_CONFIG_DIR: '/owned/work/.claude' }, fsFollowsConfigRoot: true,
+    await expect(claudeAuthStatus(ctx({ exec, env: { CLAUDE_CONFIG_DIR: '/owned/work/.claude' }, fsFollowsConfigRoot: true,
       files: { '.claude/.claude.json': JSON.stringify({ oauthAccount: { organizationRateLimitTier: 'default_claude_max_5x' } }) },
-    }))).resolves.toMatchObject({ plan: 'Claude Max 5x' });
+    }))).resolves.toMatchObject({ plan: { plan: 'Claude Max 5x' } });
   });
 
   it('ANTHROPIC_BASE_URL 指到别处 ⇒ 自定义服务，只给主机名', async () => {
     await expect(
-      readClaudePlan(ctx({ env: { ANTHROPIC_BASE_URL: 'https://relay.example.com/v1?token=secret' } }))
+      readClaudePlan(ctx({ env: { ANTHROPIC_BASE_URL: 'https://relay.example.com/v1?token=secret' } }), { kind: 'unknown' })
     ).resolves.toEqual({ payer: 'custom-endpoint', endpoint: 'relay.example.com' });
   });
 });

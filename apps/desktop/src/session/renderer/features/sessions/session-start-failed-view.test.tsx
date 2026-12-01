@@ -161,6 +161,19 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     act(() => button('session-start-retry').click());
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("names the session it is looking at without its id", async () => {
+    await render(
+      <SessionStartFailedView
+        failure={{ ...failure, message: 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready' }}
+        onRetry={() => {}}
+        providerId="codex"
+        onSwitchModel={() => {}}
+      />
+    );
+    const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
+    expect(detail).toBe('This session workspace is not ready');
+  });
 });
 
 // #7103 评审 F2:这一页手上没有咕咕的登录入口,给「我已登录」—— 在别处登好了回来再起一次(先清退避)。

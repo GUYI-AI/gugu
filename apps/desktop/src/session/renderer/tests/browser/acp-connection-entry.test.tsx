@@ -133,11 +133,16 @@ it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared
     await until('the saved account opens the existing login dialog directly', () => modalStore.activeModalId === 'agentSignInModal')
     expect(modalStore.activeModalArgs).toMatchObject({ providerId: provider, connectionId: 'saved-expired' })
     expect(document.querySelector('.subscription-connection-menu[data-open], .subscription-connection-form')).toBeNull()
+  } else if (provider === 'opencode') {
+    // OpenCode's only account is its CLI's own sign-in (owner 2026-11-30): the action opens that sign-in, no panel first.
+    await until('the sign-in window opens directly', () => modalStore.activeModalId === 'agentSignInModal')
+    expect(modalStore.activeModalArgs).toMatchObject({ providerId: 'opencode' })
+    expect(document.querySelector('.subscription-connection-menu[data-open], .subscription-connection-form')).toBeNull()
   } else {
-    await expect.element(page.getByRole('dialog', { name: `Add a ${provider} connection`, exact: true })).toBeVisible()
+    await expect.element(page.getByRole('dialog', { name: `Add a ${provider} account`, exact: true })).toBeVisible()
     expect(document.querySelector('.subscription-connection-menu[data-open]')).toBeNull()
     expect(document.querySelector('.subscription-connection-form [role="tab"], .subscription-connection-form input[type="password"]')).toBeNull()
-    await expect.element(page.getByRole('button', { name: provider === 'opencode' ? 'Sign in' : 'Add and sign in', exact: true })).toBeVisible()
+    await expect.element(page.getByRole('button', { name: 'Add and sign in', exact: true })).toBeVisible()
     await userEvent.click(page.getByRole('button', { name: 'Close', exact: true }))
     await until('the connection form has closed', () => document.querySelector('.subscription-connection-form') === null)
   }

@@ -28,14 +28,13 @@ export interface SharePosterDialogProps {
   /** 底部邀请 CTA 文案。 */
   ctaText?: string
   posterVariant?: 'contact'
-  zIndex?: string
   heading?: string
   headerContent?: ReactNode
   previewContent?: ReactNode
   onClose: () => void
 }
 
-export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, zIndex = 'var(--z-modal-top)', heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
+export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, totalMemberCount, qrCaption, ctaText, posterVariant, heading, headerContent, previewContent, onClose }: SharePosterDialogProps) {
   const { t } = useTranslation('contacts')
   const qr = useQrCode(qrValue || null, 280)
   const qrDataUrl = qr.state === 'value' ? qr.value : null
@@ -115,9 +114,6 @@ export function SharePosterDialog({ title, subtitle, qrValue, memberAvatarUrls, 
       desktopWidth="min(400px, 100%)"
       desktopMaxHeight="calc(100dvh - 32px)"
       ariaLabel={heading ?? t('sharing.posterTitle')}
-      // @@@1862 — 此对话框常从成员资料弹层(MemberProfilePopover, --z-popover)里打开。Sheet 默认
-      // --z-modal < --z-popover,弹层会盖住对话框并拦截「下载图片」的点击。用 --z-modal-top 盖住残留弹层。
-      zIndex={zIndex}
     >
       <div
         style={{

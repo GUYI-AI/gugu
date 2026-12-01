@@ -3,8 +3,6 @@ import { useState, type ReactNode } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ExtensionAppDetailLink } from '@gugu/core/shared/ui/guguLink'
-import { MobileAppsSection } from '@/components/settings/MobileAppsSection'
 import { useAuth } from '@/store/auth'
 import { PhoneAgentHostControl } from '../local-agent/PhoneAgentHostControl'
 import { Button } from '@/components/ui/Button'
@@ -14,16 +12,13 @@ import { Pane, PaneHeader } from '@/components/ui/Pane'
 import { ChevronLeft } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
-import { phoneMarketCatalog, phoneMarketRows } from '@/components/settings/phoneMarketPage'
-import { retryOf, useReplica } from '@/lib/replica'
+import { retryOf } from '@/lib/replica'
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary } from './PhoneMarketInstallSheet'
-import { usePhoneAgentInstallTargets, usePhoneMarketInstalledAppIds } from './phoneMarketTargets'
+import { usePhoneAgentInstallTargets } from './phoneMarketTargets'
 import type { AgentPayload } from '@shared/core/agents/agent-payload'
 import { AppConnectionListPlaceholder } from '@/components/assistant/AppConnectionHero'
-import { ASSISTANT_APP_ID, isPromotedAssistantApp } from '@shared/extensions/assistant-entry'
-import { AGENT_MARKET_CATEGORIES, agentMarketCategoryOf, localizedManifestText, matchesExtensionQuery, type AgentMarketCategory } from '@shared/extensions/catalog'
+import { AGENT_MARKET_CATEGORIES, agentMarketCategoryOf, type AgentMarketCategory } from '@shared/extensions/catalog'
 import { queryScore } from '@shared/extensions/query-score'
-import { ExtensionMonogram } from '@renderer/features/extensions/panel/extension-monogram'
 import { marketAgentDescription } from '@renderer/features/extensions/panel/market-agent-description'
 import { LibraryHostProvider, useLibraryHost } from '@renderer/features/library/library-host'
 import { compareAgents, isInstalledAgent } from '@renderer/features/settings/agents-page/agent-order'
@@ -36,25 +31,16 @@ import { marketDeviceHost } from './marketDeviceHost'
 
 type Category = 'all' | AgentMarketCategory
 
-export const PhoneMarketAgents = observer(function PhoneMarketAgents({ device, targets, installed, onOpenApp }: {
+export const PhoneMarketAgents = observer(function PhoneMarketAgents({ device, targets, installed }: {
   device: Device | null
   targets: readonly Device[]
   installed: boolean
-  onOpenApp?: (target: ExtensionAppDetailLink) => void
 }) {
   const { t } = useTranslation('main')
-  const { translate, locale } = useSessionMessages()
+  const { translate } = useSessionMessages()
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<Category>('all')
   const [detail, setDetail] = useState<AgentPayload | null>(null)
-  const market = useReplica(phoneMarketCatalog, ['phone'])
-  // The assistant's row, once the catalog is read.
-  const assistant = !installed && category !== 'coding' && market.state === 'value'
-    ? phoneMarketRows(market.value.entries, '').find(item =>
-        isPromotedAssistantApp(item.manifest.id) && matchesExtensionQuery(item.manifest, query))
-    : undefined
-  const assistantText = assistant && localizedManifestText(assistant.manifest, locale)
-  const assistantInstalled = usePhoneMarketInstalledAppIds(installed ? [] : targets).has(ASSISTANT_APP_ID)
   const choices = (['all', ...AGENT_MARKET_CATEGORIES] as const).map(value => ({
     value, label: value === 'all' ? t('phoneMarket.all') : translate(`extensions.agentCategory.${value}`),
   }))
@@ -62,12 +48,6 @@ export const PhoneMarketAgents = observer(function PhoneMarketAgents({ device, t
     {!installed && <PhoneMarketFilters<Category> search={t('phoneMarket.searchAgents')} query={query} onQueryChange={setQuery}
       choices={choices} category={category} onCategoryChange={setCategory} />}
     <div>
-      {assistant && assistantText && onOpenApp && <PhoneMarketRow testId="phone-market-agent-assistant" name={assistantText.name}
-        description={assistantText.subtitle} icon={<ExtensionMonogram name={assistantText.name} iconDataUrl={assistant.cloud.iconUrl} />}
-        onOpen={() => onOpenApp({ kind: 'app-detail', extensionId: ASSISTANT_APP_ID })}
-        action={assistantInstalled ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
-          : <PhoneMarketAction label={t('phoneMarket.install')} name={assistantText.name}
-            onClick={() => onOpenApp({ kind: 'app-detail', extensionId: ASSISTANT_APP_ID })} />} />}
       {device ? <LibraryHostProvider value={marketDeviceHost(device)}>
         <AgentRows query={query} category={category} targets={targets} installed={installed} onOpen={setDetail} />
       </LibraryHostProvider> : <SettingsNote role="status">{t(installed ? 'phoneMarket.noInstalled' : 'phoneMarket.noAgentHost')}</SettingsNote>}
@@ -88,7 +68,7 @@ export function PhoneMarketLocalAgents({ device }: { device: Device | null }) {
   const [openPi, setOpenPi] = useState(false)
   const hasPi = !!user && device?.capabilities.runtimes.includes('pi') === true
   return <div className="phone-market">
-    <MobileAppsSection mode="installed" installedAssistant hideInstalledEmpty={hasPi} />
+    {!hasPi && <SettingsNote role="status">{t('phoneMarket.noInstalled')}</SettingsNote>}
     {hasPi && <PhoneMarketRow testId="phone-market-installed-pi" name="Pi" icon={<AppIcon id="pi" size={42} />}
       onOpen={() => setOpenPi(true)} />}
     {openPi && user && <Sheet fullScreenMobile onClose={() => setOpenPi(false)} ariaLabel="Pi">
