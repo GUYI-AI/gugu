@@ -1,4 +1,5 @@
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '../local/agent/deliveryEnvelope'
+import { readMessageQuote } from './ui/messageQuote'
 
 type TimelineRailSenderType = 'human' | 'agent'
 
@@ -37,7 +38,8 @@ export function timelineRailMessages(text: string, options: TimelineRailOptions 
 export function timelineRailCandidates(text: string): TimelineRailMessage[] {
   const delivery = readDeliveryEnvelope(text)
   if (!delivery) {
-    const prompt = timelineRailPreviewText(text)
+    // A quoted prompt previews as what was typed; its source block is the reply mark's, not the words (messageQuoteText).
+    const prompt = timelineRailPreviewText(readMessageQuote(text)?.body ?? text)
     return prompt ? [{ text: prompt, sender: null }] : []
   }
   return delivery.segments.flatMap(({ body, facts }) => {

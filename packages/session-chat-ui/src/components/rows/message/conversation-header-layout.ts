@@ -1,6 +1,6 @@
 import type { ChatMessage } from '@session-chat/model';
 import type { MeasureCtx } from '@session-chat/core/define';
-import { conversationReferenceInFooter, conversationShowsName, messageReplyReference } from '@session-chat/state/conversation-density';
+import { conversationReferenceInBubble, conversationShowsName, messageReplyReference } from '@session-chat/state/conversation-density';
 import { readableLabel } from '../readable-label';
 import { processButtonLayout, processRowHeight, backgroundPillLayout } from './process-row-layout';
 
@@ -42,7 +42,7 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const gap = slots > 1 ? Math.min(8, Math.max(0, (ctx.width - naturalProcess - metadataWidth - namePrefix) / (slots - 1))) : 8;
   const nameWidth = name ? Math.min(name.width, wrap ? ctx.width : Math.max(0, ctx.width - naturalProcess - metadataWidth - Math.max(0, slots - 1) * gap)) : 0;
   const shown = name && (wrap || nameWidth > 0) ? name : null;
-  const referenceInFooter = conversationReferenceInFooter(item, Boolean(shown));
+  const referenceInBubble = conversationReferenceInBubble(item, Boolean(shown));
   const gapWidth = Math.max(0, slots - 1) * gap;
   const processCtx = { ...ctx, width: Math.max(40, ctx.width - (wrap ? 0 : nameWidth) - metadataWidth - gapWidth) };
   const button = process && processButtonLayout(process, processCtx);
@@ -50,6 +50,6 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const processWidth = button ? Math.min(processCtx.width, button.width + (background ? background.width + 19 : 0)) : 0;
   const processHeight = process ? processRowHeight(item.id, process, processCtx) : 0;
   const lineHeight = Math.max(processHeight, quote ? 18 : 0);
-  return { name: shown, nameWidth, gap, wrap, processCtx, processWidth, referenceInFooter,
+  return { name: shown, nameWidth, gap, wrap, processCtx, processWidth, referenceInBubble,
     height: !shown && !process ? 0 : (wrap ? shown!.height + lineHeight : Math.max(shown?.height ?? 0, lineHeight)) + 6 };
 }
