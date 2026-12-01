@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ChatCommands } from '@gugu/session-chat-ui';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
+import { withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
 import { openSentFile } from '@renderer/lib/chat/sent-message-open';
 import { rendererLogger } from '@/lib/log';
@@ -11,7 +12,8 @@ import { notifyCopied } from '@/lib/copyFeedback';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { AcpChatStore } from './acp-chat-store';
-import { quotedIntoDraft, selectedMessageText, sessionPromptBody } from './session-message-quote';
+import { selectedMessageText, sessionMessageQuoteSource } from './session-message-quote';
+import { restoreSessionQuote, setSessionQuote, turnFileAttachment } from './session-quote-draft';
 import { sessionForwardPieces } from './session-message-forward';
 import { openForward } from '@/components/chat/forwardToChats';
 import type { TranscriptTurn } from '@gugu/session-chat-ui';
@@ -47,7 +49,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
   const restorePrompt = useCallback(({ text }: { text: string }) => {
     const current = latest.current.store;
     if (!current) return;
-    const body = sessionPromptBody(text);
+    const body = restoreSessionQuote(current, text);
     current.setDraftText(body);
     editor.current?.setText(body);
     editor.current?.focus('end');
@@ -88,7 +90,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const unavailable = !!clicked?.closest('[data-sent-message-body]')?.querySelector('[data-attachment-unavailable]');
       const file = carried?.content_type === 'attachment' ? parseAttachmentContent(carried.content, carried.session_file
         ? { ...carried, session_file: { ...carried.session_file, session_id: current.sessionId } } : carried) : null;
-      if (!text.trim() && !file) return;
+      // The whole message quotes with its files: one the agent sent, or the ones a person attached to the prompt.
+      const quotedFiles = selection !== undefined ? [] : file ? [file] : (message.files ?? []).map(turnFileAttachment);
+      if (!text.trim() && !quotedFiles.length) return;
       // Whole-message copy keeps a snapshot; selected text can still be extended with handles.
       const selectionRange = selection !== undefined && Capacitor.getPlatform() === 'android'
         ? target.root.ownerDocument.getSelection()?.getRangeAt(0).cloneRange() : undefined;
@@ -108,17 +112,22 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
       const commands = target.commands?.();
       const transcript = current.chatState.transcript.state;
       const turns = transcript.activeTurnSnapshot ? [...transcript.committedTurns, transcript.activeTurnSnapshot] : transcript.committedTurns;
+      // Snapshot before the menu takes focus or virtualization reuses the row.
+      const source = sessionMessageQuoteSource(message, current.sessionId);
+      // The name the row shows; a row that shows none quotes none rather than a guessed one.
+      const quoteSender = target.sender?.() ?? '';
       const pieces = sessionForwardPieces({ itemId: target.itemId, message, text: message.text, sender: target.sender?.() ?? null, carried, turns });
       showRendererMessageMenu({
-        x: event.clientX, y: event.clientY, isRetracted: false, content: text, hasSelection: selection !== undefined,
+        x: event.clientX, y: event.clientY, isRetracted: false, content: text.trim() ? text : quotedFiles[0]?.fileName ?? '', hasSelection: selection !== undefined,
         ...(acts.phone ? { lift: { bubble: menuRoot, touchY: event.clientY, mine: message.role === 'user' } } : {}),
         onCopy: usable(() => copy(text)),
-        // Quoted into the composer: the whole message, or on a computer the selection, which is also commented on, at the
-        // selection, into the draft: 复制 · 引用 · 评论. A phone's selection is copied only.
-        ...(selection === undefined || !acts.phone ? { onQuoteToComposer: usable(() => {
-          const quoted = quotedIntoDraft(editor.current?.getText() ?? '', text);
-          current.setDraftText(quoted);
-          editor.current?.setText(quoted);
+        // Quoted the way a chat quotes: a card above the composer, the source kept, the typed words untouched. The whole
+        // message, or on a computer the selection, which is also commented on: 复制 · 引用 · 评论. A phone's selection is
+        // copied only. A row with no durable source yet (still being written) cannot be quoted.
+        ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
+          // A picture placed in the words is one of the files: the card shows it, so its place in the words goes.
+          const words = selection ?? withoutFileImages(text, id => quotedFiles.some(quoted => quoted.source.kind === 'item' && quoted.source.itemId === id)).trim();
+          setSessionQuote(current, { source, text: words, sender: quoteSender, ...(quotedFiles.length ? { files: quotedFiles } : {}) });
           editor.current?.focus('end');
         }) } : {}),
         ...(selection !== undefined && at && !acts.phone ? { onCommentSelection: usable(() => openCommentLine({ kind: 'session', sessionId: current.sessionId }, at,
