@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { WebContents } from 'electron';
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
-import type { TaskPageScreenTarget, TaskPageScreenFrame } from '../../../../server/server-task-browser';
+import type { TaskPageScreenTarget, TaskPageScreenFrame } from './server-task-browser';
 import { acquireBrowserPage, type BrowserPageLease } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
