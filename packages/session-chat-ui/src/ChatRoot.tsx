@@ -75,7 +75,9 @@ import type { MeasureCtx } from './core/define';
 import { itemBlockInView, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
-import { readViewportFrame, SCROLL_SETTLE_MS, writeViewportFrame } from './chat-root/viewport-frame';
+import { handleViewportClick } from './chat-root/viewport-click';
+import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
+import { mountViewport } from './chat-root/viewport-mount';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
 import { keepUnchangedUnits, unitContainsItem, unitReservedHeight } from './core/units';
@@ -1371,236 +1373,23 @@ export function ChatRoot(props: ChatRootProps) {
     projectAnchor(m);
   }
 
-  // ── DOM setup ─────────────────────────────────────────────────────────────
-  onMount(() => {
-    const el = scrollEl!;
-
-    // Populate the controls holder so handle delegates resolve immediately.
-    if (props.controls) {
-      props.controls.scrollToTop = doScrollToTop;
-      props.controls.scrollToBottom = doScrollToBottom;
-      props.controls.scrollToItem = doScrollToItem;
-      props.controls.loadOlder = doLoadOlder;
-      props.controls.toggleCollapsed = (id) => viewState().toggleCollapsed(id);
-      props.controls.composerSlot = composerSlotEl ?? null;
-      props.controls.heroSlot = heroSlotEl ?? null;
-      props.controls.contentOverlay = contentOverlaySlotEl ?? null;
-      props.controls.setComposerPlacement = setComposerPlacement;
-      props.controls.reconcileNow = () => {
-        // The host just changed the React composer in this same task. Read its
-        // final size and mount/place the Solid rows before either side paints.
-        updateSlotPadBottom();
-        readPhase();
-        writePhase();
-      };
-      // Declarative scroll intent: host sets intent; ChatRoot projects it.
-      // A new intent supersedes a smooth scroll still in flight: left armed, the above-compensation would re-aim it
-      // at its old target and slide the view there, until the settle window let the projection jump back.
-      props.controls.setScrollMode = (m: ScrollMode) => {
-        abortSmoothScroll();
-        setAnchor(m);
-        projectAnchor(m);
-      };
-      // Notify the view creator that all controls are wired.
-      props.controls.onMounted?.();
-    }
-
-    const onScroll = () => scheduler.request();
-    el.addEventListener('scroll', onScroll, { passive: true });
-    onCleanup(() => {
-      el.removeEventListener('scroll', onScroll);
-      cancelPrefetch();
-    });
-
-    // Reader input can interrupt a smooth return; without it, a late animation step remains browser movement,
-    // including after landing or a model swap, and must not replace the current reading intent.
-    const doc = el.ownerDocument;
-    const onReaderInput = () => {
-      if (frame.smoothScrolling) { abortSmoothScroll(); frame.smoothScrolling = false; }
-    };
-    const readerInputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-    for (const type of readerInputs) doc.addEventListener(type, onReaderInput, { capture: true, passive: true });
-    onCleanup(() => {
-      for (const type of readerInputs) doc.removeEventListener(type, onReaderInput, { capture: true });
-    });
-
-    // On dispose: snapshot measured row heights and scroll anchor into ChatState
-    // so the next mount can seed the Virtualizer and restore position without
-    // scrollbar drift (e.g. when switching conversation tabs).
-    onCleanup(() => snapshotInto(state()));
-
-    // @@@tail-settles-before-paint, resize side — ResizeObserver deliveries land after this frame's write phase
-    // and before its paint. The effect @@@project-on-every-layout-input re-projects on the next frame, so the frame
-    // in between is drawn short of the bottom by the change (the phone composer arriving under a conversation that
-    // is reopened: one frame 90 px short, then a jump). A reader following the tail is settled here, in this frame.
-    const settleTailNow = () => {
-      if (frame.skipped || anchor().kind !== 'tail' || props.stickToBottom === false) return;
-      if (frame.smoothScrolling || performance.now() - frame.lastUserScrollAt <= SCROLL_SETTLE_MS) return;
-      writeScrollTop(maxScrollTop());
-    };
-    // @@@view-height-at-mount (#6578) — read now: the RO's first delivery lands after rAF, i.e. after attach() below projected against the 600 seed.
-    const syncViewHeight = () => { if (el.clientHeight > 0) setViewHeight(el.clientHeight); };
-    const roHeight = new ResizeObserver(() => { syncViewHeight(); settleTailNow(); });
-    roHeight.observe(el);
-    onCleanup(() => roHeight.disconnect());
-    syncViewHeight();
-
-    // Target the zero-height probe instead of canvasEl so this observer only fires
-    // on genuine column width changes and not on canvas height mutations from
-    // streaming/tween updates.
-    if (widthProbeEl) {
-      const roWidth = new ResizeObserver((entries) =>
-        updateContentColumnGeometry(entries.find((entry) => entry.target === widthProbeEl)?.borderBoxSize[0]?.inlineSize));
-      roWidth.observe(widthProbeEl);
-      roWidth.observe(el);
-      updateContentColumnGeometry();
-      onCleanup(() => roWidth.disconnect());
-    }
-
-    // Composer slot: measure its height and drive padBottom. Delegates to
-    // updateSlotPadBottom so the slot has ONE measurement definition: the
-    // observer used contentRect (content box) while setComposerPlacement used
-    // getBoundingClientRect (border box), and the slot carries an 8px bottom
-    // padding under the same backdrop — so the two paths reserved different
-    // amounts for the same strip and the transcript stepped 8px on every
-    // placement change.
-    if (props.composer === 'slot' && composerSlotEl) {
-      const roSlot = new ResizeObserver(([entry]) => { updateSlotPadBottom(entry?.borderBoxSize[0]?.blockSize); settleTailNow(); });
-      roSlot.observe(composerSlotEl);
-      onCleanup(() => roSlot.disconnect());
-    }
-
-    const onClick = (e: Event) => {
-      const t = e.target as HTMLElement;
-
-      // 对话布局里折着的长消息,气泡下面那一行的「展开全文」:和点气泡本身一样展开。
-      const expand = t.closest('[data-expand-user-card]') as HTMLElement | null;
-      if (expand?.dataset.expandUserCard) {
-        if (expand.dataset.conversationBubbleKey) {
-          viewState().setCollapsed(expand.dataset.conversationBubbleKey, true);
-          return;
-        }
-        setExpandedUserId(expand.dataset.expandUserCard);
-        return;
-      }
-
-      const userCard = t.closest('[data-user-card]') as HTMLElement | null;
-      if (userCard?.dataset.userCard) {
-        if (userCard.dataset.conversationBubbleKey) {
-          if (userCard.dataset.userCardExpandable === 'true') viewState().setCollapsed(userCard.dataset.conversationBubbleKey, true);
-          return;
-        }
-        const id = userCard.dataset.userCard;
-        if (expandedUserId() !== id) {
-          setExpandedUserId(id);
-        }
-        return;
-      }
-
-      const collapseTarget = t.closest('[data-collapse-id]') as HTMLElement | null;
-      if (collapseTarget?.dataset.collapseId) {
-        const id = collapseTarget.dataset.collapseId;
-        // Pin the toggled row at its current viewport position before the height
-        // change. With readPhase no longer reclassifying intent on idle frames,
-        // this anchor is now guaranteed to survive the tween — fixing the scroll
-        // jump on expand/collapse in short transcripts.
-        // ⚠️ 开关的 id 与它所在那一行的 unit id **未必是同一个**:带命名空间后缀的开关
-        // (`${turnId}:outcome-detail`、`${turnId}:discarded`)在 `unitIndexOf` 里查不到 ⇒
-        // `idx < 0` ⇒ 锚点没设上 ⇒ 点开视口上方的一行时,transcript 会在读者眼皮底下跳。
-        // ⇒ 让开关自己说出「我住在哪一行」(`data-collapse-anchor`),没说的照旧用 id 本身。
-        const anchorId = collapseTarget.dataset.collapseAnchor ?? id;
-        const idx = unitIndexOf(anchorId);
-        const activity = activityLaneRanges().find(lane => lane.index === idx);
-        if (activity && viewState().isCollapsed(id)) {
-          const next = units().at(activity.end);
-          if (scrollEl) {
-            const height = virt.top(activity.end) - virt.top(activity.index + 1);
-            const following = next ? scrollEl.scrollTop - virt.top(activity.end) - padTop() : null;
-            // A conclusion already on screen keeps its reading position (behavior agent-activity-folding).
-            // Otherwise the header the reader clicked stays where they see it, the content closing up under it.
-            // ❌ bringing an off-screen conclusion up to the top: that is the jump the spec forbids
-            // (owner 2026-11-12, opened and closed an exchange: 11:51 -> 11:53).
-            const headerOffset = scrollEl.scrollTop - virt.top(activity.index) - padTop();
-            const [itemId, offset] = following !== null && -following >= userTopGap && -following < viewHeight() - padBottom()
-              ? [next!.itemId, following]
-              : [units().at(activity.index)?.itemId ?? id, headerOffset];
-            abortSmoothScroll();
-            setAnchor({ kind: 'anchor', itemId, edge: 'top', offset });
-            if (height > 0 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) frame.activityCollapse = { model: state(), id, itemId };
-          }
-          else setAnchor({ kind: 'anchor', itemId: id, edge: 'top', offset: -userTopGap });
-          viewState().toggleCollapsed(id);
-          return;
-        }
-        if (idx >= 0 && scrollEl) {
-          const offset = scrollEl.scrollTop - (virt.top(idx) + padTop());
-          setAnchor({ kind: 'anchor', itemId: anchorId, edge: 'top', offset });
-        }
-        viewState().toggleCollapsed(id);
-        return;
-      }
-
-      if (expandedUserId() !== null) {
-        setExpandedUserId(null);
-      }
-    };
-    const clickTarget = outerEl ?? el;
-    clickTarget.addEventListener('click', onClick);
-    onCleanup(() => clickTarget.removeEventListener('click', onClick));
-
-    // Visibility watchdog: self-heal any missed wakes when pane becomes visible.
-    if (typeof document !== 'undefined') {
-      const onVisibilityChange = () => {
-        if (!document.hidden) {
-          scheduler.forceReconcile(() => {
-            frame.totalDirty = true;
-          });
-        }
-      };
-      document.addEventListener('visibilitychange', onVisibilityChange);
-      onCleanup(() => document.removeEventListener('visibilitychange', onVisibilityChange));
-    }
-    // Drawn again after being skipped (@@@skipped-scroller): content-visibility moves no ResizeObserver, so this is
-    // the wake for a page whose stream ended while it was away.
-    const drawn = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) scheduler.request();
-    });
-    drawn.observe(el);
-    onCleanup(() => drawn.disconnect());
-
-    // Attach to the initial model: load its persisted scroll intent and project
-    // it onto the DOM. Flushes canvas height first so scrollTop is never clamped.
-    attach(state());
-
-    // ── Model-swap effect (view.setModel path) ────────────────────────────
-    // The committed-tier effect snapshots the outgoing model and resets virt; this effect may run
-    // before count-sync re-seeds it (#6578), so it only loads the incoming intent and leaves the
-    // projection to the next write phase — no paint can happen before that rAF.
-    createEffect(
-      on(
-        state,
-        (next) => {
-          // Reset visibility cache so the next writePhase re-emits for the new
-          // conversation, even if the boolean value happens to be the same.
-          frame.lastActiveUserVisible = undefined;
-          lastAtBottom = undefined;
-          setAnchorSignal(next.scroll.get());
-          // A gesture or smooth scroll on the outgoing model must not hold this projection back.
-          abortSmoothScroll();
-          frame.needsProject = true;
-          scheduler.forceReconcile(() => {
-            frame.totalDirty = true;
-          });
-        },
-        { defer: true }
-      )
-    );
-
-    // Force an initial reconcile pass so the scheduler runs once on attach.
-    scheduler.forceReconcile(() => {
-      frame.totalDirty = true;
-    });
-  });
+  const clickOptions = {
+    state, viewState, expandedUserId, setExpandedUserId, unitIndexOf, activityLaneRanges,
+    units, scroller: () => scrollEl, virt, padTop, viewHeight, padBottom,
+    userTopGap, abortSmoothScroll, setAnchor, frame,
+  };
+  onMount(() => mountViewport({
+    props,
+    elements: {
+      scroller: () => scrollEl, outer: () => outerEl, widthProbe: () => widthProbeEl,
+      composerSlot: () => composerSlotEl, heroSlot: () => heroSlotEl, contentOverlay: () => contentOverlaySlotEl,
+    },
+    state, viewState, frame, scheduler, abortSmoothScroll, setAnchor, setAnchorSignal, projectAnchor,
+    anchor, setViewHeight, writeScrollTop, maxScrollTop, updateContentColumnGeometry, updateSlotPadBottom,
+    readPhase, writePhase, onClick: (event) => handleViewportClick(event, clickOptions),
+    cancelPrefetch, snapshotInto, attach, resetAtBottom: () => { lastAtBottom = undefined; },
+    doScrollToTop, doScrollToBottom, doScrollToItem, doLoadOlder, setComposerPlacement,
+  }));
 
   // ── Active-turn id set ────────────────────────────────────────────────────
   const activeTurnItemIds = createMemo(() => {
