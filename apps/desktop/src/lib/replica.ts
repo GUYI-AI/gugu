@@ -1,4 +1,4 @@
-import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
+import { QueryClient, QueryObserver, focusManager, hashKey, keepPreviousData, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { recordSnapshotRefusal } from './perfCounters'
@@ -176,7 +176,7 @@ const readFromKey = async (context: QueryFunctionContext) => {
   return queryClient.getQueryData(queryKey)
 }
 
-export const queryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
+export const queryClient: QueryClient = new QueryClient({ defaultOptions: { queries: { queryFn: readFromKey } } })
 
 /**
  * The app's returns to the foreground (`refreshOnFocus`): `watch(back)` calls `back` once each time the person comes back
@@ -226,7 +226,13 @@ function followReadAgain(query: Query, action: string): void {
     .catch(() => undefined).then(marked.settle)
 }
 
-queryClient.getQueryCache().subscribe((event) => {
+type CacheActionType = Extract<QueryCacheNotifyEvent, { type: 'updated' }>['action']['type']
+type ReplicaCacheEvent = { query: Query } & (
+  | { type: 'updated'; action: { type: 'error'; error: Error } | { type: Exclude<CacheActionType, 'error'> } }
+  | { type: Exclude<QueryCacheNotifyEvent['type'], 'updated'> }
+)
+
+queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   if (event.type === 'updated' && event.action.type === 'error' && event.query.state.data === undefined) lastFailure.set(event.query.queryHash, event.action.error)
   if ((event.type === 'updated' && event.action.type === 'success') || event.type === 'removed') lastFailure.delete(event.query.queryHash)
   if (event.type === 'updated') followReadAgain(event.query, event.action.type)
@@ -717,7 +723,7 @@ export function replica<A extends unknown[], V>(definition: Definition<A, V>): R
       const k = requireKey(args)
       return { set: (value) => { if (k[1] === ownerOf(definition.scope)) putValue(k, value) } }
     },
-    subscribe: (args, listener) => queryClient.getQueryCache().subscribe((event) => {
+    subscribe: (args, listener) => queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
       if (event.type !== 'updated' && event.type !== 'removed') return
       if (!matches(event.query.queryKey, args)) return
       listener(event.type === 'removed'
