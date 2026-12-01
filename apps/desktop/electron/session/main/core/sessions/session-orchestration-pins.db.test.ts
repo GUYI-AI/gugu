@@ -80,13 +80,16 @@ vi.mock('@main/core/session-timeline/preview-rpc', () => ({
 vi.mock('../extensions/extensions-root', () => ({
   extensionsService: () => ({ list: () => ({ extensions: [], invalid: [] }) }),
 }));
+vi.mock('../agents/session-platform-model-catalog', async (original) => ({
+  ...await original<typeof import('../agents/session-platform-model-catalog')>(),
+  listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
+}));
 vi.mock('../agents/session-discovery', async () => {
   const actual = await vi.importActual<typeof import('../agents/session-discovery')>('../agents/session-discovery');
   return {
     ...actual,
     listLocalModels: (...args: unknown[]) => mocks.listLocalModels(...args),
-    listLocalPlatformModels: (...args: unknown[]) => mocks.listLocalPlatformModels(...args),
-  };
+    };
 });
 
 import {

@@ -2,7 +2,8 @@ import { customModelRefFromOption } from '@gugu/session-core/models/custom-model
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
-import { isHarnessModelChoice, listLocalModels, listLocalPlatformModels, type SessionTransport } from '../agents/session-discovery';
+import { isHarnessModelChoice, listLocalModels, type SessionTransport } from '../agents/session-discovery';
+import { listLocalPlatformModels } from '../agents/session-platform-model-catalog';
 
 /**
  * 把 `session_list_models` 返回的一个 id 解释成一次模型选择。
