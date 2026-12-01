@@ -76,7 +76,42 @@ interface PhoneAppOpenContext {
   peek(target: PeekTarget): void
 }
 
-export function answerPhoneAppOpenWith(args: Record<string, unknown>, { hosted, surface, hooks, peek }: PhoneAppOpenContext) {
+function openPhoneChatFile(
+  ref: ChatFileRef,
+  args: Record<string, unknown>,
+  tab: string | undefined,
+  intent: ReturnType<typeof openWithIntentOf>,
+  { hosted, surface, hooks, peek }: PhoneAppOpenContext,
+) {
+  // A plain open of a chat file: a link to it, opened as main has the desktop window open it (its tab waiting meanwhile).
+  if (opensAsLink(ref, { ask: args.ask === true, peek: args.peek === true, tab })) {
+    files.mayName(surface(), ref.id, 'opening')
+    const named = openingNameOf(args)
+    // The clicked picture's box, from the page's to the window's: this host draws the page's frame.
+    const { among, origin } = openingViewOf(ref, args)
+    const onWindow = origin ? boxOnWindow(origin, hosted.frame.getBoundingClientRect()) : undefined
+    const action = { kind: 'openChatFile' as const, ...(among ? { among } : {}), ...(onWindow ? { origin: onWindow } : {}), itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
+      ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
+      ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
+    return import('../../session/renderer/features/extensions/host-action-handlers')
+      .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
+      .then(() => undefined)
+  }
+  return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
+    const choice = tab === undefined
+      ? openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered, args.ask === true)
+      : requireOwnTabChoice(target.typedName, appsHereNow(), 'chat', hosted.binding.extensionId, tab)
+    // A pill in the page: its place, for the page about to open the file — as a file link in the chat (`groupFileOpener`).
+    const place = placeFor(choice, args.at)
+    if (place) holdPlaceForOpeningPage(target.chatId, target.itemId, place.candidate, place.at)
+    // Beside the page: a file nobody here opens shows in the host's preview there.
+    if (args.peek === true) return peek({ kind: 'chat', detail: { ...target, choice, intent } })
+    hooks.openWith({ ...target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) })
+  })
+}
+
+export function answerPhoneAppOpenWith(args: Record<string, unknown>, context: PhoneAppOpenContext) {
+  const { hosted, hooks } = context
   const tab = openWithTabOf(args)
   const intent = openWithIntentOf(args)
   const ref = fileRefOf(args.ref)
@@ -105,31 +140,7 @@ export function answerPhoneAppOpenWith(args: Record<string, unknown>, { hosted, 
       ref, hooks.openWorkingCopy,
     )
   }
-  // A plain open of a chat file: a link to it, opened as main has the desktop window open it (its tab waiting meanwhile).
-  if (opensAsLink(ref, { ask: args.ask === true, peek: args.peek === true, tab })) {
-    files.mayName(surface(), ref.id, 'opening')
-    const named = openingNameOf(args)
-    // The clicked picture's box, from the page's to the window's: this host draws the page's frame.
-    const { among, origin } = openingViewOf(ref, args)
-    const onWindow = origin ? boxOnWindow(origin, hosted.frame.getBoundingClientRect()) : undefined
-    const action = { kind: 'openChatFile' as const, ...(among ? { among } : {}), ...(onWindow ? { origin: onWindow } : {}), itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
-      ...(args.at && typeof args.at === 'object' ? { at: args.at as Record<string, string> } : {}),
-      ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) }
-    return import('../../session/renderer/features/extensions/host-action-handlers')
-      .then(({ applyExtensionHostAction }) => applyExtensionHostAction({ origin: { pageId: null, extensionId: hosted.binding.extensionId, sessionId: null, tabId: hosted.binding.tabId, chatId: hosted.binding.chatId }, action }))
-      .then(() => undefined)
-  }
-  return files.openTarget(surface(), { ref: chatRef(args.ref) }).then((target) => {
-    const choice = tab === undefined
-      ? openerChoice(target.typedName, appsHereNow(), 'chat', phoneApps.remembered, args.ask === true)
-      : requireOwnTabChoice(target.typedName, appsHereNow(), 'chat', hosted.binding.extensionId, tab)
-    // A pill in the page: its place, for the page about to open the file — as a file link in the chat (`groupFileOpener`).
-    const place = placeFor(choice, args.at)
-    if (place) holdPlaceForOpeningPage(target.chatId, target.itemId, place.candidate, place.at)
-    // Beside the page: a file nobody here opens shows in the host's preview there.
-    if (args.peek === true) return peek({ kind: 'chat', detail: { ...target, choice, intent } })
-    hooks.openWith({ ...target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: args.viewState as Record<string, unknown> } : {}) })
-  })
+  return openPhoneChatFile(ref, args, tab, intent, context)
 }
 
 export async function answerPhoneAppDownload(args: Record<string, unknown>, surface: () => FileSurface) {
