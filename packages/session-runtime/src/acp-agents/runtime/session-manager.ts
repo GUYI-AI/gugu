@@ -2523,23 +2523,14 @@ export class SessionManager implements InboundRouter {
       lifecycle: state.lifecycle,
       ...(this.cells.get(input.sessionId)?.closing ? { closing: true } : {}),
       isGenerating: state.isGenerating,
-      retrying: cell?.sessionState.retrying ?? null,
-      lastStopReason: cell?.sessionState.lastStopReason ?? null,
-      lastTurnOutcome: cell?.sessionState.lastTurnOutcome ?? 'none',
-      lastTurnError: cell?.lastTurnError ?? null,
+      ...this.turnOutcomeForSummary(cell),
       pendingPermissionCount: state.pendingPermissionCount ?? state.pendingPermissions?.length ?? 0,
       // 起动 / 起不来的占位摘要没有 cell、也就没有任何待决请求(`pendingPermissionCount: 0`)。
       pendingPermissionWaits: pendingPermissionWaits(state.pendingPermissions ?? []),
       backgroundAgentCount: state.backgroundAgentCount,
       backgroundCommandCount: state.backgroundCommandCount,
       queuedPromptCount: state.queuedPromptCount ?? state.queuedPrompts?.length ?? 0,
-      contextTokens: cell?.usage?.contextUsed ?? null,
-      contextSize: cell?.usage?.contextSize ?? null,
-      contextModelId: cell?.usageModelId ?? null,
-      modelId: cell?.config.modelOptions?.selected ?? null,
-      rateLimit: cell?.usage?.rateLimit ?? null,
-      title: cell?.transcript.title ?? null,
-      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath } : {}),
+      ...this.cellDetailsForSummary(cell),
       recentActions: recent.actions,
       lastActionAt: recent.lastActionAt,
       failure: cell?.sessionState.failure ?? state.failure ?? null,
@@ -2552,6 +2543,27 @@ export class SessionManager implements InboundRouter {
     this.sessionsList.states.list.produce((draft) => {
       draft[input.sessionId] = summary;
     });
+  }
+
+  private turnOutcomeForSummary(cell: SessionCell | null): Pick<SessionSummary, 'retrying' | 'lastStopReason' | 'lastTurnOutcome' | 'lastTurnError'> {
+    return {
+      retrying: cell?.sessionState.retrying ?? null,
+      lastStopReason: cell?.sessionState.lastStopReason ?? null,
+      lastTurnOutcome: cell?.sessionState.lastTurnOutcome ?? 'none',
+      lastTurnError: cell?.lastTurnError ?? null,
+    };
+  }
+
+  private cellDetailsForSummary(cell: SessionCell | null) {
+    return {
+      contextTokens: cell?.usage?.contextUsed ?? null,
+      contextSize: cell?.usage?.contextSize ?? null,
+      contextModelId: cell?.usageModelId ?? null,
+      modelId: cell?.config.modelOptions?.selected ?? null,
+      rateLimit: cell?.usage?.rateLimit ?? null,
+      title: cell?.transcript.title ?? null,
+      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath } : {}),
+    };
   }
 
   private recentActionsForSummary(
