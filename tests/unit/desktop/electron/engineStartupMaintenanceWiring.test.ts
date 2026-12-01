@@ -22,6 +22,11 @@ function setup() {
     createReapDeps, reapResidualEngineGroupsOnce, describeReapSummary, startTmuxBackendStartupSweep,
     removeRetiredCodexCapabilityRuns, sweepStalePlatformSettingsFiles, console, createLogger, process,
   }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-maintenance.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const maintenance = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals, process })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   function runSection(startMarker: string, endMarker: string): Promise<void> {
     const start = source.indexOf(startMarker)
@@ -30,13 +35,13 @@ function setup() {
     const { outputText } = ts.transpileModule(`(async () => {\n${source.slice(start, end)}\n})()`, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
     })
-    return runInNewContext(outputText, globals)
+    return runInNewContext(outputText, { ...maintenance, startupMaintenanceLog: console })
   }
   return {
     ...globals, reap, retired, stale, error, env,
-    runReap: () => runSection('  // @@@2125①b / @@@2146②', '  installHostLocaleStore('),
-    runRetirement: () => runSection('  try {\n    const retired = await removeRetiredCodexCapabilityRuns', '  installBuiltRendererProtocol('),
-    runStale: () => runSection('  void sweepStalePlatformSettingsFiles()', '  if (SERVER_MODE) {'),
+    runReap: () => runSection('  await reapDesktopStartupEngines(', '  installHostLocaleStore('),
+    runRetirement: () => runSection('  await removeRetiredDesktopCodexRuns(', '  installBuiltRendererProtocol('),
+    runStale: () => runSection('  sweepDesktopStartupSettings(', '  if (SERVER_MODE) {'),
   }
 }
 

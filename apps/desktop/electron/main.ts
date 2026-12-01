@@ -181,7 +181,7 @@ import {
   killAllCodexAppServerProcessGroupsSync,
   resumeAllCodexAppServerTurnWaiters,
 } from './sessionpage/codex-app-server-delivery'
-import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
+import './sessionpage/codex-app-server-transport' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/agent-local-footprint' // load order only: used by ./sessionpage/session-agent-roster-host
 import {
   provisionSessionpageAgentForSession,
@@ -215,12 +215,11 @@ import './sessionpage/sessionpage-agent-mapping' // load order only: used by ./c
 import './sessionpage/local-session-delivery' // load order only: used by ./sessionpage/desktop-delivery-lifecycle
 import { listCustomModelEffortFacts, settleResidualPlatformModelAccess } from './model-access'
 import {
-  sweepStalePlatformSettingsFiles,
   clearPlatformIssueBackoff,
   restorePlatformRelaySessions,
 } from './sessionpage/sessionpage-platform-model'
 import { liveTmuxSessionIds } from './sessionpage/detached-runtime'
-import { startTmuxBackendStartupSweep } from './sessionpage/tmux-backend'
+import './sessionpage/tmux-backend' // load order only: used by ./desktop-startup-maintenance
 import './sessionpage/sessionpage-platform-hooks' // load order only: used by ./sessionpage-platform-boot
 import type { SessionpagePlatformHooks } from './sessionpage/sessionpage-platform-hooks'
 import { registerHostResumeTestSignal } from './sessionpage/host-resume-test-signal'
@@ -293,11 +292,7 @@ protocol.registerSchemesAsPrivileged([
   // bytes) only the renderer's own origin; a previewed page's files, the page itself (preview-protocol.ts).
   previewSchemePrivilege()
 ])
-import {
-  reapResidualEngineGroupsOnce,
-  createReapDeps,
-  describeReapSummary,
-} from './enginePidReap'
+import { reapDesktopStartupEngines, removeRetiredDesktopCodexRuns, sweepDesktopStartupSettings } from './desktop-startup-maintenance'
 import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type PushedRuntimeAuth } from './runtime-auth-provider'
 import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
@@ -1530,6 +1525,11 @@ function stopDesktopOwnedResources(): Promise<void> {
   })
 }
 
+const startupMaintenanceLog = {
+  log: (message: string) => console.log(message),
+  error: (message: string, ...details: unknown[]) => console.error(message, ...details),
+}
+
 app.whenReady().then(async () => {
   // Before anything reaches the network: every host request and cloud socket goes through the egress from here on.
   installHostEgress()
@@ -1556,23 +1556,7 @@ app.whenReady().then(async () => {
   })
   void cleanupStaleRemoteFileDirectories(remoteFileTempRoot)
     .catch((error) => createLogger('remote-file-open').error({ err: error }, 'stale cleanup failed'))
-  // @@@2125①b / @@@2146② — finish residual group reap before this run can spawn an engine.
-  // ownerMainPid plus the pidfile's recorded endpoint protect live foreign groups; the spawn
-  // latch remains a final fail-safe against future ordering regressions, not the normal path for
-  // postponing cleanup.
-  // @@@3890⑦ 回收是尽力而为的清扫,**任何结果都不阻断启动**(理由见 describeReapSummary 的注释:
-  // 之前 retained>0 会 throw 进这条没有 catch 的链,把 app 变成没窗口没托盘、还占着单实例锁的活死人,
-  // 且下次启动同一个孤儿组还在、照样起不来)。
-  try {
-    const { info, warning } = describeReapSummary(await reapResidualEngineGroupsOnce(createReapDeps()))
-    if (info) console.log(info)
-    // #6264 推理后台住在 tmux 里的那几台(codex app-server / opencode serve / droid daemon):终端会话已经不在的是孤儿,
-    // 收掉;终端还在的留着,等会话被打开或被投递唤醒时接回。只在启动时跑一次(一次 tmux list-sessions),❌ 轮询。
-    startTmuxBackendStartupSweep()
-    if (warning) console.error(warning)
-  } catch (error) {
-    createLogger('engine-reap').error({ err: error }, '启动回收自身失败,残留留待下轮')
-  }
+  await reapDesktopStartupEngines(startupMaintenanceLog)
   installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
   try {
     enableMacTouchIdPasskeys(loadEmdashBridge)
@@ -1580,14 +1564,7 @@ app.whenReady().then(async () => {
     createLogger('webauthn').error({ err: error }, 'Touch ID 通行密钥没开成,内置浏览器照旧(网站会以为这台电脑没有指纹)')
   }
 
-  try {
-    const retired = await removeRetiredCodexCapabilityRuns(process.env)
-    if (retired.found > 0) {
-      console.log(`[codex-app-server] retired capability runs removed=${retired.removed}/${retired.found}`)
-    }
-  } catch (error) {
-    console.error('[codex-app-server] retired capability run cleanup failed:', error)
-  }
+  await removeRetiredDesktopCodexRuns(startupMaintenanceLog)
   installBuiltRendererProtocol(protocol, { appPath: app.getAppPath(), mainEntryPath: __filename })
   // @@@deeplink-register - Packaged builds declare gugu:// via electron-builder `protocols`
   // #6387 前缀按版本区分(见 GUGU_LINK_SCHEME):同机的正式版、Beta、开发版各认各的链接。
@@ -1963,11 +1940,7 @@ app.whenReady().then(async () => {
     updateChecks.startAutomatic()
   }
 
-  // @@@2503 同一条理由的孪生:上一轮被硬杀的进程会把带中转令牌的 `--settings` 覆盖文件留在 tmpdir。
-  // 令牌本身有硬过期(续期靠活着的进程驱动),但 0600 挡不住同一账号下的其它程序,没有理由留到自然过期。
-  // fire-and-forget、不阻塞启动;只收「写它的那个 pid 已经不在」的文件,不误删同机另一个实例正在用的。
-  void sweepStalePlatformSettingsFiles()
-    .catch((err) => { console.error('[sessionpage] stale settings sweep failed:', err) })
+  sweepDesktopStartupSettings(startupMaintenanceLog)
 
   if (SERVER_MODE) {
     await startDesktopServerRuntime({
