@@ -252,7 +252,7 @@ export const mimocodeSessionBundleDescriptor = {
 } satisfies SessionBundleDescriptor;
 
 /** MiMo-Code shares the OpenCode family config and recovery capability. */
-export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
+function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   const lifecycle = resolveCredentialLifecycle(mimocodeSessionBundleDescriptor, surface);
   if (!lifecycle) throw new Error(`MiMo-Code credential lifecycle is undeclared for surface '${surface}'`);
   return lifecycle;
@@ -266,7 +266,7 @@ export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 少 `todowrite`。❌ 别把两份合成一份 —— 合了之后写给对方一个它不认识的键，
  * 厂商会照单全收编译成永不匹配的死规则，一声不吭（fail-open）。
  */
-export const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   displayName: 'MiMo-Code',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'bash_delete', 'task',
