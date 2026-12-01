@@ -89,6 +89,7 @@ export interface AcpChatHistory {
 }
 
 type ConfigDimension = 'model' | 'effort' | 'fast';
+type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
 export class SessionCell {
   private readonly promptEchoes = new PromptEchoes();
@@ -1538,7 +1539,7 @@ export class SessionCell {
   }
 
   /** agent 停下:转录里开着的那一组按结局收口,状态回到 ready(抽干队列)。 */
-  private endWork(outcome: TranscriptTurnOutcome, opts?: { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: Result<SessionPromptResult, AcpSendPromptError> }): boolean {
+  private endWork(outcome: TranscriptTurnOutcome, opts?: EndWorkOptions): boolean {
     if (outcome.kind === 'cancelled' || outcome.kind === 'error') this.nativeAdmissionGeneration += 1;
     const working = this.machine.isWorking;
     if (!working && this.transcript.activeTurn === null) {
@@ -1564,6 +1565,16 @@ export class SessionCell {
     this.resolveActiveTurnCompletion = null;
     this.closeTurnCompletion();
     this.queuedTurnFence = false;
+    this.finishForegroundDispatch(outcome, working, opts, resolve);
+    return true;
+  }
+
+  private finishForegroundDispatch(
+    outcome: TranscriptTurnOutcome,
+    working: boolean,
+    opts: EndWorkOptions | undefined,
+    resolve: ((result: PromptResult) => void) | null,
+  ): void {
     try {
       // 正在关:这时出队的那一句只会被 `sendPromptInternal` 以「Session is closing」拒掉,而出队已经把它从队列里拿走了
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
@@ -1573,14 +1584,17 @@ export class SessionCell {
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
-      resolve?.(opts?.result ?? (outcome.kind === 'error'
-        ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
-        : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false })));
+      resolve?.(opts?.result ?? this.foregroundWorkResult(outcome));
     } catch (error) {
       this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
       resolve?.(acpErr.promptFailed(toSerializedError(error)));
     }
-    return true;
+  }
+
+  private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
+    return outcome.kind === 'error'
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
   /**
