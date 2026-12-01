@@ -1,7 +1,7 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, openAsBlob, readFileSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, openAsBlob, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +26,7 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, DOWNLOAD_CALL_BUDGET_MS, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -3331,6 +3331,101 @@ describe('#3805 运行时分叉:IM 工具注册照旧,执行一律拒', () => {
 
 // #6835 悄悄话 = `whisper` 标志 + 只点一个人的 to_user_ids,只在主线里说。
 // 写入走同一条插入路径,行上是 is_whisper + 那一个收件人;地址解析与非成员检查就是普通发送那一套。
+describe('topic receipts reflect the authenticated agent and the database result', () => {
+  const sourceChatId = '00000000-0000-4000-8000-000000000001'
+  const sourceMessageId = '00000000-0000-4000-8000-000000000002'
+  const topicId = '00000000-0000-4000-8000-000000000003'
+  const invitedId = '00000000-0000-4000-8000-000000000004'
+
+  test.each([false, true])('topic_open describes the roster based on readability: %s', async (readable) => {
+    const h = harness(['agent-1'])
+    const restRpc = vi.fn(async (name: string, body: Record<string, unknown>) => {
+      if (name === 'create_topic') return [{ chat_id: topicId }]
+      if (name === 'list_member_ids' && body.p_chat_id === topicId) return readable ? [{ user_id: 'agent-1' }] : []
+      return h.deps.restRpc(name, body)
+    })
+    const result = JSON.parse(await callTool('topic_open', {
+      chat_id: sourceChatId,
+      source_message_id: `msg:${sourceMessageId}`,
+      name: '  Follow-up  ',
+      to_user_ids: [`user:${invitedId}`],
+    }, { ...h.deps, restRpc }))
+    expect(restRpc).toHaveBeenCalledWith('create_topic', {
+      p_source_chat_id: sourceChatId, p_source_message_id: sourceMessageId, p_name: 'Follow-up',
+      p_member_user_ids: [invitedId], p_as_user_id: 'agent-1',
+    })
+    expect(restRpc).toHaveBeenCalledWith('list_member_ids', { p_chat_id: topicId, p_as_user_id: 'agent-1' })
+    expect(result).toMatchObject({ chat_id: topicId, link: `gugu-chat://${topicId}` })
+    if (readable) {
+      expect(result).toMatchObject({ member_user_ids: ['user:agent-1'], not_added_user_ids: [invitedId] })
+      expect(result).not.toHaveProperty('member_user_ids_unavailable')
+    } else {
+      expect(result.member_user_ids_unavailable).toContain('member list is not readable')
+      expect(result).not.toHaveProperty('not_added_user_ids')
+    }
+  })
+
+  test('topic_list uses the agent and topic_delete sends the exact confirmation name', async () => {
+    const h = harness()
+    const name = '  Exact topic name  '
+    const restRpc = vi.fn(async (rpc: string, body: Record<string, unknown>) => {
+      if (rpc === 'list_topics_of_chat') return [{ chat_id: topicId, name, is_participant: true }]
+      if (rpc === 'chat_facts' && body.p_chat_id === topicId) return [{ id: topicId, kind: 'topic' }]
+      if (rpc === 'archive_topic_as') return { chat_id: topicId, status: 'archived' }
+      return h.deps.restRpc(rpc, body)
+    })
+    const deps = { ...h.deps, restRpc }
+    const list = JSON.parse(await callTool('topic_list', { chat_id: sourceChatId, participating: true }, deps))
+    expect(list.items).toEqual([{ chat_id: topicId, name, is_participant: true, link: `gugu-chat://${topicId}` }])
+    const removed = JSON.parse(await callTool('topic_delete', { chat_id: topicId, confirm_name: name }, deps))
+    expect(removed).toEqual({ chat_id: topicId, status: 'archived' })
+    expect(restRpc).toHaveBeenCalledWith('list_topics_of_chat', { p_source_chat_id: sourceChatId, p_as_user_id: 'agent-1' })
+    expect(restRpc).toHaveBeenCalledWith('archive_topic_as', {
+      p_chat_id: topicId, p_as_user_id: 'agent-1', p_confirm_name: name,
+    })
+  })
+})
+
+test('message_download_file reports a late failure once and then starts a fresh read', async () => {
+  const h = harness()
+  const home = mkdtempSync(join(fixtureRoot, 'download-store-'))
+  const source = { source_attachment_id: '00000000-0000-4000-8000-000000000008' }
+  const lateRead = Promise.withResolvers<never>()
+  const failure = new Error('connection closed after the call returned')
+  const bytes = Buffer.from([11, 12, 13])
+  const resolveFile = vi.fn()
+    .mockImplementationOnce(() => lateRead.promise)
+    .mockImplementationOnce(() => verifiedFileHandle(bytes))
+  const download = () => callToolImpl({ ...TEST_CONTEXT, guguHome: home }, 'message_download_file', source, {
+    ...h.deps, resolveFile,
+  })
+
+  vi.useFakeTimers()
+  try {
+    const waiting = download()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(resolveFile).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(DOWNLOAD_CALL_BUDGET_MS)
+    const transfer = JSON.parse(await waiting)
+    expect(transfer).toMatchObject({
+      attachment_id: source.source_attachment_id, status: 'transferring',
+      state: 'waiting_sender', waited_ms: DOWNLOAD_CALL_BUDGET_MS,
+    })
+    lateRead.reject(failure)
+    await vi.advanceTimersByTimeAsync(0)
+    await expect(download()).rejects.toBe(failure)
+    expect(resolveFile).toHaveBeenCalledTimes(1)
+
+    const saved = JSON.parse(await download())
+    expect(saved.attachment_id).toBe(source.source_attachment_id)
+    expect(readFileSync(saved.file_path)).toEqual(bytes)
+    expect(resolveFile).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 describe('group tools keep the authenticated agent at the RPC boundary', () => {
   const chatId = '00000000-0000-4000-8000-000000000001'
   const groupInfo = { id: chatId, my_role: 'admin', can_manage: true, can_dissolve: false, can_archive_topic: true }
