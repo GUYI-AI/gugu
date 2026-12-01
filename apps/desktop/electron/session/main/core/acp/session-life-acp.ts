@@ -476,7 +476,7 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
   attempt.stopping = true;
   try {
     if (have.process || have.channel) {
-      await stopAcpSessionAndSettle((have.process ? read<Worker>(have.process) : await acpWorkerLease()).client, sessionId);
+      await stopAcpSessionAndSettle(have.process ? read<Worker>(have.process) : await acpWorkerLease(), sessionId);
     } else if (have.platform) await releaseEmdashPlatformSession(sessionId);
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
