@@ -1,6 +1,6 @@
 import { comparer, reaction } from 'mobx';
 import { rpc } from '@renderer/lib/ipc';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { log } from '@renderer/utils/logger';
 import type { SessionParams } from './recent-session-pages';
 import { auxWindows } from './aux-windows';

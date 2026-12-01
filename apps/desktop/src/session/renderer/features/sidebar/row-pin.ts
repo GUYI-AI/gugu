@@ -2,7 +2,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { agentChatOf, pinChatRow } from '@/lib/chatSummariesBridge';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { sidebarStore } from '@renderer/lib/stores/app-state';
+import { sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 /**
