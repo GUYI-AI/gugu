@@ -203,44 +203,50 @@ type HeldObjects = {
 export function createChatProjection(viewerId: string, held?: HeldObjects): ChatProjection {
   if (!viewerId) throw new Error('chat projection requires the viewer id')
 
-  let cache = new Map<EntityKey, Cell>()
-  let planner: PlannerState = EMPTY_PLANNER
-  let rows: ChatItem[] = []
+  return new ChatProjectionOwner(viewerId, held).owner
+}
+
+class ChatProjectionOwner {
+  constructor(private readonly viewerId: string, private readonly held?: HeldObjects) {}
+
+  private cache = new Map<EntityKey, Cell>()
+  private planner: PlannerState = EMPTY_PLANNER
+  private rows: ChatItem[] = []
   // @@@incremental-list: members by conversation and conversations by person, kept current as cells merge — the
   // incremental republish reads these instead of scanning the cache.
-  const membersByChat = new Map<string, Map<string, MembershipValue>>()
-  const chatsByUser = new Map<string, Set<string>>()
-  const unpublished = new Set<EntityKey>()
-  const identitiesById = new Map<string, DisplayIdentity>()
+  private readonly membersByChat = new Map<string, Map<string, MembershipValue>>()
+  private readonly chatsByUser = new Map<string, Set<string>>()
+  private readonly unpublished = new Set<EntityKey>()
+  private readonly identitiesById = new Map<string, DisplayIdentity>()
   // A projection read may replace only the identity it started from. Other readers
   // (contacts, lifecycle) publish to the same repository while this owner keeps its cells.
-  const identityReads = new Map<string, { before: DisplayIdentity | undefined; value: DisplayIdentity }>()
-  let identities: DisplayIdentity[] | undefined
-  const merge = (cells: Iterable<readonly [EntityKey, Cell]>): void => {
+  private readonly identityReads = new Map<string, { before: DisplayIdentity | undefined; value: DisplayIdentity }>()
+  private identities: DisplayIdentity[] | undefined
+  private merge(cells: Iterable<readonly [EntityKey, Cell]>): void {
     const merged = [...cells]
     // The cache belongs only to this owner. Validate before mutating, then join the settled keys in place;
     // immutable copies are needed for published rows, not for this private cache.
     for (const [key, cell] of merged) { splitKey(key); assertRevision(cell.stamp, `cell stamp for ${key}`) }
     for (const [key, incoming] of merged) {
-      const previous = cache.get(key)
+      const previous = this.cache.get(key)
       const cell = joinCell(previous, incoming)
       if (cell === previous) continue
-      cache.set(key, cell)
-      unpublished.add(key)
+      this.cache.set(key, cell)
+      this.unpublished.add(key)
       const { family, id } = splitKey(key)
       if (family === 'identity') {
-        if (cell.value) identitiesById.set(id, cell.value as unknown as DisplayIdentity)
-        else { identitiesById.delete(id); identityReads.delete(id) }
-        identities = undefined
+        if (cell.value) this.identitiesById.set(id, cell.value as unknown as DisplayIdentity)
+        else { this.identitiesById.delete(id); this.identityReads.delete(id) }
+        this.identities = undefined
       }
       if (family !== 'membership') continue
       const { chatId, userId } = splitMembershipId(id)
       const value = cell.value as MembershipValue | null
-      let members = membersByChat.get(chatId)
-      let chats = chatsByUser.get(userId)
+      let members = this.membersByChat.get(chatId)
+      let chats = this.chatsByUser.get(userId)
       if (value) {
-        if (!members) membersByChat.set(chatId, members = new Map())
-        if (!chats) chatsByUser.set(userId, chats = new Set())
+        if (!members) this.membersByChat.set(chatId, members = new Map())
+        if (!chats) this.chatsByUser.set(userId, chats = new Set())
         members.set(userId, value)
         chats.add(chatId)
       } else {
@@ -249,25 +255,25 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       }
     }
   }
-  const source: AssembleSource = {
-    value: <T extends EntityValue>(family: EntityFamily, id: string) => (cache.get(entityKey(family, id))?.value ?? undefined) as T | undefined,
-    members: chatId => sortMembers([...(membersByChat.get(chatId)?.values() ?? [])]),
-    stamp: (family, id) => cache.get(entityKey(family, id))?.stamp,
+  private readonly source: AssembleSource = {
+    value: <T extends EntityValue>(family: EntityFamily, id: string) => (this.cache.get(entityKey(family, id))?.value ?? undefined) as T | undefined,
+    members: chatId => sortMembers([...(this.membersByChat.get(chatId)?.values() ?? [])]),
+    stamp: (family, id) => this.cache.get(entityKey(family, id))?.stamp,
   }
-  const confirmedDeletions = new Map<string, string>()
-  const restoredMembershipReads = new Set<string>()
-  const ledger: ChatProjectionLedgerEntry[] = []
+  private readonly confirmedDeletions = new Map<string, string>()
+  private readonly restoredMembershipReads = new Set<string>()
+  private readonly ledger: ChatProjectionLedgerEntry[] = []
   // 调度:`open` = 已折进、还没开跑的那一批(开跑即关批);`inflight` = 在跑/已排队那次的结果;
   // `tail` 把推进串行化(并发推进会让同一个键被两发,违 I2)且永不 reject —— 它只承载次序。
-  let open: { batch: ProjectionBatch; snapshot: boolean; signal: AbortSignal; settled: Promise<ChatItem[] | null> } | null = null
-  let inflight: Promise<ChatItem[] | null> | null = null
-  let tail: Promise<unknown> = Promise.resolve()
+  private open: { batch: ProjectionBatch; snapshot: boolean; signal: AbortSignal; settled: Promise<ChatItem[] | null> } | null = null
+  private inflight: Promise<ChatItem[] | null> | null = null
+  private tail: Promise<unknown> = Promise.resolve()
   /**
    * 已建立**完整快照**的游标(null = 一次都没成功过)。它是快照那一路的新鲜度戳:
    * 同一游标上再 hydrate 一次是重放 ⇒ 一发都不打;而 null 意味着「键集合本身都还没读到」,
    * 那时任何一次 wake 都要顺带把快照重建起来 —— 增量只认识 journal 命名的键,建不出整张列表。
    */
-  let snapshotAt: string | null = null
+  private snapshotAt: string | null = null
 
   /**
    * @@@durable-snapshot — the stored list IS a snapshot at the committed cursor: every operation up to it was either
@@ -277,155 +283,169 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * re-assembled (`incompleteTouched`). Stored people enter as cells stamped STORED_VALUE_STAMP — a known value whose
    * freshness is unknown, so any operation naming one still reads it.
    */
-  const adoptDurable = (cursor: string): void => {
-    if (snapshotAt !== null || cursor === '0') return
-    const durable = held?.durable?.()
+  private adoptDurable(cursor: string): void {
+    if (this.snapshotAt !== null || cursor === '0') return
+    const durable = this.held?.durable?.()
     if (!durable) return
     const people = durable.identities.map(identity => [entityKey('identity', identity.id), { value: identity as unknown as EntityValue, stamp: STORED_VALUE_STAMP }] as const)
-    merge(people)
-    for (const [key] of people) unpublished.delete(key)
+    this.merge(people)
+    for (const [key] of people) this.unpublished.delete(key)
     for (const row of durable.rows) {
       for (const userId of [row.peer_user_id, ...(row.member_user_ids ?? [])]) {
         if (!userId) continue
-        let chats = chatsByUser.get(userId)
-        if (!chats) chatsByUser.set(userId, chats = new Set())
+        let chats = this.chatsByUser.get(userId)
+        if (!chats) this.chatsByUser.set(userId, chats = new Set())
         chats.add(row.id)
       }
     }
-    rows = shareRows(held?.rows() ?? [], [...durable.rows].sort(compareListRows))
-    snapshotAt = cursor
-    log.info({ head: cursor, chats: rows.length }, 'chat projection adopted the stored list')
+    this.rows = shareRows(this.held?.rows() ?? [], [...durable.rows].sort(compareListRows))
+    this.snapshotAt = cursor
+    log.info({ head: cursor, chats: this.rows.length }, 'chat projection adopted the stored list')
   }
 
   /** Conversations a settled key re-assembles whose own cells were never read: read whichever of their chat, my seat,
    * preview and unread is missing — each on its own, so an operation that read the chat and my seat does not leave the
    * row without its preview. */
-  const incompleteTouched = (settled: readonly EntityKey[]): EntityKey[] => {
+  private incompleteTouched(settled: readonly EntityKey[]): EntityKey[] {
     const missing: EntityKey[] = []
-    for (const chatId of touchedChats(settled, userId => chatsByUser.get(userId) ?? [])) {
-      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, viewerId)), entityKey('preview', chatId), entityKey('unread', chatId)]) {
-        if (!cache.has(key)) missing.push(key)
+    for (const chatId of touchedChats(settled, userId => this.chatsByUser.get(userId) ?? [])) {
+      for (const key of [entityKey('chat', chatId), entityKey('membership', membershipId(chatId, this.viewerId)), entityKey('preview', chatId), entityKey('unread', chatId)]) {
+        if (!this.cache.has(key)) missing.push(key)
       }
     }
     return missing
   }
 
-  const readers: Record<EntityFamily, FamilyReader> = {
-    chat: async (ids, signal) => {
-      const { data, error } = await chatDb.from('chats')
-        .select('id, public_id, kind, status, name, avatar_url, created_at, last_message_at, last_message_preview, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
-        .in('id', [...ids]).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
-      return indexBy(ids, found, (row) => row.id)
-    },
-    membership: async (ids, signal) => {
-      // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
-      const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
-      const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
-      const byKey = new Map<string, unknown>()
-      for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
-      // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
-      // 丢掉再去问一遍就是白花一发(快照那一路的同伴成员行正是这么来的)。
-      // 请求过但没回来的键仍然落 `null` —— 那是它的 tombstone(spec I3)。
-      return new Map([...byKey, ...indexExact(ids, byKey)])
-    },
-    identity: async (ids, signal) => {
-      // 身份格里存**完整** DisplayIdentity —— applyFetchedChatList 与各处 identity selector
-      // 消费的是那整行;只存 {id,name} 会让「有身份」与「能显示」错开(#4314 的 name='' 陷阱)。
-      const before = new Map(ids.map(id => [id, held?.identity(id)]))
-      const found = await readDisplayIdentities([...ids], signal)
-      const byId = new Map<string, unknown>()
-      for (const identity of found) {
-        const value = shareObject(held?.identity(identity.id), identity)
-        identityReads.set(identity.id, { before: before.get(identity.id), value })
-        byId.set(identity.id, value)
-      }
-      return indexExact(ids, byId)
-    },
-    unread: async (ids, signal) => {
-      // 服务端的未读投影,只问这一批脏了的会话(一条集合查询,冷启与增量同一条)。
-      // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_unread_locators_for_chats', { p_chat_ids: [...ids] }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byChat = mergeUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
-      return indexExact(ids, byChat as Map<string, unknown>)
-    },
-    presence: async (ids, signal) => {
-      const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byId = new Map<string, unknown>()
-      for (const row of (data ?? []) as Array<Record<string, unknown>>) {
-        const id = String(row.agent_user_id ?? row.user_id ?? '')
-        if (id) byId.set(id, { id, online: row.is_online === true || row.online === true })
-      }
-      // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
-      return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
-    },
-    preview: async (ids, signal, onReferenceRead) => {
-      // @@@chat-list-visibility — list_chat_previews 是 security invoker 的函数 ⇒ 走 `messages` 那套 RLS
-      // (成员门 + `hide_history_before` 门 + whisper 门),列表 preview 与 transcript 消费同一成员可见性。
-      // 每条会话各取最后一条可见、非私语、非待接走的消息,不算回复投影 —— 从前 messages_view 按 ids×4 行
-      // 一起截,忙会话会把安静会话的那一行挤掉。带引用的那几条另带原文(preview_source),供摘要换掉引用块。
-      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_chat_previews', { p_chat_ids: [...ids] }).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string } & Parameters<typeof parseSystemNotice>[0]>
-      const byChat = new Map<string, unknown>()
-      const latest = new Map<string, typeof found[number]>()
-      for (const row of found) {
-        // 还在等 agent 接走的那种行不画(气泡上说),也不当预览;与 sync_snapshot 的 chat.is_pending_delivery 同一判据。
-        if (latest.has(row.chat_id) || isPendingDelivery(row)) continue
-        latest.set(row.chat_id, row)
-      }
-      const selected = [...latest.values()]
-      const previews = await messagePreviewLines(selected.map(row => ({
-        preview: typeof row.preview === 'string' ? row.preview : null,
-        source: typeof row.preview_source === 'string' ? row.preview_source : null,
-      })), signal, onReferenceRead)
-      for (const [index, row] of selected.entries()) {
-        byChat.set(row.chat_id, {
-          chat_id: row.chat_id,
-          created_at: String(row.created_at),
-          // 只有带引用的行才有原文:先按同一份 AST 把引用块换成摘要再截;其它行照用库里截好的 preview。
-          preview: sendGroupPreview(row.send_group_size) ?? (previews[index] == null ? null : composerCardLine(previews[index])),
-          // 最后一条是系统行:列表按看的人的语言说(systemNotice.ts),❌ 显示那句写进库里的原文。
-          notice: parseSystemNotice(row),
-        })
-      }
-      return indexExact(ids, byChat)
-    },
-    override: async (ids, signal) => {
-      const { data, error } = await identityDb.from('contact_overrides')
-        .select('target_kind, target_id, alias').eq('owner_user_id', viewerId).abortSignal(signal)
-      if (error) throw new Error(error.message)
-      const byId = new Map<string, unknown>()
-      for (const row of (data ?? []) as Array<{ target_kind: string; target_id: string; alias: string | null }>) {
-        byId.set(row.target_kind === 'group' ? `group/${row.target_id}` : row.target_id, { alias: row.alias })
-      }
-      return indexExact(ids, byId)
-    },
+  private readonly readers: Record<EntityFamily, FamilyReader> = {
+    chat: (ids, signal) => this.readChat(ids, signal),
+    membership: (ids, signal) => this.readMembership(ids, signal),
+    identity: (ids, signal) => this.readIdentity(ids, signal),
+    unread: (ids, signal) => this.readUnread(ids, signal),
+    presence: (ids, signal) => this.readPresence(ids, signal),
+    preview: (ids, signal, onReferenceRead) => this.readPreview(ids, signal, onReferenceRead),
+    override: (ids, signal) => this.readOverride(ids, signal),
   }
 
-  const identitySnapshot = (): DisplayIdentity[] => {
-    const next = [...identitiesById.values()].map(cached => {
-      const current = held?.identity(cached.id)
-      const read = identityReads.get(cached.id)
+  private async readChat(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    const { data, error } = await chatDb.from('chats')
+      .select('id, public_id, kind, status, name, avatar_url, created_at, last_message_at, last_message_preview, next_message_seq, pinned_message_id, source_chat_id, source_message_id')
+      .in('id', [...ids]).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const found = (data ?? []) as Array<Record<string, unknown> & { id: string }>
+    return indexBy(ids, found, (row) => row.id)
+  }
+
+  private async readMembership(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
+    const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
+    const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
+    const byKey = new Map<string, unknown>()
+    for (const row of found) byKey.set(membershipId(row.chat_id, row.user_id), membershipValue(row))
+    // 这一发是按 chat 取的 ⇒ 它已经把这些会话的**全部**成员行拿回来了。把它们一起落位:
+    // 丢掉再去问一遍就是白花一发(快照那一路的同伴成员行正是这么来的)。
+    // 请求过但没回来的键仍然落 `null` —— 那是它的 tombstone(spec I3)。
+    return new Map([...byKey, ...indexExact(ids, byKey)])
+  }
+
+  private async readIdentity(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    // 身份格里存**完整** DisplayIdentity —— applyFetchedChatList 与各处 identity selector
+    // 消费的是那整行;只存 {id,name} 会让「有身份」与「能显示」错开(#4314 的 name='' 陷阱)。
+    const before = new Map(ids.map(id => [id, this.held?.identity(id)]))
+    const found = await readDisplayIdentities([...ids], signal)
+    const byId = new Map<string, unknown>()
+    for (const identity of found) {
+      const value = shareObject(this.held?.identity(identity.id), identity)
+      this.identityReads.set(identity.id, { before: before.get(identity.id), value })
+      byId.set(identity.id, value)
+    }
+    return indexExact(ids, byId)
+  }
+
+  private async readUnread(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    // 服务端的未读投影,只问这一批脏了的会话(一条集合查询,冷启与增量同一条)。
+    // 我已不在的会话不返回行 ⇒ 缺行即 tombstone,不必退回问全部。
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_unread_locators_for_chats', { p_chat_ids: [...ids] }).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const byChat = mergeUnreadRows((data ?? []) as Array<Record<string, unknown> & { chat_id: string }>)
+    return indexExact(ids, byChat as Map<string, unknown>)
+  }
+
+  private async readPresence(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const byId = new Map<string, unknown>()
+    for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+      const id = String(row.agent_user_id ?? row.user_id ?? '')
+      if (id) byId.set(id, { id, online: row.is_online === true || row.online === true })
+    }
+    // presence 缺行 = 不在线,不是「读不到」⇒ 显式投影成 offline,❌ 留 undefined 让 UI 猜。
+    return new Map([...ids].map((id) => [id, byId.get(id) ?? { id, online: false }]))
+  }
+
+  private async readPreview(ids: readonly string[], signal: AbortSignal, onReferenceRead: () => void): ReturnType<FamilyReader> {
+    // @@@chat-list-visibility — list_chat_previews 是 security invoker 的函数 ⇒ 走 `messages` 那套 RLS
+    // (成员门 + `hide_history_before` 门 + whisper 门),列表 preview 与 transcript 消费同一成员可见性。
+    // 每条会话各取最后一条可见、非私语、非待接走的消息,不算回复投影 —— 从前 messages_view 按 ids×4 行
+    // 一起截,忙会话会把安静会话的那一行挤掉。带引用的那几条另带原文(preview_source),供摘要换掉引用块。
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_chat_previews', { p_chat_ids: [...ids] }).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string } & Parameters<typeof parseSystemNotice>[0]>
+    const byChat = new Map<string, unknown>()
+    const latest = new Map<string, typeof found[number]>()
+    for (const row of found) {
+      // 还在等 agent 接走的那种行不画(气泡上说),也不当预览;与 sync_snapshot 的 chat.is_pending_delivery 同一判据。
+      if (latest.has(row.chat_id) || isPendingDelivery(row)) continue
+      latest.set(row.chat_id, row)
+    }
+    const selected = [...latest.values()]
+    const previews = await messagePreviewLines(selected.map(row => ({
+      preview: typeof row.preview === 'string' ? row.preview : null,
+      source: typeof row.preview_source === 'string' ? row.preview_source : null,
+    })), signal, onReferenceRead)
+    for (const [index, row] of selected.entries()) {
+      byChat.set(row.chat_id, {
+        chat_id: row.chat_id,
+        created_at: String(row.created_at),
+        // 只有带引用的行才有原文:先按同一份 AST 把引用块换成摘要再截;其它行照用库里截好的 preview。
+        preview: sendGroupPreview(row.send_group_size) ?? (previews[index] == null ? null : composerCardLine(previews[index])),
+        // 最后一条是系统行:列表按看的人的语言说(systemNotice.ts),❌ 显示那句写进库里的原文。
+        notice: parseSystemNotice(row),
+      })
+    }
+    return indexExact(ids, byChat)
+  }
+
+  private async readOverride(ids: readonly string[], signal: AbortSignal): ReturnType<FamilyReader> {
+    const { data, error } = await identityDb.from('contact_overrides')
+      .select('target_kind, target_id, alias').eq('owner_user_id', this.viewerId).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    const byId = new Map<string, unknown>()
+    for (const row of (data ?? []) as Array<{ target_kind: string; target_id: string; alias: string | null }>) {
+      byId.set(row.target_kind === 'group' ? `group/${row.target_id}` : row.target_id, { alias: row.alias })
+    }
+    return indexExact(ids, byId)
+  }
+
+  private identitySnapshot(): DisplayIdentity[] {
+    const next = [...this.identitiesById.values()].map(cached => {
+      const current = this.held?.identity(cached.id)
+      const read = this.identityReads.get(cached.id)
       // Stored/unchanged cells have no publication authority over the shared owner.
       // A fresh read loses that authority if another identity arrived during its GET
       // or while its list publication waited for the repository transaction.
       return current && (!read || read.value !== cached || (current !== read.before && current !== read.value))
         ? current : cached
     })
-    if (identities && identities.length === next.length && next.every((value, index) => value === identities![index])) return identities
-    return identities = Object.freeze(next) as DisplayIdentity[]
+    if (this.identities && this.identities.length === next.length && next.every((value, index) => value === this.identities![index])) return this.identities
+    return this.identities = Object.freeze(next) as DisplayIdentity[]
   }
 
-  const record = (entry: ChatProjectionLedgerEntry): void => {
-    ledger.push(entry)
-    if (ledger.length > 200) ledger.shift()
+  private record(entry: ChatProjectionLedgerEntry): void {
+    this.ledger.push(entry)
+    if (this.ledger.length > 200) this.ledger.shift()
     // 账本 = 这一层的读数出口(#5414 的量法直接读它),不是产品内测试探针。
     if (entry.ok) log.info(entry, 'chat projection advanced')
     else if (entry.aborted) log.warn(entry, 'chat projection cancelled')
@@ -442,22 +462,22 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * 失败:把这一波在途的键退回脏位(`releaseWave`)、写一行失败账本、原样抛出。
    * ❌ 不吞、❌ 不重试 —— 重读由下一次 wake 的 `planWave` 自己做到(spec I1/I4 的失败支)。
    */
-  const runWaves = async (
+  private async runWaves(
     cursor: string,
     signal: AbortSignal,
     context: { trigger: string[]; from: string; requests?: number },
-  ): Promise<{ requests: number; keys: EntityKey[] }> => {
+  ): Promise<{ requests: number; keys: EntityKey[] }> {
     const startedAt = Date.now()
     const requestsByFamily: Record<string, number> = { ...(context.requests ? { keyset: context.requests } : {}) }
     let requests = context.requests ?? 0
     let waves = 0
-    const dirtyAtEntry = planner.dirty.size
+    const dirtyAtEntry = this.planner.dirty.size
     let guard = 0
     const failWith = (err: unknown): never => {
       // 判据是 signal 自己的状态,❌ 不是错误文字里有没有 'abort':后者会把服务端某天改了措辞
       // 的真失败误判成取消。
       const aborted = signal.aborted
-      record({
+      this.record({
         trigger: context.trigger,
         revisions: [context.from, cursor],
         keysDirty: dirtyAtEntry,
@@ -473,7 +493,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
     }
     for (;;) {
       if (guard++ > 3) failWith(new Error('chat projection did not settle within the bounded wave budget'))
-      const planned = planWave(planner, cursor)
+      const planned = planWave(this.planner, cursor)
       if (planned.groups.size === 0) break
       waves += 1
       // 这一波的在途键 —— 失败时要原样退回脏位,否则单飞表会把它们永久扣住。
@@ -484,13 +504,13 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       const issued = [...planned.groups.entries()].flatMap(([family, batches]) =>
         batches.map((batch) => [family, batch] as const))
       let referenceReadWave = false
-      planner = planned.next
+      this.planner = planned.next
       let results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>
       try {
         results = await Promise.all(issued.map(async ([family, batch]) => {
           requests += 1
           requestsByFamily[family] = (requestsByFamily[family] ?? 0) + 1
-          return [family, await readers[family](batch, signal, () => {
+          return [family, await this.readers[family](batch, signal, () => {
             requests += 1
             requestsByFamily.reference = (requestsByFamily.reference ?? 0) + 1
             if (!referenceReadWave) { referenceReadWave = true; waves += 1 }
@@ -498,34 +518,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
         }))
         signal.throwIfAborted()
       } catch (err) {
-        planner = releaseWave(planner, claimed)
+        this.planner = releaseWave(this.planner, claimed)
         return failWith(err)
       }
-      const cells: Array<readonly [EntityKey, Cell]> = []
-      const settled: EntityKey[] = []
-      for (const [family, byId] of results) {
-        for (const [id, value] of byId) {
-          const key = entityKey(family, id)
-          // A read can observe a personal action newer than the wake requesting
-          // it. Preserve that authority against a delayed older receipt.
-          const observed = family === 'membership' ? (value as MembershipValue | null)?.personal_state_observed_revision : undefined
-          if (observed) assertRevision(observed, 'personal membership observation')
-          const stamp = observed && compareStamp(observed, cursor) > 0 ? observed : cursor
-          cells.push([key, { value: (value ?? null) as Cell['value'], stamp }])
-          settled.push(key)
-        }
-      }
-      merge(cells)
+      const { cells, settled } = projectionWaveCells(results, cursor)
+      this.merge(cells)
       // 请求过但一个批都没提到的键(理论上不该有)也要出在途表,否则它会被永久扣住。
-      planner = settleWave(planner, [...settled, ...claimed])
+      this.planner = settleWave(this.planner, [...settled, ...claimed])
 
-      const missing = [...missingDependencies(cache, viewerId, settled, source.members), ...incompleteTouched(settled)]
+      const missing = [...missingDependencies(this.cache, this.viewerId, settled, this.source.members), ...this.incompleteTouched(settled)]
       if (missing.length === 0) continue
-      const dirty = new Map(planner.dirty)
+      const dirty = new Map(this.planner.dirty)
       for (const key of missing) dirty.set(key, cursor)
-      planner = { dirty, inflight: planner.inflight }
+      this.planner = { dirty, inflight: this.planner.inflight }
     }
-    record({
+    this.record({
       trigger: context.trigger,
       revisions: [context.from, cursor],
       keysDirty: dirtyAtEntry,
@@ -535,23 +542,25 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       ms: Date.now() - startedAt,
       ok: true,
     })
-    return { requests, keys: [...unpublished] }
+    return { requests, keys: [...this.unpublished] }
   }
 
   /** 列表不显示的事实:回应、设备回执、别人的读位。它们不改预览、不改我的未读 ⇒ 不读。 */
-  const notShownInList = (operation: ProjectionOperation): boolean => operation.event === 'reaction_changed'
+  private notShownInList(operation: ProjectionOperation): boolean {
+    return operation.event === 'reaction_changed'
     || operation.receipt === true
     || ((operation.event === 'member_read_changed' || operation.event === 'member_stream_read_changed')
-      && operation.entityId !== null && operation.entityId !== viewerId)
+      && operation.entityId !== null && operation.entityId !== this.viewerId)
+  }
 
   /** Settled cells remain pending across superseded/failed batches until a successful publication. */
-  const republish = (snapshot = false): ChatItem[] => {
+  private republish(snapshot = false): ChatItem[] {
     const next = snapshot
-      ? assemble(cache, viewerId).filter(row => !confirmedDeletions.has(row.id))
-      : reassemble(rows, touchedChats(unpublished, userId => chatsByUser.get(userId) ?? []), source, viewerId, chatId => !confirmedDeletions.has(chatId))
-    rows = snapshot ? shareRows(held?.rows() ?? rows, next) : next
-    unpublished.clear()
-    return rows
+      ? assemble(this.cache, this.viewerId).filter(row => !this.confirmedDeletions.has(row.id))
+      : reassemble(this.rows, touchedChats(this.unpublished, userId => this.chatsByUser.get(userId) ?? []), this.source, this.viewerId, chatId => !this.confirmedDeletions.has(chatId))
+    this.rows = snapshot ? shareRows(this.held?.rows() ?? this.rows, next) : next
+    this.unpublished.clear()
+    return this.rows
   }
 
   /**
@@ -559,21 +568,21 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * `inbox_published_at is not null` 是 conversation-data 的既有不变量:没发布的会话不进列表。
    * 键走 `observeKeys` 入脏,与增量共用同一个新鲜度闸(已新鲜的键不入脏 ⇒ 同一游标上重放免费)。
    */
-  const observeSnapshotKeys = async (cursor: string, signal: AbortSignal): Promise<void> => {
+  private async observeSnapshotKeys(cursor: string, signal: AbortSignal): Promise<void> {
     const { data, error } = await chatDb.from('active_members')
-      .select('chat_id').eq('user_id', viewerId).not('inbox_published_at', 'is', null).abortSignal(signal)
+      .select('chat_id').eq('user_id', this.viewerId).not('inbox_published_at', 'is', null).abortSignal(signal)
     if (error) throw new Error(error.message)
     const chatIds = [...new Set((data ?? []).map((row) => String((row as { chat_id: unknown }).chat_id)))]
     const keys: EntityKey[] = []
     for (const chatId of chatIds) {
       // 我的成员行 + 那条会话本身 + 它的预览与未读。同伴成员行由 membership 那一发顺带带回,
       // 缺失的身份由闭包补 ⇒ 一共 2 波(spec「输入 1」)。
-      keys.push(entityKey('membership', membershipId(chatId, viewerId)))
+      keys.push(entityKey('membership', membershipId(chatId, this.viewerId)))
       for (const family of ['chat', 'preview', 'unread'] as const) keys.push(entityKey(family, chatId))
     }
     // ❌ 不在这里点名 identity(viewerId):闭包本来就会补它,那时它与对端身份**合成同一发**。
     // 提前点名只会让 identity 族被读两次(两波各一次)—— 波数没变,发数白多一个。
-    planner = observeKeys(planner, cache, keys, cursor)
+    this.planner = observeKeys(this.planner, this.cache, keys, cursor)
   }
 
   /**
@@ -581,217 +590,260 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
    * (并发推进会让同一个键被两发,违 I2),还没开跑的批把后来的到达折进来(批单飞)。
    * 快照从前自己一条路、不进这个调度器 ⇒ 同一游标被整轮读两遍(实测两行 `trigger:['hydrate']`)。
    */
-  const schedule = (arrival: ProjectionBatch, snapshot: boolean, signal: AbortSignal): Promise<ChatItem[] | null> => {
+  private schedule(arrival: ProjectionBatch, snapshot: boolean, signal: AbortSignal): Promise<ChatItem[] | null> {
     // 这一批还没开跑 ⇒ 折进它。同一 wake 的 k 类 event、以及同时落进来的 hydrate 走的都是这一支。
-    if (open) {
-      open.batch = foldBatch(open.batch, arrival)
-      open.snapshot = open.snapshot || snapshot
-      return open.settled
+    if (this.open) {
+      this.open.batch = foldBatch(this.open.batch, arrival)
+      this.open.snapshot = this.open.snapshot || snapshot
+      return this.open.settled
     }
     // 脏位空 ⇒ 这批命名的键都已被一次更新的读覆盖:一发都不打(head 去重)。在途时交回在途那发 ——
     // 它成功之前这一批不该被确认。「0 发」写自己那一行,不混进推进行的计数里(沉默不是读数)。
     // ⚠️ 快照不能走这个判据:它的键还没读到,脏位空只说明「还不知道要读什么」。
-    if (!snapshot && planner.dirty.size === 0 && unpublished.size === 0) {
-      if (inflight) return inflight
+    if (!snapshot && this.planner.dirty.size === 0 && this.unpublished.size === 0) {
+      if (this.inflight) return this.inflight
       log.info({ trigger: arrival.trigger, head: arrival.head }, 'chat projection wake covered')
       return Promise.resolve(null)
     }
-    const startBatch = async (): Promise<ChatItem[] | null> => {
-      const { batch, snapshot: wantsSnapshot, signal: batchSignal } = open!
-      open = null // 开跑即关批
-      // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
-      const isSnapshot = wantsSnapshot && snapshotAt === null
-      const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
-      let keysetRequests = 0
-      if (isSnapshot) {
-        await observeSnapshotKeys(batch.head, batchSignal)
-        keysetRequests = 1
-      } else if (planner.dirty.size === 0 && unpublished.size === 0) {
-        // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
-        log.info({ trigger, head: batch.head }, 'chat projection wake covered')
-        return null
-      }
-      const { keys } = await runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: keysetRequests })
-      // #2548 a group read as archived leaves the list below; say so first, for whoever lists it from another source.
-      for (const key of keys) {
-        if (!key.startsWith('chat:')) continue
-        const chat = cache.get(key)?.value as { kind?: unknown; status?: unknown } | null | undefined
-        if (chat?.kind === 'group') noteGroupArchived(key.slice('chat:'.length), chat.status === 'archived')
-      }
-      await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, keys), revisions: [] })
-      // A newer queued batch owns these unread keys. Publishing this older snapshot
-      // would mistake an unobserved conversation for a removed one.
-      if ([...planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
-      // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
-      if (isSnapshot) snapshotAt = batch.head
-      return isSnapshot ? republish(true) : keys.length > 0 ? republish() : null
-    }
-    const settled = tail.then(startBatch, startBatch)
-    open = { batch: arrival, snapshot, signal, settled }
-    inflight = settled
+    const start = () => this.startBatch()
+    const settled = this.tail.then(start, start)
+    this.open = { batch: arrival, snapshot, signal, settled }
+    this.inflight = settled
     // tail 消费掉失败(不留 unhandled rejection),但失败照样原样交给每个折进这一批的调用方。
-    const clear = () => { if (inflight === settled) inflight = null }
-    tail = settled.then(clear, clear)
+    const clear = () => { if (this.inflight === settled) this.inflight = null }
+    this.tail = settled.then(clear, clear)
     return settled
   }
 
-  const owner: ChatProjection = {
-    async confirmPersonalHiding(receipt, signal = new AbortController().signal) {
-      signal.throwIfAborted()
-      assertRevision(receipt.account_revision, 'hide receipt')
-      const key = entityKey('membership', membershipId(receipt.chat_id, viewerId))
-      const current = cache.get(key)
-      if (!receipt.cleared_at) {
-        const index = rows.findIndex(row => row.id === receipt.chat_id)
-        if (index !== -1) {
-          const row = rows[index]!
-          // The committed receipt covers personal visibility. The journal still owns the rest of the membership row.
-          const newer = current?.value && compareStamp(current.stamp, receipt.account_revision) >= 0
-          const confirmed = mergeConversationVisibility(row, {
-            conversation_hidden_at: newer ? (current.value as MembershipValue).conversation_hidden_at ?? null : receipt.hidden_at,
-            conversation_visibility_revision: newer ? current.stamp : receipt.account_revision,
-          })
-          if (confirmed !== row) rows = rows.map(item => item === row ? confirmed : item)
-          return rows
-        }
-      }
-      // A clear receipt revokes retained bytes before any further IO.
-      if (current?.value && receipt.cleared_at) {
-        merge([[key, { stamp: receipt.account_revision,
-          value: { ...current.value, conversation_hidden_at: receipt.hidden_at, ...(receipt.cleared_at ? { conversation_cleared_at: receipt.cleared_at } : {}) } }]])
-        if (receipt.cleared_at) await ingestMessages(viewerId, { writes: messageAccessWrites(cache, viewerId, [key]), revisions: [] })
-        return republish()
-      }
-      return await owner.advance([{ revision: receipt.account_revision, event: 'chat_members_changed',
-        chatId: receipt.chat_id, entityId: viewerId, own: true }], receipt.account_revision, signal) ?? rows
-    },
-    confirmPersonalDeletion({ chat_id, deleted_at }) {
-      confirmedDeletions.set(chat_id, deleted_at)
-      rows = rows.filter(row => row.id !== chat_id)
-    },
-    async hydrate(cursor, signal) {
-      assertRevision(cursor, 'projection cursor')
-      adoptDurable(cursor)
-      // A snapshot exists ⇒ the journal keeps it current (`advance`); a refresh reads nothing, at any cursor.
-      // 从前游标一动,每次 `loadChats()` 都整轮重读一遍(O(会话+成员)),而那一段正是 journal 已经在追的。
-      if (snapshotAt !== null) {
-        log.info({ trigger: ['hydrate'], head: cursor, snapshotAt }, 'chat projection snapshot covered')
-        return rows
-      }
-      let next = await schedule({ head: cursor, from: cursor, trigger: ['hydrate'] }, true, signal)
-      // Reuse the queued revision work; do not return a partial cold list or start a retry.
-      while (next === null && inflight) next = await inflight
-      return next ?? rows
-    },
-
-    async advance(operations, cursor, signal) {
-      assertRevision(cursor, 'projection cursor')
-      adoptDurable(cursor)
-      // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
-      planner = observe(planner, cache, operations.filter(operation => !notShownInList(operation)))
-      const arrival: ProjectionBatch = {
-        head: cursor,
-        from: operations.length > 0 ? operations[0]!.revision : cursor,
-        trigger: [...new Set(operations.map((operation) => operation.event))],
-      }
-      // 一次完整快照都还没成立(冷启那一发失败过)⇒ 这次 wake 顺带把它重建起来。
-      // 增量只认识 journal 命名的那几个键,建不出整张列表;❌ 不是重试循环,是「缺快照」这个状态本身。
-      return schedule(arrival, snapshotAt === null, signal)
-    },
-
-    readRestoredLayoutMemberships(chatIds, cursor, signal) {
-      assertRevision(cursor, 'restored layout cursor')
-      const candidates = [...new Set(chatIds)].filter(id => !restoredMembershipReads.has(id))
-      for (const id of candidates) restoredMembershipReads.add(id)
-      if (candidates.length === 0) return Promise.resolve(null)
-      // Share the owner's serialization and family reader, but not the journal's dirty/retry queue.
-      const read = async (): Promise<ChatItem[] | null> => {
-        signal.throwIfAborted()
-        const ids = candidates.map(id => membershipId(id, viewerId)).filter(id => !cache.has(entityKey('membership', id)))
-        // The conversation row too: one archived while this app was closed (a closed topic) is gone for everyone.
-        const chatIds = candidates.filter(id => !cache.has(entityKey('chat', id)))
-        if (ids.length === 0 && chatIds.length === 0) return null
-        const batches = batchFamilyKeys('membership', ids), chatBatches = batchFamilyKeys('chat', chatIds), startedAt = Date.now()
-        const facts = { trigger: ['restored-layout'], revisions: [cursor, cursor] as [string, string], keysDirty: ids.length + chatIds.length,
-          requestsByFamily: { membership: batches.length, chat: chatBatches.length }, requests: batches.length + chatBatches.length, waves: 1 }
-        try {
-          const [reads, chatReads] = await Promise.all([
-            Promise.all(batches.map(batch => readers.membership(batch, signal, () => {}))),
-            Promise.all(chatBatches.map(batch => readers.chat(batch, signal, () => {}))),
-          ])
-          signal.throwIfAborted()
-          const cells = [...batches.flatMap((batch, index) => batch.map(id => {
-            const value = (reads[index]!.get(id) ?? null) as Cell['value']
-            const observed = (value as MembershipValue | null)?.personal_state_observed_revision
-            if (observed) assertRevision(observed, 'restored membership observation')
-            return [entityKey('membership', id), { value, stamp: observed && compareStamp(observed, cursor) > 0 ? observed : cursor }] as const
-          })), ...chatBatches.flatMap((batch, index) => batch.map(id =>
-            [entityKey('chat', id), { value: (chatReads[index]!.get(id) ?? null) as Cell['value'], stamp: cursor }] as const))]
-          merge(cells)
-          // These reads only settle removal authority; a live row's other cells may still be unread.
-          for (const [key] of cells) unpublished.delete(key)
-          rows = rows.filter(row => !owner.isConversationDeleted(row.id) && !owner.isMembershipRevoked(row.id) && !owner.isConversationArchived(row.id))
-          record({ ...facts, ms: Date.now() - startedAt, ok: true })
-          return rows
-        } catch (error) {
-          record({ ...facts, ms: Date.now() - startedAt, ok: false, error: String(error), ...(signal.aborted ? { aborted: true } : {}) })
-          throw error
-        }
-      }
-      const pending = tail.then(read, read)
-      tail = pending.then(() => {}, () => {})
-      return pending
-    },
-
-    current: () => rows,
-    identities: identitySnapshot,
-    isMembershipRevoked(chatId) {
-      const cell = cache.get(entityKey('membership', membershipId(chatId, viewerId)))
-      // 从没读过这个键 ⇒ false。沉默是仪器还没读到,不是阴性读数(铁律 2)。
-      return !!cell && cell.value === null
-    },
-    memberReadSeqs(chatId) {
-      const members = membersByChat.get(chatId)
-      if (!members) return undefined
-      return Object.fromEntries([...members].filter(([userId]) => userId !== viewerId).map(([userId, member]) => [userId, member.last_read_seq]))
-    },
-    isConversationArchived(chatId) {
-      return (cache.get(entityKey('chat', chatId))?.value as { status?: unknown } | null | undefined)?.status === 'archived'
-    },
-    isConversationDeleted(chatId) {
-      if (confirmedDeletions.has(chatId)) return true
-      const cell = cache.get(entityKey('membership', membershipId(chatId, viewerId)))
-      return !!cell?.value && typeof (cell.value as { conversation_deleted_at?: unknown }).conversation_deleted_at === 'string'
-    },
-    ledger: () => ledger,
-    attach({ subscribe, cursor, signal, publish }) {
-      return subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
-        const next = await owner.advance(toProjectionOperations(operations), cursor(), signal())
-        if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
-        await publish(next)
-      })
-    },
-    reset() {
-      forgetArchivedGroups()
-      confirmedDeletions.clear()
-      restoredMembershipReads.clear()
-      cache = new Map()
-      membersByChat.clear()
-      chatsByUser.clear()
-      unpublished.clear()
-      identitiesById.clear()
-      identityReads.clear()
-      identities = undefined
-      planner = EMPTY_PLANNER
-      rows = []
-      ledger.length = 0
-      open = null
-      inflight = null
-      tail = Promise.resolve()
-      snapshotAt = null
-    },
+  private async startBatch(): Promise<ChatItem[] | null> {
+    const { batch, snapshot: wantsSnapshot, signal: batchSignal } = this.open!
+    this.open = null // 开跑即关批
+    // 排队期间前一批已经建好了快照 ⇒ 这一批只剩它折进来的增量,连键集合那一读都不必发。
+    const isSnapshot = wantsSnapshot && this.snapshotAt === null
+    const trigger = isSnapshot ? [...new Set(['hydrate', ...batch.trigger])] : [...batch.trigger]
+    let keysetRequests = 0
+    if (isSnapshot) {
+      await this.observeSnapshotKeys(batch.head, batchSignal)
+      keysetRequests = 1
+    } else if (this.planner.dirty.size === 0 && this.unpublished.size === 0) {
+      // 排队期间上一批把这些键一起排掉了(共享脏位)⇒ 这一批无事可做。
+      log.info({ trigger, head: batch.head }, 'chat projection wake covered')
+      return null
+    }
+    const { keys } = await this.runWaves(batch.head, batchSignal, { trigger, from: batch.from, requests: keysetRequests })
+    // #2548 a group read as archived leaves the list below; say so first, for whoever lists it from another source.
+    for (const key of keys) {
+      if (!key.startsWith('chat:')) continue
+      const chat = this.cache.get(key)?.value as { kind?: unknown; status?: unknown } | null | undefined
+      if (chat?.kind === 'group') noteGroupArchived(key.slice('chat:'.length), chat.status === 'archived')
+    }
+    await ingestMessages(this.viewerId, { writes: messageAccessWrites(this.cache, this.viewerId, keys), revisions: [] })
+    // A newer queued batch owns these unread keys. Publishing this older snapshot
+    // would mistake an unobserved conversation for a removed one.
+    if ([...this.planner.dirty.values()].some((stamp) => compareStamp(stamp, batch.head) > 0)) return null
+    // 快照成功 ⇒ 这个游标上有了完整快照;失败时 runWaves 已经抛出,这行不会执行(戳不前进)。
+    if (isSnapshot) this.snapshotAt = batch.head
+    return isSnapshot ? this.republish(true) : keys.length > 0 ? this.republish() : null
   }
-  return owner
+
+  private async readRestoredMembershipBatch(candidates: readonly string[], cursor: string, signal: AbortSignal): Promise<ChatItem[] | null> {
+    signal.throwIfAborted()
+    const ids = candidates.map(id => membershipId(id, this.viewerId)).filter(id => !this.cache.has(entityKey('membership', id)))
+    // The conversation row too: one archived while this app was closed (a closed topic) is gone for everyone.
+    const chatIds = candidates.filter(id => !this.cache.has(entityKey('chat', id)))
+    if (ids.length === 0 && chatIds.length === 0) return null
+    const batches = batchFamilyKeys('membership', ids), chatBatches = batchFamilyKeys('chat', chatIds), startedAt = Date.now()
+    const facts = { trigger: ['restored-layout'], revisions: [cursor, cursor] as [string, string], keysDirty: ids.length + chatIds.length,
+      requestsByFamily: { membership: batches.length, chat: chatBatches.length }, requests: batches.length + chatBatches.length, waves: 1 }
+    try {
+      const [reads, chatReads] = await Promise.all([
+        Promise.all(batches.map(batch => this.readers.membership(batch, signal, () => {}))),
+        Promise.all(chatBatches.map(batch => this.readers.chat(batch, signal, () => {}))),
+      ])
+      signal.throwIfAborted()
+      const cells = [...batches.flatMap((batch, index) => batch.map(id => {
+        const value = (reads[index]!.get(id) ?? null) as Cell['value']
+        const observed = (value as MembershipValue | null)?.personal_state_observed_revision
+        if (observed) assertRevision(observed, 'restored membership observation')
+        return [entityKey('membership', id), { value, stamp: observed && compareStamp(observed, cursor) > 0 ? observed : cursor }] as const
+      })), ...chatBatches.flatMap((batch, index) => batch.map(id =>
+        [entityKey('chat', id), { value: (chatReads[index]!.get(id) ?? null) as Cell['value'], stamp: cursor }] as const))]
+      this.merge(cells)
+      // These reads only settle removal authority; a live row's other cells may still be unread.
+      for (const [key] of cells) this.unpublished.delete(key)
+      this.rows = this.rows.filter(row => !this.owner.isConversationDeleted(row.id) && !this.owner.isMembershipRevoked(row.id) && !this.owner.isConversationArchived(row.id))
+      this.record({ ...facts, ms: Date.now() - startedAt, ok: true })
+      return this.rows
+    } catch (error) {
+      this.record({ ...facts, ms: Date.now() - startedAt, ok: false, error: String(error), ...(signal.aborted ? { aborted: true } : {}) })
+      throw error
+    }
+  }
+
+  private async confirmPersonalHiding(receipt: Parameters<ChatProjection['confirmPersonalHiding']>[0], signal = new AbortController().signal): ReturnType<ChatProjection['confirmPersonalHiding']> {
+    signal.throwIfAborted()
+    assertRevision(receipt.account_revision, 'hide receipt')
+    const key = entityKey('membership', membershipId(receipt.chat_id, this.viewerId))
+    const current = this.cache.get(key)
+    if (!receipt.cleared_at) {
+      const index = this.rows.findIndex(row => row.id === receipt.chat_id)
+      if (index !== -1) {
+        const row = this.rows[index]!
+        // The committed receipt covers personal visibility. The journal still owns the rest of the membership row.
+        const newer = current?.value && compareStamp(current.stamp, receipt.account_revision) >= 0
+        const confirmed = mergeConversationVisibility(row, {
+          conversation_hidden_at: newer ? (current.value as MembershipValue).conversation_hidden_at ?? null : receipt.hidden_at,
+          conversation_visibility_revision: newer ? current.stamp : receipt.account_revision,
+        })
+        if (confirmed !== row) this.rows = this.rows.map(item => item === row ? confirmed : item)
+        return this.rows
+      }
+    }
+    // A clear receipt revokes retained bytes before any further IO.
+    if (current?.value && receipt.cleared_at) {
+      this.merge([[key, { stamp: receipt.account_revision,
+        value: { ...current.value, conversation_hidden_at: receipt.hidden_at, ...(receipt.cleared_at ? { conversation_cleared_at: receipt.cleared_at } : {}) } }]])
+      if (receipt.cleared_at) await ingestMessages(this.viewerId, { writes: messageAccessWrites(this.cache, this.viewerId, [key]), revisions: [] })
+      return this.republish()
+    }
+    return await this.owner.advance([{ revision: receipt.account_revision, event: 'chat_members_changed',
+      chatId: receipt.chat_id, entityId: this.viewerId, own: true }], receipt.account_revision, signal) ?? this.rows
+  }
+
+  private confirmPersonalDeletion({ chat_id, deleted_at }: Parameters<ChatProjection['confirmPersonalDeletion']>[0]): ReturnType<ChatProjection['confirmPersonalDeletion']> {
+    this.confirmedDeletions.set(chat_id, deleted_at)
+    this.rows = this.rows.filter(row => row.id !== chat_id)
+  }
+
+  private async hydrate(cursor: string, signal: AbortSignal): ReturnType<ChatProjection['hydrate']> {
+    assertRevision(cursor, 'projection cursor')
+    this.adoptDurable(cursor)
+    // A snapshot exists ⇒ the journal keeps it current (`advance`); a refresh reads nothing, at any cursor.
+    // 从前游标一动,每次 `loadChats()` 都整轮重读一遍(O(会话+成员)),而那一段正是 journal 已经在追的。
+    if (this.snapshotAt !== null) {
+      log.info({ trigger: ['hydrate'], head: cursor, snapshotAt: this.snapshotAt }, 'chat projection snapshot covered')
+      return this.rows
+    }
+    let next = await this.schedule({ head: cursor, from: cursor, trigger: ['hydrate'] }, true, signal)
+    // Reuse the queued revision work; do not return a partial cold list or start a retry.
+    while (next === null && this.inflight) next = await this.inflight
+    return next ?? this.rows
+  }
+
+  private async advance(operations: readonly ProjectionOperation[], cursor: string, signal: AbortSignal): ReturnType<ChatProjection['advance']> {
+    assertRevision(cursor, 'projection cursor')
+    this.adoptDurable(cursor)
+    // observe 是幂等的:已新鲜的键、以及在途那发的戳已 ≥ 本 operation 的键,都**不入脏**。
+    this.planner = observe(this.planner, this.cache, operations.filter(operation => !this.notShownInList(operation)))
+    const arrival: ProjectionBatch = {
+      head: cursor,
+      from: operations.length > 0 ? operations[0]!.revision : cursor,
+      trigger: [...new Set(operations.map((operation) => operation.event))],
+    }
+    // 一次完整快照都还没成立(冷启那一发失败过)⇒ 这次 wake 顺带把它重建起来。
+    // 增量只认识 journal 命名的那几个键,建不出整张列表;❌ 不是重试循环,是「缺快照」这个状态本身。
+    return this.schedule(arrival, this.snapshotAt === null, signal)
+  }
+
+  private readRestoredLayoutMemberships(chatIds: readonly string[], cursor: string, signal: AbortSignal): ReturnType<ChatProjection['readRestoredLayoutMemberships']> {
+    assertRevision(cursor, 'restored layout cursor')
+    const candidates = [...new Set(chatIds)].filter(id => !this.restoredMembershipReads.has(id))
+    for (const id of candidates) this.restoredMembershipReads.add(id)
+    if (candidates.length === 0) return Promise.resolve(null)
+    // Share the owner's serialization and family reader, but not the journal's dirty/retry queue.
+    const read = () => this.readRestoredMembershipBatch(candidates, cursor, signal)
+    const pending = this.tail.then(read, read)
+    this.tail = pending.then(() => {}, () => {})
+    return pending
+  }
+
+  private isMembershipRevoked(chatId: string): ReturnType<ChatProjection['isMembershipRevoked']> {
+    const cell = this.cache.get(entityKey('membership', membershipId(chatId, this.viewerId)))
+    // 从没读过这个键 ⇒ false。沉默是仪器还没读到,不是阴性读数(铁律 2)。
+    return !!cell && cell.value === null
+  }
+
+  private memberReadSeqs(chatId: string): ReturnType<ChatProjection['memberReadSeqs']> {
+    const members = this.membersByChat.get(chatId)
+    if (!members) return undefined
+    return Object.fromEntries([...members].filter(([userId]) => userId !== this.viewerId).map(([userId, member]) => [userId, member.last_read_seq]))
+  }
+
+  private isConversationArchived(chatId: string): ReturnType<ChatProjection['isConversationArchived']> {
+    return (this.cache.get(entityKey('chat', chatId))?.value as { status?: unknown } | null | undefined)?.status === 'archived'
+  }
+
+  private isConversationDeleted(chatId: string): ReturnType<ChatProjection['isConversationDeleted']> {
+    if (this.confirmedDeletions.has(chatId)) return true
+    const cell = this.cache.get(entityKey('membership', membershipId(chatId, this.viewerId)))
+    return !!cell?.value && typeof (cell.value as { conversation_deleted_at?: unknown }).conversation_deleted_at === 'string'
+  }
+
+  private attach({ subscribe, cursor, signal, publish }: ChatProjectionAttachment): ReturnType<ChatProjection['attach']> {
+    return subscribe(PROJECTED_REVISION_EVENTS, async (operations) => {
+      const next = await this.owner.advance(toProjectionOperations(operations), cursor(), signal())
+      if (next === null) return // 键已新鲜 ⇒ 零发、零重绘(spec I3/I6)
+      await publish(next)
+    })
+  }
+
+  private reset(): ReturnType<ChatProjection['reset']> {
+    forgetArchivedGroups()
+    this.confirmedDeletions.clear()
+    this.restoredMembershipReads.clear()
+    this.cache = new Map()
+    this.membersByChat.clear()
+    this.chatsByUser.clear()
+    this.unpublished.clear()
+    this.identitiesById.clear()
+    this.identityReads.clear()
+    this.identities = undefined
+    this.planner = EMPTY_PLANNER
+    this.rows = []
+    this.ledger.length = 0
+    this.open = null
+    this.inflight = null
+    this.tail = Promise.resolve()
+    this.snapshotAt = null
+  }
+
+  readonly owner: ChatProjection = {
+    confirmPersonalHiding: (receipt, signal) => this.confirmPersonalHiding(receipt, signal),
+    confirmPersonalDeletion: (receipt) => this.confirmPersonalDeletion(receipt),
+    hydrate: (cursor, signal) => this.hydrate(cursor, signal),
+
+    advance: (operations, cursor, signal) => this.advance(operations, cursor, signal),
+
+    readRestoredLayoutMemberships: (chatIds, cursor, signal) => this.readRestoredLayoutMemberships(chatIds, cursor, signal),
+
+    current: () => this.rows,
+    identities: () => this.identitySnapshot(),
+    isMembershipRevoked: (chatId) => this.isMembershipRevoked(chatId),
+    memberReadSeqs: (chatId) => this.memberReadSeqs(chatId),
+    isConversationArchived: (chatId) => this.isConversationArchived(chatId),
+    isConversationDeleted: (chatId) => this.isConversationDeleted(chatId),
+    ledger: () => this.ledger,
+    attach: (attachment) => this.attach(attachment),
+    reset: () => this.reset(),
+  }
+}
+
+function projectionWaveCells(results: ReadonlyArray<readonly [EntityFamily, Map<string, unknown>]>, cursor: string) {
+  const cells: Array<readonly [EntityKey, Cell]> = []
+  const settled: EntityKey[] = []
+  for (const [family, byId] of results) {
+    for (const [id, value] of byId) {
+      const key = entityKey(family, id)
+      // A read can observe a personal action newer than the wake requesting
+      // it. Preserve that authority against a delayed older receipt.
+      const observed = family === 'membership' ? (value as MembershipValue | null)?.personal_state_observed_revision : undefined
+      if (observed) assertRevision(observed, 'personal membership observation')
+      const stamp = observed && compareStamp(observed, cursor) > 0 ? observed : cursor
+      cells.push([key, { value: (value ?? null) as Cell['value'], stamp }])
+      settled.push(key)
+    }
+  }
+  return { cells, settled }
 }
 
 export function membershipValue(row: Record<string, unknown>): Record<string, unknown> {
