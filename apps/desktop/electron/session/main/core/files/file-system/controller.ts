@@ -236,10 +236,16 @@ export const workspaceFileSystemController = createRPCController({
   },
 
   /** #6264 按块写一份文件(从别的电脑上传 / 在别的电脑上存大文件),最后一段落盘并核版本。 */
-  writeChunk: async (projectId: string, workspaceId: string, request: WorkspaceWriteChunk) => {
+  writeChunk: async (projectId: string, workspaceId: string, request: WorkspaceWriteChunk & { abort?: boolean }) => {
     const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
     if (!resolved.success) return resolved;
-    return transfer(() => uploads.write(resolved.data.env.path, request));
+    return transfer(async () => {
+      if (request.abort === true) {
+        await uploads.abort(request.uploadId);
+        return { received: 0 };
+      }
+      return uploads.write(resolved.data.env.path, request);
+    });
   },
 
   readFile: async (projectId: string, workspaceId: string, filePath: string, maxBytes?: number) => {

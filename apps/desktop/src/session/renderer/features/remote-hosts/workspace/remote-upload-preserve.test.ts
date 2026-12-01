@@ -6,7 +6,7 @@ function fixture() {
   let published = 'original';
   const rpc: TransferRpc = {
     listWorkspace: vi.fn(async () => ({ entries: [{ name: 'a.txt', path: '/ws/a.txt', kind: 'file' as const, isDirectory: false, size: 8 }] })),
-    createWorkspaceEntry: vi.fn(async (_device, request) => { if (request.kind === 'file') published = ''; return { path: `${request.dir}/${request.name}` }; }),
+    createWorkspaceEntry: vi.fn(async (_device, request) => ({ path: `${request.dir}/${request.name}` })),
     writeWorkspaceFile: vi.fn(async (_device, request) => { if (request.final) published = request.data; return { received: request.total }; }),
   };
   const transfers = new RemoteTransfers({ rpc: () => rpc, deviceId: 'device', sessionId: 'session', confirmReplace: async () => true });
@@ -33,6 +33,35 @@ it('a rejected block preserves the original and requests staging cleanup', async
   vi.mocked(f.rpc.writeWorkspaceFile).mockRejectedValueOnce(new Error('offline'));
   const result = await f.transfers.upload('/ws', [{ segments: ['a.txt'], size: REMOTE_WORKSPACE_CHUNK_BYTES + 1, slice: async (start, end) => new Uint8Array(end - start) }], 'upload');
   expect(result?.status).toBe('failed');
+  expect(f.published()).toBe('original');
+  expect(f.rpc.writeWorkspaceFile).toHaveBeenLastCalledWith('device', expect.objectContaining({ abort: true }));
+});
+
+it('a confirmed final replacement is reported done when cancellation arrives during its reply', async () => {
+  const f = fixture();
+  const write = vi.mocked(f.rpc.writeWorkspaceFile).getMockImplementation()!;
+  vi.mocked(f.rpc.writeWorkspaceFile).mockImplementation(async (device, request) => {
+    const reply = await write(device, request);
+    if (request.final) f.transfers.items[0]!.cancel();
+    return reply;
+  });
+  const result = await f.transfers.upload('/ws', [{ segments: ['a.txt'], size: 4, slice: async () => new Uint8Array([1, 2, 3, 4]) }], 'upload');
+  expect(f.published()).toBe('AQIDBA==');
+  expect(result?.status).toBe('done');
+  expect(result?.done).toBe(4);
+  expect(f.rpc.writeWorkspaceFile).toHaveBeenCalledOnce();
+});
+
+it('cancellation during an intermediate reply preserves the original and aborts staging', async () => {
+  const f = fixture();
+  const write = vi.mocked(f.rpc.writeWorkspaceFile).getMockImplementation()!;
+  vi.mocked(f.rpc.writeWorkspaceFile).mockImplementation(async (device, request) => {
+    const result = await write(device, request);
+    if (!request.abort) f.transfers.items[0]!.cancel();
+    return result;
+  });
+  const result = await f.transfers.upload('/ws', [{ segments: ['a.txt'], size: REMOTE_WORKSPACE_CHUNK_BYTES + 1, slice: async (start, end) => new Uint8Array(end - start) }], 'upload');
+  expect(result?.status).toBe('cancelled');
   expect(f.published()).toBe('original');
   expect(f.rpc.writeWorkspaceFile).toHaveBeenLastCalledWith('device', expect.objectContaining({ abort: true }));
 });

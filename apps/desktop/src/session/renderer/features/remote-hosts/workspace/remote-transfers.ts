@@ -74,7 +74,7 @@ export type TransferRpc = {
   writeWorkspaceFile(deviceId: string, request: SessionpageWorkspaceWriteRequest & { abort?: boolean }): Promise<unknown>;
   createWorkspaceEntry(
     deviceId: string,
-    request: { sessionId: string; dir: string; name: string; kind: 'file' | 'folder'; overwrite?: boolean }
+    request: { sessionId: string; dir: string; name: string; kind: 'folder'; overwrite?: boolean }
   ): Promise<{ path: string }>;
 };
 
@@ -195,7 +195,8 @@ export class RemoteTransfers {
               // 人已经点过「替换」或本来没有同名文件。
               expectedEtag: WORKSPACE_WRITE_FORCE,
             });
-            this.check(transfer);
+            // 已发布的最后一块不能撤回，取消仅阻止后续分块或文件。
+            if (end < item.size) this.check(transfer);
             offset = end;
             transfer.progress(bytes.length);
           } while (offset < item.size);
