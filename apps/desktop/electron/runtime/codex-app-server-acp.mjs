@@ -832,13 +832,11 @@ async function startAppOnce(servers) {
   })
 }
 
-async function startAppAttempt(servers) {
-  const mcp = mcpConfig(servers)
-  appServerThreadConfig = mcp.config
-  appServerThreadConfig['tools.update_plan.enabled'] = true
+function configureCodexThread(config, servers) {
+  config['tools.update_plan.enabled'] = true
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
   if (Number.isSafeInteger(threshold) && threshold > 0) {
-    appServerThreadConfig.model_auto_compact_token_limit = threshold
+    config.model_auto_compact_token_limit = threshold
   }
   const reasoningSummary = process.env.GUGU_CODEX_REASONING_SUMMARY?.trim()
   if (reasoningSummary) {
@@ -848,19 +846,19 @@ async function startAppAttempt(servers) {
     if (!['auto', 'concise', 'detailed', 'none'].includes(reasoningSummary)) {
       throw new Error(`invalid GUGU_CODEX_REASONING_SUMMARY: ${reasoningSummary}`)
     }
-    appServerThreadConfig.model_reasoning_summary = reasoningSummary
+    config.model_reasoning_summary = reasoningSummary
   }
   if (process.env.GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED === 'true') {
     // Codex documents this as the explicit override for models whose catalog
     // does not advertise reasoning metadata support.
-    appServerThreadConfig.model_supports_reasoning_summaries = true
+    config.model_supports_reasoning_summaries = true
   }
   if (hasGuguServer(servers)) {
     // 咕咕工具只走 MCP 这一份。首轮一定带上咕咕工具:
     // 可选 server 首次取工具只等 1 秒(codex 的 mcp_optional_startup_grace_ms),慢一步就不在那一轮里。
     // 标 required:开场等它起好,起不来就让开场响亮地失败。
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
   // Library services and full-disclosure Apps keep the materializer's direct-only namespaces.
   // Gugu's own catalog follows Codex's native execution surface without deferred loading.
@@ -870,8 +868,32 @@ async function startAppAttempt(servers) {
     if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
       throw new Error('GUGU_CODEX_DIRECT_TOOL_NAMESPACES must be an array of strings')
     }
-    appServerThreadConfig['features.code_mode.direct_only_tool_namespaces'] = parsed
+    config['features.code_mode.direct_only_tool_namespaces'] = parsed
   }
+}
+
+function watchNativeAppStartup() {
+  let startupStderr = ''
+  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
+  app.on('exit', (code, signal) => {
+    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
+    rejectAppPending(error)
+    appReady = false
+    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
+  })
+  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  return () => startupStderr
+}
+
+function supportsCodexAutoReview(userAgent) {
+  const version = String(userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
+  return !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+}
+
+async function startAppAttempt(servers) {
+  const mcp = mcpConfig(servers)
+  appServerThreadConfig = mcp.config
+  configureCodexThread(appServerThreadConfig, servers)
   const inheritedArgs = process.argv.slice(2)
   const childEnv = { ...process.env, ...mcp.env }
   delete childEnv.GUGU_CODEX_BIN
@@ -900,15 +922,7 @@ async function startAppAttempt(servers) {
     onError: (error) => rejectAppPending(error),
   })
   app = appServer.child
-  let startupStderr = ''
-  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
-  app.on('exit', (code, signal) => {
-    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
-    rejectAppPending(error)
-    appReady = false
-    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
-  })
-  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  const startupStderr = watchNativeAppStartup()
   try {
     const initialized = await appRequest('initialize', {
       clientInfo: { name: 'gugu', title: 'Gugu', version: '0' },
@@ -918,11 +932,10 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    const version = String(initialized?.userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
-    autoReviewSupported = !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
-    error.stderrTail = startupStderr
+    error.stderrTail = startupStderr()
     if (codexBackfillWaiting(error)) throw error
     throw tagCodexStartupFailure(error, error.code === -32601 ? 'protocol' : undefined)
   }
