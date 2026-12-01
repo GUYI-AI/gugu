@@ -495,11 +495,8 @@ export async function handleAgentCreateDeviceCommand(
   _env: NodeJS.ProcessEnv = process.env,
 ): Promise<AgentCreateDeviceCommandResult> {
   options.onAgentCreateStage?.('received')
-  const agentUserId = requiredText(payload.agent_user_id, 'agent_user_id')
-  const displayName = requiredText(payload.display_name, 'display_name')
-  const agentType = normalizeAgentType(requiredText(payload.agent_type, 'agent_type'))
-  const projectPath = text(payload.project_path)
-  const chatId = requiredText(payload.greeting_chat_id, 'greeting_chat_id')
+  const request = readAgentCreateRequest(payload)
+  const { agentUserId, agentType, projectPath, chatId } = request
   const startAgentSession = options.runtimeBridge?.startAgentSession
   if (!startAgentSession) {
     throw new Error(`agent.create requires session-page session provisioning for ${agentUserId}`)
@@ -507,14 +504,9 @@ export async function handleAgentCreateDeviceCommand(
   if (!options.ownerUserId?.trim()) throw new Error(`agent.create ${agentUserId} is missing its owner binding`)
   if (!options.deviceId?.trim()) throw new Error(`agent.create ${agentUserId} is missing its device binding`)
 
-  const timeoutMs = options.agentCreateTimeoutMs ?? AGENT_INIT_HELD_TIMEOUT_MS
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new Error(`agent.create startup timeout must be a positive finite number, got ${timeoutMs}`)
-  }
+  const timeoutMs = agentCreateTimeout(options)
   const controller = new AbortController()
-  const forwardParentAbort = () => controller.abort(options.signal?.reason)
-  if (options.signal?.aborted) forwardParentAbort()
-  else options.signal?.addEventListener('abort', forwardParentAbort, { once: true })
+  const forwardParentAbort = forwardAgentCreateAbort(options, controller)
   let timer: ReturnType<typeof setTimeout> | undefined
 
   try {
@@ -528,19 +520,11 @@ export async function handleAgentCreateDeviceCommand(
       timeoutMs,
     )
     options.onAgentCreateStage?.('starting-session')
-    const initialText = text(payload.initial_prompt)
-    const initialMessageId = text(payload.initial_message_id)
-    if ((initialText && !initialMessageId) || (!initialText && initialMessageId)) {
-      throw new Error('agent.create initial prompt requires both initial_prompt and initial_message_id')
-    }
-    const firstTask = text(payload.first_task)
-    if (firstTask && initialText) {
-      throw new Error('agent.create first_task and initial_prompt are mutually exclusive: one agent.create carries one startup input')
-    }
+    const { initialText, initialMessageId, firstTask, hasInitialMessage } = readAgentStartupInput(payload)
     const initialPrompt = firstTask
       ? buildFirstTaskPrompt({ task: firstTask, chatId, ownerUserId: options.ownerUserId! })
-      : initialText && initialMessageId
-      ? buildAgentDeliveryEnvelope(
+      : hasInitialMessage
+      ? buildAgentCreateMessagePrompt(
           {
             guguUserId: agentUserId,
             chatId,
@@ -551,38 +535,20 @@ export async function handleAgentCreateDeviceCommand(
             threadRootId: null,
           },
           await firstTurnSenderIdentity(options),
-          {
-            publicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
-            name: null,
-            kind: (text(payload.initial_chat_kind) || 'dm') as ChatKind,
-          },
-          formatDeliveryTimestamp(new Date().toISOString()),
+          payload,
         )
       : undefined
-    const provisioned = await startAgentSession({
+    const provisioned = await startAgentSession(agentSessionProvisioningInput({
       ownerUserId: options.ownerUserId,
       deviceId: options.deviceId,
-      agentUserId,
-      displayName,
-      agentType,
-      projectPath,
-      chatId,
-      // first_task 只进启动队列,不当首句记:没有首句 = 常驻出生(idle),首轮没跑成时下次醒来照常自愈(#7223),
-      // ❌ 记成首句会让它变成「首轮没跑完的会话」,既不自愈也只能靠界面「重来」。
-      initialText: initialText || undefined,
+      payload,
+      options,
+      request,
+      initialText,
       initialPrompt,
-      initialMessageId: initialMessageId || undefined,
-      initialChatPublicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
-      initialChatKind: text(payload.initial_chat_kind) || null,
-      senderUserId: options.ownerUserId,
-      specialFocus: text(payload.special_focus) || null,
-      avatar: text(payload.avatar) || null,
-      model: text(payload.model) || null,
-      effort: text(payload.effort) || null,
-      permissionMode: text(payload.permission_mode) || null,
-      childHarness: text(payload.child_harness) || null,
+      initialMessageId,
       signal: controller.signal,
-    })
+    }))
     options.onAgentCreateStage?.('session-started')
     await reportAgentRuntimeState(
       {
@@ -618,6 +584,94 @@ export async function handleAgentCreateDeviceCommand(
   } finally {
     clearTimeout(timer)
     options.signal?.removeEventListener('abort', forwardParentAbort)
+  }
+}
+
+function readAgentCreateRequest(payload: AgentCreateDevicePayload) {
+  const agentUserId = requiredText(payload.agent_user_id, 'agent_user_id')
+  const displayName = requiredText(payload.display_name, 'display_name')
+  const agentType = normalizeAgentType(requiredText(payload.agent_type, 'agent_type'))
+  const projectPath = text(payload.project_path)
+  const chatId = requiredText(payload.greeting_chat_id, 'greeting_chat_id')
+  return { agentUserId, displayName, agentType, projectPath, chatId }
+}
+
+function agentCreateTimeout(options: HandleAgentCreateDeviceCommandOptions): number {
+  const timeoutMs = options.agentCreateTimeoutMs ?? AGENT_INIT_HELD_TIMEOUT_MS
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error(`agent.create startup timeout must be a positive finite number, got ${timeoutMs}`)
+  }
+  return timeoutMs
+}
+
+function forwardAgentCreateAbort(options: HandleAgentCreateDeviceCommandOptions, controller: AbortController): () => void {
+  const forwardParentAbort = () => controller.abort(options.signal?.reason)
+  if (options.signal?.aborted) forwardParentAbort()
+  else options.signal?.addEventListener('abort', forwardParentAbort, { once: true })
+  return forwardParentAbort
+}
+
+function readAgentStartupInput(payload: AgentCreateDevicePayload) {
+  const initialText = text(payload.initial_prompt)
+  const initialMessageId = text(payload.initial_message_id)
+  if ((initialText && !initialMessageId) || (!initialText && initialMessageId)) {
+    throw new Error('agent.create initial prompt requires both initial_prompt and initial_message_id')
+  }
+  const firstTask = text(payload.first_task)
+  if (firstTask && initialText) {
+    throw new Error('agent.create first_task and initial_prompt are mutually exclusive: one agent.create carries one startup input')
+  }
+  return { initialText, initialMessageId, firstTask, hasInitialMessage: initialText !== '' }
+}
+
+function buildAgentCreateMessagePrompt(
+  message: Parameters<typeof buildAgentDeliveryEnvelope>[0],
+  identities: Map<string, GuguIdentity>,
+  payload: AgentCreateDevicePayload,
+): string {
+  return buildAgentDeliveryEnvelope(
+    message,
+    identities,
+    {
+      publicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
+      name: null,
+      kind: (text(payload.initial_chat_kind) || 'dm') as ChatKind,
+    },
+    formatDeliveryTimestamp(new Date().toISOString()),
+  )
+}
+
+function agentSessionProvisioningInput(input: {
+  ownerUserId: string
+  deviceId: string
+  payload: AgentCreateDevicePayload
+  options: HandleAgentCreateDeviceCommandOptions
+  request: ReturnType<typeof readAgentCreateRequest>
+  initialText: string
+  initialPrompt: string | undefined
+  initialMessageId: string
+  signal: AbortSignal
+}): Parameters<NonNullable<AgentRuntimeBridge['startAgentSession']>>[0] {
+  const { ownerUserId, deviceId, payload, options, request, initialText, initialPrompt, initialMessageId, signal } = input
+  return {
+    ownerUserId,
+    deviceId,
+    ...request,
+    // first_task 只进启动队列,不当首句记:没有首句 = 常驻出生(idle),首轮没跑成时下次醒来照常自愈(#7223),
+    // ❌ 记成首句会让它变成「首轮没跑完的会话」,既不自愈也只能靠界面「重来」。
+    initialText: initialText || undefined,
+    initialPrompt,
+    initialMessageId: initialMessageId || undefined,
+    initialChatPublicId: payload.initial_chat_public_id == null ? null : Number(payload.initial_chat_public_id),
+    initialChatKind: text(payload.initial_chat_kind) || null,
+    senderUserId: options.ownerUserId,
+    specialFocus: text(payload.special_focus) || null,
+    avatar: text(payload.avatar) || null,
+    model: text(payload.model) || null,
+    effort: text(payload.effort) || null,
+    permissionMode: text(payload.permission_mode) || null,
+    childHarness: text(payload.child_harness) || null,
+    signal,
   }
 }
 
