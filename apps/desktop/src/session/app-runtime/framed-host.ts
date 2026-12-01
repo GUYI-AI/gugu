@@ -55,7 +55,6 @@ const PHONE: ReadonlySet<HostMember> = new Set<HostMember>([
   'bindings.get', 'bindings.list', 'bindings.read', 'bindings.surface', 'bindings.setPanel', 'bindings.onSurface',
   'bindings.resources', 'bindings.resource', 'bindings.watch', 'bindings.save', 'bindings.remove', 'onBindingResources',
   'bindings.schedules', 'bindings.watchSchedules', 'bindings.controlSchedule', 'onSchedulesChanged',
-  'bindings.work', 'bindings.openWork', 'bindings.closeWork', 'bindings.onWork',
   'assistant.status', 'assistant.open', 'assistant.advanceSetup', 'assistant.rename', 'assistant.connect', 'onAssistantChanged', 'toast', 'ready',
   // 47 on a phone: answered `unsupported` (the phone's own 聊天 records), so an App hides its recorder there.
   'voiceNote.start', 'voiceNote.pause', 'voiceNote.resume', 'voiceNote.stop', 'voiceNote.retry', 'voiceNote.openMicSettings',

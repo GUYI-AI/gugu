@@ -1,4 +1,3 @@
-import { assistantWorkReads } from '@/lib/assistantWorkShell'
 import { createAssistantPanelFiles } from '@gugu/core/cloud/assistantPanelFiles'
 import { readAssistantPanelBody, uploadAssistantPanelBody } from '@gugu/core/cloud/assistantPanelBodies'
 import { AssistantPanelError } from '@gugu/core/cloud/assistantPanel'
@@ -12,7 +11,6 @@ import { assistantPanelBodies } from '@/lib/assistantPanelBodies'
 import { myAssistant } from '@/lib/myAssistant'
 
 const bridge: AssistantPanelBridge = {
-  work: assistantWorkReads,
   accountId: () => getRendererSession()?.user.id ?? null,
   subscribeAccount: listener => observeRendererSession(() => listener()),
   files({ ownerId,assistantId,chatId,deviceId }) {
@@ -39,11 +37,9 @@ const bridge: AssistantPanelBridge = {
       changed: () => undefined,
     })
   },
-  subscribeChanges(ownerId,listener,domain='panel') {
+  subscribeChanges(ownerId,listener) {
     assertAssistantPanelOwner(ownerId)
-    const handle = domain==='work'
-      ? subscribePrivateUserEventBus(ownerId,'assistant_work_changed',listener,{onSubscribed:()=>listener()})
-      : subscribePrivateUserEventBus(ownerId,'assistant_panel_changed',listener,{onSubscribed:()=>listener()})
+    const handle = subscribePrivateUserEventBus(ownerId,'assistant_panel_changed',listener,{onSubscribed:()=>listener()})
     return () => unsubscribePrivateUserEventBus(handle)
   },
   async panelSnapshot(ownerId,assistantId) {

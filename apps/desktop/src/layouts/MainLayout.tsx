@@ -76,7 +76,6 @@ import { OwnedAgentResourcesHost } from '../components/appSlot/OwnedAgentResourc
 import { ChatSlotHost } from '../components/ChatSlotHost'
 import { AppConversationSurfaceHost } from '../components/appSlot/AppConversationSurfaceHost'
 import { AppHostLayerHost } from '../components/appSlot/AppHostLayerHost'
-import { AppWorkLedgerHost } from '../components/appSlot/AppWorkLedgerHost'
 import { AssistantAppEntryHost } from '../components/appSlot/AssistantAppEntryHost'
 import { appConversationSurfaceShows } from '../lib/appConversationSurfaceBridge'
 import { ChatListSlotHost } from '../components/ChatListSlotHost'
@@ -1044,8 +1043,7 @@ function InnerLayout({
         <AppConversationSurfaceHost visible={screenTab === 'tasks'} onOpenUserChat={slotOpenProfileChat} onOpenSessionpageAgentFile={handleOpenSessionpageAgentFile} />
       )}
       {/* #1925 (46) The assistant's work, for an App that lists it; a task it opens is drawn in its panel. */}
-      {!mobile && sessionHostAvailable && <AppWorkLedgerHost />}
-      {!mobile && sessionHostAvailable && <AppHostLayerHost visible={screenTab === 'tasks'} />}
+      {!mobile && sessionHostAvailable && <AppHostLayerHost />}
       {/* Entry switch: the trusted assistant App bound to the assistant's chat by the host; every entry asks lib/assistantEntry.ts. */}
       {!mobile && sessionHostAvailable && <AssistantAppEntryHost />}
       {!sessionHostAvailable && <SessionModalHost />}

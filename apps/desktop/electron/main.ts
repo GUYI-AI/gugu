@@ -263,8 +263,6 @@ import {
   type GuguIdentity,
 } from '@gugu/core/local/agent/deliveryEnvelope'
 import { handleUnifiedSessionMessage, type UnifiedRecipientResult } from './unified-session-message'
-import { enqueueAssistantWorkMessage } from './sessionpage/assistant-work-ledger'
-import {withAssistantWorkReply} from '@gugu/core/shared/assistantWorkReply'
 import { landTaskCardFirstTurn } from './sessionpage/task-card-first-turn'
 import { withQuestionCard } from './sessionpage/question-card'
 import { createQuestionCardSync } from './sessionpage/question-card-sync'
@@ -446,7 +444,6 @@ import { integrationCredentialStore } from './session/main/core/integrations/int
 import { applySessionMaterialization } from './session-materialization'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
-import { assistantWorkForAgent } from './sessionpage/assistant-work'
 import { createStableMcpPersistence, persistedMcpGrantCount, sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
@@ -4924,8 +4921,6 @@ app.whenReady().then(async () => {
       signal: AbortSignal,
     ): Promise<unknown> => {
       signal.throwIfAborted()
-      record=await withAssistantWorkReply(record,await emdash.readCurrentAssistantWorkInput(context.sessionId),async number=>
-        (await crossMachine().messageDeps(()=>remoteCaller(auth,context),signal).locateAgents({userIds:[],numbers:[number]})).numberToUserId.get(number))
       const prepareFiles = async (files: SessionFileInput[], targets: Array<{sessionId: string; deviceId?: string; agentId?: string}>) => {
           await crossMachine().assertFileHandoffSupported(targets.flatMap(target => target.deviceId && !target.agentId ? [target.deviceId] : []))
           const sender = await senderBinding(context, auth.userId)
@@ -4951,28 +4946,6 @@ app.whenReady().then(async () => {
       }
       return handleUnifiedSessionMessage(record, {
         prepareFiles,
-        localDeviceId: () => crossMachine().thisDevice().then(row => row.deviceId),
-        enqueueWork: enqueueAssistantWorkMessage,
-        workTitle:async(intent,targets)=>{
-          const store=assistantWorkForAgent(intent.assistant_id)
-          if(!store)throw new Error('Assistant dispatch reference is unavailable')
-          // Dispatch never waits on reachability: only a local task's title is read here. A remote or
-          // unreadable one keeps the requested title; the work list projects it from the device digest.
-          const target=targets.length===1?targets[0]:undefined
-          if(!target||target.deviceId!==(await crossMachine().thisDevice()).deviceId)return intent.title
-          return store.dispatchTitle(intent.work_id,intent.operation_id,async()=>{
-            const snapshot=await emdash.runSessionAction(context,{action:'get',session_id:target.sessionId},signal)
-            const title=(snapshot as {title?:unknown})?.title
-            if(typeof title!=='string')throw new Error('Addressed task has no readable title')
-            return title
-          }).catch((error:unknown)=>{
-            if(signal.aborted)throw error
-            createLogger('assistant/work').warn({workId:intent.work_id,error:String(error)},'assistant work title unavailable; dispatching with the requested title')
-            return intent.title
-          })
-        },
-        // gugu-dev#1708 The personal assistant is retired: a task it started has no one to report its work to.
-        enqueueReport: async () => { throw new Error('assistant_retired') },
         graphMessage: async (sessionIds, text, said) => await emdash.runSessionAction(
           context,
           { action: 'message', session_ids: sessionIds, text, ...said } as SessionAction,

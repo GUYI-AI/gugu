@@ -28,7 +28,6 @@ import {
   updateExtensionSurfaceLayout,
   pushBindingSurfaces,
   deliverSurfaceIntent,
-  pushBindingWork,
 } from '@main/core/extensions/extension-bridge';
 import {
   extensionDataRoot,
@@ -895,29 +894,14 @@ export const extensionsController = createRPCController({
   },
 
   /**
-   * #1925 (46) The window's reading of the account's work ledger, as the built-in list reads it (AppWorkLedgerHost): kept
-   * for `gugu.bindings.work`, and told to the pages of each App reading it (app-work-binding.ts).
-   */
-  workLedgerChanged: async (args: { ownerId: string | null; assistantId: string | null; state: string; rows: unknown[] }) => {
-    try {
-      const { workLedgerChanged } = await import('./app-work-binding');
-      for (const extensionId of await workLedgerChanged(args)) {
-        void pushBindingWork(extensionId).catch((error: unknown) => log.warn('The work list could not be told to an App\'s pages:', error));
-      }
-      return { success: true as const };
-    } catch (error) { return { success: false as const, error: error instanceof Error ? error.message : String(error) }; }
-  },
-
-  /**
    * #1925 (44, 46) What that window draws over an App's panel now (app-host-layer.ts; null: nothing): its pages hear
-   * `hostPage` (`onAssistantChanged`), `panel.hostPage` (`onSurface`) and, reading work, which row is open (`onWorkChanged`).
+   * `hostPage` (`onAssistantChanged`) and `panel.hostPage` (`onSurface`).
    */
   reportHostLayer: async (args: { extensionId: string; layer: import('@shared/extensions/app-host-layer').AppHostLayer | null }) => {
     try {
-      // One record for every host page over an App's panel (app-host-layers.ts): a task (46) or a panel page (44).
+      // One record for every host page over an App's panel (app-host-layers.ts): a panel page (44).
       const [{ appHostLayerChanged }, { deliverToPersonPages }] = await Promise.all([import('./app-assistant-binding'), import('./extension-bridge')]);
       if (await appHostLayerChanged(args, deliverToPersonPages)) {
-        void pushBindingWork(args.extensionId).catch((error: unknown) => log.warn('The work list could not be told to an App\'s pages:', error));
         void pushBindingSurfaces(args.extensionId).catch((error: unknown) => log.warn('App conversation surface could not be told to its pages:', error));
       }
       return { success: true as const };
@@ -1080,9 +1064,8 @@ export const extensionsController = createRPCController({
       // Capabilities need no reload: the bridge asks for the granted set on every
       // call, so a withdrawn capability stops working on the next call either way.
       reloadExtensionSurfaces(installed.manifest.id);
-      // The window's projections of the binding (rail unread, #1925 the conversation beside the page, a task's conversation
-      // in its panel) read it again.
-      if (args.permission === 'chat:unread' || args.permission === 'chat:surface' || args.permission === 'chat:work') events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
+      // The window's projections of the binding (rail unread, #1925 the conversation beside the page) read it again.
+      if (args.permission === 'chat:unread' || args.permission === 'chat:surface') events.emit(extensionsInventoryChangedChannel, { extensionId: args.extensionId });
       void notifyInstalledAppsChanged();
       return { success: true, data: { revoked: service.revokedPermissions(args.extensionId) } };
     } catch (error) {

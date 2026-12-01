@@ -1,8 +1,7 @@
-import { and, eq, gt, sql, inArray } from 'drizzle-orm';
+import { and, eq, gt, sql } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { messages, sessionPending, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { taskName } from '@main/core/sessions/task-name';
 import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
 
 const PAGE_SIZE = 200;
@@ -46,24 +45,4 @@ export function taskExchangeRecorded(conversationId: string): void {
     if (watcher.request.conversationId !== conversationId) continue;
     try { watcher.changed(); } catch (error) { log.warn('Task exchange projection failed after delivery was committed', { conversationId, error: String(error) }); }
   }
-}
-
-
-/** A host-only migration reader. It never starts providers or serves a panel request. */
-export function readAssistantWorkReceipts(after=0,retry:number[]=[]) {
-  if(!Number.isSafeInteger(after)||after<0||retry.length>32||retry.some(value=>!Number.isSafeInteger(value)||value<=0)) throw new Error('Invalid historical receipt cursor')
-  const position=sql<number>`${messages}.rowid`
-  const read=()=>db.select({id:messages.id,position,sessionId:messages.sessionId,content:messages.content,timestamp:messages.timestamp,
-    receipt,config:sessions.config,spawnedBySessionId:sessions.spawnedBySessionId})
-    .from(messages).innerJoin(sessions,eq(sessions.id,messages.sessionId)).leftJoin(sessionPending,ownPendingRow)
-  const kind=sql`CASE WHEN json_valid(${messages.metadata}) THEN json_extract(${messages.metadata}, '$.kind') END = 'session-direct'`
-  const scanned=read().where(and(kind,gt(position,after))).orderBy(position).limit(PAGE_SIZE).all()
-  const rows=[...(retry.length?read().where(and(kind,inArray(position,retry))).all():[]),...scanned]
-  const tail=db.select({position:sql<number>`coalesce(max(${position}), 0)`}).from(messages).get()?.position??after
-  const cursor=scanned.length===PAGE_SIZE?(scanned.at(-1)?.position??after):Math.max(after,tail)
-  const pending:number[]=[]
-  return {entries:rows.flatMap(({config,receipt:state,...row})=>{
-    if(state==='queued'||state==='dispatching')pending.push(row.position)
-    return state==='accepted' ? [{...row,title:taskName({id:row.sessionId,config}),spawnedByRemote:config?.spawnedByRemote??null}] : []
-  }),cursor,hasMore:scanned.length===PAGE_SIZE,pending}
 }

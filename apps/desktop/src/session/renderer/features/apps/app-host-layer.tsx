@@ -1,6 +1,5 @@
 // #1925 一层宿主页盖在 App 的面板上,每个 App 同时只开一层(种类见 shared/extensions/app-host-layer.ts,桥见
-// lib/appHostLayerBridge.ts —— 一份记录,四种页):
-//   · 任务的对话(46,`gugu.bindings.openWork`):壳画内置任务窗进这一格;
+// lib/appHostLayerBridge.ts —— 一份记录,三种页):
 //   · 助理的设置(44 `gugu.assistant.open(name, "settings")`,或 46 宿主那一行的齿轮):壳画内置设置页进这一格;
 //   · 助理的项目、能力(44 `gugu.assistant.open`):这里画内置面板那一页本身。
 // 开着时,App 的页让出位置(页本身在根层常驻,不重建);返回钮、收起钮是宿主自己的。会话页这一侧:谁开(host action、
@@ -52,10 +51,10 @@ function useAppHostLayerNow(extensionId: string): AppHostLayer | null {
  * `AppHostLayerSources`).
  */
 const pageStale = (layer: AppHostLayer, shell: ReturnType<typeof useAssistantShell>) =>
-  layer.kind !== 'work' && (shell?.ownerId !== layer.ownerId || !assistantLayerPageShown(layer.kind, shell.assistantState === 'found' && !!shell.assistant));
+  shell?.ownerId !== layer.ownerId || !assistantLayerPageShown(layer.kind, shell.assistantState === 'found' && !!shell.assistant);
 
 /**
- * Which host page is over this App's panel now: a task (`work`) or one of the panel's pages; null: the App's page — also
+ * Which of the panel's pages is over this App's panel now; null: the App's page — also
  * while a panel page waits to be closed for an account or assistant this window no longer shows.
  */
 export function useAppHostLayer(extensionId: string): AppHostLayer['kind'] | null {
@@ -136,10 +135,9 @@ export function AppHostLayerSources({ extensionId }: { extensionId: string }) {
       if (left > 0) mounted.set(extensionId, left);
       else {
         mounted.delete(extensionId);
-        // A panel page goes with the App's page; a task stays the ledger's (kept while the session page shows and the App
-        // reads work, as the built-in task window), back where it was when the App's page is.
+        // A panel page goes with the App's page.
         const open = readAppHostLayerBridge()?.getSnapshot()[extensionId];
-        if (open && open.kind !== 'work') readAppHostLayerBridge()?.close(extensionId, open.kind);
+        if (open) readAppHostLayerBridge()?.close(extensionId, open.kind);
       }
     };
   }, [extensionId]);
@@ -154,21 +152,6 @@ export function AppHostLayerSources({ extensionId }: { extensionId: string }) {
 function AppHostLayerSlot({ extensionId, className, testId }: { extensionId: string; className: string; testId: string }) {
   const cell = useCallback((element: HTMLDivElement | null) => readShellSlots()?.setSlot(appHostLayerSlotKey(extensionId), element), [extensionId]);
   return <div ref={cell} className={className} data-testid={testId} />;
-}
-
-/** A task: the built-in panel's task view — the task window with its own back control, the collapse in its corner. */
-function HostTaskLayer({ extensionId, onCollapse }: { extensionId: string; onCollapse: (() => void) | null }) {
-  const { t } = useTranslation('assistant');
-  return (
-    <>
-      <AppHostLayerSlot extensionId={extensionId} className="ta-task-chat-slot" testId="app-work-chat" />
-      {onCollapse ? (
-        <button type="button" className="ta-circle ta-task-panel-collapse" aria-label={t('panel.collapse')} title={t('panel.collapse')} onClick={onCollapse} data-testid="app-work-panel-collapse">
-          <PanelToggleIcon side="right" open />
-        </button>
-      ) : null}
-    </>
-  );
 }
 
 /**
@@ -221,9 +204,7 @@ function AssistantProjectsPage() {
 
 /** The host page over the App's panel, with the host's own controls (`onCollapse`: the panel's collapse; null: none). */
 export function AppHostLayerView({ extensionId, kind, onCollapse }: { extensionId: string; kind: AppHostLayer['kind']; onCollapse: (() => void) | null }) {
-  return kind === 'work'
-    ? <HostTaskLayer extensionId={extensionId} onCollapse={onCollapse} />
-    : <HostPageLayer extensionId={extensionId} kind={kind} onCollapse={onCollapse} />;
+  return <HostPageLayer extensionId={extensionId} kind={kind} onCollapse={onCollapse} />;
 }
 
 /** The App's page itself (`tabId` "dock") where a host page is not over it. Alone or beside its conversation. */

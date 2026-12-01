@@ -122,14 +122,12 @@ export const EXTENSION_WIDGET_IDENTITY_API_VERSION = 33;
 // 45 (#1931): `contributes.assistantRules`, the personal assistant's product rules as text/data files the host reads at its
 // own read points (assistantRulesFormat.ts); never run, and honoured only for the App the host trusts as their provider.
 export const EXTENSION_ASSISTANT_RULES_API_VERSION = 45;
-// 46 (#1925): when that conversation is the person's private chat with their own assistant, the binding may also declare
-// `work` (`chat:work`): `gugu.bindings.work` / `onWorkChanged` read the work the assistant handed out, each row as the
-// built-in list draws it with an opaque handle; `openWork(name, handle)` (in a click) / `closeWork` have the host draw that
-// task's own conversation in the App's panel. No work, session, chat or device id, path, URL or message reaches the App.
-// Also 46: `contributes.conversationSurface.header: "assistant"` — over that same assistant chat, the host draws the built-in
+// 46 (#1925): `contributes.conversationSurface.header: "assistant"` — over that same assistant chat, the host draws the built-in
 // assistant page's top row above the conversation (face and name, search, settings gear, expand) from its own data. A click
 // on the face and name is told once as `onSurface` → `intent: "profile"`; the gear opens the assistant's settings
 // as a host page over the App's panel. One host page at a time there (`app-host-layer.ts`): `panel.hostPage` says one is open.
+// Withdrawn 12-01 with the assistant's work ledger: the `work` binding action (`chat:work`), `gugu.bindings.work` /
+// `onWorkChanged` / `openWork` / `closeWork`. An installed App that still declares them parses without them (retired-words.ts).
 // 47 (#1927): `voice-notes:record` (`chat:voice-notes:record`): `gugu.voiceNote.*` drives the host's voice-note recorder for
 // that personal assistant — the host records, uploads and transcribes; the App hears phases and opaque job handles only
 // (voice-note-session.ts).
@@ -660,11 +658,6 @@ export type ExtensionHostEvent =
    * the assistant's face and name in the host's row.
    */
   | { type: 'bindingSurface'; surface: import('./unread-binding').AppBindingSurface }
-  /**
-   * #1925 (46) What `gugu.bindings.work(name)` would answer now, after the work, its rows or the task drawn in the App's panel
-   * changed (`onWorkChanged`). Only to the pages the person works; a call that would be refused is heard as `unavailable`.
-   */
-  | { type: 'bindingWork'; work: import('./work-binding').AppBindingWork }
   | { type: 'modalFocus'; edge: 'first' | 'last' }
   /**
    * The user picked something the extension declared in its manifest.
@@ -999,14 +992,6 @@ export const BRIDGE_VERBS = {
   toast: { needs: null, only: 'page' },
   /** 64 A widget page's content is drawn (`gugu.ready()`): the host takes its last picture away and keeps this one. */
   ready: { needs: null, only: 'page' },
-  /**
-   * #1925 (46): the work the person's own assistant handed out, each row as the built-in list draws it, when the bound
-   * conversation is the person's chat with that assistant — and, in a click, one row's task conversation drawn by the host
-   * in the App's panel, or taken away. The page names the binding and a handle the host gave it; never the task.
-   */
-  bindingsWork: { needs: 'chat:work', only: 'page' },
-  bindingsOpenWork: { needs: 'chat:work', only: 'page', gesture: true },
-  bindingsCloseWork: { needs: 'chat:work', only: 'page' },
   /**
    * #1927 (47): the host's voice-note recorder, for the personal assistant the bound conversation is with. Starting,
    * resuming and retrying (which records, or spends on transcription) and opening the system's microphone settings take
