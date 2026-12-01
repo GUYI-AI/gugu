@@ -5,7 +5,7 @@ import {
   deriveHostDependencyStatus,
   readHostDependency,
   readingFromStatus,
-  resolveActiveInstallation,
+  resolveRunningInstallation,
   resolveInstallOptions,
   sourceKey,
   toPlatform,
@@ -98,10 +98,10 @@ async function buildOne(
   const hostDep =
     rawHostDep && enrichHostDep ? enrichHostDep(id as DependencyId, rawHostDep) : rawHostDep;
 
-  // Derive top-level fields from resolveActiveInstallation so the row badge always
-  // matches the detail card (both read the used per-installation value).
+  // Top-level fields come from the copy that runs (resolveRunningInstallation), so the row badge, the detail card
+  // and the launch agree on one copy.
   const used = hostDep?.used ?? { kind: 'auto' as const };
-  const usedInst = hostDep ? resolveActiveInstallation(hostDep.installations, used) : undefined;
+  const usedInst = hostDep ? resolveRunningInstallation(hostDep.installations, used) : undefined;
   const latestVersion = usedInst?.latestVersion ?? null;
   const updateAvailable = usedInst?.updateAvailable ?? false;
   // 伴随程序(#6335):读数按腿合并。只有一个程序的家这里是 undefined,下面照旧。
@@ -254,11 +254,10 @@ export function toAgentInstallationStatus(
   installOptions: InstallOption[] = []
 ): AgentInstallationStatus {
   const used = hostDep?.used ?? { kind: 'auto' as const };
-  const usedInst = hostDep ? resolveActiveInstallation(hostDep.installations, used) : undefined;
+  const usedInst = hostDep ? resolveRunningInstallation(hostDep.installations, used) : undefined;
   // 四态读数与 status 一起出门(#6101):判据只有一份,在 `readHostDependency`。
   const reading = hostDep ? readHostDependency(hostDep) : readingFromStatus(state.status);
-  // The copy in use under the person's selection, like every other field here and `buildOne`; `state.version` is
-  // whichever copy is first on PATH.
+  // The copy that runs, like every other field here and `buildOne`; `state.version` is whichever copy is first on PATH.
   const version = usedInst?.version ?? state.version;
   return {
     id,

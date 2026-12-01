@@ -9,7 +9,7 @@
 import { GUGU_CATALOG_EMPTY_REASON, guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins'
 import type { PluginRegistry } from '@gugu/session-shared/plugins'
-import { resolveActiveInstallation, type DependencyState, type HostDependency } from '@gugu/session-core/deps/runtime'
+import { resolveRunningInstallation, type DependencyState, type HostDependency } from '@gugu/session-core/deps/runtime'
 import { platformNamespaceCollisions, platformOptionId } from '@shared/platform-model-id'
 import { listPlugins } from './plugin-registry'
 import {
@@ -168,7 +168,7 @@ export async function listHarnessesFrom(deps: SessionDiscoveryDeps): Promise<Ses
     const id = provider.metadata.id
     const state = deps.manager.get(id)
     const host = deps.manager.getHostDependency(id)
-    const inUse = host ? resolveActiveInstallation(host.installations, host.used) : undefined
+    const inUse = host ? resolveRunningInstallation(host.installations, host.used) : undefined
     const status = statusOf(state)
     // 「能不能起」只问启动那道闸 —— 下界、可执行文件、探针都是它的;这里 ❌ 另比版本。
     const blocked: Partial<Record<SessionTransport, string>> = {}

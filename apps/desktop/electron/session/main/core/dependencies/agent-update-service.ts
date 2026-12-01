@@ -2,7 +2,7 @@ import { DEFAULT_NPM_REGISTRY_ID, type InstallOption } from '@gugu/session-core/
 import { toPlatform } from '@gugu/session-core/deps/runtime';
 import {
   installationCanUpdate,
-  resolveActiveInstallation,
+  resolveRunningInstallation,
   type DependencyDescriptor,
   type DependencyId,
   type DependencyState,
@@ -405,7 +405,7 @@ export class AgentUpdateService {
     // product spec「更新检查与更新执行使用同一个源」要禁的那种错位。#4271
     if (hostDep?.used.registry) return hostDep.used.registry;
     if (hostDep) {
-      const active = resolveActiveInstallation(hostDep.installations, hostDep.used);
+      const active = resolveRunningInstallation(hostDep.installations, hostDep.used);
       if (active?.provenance.registry) return active.provenance.registry;
     }
     return DEFAULT_NPM_REGISTRY_ID;

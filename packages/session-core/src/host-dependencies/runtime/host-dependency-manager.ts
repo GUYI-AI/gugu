@@ -44,7 +44,7 @@ import type {
   Provenance,
   SelectedSource,
 } from './types';
-import { resolveActiveInstallation, resolveSelectedSource } from './types';
+import { resolveActiveInstallation, resolveRunningInstallation, resolveSelectedSource } from './types';
 
 /**
  * Runs an install or update command string (e.g. "brew install claude") through the
@@ -710,7 +710,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
    */
   private logReading(id: DependencyId, hostDependency: HostDependency): void {
     const reading = readHostDependency(hostDependency);
-    const active = resolveActiveInstallation(hostDependency.installations, hostDependency.used);
+    const active = resolveRunningInstallation(hostDependency.installations, hostDependency.used);
     const fields = {
       scope: 'host-dependency',
       host: hostDependency.hostId,
