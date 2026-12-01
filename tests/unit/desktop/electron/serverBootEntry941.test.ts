@@ -107,20 +107,32 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
     '@shared/lib/ipc/rpc': { registerRPCRouter: registered },
     './host-ws/device-pane-relay': { installDevicePaneRelay: paneRelay },
   }
-  const load = (id: string) => {
+  overrides['@main/core/agents/install-progress-ledger'] = installs
+  overrides['@main/core/boot-tasks'] = overrides['./core/boot-tasks']
+  overrides['@main/core/integrations/integration-connection-service'] = overrides['./core/integrations/integration-connection-service']
+  overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
+  const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
+    if (id === './core/sessions/host-activity') {
+      const exports = {}
+      evaluateSource(path.resolve(path.dirname(entry), `${id}.ts`), exports)
+      return exports
+    }
     return new Proxy(overrides[id] ?? {}, { get: (target, key) => key in target ? target[key as string] : stub[key as string] })
   }
-  const compiled = ts.transpileModule(fs.readFileSync(entry, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  })
+  function evaluateSource(file: string, exports: object): void {
+    const compiled = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    })
+    runInNewContext(compiled.outputText, { require: load, module: { exports }, exports, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, __dirname: path.dirname(file) })
+  }
   const module = { exports: {} as {
     bootSessionHostCore: (options: unknown) => Promise<void>
     bootEmdashModule: (ipcMain: unknown, discovery?: unknown) => Promise<void>
     sessionpageBootFailures: () => unknown[]
     sessionpageVersionSwitchActivity: () => { busy: boolean; busyAgents: number }
   } }
-  runInNewContext(compiled.outputText, { require: load, module, exports: module.exports, process, console, Buffer, setTimeout, clearTimeout, setInterval, clearInterval, __dirname: path.dirname(entry) })
+  evaluateSource(entry, module.exports)
   presenceProbe?.started?.()
   const booting = viaModule
     ? module.exports.bootEmdashModule({}, { scheduleDiscovery: async () => {} })

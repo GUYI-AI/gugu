@@ -1,6 +1,5 @@
 import { customModelRefFromOption, customModelRuntimeOption, runtimeModelId } from '@gugu/session-core/models/custom-model'
 import { sessionBootTasks } from './core/boot-tasks'
-import { hasAgentInstallsInProgress } from './core/agents/install-progress-ledger'
 // @@@sessionpage — the session backend's EMBEDDED-MODULE entry. The session backend is a cohesive
 // submodule (owner #43), NOT a set of gugu subsystems: it exposes exactly ONE boot entry here, and gugu
 // (the host) invokes it + bridges IPC — the host never reaches into the session backend's DB / pty /
@@ -120,8 +119,8 @@ import { resolveDatabasePath } from '@main/db/path'
 import { backupBeforeTaskToSession, runTaskToSessionOnce } from './migrations/task-to-session'
 import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/session-naming'
 import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
-import { sessions, projects as projectsTable, workspaces as workspacesTable } from '@main/db/schema'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { sessions, workspaces as workspacesTable } from '@main/db/schema'
+import { eq } from 'drizzle-orm'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
 import { reconcileSurvivorsWithPresence } from '@main/core/agent-hooks/presence-interrupt'
 import {
@@ -228,7 +227,6 @@ import {
 } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
-  activeSessionStates,
   listSessionStates,
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
@@ -373,7 +371,7 @@ import { runtimeManager } from '@main/core/runtime/runtime-manager'
 import { appScope } from '@main/app/app-scope'
 import { sessionEvents } from '@main/core/sessions/session-events'
 import { type AgentEvent } from '@shared/core/agents/agentEvents'
-import { busyForVersionSwitch, parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/agentStatus'
+import { parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/agentStatus'
 import {
   type AgentStatusChange,
   type SessionScope,
@@ -381,10 +379,9 @@ import {
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
 import { beginSessionLifeHostQuit, installSessionLife, sessionLife } from '@main/core/sessions/session-life'
-import { hydrateLife, shouldStartOnHydrate } from '@gugu/core/local/session-life/step'
 import { admitCreationTurns, bindIdentityThenCreate, claimIdentityCreation } from '@main/core/sessions/session-life-creation'
 import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-agent'
-import { isLifeSession, lifePending, lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
+import { isLifeSession, lifeSessions, lifeStore } from '@main/core/sessions/session-pending'
 import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
@@ -1992,38 +1989,7 @@ function refreshDigestAgents(): void {
     })
 }
 
-/** Same heartbeat, same ledger; discard tasks archived/deleted through any entry point. */
-export function sessionpageBootFailures() {
-  const failures = sessionBootTasks.snapshot()
-  const ids = failures.map(failure => failure.taskId).filter(Boolean)
-  if (ids.length) {
-    try {
-      const live = new Set([
-        ...db.select({ id: sessions.id }).from(sessions)
-          .where(and(inArray(sessions.id, ids), isNull(sessions.archivedAt))).all().map(row => row.id),
-        ...db.select({ id: projectsTable.id }).from(projectsTable).where(inArray(projectsTable.id, ids)).all().map(row => row.id),
-      ])
-      for (const id of ids) if (!live.has(id)) sessionBootTasks.clearTask(id)
-    } catch { /* A failed optional read retains bounded diagnostics, never blocks the heartbeat. */ }
-  }
-  return sessionBootTasks.snapshot()
-}
-
-/**
- * #6264 server 换版时这台机器(这个账号)算不算忙 —— 写进 activity.json 的 busy,守护进程据此决定现在换还是等空闲。
- * 只数账号进程一重启就会被打断的会话(`busyForVersionSwitch`,「会不会被打断」读 `sessionProcess(id).home`);
- * tmux 里的终端会话换版后照名字接回,不拦换版。未结束的集成授权和可自动恢复的待投递工作同样计入。
- * 只读可能忙的那几行(在干活的、Life 里压着待投递的),每一拍不随闲着的会话数长(#3340)。本机读数,❌ 进云端摘要。
- */
-export function sessionpageVersionSwitchActivity(): { busy: boolean; busyAgents: number } {
-  const busy = new Set(activeSessionStates()
-    .filter(session => busyForVersionSwitch(parseAgentStatusView(session.status ?? null), session.runtime, sessionProcess(session.conversationId)?.home ?? null))
-    .map(session => session.conversationId))
-  for (const [sessionId, pending] of lifePending()) {
-    if (pending.dispatching.length > 0 || shouldStartOnHydrate(hydrateLife(lifeStore.read(sessionId)), pending)) busy.add(sessionId)
-  }
-  return { busy: hasAgentInstallsInProgress() || integrationConnectionService.hasPendingAuthorizations() || busy.size > 0, busyAgents: busy.size }
-}
+export { sessionpageBootFailures, sessionpageVersionSwitchActivity } from './core/sessions/host-activity'
 
 /** Refresh the account heartbeat at authorization boundaries, without waiting
  * for the periodic report. The connection service belongs to this bundle. */
