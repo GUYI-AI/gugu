@@ -11,9 +11,9 @@ import type { AppSearchHit } from './mcp/gugu-app-search-tool'
 import type { CloudMarketEntry } from '@shared/extensions/market'
 import type { ExtensionManifest } from '@shared/extensions/manifest'
 import { claimedSuffixes, extensionTabKind } from '@shared/extensions/manifest'
-import { declaredPermissions } from './session/main/core/extensions/extension-authoring'
-import { compatRefusal } from './session/main/core/extensions/market-catalog'
-import { withExtensionProgramAccess } from './session/main/core/extensions/extension-program-access'
+import { declaredPermissions } from './sessionpage/host-api/extensions'
+import { compatRefusal } from './sessionpage/host-api/extensions'
+import { withExtensionProgramAccess } from './sessionpage/host-api/extensions'
 import {
   agentAddress,
   agentToolsOf,
@@ -25,7 +25,7 @@ import {
   type CallerSessionContext,
   type ExtensionProgram,
   type ExtensionPrograms,
-} from './session/main/core/extensions/extension-programs'
+} from './sessionpage/host-api/extensions'
 import { anySignal } from '@gugu/core/shared/anySignal'
 
 /**

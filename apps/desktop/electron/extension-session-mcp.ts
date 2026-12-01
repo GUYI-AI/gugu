@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { readSkillFolders } from './session/main/core/agents/skill-folders'
+import { readSkillFolders } from './sessionpage/host-api/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
-import type { ExtensionProgram } from './session/main/core/extensions/extension-programs'
+import type { ExtensionProgram } from './sessionpage/host-api/extensions'
 import { resolvesInside } from './session/main/core/extensions/path-containment'
 import { hostProgramLine, isConfinedToolProgram, programName, type ExtensionManifest } from '@shared/extensions/manifest'
 
