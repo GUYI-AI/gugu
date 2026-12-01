@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DeviceRpcHandler, DeviceRpcHandlerContext, DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder';
-import { createProjectionConnectionProofs } from '../../../../projection-connection-proof';
+import { createProjectionConnectionProofs } from './projection-connection-proof';
 import type { createProjectionHostIdentity } from '../../../../projection-host-identity';
 import { projectionControlKey, verifyProjectionControl } from '../../../../projection-control-auth';
 import { ProjectionSignals, type ProjectionSignalContext, type ProjectionSignalCommand, type ProjectionSignalLease } from '../../../../../native/projection-media/node/signaling.mjs';
