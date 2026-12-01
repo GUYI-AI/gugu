@@ -19,7 +19,9 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test.
+  # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test. Builds run only when
+  # `full` is true: on workflow_dispatch, and on PRs that change CI, the toolchain, dependencies,
+  # repository scripts, test configuration or the e2e specs.
   # ci-spec-coverage accepts only this exact tests output guard, not arbitrary test conditions.
   # Manual diagnostic runs always build everything.
   changes:
@@ -32,6 +34,7 @@ jobs:
       desktop-linux: ${{ steps.classify.outputs.desktop-linux }}
       tests: ${{ steps.classify.outputs.tests }}
       android: ${{ steps.classify.outputs.android }}
+      full: ${{ steps.classify.outputs.full }}
     steps:
       # A pull_request run checks out the merge commit; its first parent is the base branch tip,
       # so HEAD^1..HEAD is exactly what the PR changes.
@@ -51,6 +54,7 @@ jobs:
           desktop_linux=true
           android=true
           tests=true
+          full=true
           # Preserve the approved exact same-repository integration full-validation window.
           if [ "$EVENT_NAME" = pull_request ] && {
             [ "$GITHUB_REPOSITORY" != GUYI-AI/gugu ] ||
@@ -62,6 +66,7 @@ jobs:
             desktop_linux=false
             android=false
             tests=false
+            full=false
             changed=$(git diff --name-only HEAD^1 HEAD)
             # An empty/unavailable change list must never silently exempt a source PR.
             test -n "$changed"
@@ -72,6 +77,12 @@ jobs:
               esac
               tests=true
               build=true
+              # CI, toolchain, dependency, script and test-configuration changes run every job.
+              case "$file" in
+                .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)
+                  full=true
+                  ;;
+              esac
               # Mobile-only inputs still build the web renderer and Android, but no desktop app.
               case "$file" in
                 apps/mobile/*|capacitor.config.ts|scripts/build/android-gradle-build.sh|scripts/build/phone-web-dir.mts)
@@ -92,6 +103,13 @@ jobs:
                   ;;
               esac
             done <<< "$changed"
+            # Other source PRs build nothing; packaging is checked on workflow_dispatch.
+            if [ "$full" != true ]; then
+              build=false
+              desktop_mac=false
+              desktop_linux=false
+              android=false
+            fi
           fi
           {
             echo "build=$build"
@@ -99,8 +117,9 @@ jobs:
             echo "desktop-linux=$desktop_linux"
             echo "android=$android"
             echo "tests=$tests"
+            echo "full=$full"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full"
   policy:
     name: Source checks
     runs-on: ubuntu-24.04
