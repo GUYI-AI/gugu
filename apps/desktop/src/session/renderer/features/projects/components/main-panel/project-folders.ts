@@ -291,19 +291,28 @@ function memberFolders(
   })) ?? null;
   const recorded = recordedAs(true);
   if (reading.state === 'value' && !reading.error && !(reading.stale && late)) return live(reading.value);
-  if (reading.state === 'value') {
-    const last = reading.value.map((folder): ShownFolder => ({ ...folder, offline: true, deviceId }));
-    return accountIsNewer(projectId) ? recorded ?? last : last;
-  }
+  if (reading.state === 'value') return lastAnswerFolders(projectId, reading.value, deviceId, recorded);
   if (reading.state === 'error') return recorded ?? 'nothing';
   const waitingOnRecord = recordedAs(late);
   if (waitingOnRecord) return waitingOnRecord;
-  const count = layout.state === 'value' ? layout.value[index] : null;
-  if (typeof count === 'number' && !late) {
-    return Array.from({ length: count }, (_, n): ShownFolder => ({
-      workspaceId: `pending:${projectId}:${n}`, projectId, kind: n === 0 ? 'root' : 'attached', path: '' as ProjectFolder['path'],
-      branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId, placeholder: true,
-    }));
-  }
+  const count = layoutCount(layout, index);
+  if (typeof count === 'number' && !late) return placeholderFolders(projectId, count, deviceId);
   return late ? 'nothing' : 'waiting';
+}
+
+/** A machine's last answer, marked offline; the account's record instead when that one is newer. */
+function lastAnswerFolders(projectId: string, value: ProjectFolder[], deviceId: string | null, recorded: ShownFolder[] | null): ShownFolder[] {
+  const last = value.map((folder): ShownFolder => ({ ...folder, offline: true, deviceId }));
+  return accountIsNewer(projectId) ? recorded ?? last : last;
+}
+
+function layoutCount(layout: Reading<(number | null)[]>, index: number) {
+  return layout.state === 'value' ? layout.value[index] : null;
+}
+
+function placeholderFolders(projectId: string, count: number, deviceId: string | null): ShownFolder[] {
+  return Array.from({ length: count }, (_, n): ShownFolder => ({
+    workspaceId: `pending:${projectId}:${n}`, projectId, kind: n === 0 ? 'root' : 'attached', path: '' as ProjectFolder['path'],
+    branch: null, sessionIds: [], attachedAt: null, offline: false, deviceId, placeholder: true,
+  }));
 }
