@@ -80,6 +80,7 @@ import { recordedContextUsage } from './recorded-context-usage';
 import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
 import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
 import * as editRevert from './acp-chat-store-edit';
+import * as historyWindow from './acp-chat-store-history';
 
 /**
  * 起会话途中到那台机器的线断了,先等它这么久:换线(开机时咕咕云 → 隧道)、几秒的抖动都在这里面悄悄重开,
@@ -220,8 +221,8 @@ export class AcpChatStore {
   private _incomingHistoryResolved = new Set<string>();
   private _incomingHistoryReading = false;
   private _incomingHistoryRequest = 0;
-  /** 转录已放掉(`releaseTranscript`),下一次上屏时重读。 */
-  private _transcriptReleased = false;
+  /** 转录已放掉(`releaseTranscript`),下一次上屏时重读。 @internal Also read by acp-chat-store-history.ts. */
+  _transcriptReleased = false;
   /**
    * #6497 宿主把这条会话停掉了(见 `_onSessionClosedByHost`),或者 #980 打开时它就没在跑(见 `_park`):
    * 停着,下一次发消息要把它起起来。只在「停着、还没挂上」这一段为真;任何一次重新开场(`_runBootstrap`)都把它清掉。
@@ -236,7 +237,8 @@ export class AcpChatStore {
   private _parkWatch: RunningSessionWatch | null = null;
   /** 上一次失败出在「打开」那一步(读不到它在不在跑):再试一次 / 线回来时再打开一次,❌ 借机把它起起来。 */
   private _reopenOnRetry = false;
-  private _disposed = false;
+  /** @internal Also read by acp-chat-store-history.ts. */
+  _disposed = false;
   /** Read-only queue snapshot while the provider is stopped. */
   private _storedQueue: Array<Pick<PromptInput, 'text' | 'origin'>> = [];
   private _storedQueueGeneration = 0;
@@ -270,31 +272,33 @@ export class AcpChatStore {
    * The history on screen: the session's timeline (`AcpTimelineFeed`; `RemoteTimelineFeed` for a session on another machine), opened with the page and followed until the
    * transcript is released. It goes on while the runtime starts, stops or is attached again, so attaching reads none.
    * A side chat is a runtime-only fork with no record: its history is what its runtime holds (the fields below).
+   * @internal Also read by acp-chat-store-history.ts.
    */
-  private readonly _history: TimelineFeed | null;
+  readonly _history: TimelineFeed | null;
   /** The timeline's first read (and the pages to the reader's row) has landed: until then nothing of it is drawn. */
   private _historyDrawn = false;
   /** The turn the runtime just committed, kept on screen while the timeline holds it open (`_seedFromTimeline`). */
   private _committedFrame: TranscriptTurn | null = null;
   /** The timeline's turns that had ended when the drawn running turn started (`endedTurnIds`). */
   private _endedBeforeLive: ReadonlySet<string> = new Set();
+  // @internal The side chat's runtime window below is also read and written by acp-chat-store-history.ts.
   /** A side chat's turns as its runtime has them: the page read when it attached, then each change (@@@history-change-cursor). */
-  private _runtimeTurns: TranscriptTurn[] = [];
-  private _runtimeCursor: HistoryCursor | null = null;
-  private _runtimeCount = 0;
+  _runtimeTurns: TranscriptTurn[] = [];
+  _runtimeCursor: HistoryCursor | null = null;
+  _runtimeCount = 0;
   /** The seq of the first turn of that page: changes are read from it, older pages end before it. */
-  private _runtimeWindowStartSeq = 0;
+  _runtimeWindowStartSeq = 0;
   /**
    * 每次开场 +1。在途的翻页 / 重读回来时对不上号就丢弃结果 —— 否则重挂之前发出去的请求
    * 会把上一轮的状态写回来(评审 #4)。
-   * @internal Also bumped by `revertMessage` in acp-chat-store-edit.ts.
+   * @internal Also bumped by `revertMessage` in acp-chat-store-edit.ts, read by acp-chat-store-history.ts.
    */
   _historyGeneration = 0;
   /** A side chat's older runtime pages, oldest first, and the cursor of the next one (`null` = the top). */
-  private _olderHistoryTurns: TranscriptTurn[] = [];
-  private _olderCursor: number | null | undefined = undefined;
+  _olderHistoryTurns: TranscriptTurn[] = [];
+  _olderCursor: number | null | undefined = undefined;
   /** 一次只翻一页 —— `onReachStart` 在到顶期间会反复触发。 */
-  private _loadingOlder = false;
+  _loadingOlder = false;
 
   constructor(
     readonly sessionId: string,
@@ -726,14 +730,7 @@ export class AcpChatStore {
   }
 
   /** A side chat's runtime page, read when it attaches or after a revert, becomes the whole of its history. */
-  private _takeRuntimePage(page: HistoryPage): void {
-    this._runtimeTurns = page.turns;
-    this._runtimeCursor = page.cursor;
-    this._runtimeCount = page.count;
-    this._runtimeWindowStartSeq = page.turns[0]?.seq ?? 0;
-    this._olderHistoryTurns = [];
-    this._olderCursor = page.nextCursor;
-  }
+  private _takeRuntimePage(page: HistoryPage): void { historyWindow.takeRuntimePage(this, page); }
 
   /** A harness that refuses a model change mid-turn. A background agent is not a turn: the host accepts the change then. */
   modelLockedForTurn(setting: { busy?: string } | undefined): boolean {
@@ -2621,161 +2618,16 @@ export class AcpChatStore {
     return this._historyGeneration;
   }
 
-  /**
-   * 往上翻一页(#5381),返回**这一页**由旧到新的回合。时间线读到的页由它自己画上;侧边聊天的那页交给视图
-   * `loadOlder()` 去 prepend(它会把滚动位置钉住),同时留在 store 里参与下一次合成。
-   *
-   * ⚠️ 翻不动**不是错误**:到顶是常态,一条短会话第一次滚到顶就该安静地什么都不做,
-   * ❌ 不弹 toast。真出错(线断了、记录读不了)也只记一行日志并停在原地 ——
-   * spec `session-history-replay`:「会话能用 > 历史完整」,翻不到旧消息不该升级成一个坏掉的会话。
-   */
-  async loadOlderHistory(): Promise<TranscriptTurn[]> {
-    if (this._loadingOlder || this._disposed || !this.canLoadOlderHistory) return [];
-    const generation = this._historyGeneration;
-    this._loadingOlder = true;
-    try {
-      if (this._history) return await this._history.older();
-      const page = await this._runtimeOlderPage(this._olderCursor as number);
-      if (!page || this._disposed || generation !== this._historyGeneration) return [];
-      runInAction(() => {
-        this._olderCursor = page.nextCursor;
-        if (page.turns.length > 0) {
-          this._olderHistoryTurns = [...page.turns, ...this._olderHistoryTurns];
-        }
-      });
-      return sideChatOwnTurns(page.turns);
-    } catch (error) {
-      log.warn('failed to load older session history', { sessionId: this.sessionId, error });
-      return [];
-    } finally {
-      this._loadingOlder = false;
-    }
-  }
+  // History window: the bodies live in acp-chat-store-history.ts; these delegates keep `this` and every caller.
+  /** One older page (#5381), oldest first; at the top or on a failed read, quietly nothing. */
+  loadOlderHistory(): Promise<TranscriptTurn[]> { return historyWindow.loadOlderHistory(this); }
 
-  private async _runtimeOlderPage(
-    before: number
-  ): Promise<{ turns: TranscriptTurn[]; nextCursor: number | null } | null> {
-    const session = this.session;
-    if (!session) return null;
-    const history = await session.getHistory(before, 100);
-    if (!history.success) return null;
-    return { turns: history.data.turns, nextCursor: history.data.nextCursor };
-  }
+  private _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> { return historyWindow.resyncHistoryInPlace(this, session); }
 
-  /**
-   * #2493 引擎还是同一代、只是这段改动一包装不下(子智能体每走一步都改派它的那一轮,那一轮裁完仍有几 MB,
-   * 超过单包上限),它回了 `reset`。作废的只是改动游标,❌ 不是会话:活会话照挂着 —— 权限档位、强度、
-   * 上下文读数、后台任务那一行都读它。从前这里整条重挂(`reattachAfterHostReload` 先把 `session` 置空),
-   * 子智能体每走一步,输入框和后台那一行就跟着闪一下(owner 11-11 实拍,0.3~0.6 秒一次)。
-   *
-   * 这里只把侧边聊天的历史对回来:从同一个 live session 分页重建已显示的窗口(#3167),也不拆 live。
-   * 读到的是旧状态(另一次对账已经走到更新的游标、会话换了、转录放掉了)就什么都不改。
-   * @returns `unsupported`:重读时发现运行时已经换代,需要重新附着。
-   */
-  private async _resyncHistoryInPlace(session: AcpLiveSession): Promise<'applied' | 'unsupported' | 'stale'> {
-    const asked = this._runtimeCursor;
-    const generation = this._historyGeneration;
-    const stale = () => this._disposed || generation !== this._historyGeneration
-      || this.session !== session || this._transcriptReleased;
-    const head = await session.getHistory(undefined, 100);
-    if (!head.success) throw resultError(head.error);
-    if (stale()) return 'stale';
-    if (asked && (asked.epoch !== head.data.cursor.epoch || asked.seq > head.data.cursor.seq)) return 'unsupported';
-    return this._resyncRuntimeHistoryWindow(session, head.data, generation);
-  }
-
-  /** Re-read only the displayed runtime window. History invalidation does not revoke a healthy live handle. */
-  private async _resyncRuntimeHistoryWindow(
-    session: AcpLiveSession,
-    head: HistoryPage,
-    generation: number,
-  ): Promise<'applied' | 'unsupported' | 'stale'> {
-    const stale = () => this._disposed || generation !== this._historyGeneration
-      || this.session !== session || this._transcriptReleased;
-    const loadedFloor = () => {
-      const older = sideChatOwnTurns(this._olderHistoryTurns)[0]?.seq;
-      const runtime = sideChatOwnTurns(this._runtimeTurns)[0]?.seq;
-      return older === undefined ? runtime : runtime === undefined ? older : Math.min(older, runtime);
-    };
-    let floor = loadedFloor();
-    const rebuilt = new Map<number, TranscriptTurn>();
-    let page = head;
-    for (;;) {
-      // A person can page farther back while this read is in flight. Include that newly displayed range too.
-      const now = loadedFloor();
-      if (now !== undefined) floor = floor === undefined ? now : Math.min(floor, now);
-      for (const turn of page.turns) rebuilt.set(turn.seq, turn);
-      const oldest = page.turns[0]?.seq;
-      if (floor === undefined || oldest === undefined || oldest <= floor || page.nextCursor === null) break;
-      const before = page.nextCursor;
-      const older = await session.getHistory(before, 100);
-      if (!older.success) throw resultError(older.error);
-      if (stale()) return 'stale';
-      if (older.data.cursor.epoch !== head.cursor.epoch || older.data.cursor.seq < head.cursor.seq) return 'unsupported';
-      if (older.data.turns.some(turn => turn.seq >= before)
-        || (older.data.nextCursor !== null && older.data.nextCursor >= before)) {
-        throw new Error('Runtime history pagination did not move backwards');
-      }
-      page = older.data;
-    }
-    if (stale()) return 'stale';
-    const current = this._runtimeCursor;
-    if (current && (current.epoch !== head.cursor.epoch || current.seq > head.cursor.seq)) return 'stale';
-    const turns = [...rebuilt.values()].filter(turn => floor === undefined || turn.seq >= floor).sort((a, b) => a.seq - b.seq);
-    const first = turns[0]?.seq;
-    const hasOlder = page.nextCursor !== null || (first !== undefined && [...rebuilt.keys()].some(seq => seq < first));
-    runInAction(() => {
-      this._runtimeWindowStartSeq = first ?? 0;
-      this._runtimeTurns = turns;
-      this._runtimeCursor = head.cursor;
-      this._runtimeCount = head.count;
-      this._olderHistoryTurns = [];
-      this._olderCursor = first !== undefined && hasOlder ? first : null;
-    });
-    return 'applied';
-  }
-
-  /**
-   * 按改动游标并进侧边聊天的引擎新增 / 改过的回合(@@@history-change-cursor)。窗口之后的直接并进手里那份;更早的那一轮
-   * 被改了(后台命令的终态、子智能体的进展改的是起它的那一轮),换掉往上翻出来的那一页里的它。
-   * @returns 读失败时的那个结果(调用方弹错),成功为 null。
-   */
-  private async _mergeRuntimeChanges(
+  private _mergeRuntimeChanges(
     session: AcpLiveSession,
     generation: number,
-  ): Promise<{ error: unknown } | { reset: true; sameRun: boolean } | null> {
-    const asked = this._runtimeCursor;
-    const changes = await session.getHistory(undefined, 100, asked ?? undefined);
-    if (!changes.success) return { error: changes.error };
-    if (generation !== this._historyGeneration) return null;
-    // `sameRun`: the runtime kept its epoch and is not behind the cursor, so the reset only means the
-    // changes did not fit one page (#2493). A different epoch is a restarted runtime.
-    if (changes.data.reset) {
-      const head = changes.data.cursor;
-      return { reset: true, sameRun: asked !== null && asked.epoch === head.epoch && asked.seq <= head.seq };
-    }
-    const floor = this._runtimeWindowStartSeq;
-    const bySeq = new Map(this._runtimeTurns.map((turn) => [turn.seq, turn]));
-    const olderRevised = new Map<number, TranscriptTurn>();
-    for (const turn of changes.data.turns) {
-      if (turn.seq >= floor) bySeq.set(turn.seq, turn);
-      else olderRevised.set(turn.seq, turn);
-    }
-    // 回合数变少 = 有回合被拿掉了(回退、分叉):手里比它多出来的那几轮不再画。
-    if (changes.data.count < this._runtimeCount) {
-      for (const seq of [...bySeq.keys()]) if (seq >= changes.data.count) bySeq.delete(seq);
-    }
-    // Concurrent commit/child reconciliations can finish in reverse order. A stale count is
-    // not a revert: keep the newer turns and cursor already applied by the other request.
-    if (this._runtimeCursor && this._runtimeCursor.epoch === changes.data.cursor.epoch && this._runtimeCursor.seq > changes.data.cursor.seq) return null;
-    runInAction(() => {
-      this._runtimeTurns = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-      this._runtimeCursor = changes.data.cursor;
-      this._runtimeCount = changes.data.count;
-      if (olderRevised.size > 0) this._olderHistoryTurns = this._olderHistoryTurns.map((turn) => olderRevised.get(turn.seq) ?? turn);
-    });
-    return null;
-  }
+  ): Promise<{ error: unknown } | { reset: true; sameRun: boolean } | null> { return historyWindow.mergeRuntimeChanges(this, session, generation); }
 
   /**
    * 会话刚刚死了(适配器非正常退出)。
