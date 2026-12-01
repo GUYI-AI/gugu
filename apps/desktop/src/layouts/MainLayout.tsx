@@ -11,7 +11,7 @@ import { LISTED_HOST } from '../components/appSlot/hereHost'
 import { ResourceMonitorHost } from '@/session/renderer/features/settings/components/resource-monitor-host'
 import { CustomModelRouteRepairHost } from '@/components/settings/CustomModelRouteRepairHost'
 import { reopenGlobalSearch } from '@/session/renderer/features/global-search/search-session'
-import { useCallback, useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentProps } from 'react'
+import { useCallback, useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ComponentProps, type RefObject } from 'react'
 import '@/styles/desktop-shell.css'
 import '@/session/renderer/features/assistant/assistant-today.css'
 import '@/mobile/phone-shell.css'
@@ -108,6 +108,7 @@ import { chatShowingFile, followLink, openLink, openWithPlace } from '../lib/gug
 import { useMobileShell, readMobileShell } from '../hooks/useMobileShell'
 import { useMobileChatOpenNonce } from '../hooks/useMobileChatOpenNonce'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import type { SessionpageMessageHost } from '@shared/sessionpage-message-host'
 import type { ComposerFocusReason } from '../lib/focusComposer'
@@ -139,6 +140,127 @@ const ignoreShellCommit = () => {}
 function ActiveChatArea({ hidden, ...props }: ComponentProps<typeof ChatAreaPanel>) {
   const active = useAppActive()
   return <ChatAreaPanel {...props} hidden={hidden || !active} />
+}
+
+type TranslateShell = TFunction<'main'>
+type ShellToast = ReturnType<typeof useToast>['toast']
+type ReadChats = ReturnType<typeof useChatStoreReader>
+type ShellChatStore = ReturnType<ReadChats>
+type FocusComposer = ReturnType<typeof useComposerFocusForUserEntry>
+type OpenOwnedAgent = ReturnType<typeof useOwnedAgentConversationEntry>
+type OpenChatTarget = (chatId: string, purpose?: 'resource', beside?: boolean) => string
+type BringUpAppChat = (
+  chatId: string | null,
+  ask: (chatId: string, viewportKey?: string) => void,
+  resource?: boolean,
+) => boolean
+
+type AppDraftActions = Pick<ShellChatStore, 'writeDraft' | 'setDraftAttachments' | 'setDraftQuote' | 'setDraftWhisper'> & {
+  openOwnedAgent: OpenOwnedAgent
+  focusComposerForUserEntry: FocusComposer
+  readChats: ReadChats
+}
+
+// a gugu.dispatch draft into a chat — from a page anywhere, the phone's too: after that chat's draft, the chat
+// up and its composer focused (the slot of that chat, if open, gets out of the way: useSlotMakesWay).
+function composeFromApp(
+  event: Event,
+  { openOwnedAgent, focusComposerForUserEntry, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper }: AppDraftActions,
+  bringUp: BringUpAppChat,
+): void {
+  const detail = (event as CustomEvent<AppComposeDetail>).detail
+  if (!detail) return
+  // #1925 Drawn beside an App's page right now: its composer there takes the draft, nothing else comes up.
+  const besideApp = appConversationSurfaceShows(detail.chatId)
+  const text = draftWithPills(detail.text, (detail.refs ?? []).map(filePillText).join('\n'))
+  if (!besideApp && openOwnedAgent(detail.chatId, undefined, {
+    text,
+    files: detail.images?.map(image => new File([image.bytes], image.name, { type: image.type })), append: true,
+  })) { setDraftQuote(detail.chatId, null); return }
+  const placed = (chatId: string) => {
+    if (detail.whisperTo) setDraftWhisper(chatId, detail.whisperTo)
+    if (text) writeDraft(chatId, { at: 'end', text })
+    if (detail.images?.length) {
+      const images = detail.images.map((image) => ({
+        id: crypto.randomUUID(),
+        file: new File([image.bytes], image.name, { type: image.type }),
+        kind: 'image' as const,
+      }))
+      setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
+    }
+  }
+  if (besideApp) { placed(detail.chatId); return }
+  if (bringUp(detail.chatId, placed)) focusComposerForUserEntry('quote-attached', detail.chatId)
+}
+
+// A card's Open action names a chat: it comes up, and its panel opens the App (ChatAreaPanel takes it).
+function openAppInChat(
+  event: Event,
+  activeChatIdRef: RefObject<string | null>,
+  ownerId: () => string,
+  t: TranslateShell,
+  toast: ShellToast,
+  folderOf: (id: string) => string | null,
+  bringUp: BringUpAppChat,
+): void {
+  const detail = (event as CustomEvent<AppOpenInChatDetail>).detail
+  const named = detail?.chatId ?? activeChatIdRef.current
+  if (!named || !detail) return
+  const token = getRendererAccessToken()
+  if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
+  void resourceChatIdOf(token, named, ownerId())
+    .then((chatId) => {
+      return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
+    })
+    .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
+}
+
+function bindShellAppEvents({
+  activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
+  readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId,
+}: AppDraftActions & {
+  activeChatIdRef: RefObject<string | null>
+  openChatTarget: OpenChatTarget
+  t: TranslateShell
+  toast: ShellToast
+  ownerId: () => string
+}): () => void {
+  const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
+    // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
+    const chat = readChats().chats.find((candidate) => candidate.id === chatId)
+    if (!chat) {
+      toast(t('groupFile.notInGroup'), 'error')
+      return false
+    }
+    try { ask(chat.id, openChatTarget(chat.id, resource ? 'resource' : undefined)) }
+    catch (error) { toast(messageForUser(error), 'error'); return false }
+    window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
+    return true
+  }
+  const compose = { openOwnedAgent, focusComposerForUserEntry, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper }
+  const onCompose = (event: Event) => composeFromApp(event, compose, bringUp)
+  // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
+  const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
+  // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
+  // shows where the page asked when that chat shows the file's folder, else the file's chat comes up — the one on screen
+  // stays — and its panel opens it as the host resolved it, the way a link to it opens.
+  const onOpenWith = (event: Event) => {
+    const detail = (event as CustomEvent<AppOpenWithDetail>).detail
+    if (!detail) return
+    const { chatId: shownIn, from } = openWithPlace(detail, folderOf)
+    bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
+  }
+  const onOpenInChat = (event: Event) => openAppInChat(event, activeChatIdRef, ownerId, t, toast, folderOf, bringUp)
+  window.addEventListener(APP_COMPOSE_EVENT, onCompose)
+  window.addEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
+  window.addEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
+  window.addEventListener(UI_EVENTS.openApp, onOpenInChat)
+  return () => {
+    window.removeEventListener(APP_COMPOSE_EVENT, onCompose)
+    window.removeEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
+    window.removeEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
+    window.removeEventListener(UI_EVENTS.openApp, onOpenInChat)
+  }
 }
 
 function InnerLayout({
@@ -450,81 +572,10 @@ function InnerLayout({
     window.addEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
     return () => window.removeEventListener(UI_EVENTS.createAgentInGroup, onCreateInGroup)
   }, [mobile, openChatBlock, readChats, t])
-  useEffect(() => {
-    const bringUp = (chatId: string | null, ask: (chatId: string, viewportKey?: string) => void, resource = false): boolean => {
-      // The chat named is the one that comes up (a topic stays a topic: `chatShowingFile` already chose it).
-      const chat = readChats().chats.find((candidate) => candidate.id === chatId)
-      if (!chat) {
-        toast(t('groupFile.notInGroup'), 'error')
-        return false
-      }
-      try { ask(chat.id, openChatTarget(chat.id, resource ? 'resource' : undefined)) }
-      catch (error) { toast(messageForUser(error), 'error'); return false }
-      window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId: chat.id } }))
-      return true
-    }
-    // a gugu.dispatch draft into a chat — from a page anywhere, the phone's too: after that chat's draft, the chat
-    // up and its composer focused (the slot of that chat, if open, gets out of the way: useSlotMakesWay).
-    const onCompose = (event: Event) => {
-      const detail = (event as CustomEvent<AppComposeDetail>).detail
-      if (!detail) return
-      // #1925 Drawn beside an App's page right now: its composer there takes the draft, nothing else comes up.
-      const besideApp = appConversationSurfaceShows(detail.chatId)
-      const text = draftWithPills(detail.text, (detail.refs ?? []).map(filePillText).join('\n'))
-      if (!besideApp && openOwnedAgent(detail.chatId, undefined, {
-        text,
-        files: detail.images?.map(image => new File([image.bytes], image.name, { type: image.type })), append: true,
-      })) { setDraftQuote(detail.chatId, null); return }
-      const placed = (chatId: string) => {
-        if (detail.whisperTo) setDraftWhisper(chatId, detail.whisperTo)
-        if (text) writeDraft(chatId, { at: 'end', text })
-        if (detail.images?.length) {
-          const images = detail.images.map((image) => ({
-            id: crypto.randomUUID(),
-            file: new File([image.bytes], image.name, { type: image.type }),
-            kind: 'image' as const,
-          }))
-          setDraftAttachments(chatId, [...(readChats().draftAttachments[chatId] ?? []), ...images])
-        }
-      }
-      if (besideApp) { placed(detail.chatId); return }
-      if (bringUp(detail.chatId, placed)) focusComposerForUserEntry('quote-attached', detail.chatId)
-    }
-    // The chat whose folder a chat shows (a topic's source; a chat itself); null when it is not in the list.
-    const folderOf = (id: string) => { const row = readChats().chats.find((candidate) => candidate.id === id); return row ? (row.kind === 'topic' ? row.source_chat_id ?? null : row.id) : null }
-    // gugu.files.openWith, wherever the page is (a chat's panel, a message's card, an App's own page, a session's tab): it
-    // shows where the page asked when that chat shows the file's folder, else the file's chat comes up — the one on screen
-    // stays — and its panel opens it as the host resolved it, the way a link to it opens.
-    const onOpenWith = (event: Event) => {
-      const detail = (event as CustomEvent<AppOpenWithDetail>).detail
-      if (!detail) return
-      const { chatId: shownIn, from } = openWithPlace(detail, folderOf)
-      bringUp(shownIn, (chatId) => askChat(chatId, { itemId: detail.itemId, opener: { ...detail, chatId }, ...(from ? { from } : {}) }), true)
-    }
-    // A card's Open action names a chat: it comes up, and its panel opens the App (ChatAreaPanel takes it).
-    const onOpenInChat = (event: Event) => {
-      const detail = (event as CustomEvent<AppOpenInChatDetail>).detail
-      const named = detail?.chatId ?? activeChatIdRef.current
-      if (!named || !detail) return
-      const token = getRendererAccessToken()
-      if (!token) { toast(t('groupFile.notInGroup'), 'error'); return }
-      void resourceChatIdOf(token, named, user.id)
-        .then((chatId) => {
-          return bringUp(chatShowingFile(named, chatId, folderOf), (id) => askChat(id, { app: detail.extensionId, ...(detail.from && id === named ? { from: detail.from } : {}) }), true)
-        })
-        .catch((error: unknown) => toast(error instanceof Error ? error.message : String(error), 'error'))
-    }
-    window.addEventListener(APP_COMPOSE_EVENT, onCompose)
-    window.addEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
-    window.addEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
-    window.addEventListener(UI_EVENTS.openApp, onOpenInChat)
-    return () => {
-      window.removeEventListener(APP_COMPOSE_EVENT, onCompose)
-      window.removeEventListener(APP_OPEN_WITH_EVENT, onOpenWith)
-      window.removeEventListener(APP_OPEN_IN_CHAT_EVENT, onOpenInChat)
-      window.removeEventListener(UI_EVENTS.openApp, onOpenInChat)
-    }
-  }, [focusComposerForUserEntry, mobile, openOwnedAgent, openChatTarget, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, user.id])
+  useEffect(() => bindShellAppEvents({
+    activeChatIdRef, focusComposerForUserEntry, openOwnedAgent, openChatTarget,
+    readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, ownerId: () => user.id,
+  }), [focusComposerForUserEntry, mobile, openOwnedAgent, openChatTarget, readChats, writeDraft, setDraftAttachments, setDraftQuote, setDraftWhisper, t, toast, user.id])
 
 
   // 选中变化 ⇒ shell 让位(收草稿面、移动壳下钻)。这条集中反应兜住只写得到 store 的入口(App 层的宿主),
