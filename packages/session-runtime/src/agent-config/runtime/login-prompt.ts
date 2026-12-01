@@ -140,7 +140,7 @@ export class LoginOutputReader {
 }
 
 /** 输出停在哪个「要输入」的提示上;没有就 null。 */
-export function activePrompt(text: string): string | null {
+function activePrompt(text: string): string | null {
   const lines = text.split('\n').map((line) => line.trim());
   while (lines.length > 0 && !lines.at(-1)) lines.pop();
   const last = lines.at(-1);

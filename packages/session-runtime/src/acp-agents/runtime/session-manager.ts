@@ -257,7 +257,7 @@ export interface HistoryPage {
  * ❌ 不允许在没有系统通道时"退回"塞进用户消息：那会让「这条会话的 agent 没收到平台块」这件事
  * 以「用户消息里多了 8000 字」的形态存活下去，看着正常、无人报错。
  */
-export function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, unknown> } {
+function sessionOpenMeta(input: AcpStartInput): { _meta?: Record<string, unknown> } {
   // ⚠️ 走用户级载体的那一份(behavior `agent-context-injection` 的 ③)**不进这里**。
   //    同一段字节只去一个地方:进了 `_meta` 又进首轮 = 一场会话里说两遍;两边都不进 = 静默
   //    没送到。路由位就是为了让这件事只有一种可能。

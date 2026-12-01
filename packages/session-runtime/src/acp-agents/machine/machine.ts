@@ -667,7 +667,7 @@ export function isPromptReady(lifecycle: SessionLifecycle): boolean {
   return lifecycle === 'ready';
 }
 
-export function projectSessionState(
+function projectSessionState(
   s: SessionMachineState,
   activeTurnId: string | null,
 ): SessionState {

@@ -35,7 +35,7 @@ const ANSI_PATTERN = /\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)
  * 一趟登录 / 一份读数的键 —— 「哪一家 × 哪个程序」(#6335)。主程序就是 providerId 本身
  * (与改之前逐字节一致);伴随程序另占一格,两个程序的登录进程与读数互不顶替。
  */
-export function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
+function authKey(providerId: string, program: string | undefined, connectionId?: string): string {
   const key = program === undefined ? providerId : `${providerId}\u0000${program}`;
   return connectionId ? `${key}\u0000connection:${connectionId}` : key;
 }
