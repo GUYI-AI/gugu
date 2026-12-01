@@ -30,3 +30,6 @@ export async function historyReading(since: number, until: number): Promise<{ po
 export function captureReading(seconds: number): Promise<ResourceCapture> {
   return captureStretch(seconds);
 }
+
+/** The three readings together, as a device's perf.* actions read them (main hands this to its device actions). */
+export const resourceReadings = { snapshot: currentReading, history: historyReading, capture: captureReading };

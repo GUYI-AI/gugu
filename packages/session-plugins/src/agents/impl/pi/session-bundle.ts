@@ -10,10 +10,11 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionModelCapability,
-  SessionPromptBlocks,
   SessionpageSessionSurface,
 } from '@gugu/session-core/agents/plugins';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization, sessionMcpStdioEnv } from '../../helpers/session-mcp';
+import { definedEnv } from '../../helpers/session-bundle-env';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import {
   GUGU_PI_AUTONOMY_ENV,
   GUGU_PI_MCP_SERVERS_ENV,
@@ -308,17 +309,11 @@ export const piSessionBundleDescriptor = {
   //   出处 earendil-works/pi@d981de1229ef899957bbe968bc8dcda02a21f477。
 } satisfies SessionBundleDescriptor;
 
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
 function childEnv(
   bundle: SessionCapabilityBundle,
   promptValue: string
 ): Record<string, string> {
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   const stdioEnvRefs = new Set(
     bundle.mcpServers.flatMap((server) =>
       server.transport === 'stdio' ? Object.values(server.env ?? {}) : []

@@ -10,7 +10,7 @@ import {
 } from '@gugu/session-core/deps/runtime';
 import { clearResolvedPathCache } from '@main/core/sessions/impl/resolve-agent-executable';
 import { clearRuntimeVersionProbeCache } from '@main/core/agents/session-runtime-compatibility';
-import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-run-context';
+import { resolveLocalAgentSpawnEnv } from '@main/core/agents/agent-spawn-env';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { setGitExecutableOverride } from '@main/core/utils/exec';
 import { log } from '@main/lib/logger';

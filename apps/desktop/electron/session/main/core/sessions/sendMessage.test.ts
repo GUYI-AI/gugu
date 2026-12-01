@@ -40,6 +40,11 @@ vi.mock('@main/core/projects/utils', () => ({
     ? { sessions: { sendMessage: state.accept } }
     : null,
 }));
+vi.mock('@main/core/projects/resolve-session', () => ({
+  resolveSession: () => state.sessionAvailable
+    ? { sessions: { sendMessage: state.accept } }
+    : null,
+}));
 
 vi.mock('@main/db/client', async () => {
   const { sessions } = await import('@main/db/schema');

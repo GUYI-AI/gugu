@@ -202,6 +202,13 @@ export interface SessionpagePlatformHooks {
   onHostResume(): Promise<void>
 }
 
+/** The composer's catalog with the session's own saved selection (`sessionPlatformModel`): the catalog IPC channel and `catalog` below. */
+export function sessionpageSelectionCatalog(
+  input: Omit<Parameters<typeof sessionpagePlatformCatalog>[0], 'sessionSelectionResolver'>,
+): ReturnType<typeof sessionpagePlatformCatalog> {
+  return sessionpagePlatformCatalog({ ...input, sessionSelectionResolver: sessionPlatformModel })
+}
+
 export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDeps): SessionpagePlatformHooks {
   const env = deps.env ?? process.env
   const { provisionDeps } = deps
@@ -338,10 +345,9 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
   return {
     acpPlatformModel,
 
-    catalog: (input) => sessionpagePlatformCatalog({
+    catalog: (input) => sessionpageSelectionCatalog({
       ...input,
       authProvider: authProvider(),
-      sessionSelectionResolver: sessionPlatformModel,
       env,
     }),
 

@@ -1,7 +1,7 @@
 import type { ConnectionStatus } from '@/session/shared/issue-providers'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { assistantAccountDisplayName } from '../assistant/assistant-app-connections'
-import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from './connection-metadata'
+import type { ConnectionMetadataItem, ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 /** Saved does not mean verified. Pending operations suppress old health observations. */
 export function connectionMetadataView(items: IntegrationMetadata[], rows: ConnectionMetadataItem[], snapshot: ConnectionMetadataSnapshot) {

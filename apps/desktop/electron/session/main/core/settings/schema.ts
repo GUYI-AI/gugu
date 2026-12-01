@@ -296,23 +296,4 @@ export const APP_SETTINGS_SCHEMA_MAP = {
   changesViewMode: changesViewModeSchema,
 } as const;
 
-export const appSettingsSchema = z.object({
-  autoReviewModel: autoReviewModelSchema,
-  contextThresholds: contextThresholdsSchema,
-  localProject: localProjectSettingsSchema,
-  project: projectSettingsSchema,
-  sessions: sessionSettingsSchema,
-  defaultAgent: defaultAgentSchema,
-  newSessionMemory: newSessionMemorySchema,
-  dataImport: dataImportSettingsSchema,
-  keyboard: keyboardSettingsSchema,
-  notifications: notificationSettingsSchema,
-  devicePreferences: devicePreferencesSchema,
-  openIn: openInSettingsSchema,
-  interface: interfaceSettingsSchema,
-  terminal: terminalSettingsSchema,
-  browserPreview: browserPreviewSettingsSchema,
-  browser: browserSettingsSchema,
-  resourceMonitor: resourceMonitorSettingsSchema,
-  changesViewMode: changesViewModeSchema,
-});
+export const appSettingsSchema = z.object(APP_SETTINGS_SCHEMA_MAP);

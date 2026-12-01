@@ -73,6 +73,8 @@ import { serverNow } from '@gugu/core/shared/serverClock'
 
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
+import { releaseCustomModelForwarders } from '../session/main/core/agents/custom-model-forwarder'
+import { releaseConversionRouters } from '../session/main/core/agents/conversion-routers'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
   type ClaudeReviewRunContext,
@@ -2223,6 +2225,9 @@ function canOutliveHost(sessionId: string, held: { credentialRoute?: string; set
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {
+  // The local custom-model forwarders and conversion routers go with the host (a second call finds nothing to stop).
+  releaseCustomModelForwarders()
+  releaseConversionRouters()
   // 只有终端会话能活在 tmux 里;凭据或文件由宿主供给(取票 route / 回环代理 / 宿主写的 0600 文件)的会话,
   // 宿主一走就断粮,而那些文件下次启动会被收尸 ⇒ 不保留。
   // `liveDetachedSessions` 为 null = 读不出 tmux:候选全部保留、标 detached,交给下次启动判定 ——

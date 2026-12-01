@@ -9,6 +9,7 @@ import type {
 import { PLATFORM_NOT_WIRED } from '@gugu/session-core/agents/plugins';
 import { resolveDeclaredPermissionMode } from '@gugu/session-core/acp';
 import { sessionPromptText } from '../../helpers/session-bundle';
+import { definedEnv, dropRemoteMcpAuthorizationEnv } from '../../helpers/session-bundle-env';
 import { sessionMcpProtocolServers } from '../../helpers/session-mcp';
 import { KIRO_PERMISSION_MODES, KIRO_POLICY_PRESETS } from './permission-modes';
 
@@ -88,9 +89,7 @@ export function materializeKiroSessionBundle(
   if (ctx.surface !== 'acp') {
     throw new Error(`Kiro session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
+  const env = definedEnv(bundle.env);
   // Same resolution as the registry's terminal path: the nearest tier that is not looser, or refuse to start.
   const wanted = bundle.autonomy?.permissionMode;
   const tier = wanted ? resolveDeclaredPermissionMode(wanted, KIRO_PERMISSION_MODES) : undefined;
@@ -99,9 +98,7 @@ export function materializeKiroSessionBundle(
 
   const prompt = sessionPromptText(bundle.promptBlocks);
   // The token travels in the ACP entry's header, not in the adapter's environment.
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-  }
+  dropRemoteMcpAuthorizationEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   return {
     argsAppend: [],

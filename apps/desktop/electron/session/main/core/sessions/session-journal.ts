@@ -11,6 +11,7 @@ import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { keepNativePromptReceipts } from './native-prompt-receipts';
+import { keyedSerialQueue } from './keyed-serial-queue';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): what no agent record
@@ -48,14 +49,7 @@ export function journalLineId(turn: Pick<TranscriptTurn, 'id' | 'startedAt'>): s
   return `${turn.id}@${turn.startedAt ?? 0}`;
 }
 
-const tails = new Map<string, Promise<unknown>>();
-function queued<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-  const next = (tails.get(sessionId) ?? Promise.resolve()).then(task, task);
-  const tail = next.then(() => undefined, () => undefined);
-  tails.set(sessionId, tail);
-  void tail.then(() => { if (tails.get(sessionId) === tail) tails.delete(sessionId); });
-  return next;
-}
+const queued = keyedSerialQueue();
 
 /** The journal exists (empty if nothing was written yet), so a reader can tail it from the start. */
 export async function ensureJournal(sessionId: string): Promise<void> {

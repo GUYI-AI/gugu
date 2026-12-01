@@ -30,7 +30,7 @@ export function startNativeCodexHistoryRelocation(home: ResolvedAgentHome | null
     const { relocateNativeCodexHistory, readNativeHistoryLedger } = await import('@gugu/session-plugins/agents/codex-history');
     if ((await readNativeHistoryLedger(home))?.complete) return;
     const [{ resolveLocalAgentCli }, { resolveLocalAgentSpawnEnv }] = await Promise.all([
-      import('@main/core/acp/transport/local-acp-process-host'), import('./agent-run-context'),
+      import('@main/core/acp/transport/local-agent-cli'), import('./agent-spawn-env'),
     ]);
     await ensureAgentDependenciesProbed(localDependencyManager);
     const [cli, env] = await Promise.all([resolveLocalAgentCli('codex', 'primary'), resolveLocalAgentSpawnEnv('codex', 'version-probe')]);

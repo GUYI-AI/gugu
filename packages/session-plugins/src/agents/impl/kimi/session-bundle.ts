@@ -18,7 +18,6 @@ import type {
   SessionCapabilityBundle,
   SessionMaterialization,
   SessionMaterializationContext,
-  SessionPromptBlocks,
   TomlOverlay,
 } from '@gugu/session-core/agents/plugins';
 import {
@@ -26,6 +25,7 @@ import {
   sessionMcpAuthorization,
   sessionMcpStdioConfig,
 } from '../../helpers/session-mcp';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
 /** 这一家在 registry 里的 id —— 独立 home 的目录名跟着它走。 */
 const KIMI_PROVIDER_ID = 'kimi';
@@ -914,16 +914,14 @@ function renderKimiAgentFile(prompt: string): string {
 
 const promptKeys = ['platform', 'identity'] as const;
 
-/**
+/*
+ * `renderPromptBlocks`(helpers/session-prompt-blocks.ts)
  * ⚠️ 只取 `platform` 与 `identity`，**不取 `threadBootstrap`**：agent 档在**会话创建时**
  *    读一次，之后 kimi 把它快照进会话记录、续跑时原样还原（0.39.0 的
  *    `agentProfileCatalog` + `restoreSnapshot`）。而 `threadBootstrap` 是「该 thread 最近
  *    那几十条历史」，每条消息都在变 —— 放进一份只读一次的档里，等于把一份**会一直过期**
  *    的历史钉死在系统提示词里。与 codex `@@@app-server` 那条同一个道理。
  */
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 type AgentFileDelivery = {
   artifact: GeneratedArtifact;

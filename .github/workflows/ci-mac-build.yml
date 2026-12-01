@@ -7,6 +7,10 @@ on:
         description: Original changes decision; never grants runner access.
         required: true
         type: string
+      native-required:
+        description: Original changes decision for native code; never grants runner access.
+        required: true
+        type: string
 permissions:
   contents: read
 env:
@@ -84,4 +88,8 @@ jobs:
       # The renderer and Electron bundles are platform-independent and built by the Linux desktop job.
       - run: pnpm build:vendor
       - run: pnpm rebuild:native
+      # No other job compiles the Swift mac helper; compile it once, for the runner's architecture.
+      - name: Compile the Swift mac helper
+        if: ${{ inputs.native-required == 'true' }}
+        run: node scripts/build/build-mac-native.mjs
     if: ${{ inputs.build-required == 'true' }}

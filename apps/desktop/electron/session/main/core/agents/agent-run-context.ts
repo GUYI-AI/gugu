@@ -1,7 +1,6 @@
 import { nativeClaudeReviewEnv } from '@gugu/session-core/models/auto-review-source';
 import type { AgentRunContext } from '@gugu/session-core/agents/agent-run-context';
-import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
-import { harnessPinnedEnv } from '@gugu/session-core/agents/plugins';
+import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
 import type { AgentProgramRole } from '@gugu/session-core/deps/runtime';
 import { agentProgramFor } from '@gugu/session-core/deps/runtime';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
@@ -9,6 +8,8 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
+
+export { resolveLocalAgentSpawnEnv } from './agent-spawn-env';
 
 /**
  * 「这一家跑起来是什么样」—— 本机的**唯一**算法(#5702)。
@@ -136,45 +137,12 @@ export async function resolveLocalAgentRunContext(
 }
 
 /**
- * 只要「这一家跑起来带什么环境」的那一半,**不解析跑哪一份**(#5702)。
- *
- * 给依赖体检用:它的活就是问某一个绝对路径上的二进制「你是哪个版本」,路径由它自己定。
- * ⚠️ 这里不能改成调 `resolveLocalAgentRunContext` —— 那会去解析可执行文件,而解析器要问
- * 依赖管理器,于是体检 → 算环境 → 解析 → 体检,自己咬自己。
- */
-export async function resolveLocalAgentSpawnEnv(
-  providerId: string,
-  purpose?: 'version-probe',
-): Promise<Record<string, string>> {
-  const [settings, configRootEnv] = await Promise.all([
-    readProviderSettings(providerId),
-    resolveAgentHomeEnv(providerId, purpose),
-  ]);
-  return composeAgentSpawnEnv(
-    {
-      cli: { kind: 'unresolved', message: 'env-only' },
-      env: buildAgentEnv({
-        agentApiVars: true,
-        includeShellVar: true,
-        providerVars: settings?.env ?? {},
-      }),
-      configRootEnv,
-      // 体检问的是「会话里跑起来的是哪一版」—— copilot 关了自更新就不再挑缓存里更新的那份,
-      // 探针不带同一格就会报出一个会话根本不跑的版本。
-      pinnedEnv: pinnedEnv(providerId),
-      extraArgs: [],
-    },
-    {}
-  );
-}
-
-/**
  * 解析失败不抛:它作为 `unresolved` 带着解析器自己的诊断原文进 worker,由调用边界照常报出 ——
  * 与从前 worker 自己找不到时用户看到的是同一条路,只是消息换成了真正的原因。
  */
 async function resolveCli(providerId: string, role: AgentProgramRole): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
-  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-acp-process-host');
+  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
   try {
     return { kind: 'resolved', path: await resolveLocalAgentCli(providerId, role) };
   } catch (error) {
@@ -182,26 +150,7 @@ async function resolveCli(providerId: string, role: AgentProgramRole): Promise<A
   }
 }
 
-/**
- * ⚠️ 动态 import。设置那条链在加载时就会把整个 settings / plugin-registry 栈拽进来,
- *    而这个模块被 ACP transport 静态引用 —— 静态引会让一批只测路由的单测崩在 registry 的
- *    部分 mock 上(与 `harness-model-catalog.ts` 抬头记的是同一个坑)。
- */
-async function readProviderSettings(
-  providerId: string
-): Promise<{ env?: Record<string, string>; extraArgs?: string } | undefined> {
-  const { providerOverrideSettings } = await import(
-    '@main/core/settings/provider-settings-service'
-  );
-  return providerOverrideSettings.getItem(providerId);
-}
-
 function parseExtraArgs(value: string | undefined): string[] {
   if (!value?.trim()) return [];
   return value.trim().split(/\s+/);
-}
-
-/** Env the descriptor pins for this harness: self-update off (#6186), vendor data off. argv-only channels reach the terminal leg from the same declaration. */
-function pinnedEnv(providerId: string): Record<string, string> {
-  return { ...harnessPinnedEnv(getPlugin(providerId).capabilities.sessionBundle) };
 }

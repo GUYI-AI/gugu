@@ -117,6 +117,9 @@ vi.mock('@main/core/projects/utils', () => ({
   resolveWorkspace: (_projectId: string, workspaceId: string) => mocks.workspaces.get(workspaceId),
   resolveSession: (_projectId: string, sessionId: string) => mocks.mounted.get(sessionId) ?? null,
 }));
+vi.mock('@main/core/projects/resolve-session', () => ({
+  resolveSession: (_projectId: string, sessionId: string) => mocks.mounted.get(sessionId) ?? null,
+}));
 vi.mock('@main/core/projects/project-manager', () => ({
   projectManager: { getProject: (projectId: string) => (mocks.openProjects.has(projectId) ? { settings: {} } : null) },
 }));
