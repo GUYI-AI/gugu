@@ -4,6 +4,7 @@ import type { QuestionAnswer, SessionpageSessionRespondResult } from '@gugu/sess
 import { parseQuestionAnswers, questionAnswerText } from '@gugu/session-core/session-record/question-answer'
 import { platform } from '../platform'
 import { chatDb } from './supabase'
+import { remoteQuestionResponder } from './questionCardRemote'
 
 /**
  * gugu-dev#181 ⑨: the owner answers an agent's question card in its group by replying to it — a pick on the card is
@@ -20,7 +21,7 @@ export async function answerQuestionCard(card: QuestionCard, text: string): Prom
     conversationId: card.sessionId, itemId: card.questionId, kind: 'question' as const, answers: questionCardAnswers(card, text), by: 'desktop',
   }
   const here = (await platform.getLocalDeviceSelfSnapshot?.())?.device_id ?? null
-  if (here !== card.deviceId) return (await import('@/components/session-watch/sessionpage-rpc')).respondToSettlement(card.deviceId, input)
+  if (here !== card.deviceId) return remoteQuestionResponder()(card.deviceId, input)
   const { rpcOn } = await import('@/session/renderer/lib/ipc')
   const result = await rpcOn(null).sessionTimeline.sessionRespond(input)
   if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code })
