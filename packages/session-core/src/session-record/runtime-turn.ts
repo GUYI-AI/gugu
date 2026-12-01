@@ -123,9 +123,8 @@ export function identityKeys(turn: Pick<TranscriptTurn, 'items'>): Set<string> {
     if (item.toolCallId) keys.add(`tool:${item.toolCallId}`);
     if (item.kind === 'compaction' && item.compactionId) keys.add(`compaction:${item.compactionId}`);
     if ((item.kind === 'message' || item.kind === 'thinking') && item.id) {
-      const native = item.role === 'user' ? item._meta?.guguNativeMessageId : undefined;
-      // The turn id in an item id differs between the runtime and a record; the message id does not.
-      const own = typeof native === 'string' ? native : ownMessageId(item as { kind: string; id: string });
+      // The turn id in an item id differs between the runtime and a record; the agent's message id does not.
+      const own = ownMessageId(item);
       if (own) keys.add(`message:${own}`);
       const receipt = item.role === 'user' ? item._meta?.[HOST_PROMPT_HASH] : undefined;
       if (typeof receipt === 'string') keys.add(`receipt:${receipt}`);

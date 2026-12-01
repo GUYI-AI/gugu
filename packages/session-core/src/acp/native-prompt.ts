@@ -77,13 +77,15 @@ export function indexNativePrompts(messages: Iterable<{ kind: string; role?: str
 export type PromptTurn = { turn: string; referenceId: string; opened: boolean };
 
 /**
- * The id a message or thinking item carries as its agent numbered it: what follows `:message:` / `:thinking:` in its
- * item id (`ids.ts`), unless the reducer made it up (`auto:`). A runtime's user message is numbered by the host; the
- * agent's id for it is `guguNativeMessageId`.
+ * The id the agent itself gave a message or thinking item: on a user message, the id the agent returned for it
+ * (`guguNativeMessageId`) when it has one; else what follows `:message:` / `:thinking:` in the item id (`ids.ts`),
+ * unless the reducer made it up (`auto:`). A runtime's user message without one is numbered by the host alone.
  */
-export function ownMessageId(item: { kind: string; id?: string }): string | undefined {
-  if ((item.kind !== 'message' && item.kind !== 'thinking') || !item.id) return undefined;
-  const own = /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1];
+export function ownMessageId(item: { kind?: string; id?: string; role?: string; _meta?: Record<string, unknown> }): string | undefined {
+  if (item.kind !== 'message' && item.kind !== 'thinking') return undefined;
+  const native = item.role === 'user' ? item._meta?.guguNativeMessageId : undefined;
+  if (typeof native === 'string' && native) return native;
+  const own = item.id ? /^.*?:(?:message|thinking):(.+)$/.exec(item.id)?.[1] : undefined;
   return own && !own.startsWith('auto:') ? own : undefined;
 }
 
@@ -103,8 +105,9 @@ export function indexPromptTurns(turn: { id: string; referenceId?: string; items
     if (item.kind === 'message' && item.role === 'user') {
       const digest = item._meta?.[HOST_PROMPT_HASH];
       const native = item._meta?.guguNativeMessageId;
-      if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) {
-        out.push({ digest, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
+      const receipt = typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest) ? { digest } : {};
+      if ('digest' in receipt || typeof native === 'string') {
+        out.push({ ...receipt, ...(typeof native === 'string' ? { native } : {}), link: { turn: turn.id, referenceId: turn.referenceId, opened } });
       }
       opened = false;
       continue;
