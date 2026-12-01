@@ -35,7 +35,7 @@ import { createAppFork, prepareForkVariant } from './app-forks';
 import { extensionVariants, removeExtensionVariant, prepareVariant, switchExtensionVariant } from './extension-variants';
 import { installPrepared, notGivenNoteOf } from './install-prepared';
 import { resolvesInside } from './path-containment';
-import { readExtensionSkills } from '../../../../extension-session-mcp';
+import { readExtensionSkills } from './extension-skills';
 import { appLine, skillLine, skillUseLine } from '../../../../extension-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, EXTENSION_ARCHIVE_SUFFIX, packExtensionArchive, packInstalledExtension, unpackExtensionArchive } from './extension-archive';
 import type { CloudExtensionMarket, CloudMarketListing } from './market-catalog';

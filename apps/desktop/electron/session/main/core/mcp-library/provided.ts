@@ -7,7 +7,7 @@ import { libraryMcpToolOf, type LibraryMcpCheck, type LibraryMcpProvided, type L
 import { GUGU_MCP_SERVER_NAME } from '../../../../mcp/gugu-mcp-name.mjs';
 import { guguMcpTools } from '../../../../acp-engine-utils';
 import { listConnectedTools } from '../../../../integration-mcp-bridge';
-import { extensionServerName } from '../../../../extension-session-mcp';
+import { extensionServerName } from '../extensions/extension-skills';
 import { extensionPrograms } from '../extensions/extension-programs';
 import { extensionsService } from '../extensions/extensions-root';
 import { connectedSessionIntegrations } from '../integrations/session-integrations';
