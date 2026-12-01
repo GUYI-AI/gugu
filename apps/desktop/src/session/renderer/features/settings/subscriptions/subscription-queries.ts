@@ -12,7 +12,7 @@ export const SUBSCRIPTIONS = 'subscriptions';
  * 新建任务里的面板读的是同一份(product spec「在哪」),❌ 各问各的。机器 null = 这台。
  */
 
-export const SUBSCRIPTION_STALE_MS = 30_000;
+const SUBSCRIPTION_STALE_MS = 30_000;
 type Machine = string | null;
 
 async function readPlan(machine: string | null, providerId: string): Promise<SubscriptionPlanReading> {
@@ -90,7 +90,7 @@ export const connectionAvailability = replica({
 });
 
 /** Explicit refresh retains original figures and their timestamp if a vendor request fails. */
-export async function refreshConnectionUsage(machine: Machine, providerId: string, connectionId: string): Promise<void> {
+async function refreshConnectionUsage(machine: Machine, providerId: string, connectionId: string): Promise<void> {
   const target = subscriptionUsage.at(machine, providerId, connectionId);
   const previous = subscriptionUsage.peek(machine, providerId, connectionId);
   try { target.set(await readUsage(machine, providerId, true, connectionId)); }

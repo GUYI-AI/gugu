@@ -58,7 +58,7 @@ export type ShellVoiceHandler = {
 /** How long `start` waits for this window to know the assistant (the context component mounting and reading its home). */
 export const CONTEXT_WAIT_MS = 3_000;
 /** At most this often the App hears the recorder (its level meter ticks at the recorder's 100 ms anyway). */
-export const FORWARD_INTERVAL_MS = 100;
+const FORWARD_INTERVAL_MS = 100;
 const MAX_JOBS = 50;
 const IDLE_RECORDER: AppVoiceRecorder = { phase: 'idle', elapsedMs: 0, level: 0, silentMs: 0, error: null };
 const REASONS = new Set<string>(APP_VOICE_FAILURE_REASONS);

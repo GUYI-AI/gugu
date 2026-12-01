@@ -30,7 +30,7 @@ takeLegacyLocalStorage(
   (_, raw) => writeInterface(TEMPLATE_SECTION_COLLAPSED_KEY, JSON.parse(raw) === true || undefined),
 );
 
-export interface CreateAutomationViewProps {
+interface CreateAutomationViewProps {
   onClose: () => void;
   onSaved?: (automation: Automation) => void;
   initialTemplate?: BuiltinAutomationTemplate;

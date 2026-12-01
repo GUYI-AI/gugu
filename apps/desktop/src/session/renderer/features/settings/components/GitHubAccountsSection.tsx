@@ -242,7 +242,7 @@ function GitHubAccountRow({
   );
 }
 
-export function DefaultGitHubAccountBadge({ login }: { login: string }) {
+function DefaultGitHubAccountBadge({ login }: { login: string }) {
   const { translate } = useSessionMessages();
   return (
     <Tooltip>

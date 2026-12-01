@@ -9,7 +9,7 @@ import type { SearchChip } from './search-session'
 import { useIdentities, useSelfId } from './use-global-search'
 
 /** The scope being typed at the end of the box: `from:` or `in:` and what follows it so far. */
-export type ScopeToken = { key: 'from' | 'in'; partial: string; start: number }
+type ScopeToken = { key: 'from' | 'in'; partial: string; start: number }
 
 /** One row the panel offers for a `from:` / `in:` being typed; picking it becomes `chip`. */
 export type ScopeCandidate = { id: string; name: string; userId: string; chatId: string | null; chip: SearchChip }

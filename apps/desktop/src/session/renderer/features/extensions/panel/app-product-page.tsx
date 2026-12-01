@@ -576,7 +576,7 @@ function longDate(iso: string, locale: string): string {
 }
 
 /** 截图的语言(manifest 的 defaultLocale)不是界面语言时,那种语言用界面语言怎么叫;是同一种就是 null。 */
-export function screenshotsLanguage(manifest: Pick<ExtensionManifest, 'defaultLocale'>, locale: string): string | null {
+function screenshotsLanguage(manifest: Pick<ExtensionManifest, 'defaultLocale'>, locale: string): string | null {
   const language = manifest.defaultLocale.split('-')[0]!;
   if (language === locale.split('-')[0]) return null;
   try {

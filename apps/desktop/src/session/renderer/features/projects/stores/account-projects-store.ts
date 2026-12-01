@@ -10,13 +10,13 @@ import { log } from '@renderer/utils/logger';
 import { groupRowOrder } from './project-group-layout';
 import { readCachedAccountProjects, writeCachedAccountProjects } from './account-projects-cache';
 
-export type AccountProjectsStatus = 'loading' | 'ready' | 'error';
+type AccountProjectsStatus = 'loading' | 'ready' | 'error';
 
 /**
  * 这一端的本地项目表(桌面 = projectManager,别的机器上的项目按 machineOf 认机器;这台电脑 = null)。
  * 由持有项目表的一方接上(AppState);手机没有项目表,只用 projectOfLocal(id, 机器)。
  */
-export type LocalProjects = {
+type LocalProjects = {
   projects: ReadonlyMap<string, { createdAt?: string | null }>;
   machineOf(projectId: string): string | null;
   connected(deviceId: string): boolean;

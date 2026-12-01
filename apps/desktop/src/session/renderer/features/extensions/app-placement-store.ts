@@ -2,7 +2,7 @@ import { action, makeObservable, observable } from 'mobx';
 import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
 
 /** 一个 App 摆在哪条会话里:那条会话页(项目 + 会话)。 */
-export interface AppPlacement {
+interface AppPlacement {
   projectId: string;
   sessionId: string;
 }

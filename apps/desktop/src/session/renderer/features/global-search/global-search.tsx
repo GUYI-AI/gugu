@@ -66,7 +66,7 @@ function formatWhen(iso: string): string {
  * Go to where a hit was said: a chat message through its conversation link, a task turn through the task's reveal;
  * `beside` (a Ctrl/Cmd pick) puts a task beside what the screen view shows (a message opens in its conversation).
  */
-export function openHit(hit: SearchHit, words = '', beside = false): void {
+function openHit(hit: SearchHit, words = '', beside = false): void {
   if (hit.kind === 'message') { askFlashWords(hit.messageId, words); followLink(conversationLink(hit.chatId, hit.messageId)); return }
   askTaskReveal(hit.taskId, messageQuoteLink({ kind: 'session', sessionId: hit.taskId, itemId: hit.itemId }))
   followLink({ kind: 'session', sessionId: hit.taskId, projectId: hit.projectId, ...(beside ? { beside: true as const } : {}) })

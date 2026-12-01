@@ -18,7 +18,7 @@ type WorkspaceRecentItem = {
   remove: () => void;
 };
 
-export function BrowserWorkspaceStartPage({ actions, recent }: {
+function BrowserWorkspaceStartPage({ actions, recent }: {
   actions: readonly WorkspacePanelAction[];
   recent: readonly WorkspaceRecentItem[];
 }) {

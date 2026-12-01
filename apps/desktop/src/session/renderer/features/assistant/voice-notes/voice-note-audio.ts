@@ -3,7 +3,7 @@
 
 const TARGET_RATE = 16_000;
 
-export async function decodeToMono16k(blob: Blob): Promise<Float32Array> {
+async function decodeToMono16k(blob: Blob): Promise<Float32Array> {
   const context = new OfflineAudioContext(1, TARGET_RATE, TARGET_RATE);
   const decoded = await context.decodeAudioData(await blob.arrayBuffer());
   if (decoded.numberOfChannels === 1) return decoded.getChannelData(0);
@@ -15,7 +15,7 @@ export async function decodeToMono16k(blob: Blob): Promise<Float32Array> {
   return mono;
 }
 
-export function encodeWav(samples: Float32Array, sampleRate = TARGET_RATE): Uint8Array {
+function encodeWav(samples: Float32Array, sampleRate = TARGET_RATE): Uint8Array {
   const bytes = new Uint8Array(44 + samples.length * 2);
   const view = new DataView(bytes.buffer);
   const ascii = (offset: number, text: string) => {

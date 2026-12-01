@@ -31,7 +31,7 @@ import { PaneLayoutProvider, usePaneLayoutContext } from './pane-layout-context'
 import { PaneLayoutStore, type PaneLayoutStoreOptions } from './pane-layout-store';
 import type { TabPersistenceAdapter } from './persistence';
 
-export interface TabViewFactoryOptions {
+interface TabViewFactoryOptions {
   /**
    * Called once per `createPaneLayoutStore` invocation to create the
    * feature-specific persistence adapter. Absent means no persistence.

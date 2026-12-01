@@ -40,7 +40,7 @@ export interface ExtensionViewClaim {
 }
 
 /** 一张常驻页:哪个 App 的哪一类 tab,住在哪个地方。 */
-export interface ExtensionResidentPage {
+interface ExtensionResidentPage {
   key: string;
   kind: string;
   /** 群、每任务一份的任务或 App;文件页再带文件的 id。页的一生不变。 */
@@ -51,7 +51,7 @@ export interface ExtensionResidentPage {
 }
 
 /** 每个 App 最多留几张没人看的常驻页(有格正认领着的不算,也从不销毁)。 */
-export const RESIDENT_PAGES_KEPT = 3;
+const RESIDENT_PAGES_KEPT = 3;
 
 /** Stable page identity within its host-owned resource container and navigation context. */
 export function residentPlace(target: { chatId?: string; sessionId?: string; tabId?: string; perSession?: boolean; itemId?: string; snapshot?: number }): string {
