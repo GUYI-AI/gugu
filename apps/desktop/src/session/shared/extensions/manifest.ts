@@ -375,10 +375,6 @@ export const EXTENSION_CAPABILITIES = [
   'assistant:status',
   'assistant:open',
   'assistant:rename',
-  // #1925 (API 46) When that same conversation is the person's private chat with their own assistant: the work it handed out
-  // (`gugu.bindings.work` / `onWorkChanged`, each row as the built-in list draws it) and, in a click, one task's conversation
-  // drawn by the host in the App's panel (`openWork` / `closeWork`): the App sees none of that conversation.
-  'chat:work',
   // That same personal assistant's voice-note recorder (#1927, API 47): the host records from the microphone when the
   // person clicks in the App; the App drives it and hears its state, never the audio (`gugu.voiceNote`).
   'chat:voice-notes:record',

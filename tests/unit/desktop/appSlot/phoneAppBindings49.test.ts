@@ -7,7 +7,6 @@ import { PHONE_ASSISTANT_SCREENS, PHONE_BINDING_API_VERSION } from '../../../../
 import { APP_PLATFORMS_API_VERSION, appPlatformProblems } from '../../../../apps/desktop/src/session/shared/extensions/app-platforms'
 import { EXTENSION_API_VERSION, parseExtensionManifest, safeParseExtensionManifest, type ExtensionManifest } from '../../../../apps/desktop/src/session/shared/extensions/manifest'
 import { ASSISTANT_SCREENS, type AppAssistantStatus } from '../../../../apps/desktop/src/session/shared/extensions/assistant-binding'
-import type { PushedWorkLedger } from '../../../../apps/desktop/src/session/shared/extensions/work-binding'
 import type { PhoneLayerActions, PhoneLayerShown, PhoneLayerStatus } from '../../../../apps/desktop/src/components/appSlot/phoneAssistantLayer'
 
 /**
@@ -63,15 +62,13 @@ type World = {
   resourceChat: string
   shown: PhoneLayerShown | null
   status: PhoneLayerStatus | null
-  work: PushedWorkLedger | null
-  openWork: { ownerId: string; workId: string; sessionId: string } | null
   snapshot: AssistantPanelSnapshot
   /** Runs inside the next wait: the world changing under a call. */
   during: (() => void) | null
   /** What the phone's picker gives (null: cancelled). */
 }
 let world: World
-const actions = { move: vi.fn(), open: vi.fn(), openWork: vi.fn(), rename: vi.fn(async (_agentId: string, _name: string) => undefined),
+const actions = { move: vi.fn(), open: vi.fn(), rename: vi.fn(async (_agentId: string, _name: string) => undefined),
   confirmRemoval: vi.fn(async (_question: { kind: 'voice-note'; title: string | null }) => true) } satisfies PhoneLayerActions
 const intentListeners = new Set<(intent: AppSurfaceIntent) => void>()
 const drafted: { chatId: string; text: string }[] = []
@@ -121,9 +118,6 @@ function ports(): PhoneBindingPorts {
       actions: () => actions,
       status: () => world.status,
       onStatus: () => () => undefined,
-      work: () => world.work,
-      openWork: () => world.openWork,
-      onWork: () => () => undefined,
       onIntent: (listener) => {
         intentListeners.add(listener)
         return () => { intentListeners.delete(listener) }
@@ -142,7 +136,7 @@ beforeEach(() => {
     account: { token: 't', ownerId: OWNER }, app: install(), assistant: { agentId: AGENT, chatId: CHAT, deviceId: DEVICE },
     conversation: { kind: 'dm', members: [OWNER, AGENT] }, resourceChat: CHAT,
     shown: { ownerId: OWNER, extensionId: ASSISTANT_APP_ID, tabId: 'assistant-layer', section: 'today', hostPage: false },
-    status: { ownerId: OWNER, status: FOUND }, work: null, openWork: null,
+    status: { ownerId: OWNER, status: FOUND },
     snapshot: { version: 1, revision: '9', items: [panelItem('memory', '__collection__', { state: 'ready' }), panelItem('memory', 'notes/a.md', { title: 'A', relativePath: 'notes/a.md', secret: 'x' })], application: [] },
     during: null,
   }
@@ -151,7 +145,6 @@ beforeEach(() => {
   actions.confirmRemoval.mockImplementation(async () => true)
   actions.move.mockReset()
   actions.open.mockReset()
-  actions.openWork.mockReset()
   actions.rename.mockReset()
   drafted.length = 0
   commits.length = 0
@@ -525,21 +518,6 @@ describe('resources, schedules and work on a phone', () => {
     expect(await codeOf(bindings.controlSchedule(ASSISTANT_APP_ID, { name: 'main', operationId: 'op-pause-0001', op: 'pause', scheduleId: `schedule:${SCHEDULE}`, revision: '3' }))).toBe('elsewhere')
     expect(await codeOf(bindings.watchSchedules({ ...PAGE }, { name: 'main', on: true }, () => undefined))).toBe('elsewhere')
     expect(commits).toEqual([])
-  })
-  it('gives the work list by opaque handles and opens a task\'s conversation by one', async () => {
-    const bindings = createPhoneBindings(ports())
-    expect(await bindings.work(ASSISTANT_APP_ID, { name: 'main' })).toEqual({ name: 'main', state: 'unavailable', open: null })
-    world.work = { ownerId: OWNER, assistantId: AGENT, state: 'ready', rows: [{ workId: WORK, sessionId: 'session-secret', title: 'Book', naming: false, status: null, unseen: true, updatedAt: '2026-11-11T10:00:00.000Z' }] }
-    const listed = await bindings.work(ASSISTANT_APP_ID, { name: 'main' })
-    expect(listed).toMatchObject({ state: 'ready', stale: false, open: null, items: [{ title: 'Book', unseen: true }] })
-    expect(JSON.stringify(listed)).not.toMatch(/session-secret|2a000000/)
-    const handle = (listed as { items: { handle: string }[] }).items[0]!.handle
-    expect(handle).toMatch(/^w[A-Za-z0-9_-]{22}$/)
-    await bindings.openWork(ASSISTANT_APP_ID, { name: 'main', handle })
-    expect(actions.openWork).toHaveBeenCalledWith({ workId: WORK, sessionId: 'session-secret' })
-    expect(await codeOf(bindings.openWork(ASSISTANT_APP_ID, { name: 'main', handle: `w${'x'.repeat(22)}` }))).toBe('not-found')
-    world.work = { ...world.work, ownerId: OTHER }
-    expect(await bindings.work(ASSISTANT_APP_ID, { name: 'main' })).toMatchObject({ state: 'unavailable' })
   })
 })
 

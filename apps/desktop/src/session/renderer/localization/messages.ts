@@ -351,7 +351,6 @@ const enUSCoreMessages = {
   'extensions.permissionsAssistantOpen': 'When you click, open setup while you have no assistant, and the setup, migration, close, settings, projects and capabilities pages of your assistant in the conversation you select, or advance its setup',
   'extensions.permissionsAssistantRename': 'Rename your assistant in the conversation you select',
   // #1925 (46): only when that conversation is the person's chat with their own assistant; a task's conversation is drawn by gugu.
-  'extensions.permissionsChatWork': 'See the tasks your assistant handed out, their titles and progress, and show a task\'s conversation in its panel; the App cannot see that conversation',
   // #1927 (47): the host records; the App starts and stops it and draws the bar.
   'extensions.permissionsChatVoiceNotesRecord': 'Record voice notes from your microphone when you click, for your agent in the conversation you select; the App never gets the audio',
   'extensions.unreadBindingChoose': 'Choose conversation',
@@ -1773,7 +1772,6 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'extensions.permissionsAssistantStatus': '尚无助理时，获取你的称呼和开通进度；有助理后，仅获取你选定的会话中你的助理的名称、形象与主题色、运行设备及该设备的名称、开通进度、可连接的应用及各自的连接状态，以及设备、已连接应用、项目和能力的数量；并在应用页面上绘制它的动态形象',
   'extensions.permissionsAssistantOpen': '在你点击时：尚无助理则打开开通页；有助理后，为你选定会话中的助理打开开通、迁移、关闭、设置、项目和能力页面，或推进开通步骤',
   'extensions.permissionsAssistantRename': '重命名你选定会话中的助理',
-  'extensions.permissionsChatWork': '查看你的助理分派的任务（标题和进度），并在其面板中显示某个任务的对话；应用无法查看该对话',
   'extensions.permissionsChatVoiceNotesRecord': '仅在你点击时通过麦克风录制语音笔记，交给你选定的会话中的 agent；应用无法获取录音',
   'extensions.unreadBindingChoose': '选择会话',
   'extensions.unreadBindingSearch': '搜索会话',

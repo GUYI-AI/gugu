@@ -10,7 +10,6 @@ import { OPEN_ASSISTANT_TASK_CHAT, rememberAssistantTaskChat, showAssistantTaskC
 import { assistantSlotKey } from '../../lib/assistantShellBridge'
 import { readShellSlots } from '../../lib/shellSlots'
 import { AssistantTaskChatWindow } from './AssistantTaskChatWindow'
-import {AssistantWorkTaskWindow} from './AssistantWorkTaskWindow'
 import { readRequiredDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
 import { followLink } from '../../lib/guguLinks'
@@ -79,7 +78,6 @@ export function AssistantTaskChatOpener({ visible, desktop = false }: { visible:
   const agent = opened && user && opened.ownerId === user.id ? contacts.find((contact) => contact.id === opened.request.taskAgentId)
     ?? (resolved && resolved.ownerId === user.id && resolved.agent.id === opened.request.taskAgentId ? resolved.agent : null) : null
   if(!visible||!slot)return null
-  if(opened?.request.workId&&user?.id===opened.ownerId)return createPortal(<AssistantWorkTaskWindow ownerId={user.id} request={opened.request}/>,slot)
   if (!agent || !opened) return null
   const close = () => showAssistantTaskChat(null)
   return createPortal(<AssistantTaskChatWindow agent={agent} task={opened.request.task} onClose={close} />, slot)

@@ -25,7 +25,6 @@ import {
   type AppBindingSurface, type AppBoundList, type AppBoundRead, type AppSurfaceIntent, type AppUnreadBinding, type ConversationBindingAction,
 } from '../../session/shared/extensions/unread-binding'
 import type { AppBoundSchedules, AppScheduleReceipt } from '../../session/shared/extensions/bound-schedules'
-import type { AppBindingWork, AppWorkItem, PushedWorkLedger } from '../../session/shared/extensions/work-binding'
 import type { PhoneLayerActions, PhoneLayerShown, PhoneLayerStatus } from './phoneAssistantLayer'
 
 /**
@@ -79,9 +78,6 @@ export interface PhoneBindingPorts {
     actions(): PhoneLayerActions | null
     status(): PhoneLayerStatus | null
     onStatus(listener: () => void): () => void
-    work(): PushedWorkLedger | null
-    openWork(): { ownerId: string; workId: string; sessionId: string } | null
-    onWork(listener: () => void): () => void
     /** What the person asked of the App's page through the layer (`AppSurfaceIntent`), told once. */
     onIntent(listener: (intent: AppSurfaceIntent) => void): () => void
   }
@@ -414,54 +410,6 @@ export function createPhoneBindings(ports: PhoneBindingPorts) {
 
   // ── 46: the assistant's work list (任务) and a task's own conversation ──────────────────────────────────────────
   /** Opaque, per App, account, installation and conversation: a new one of any of them is another handle. */
-  const workHandles = new Map<string, string>()
-  const workHandleOf = (at: Bound, workId: string) => {
-    const key = JSON.stringify([at.handle, workId])
-    let handle = workHandles.get(key)
-    if (!handle) workHandles.set(key, (handle = `w${ports.randomUUID().replace(/-/g, '').slice(0, 22)}`))
-    return handle
-  }
-  function ledgerFor(at: Bound): PushedWorkLedger | null {
-    const ledger = ports.layer.work()
-    return ledger && ledger.ownerId === at.ownerId && ledger.assistantId === at.agentId ? ledger : null
-  }
-  function openHandle(at: Bound): string | null {
-    const open = ports.layer.openWork()
-    return open && open.ownerId === at.ownerId ? workHandleOf(at, open.workId) : null
-  }
-  async function work(extensionId: string, input: unknown): Promise<AppBindingWork> {
-    const { name } = argsOf(z.strictObject({ name: z.string() }), input, 'gugu.bindings.work takes the binding\'s name alone')
-    const at = await boundOrUnavailable(extensionId, name, ['work'])
-    if (at === 'unavailable') return { name, state: 'unavailable', open: null }
-    if (!at) return { name, state: 'unbound' }
-    at.recheck()
-    const ledger = ledgerFor(at)
-    const open = openHandle(at)
-    if (!ledger || ledger.state === 'none' || ledger.state === 'loading' || ledger.state === 'failed') return { name, state: 'unavailable', open }
-    const items: AppWorkItem[] = ledger.rows.map((row) => ({
-      handle: workHandleOf(at, row.workId), title: row.title, naming: row.naming, status: row.status, unseen: row.unseen, updatedAt: row.updatedAt,
-    }))
-    return { name, state: 'ready', items, stale: ledger.state === 'stale', open }
-  }
-  async function openWork(extensionId: string, input: unknown): Promise<void> {
-    const { name, handle } = argsOf(z.strictObject({ name: z.string(), handle: z.string() }), input, 'gugu.bindings.openWork takes the binding\'s name and a handle')
-    const at = await bound(extensionId, name, ['work'])
-    if (!at) throw coded('not-found', `No conversation is bound for "${name}" on this phone`)
-    at.recheck()
-    const ledger = ledgerFor(at)
-    if (!ledger) throw coded('failed', 'The work list has not been read on this phone yet: try again in a moment')
-    const row = ledger.rows.find((candidate) => workHandleOf(at, candidate.workId) === handle)
-    if (!row) throw coded('not-found', 'No such task in the work list')
-    const actions = ports.layer.actions()
-    if (!actions) throw coded('failed', 'The assistant is not open on this phone now: try again in a moment')
-    actions.openWork({ workId: row.workId, sessionId: row.sessionId })
-  }
-  async function closeWork(extensionId: string, input: unknown): Promise<void> {
-    const { name } = argsOf(z.strictObject({ name: z.string() }), input, 'gugu.bindings.closeWork takes the binding\'s name alone')
-    declared(installed(extensionId), name, 'work')
-    if (ports.layer.openWork()?.ownerId === signedIn().ownerId) ports.layer.actions()?.openWork(null)
-  }
-
   // ── 44: the assistant ───────────────────────────────────────────────────────────────────────────────────────────
   /** While the account has no assistant, an App granted the action sees the snapshot without one (none bound yet). */
   function noAssistant(extensionId: string, name: string, action: 'assistant-status' | 'assistant-open') {
@@ -697,35 +645,22 @@ export function createPhoneBindings(ports: PhoneBindingPorts) {
           : { type: 'assistantChanged', name: now.name, state: 'unbound' })
       })
     }
-    let lastWork = ''
-    const tellWork = () => {
-      if (!binding?.actions.includes('work')) return
-      void work(page.extensionId, { name: binding.name }).catch(() => null).then((now) => {
-        if (disposed || !now) return
-        const key = JSON.stringify(now)
-        if (key === lastWork) return
-        lastWork = key
-        deliver({ type: 'bindingWork', work: now })
-      })
-    }
     // A host page opening or closing over this page moves `hostPage`: told with the assistant.
     const offShown = ports.layer.onShown(() => { tellSurface(); tellStatus() })
     const offStatus = ports.layer.onStatus(tellStatus)
-    const offWork = ports.layer.onWork(tellWork)
     const offIntent = ports.layer.onIntent(tellIntent)
     return () => {
       disposed = true
       offIntent()
       offShown()
       offStatus()
-      offWork()
       pageGone(page.pageId)
     }
   }
 
   return {
     get, list, read, draft, surface, setPanel, resources, resource, save, remove, watch, pageGone,
-    schedules, controlSchedule, watchSchedules, work, openWork, closeWork,
+    schedules, controlSchedule, watchSchedules,
     assistantStatus, assistantOpen, assistantAdvanceSetup, assistantRename, assistantConnect, voiceNote, manage, attach,
   }
 }
@@ -760,9 +695,6 @@ export function answerPhoneBinding(
     case 'bindingsSchedules': return bindings.schedules(page.extensionId, args)
     case 'bindingsSchedulesWatch': return bindings.watchSchedules(page, args, heardSchedules)
     case 'bindingsScheduleControl': return bindings.controlSchedule(page.extensionId, args)
-    case 'bindingsWork': return bindings.work(page.extensionId, args)
-    case 'bindingsOpenWork': return bindings.openWork(page.extensionId, args)
-    case 'bindingsCloseWork': return bindings.closeWork(page.extensionId, args)
     case 'assistantStatus': return bindings.assistantStatus(page.extensionId, args)
     case 'assistantOpen': return bindings.assistantOpen(page.extensionId, args)
     case 'assistantAdvanceSetup': return bindings.assistantAdvanceSetup(page.extensionId, args)
