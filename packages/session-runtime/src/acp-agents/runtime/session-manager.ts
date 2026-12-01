@@ -8,9 +8,6 @@ import os from 'node:os';
 import type {
   CreateTerminalRequest,
   CreateTerminalResponse,
-  ForkSessionRequest,
-  LoadSessionRequest,
-  NewSessionRequest,
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk';
 import type {
@@ -49,12 +46,10 @@ import {
   acpErr,
   isAutoApproveIntent,
   isProviderSessionMissingError,
-  resolveSessionPermissionMode,
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
 } from '@gugu/session-core/acp';
 import { applyStartupSettings, chooseStartupSetting, type StartupSettingsDeps } from './startup-settings';
-import { composeAgentSpawnEnv } from '@gugu/session-core/agents/agent-run-context';
 import type { Result } from '@gugu/session-shared';
 import { ok, toSerializedError } from '@gugu/session-shared';
 import type { Logger } from '@gugu/session-shared/logger';
@@ -64,7 +59,13 @@ import type { FsPort } from '../agent-ports/fs-port';
 import type { AgentTerminalManager } from '../agent-ports/terminal-manager';
 import type { TerminalPort } from '../agent-ports/terminal-port';
 import type { TerminalLiveRegistry } from './terminal-live-registry';
-import { INITIAL_CONFIG_OPTIONS_META } from '../connection/acp-agent-connection';
+import {
+  buildForkSessionRequest,
+  buildLoadSessionRequest,
+  buildNewSessionRequest,
+  initialConfigMeta,
+  providerEnv,
+} from './session-setup-requests';
 import {
   isAcpConnectionError,
   makeAcpConnectionKey,
@@ -340,7 +341,7 @@ export class SessionManager implements InboundRouter {
     let sessionProgram: string | null = null;
     let contextResetReason: string | null = null;
     try {
-      if (providerSessionId) sessionProgram = binding.behavior.sessionProgram?.({ env: this.providerEnv(input), providerSessionId }) ?? null;
+      if (providerSessionId) sessionProgram = binding.behavior.sessionProgram?.({ env: providerEnv(input), providerSessionId }) ?? null;
     } catch (error) {
       const cause = toSerializedError(error);
       if (!providerSessionId || !isProviderSessionMissingError(error, { resumingProviderSessionId: providerSessionId })) {
@@ -403,7 +404,7 @@ export class SessionManager implements InboundRouter {
     await this.attachProviderRules(record, binding.behavior);
     if (binding.behavior.prepareSession) {
       await binding.behavior
-        .prepareSession({ cwd: input.cwd, env: this.providerEnv(input), homeDir: os.homedir(), sessionProgram })
+        .prepareSession({ cwd: input.cwd, env: providerEnv(input), homeDir: os.homedir(), sessionProgram })
         .catch((error: unknown) => {
           this.deps.logger.warn('SessionManager: provider session preparation failed', {
             sessionId: input.sessionId,
@@ -503,7 +504,7 @@ export class SessionManager implements InboundRouter {
           sourceProviderSessionId: input.forkFromProviderSessionId,
           sessionProgram,
           cwd: input.cwd,
-          env: this.providerEnv(input),
+          env: providerEnv(input),
           homeDir: os.homedir(),
         });
         resolvedFork = { loadProviderSessionId: forked.providerSessionId };
@@ -555,7 +556,7 @@ export class SessionManager implements InboundRouter {
         let neverRan = false;
         try {
           const forked = await connection.agent.unstable_forkSession(
-            this.buildForkSessionRequest(input, persistentForkSource, false, connection)
+            buildForkSessionRequest(this.deps, input, persistentForkSource, false, connection)
           );
           loadProviderSessionId = forked.sessionId;
           this.deps.logger.info('session/acp-fork: session forked', {
@@ -616,7 +617,7 @@ export class SessionManager implements InboundRouter {
           );
         }
         let response;
-        const request = this.buildForkSessionRequest(input, input.forkFromProviderSessionId, true, connection);
+        const request = buildForkSessionRequest(this.deps, input, input.forkFromProviderSessionId, true, connection);
         try {
           response = await connection.agent.unstable_forkSession(request);
         } catch (e) {
@@ -675,7 +676,7 @@ export class SessionManager implements InboundRouter {
         try {
           const loadingCell = record.cell;
           const response = await reattach.open(
-            this.buildLoadSessionRequest(input, loadProviderSessionId, connection)
+            buildLoadSessionRequest(this.deps, input, loadProviderSessionId, connection)
           ).catch((error: unknown): Awaited<ReturnType<typeof reattach.open>> => {
             const reason = historyUnknownReason(error, loadProviderSessionId);
             if (reason === null) throw error;
@@ -769,13 +770,13 @@ export class SessionManager implements InboundRouter {
         //    只在 fork 这条路上把它漏掉,分叉就会在用户的 harness 里留下一条会话。
         const request = forkMeta
           ? {
-              ...this.buildNewSessionRequest(input, connection),
+              ...buildNewSessionRequest(this.deps, input, connection),
               _meta: {
                 ...mergeClaudeOptions(ephemeralForkMeta(sessionOpenMeta(input)._meta), forkMeta),
-                ...this.initialConfigMeta(input, connection),
+                ...initialConfigMeta(this.deps, input, connection),
               },
             }
-          : this.buildNewSessionRequest(input, connection);
+          : buildNewSessionRequest(this.deps, input, connection);
         if (forkMeta) {
           const requestMeta = isRecord(request._meta) ? request._meta : undefined;
           const claudeCode = requestMeta && isRecord(requestMeta.claudeCode)
@@ -1168,32 +1169,6 @@ export class SessionManager implements InboundRouter {
     };
   }
 
-  /**
-   * The initial values a setup request carries (`session/new`, `session/resume`, `session/fork`), so the session answers
-   * in the state this start asks for instead of the adapter's own default followed by one setter per value — each
-   * intermediate state would be checked as if it were final (#1878: a model refused under the adapter's transient
-   * `auto`). Only the permission tier and an own model the start already names; a platform model is pinned at spawn,
-   * and a value the adapter refuses is reported by the confirming steps of `applyStartupSettings`.
-   */
-  private initialConfigMeta(input: AcpStartInput, connection: { supportsInitialConfigOptions?: boolean }): Record<string, unknown> | undefined {
-    if (!connection.supportsInitialConfigOptions) return undefined;
-    const provider = this.deps.agentHost.get(input.providerId);
-    const live = provider?.capabilities.acp.liveSettings;
-    const entries: { configId: string; value: string }[] = [];
-    const modeId = provider?.capabilities.autoApprove.modes?.[resolveSessionPermissionMode(input)]?.id;
-    if (modeId && live?.permission?.channel === 'acp-config-option' && live.permission.configId) {
-      entries.push({ configId: live.permission.configId, value: modeId });
-    }
-    const custom = input.runContext?.customModel;
-    const model = !input.platformModel && input.model
-      ? (custom?.model === input.model ? custom.runtimeOption : input.model)
-      : undefined;
-    if (model && live?.model?.channel === 'acp-config-option' && live.model.configId) {
-      entries.push({ configId: live.model.configId, value: model });
-    }
-    return entries.length > 0 ? { [INITIAL_CONFIG_OPTIONS_META]: entries } : undefined;
-  }
-
   async setMode(
     sessionId: string,
     modeId: string
@@ -1405,11 +1380,6 @@ export class SessionManager implements InboundRouter {
     this.publishOnTick(record);
   }
 
-  /** 与启动这一家时同一份 env(含托管配置根的 env),插件按它找自己的目录与存档。 */
-  private providerEnv(input: AcpStartInput): Record<string, string> {
-    return composeAgentSpawnEnv(input.runContext, { hostInjections: [input.capabilitySpawnEnv] });
-  }
-
   /**
    * 见 `IAcpBehavior.onTurnEnded`。只在「正常结束、且没有别的回合接上」时跑;钩子要求继续 ⇒
    * 把 reason 当下一条消息发进去。连续继续的次数记在 record 上,一有别的回合进来就归零。
@@ -1425,7 +1395,7 @@ export class SessionManager implements InboundRouter {
       providerSessionId: record.cell.acpSessionId,
       sessionProgram: record.sessionProgram,
       cwd: input.cwd,
-      env: this.providerEnv(input),
+      env: providerEnv(input),
       homeDir: os.homedir(),
       executionNum: continued + 1,
     })
@@ -1487,7 +1457,7 @@ export class SessionManager implements InboundRouter {
     try {
       const rules = await behavior.readRules({
         cwd: input.cwd,
-        env: this.providerEnv(input),
+        env: providerEnv(input),
         homeDir: os.homedir(),
         fs: discoveryFs,
       });
@@ -1512,7 +1482,7 @@ export class SessionManager implements InboundRouter {
     const discover = behavior.discoverCommands;
     if (!discover) return;
     const { input } = record;
-    void discover({ cwd: input.cwd, env: this.providerEnv(input), homeDir: os.homedir(), fs: discoveryFs })
+    void discover({ cwd: input.cwd, env: providerEnv(input), homeDir: os.homedir(), fs: discoveryFs })
       .then((commands) => {
         if (this.cells.get(input.sessionId) !== record || commands.length === 0) return;
         record.supplementalCommands = commands;
@@ -1839,7 +1809,7 @@ export class SessionManager implements InboundRouter {
 
   private armClaudeIdleCompaction(record: SessionRecord, cell: SessionCell): void {
     const input = record.input;
-    const resolve = () => resolveClaudeIdleCompaction({ env: this.providerEnv(input), cwd: input.cwd, homeDir: os.homedir() });
+    const resolve = () => resolveClaudeIdleCompaction({ env: providerEnv(input), cwd: input.cwd, homeDir: os.homedir() });
     void resolve().then((config) => {
       if (!config.enabled || this.cells.get(input.sessionId) !== record || record.idleCompaction) return;
       record.idleCompaction = this.idleCompactionFor(record, cell, 'claude', claudeCacheIdleCompaction(config.minTokens), async () => {
@@ -1901,7 +1871,7 @@ export class SessionManager implements InboundRouter {
     });
     try {
       const observe = await behavior.observeSessionMetadata({
-        env: this.providerEnv(input), cli: input.runContext.cli.path, sessionProgram: record.sessionProgram,
+        env: providerEnv(input), cli: input.runContext.cli.path, sessionProgram: record.sessionProgram,
       });
       return async (response) => { try { await observe(response); } catch (error) { warn(error); } };
     } catch (error) {
@@ -2233,80 +2203,6 @@ export class SessionManager implements InboundRouter {
     if (!loading) return;
     loading.delete(sessionId);
     if (loading.size === 0) this.loadingSessions.delete(processKey);
-  }
-
-
-  // @@@sessionpage TASKPAGE-FUSION — honor host-injected session MCP servers (previously hardcoded []).
-  // The gugu host sets input.mcpServers at the main-process ACP interceptor so a session-page session gets
-  // its loopback HTTP Gugu tool surfaces through session/new without exposing the owner credential.
-  // @@@2503 平台额度注入信封,与上面的 mcpServers 同源:宿主在主进程 ACP start 拦截处按会话签发,
-  // 我们原样挂到 `_meta` 上。没有它(BYOK/默认会话)就一个字段都不加,请求与从前逐字节相同。
-  private buildNewSessionRequest(input: AcpStartInput, connection: { supportsInitialConfigOptions?: boolean }): NewSessionRequest {
-    const { _meta } = sessionOpenMeta(input);
-    const meta = { ..._meta, ...this.initialConfigMeta(input, connection) };
-    return {
-      cwd: input.cwd,
-      mcpServers: (input.mcpServers ?? []) as NewSessionRequest['mcpServers'],
-      ...(Object.keys(meta).length > 0 ? { _meta: meta } : {}),
-    };
-  }
-
-  /**
-   * @param ephemeral 运行时分叉(侧边聊天)= `true`,产物不许在用户的 harness 里留痕;
-   *                  持久分叉(spec session-fork-share 的 fork)= `false`,产物**就是要**
-   *                  落库、要能重开 —— 给它扣上不落库的开关等于造一条重开即消失的会话。
-   */
-  private buildForkSessionRequest(
-    input: AcpStartInput,
-    sourceProviderSessionId: string,
-    ephemeral: boolean,
-    connection: { supportsInitialConfigOptions?: boolean },
-  ): ForkSessionRequest {
-    // ❌ 不用 `...sessionOpenMeta(input)`:没有平台信封时它返回 `{}`,`_meta` 会整个缺席,
-    // 不落历史这件事就只在「恰好走了平台额度」的会话上成立。分叉一律带信封。
-    const envelope = sessionOpenMeta(input)._meta;
-    return {
-      cwd: input.cwd,
-      sessionId: sourceProviderSessionId,
-      mcpServers: (input.mcpServers ?? []) as ForkSessionRequest['mcpServers'],
-      // `gugu.ephemeralFork` 是给**咕咕自己的桥**看的(codex 的 `thread/fork` 有 `ephemeral`
-      // 这一等开关);claude 那边由 `ephemeralForkMeta` 的 `persistSession` 承载。
-      // 两家各有各的名字,所以两个都写 —— ❌ 不许只写一个然后假设对面认得。
-      _meta: {
-        ...(ephemeral ? ephemeralForkMeta(envelope) : (envelope ?? {})),
-        // `forkKeepsAgent`:换计费路的分叉,同一个 agent 接着干 —— 桥 ❌ 给它补「你是分叉出来的新 agent」的交接。
-        gugu: { ephemeralFork: ephemeral, ...(input.forkKeepsAgent ? { forkKeepsAgent: true } : {}) },
-        ...this.initialConfigMeta(input, connection),
-      },
-    };
-  }
-
-  /**
-   * 重开一条会话走的是这一条,它**必须同样带上 `_meta`**。
-   *
-   * 适配器的 loadSession 把 `params._meta` 原样转给它内部的 createSession —— 也就是说重开时那个新起的
-   * claude 进程,拿到的中转地址与令牌完全来自这一份信封。漏掉它,重开后的会话就退回用户自己的
-   * `~/.claude/settings.json`:界面上这条会话还写着咕咕的模型,请求却打到用户自己的网关,而积分那边
-   * 早已按平台会话预留 —— 正是 spec 禁止的「界面写 A、实际跑 B」,且只在**重开**这一步发作,
-   * 首轮一切正常,最难被发现。(矩阵 L3-CUI 格真机复验这一条。)
-   */
-  private buildLoadSessionRequest(
-    input: AcpStartInput,
-    providerSessionId: string,
-    connection: { supportsInitialConfigOptions?: boolean },
-  ): LoadSessionRequest {
-    const { _meta } = sessionOpenMeta(input);
-    const initial = this.initialConfigMeta(input, connection);
-    // #980 不重放 = ACP v2 的「不带 replayFrom」。v1 适配器没有这一格,`_meta.history.replay` 是两边都认的那根线
-    // (v2 通道据它决定带不带 replayFrom,Codex 适配器也认它)。
-    const opened = initial ? { ..._meta, ...initial } : _meta;
-    const meta = input.replayHistory === false ? { ...opened, history: { replay: false } } : opened;
-    return {
-      cwd: input.cwd,
-      sessionId: providerSessionId,
-      mcpServers: (input.mcpServers ?? []) as LoadSessionRequest['mcpServers'],
-      ...(meta ? { _meta: meta } : {}),
-    };
   }
 
   /**
