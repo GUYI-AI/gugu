@@ -35,7 +35,7 @@ export function bindRepositoryMessageCache(repository: AccountImRepository, cach
  * - 内存里只有未落定的乐观行(outbox)不算已缓存:与盘上的窗合并。
  * - L1 已有落定行时不回灌迟到的盘窗;账号新消息由上面的提交订阅推入同一 L1。
  */
-export function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
+function paintableDiskWindow(repository: AccountImRepository, chatId: string, live: MessageItem[] | undefined): { rows: MessageItem[]; hasMoreOlder: boolean } | null {
   if (live?.some(message => message.seq >= 0)) return null
   const local = messageWindow(repository.accountId, chatId) ?? []
   const rows = trimToMessageWindow(local.filter((message) => message.chat_id === chatId))

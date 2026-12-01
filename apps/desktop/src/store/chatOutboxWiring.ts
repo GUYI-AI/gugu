@@ -135,7 +135,7 @@ export function forwardingDeviceFiles<Actions extends Pick<ChatContextValue, 'fo
 }
 
 // 乐观行从 outbox 记录重建(恢复路径)/首建(发送路径)共用一个构造,字段口径一处定。
-export function outboxRecordToMessage(
+function outboxRecordToMessage(
   record: OutboxRecord,
   _user: { id: string; nickname: string; avatarUrl: string | null },
 ): MessageItem {
@@ -166,7 +166,7 @@ export function outboxRecordToMessage(
 }
 
 /** The same durable shape backs text, attachment commits, forwards, and topic requests. */
-export function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
+function outboxRecordForMessage(message: MessageItem, operation: OutboxOperation, dependsOn?: string): OutboxRecord {
   if (!message.sender_user_id) throw new Error('An outbox operation requires a sender')
   const now = new Date().toISOString()
   return {

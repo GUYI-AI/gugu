@@ -11,7 +11,7 @@ import { i18n } from '@/i18n'
 import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbox, type OutboxFailure, type OutboxItem } from '../lib/outbox'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 
-export const CHAT_MESSAGE = 'chatMessage'
+const CHAT_MESSAGE = 'chatMessage'
 /** A native publication hashes and records the file on this device first; it gets longer than a request. */
 const NATIVE_PUBLICATION_MS = 10 * 60_000
 
