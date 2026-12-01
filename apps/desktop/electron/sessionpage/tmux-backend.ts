@@ -26,6 +26,7 @@ import {
   tmuxExecArgs,
 } from '../session/main/core/pty/tmux-session-name'
 import { quoteShellArg } from '../session/main/utils/shellEscape'
+import { setTmuxBackendStartupSweep } from '../session/main/core/pty/tmux-backend-startup-sweep'
 import { ensurePrivateSocketDir } from './codex-app-server-transport'
 import { createLogger } from '../lib/logger'
 
@@ -275,18 +276,11 @@ export async function findTmuxBackend(
   return backend
 }
 
-let startupSweep: Promise<unknown> = Promise.resolve()
-
 /** 宿主启动时那一次清扫(只发起一次)。失败只记 warn:清扫是尽力而为,❌ 拦启动。 */
 export function startTmuxBackendStartupSweep(): void {
-  startupSweep = sweepOrphanTmuxBackends().catch((error: unknown) => {
+  setTmuxBackendStartupSweep(sweepOrphanTmuxBackends().catch((error: unknown) => {
     log().warn({ err: error }, 'startup sweep of tmux backends failed')
-  })
-}
-
-/** 启动清扫落定(没发起过 = 已落定)。要按名字改 tmux 会话的启动步骤先等它,免得改到一半被它当孤儿收掉。 */
-export function tmuxBackendStartupSweepSettled(): Promise<unknown> {
-  return startupSweep
+  }))
 }
 
 /**

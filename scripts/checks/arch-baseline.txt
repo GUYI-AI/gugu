@@ -14,4 +14,3 @@ layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-libr
 layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/provided.ts -> apps/desktop/electron/integration-mcp-bridge.ts
 layer session-is-self-contained apps/desktop/electron/session/main/core/provider-accounts/provider-account-registry-instance.ts -> apps/desktop/electron/password-vault/beta-host.ts [lazy]
 layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/migrations/task-to-session/index.ts
-layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/sessionpage/tmux-backend.ts
