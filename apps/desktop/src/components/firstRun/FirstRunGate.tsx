@@ -1,7 +1,7 @@
 import { messageForUser } from '@/lib/userFacingError';
 import '@/components/firstRun/first-run-onboarding.css'
 import '@/session/renderer/features/apps/app-conversation.css'
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { OCCUPATION_KEYS, OCCUPATION_OTHER_MAX, occupationComplete, type Occupation } from '@gugu/core/shared/firstRun'
@@ -253,44 +253,9 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
   const chosen: Occupation | null = occupation?.key === 'other' ? { key: 'other', text: otherText } : occupation
   const canContinue = name.trim().length > 0 && occupationComplete(chosen) && busy === null
 
-  const pickAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    setBusy('avatar')
-    setError(null)
-    const res = await authService.updateAvatar(user.id, file)
-    setBusy(null)
-    if (!res.success || !res.avatarUrl) {
-      setError(res.error ?? t('firstRun.saveFailed'))
-      return
-    }
-    setAvatarUrl(res.avatarUrl)
-    updateUser({ ...user, avatarUrl: res.avatarUrl })
-  }
-
-  const submit = async () => {
-    if (!canContinue || !chosen) return
-    setBusy('save')
-    setError(null)
-    try {
-      // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
-      if (claimReferral.current && !(await claimReferral.current())) return
-      const trimmed = name.trim()
-      if (trimmed !== user.nickname) {
-        const res = await authService.updateNickname(user.id, trimmed)
-        if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))
-        updateUser({ ...user, nickname: trimmed, avatarUrl })
-      }
-      await writeOccupation(user.id, chosen)
-      await onDone()
-    } catch (e) {
-      log.error({ error: String(e) }, 'save first-run profile failed')
-      setError(messageForUser(e))
-    } finally {
-      setBusy(null)
-    }
-  }
+  const effects = { user, updateUser, setBusy, setError, t }
+  const pickAvatar = (e: ChangeEvent<HTMLInputElement>) => uploadFirstRunAvatar(e, { ...effects, setAvatarUrl })
+  const submit = () => submitFirstRunProfile({ ...effects, canContinue, chosen, name, avatarUrl, claimReferral, onDone })
 
   return (
     <>
@@ -371,6 +336,65 @@ function FirstRunProfile({ user, initial, step, onDone }: { user: AuthUser; init
       </div>
     </>
   )
+}
+
+type FirstRunProfileEffects = {
+  user: AuthUser
+  updateUser: ReturnType<typeof useAuth>['updateUser']
+  setBusy: (busy: null | 'avatar' | 'save') => void
+  setError: (error: string | null) => void
+  t: TFunction<'main'>
+}
+
+async function uploadFirstRunAvatar(
+  e: ChangeEvent<HTMLInputElement>,
+  { user, updateUser, setBusy, setError, t, setAvatarUrl }: FirstRunProfileEffects & { setAvatarUrl: (url: string) => void },
+): Promise<void> {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  setBusy('avatar')
+  setError(null)
+  const res = await authService.updateAvatar(user.id, file)
+  setBusy(null)
+  if (!res.success || !res.avatarUrl) {
+    setError(res.error ?? t('firstRun.saveFailed'))
+    return
+  }
+  setAvatarUrl(res.avatarUrl)
+  updateUser({ ...user, avatarUrl: res.avatarUrl })
+}
+
+async function submitFirstRunProfile({
+  user, updateUser, setBusy, setError, t, canContinue, chosen, name, avatarUrl, claimReferral, onDone,
+}: FirstRunProfileEffects & {
+  canContinue: boolean
+  chosen: Occupation | null
+  name: string
+  avatarUrl: AuthUser['avatarUrl']
+  claimReferral: RefObject<(() => Promise<boolean>) | null>
+  onDone: () => void | Promise<void>
+}): Promise<void> {
+  if (!canContinue || !chosen) return
+  setBusy('save')
+  setError(null)
+  try {
+    // A typed invitation code is confirmed by this Continue; a refused one keeps the step open with the field's reason.
+    if (claimReferral.current && !(await claimReferral.current())) return
+    const trimmed = name.trim()
+    if (trimmed !== user.nickname) {
+      const res = await authService.updateNickname(user.id, trimmed)
+      if (!res.success) throw new Error(res.error ?? t('firstRun.saveFailed'))
+      updateUser({ ...user, nickname: trimmed, avatarUrl })
+    }
+    await writeOccupation(user.id, chosen)
+    await onDone()
+  } catch (e) {
+    log.error({ error: String(e) }, 'save first-run profile failed')
+    setError(messageForUser(e))
+  } finally {
+    setBusy(null)
+  }
 }
 
 /**
