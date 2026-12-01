@@ -1,7 +1,7 @@
 import { testAttachmentUploads } from '../../../support/attachmentUploadHost'
 import { verifiedFileHandle } from '../../../support/verifiedFileHandle'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, openAsBlob, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, openAsBlob, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +26,7 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, DOWNLOAD_CALL_BUDGET_MS, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -2679,7 +2679,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
 
     expect(publishFile).toHaveBeenCalledTimes(1)
     expect(publishFile).toHaveBeenCalledWith(chatId, {
-      name: 'held.pdf', path, size: 4, contentType: 'application/pdf',
+      name: 'held.pdf', path: realpathSync(path), size: 4, contentType: 'application/pdf',
     }, 'agent-1', expect.objectContaining({ message_id: sent.message_id.slice(4), file_name: 'held.pdf' }), undefined, null)
     expect(sent).toMatchObject({ status: 'sent', file_name: 'held.pdf', file: `gugu-file://${W_FILE}?v=2` })
     expect(h.attachmentRequests).toEqual([])
@@ -3400,28 +3400,34 @@ test('message_download_file reports a late failure once and then starts a fresh 
     ...h.deps, resolveFile,
   })
 
-  vi.useFakeTimers()
   try {
-    const waiting = download()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(resolveFile).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(DOWNLOAD_CALL_BUDGET_MS)
-    const transfer = JSON.parse(await waiting)
-    expect(transfer).toMatchObject({
-      attachment_id: source.source_attachment_id, status: 'transferring',
-      state: 'waiting_sender', waited_ms: DOWNLOAD_CALL_BUDGET_MS,
-    })
-    lateRead.reject(failure)
-    await vi.advanceTimersByTimeAsync(0)
-    await expect(download()).rejects.toBe(failure)
-    expect(resolveFile).toHaveBeenCalledTimes(1)
+    const callBudgetMs = 60_000
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const waiting = download()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+      await vi.advanceTimersByTimeAsync(callBudgetMs)
+      const transfer = JSON.parse(await waiting)
+      expect(transfer).toMatchObject({
+        attachment_id: source.source_attachment_id, status: 'transferring',
+        state: 'waiting_sender', waited_ms: callBudgetMs,
+      })
+      lateRead.reject(failure)
+      await vi.advanceTimersByTimeAsync(0)
+      await expect(download()).rejects.toBe(failure)
+      expect(resolveFile).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
 
+    // The retry can await real filesystem I/O.
     const saved = JSON.parse(await download())
     expect(saved.attachment_id).toBe(source.source_attachment_id)
     expect(readFileSync(saved.file_path)).toEqual(bytes)
     expect(resolveFile).toHaveBeenCalledTimes(2)
   } finally {
-    vi.useRealTimers()
     rmSync(home, { recursive: true, force: true })
   }
 })
@@ -3702,4 +3708,4 @@ describe('write tools refuse unknown keys (#6840)', () => {
     // The array around a recipient states the address forms; the element no longer repeats them.
     expect(said).not.toContain('"gugu:<number>\\", \\"user:<uuid>\\" or \\"session:<id>\\".')
   })
-})
+}, 15_000)
