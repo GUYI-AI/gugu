@@ -53,10 +53,12 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   const commands = useCommands();
   const [textRoot, setTextRoot] = createSignal<HTMLDivElement>();
   const [menuRoot, setMenuRoot] = createSignal<HTMLDivElement>();
+  // A message of files alone draws no bubble: its file strip carries the message menu (quote, copy, forward) instead.
+  const [stripRoot, setStripRoot] = createSignal<HTMLDivElement>();
   const textMount = createMemo(() => commands().onMessageTextMount);
   const textMessageId = createMemo(() => props.data.id);
   createEffect(() => {
-    const root = textRoot(), bubble = menuRoot(), mount = textMount(), itemId = textMessageId();
+    const strip = stripRoot(), root = textRoot() ?? strip, bubble = menuRoot() ?? strip, mount = textMount(), itemId = textMessageId();
     if (!props.conversation || !root || !mount) return;
     const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
@@ -209,6 +211,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         {/* 附件**贴在消息上面**,不在气泡里(#5269,owner 2026-09-10 给的参考是 Kimi 那个形状:
             附件卡浮在气泡外、上方,气泡只包文字)——从前它长在卡片里,于是卡片被撑成一大块灰。 */}
         <div
+          ref={setStripRoot}
           class={`${attachmentStrip} gg-file-rows`}
           style={{
             ...fileRowStyle(),

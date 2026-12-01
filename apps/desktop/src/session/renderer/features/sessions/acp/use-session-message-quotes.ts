@@ -3,6 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import type { ChatCommands } from '@gugu/session-chat-ui';
 import type { PromptEditorRef } from '@gugu/session-ui/react/components';
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels';
+import { withoutFileImages } from '@gugu/session-core/acp/inline-file-images';
 import { showRendererContentMenu, showRendererMessageMenu } from '@/lib/contentContextMenu';
 import { openSentFile } from '@renderer/lib/chat/sent-message-open';
 import { rendererLogger } from '@/lib/log';
@@ -124,7 +125,9 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         // message, or on a computer the selection, which is also commented on: 复制 · 引用 · 评论. A phone's selection is
         // copied only. A row with no durable source yet (still being written) cannot be quoted.
         ...(source && (selection === undefined || !acts.phone) ? { onQuoteToComposer: usable(() => {
-          setSessionQuote(current, { source, text, sender: quoteSender, ...(quotedFiles.length ? { files: quotedFiles } : {}) });
+          // A picture placed in the words is one of the files: the card shows it, so its place in the words goes.
+          const words = selection ?? withoutFileImages(text, id => quotedFiles.some(quoted => quoted.source.kind === 'item' && quoted.source.itemId === id)).trim();
+          setSessionQuote(current, { source, text: words, sender: quoteSender, ...(quotedFiles.length ? { files: quotedFiles } : {}) });
           editor.current?.focus('end');
         }) } : {}),
         ...(selection !== undefined && at && !acts.phone ? { onCommentSelection: usable(() => openCommentLine({ kind: 'session', sessionId: current.sessionId }, at,
