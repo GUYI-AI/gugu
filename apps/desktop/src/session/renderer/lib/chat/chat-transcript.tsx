@@ -178,7 +178,8 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
         composerPlacement: p.composerPlacement,
         contentOverlay: p.contentOverlay,
         stickToBottom: p.stickToBottom,
-        class: p.class,
+        // The message stream's top edge fades like the chat column's (tokens.css .gg-scroll-top-fade).
+        class: p.class ? `gg-scroll-top-fade ${p.class}` : 'gg-scroll-top-fade',
         contentClass: p.contentClass,
         commands: { onCopyError, onTooltipMount, onInputSendFailureMount, onMessageBodyMount, ...p.commands,
           onRechargeCredits: billingLinksAvailable() ? p.commands?.onRechargeCredits ?? openCreditSettings : undefined, writeClipboardText },
