@@ -31,6 +31,7 @@ import { AgentFailureSlot } from '@/components/AgentFailureSlot';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { useSessionMessageQuotes } from './use-session-message-quotes';
 import { useSessionPromptEditor } from './use-session-prompt-editor';
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt } from './session-quote-draft';
 import { inlineImageOrder, inlineImageTurnText } from './inline-image-turn';
 import { continueSessionTurn } from './continue-session-turn';
 import { reloadWorkingModel } from './reload-working-model';
@@ -323,7 +324,15 @@ const ComposerForStore = observer(function ComposerForStore({
 
   const handleSubmit = useCallback(
     // The store's one send entry (custody; it toasts a failure); a send that cannot be kept goes back in the draft below.
-    (value: string) => { const id = store.draftSubmissionId; return sendWhenReady(value, (text, files, annotations) => store.submitPrompt(text, [], files, id, annotations)); },
+    // The quote card's quote leads the prompt as its source block (messageQuoteText); the card clears once that send is handed over.
+    (value: string) => {
+      const id = store.draftSubmissionId, quote = getSessionQuote(store);
+      return sendWhenReady(value, (text, files, annotations) => {
+        const sent = store.submitPrompt(quotedSessionPrompt(text, quote), [], files, id, annotations);
+        consumeSessionQuote(store, quote);
+        return sent;
+      });
+    },
     [store, sendWhenReady]
   );
 
@@ -1178,6 +1187,7 @@ const ComposerForStore = observer(function ComposerForStore({
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, store.stoppedRowId, ...store.failedRowIds, ...life?.pending.items.filter(input => isTranscriptDelivery(input)).map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
       <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
+      {promptEditor.preview}
       <ChatComposer
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
         hideLockedAgent

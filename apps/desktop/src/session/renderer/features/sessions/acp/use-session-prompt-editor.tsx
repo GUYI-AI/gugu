@@ -1,28 +1,43 @@
-import { useLayoutEffect, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { useAttachmentObjectUrl } from '@/lib/attachmentBytes';
+import { MessageQuotePreview } from '@/components/chat/ChatComposerContextBands';
 
 import { sessionPromptBody } from './session-message-quote';
+import { getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, setSessionQuote, subscribeSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
 
+const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quote
+  ? <MessageQuotePreview quote={{ senderName: quote.sender, content: quote.text }} onClear={onClear} /> : null;
+
+/**
+ * The task composer's words and its quote. A quote is the chat's card above the input, never text in it: a prompt that
+ * comes back with its source block (retry, restore, a queued edit) shows the card again and only the typed words.
+ */
 export function useSessionPromptEditor<Edit extends { text: string }>(store: {
   sessionId: string; draftText: string; chatState: { uri?: string | null }; queuedPromptEdit: Edit | null;
   setDraftText(text: string): void; changeQueuedPromptEdit(text: string): void; finishQueuedPromptEdit(text: string | null): unknown;
 }, editor: MutableRefObject<PromptEditorRef | null>) {
+  const subscribe = useCallback((listener: () => void) => subscribeSessionQuote(store, listener), [store]);
+  const snapshot = useCallback(() => getSessionQuote(store), [store]);
+  const quote = useSyncExternalStore(subscribe, snapshot, snapshot);
   useLayoutEffect(() => {
-    const text = sessionPromptBody(store.draftText);
+    const text = restoreSessionQuote(store, store.draftText);
     if (text === store.draftText) return;
     store.setDraftText(text);
     editor.current?.setText(text);
   }, [store, store.draftText, editor]);
   const editing = store.queuedPromptEdit;
+  const queuedQuote = editing ? sessionQuoteOf(editing.text) : null;
   return {
+    preview: editing ? previewOf(queuedQuote, () => store.changeQueuedPromptEdit(sessionPromptBody(editing.text)))
+      : previewOf(quote, () => setSessionQuote(store, null)),
     queuedPromptEdit: editing ? { ...editing, text: sessionPromptBody(editing.text) } : null,
-    changeQueuedPromptEdit: (text: string) => store.changeQueuedPromptEdit(text),
-    finishQueuedPromptEdit: (text: string | null) => { void store.finishQueuedPromptEdit(text); },
-    renderQueuedPromptText: (text: string) => queuedPromptView(sessionPromptBody(text), store.chatState.uri ?? store.sessionId),
+    changeQueuedPromptEdit: (text: string) => store.changeQueuedPromptEdit(quotedSessionPrompt(text, queuedQuote)),
+    finishQueuedPromptEdit: (text: string | null) => { void store.finishQueuedPromptEdit(text === null ? null : quotedSessionPrompt(text, queuedQuote)); },
+    renderQueuedPromptText: (text: string) => <>{previewOf(sessionQuoteOf(text))}{queuedPromptView(sessionPromptBody(text), store.chatState.uri ?? store.sessionId)}</>,
   };
 }
 
