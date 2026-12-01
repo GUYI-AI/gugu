@@ -11,6 +11,7 @@ const EXTRACTED: Record<string, string> = {
   registerAccountSessionIpcHandlers: './account-session-ipc.ts',
   registerSessionpageShellIpcHandlers: './sessionpage-shell-ipc.ts',
   registerSessionpageAgentIpcHandlers: './sessionpage-shell-ipc.ts',
+  registerHtmlPreviewAnnotationIpc: './sessionpage/html-preview-annotation-ipc.ts',
   registerAppServicesIpcHandlers: './app-services-ipc.ts',
   registerDeviceFreeCreditsHost: './device-free-credits-host.ts',
   installDesktopFileHost: './sessionpage/desktop-file-host.ts',

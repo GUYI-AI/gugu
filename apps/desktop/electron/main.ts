@@ -3,7 +3,7 @@ import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
-import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
+import { registerHtmlPreviewAnnotationIpc } from './sessionpage/html-preview-annotation-ipc'
 import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
 import '@gugu/core/shared/egress' // load order only: used by ./sessionpage/desktop-file-host
 import './password-vault/beta-runtime-port' // load order only: used by ./password-vault/desktop-host-wiring
@@ -884,9 +884,9 @@ const typingDiagnostics = createBetaTypingDiagnosticsHandler({
   captureTarget: () => mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
 })
 const forwardRendererLog = createRendererLogForwarder({ getMetrics: () => app.getAppMetrics(), typing: typingDiagnostics })
+registerHtmlPreviewAnnotationIpc()
 registerAppServicesIpcHandlers({
   mainWindow: () => mainWindow,
-  inspectHtmlPreviewAnnotation,
   collectFeedbackAttachments,
   forwardRendererLog,
   // Declared further down this file: read when a channel is invoked, never here.

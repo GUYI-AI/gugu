@@ -11,14 +11,13 @@ function setup() {
   const inspectHtmlPreviewAnnotation = vi.fn(() => ({ target: 'selected' }))
   const ipcMain = { handle: vi.fn((_channel: string, _handler: (event: Event, request: unknown) => unknown) => {}) }
   const HTML_PREVIEW_ANNOTATION_CHANNEL = 'preview-annotation'
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/app-services-ipc.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('  ipcMain.handle(HTML_PREVIEW_ANNOTATION_CHANNEL,')
-  const end = source.indexOf('  ipcMain.handle(RENDERER_LOG_CHANNEL,', start)
-  if (start < 0 || end < 0) throw new Error('Missing HTML preview annotation handler')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/html-preview-annotation-ipc.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, { ipcMain, HTML_PREVIEW_ANNOTATION_CHANNEL, deps: { inspectHtmlPreviewAnnotation } })
+  runInNewContext(`${outputText}\nexports.registerHtmlPreviewAnnotationIpc()`, {
+    exports: {}, require: () => ({ ipcMain, HTML_PREVIEW_ANNOTATION_CHANNEL, inspectHtmlPreviewAnnotation }),
+  })
   const [channel, handler] = ipcMain.handle.mock.calls[0]
   return { channel, handler, inspectHtmlPreviewAnnotation }
 }
