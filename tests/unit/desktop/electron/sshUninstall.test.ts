@@ -20,7 +20,7 @@ import {
 import { createSshMachineStore, registerSshMachinesIpc } from '../../../../apps/desktop/electron/server/ssh-machines'
 import { createServerUpdateStateWriter } from '../../../../apps/desktop/electron/server/server-updater'
 import type { SpawnSsh } from '../../../../apps/desktop/electron/server/ssh-install/runner'
-import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallState } from '../../../../apps/desktop/src/lib/serverSshMachines'
+import { SERVER_SSH_MACHINES_CHANNELS, type ServerUninstallState } from '../../../../apps/desktop/shared/server-ssh-machines'
 import { binLauncher, SERVER_LOGIN_FOR_UNINSTALL, SERVER_LOGIN_REVOKED, UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from '../../../../apps/desktop/electron/server/server-names'
 import { migrateAccountLayout } from '../../../../apps/desktop/electron/server/server-boot.cjs'
 import { accountLockHolder } from '../../../../apps/desktop/electron/server/server-account-lock'

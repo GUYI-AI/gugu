@@ -658,7 +658,7 @@ export function ChatListPanel({
     if (inSidebar) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
-      sessionPage.openChat(chat.id, aside)
+      if (!aside && chat.id === selectedChatId) sessionPage.returnToChat(chat.id); else sessionPage.openChat(chat.id, aside)
       if (chat.first_unread) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })

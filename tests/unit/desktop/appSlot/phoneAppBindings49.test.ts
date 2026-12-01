@@ -133,7 +133,7 @@ function ports(): PhoneBindingPorts {
   }
 }
 const FOUND: AppAssistantStatus = {
-  assistant: 'found', name: 'Pip', avatar: null, tint: 40, home: { kind: 'cloud', online: true, label: null }, setup: null, preparing: false,
+  assistant: 'found', name: 'Pip', avatar: null, home: { kind: 'cloud', online: true, label: null }, setup: null, preparing: false,
   cloudAvailable: true, member: null, loadError: null, ownerName: 'Ann', counts: null, connectors: null, nameMax: 30,
 }
 
@@ -427,8 +427,6 @@ describe('the layout signal and the unsupported-here states', () => {
   it('maps every screen as the phone has it', () => {
     expect(PHONE_ASSISTANT_SCREENS).toEqual({
       setup: { section: 'profile', page: 'settings' }, move: null, close: { confirm: 'close' },
-      // 换形象 is the look workshop itself, never 自定义 (the App draws its own customize page).
-      look: { section: 'profile', page: 'look' },
       model: { section: 'profile', page: 'settings:aimodel' }, devices: { section: 'profile', page: 'devices' }, 'connected-apps': { connectors: true },
       health: { section: 'memory', page: 'health' },
       settings: { section: 'profile', page: 'settings' }, projects: { section: 'profile', page: 'library:workspace' },
@@ -438,7 +436,7 @@ describe('the layout signal and the unsupported-here states', () => {
   })
   it('refuses to open a screen for an App not bound here, and answers advanceSetup unsupported', async () => {
     world.app = install({ origin: 'attachment' })
-    expect(await codeOf(createPhoneBindings(ports()).assistantOpen(ASSISTANT_APP_ID, { name: 'main', screen: 'look' }))).toBe('not-found')
+    expect(await codeOf(createPhoneBindings(ports()).assistantOpen(ASSISTANT_APP_ID, { name: 'main', screen: 'model' }))).toBe('not-found')
     expect(actions.open).not.toHaveBeenCalled()
     world.app = install()
     expect(await createPhoneBindings(ports()).assistantAdvanceSetup(ASSISTANT_APP_ID, { name: 'main', next: 'done' })).toEqual({ name: 'main', state: 'unsupported' })
@@ -469,13 +467,6 @@ describe('the layout signal and the unsupported-here states', () => {
     world.app = install({ origin: 'attachment' })
     expect(await codeOf(bindings.assistantRename(ASSISTANT_APP_ID, { name: 'main', text: 'Kiwi' }))).toBe('not-found')
     expect(actions.rename).toHaveBeenCalledTimes(2)
-  })
-  it('answers the figure unsupported on a phone (its header draws the face), only to an App that may ask', async () => {
-    const bindings = createPhoneBindings(ports())
-    expect(await bindings.assistantFigure(ASSISTANT_APP_ID, { name: 'main', figure: { x: 0, y: 0, size: 64 } })).toEqual({ name: 'main', state: 'unsupported' })
-    expect(await bindings.assistantFigure(ASSISTANT_APP_ID, { name: 'main', figure: null })).toEqual({ name: 'main', state: 'unsupported' })
-    expect(await codeOf(bindings.assistantFigure(ASSISTANT_APP_ID, { name: 'other', figure: null }))).toBe('denied')
-    expect(await codeOf(bindings.assistantFigure(ASSISTANT_APP_ID, { name: 'main', figure: { x: 0, y: 0, size: 2 } }))).toBe('invalid')
   })
   it.each([
     ['voiceNoteStatus', { name: 'main' }], ['voiceNoteStart', { name: 'main' }], ['voiceNotePause', { name: 'main' }],

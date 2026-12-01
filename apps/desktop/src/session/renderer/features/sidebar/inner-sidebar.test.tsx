@@ -58,6 +58,7 @@ const state = vi.hoisted(() => ({
   placementReads: 0,
   openChatOnScreen: vi.fn(),
   navigateToGroupRoot: vi.fn(),
+  showGroupOnScreen: vi.fn(),
   openInfoTab: vi.fn(),
   closeInfoTab: vi.fn(),
   infoShown: false,
@@ -84,7 +85,7 @@ vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
 }));
 vi.mock('@renderer/features/chats/open-chat', () => ({ openChatOnScreen: (...args: unknown[]) => state.openChatOnScreen(...args) }));
 // The group head goes back to the group itself (#2709): whatever was opened from it and parked on its screen goes.
-vi.mock('@renderer/app/screen-layout-actions', async (original) => ({ ...(await original<Record<string, unknown>>()), navigateToGroupRoot: (...args: unknown[]) => state.navigateToGroupRoot(...args) }));
+vi.mock('@renderer/app/screen-layout-actions', async (original) => ({ ...(await original<Record<string, unknown>>()), navigateToGroupRoot: (...args: unknown[]) => state.navigateToGroupRoot(...args), showGroupOnScreen: (...args: unknown[]) => state.showGroupOnScreen(...args) }));
 vi.mock('@renderer/features/sessions/open-session-in-session', () => ({
   openSessionInSessionWhenReady: (...args: unknown[]) => state.openSessionWhenReady(...args),
 }));
@@ -202,6 +203,7 @@ beforeEach(() => {
   });
   state.openChatOnScreen.mockClear();
   state.navigateToGroupRoot.mockClear();
+  state.showGroupOnScreen.mockClear();
   state.openInfoTab.mockClear();
   state.closeInfoTab.mockClear();
   state.infoShown = false;
@@ -354,14 +356,15 @@ describe('inner sidebar', () => {
     expect(create.parentElement).toBe(head().parentElement);
     await act(async () => create.click());
     expect(readComposerVerb('group')).toBe('task');
-    // The create flow brings up its composer itself. It must not also fire the heading.
-    expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(3);
+    // Creating shows the group without going back to its timeline (that would leave the creation it just opened).
+    expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(2);
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group');
 
     openProject('p-shop');
     await render();
     await act(async () => host.querySelector<HTMLElement>('[data-inner-head="shop-chat"] [data-inner-head-create]')!.click());
     expect(readComposerVerb('shop-chat')).toBe('task');
-    expect(state.navigateToGroupRoot).toHaveBeenLastCalledWith('shop-chat');
+    expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat');
   });
 
   it.each(['metaKey', 'ctrlKey'])('opens the parent beside a topic when its name is clicked with %s', async modifier => {

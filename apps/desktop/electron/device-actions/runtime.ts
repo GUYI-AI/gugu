@@ -20,7 +20,7 @@ import {
   DEVICE_ACTIONS_CHANNELS,
   type DeviceActionsConnectResult,
   type DeviceActionsState,
-} from '../../src/lib/deviceActionsIpc'
+} from '../../shared/device-actions-ipc'
 import type { ActionFamily, FamilyDeps, Outcome } from './catalog'
 import { createAllFamilies } from './families'
 import { createDeviceActionGrantsStore, defaultDeviceActionGrantsFile } from './grants-store'

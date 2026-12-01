@@ -6,7 +6,7 @@ import { LocalizationProvider } from '@/i18n'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
 import { publishSidebarChatView } from '@/lib/sidebarChatsBridge'
 import { installSessionViewRequestBridge, SESSION_VIEW_REQUEST_BRIDGE_KEY } from '@renderer/features/sessions/stores/session-view-requests'
-import { openChatOnScreen } from '@renderer/features/chats/open-chat'
+import { openChatOnScreen, returnToChatOnScreen } from '@renderer/features/chats/open-chat'
 import { showOnScreen, showBesideOnScreen } from '@renderer/app/screen-layout-actions'
 import { chat, message, createReactHarness, renderWithAppProviders, unread } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -42,7 +42,7 @@ beforeEach(async () => {
   vi.mocked(showOnScreen).mockImplementation(screen.show)
   vi.mocked(showBesideOnScreen).mockImplementation(screen.show)
   previousBridge = (window as unknown as Record<string, unknown>)[SESSION_VIEW_REQUEST_BRIDGE_KEY]
-  installSessionViewRequestBridge(window, { openChat: openChatOnScreen })
+  installSessionViewRequestBridge(window, { openChat: openChatOnScreen, returnToChat: returnToChatOnScreen })
   publishSidebarChatView({ focusedChatId: group, groups: [] })
 })
 afterEach(async () => {
