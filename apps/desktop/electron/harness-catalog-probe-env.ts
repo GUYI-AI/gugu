@@ -48,7 +48,7 @@
 import { chmod, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 // 类型住在会话页那侧的消费方;type-only import 编译后擦除,不会把那边的模块打进宿主。
-import type { ProbePlatformCredentials } from './session/main/core/agents/harness-model-catalog'
+import type { ProbePlatformCredentials } from './sessionpage/host-api/host-boot'
 export type { ProbePlatformCredentials }
 import { findInjectionContract } from './engine-injection-contract'
 import {
