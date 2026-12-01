@@ -106,3 +106,25 @@ it('explains active listening once without stealing the editor focus', async () 
   await until('explanation acknowledged', () => page.getByTestId('composer-notification-intro').elements().length === 0)
   expect(readDevicePreferences().composerListeningIntroSeen).toBe(true)
 })
+it.each(['zh-CN', 'en-US'] as const)('lays the %s explanation diagram out from its own label lengths', async locale => {
+  setLocalePreference(locale); writeDevicePreferences({ composerListeningIntroSeen: false })
+  await mount(agents.map((agent, i) => i < 3 ? agent : { ...agent, listen_mode: 'passive' })); await type()
+  await until('explanation opens', () => page.getByTestId('composer-notification-intro').elements().length === 1)
+  const intro = page.getByTestId('composer-notification-intro').element()
+  const box = (selector: string) => intro.querySelector(selector)!.getBoundingClientRect()
+  const diagram = box('.composer-notification-diagram'), line = box('.composer-notification-diagram svg')
+  const message = box('.composer-notification-diagram-message')
+  const targets = [box('.composer-notification-diagram-active'), box('.composer-notification-diagram-other')]
+  for (const part of [message, line, ...targets]) {
+    expect(part.left).toBeGreaterThanOrEqual(diagram.left); expect(part.right).toBeLessThanOrEqual(diagram.right)
+    expect(part.top).toBeGreaterThanOrEqual(diagram.top); expect(part.bottom).toBeLessThanOrEqual(diagram.bottom)
+  }
+  expect(message.right).toBeLessThanOrEqual(line.left)
+  for (const target of targets) expect(line.right).toBeLessThanOrEqual(target.left)
+  expect(targets[0].bottom).toBeLessThanOrEqual(targets[1].top)
+  // The connector's path ends sit at 50% (message) and 25% / 75% (targets) of its own height.
+  const centre = (rect: DOMRect) => rect.top + rect.height / 2
+  expect(Math.abs(centre(message) - (line.top + line.height / 2))).toBeLessThanOrEqual(1)
+  expect(Math.abs(centre(targets[0]) - (line.top + line.height / 4))).toBeLessThanOrEqual(1)
+  expect(Math.abs(centre(targets[1]) - (line.top + line.height * 3 / 4))).toBeLessThanOrEqual(1)
+})

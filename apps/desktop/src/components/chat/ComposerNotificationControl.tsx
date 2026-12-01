@@ -77,7 +77,7 @@ export function ComposerNotificationControl({ preview, onMention }: {
           <Popover.Title className="composer-notification-intro-title">{copy('introTitle')}</Popover.Title>
           <div className="composer-notification-diagram" aria-hidden="true">
             <span className="composer-notification-diagram-message">{copy('introMessage')}</span>
-            <svg viewBox="0 0 272 96"><path d="M94 48 C110 48 108 28 124 28" /><path className="composer-notification-diagram-dashed" d="M94 48 C110 48 108 74 124 74" /></svg>
+            <svg viewBox="0 0 24 100" preserveAspectRatio="none"><path d="M0 50 C12 50 12 25 24 25" /><path className="composer-notification-diagram-dashed" d="M0 50 C12 50 12 75 24 75" /></svg>
             <div className="composer-notification-diagram-active"><span>{copy('introActive')}</span><div>{active.slice(0, 4).map(member => <Face key={member.id} member={member} />)}</div></div>
             <div className="composer-notification-diagram-other"><span>{copy('introOthers')}</span><div>{agents.filter(member => !active.some(item => item.id === member.id)).slice(0, 2).map(member => <Face key={member.id} member={member} />)}</div></div>
           </div>
