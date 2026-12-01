@@ -29,7 +29,7 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
 import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../session/main/core/pty/tmux-session-name'
+import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../sessionpage/host-api/task-to-session'
 import { makePtySessionId } from '../../../src/session/shared/core/pty/ptySessionId'
 import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps } from '../../sessionpage/tmux-backend'
 
