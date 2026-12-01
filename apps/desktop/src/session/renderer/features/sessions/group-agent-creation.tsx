@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
-import { ArrowLeft, ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
+import { ChevronDown, Folder, Monitor, Plus, X } from '@/lib/icons';
 import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator } from '@/components/ui/Menu';
 import { readComposerVerbChat, setComposerVerb, takeComposerCarry, useComposerVerb, useComposerVerbRequest } from '@/lib/composerVerbBridge';
 import { useReplica } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import { focusSessionComposer } from '@renderer/features/sidebar/session-keyboard-nav';
 import { machineLibraryHost } from '@renderer/features/library/library-host';
-import { Button } from '@/components/ui/Button';
 import { useEnsureMounted } from '@renderer/features/projects/hooks/use-ensure-mounted';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { useProjectFolders } from '@renderer/features/projects/components/main-panel/project-folders';
@@ -19,6 +18,7 @@ import { composerDrafts } from './composer-drafts';
 import { implicitSessionHome } from './implicit-session-home-project';
 import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
 import { ComposerTray } from './composer-tray';
+import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerTrayTriggerClassName } from './session-composer-styles';
 import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
@@ -144,11 +144,6 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
 
   return (
     <section data-testid="group-agent-creation" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center px-2 pt-1">
-        <Button variant="ghost" size="sm" className="text-(--em-foreground-muted)" onClick={() => setComposerVerb(chatId, null)}>
-          <ArrowLeft size={14} />{translate('groupAgent.back')}
-        </Button>
-      </div>
       <div className="flex min-h-0 flex-1 items-center justify-center px-4">
         <ComposerEmptyHero
           title={translate('groupAgent.title')}
@@ -242,6 +237,7 @@ const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { ch
             <NewSessionComposer
               draftKey={draftKey}
               placeholder={translate('groupAgent.placeholder')}
+              verb={composerVerbLook('task', { label: translate('taskDispatch.agent'), onCancel: () => cancelComposerVerb(chatId, draftKey), testId: 'task-dispatch' })}
               taskChatId={chatId}
               birthChatId={chatId}
               workspaceId={choice?.workspaceId ?? null}
