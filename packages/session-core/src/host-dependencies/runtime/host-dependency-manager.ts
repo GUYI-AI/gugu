@@ -8,6 +8,7 @@ import type { HostDependencyLedger } from './ledger';
 import { createInstallMethodDetector, type InstallMethodDetector } from './method-detection';
 import {
   defaultProbeStatus,
+  isNodeScript,
   resolveAllCommandPaths,
   resolveCommandPath,
   resolveKnownPaths,
@@ -516,15 +517,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
 
     // Try each command in order; stop once we get PATH hits to avoid mixing
     // different binary names (e.g., claude-code vs claude).
-    const probeEnv = await this.resolveProbeEnv(descriptor);
-    let allPaths: string[] = [];
-    for (const command of descriptor.commands) {
-      allPaths = await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv);
-      if (allPaths.length > 0) break;
-    }
-    if (allPaths.length === 0) {
-      allPaths = await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv);
-    }
+    const allPaths = await this.discoverPaths(descriptor);
 
     const pending = this.pendingInstall.get(id);
     const targetPaths = pending?.target && this.detector.locateTarget
@@ -1430,15 +1423,30 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
   }
 
   private async resolveFirstPath(descriptor: DependencyDescriptor): Promise<string | null> {
+    return (await this.discoverPaths(descriptor))[0] ?? null;
+  }
+
+  /**
+   * The one discovery order: PATH hits of each command name (stopping at the first name that has an
+   * accepted hit), then the vendor's known paths. A hit that is not the descriptor's program is skipped,
+   * not returned: the zcode .deb puts its Electron app on PATH as `zcode`, and taking it would hide the
+   * CLI at the known path (`programKind`).
+   */
+  private async discoverPaths(descriptor: DependencyDescriptor): Promise<string[]> {
     // Discovery and version probes share the host's current environment. A worker's
     // inherited PATH predates installations completed after it was started (#465).
     const probeEnv = await this.resolveProbeEnv(descriptor);
     for (const command of descriptor.commands) {
-      const path = await resolveCommandPath(command, this.ctx, this.platform, probeEnv);
-      if (path) return path;
+      const hits = await this.programPaths(descriptor, await resolveAllCommandPaths(command, this.ctx, this.platform, probeEnv));
+      if (hits.length > 0) return hits;
     }
-    const known = await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv);
-    return known[0] ?? null;
+    return this.programPaths(descriptor, await resolveKnownPaths(descriptor.knownPaths?.[this.platform] ?? [], this.ctx, this.platform, probeEnv));
+  }
+
+  private async programPaths(descriptor: DependencyDescriptor, paths: string[]): Promise<string[]> {
+    if (descriptor.programKind !== 'node-script') return paths;
+    const keep = await Promise.all(paths.map((candidate) => isNodeScript(candidate, this.ctx, this.platform)));
+    return paths.filter((_, index) => keep[index]);
   }
 
   private updateState(state: DependencyState): void {

@@ -140,7 +140,7 @@ export interface FilesPlatform {
    * Which App opens a file of this kind here, and by which claimed suffix (摩擦单 F39): the host knows what is
    * installed (desktop) or shipped (phone). Absent: no file says who opens it.
    */
-  claimant?(typedName: string): { suffix: string; app: AppFileClaimant; state: boolean } | null;
+  claimant?(typedName: string): Promise<{ suffix: string; app: AppFileClaimant; state: boolean } | null>;
   /**
    * These people's names and kinds (a file's creator, a chat's members, the page's own person), read where each host
    * reads identities: main with this token, the phone through the renderer's identity adapter (the IM architecture's one
@@ -311,12 +311,13 @@ function availabilityOf(row: { availability?: AppFileEntry['availability']; expi
   return { availability: row.availability, expiredAt: row.availability === 'expired' ? row.expired_at ?? null : null };
 }
 
-function entryOf(row: ItemRow, claimant: Claimant): AppFileEntry {
+/** A row as an entry, before anyone is said to open it (claimEntry). */
+function entryOf(row: ItemRow): AppFileEntry {
   const file = { name: row.filename, contentType: row.content_type };
   const folder = row.kind === 'folder';
   const availability = availabilityOf(row);
   const legacyExpiry = !availability.availability && !row.host_device_id ? row.copy_expired_at : null;
-  return claimEntry({
+  return {
     id: row.id,
     chat: row.chat_id,
     metadata: row.metadata ?? {},
@@ -347,13 +348,13 @@ function entryOf(row: ItemRow, claimant: Claimant): AppFileEntry {
     ...availability,
     ...(!folder && legacyExpiry ? { expiredAt: legacyExpiry } : {}),
     ...(folder && row.child_count != null ? { childCount: Number(row.child_count) } : {}),
-  }, claimant);
+  };
 }
 
 /** Resolve presentation only for an entry being used, not for a pending file-opening message. */
-function claimEntry(entry: AppFileEntry, claimant: Claimant): AppFileEntry {
+async function claimEntry(entry: AppFileEntry, claimant: Claimant): Promise<AppFileEntry> {
   if (!claimant || entry.type === 'folder') return entry;
-  const claim = claimant(typedFileName({ name: entry.name, contentType: entry.contentType }));
+  const claim = await claimant(typedFileName({ name: entry.name, contentType: entry.contentType }));
   return { ...entry, displayName: claim ? displayNameOf(entry.name, claim.suffix) : entry.name, claimedBy: claim?.app ?? null, appState: claim?.state === true };
 }
 
@@ -517,7 +518,7 @@ export async function extensionChatOf(
  * `actor` may delete one is asked for that one as its menu opens (`canDelete`), never for a whole list.
  */
 async function entriesOf(token: string, rows: readonly ItemRow[], platform: Pick<FilesPlatform, 'claimant' | 'identities'>, actor: string): Promise<AppFileEntry[]> {
-  return entryDetails(token, rows.map((row) => entryOf(row, platform.claimant)), platform.identities, actor);
+  return entryDetails(token, await Promise.all(rows.map((row) => claimEntry(entryOf(row), platform.claimant))), platform.identities, actor);
 }
 
 /** A chat's files as its folder lists them: entries, and which machine keeps each one that stays on a machine. */
@@ -845,7 +846,7 @@ export function createAppFiles(platform: FilesPlatform) {
   type ReadSnapshot = { pageId: number; extensionId: string; itemId: string; needs: Grant['needs']; actor: string | null; leases: number; active: number; file?: Promise<FileHandle>; timer?: ReturnType<typeof setTimeout> };
   const snapshots = new Map<string, ReadSnapshot>();
   const snapshotKey = (surface: FileSurface, itemId: string, version: number) => JSON.stringify([surface.pageId, surface.extensionId, surface.asAgent ?? null, surface.callId ?? null, itemId, version]);
-  const staleVersion = () => new AppFileError('stale-version', 'This file version is no longer available. Open the file again to read its current version.');
+  const staleVersion = () => new AppFileError('stale-version', 'This version of the file is no longer available.');
   const disposeSnapshot = (key: string, entry: ReadSnapshot): Promise<void> => {
     clearTimeout(entry.timer);
     const file = entry.file;
@@ -907,7 +908,7 @@ export function createAppFiles(platform: FilesPlatform) {
     const r = file.revision, metadata = r.workspace;
     if (!metadata || !r.item_id || !r.chat_id || !r.version) { await file.dispose(); throw new AppFileError('failed', 'Local file publication metadata is unavailable'); }
     if (ref.chat !== undefined && ref.chat !== r.chat_id) { await file.dispose(); throw new AppFileError('invalid', 'The file is in another chat'); }
-    return { file, entry: entryOf(rowOf(r), platform.claimant), self: { userId: personId(file.reader.actorId), name: selfNames.get(file.reader.actorId) ?? '' } };
+    return { file, entry: await claimEntry(entryOf(rowOf(r)), platform.claimant), self: { userId: personId(file.reader.actorId), name: selfNames.get(file.reader.actorId) ?? '' } };
   }
   /** A stored file's row as a version this device has says it: its own published record (`workspace`), or one read here. */
   const rowOf = (r: FileRevision): ItemRow => ({ path: r.file_name, parent_id: null, created_at: null, updated_at: null, created_by: null, source_message_ids: [],
@@ -1004,7 +1005,7 @@ export function createAppFiles(platform: FilesPlatform) {
     if (row.kind !== 'document') return {};
     // The file is authorized. Its existing shared connection can open while its page starts.
     platform.sync.ensureFor(asAgent);
-    return { opening: { entry: entryOf(row, undefined), epoch: row.epoch, actor, expiresAt: Date.now() + 5_000 } };
+    return { opening: { entry: entryOf(row), epoch: row.epoch, actor, expiresAt: Date.now() + 5_000 } };
   };
 
   async function selfName(token: string, userId: string): Promise<string> {
@@ -1041,7 +1042,7 @@ export function createAppFiles(platform: FilesPlatform) {
         if (!isFileAccessRefusal(error)) return;
         await platform.forgetFile?.(known.item_id!, known.version!).catch((failure: unknown) => platform.warn('File not forgotten', { item: known.item_id, error: String(failure) }));
       });
-      return storedOpen(surface, claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
+      return storedOpen(surface, await claimEntry(opening.entry, platform.claimant), 'ro', { userId: personId(actor), name: selfNames.get(actor) ?? '' }, file);
     }
     const live = opening && 'expiresAt' in opening && opening.expiresAt > Date.now();
     const usable = named && live;
@@ -1049,7 +1050,7 @@ export function createAppFiles(platform: FilesPlatform) {
     const resolved = usable ? null : await resolve(surface, { token, userId }, args.ref);
     const row = resolved?.row;
     if (row?.kind === 'folder') throw notAFile(row);
-    const entry = usable ? claimEntry(opening.entry, platform.claimant) : entryOf(row!, platform.claimant);
+    const entry = await claimEntry(usable ? opening.entry : entryOf(row!), platform.claimant);
     const handedOver = usable || resolved!.handedOver;
     // A stored file (an image, a clip, a sound) opens read-only, as its bytes: there is no document to edit or sync.
     const stored = !!row && row.kind !== 'document';
@@ -1297,7 +1298,7 @@ export function createAppFiles(platform: FilesPlatform) {
         throw new AppFileError('not-found', 'No such file in this chat');
       }
       return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }), file: { document: row.kind === 'document', contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 },
-        ...(known ? { opening: { entry: entryOf(row, undefined), epoch: 0, actor: userId, known } } : openingOf(row, userId)) };
+        ...(known ? { opening: { entry: entryOf(row), epoch: 0, actor: userId, known } } : openingOf(row, userId)) };
     },
 
     /**
@@ -1691,7 +1692,7 @@ export function createAppFiles(platform: FilesPlatform) {
       const row = found[0]!;
       // The door answers this chat's rows only; one of another chat is not this one's file, whatever answered it.
       if (row.chat_id !== chatId) return { state: 'missing' };
-      const entry = entryOf(row, undefined);
+      const entry = entryOf(row);
       // Over the limit: its size only, as `files.readText` says it (`binary` is not known without reading it).
       const tooLarge = (size: number): PathText => ({ state: 'ready', entry: { ...entry, size }, content: '', truncated: true, totalSize: size });
       const ready = (text: { text: string; exact?: boolean } | null, size: number): PathText => size > maxBytes ? tooLarge(size)

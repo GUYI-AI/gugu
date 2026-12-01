@@ -73,6 +73,9 @@ export const devicePreferencesSchema = z.object({
   chatSound: z.boolean(),
   meetingReminder: z.boolean(),
   confirmBeforeCancelAndSend: z.boolean().default(true),
+  composerListeningHint: z.boolean().default(true),
+  composerMentionHint: z.boolean().default(true),
+  composerListeningIntroSeen: z.boolean().default(false),
 }) satisfies z.ZodType<DevicePreferences>;
 
 /**

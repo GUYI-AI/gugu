@@ -49,11 +49,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : null
     await chatAccess.beforeWrite(id, recipients)
     if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
-    const replyToMessageId = args.reply_to_message_id ? await chatAccess.messageId(args.reply_to_message_id, id, 'reply source') : null
+    const { replyToMessageId, threadRootId } = await chatAccess.replyTarget(args.reply_to_message_id, id, args.whisper === true)
     const notice = id === agent.chatId && (!recipients?.length || recipients.includes(store.state.ownerId)) && deviceId
       ? recordPhoneOwnerNotice(store, job, agent, deviceId, callId, body) : null
     const messageId = notice?.publicationId ?? stableId('phone-message', agent.agentUserId, job.id, callId)
-    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, threadRootId: job.route?.chatId === id ? job.route.threadRootId ?? null : null, isWhisper: args.whisper === true }
+    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, threadRootId, isWhisper: args.whisper === true }
     const previous = store.state.outbox[messageId]
     if (previous && ['chatId', 'content', 'toUserIds', 'replyToMessageId', 'threadRootId', 'isWhisper'].some(key => JSON.stringify(previous[key]) !== JSON.stringify(message[key]))) throw new Error('phone message admission payload changed')
     store.state.outbox[messageId] ??= { ...message, status: 'pending', createdAt: new Date().toISOString() }
@@ -68,7 +68,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, env, deviceI
   return [
     {
       name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id.',
-      parameters: { type: 'object', required: ['chat_id', 'text'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string' }, whisper: { type: 'boolean' } } },
+      parameters: { type: 'object', required: ['chat_id', 'text'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' } } },
       execute: messageSend,
     },
     {

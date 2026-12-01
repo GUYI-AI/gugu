@@ -197,6 +197,9 @@ export type ChatCommands = {
    */
   onContinueTurn?: (arg: { itemId: string; source: 'turn-outcome' }) => void;
 
+  /** A failed compaction's 「重试」: the host sends `/compact` again, as the person would type it. */
+  onRetryCompaction?: () => void;
+
   /** A failed turn's 「报告问题」: the host opens its feedback form about this turn. Not given ⇒ no button. */
   onReportTurn?: (arg: { turnId: string; startedAt?: number; endedAt?: number; summary: string }) => void;
 
@@ -224,6 +227,12 @@ export type ChatCommands = {
    * 宿主不注入 ⇒ 那一行照常说「回合未能完成」。
    */
   describeRefusal?: (guguReason: string) => { text: string; action?: { label: string; run: () => void } };
+
+  /**
+   * #1878 「这个模型不支持 Auto」那一行上的按钮:打开输入框的权限档菜单(与模型菜单的 `openRequest` 同一种开法)。
+   * 宿主不注入 ⇒ 那一行只说话、不摆按钮。
+   */
+  onChangePermission?: () => void;
 
   /**
    * Synchronously classify an `href` from a rendered markdown link.

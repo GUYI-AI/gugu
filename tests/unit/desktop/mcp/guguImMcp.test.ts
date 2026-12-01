@@ -26,7 +26,7 @@ vi.hoisted(() => {
   process.env.GUGU_ACCESS_TOKEN = `x.${Buffer.from(JSON.stringify({ sub: 'owner-1' })).toString('base64url')}.x`
 })
 // @ts-expect-error — 注入式 MCP server 是无类型 .mjs；运行时 import 可用。
-import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
+import { assertAgentMessageText, createGuguImServer as createGuguImServerImpl, callTool as callToolImpl, reconcileMentionExpression, resolveRecipientAddresses, restRpc as restRpcImpl, restWriteError, RpcHttpError, sendExtensionCardOf, groupDataFileOf, workspaceFileLink, TOOL_DEFS, IN_LIST_BATCH, serveToolsList } from '../../../../apps/desktop/electron/mcp/gugu-im-server.mjs'
 import {
   dollarRunBoundaryFixtures,
   markdownStructureBoundaryFixtures,
@@ -46,7 +46,6 @@ const TEST_CONTEXT = {
   supabaseUrl: 'https://db.example.test',
   anonKey: '',
   agentId: 'agent-1',
-  threadRootId: null,
   guguHome: '/tmp/gugu-im-test',
   getAccessToken: async () => process.env.GUGU_ACCESS_TOKEN || '',
 }
@@ -88,12 +87,16 @@ function sparseFixture(name: string, size: number): string {
   return full
 }
 
+/** The messages a reply can answer, as messages_by_id_as returns them: by id, or by `#<seq>` within the chat. */
 function replyHistory(h: ReturnType<typeof harness>, rows: Array<Record<string, unknown>>) {
   const restRpc = h.deps.restRpc
   h.deps.restRpc = async (name, body, profile) => {
-    if (name !== 'message_history_as') return restRpc(name, body, profile)
+    if (name !== 'messages_by_id_as') return restRpc(name, body, profile)
     h.calls.rpcs.push([name, body])
-    return rows
+    const id = String(body.p_id)
+    return rows.filter((row) => (id.startsWith('#') ? `#${row.seq}` === id : row.id === id)
+      && (!body.p_chat_id || !row.chat_id || row.chat_id === body.p_chat_id))
+      .map((row) => ({ thread_root_id: null, ...row }))
   }
 }
 
@@ -1066,6 +1069,107 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect((h.calls.inserts[0][1] as Record<string, unknown>).content_type).toBe('text')
     await client.close()
   })
+  test.each([
+    [{ kind: 'offline', last_seen_at: '2026-11-26T23:49:55-08:00', host_label: 'Test device' }, 'Host "Test device" offline (last seen 2026-11-27 07:49 UTC).'],
+    [{ kind: 'offline', last_seen_at: '2026-11-27T07:49:00Z' }, 'Host offline (last seen 2026-11-27 07:49 UTC).'],
+    [{ kind: 'error', agent_user_id: 'alice', others: 1 }, 'user:alice: Agent reported an error (+1 other affected).'],
+    [null, null],
+  ])('uses the committed send receipt exactly once for %j', async (exception, note) => {
+    const h = harness(['agent-1', 'alice'])
+    const rpc = h.deps.restRpc
+    const get = h.deps.restGet
+    const reads: string[] = []
+    h.deps.restRpc = async (name, body, profile) => {
+      reads.push(name)
+      if (name === 'agent_send_receipt') {
+        expect(body).toEqual({ p_as: 'agent-1', p_message_id: (h.calls.inserts[0][1] as { id: string }).id })
+        return { blocks: [], exception }
+      }
+      const result = await rpc(name, body, profile)
+      return name === 'chat_facts' && Array.isArray(result) ? [{ ...result[0], agent_send_receipt: true }] : result
+    }
+    h.deps.restGet = async path => { reads.push(path.split('?')[0]); return get(path) }
+    const actions: string[] = []
+    const client = await connect({ ...h.deps, callSessionHost: async ({ action }: { action: string }) => { actions.push(action); return [] } })
+    const result = await client.callTool({ name: 'message_send', arguments: {
+      chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hello',
+    } })
+    const sent = h.calls.inserts[0][1] as { id: string; content: string }
+    expect(text(result)).toBe(`sent (id=msg:${sent.id})${note ? `. ${note}` : ''}`)
+    expect(reads.filter(name => ['agent_send_receipt', 'message_agent_delivery_blocks', 'get_agent_presence_batch'].includes(name))).toEqual(['agent_send_receipt'])
+    expect(actions).not.toContain('devices')
+    expect(actions).not.toContain('agent-status')
+    expect(sent.content).toBe('hello')
+    await client.close()
+  })
+  test.each([
+    ['timeout', new Error('receipt timed out')],
+    ['401', new RpcHttpError(401, { accessToken: 'expired' })],
+  ])('a post-commit receipt %s keeps the text message ID without another insert', async (_, failure) => {
+    const h = harness(['agent-1', 'alice'])
+    const rpc = h.deps.restRpc
+    const get = h.deps.restGet
+    const order: string[] = []
+    h.deps.restRpc = async (name, body, profile) => {
+      if (name === 'agent_send_receipt') {
+        order.push('receipt started')
+        await Promise.resolve()
+        order.push('receipt failed')
+        throw failure
+      }
+      const result = await rpc(name, body, profile)
+      return name === 'chat_facts' && Array.isArray(result) ? [{ ...result[0], agent_send_receipt: true }] : result
+    }
+    h.deps.restGet = async path => {
+      if (path.startsWith('messages?chat_id=') && path.includes('created_at=gte.')) order.push('flood started')
+      return get(path)
+    }
+    const client = await connect(h.deps)
+    const result = await client.callTool({ name: 'message_send', arguments: {
+      chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hello',
+    } })
+    expect(result.isError).not.toBe(true)
+    expect(h.calls.inserts).toHaveLength(1)
+    const { id } = h.calls.inserts[0][1] as { id: string }
+    expect(text(result)).toBe(`sent (id=msg:${id}); The message was sent, but recipient delivery could not be verified. Do not send it again.`)
+    expect(order).toEqual(['receipt started', 'flood started', 'receipt failed'])
+    await client.close()
+  })
+
+  test('a refused text insert keeps the write error and never reads a receipt', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const insert = vi.fn(async () => { throw restWriteError('INSERT messages', 403, 'write rejected') })
+    const rpc = vi.fn(h.deps.restRpc)
+    const get = vi.fn(h.deps.restGet)
+    const client = await connect({ ...h.deps, restInsert: insert, restRpc: rpc, restGet: get })
+    const result = await client.callTool({ name: 'message_send', arguments: {
+      chat_id: '00000000-0000-4000-8000-000000000001', text: 'hello',
+    } })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('INSERT messages → 403 write rejected')
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(rpc.mock.calls.map(([name]) => name)).not.toContain('agent_send_receipt')
+    expect(get.mock.calls.some(([path]) => path.startsWith('message_agent_delivery_blocks?'))).toBe(false)
+    await client.close()
+  })
+  test('an older database receives only the original refusal read, even on the first send', async () => {
+    const h = harness(['agent-1', 'alice'])
+    const rpc = h.deps.restRpc
+    const get = h.deps.restGet
+    const reads: string[] = []
+    h.deps.restRpc = async (name, body, profile) => { reads.push(name); return rpc(name, body, profile) }
+    h.deps.restGet = async path => {
+      reads.push(path.split('?')[0])
+      return path.startsWith('message_agent_delivery_blocks?') ? [{ agent_user_id: 'alice', reason: 'agent_archived' }] : get(path)
+    }
+    const client = await connect(h.deps)
+    const result = await client.callTool({ name: 'message_send', arguments: {
+      chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'hi',
+    } })
+    expect(text(result)).toContain('not delivered, recipient archived')
+    expect(reads.filter(name => ['agent_send_receipt', 'message_agent_delivery_blocks', 'get_agent_presence_batch'].includes(name))).toEqual(['message_agent_delivery_blocks'])
+    await client.close()
+  })
   test('message_send does not post to a group when the readable roster omits the current agent', async () => {
     const h = harness(['alice'])
     const client = await connect(h.deps)
@@ -1206,7 +1310,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect((h.calls.inserts[0][1] as Record<string, unknown>)).toMatchObject({ chat_id: 'c2', content: '@Alice cross-chat' })
     await client.close()
   })
-  test('contact_friend reuses the exact social group and posts through the message_send path', async () => {
+  test.each([false, true])('contact_friend reuses the exact social group and returns JSON (receipt unavailable: %s)', async (unavailable) => {
     const friendId = '11111111-1111-4111-8111-111111111111'
     const h = harness(['agent-1', friendId])
     // @@@5856 kind 与成员名单现在也走 restRpc(chat_facts / list_member_ids),所以这里不能整个顶掉
@@ -1220,6 +1324,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     h.deps.restRpc = rpc
     const originalRestGet = h.deps.restGet
     h.deps.restGet = async (path: string) => {
+      if (unavailable && path.startsWith('message_agent_delivery_blocks?')) throw new RpcHttpError(401, { accessToken: 'expired' })
       // @@@5856 kind / 成员 / 群规都改走按 actor 的 chat_facts / list_member_ids(桩在下面的 restRpc)。
       // A newly created social group has no prompt, so its first message passes the shared rules-read gate.
       // If social groups gain a template prompt later, the first contact will intentionally be refused once.
@@ -1244,7 +1349,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       p_message: '请看这份进展',
     })
     expect(result).toMatchObject({ chat_id: 'social-group-1', name: 'Agent、Bob', created: false })
-    expect(result.message_id).toMatch(/^msg:/)
+    expect(result.message_id).toBe(`msg:${(h.calls.inserts[0][1] as { id: string }).id}`)
+    if (unavailable) {
+      expect(result.delivery_status).toBe('unverified')
+      expect(result.delivery_note).toContain('Do not send it again.')
+    } else {
+      expect(result).not.toHaveProperty('delivery_status')
+    }
     expect(h.calls.inserts).toHaveLength(1)
     expect(h.calls.inserts[0]).toMatchObject([
       'messages',
@@ -1700,6 +1811,29 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       await client.close()
     })
   })
+  test('#<seq> names a message of chat_id on any timeline: one messages_by_id_as read', async () => {
+    const chat = '00000000-0000-4000-8000-000000000001'
+    const root = '61000000-0000-4000-8000-000000000001'
+    const h = harness()
+    const reads: Array<[string, Record<string, unknown>]> = []
+    const restRpc = h.deps.restRpc
+    h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
+      if (name === 'messages_by_id_as') { reads.push([name, body]); return body.p_id === '#19' ? [{ id: root, seq: 19 }] : [] }
+      if (name === 'message_history_as') { reads.push([name, body]); return [] }
+      return restRpc(name, body, profile)
+    }
+    await callTool('message_history', { chat_id: chat, thread_root_id: '#19' }, h.deps)
+    expect(reads).toEqual([
+      ['messages_by_id_as', { p_as: 'agent-1', p_id: '#19', p_chat_id: chat }],
+      ['message_history_as', { p_chat_id: chat, p_as_user_id: 'agent-1', p_thread_root_id: root, p_before_seq: null, p_limit: 20 }],
+    ])
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '#20' }, h.deps))
+      .rejects.toThrow(`No message #20 you can read in chat ${chat}`)
+    // Bare digits are not a seq reference, and a seq needs the chat it counts in.
+    await expect(callTool('message_history', { chat_id: chat, thread_root_id: '19' }, h.deps)).rejects.toThrow(/msg: id/)
+    await expect(callTool('message_download_file', { source_message_id: '#19' }, h.deps)).rejects.toThrow(/chat_id/)
+  })
+
   test('message_history/message_search 按 agent 身份走 DEFINER RPC:thread 范围、严格 seq 翻页', async () => {
     // 隐藏聊天记录对 agent 生效:不再用主人的 JWT 直读 messages_view(判的是主人的入群时间界),
     // 改走 message_history_as / message_search_as,p_as_user_id = 本 agent。
@@ -1823,7 +1957,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       name: 'source outside the chat',
       members: ['agent-1', 'peer-1'],
       source: [],
-      error: 'reply source is unavailable in this chat',
+      error: 'is not a message of this chat you can read',
     },
     {
       name: 'non-unique peer membership',
@@ -2133,6 +2267,20 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     expect(publishFile.mock.calls[0]?.[5]).toBe('folder-1')
     expect(put.path).toBe('宣传/linuxdo-apps/shot.png')
     expect(h.placeBodies).toEqual([])
+  })
+
+  // A device that keeps what it sends keeps an agent's text file too (as a person's send from it): it is no document.
+  test('file_put of a text file on a device that keeps its files publishes it here, never uploading a document', async () => {
+    const h = harness()
+    const dir = mkdtempSync(join(tmpdir(), 'gugu-file-put-'))
+    const note = join(dir, 'agent-after.txt')
+    writeFileSync(note, 'ssh-after')
+    const publishFile = vi.fn(async (..._args: unknown[]) => ({ id: W_NEW, version: 1, filename: 'agent-after.txt', kind: 'file', path: 'agent-after.txt' }))
+    const put = JSON.parse(await callToolImpl({ ...TEST_CONTEXT, publishFile }, 'file_put', { chat_id: '00000000-0000-4000-8000-000000000001', file_path: note }, h.deps))
+    expect(publishFile).toHaveBeenCalledOnce()
+    expect(put.path).toBe('agent-after.txt')
+    expect(h.placeBodies).toEqual([])
+    expect(h.calls.uploads).toEqual([])
   })
 
   test('file_put refuses before a byte goes: a next version without the version it started from, one the file is past, a folder with file', async () => {
@@ -3036,7 +3184,7 @@ describe('message_send whisper (#6835)', () => {
     const r = await send(h, { reply_to_message_id: 'msg:m1' })
     expect(r.isError).not.toBe(true)
     expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, to_user_ids: ['alice'], reply_to_message_id: 'm1' })
-    expect(h.calls.rpcs).toContainEqual(['message_history_as', expect.objectContaining({ p_as_user_id: 'agent-1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
+    expect(h.calls.rpcs).toContainEqual(['messages_by_id_as', expect.objectContaining({ p_as: 'agent-1', p_id: 'm1', p_chat_id: '00000000-0000-4000-8000-000000000001' })])
     expect(restGet.mock.calls.some(([path]) => path.startsWith('messages?id=eq.m1'))).toBe(false)
   })
   test('only whisper:false makes a reply to a whisper public', async () => {
@@ -3055,27 +3203,28 @@ describe('message_send whisper (#6835)', () => {
     expect(text(r)).toContain('cannot resolve the participants')
     expect(h.calls.inserts).toEqual([])
   })
-  test('refuses old history responses without privacy metadata instead of publishing', async () => {
-    const h = harness(['agent-1', 'alice'])
-    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'] }])
-    const r = await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
-    expect(text(r)).toContain('update the backend')
-    expect(h.calls.inserts).toEqual([])
-  })
-  test('reads older reply sources through the same paginated agent history', async () => {
+  test('refuses a reply source read from a backend that does not say its thread and privacy', async () => {
     const h = harness(['agent-1', 'alice'])
     const base = h.deps.restRpc
-    const historyCalls: Record<string, unknown>[] = []
-    h.deps.restRpc = async (name, body, profile) => {
-      if (name !== 'message_history_as') return base(name, body, profile)
-      historyCalls.push(body)
-      return body.p_before_seq === null
-        ? Array.from({ length: 100 }, (_, i) => ({ id: `newer-${i}`, seq: 200 - i, is_whisper: false }))
-        : [{ id: 'm1', seq: 100, sender_user_id: 'alice', to_user_ids: ['agent-1'], is_whisper: true }]
-    }
-    expect((await send(h, { reply_to_message_id: 'msg:m1' })).isError).not.toBe(true)
-    expect(historyCalls.map((body) => body.p_before_seq)).toEqual([null, 101])
-    expect(h.calls.inserts[0][1]).toMatchObject({ is_whisper: true, to_user_ids: ['alice'] })
+    h.deps.restRpc = async (name, body, profile) => name === 'messages_by_id_as'
+      ? [{ id: 'm1', sender_user_id: 'alice', to_user_ids: ['agent-1'] }] : base(name, body, profile)
+    const r = await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
+    expect(text(r)).toContain('older than this client')
+    expect(h.calls.inserts).toEqual([])
+  })
+  // A session receives every line it is on, threads included: the source is read once by id on any timeline, and the
+  // reply goes into the source's thread (owner-reported: a reply to a thread message failed as "unavailable").
+  test('a reply to a thread message is read by id and lands in that thread', async () => {
+    const h = harness(['agent-1', 'alice'])
+    replyHistory(h, [{ id: 'm1', seq: 4, sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'root-1' }])
+    expect((await send(h, { reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
+    expect((await send(h, { reply_to_message_id: '#4', text: 'by seq', to_user_ids: ['user:alice'] })).isError).not.toBe(true)
+    expect(h.calls.inserts.map(([, row]) => row)).toEqual([
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
+      expect.objectContaining({ reply_to_message_id: 'm1', thread_root_id: 'root-1' }),
+    ])
+    expect(h.calls.rpcs.filter(([name]) => name === 'messages_by_id_as' || name === 'message_history_as').map(([name, body]) => [name, (body as Record<string, unknown>).p_id]))
+      .toEqual([['messages_by_id_as', 'm1'], ['messages_by_id_as', '#4'], ['messages_by_id_as', 'm1']])
   })
 
   // 私聊里不另拦:两个人的私聊漏不出去,判据只在库里一处(gugu-supabase #84 不按 chat 种类拦)。
@@ -3117,10 +3266,11 @@ describe('message_send whisper (#6835)', () => {
     expect(attempts).toEqual([expect.objectContaining({ is_whisper: true })])
   })
 
-  // 会话绑在 thread 上时,悄悄话 ❌ 一声不响落到主线 —— 说清楚只能发在主线,什么也不写。
-  test('refuses a whisper from a session bound to a thread instead of moving it to the main line', async () => {
+  // 回 thread 里的消息就进那个 thread;悄悄话不进 thread —— ❌ 一声不响挪到主线,说清楚,什么也不写。
+  test('refuses a whisper reply to a thread message instead of moving it to the main line', async () => {
     const h = harness(['agent-1', 'alice'])
-    const r = await send(h, { whisper: true, to_user_ids: ['user:alice'] }, { ...TEST_CONTEXT, threadRootId: 'thread-1' })
+    replyHistory(h, [{ id: 'm1', sender_user_id: 'alice', to_user_ids: null, is_whisper: false, thread_root_id: 'thread-1' }])
+    const r = await send(h, { whisper: true, reply_to_message_id: 'msg:m1', to_user_ids: ['user:alice'] })
     expect(r.isError).toBe(true)
     expect(text(r)).toMatch(/whisper can only go to the main timeline.*thread=msg:thread-1/)
     expect(h.calls.inserts).toHaveLength(0)

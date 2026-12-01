@@ -99,14 +99,14 @@ it.each([
   ['a wait', true, [task('w', 'needs_user', false)]],
   ['only read failures, working and idle', false, [...Array.from({ length: 40 }, (_, i) => task(`old-${i}`, 'error', false)), task('run', 'working', true), task('rest', 'idle', true)]],
   ['attention in another project only', false, [task('elsewhere', 'needs_user', true, 'other')]],
-] as const)('the phone project avatar badge and the desktop project dot agree: %s', async (_name, shown, sessions) => {
+] as const)('a former project has the standard phone group avatar while task status is still available in the desktop sidebar: %s', async (_name, shown, sessions) => {
   state.sessions = [...sessions]
-  // The agent's live status says nothing here: the badge reads the tasks, as the desktop dot does.
+  // A device's task status is separate from the group's aggregate unread messages.
   state.statuses = { 'task-agent': 'needs_user' }
   await render(true)
-  const badge = row().querySelector('[data-testid="phone-project-waiting"]') !== null
   expect(desktopDot(sessions) > 0).toBe(shown)
-  expect(badge).toBe(shown)
+  expect(row().querySelector('[data-testid="phone-project-waiting"]')).toBeNull()
+  expect(row().querySelector('.gg-avatar-unread-mark')?.textContent).toBe('10')
 })
 it('desktop chat rows carry no phone project badge', async () => {
   state.sessions = [task('w', 'needs_user', true)]

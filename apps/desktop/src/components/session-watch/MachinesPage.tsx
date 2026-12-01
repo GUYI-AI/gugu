@@ -10,8 +10,6 @@ import { formatRelativeTime } from '@/i18n/format'
 import { AgentWatchNote, AgentWatchScreen } from './AgentWatchChrome'
 import { LiveGlyph } from './StatusGlyph'
 import { sessionListFromDigest } from '@/session/shared/remote-sessions/session-list-sync'
-import { isAssistantSession } from '@/session/renderer/features/assistant/assistant-lineage'
-import { usePhoneAssistantIdentity } from '../../mobile/assistant/phoneAssistantIdentity'
 import { useMachineLabel } from './useMachineLabel'
 import { visibleMachines, workspaceDevices } from './machine-list'
 import { DeviceDirectoryRetry } from './DeviceDirectoryRetry'
@@ -111,11 +109,9 @@ function MachineCard({
   const connectable = device.cloud_computer === 'asleep' || waking
   const { t: tFlow } = useTranslation('mobileTaskFlow')
   const seen = formatRelativeTime(device.last_seen_at)
-  // #7199 个人助理自己的会话不算任务(它不住任务区)。
-  const assistant = usePhoneAssistantIdentity()
   // No digest = this row came from the last run's snapshot, which does not keep it: the count is not known yet.
   const count = device.session_digest === undefined ? null
-    : sessionListFromDigest(device.session_digest).sessions.filter((session) => !isAssistantSession(session, assistant?.id)).length
+    : sessionListFromDigest(device.session_digest).sessions.length
 
   return (
     <Button

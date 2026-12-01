@@ -12,7 +12,7 @@ import { annotationImageId, currentAnnotationImages, isAnnotationImage, prepareA
 import { useSessionInputNotice, type SessionInputNotice } from '../session-input-notice';
 import { isCodexStartupFailure, sessionStartupFailureCopy } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
-import { agentOffersConnections } from '@renderer/features/settings/agents-page/agent-account';
+import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
 import { isTranscriptDelivery } from '@/lib/pendingSessionDeliveries';
 import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
@@ -225,6 +225,7 @@ const ComposerForStore = observer(function ComposerForStore({
   onScrollToBottom,
   modelMenuRequest,
   onModelMenuRequest,
+  permissionMenuRequest,
   onMembershipLockChange,
 }: {
   store: AcpChatStore;
@@ -233,6 +234,8 @@ const ComposerForStore = observer(function ComposerForStore({
   /** 面板要把模型菜单打开(「这个模型要会员」那一行上的「换模型」):每变一次开一次。 */
   modelMenuRequest: number;
   onModelMenuRequest: () => void;
+  /** 面板要把权限档菜单打开(「这个模型不支持 Auto」那一行上的「更换权限」):每变一次开一次。 */
+  permissionMenuRequest: number;
   /** 这条会话正在用的咕咕模型要开会员了(#7056):报给面板,由它挂那一行条件。null = 没有。 */
   onMembershipLockChange: (lock: { modelName: string } | null) => void;
   /** 点开一枚附件 chip 看里面是什么(#5269)。图片看图,文本看内容。 */
@@ -251,7 +254,12 @@ const ComposerForStore = observer(function ComposerForStore({
   const [inputFailure, setInputFailure] = useState<SessionInputNotice | null>(null);
   useSessionInputNotice(`session-settings:${store.sessionId}`, inputFailure && { ...inputFailure, attempt: inputFailure });
   const reportInputFailure = useCallback((title: string, diagnostic?: unknown, description?: string) => {
-    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic) ? sessionStartupFailureCopy(diagnostic, translate) : translate('taskError.settingFailedRetry')), diagnostic });
+    // 宿主 / harness 回了原话就说原话(与起会话失败那一页同一个 failureText),❌ 换成一句「没能完成」—— 那等于什么都没说。
+    setInputFailure({ title, description: description ?? (isCodexStartupFailure(diagnostic)
+      ? sessionStartupFailureCopy(diagnostic, translate)
+      : typeof diagnostic === 'string' && diagnostic.trim()
+        ? failureText(diagnostic, translate)
+        : translate('taskError.settingFailedRetry')), diagnostic });
   }, [translate]);
   const [sendHold, setSendHold] = useState<'waiting' | 'blocked' | null>(null);
   const sendingRef = useRef(false);
@@ -625,7 +633,7 @@ const ComposerForStore = observer(function ComposerForStore({
     ? {
         groupLabel: composerTierLabel('own', composerOwnTierAgentName(agents ?? null, providerId), translate),
         label: translate(ownCatalogFailure.key, ownCatalogFailure.values),
-        title: ownCatalogFailure.detail ?? '',
+        title: [ownCatalogFailure.cause, ownCatalogFailure.detail].filter(Boolean).join('\n'),
         detail: translate('harnessCatalog.retry'),
       }
     : null;
@@ -1217,6 +1225,7 @@ const ComposerForStore = observer(function ComposerForStore({
         effortOptionsForModel={effortOptionsForModel}
         registerModelMenuCommand={registerComposerModelCommand}
         modelMenuOpenRequest={modelMenuRequest}
+        permissionMenuOpenRequest={permissionMenuRequest}
         modelSettingNotice={modelSettingNotice}
         modelMenuNotice={lockedForTurn ? translate('composer.modelBusy') : modelPreparationNotice}
         onModelMenuOpen={onModelMenuOpen}
@@ -1355,6 +1364,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   /** 「这个模型要会员」那一行:由输入框那一格判出来报上来(它手上有目录),面板只负责挂条件行(#7056)。 */
   const [membershipLock, setMembershipLock] = useState<{ modelName: string } | null>(null);
   const [modelMenuRequest, setModelMenuRequest] = useState(0);
+  const [permissionMenuRequest, setPermissionMenuRequest] = useState(0);
 
   // @@@late-view-binding (#4452) — 晚到的 transcript view 的绑定归 `useBoundChatView`。
   //
@@ -1459,8 +1469,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const machine = store ? machineRegistry.machineOf(store.projectId) : null;
   const openAgentAccount = useCallback((anchor?: HTMLElement) => {
     if (!providerId || !cliAuthMethod) return;
-    if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
-  }, [cliAuthMethod, providerId, agent, machine, connections.show]);
+    if (agentSignsInOnly(agent)) connections.signIn(agent!, machine);
+    else if (agent && agentOffersConnections(agent)) connections.show(agent, machine, anchor);
+  }, [cliAuthMethod, providerId, agent, machine, connections.show, connections.signIn]);
 
   /**
    * #6264「登录已失效」:最近一轮因这家的登录不能用了而失败,且这台电脑上它此刻仍标着失效。
@@ -1850,12 +1861,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         if (store?.stoppedRowId || store?.chatState.session.state.pendingMessages.some(input => input.stopped)) store.continueStoppedRow();
         else continueSessionTurn(store, translate('transcript.continueTurnPrompt'));
       },
+      // A failed compaction's 「重试」: the same `/compact` the person typed, through the composer's one send.
+      onRetryCompaction: () => continueSessionTurn(store, '/compact'),
       onDiscardTurn: ({ turnId }) => store?.discardStoppedTurn(turnId),
       // 报错那一轮的「报告问题」:问题反馈带上这个会话和这一轮,附件按这一轮的时间去截。
       onReportTurn: ({ turnId, startedAt, endedAt, summary }) => openShellFeedback({ sessionId: store?.sessionId, turn: { id: turnId, startedAt, endedAt }, summary }),
       canDiscardTurn: (turnId) => store?.canDiscardTurn(turnId) ?? true,
       // 计划审批卡上的选项（#7139）：与输入框上那条审批同一个答法。
       onResolvePermission: ({ requestId, optionId }) => store?.resolvePermission(requestId, optionId),
+      // #1878 「这个模型不支持 Auto」那一行的「更换权限」:打开输入框的权限档菜单。
+      onChangePermission: () => setPermissionMenuRequest((value) => value + 1),
       // #7103 咕咕拒了这一轮的票:「回合失败」那一行按原因表说那一句、给那个按钮(与起会话失败同一张表)。
       // 这一行没有「重来」:要再发就是「取回指令」那一颗。
       describeRefusal: (guguReason) => {
@@ -2044,6 +2059,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           onScrollToBottom={() => viewRef.current?.scrollToBottom({ behavior: 'smooth' })}
           modelMenuRequest={modelMenuRequest}
           onModelMenuRequest={() => setModelMenuRequest((value) => value + 1)}
+          permissionMenuRequest={permissionMenuRequest}
           onMembershipLockChange={setMembershipLock}
         />
       )}

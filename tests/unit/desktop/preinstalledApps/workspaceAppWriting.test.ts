@@ -201,20 +201,16 @@ describe('markdown redesign: the real document page', () => {
     close()
   })
 
-  test('M5 reading right-click offers only block links and citing, with the original line fingerprint', async () => {
+  test('M5 a reading right-click is the host file menu: no selection made for it, the block under it its place', async () => {
     const block = paragraph()
+    gugu.showContextMenu.mockClear()
     block.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 80, clientY: 110 }))
-    await until('the block links are in the host menu', () => shown !== null)
-    expect(gugu.showContextMenu).toHaveBeenLastCalledWith(expect.objectContaining({ x: 80, y: 110 }))
-    expect(labels()).toEqual(['Copy link to block', 'Cite'])
-    await pick('Copy link to block')
-    await until('the block link is copied', () => gugu.clipboard.writeText.mock.calls.length > 0)
-    expect(gugu.linkTo).toHaveBeenLastCalledWith(expect.objectContaining({ file: entry, at: expect.objectContaining({ lines: '6' }) }))
-    block.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
-    await until('the block links are in the host menu again', () => shown !== null)
-    await pick('Cite')
-    await until('the block is cited', () => gugu.dispatch.mock.calls.length > 0)
-    expect(gugu.dispatch).toHaveBeenLastCalledWith('', { draft: true, refs: [expect.objectContaining({ file: entry, at: expect.objectContaining({ lines: '6', h: expect.any(String) }) })] })
+    // API 68: no menu of its own — the host's. Nothing is selected, so none is told; the block is where its gugu URL points.
+    expect(gugu.showContextMenu).toHaveBeenCalledOnce()
+    expect(gugu.showContextMenu).toHaveBeenLastCalledWith({ x: 80, y: 110, items: [], file: entry, place: { at: expect.objectContaining({ lines: '6', h: expect.any(String) }) } })
+    expect(document.getSelection()?.toString() ?? '').toBe('')
+    shown?.answer(null)
+    shown = null
   })
 
   test('M6 a read-only file has no side control in any mode', async () => {
@@ -246,7 +242,7 @@ describe('markdown redesign: the real document page', () => {
     $('more').click()
     // 对照 is one of a choice (side by side or not): the host draws its mark.
     expect(rowNamed('Side by side').checked).toBe(false)
-    // Four rows are not folded (the host's short-menu rule).
+    // Without Rename, Move and Delete no row says fold: no More.
     expect(labels()).toEqual(['Side by side', 'Open with another App', 'Forward', 'Download', 'Copy link'])
   })
 

@@ -59,9 +59,23 @@ async function resolveSessionFile(locator: SessionRecordLocator): Promise<string
 
 // ─── 映射 ────────────────────────────────────────────────────────────────────
 // 消息形状见 pi `docs/message-types.md`:user / assistant / toolResult 三种进时间线;
-// system、自定义、压缩摘要这些是给模型看的上下文，不是谁说的话。
+// system、自定义这些是给模型看的上下文，不是谁说的话;压缩条目读成那次压缩。
+
+/**
+ * The id a pi record's user message goes by: pi's own entry id, which pi-acp answers the prompt with (`userMessageId`).
+ * Whoever maps a pi entry to that message (the phone's input identity) takes it from here.
+ */
+export const piUserMessageId = (entryId: string): string => entryId;
 
 function decode(entry: TreeNode): RecordEntry[] {
+  // pi `docs/compaction.md` `CompactionEntry`: the compaction, done, where it happened, with its summary.
+  if (entry.raw.type === 'compaction') {
+    const at = parseTimestamp(entry.raw.timestamp);
+    const tokens = entry.raw.tokensBefore;
+    return [{ key: `pi:${entry.id}#0`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: entry.id, status: 'completed',
+      ...(typeof entry.raw.summary === 'string' && entry.raw.summary ? { summary: entry.raw.summary } : {}),
+      ...(typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? { preTokens: tokens } : {}) } }];
+  }
   if (entry.raw.type !== 'message') return [];
   const message = asRecord(entry.raw.message);
   if (!message) return [];
@@ -72,7 +86,7 @@ function decode(entry: TreeNode): RecordEntry[] {
 
   if (message.role === 'user') {
     blocksOf(message.content).forEach((block, index) => {
-      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, key(0)) });
+      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, piUserMessageId(entry.id)) });
     });
     return out;
   }

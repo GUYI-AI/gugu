@@ -14,6 +14,7 @@ import { grantableBy, type AttachmentInstallRefused, type AttachmentPackage } fr
 import { PHONE_CAPABILITIES, phoneApps } from './phoneApps'
 import { phoneMarketCatalog } from '../settings/phoneMarketPage'
 import { setExtensionEnabled } from '../../session/renderer/features/extensions/set-extension-enabled'
+import { PHONE_HOST } from '../../session/renderer/features/extensions/installed-extensions'
 import type { HandedConsent } from '../../session/shared/extensions/install-consent-flow'
 
 const log = rendererLogger('app-slot/apps-here')
@@ -134,5 +135,8 @@ export const appsHere: AppsHere | null = platform.kind === 'electron' ? desktop 
 
 // The phone reads what it has installed once the page is up, so the cards and the panel know it from the start.
 if (appsHere === phone) {
+  // What the phone's App auto-update did is told in the bell, as main's is on the desktop (wire-market-refresh.ts).
+  phoneApps.onAutoUpdated((pass) => void import('../../session/renderer/features/extensions/app-update-notices')
+    .then(({ noticeAppsAutoUpdated }) => noticeAppsAutoUpdated(PHONE_HOST, pass)))
   void phoneApps.ready().catch((error: unknown) => log.error({ error: error instanceof Error ? error.message : String(error) }, 'the phone App store could not be read'))
 }

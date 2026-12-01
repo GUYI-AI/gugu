@@ -68,7 +68,6 @@ export default {
         "network": "无法连接模型服务",
         "timeout": "响应超时",
         "rateLimited": "请求过于频繁",
-        "nextMessage": "发送下一条消息时将自动重试",
         "recovered": "{{name}} 之前 {{count}} 次未完成，现已恢复。",
         "settings": "打开设置"
       },
@@ -437,6 +436,39 @@ export default {
     "action": "放入输入框"
   },
   "composer": {
+    "notification": {
+      "noAgents": "不通知 agent",
+      "noAgentsTitle": "没有可通知的 agent",
+      "filteredPassiveTitle": "这条不通知 agent，点一个 @ 它",
+      "filteredEveryoneTitle": "会通知的 agent（{{count}}）",
+
+      "listening": "通知 {{count}} 个 agent",
+      "one": "只通知 {{name}}",
+      "mentions": "只通知 @ 的 {{count}} 个",
+      "directed": "只通知这 {{count}} 个",
+      "everyone": "通知所有人",
+      "passive": "不通知 agent，@ 谁通知谁",
+      "listeningTitle": "主动收听，会通知（{{count}}）",
+      "mentionsTitle": "只通知你 @ 的 {{count}} 个",
+      "directedTitle": "只通知这 {{count}} 个",
+      "everyoneTitle": "通知所有人",
+      "passiveTitle": "没有主动收听的 agent，点一个 @ 它",
+      "withoutMentions": "不 @ 时通知主动收听的 {{count}} 个",
+      "withoutActive": "不 @ 时不通知 agent",
+      "mentionPerson": "点一下 @ 它",
+      "more": "另外 {{count}} 个",
+      "showAll": "点一下看全部",
+      "introTitle": "谁会被通知",
+      "introText": "没 @ 人时，只通知主动收听的 agent。",
+      "introMessage": "没 @ 人的消息",
+      "introActive": "主动收听，通知",
+      "introOthers": "其它，@ 了才通知",
+      "understood": "知道了",
+      "owner": "群主",
+      "admin": "管理员",
+      "member": "成员",
+      "human": "人"
+},
     "sessionInput": {
       "attachmentsKept": "附件草稿已保留，连接恢复后可继续发送",
       "composerNotReady": "Agent 输入框尚未就绪，草稿已保留",
@@ -1076,8 +1108,6 @@ export default {
     "openFailed": "无法打开话题。该消息可能已被删除，请从其他消息开启话题。"
   },
   "resources": {
-    "copyUrl": "复制咕咕 URL",
-    "sendTo": "复制 URL 并发给…",
     "appUnderstand": "了解应用", "appUnderstandText": "说明这个应用能做什么。",
     "appFork": "定制", "appForkText": "先问我想改什么，经我确认后 fork 这个应用。",
     "appImprove": "提建议", "appImproveText": "帮我向这个应用提出改进建议。",

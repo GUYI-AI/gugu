@@ -423,8 +423,9 @@ describe('incoming deliveries share the transcript layout', () => {
     await until('all native messages replace their unknown markers', () => host.querySelectorAll('[data-user-card]').length === 3 && !host.querySelector('[data-send-state="unknown"]'))
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(3)
     expect(host.querySelectorAll('[data-send-state="unknown"] button')).toHaveLength(0)
-    // #2587: the compaction continues turn-1's segment, so it sits inside that (collapsed) process line, not as a divider.
-    expect(host.textContent).not.toContain('Compacting')
+    // turn-1 only compacts: that step is the turn, with no process header over it (option A, owner 2026-11-30), ❌ a divider.
+    expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toContain('Compacting context…')
+    expect(host.querySelector('[data-slot="compaction"]')).toBeNull()
     expect(host.textContent).toContain('Stopped')
     expect(host.textContent).toContain('Host status remains visible')
     // Geometry is read once the rows stop moving: the markers are replaced a frame before the rows above them finish

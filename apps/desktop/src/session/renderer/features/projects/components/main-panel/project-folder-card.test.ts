@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocalePreference } from '@/i18n';
 import type { ProjectFolder } from '@shared/core/projects/project-folders';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { ProjectFolderCard, shortHome, FAN_MAX_ROWS, FAN_ROW_MAX, fanPlace } from './project-folder-card';
+import { ProjectFolderCard, shortHome, FAN_MAX_ROWS, FAN_ROW_MAX, fanPlace, groupCardFanLayout } from './project-folder-card';
 import { UNANSWERED_AFTER_MS, useProjectFolders, type ProjectFoldersState } from './project-folders';
 import { foldersInScope } from './project-run-machine';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -132,6 +132,7 @@ describe('ProjectFolderCard', () => {
   async function renderCard(
     state: ProjectFoldersState,
     extra: {
+      header?: React.ComponentProps<typeof ProjectFolderCard>['header'];
       onAttach?: (machine: string | null) => void;
       onAddMachine?: () => void;
       onDropFolder?: (file: File) => void;
@@ -148,6 +149,7 @@ describe('ProjectFolderCard', () => {
           React.createElement(ProjectFolderCard, {
             projectId: 'p1',
             projectName: 'gugu',
+            header: extra.header,
             folders: state,
             memberIds: extra.memberIds,
             machines: extra.machines ?? [null],
@@ -326,6 +328,33 @@ describe('ProjectFolderCard', () => {
     expect(container.textContent).not.toContain('正在读取文件夹');
     await act(async () => toggle()?.click());
     expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('collapses the group fan before closing its details pane on the next Escape', async () => {
+    const onClose = vi.fn();
+    await renderCard(stateOf({}), { header: { avatar: null, title: '测试群', agentCount: 0, runningCount: 0, onClose } });
+    document.addEventListener('keydown', (event) => event.stopPropagation(), { capture: true });
+    await act(async () => toggle()?.click());
+    expect(document.activeElement).toBe(toggle());
+    await act(async () => toggle()?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(container.querySelector('.gg-folder-card.is-open')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => toggle()?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('a group folder only starts creation when its computer is online: %s', async (online) => {
+    const state = stateOf({ folders: [{ ...ROOT, offline: !online, deviceId: 'remote' }], chosen: null });
+    await renderCard(state, { header: { avatar: null, title: '测试群', agentCount: 0, runningCount: 0 }, machines: ['remote'], machineOf: () => ({ label: '验收电脑', online, kind: 'computer' }) });
+    await act(async () => toggle()?.click());
+    await act(async () => papers()[0]!.click());
+    if (online) {
+      expect(state.choose).toHaveBeenCalledExactlyOnceWith(ROOT.workspaceId);
+      expect(container.querySelector('.gg-folder-card.is-open')).toBeNull();
+    } else {
+      expect(state.choose).not.toHaveBeenCalled();
+      expect(container.querySelector('.gg-folder-card.is-open')).not.toBeNull();
+    }
   });
 
   it('says it could not read the folders instead of passing the root off as all of them', async () => {
@@ -966,5 +995,24 @@ describe('fanPlace', () => {
     expect(fanPlace(3, 12, { column: 900, paperW: 200, paperH: 64, key: 'ws-a' })).toEqual(
       fanPlace(3, 12, { column: 900, paperW: 200, paperH: 64, key: 'ws-a' })
     );
+  });
+});
+
+// Group details reserve space inside their own scroller instead of clipping the existing fan.
+describe('group card expanded layout', () => {
+  it.each([220, 300, 390, 440])('keeps every paper above the avatar at width %s', (column) => {
+    const paperW = Math.min(150, column - 32);
+    for (let count = 1; count <= 20; count++) {
+      const slots = Array.from({ length: count }, (_, i) => fanPlace(i, count, { column, paperW, paperH: 64, key: String(i) }));
+      const { height, base } = groupCardFanLayout(slots, paperW);
+      const avatarTop = height - 136 - 24;
+      for (const { y, rot } of slots) {
+        const rad = rot * Math.PI / 180;
+        const half = (Math.abs(Math.sin(rad)) * paperW + Math.abs(Math.cos(rad)) * 96) / 2;
+        const center = base - 2 + y + 32;
+        expect(center - half).toBeGreaterThanOrEqual(15.99);
+        expect(center + half).toBeLessThanOrEqual(avatarTop - 23.99);
+      }
+    }
   });
 });

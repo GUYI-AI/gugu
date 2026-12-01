@@ -19,14 +19,14 @@ import { makeIdentityClient } from './supabase'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { GuguMcpHost, type GuguMcpHostPersistence, type GuguMcpServerFactory } from './gugu-mcp-host'
 // @ts-expect-error -- the MCP tool implementation is an untyped ESM module.
-import { advertisedTool, createGuguImServer, createSessionState, resolveChatIdOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
+import { advertisedTool, createGuguImServer, createSessionState, ownerGroupIdsOf, resolveChatIdOf, resolveOwnerGroupOf, sendWidgetOf, serveToolsList, widgetGetOf } from './mcp/gugu-im-server.mjs'
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Tool } from '@modelcontextprotocol/sdk/types.js'
 import { guguToolGroupOf, type GuguToolsOff } from '../src/session/shared/gugu-tool-groups'
 import { registerGuguWidgetTool } from './mcp/gugu-widget-tool'
 import { GUGU_MCP_SERVER_NAME } from './mcp/gugu-mcp-name.mjs'
 import { registerGuguScheduleTools } from './mcp/gugu-schedule-tool'
-import { registerGuguProjectTools } from './mcp/gugu-project-tool'
+import { isProjectMountAlias, registerGuguProjectTools } from './mcp/gugu-project-tool'
 import { registerAssistantResource } from './mcp/gugu-assistant-resource'
 import type { AssistantLocalSource } from './sessionpage/assistant-local-index'
 import { registerGuguSessionTools, type SessionDispatcher } from './mcp/gugu-session-tool'
@@ -200,7 +200,6 @@ export type GuguMcpContext = GuguMcpContextBase & (
       supabaseUrl: string
       anonKey: string
       agentId: string
-      threadRootId: string | null
       guguHome: string
       getAccessToken: (signal?: AbortSignal) => Promise<string>
       resolveFile?: (ref: FileRef, actorId: string, options?: { progress?: FileContext['progress'] }) => Promise<ResolvedFile>
@@ -283,11 +282,12 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // 两种固定角色工具面各自复用前缀,不是按会话的动态授权清单。
   if (getContext().runSessionAction || getContext().runExtensionAction) {
     // A chat named to session_* / app_* is resolved as message tools resolve it; without a Gugu identity there is no one to ask.
-    const resolveChatId = async (chatId: string) => {
+    const socialResolver = (resolveOf: typeof resolveChatIdOf) => async (chatId: string) => {
       const context = getContext()
       if (context.kind !== 'social') throw new Error(`chat_id ${chatId}: naming a chat needs a session with a Gugu identity`)
-      return await resolveChatIdOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
+      return await resolveOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) }, chatId)
     }
+    const resolveChatId = { chat: socialResolver(resolveChatIdOf), ownerGroup: socialResolver(resolveOwnerGroupOf) }
     const sessionDispatcher: SessionDispatcher | undefined = getContext().runSessionAction
       ? withResolvedChatId(async (action, requestSignal) => {
           const run = getContext().runSessionAction
@@ -302,7 +302,11 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
         }, resolveChatId)
       : undefined
     registerGuguSessionTools(server, sessionDispatcher, trackRequest, initial.personalAssistant === true)
-    registerGuguProjectTools(server, sessionDispatcher, trackRequest)
+    registerGuguProjectTools(server, sessionDispatcher, trackRequest, resolveChatId.ownerGroup, async () => {
+      const context = getContext()
+      if (context.kind !== 'social') throw new Error('Listing group mounts needs a session with a Gugu identity')
+      return await ownerGroupIdsOf({ ...context, getAccessToken: () => context.getAccessToken(grantSignal) })
+    })
     if (sessionDispatcher) registerAssistantResource(server, {
       accountId: async () => {
         const context = getContext()
@@ -395,12 +399,12 @@ const registeredTools = (server: McpServer) => (server as unknown as { _register
 export async function guguMcpTools(): Promise<Tool[]> {
   const unavailable = async (): Promise<never> => { throw new Error('listing only') }
   const context: GuguMcpContext = {
-    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', threadRootId: null, guguHome: '',
+    kind: 'social', expectedOwnerUserId: '', subjectId: '', supabaseUrl: '', anonKey: '', agentId: '', guguHome: '',
     getAccessToken: unavailable, runSessionAction: unavailable, runExtensionAction: unavailable,
     webSearch: { available: () => true, run: unavailable },
   }
   const server = buildGuguMcpServer(new Set(), () => context, new AbortController().signal, (work) => work)
-  const tools = Object.entries(registeredTools(server)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
+  const tools = Object.entries(registeredTools(server)).filter(([name]) => !isProjectMountAlias(name)).map(([name, tool]) => advertisedTool(name, tool) as Tool)
   await server.close()
   liveGuguServers.delete(server)
   return tools
@@ -456,7 +460,6 @@ export interface BuildSocialBridgeDeps {
 export async function buildSocialBridge(
   context: AcpEngineRuntimeContext,
   agentUserId: string,
-  threadRootId: string | null | undefined,
   deps: BuildSocialBridgeDeps,
 ): Promise<AcpMcpServer[]> {
   try {
@@ -484,7 +487,6 @@ export async function buildSocialBridge(
       supabaseUrl,
       anonKey,
       agentId: agentUserId,
-      threadRootId: threadRootId ?? null,
       guguHome: resolveGuguHome(context.env),
       grantKey: deps.grantKey,
       nativeSessionId: deps.nativeSessionId,

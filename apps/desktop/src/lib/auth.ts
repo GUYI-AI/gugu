@@ -1,7 +1,6 @@
 import { dbPayload } from '@gugu/core/cloud/supabase'
 import type { Session, User } from '@supabase/supabase-js'
 import { dataClient, identityDb, supabase } from './supabase'
-import { consumePendingReferrer } from './referral'
 import { isOtpRejectedError, userVisibleAuthError } from './authErrors'
 import { rendererLogger } from './log'
 import { i18n } from '@/i18n'
@@ -92,8 +91,6 @@ export const authService = {
     return runLoginOtpRequest(email, async (metadata) => {
       const nickname = email.split('@')[0] || 'User'
       const data: Record<string, unknown> = { nickname, display_name: nickname }
-      const referrer = intent?.kind === 'login' ? undefined : consumePendingReferrer()
-      if (referrer) data.referrer_gugu_number = referrer
       if (intent?.kind === 'signup') data.cross_border_consent = {
         document_version: intent.consent.document_version, accepted_at: intent.consent.accepted_at,
       }

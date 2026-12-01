@@ -29,7 +29,8 @@ import { committedTurnsObserved, forgetRevertedTurns, observeCommittedTurn } fro
 import { openNativeConversationPreviews } from '@main/core/sessions/session-conversation-live';
 import { publishNativeMessagePreviewChanged } from '../../session-timeline/native-preview-events';
 import { createHistoryReverter } from './history-revert';
-import { journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
+import { commitLeftRunningTurns, journalCommittedTurn, revertJournal } from '@main/core/sessions/session-journal';
+import { watchRunningTurns } from '../running-turns';
 import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
 import { clearProviderSessionMissing, markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
@@ -287,11 +288,14 @@ const acpWorker = lazyWorker(
       );
       // A committed turn: what it means beyond the history (`observeCommittedTurn`), and the journal for what no record
       // holds. A failure here never reaches the runtime: a lost side effect must not stop the session.
+      const runningTurns = await watchRunningTurns(handle.client);
+      handle.scope.add(() => runningTurns.dispose());
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
           void observeCommittedTurn(event).catch(error => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
           void applyTurnToAuthExpiry(event, authExpiryWriter);
-          journalCommittedTurn(event);
+          void journalCommittedTurn(event);
+          if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
         },
       }));
       const conversationPreviews = openNativeConversationPreviews(committedTurnsObserved);
@@ -316,6 +320,8 @@ const acpWorker = lazyWorker(
           publishNativeMessagePreviewChanged();
           // A restarted worker has no surviving adapter processes or session records.
           void releaseEmdashPlatformSession(null);
+          // Nor the turns it was running: they never commit.
+          void commitLeftRunningTurns().catch(error => log.error('Running turns of the old worker were not committed', { error: String(error) }));
         })
       );
       // 起来之后才告诉订阅者:订阅者会再 `get()`,那要等这里返回 ⇒ 只排出去、❌ 在这里 await。

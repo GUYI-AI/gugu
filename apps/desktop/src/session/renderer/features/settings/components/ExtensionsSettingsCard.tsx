@@ -82,7 +82,6 @@ import type {
 } from '@shared/extensions/market';
 import { marketDownloadProgressChannel, marketRefreshedChannel } from '@shared/extensions/marketEvents';
 import type { MarketRefreshed } from '@shared/extensions/market-snapshot';
-import { ASSISTANT_APP_ID, isPromotedAssistantApp } from '@shared/extensions/assistant-entry';
 import { compareExtensionVersions, declaredContexts, type ExtensionManifest } from '@shared/extensions/manifest';
 import { readCachedDevices } from '@/store/devicesCache';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
@@ -871,7 +870,6 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
     ? { status: 'loading' }
     : shelf;
   const marketRows = shelf.status === 'ready' ? shelf.items : [];
-  const assistantMarketItem = marketRows.find((item) => isPromotedAssistantApp(item.manifest.id));
 
   const openInstalledDetail = (manifest: ExtensionManifest) => {
     setJustInstalled(null);
@@ -1238,11 +1236,6 @@ export const ExtensionsSettingsCard = observer(function ExtensionsSettingsCard({
                 category={agentCategory}
                 onCategoryChange={setAgentCategory}
                 onOpenAgentDetail={openMarketAgentDetail}
-                assistant={assistantMarketItem}
-                assistantInstalled={installedById ? installedById.has(ASSISTANT_APP_ID) : undefined}
-                assistantLoading={shelf.status === 'loading'}
-                onOpenAssistant={() => assistantMarketItem && openShelfDetail(assistantMarketItem)}
-                assistantResource={resourceOf(ASSISTANT_APP_ID)}
               />
             )}
           </div>

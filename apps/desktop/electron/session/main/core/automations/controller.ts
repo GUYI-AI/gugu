@@ -1,10 +1,5 @@
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { UpdateAutomationSettingsPatch } from '@shared/core/automations/automation';
-import {
-  restoreAgentSchedules,
-  type AgentScheduleCaller,
-  type RestorableSchedule,
-} from './agent-schedules';
 import { automationsService } from './automations-service';
 import { listSessionSchedules } from './repo';
 import { deleteAndTell, setEnabledAndTell, updateSettingsAndTell } from './person-schedule-changes';
@@ -33,11 +28,4 @@ export const automationsController = createRPCController({
   deleteAutomation: (id: string) => deleteAndTell(id),
   /** 这台机器上每条会话给自己排的定时里,任务页要给人看的那些(行上的时钟、输入框上方的托盘)。 */
   listSessionSchedules: async () => listSessionSchedules(),
-
-  /**
-   * #7199 助理搬家:把旧家那台上它给自己排的「已安排」在这台机器、它这条会话上重排。
-   * 幂等(同一条已在就不再排),一次性且已过点的不排并如实回报。
-   */
-  restoreAgentSchedules: async (target: AgentScheduleCaller, schedules: RestorableSchedule[]) =>
-    restoreAgentSchedules(target, schedules),
 });

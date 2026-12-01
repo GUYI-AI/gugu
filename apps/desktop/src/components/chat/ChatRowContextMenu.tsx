@@ -14,7 +14,6 @@ import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '../..
 import { nativeUnreadTargets } from '../../lib/nativeUnreadTargets'
 import { confirmDeleteConversation } from '../../lib/confirmDeleteConversation'
 import { confirmOwnedAgentArchive } from '../../lib/archiveOwnedAgent'
-import { closeIfMyAssistant } from '../../lib/assistantClose'
 import { rendererLogger } from '../../lib/log'
 import { messageForUser } from '../../lib/userFacingError'
 import { MoreHorizontal } from '@/lib/icons'
@@ -79,7 +78,6 @@ export function ChatRowContextMenu({ chat, onPin, onUnpinFromSidebar, onLeaveSpl
       })
       // My agent's archive, through the one agent archive confirmation (lib/archiveOwnedAgent), as contacts and its settings.
       else if (action === 'archive') {
-        if (closeIfMyAssistant(user?.id, archivable!.id)) return // #7350 咕咕自己:换成关闭咕咕那一份确认
         void confirmOwnedAgentArchive(archivable!.id, name, removeOwnedAgent).then((archived) => {
           if (archived) toast(t('toast.deletedAgent', { ns: 'contacts' }), 'success')
         }, (error: unknown) => {

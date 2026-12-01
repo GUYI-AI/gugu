@@ -104,6 +104,8 @@ export interface SessionCellDeps {
     fromAgentMessage?: (text: string) => string | null;
     /** 还会从 stderr 报(晚到的那一行要等一下)。 */
     watchesStderr: boolean;
+    /** 宿主没发过取消的 `cancelled` 是失败(插件 `acp.turnFailure.cancelledWithoutCancel`)。 */
+    cancelledWithoutCancel?: boolean;
   };
   /**
    * 把回合期间攒下的**多条投递信封**合成一条 provider 输入。
@@ -131,6 +133,8 @@ export interface SessionCellDeps {
    * ⚠️ 不进转录:用户看不见它(它的身份是系统提示词)。
    */
   sessionContext?: string;
+  /** The digest of the context this agent session was last sent (`AcpRuntimeStartInput.sessionContextSent`): not sent again. */
+  sessionContextSent?: string;
   callbacks?: SessionCellCallbacks;
 }
 

@@ -7,8 +7,6 @@ import YAML from 'yaml'
 import { deriveCheckProfiles } from '../../../scripts/ci/check-verdict.mts'
 
 const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
-const devMacSource = readFileSync('.github/workflows/ci-dev-mac.yml', 'utf8')
-const devMac = YAML.parse(devMacSource)
 const devLinuxSource = readFileSync('.github/workflows/ci-dev-linux.yml', 'utf8')
 const devLinux = YAML.parse(devLinuxSource)
 const classifyScript = ci.jobs.changes.steps.find((step: { id?: string }) => step.id === 'classify').run
@@ -58,7 +56,7 @@ describe('PR macOS path classification', () => {
   it.each([
     'apps/desktop/src/App.tsx', 'scripts/build-provenance.mjs', 'scripts/ci/check-verdict.mts',
     'vite.config.mts', 'electron-builder.cjs', 'build-resources/icon.icns',
-    '.github/workflows/ci-dev-mac.yml', '.github/workflows/ci-dev-linux.yml',
+    '.github/workflows/ci-dev-linux.yml',
   ])('%s still builds Linux/web without requiring PR Mac', file => {
     expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'false', tests: 'true' })
   })
@@ -89,10 +87,7 @@ describe('PR macOS path classification', () => {
 })
 
 describe('dev verification workflow contracts', () => {
-  const job = devMac.jobs['desktop-build-mac']
-
-  it('keeps Mac automatic and Linux manual-only (the cache seeder runs its shards on push), and never lets a newer run displace an older commit verdict', () => {
-    expect(devMac.on).toEqual({ push: { branches: ['dev'] }, workflow_dispatch: null })
+  it('keeps Linux manual-only (the cache seeder runs its shards on push), and never lets a newer run displace an older commit verdict', () => {
     expect(devLinux.on).toEqual({ workflow_dispatch: null })
     // Manual-only is safe because the dev cache seeder runs the very same unit shards on every dev push.
     const shardRun = (workflow: { jobs: Record<string, { steps: Array<{ run?: string }> }> }) =>
@@ -100,27 +95,10 @@ describe('dev verification workflow contracts', () => {
     expect(shardRun(devLinux)).toContain('--shard=${{ matrix.shard }}/6')
     expect(shardRun(YAML.parse(readFileSync('.github/workflows/ci-cache.yml', 'utf8')))).toBe(shardRun(devLinux))
     expect(ci.on).not.toHaveProperty('push')
-    expect(devMac.concurrency).toBeUndefined()
     expect(devLinux.concurrency).toBeUndefined()
-    expect(Object.keys(devMac.jobs)).toEqual(['desktop-build-mac'])
     expect(Object.keys(devLinux.jobs)).toEqual(['linux-checks', 'typecheck'])
     expect((Object.values(devLinux.jobs) as Array<{ concurrency?: unknown }>).every((job) => job.concurrency === undefined))
       .toBe(true)
-  })
-
-  it('keeps all hosted Mac steps, environments and timeout identical', () => {
-    const [calleePath, sha] = ci.jobs['desktop-build-mac'].uses.replace('GUYI-AI/gugu/', '').split('@')
-    const original = YAML.parse(execFileSync('git', ['show', `${sha}:${calleePath}`], { encoding: 'utf8' })).jobs.build
-    expect(job['runs-on']).toBe('macos-15')
-    expect(job['timeout-minutes']).toBe(original['timeout-minutes'])
-    expect(devMac.env).toEqual(ci.env)
-    expect(job.env).toEqual(original.env)
-    expect(job.steps).toEqual(original.steps.slice(1).map((step: { uses?: string; with?: unknown }) => {
-      if (step.uses === 'actions/checkout@v4') return { uses: step.uses }
-      return step
-    }))
-    expect(devMac.permissions).toEqual({ contents: 'read', actions: 'read' })
-    expect(job.permissions).toEqual({ contents: 'read', actions: 'read' })
   })
 
   it('copies the same six Linux unit shards and runs typecheck once in its own job', () => {
@@ -138,24 +116,18 @@ describe('dev verification workflow contracts', () => {
       .toEqual(['pnpm typecheck'])
     expect(ci.jobs.policy.steps.some((step: { run?: string }) => step.run === 'pnpm typecheck')).toBe(true)
     expect(typecheck.permissions).toEqual({ contents: 'read', actions: 'read' })
-    expect(devLinux.env).toEqual(devMac.env)
-    expect(devLinux.permissions).toEqual(devMac.permissions)
+    expect(devLinux.env).toEqual(ci.env)
+    expect(devLinux.permissions).toEqual({ contents: 'read', actions: 'read' })
   })
 
-  it('canonical derives only Mac on dev push and all eight checks on manual runs', () => {
-    const workflows = [
-      { path: '.github/workflows/ci-dev-mac.yml', source: devMacSource },
-      { path: '.github/workflows/ci-dev-linux.yml', source: devLinuxSource },
-    ]
+  it('canonical derives nothing on dev push and all seven checks on manual runs', () => {
+    const workflows = [{ path: '.github/workflows/ci-dev-linux.yml', source: devLinuxSource }]
     const event = { id: 'push:dev', type: 'push', ref: 'refs/heads/dev', changedPaths: ['README.md'], inventoryRef: 'candidate', workflows }
-    const profiles = deriveCheckProfiles([event])
-    expect(profiles).toHaveLength(1)
-    expect(profiles[0].checks).toEqual(['Dev desktop app build (macos-15)'])
+    expect(deriveCheckProfiles([event])[0].checks).toEqual([])
     const manual = deriveCheckProfiles([{ ...event, id: 'manual', type: 'workflow_dispatch' }])
     expect(manual.flatMap(profile => profile.checks).sort()).toEqual([
       ...Array.from({ length: 6 }, (_, i) => `Dev Linux checks (${i + 1}/6)`),
       'Dev typecheck',
-      'Dev desktop app build (macos-15)',
     ].sort())
     expect(deriveCheckProfiles([{ ...event, id: 'push:main', ref: 'refs/heads/main' }])[0].checks).toEqual([])
     expect(deriveCheckProfiles([{ ...event, id: 'pr', type: 'pull_request', ref: 'refs/pull/1/merge', baseRef: 'dev' }])[0].checks).toEqual([])

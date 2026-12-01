@@ -92,7 +92,7 @@ function enabledApps() {
 const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
-function claimant(typedName: string) {
+async function claimant(typedName: string) {
   const apps = enabledApps();
   const defaults = extensionsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
@@ -103,7 +103,7 @@ function claimant(typedName: string) {
   const fileIcon = tab?.fileIcons?.[candidate.suffix];
   const key = `${fileIconKey(candidate.tabKind, candidate.suffix)}@${app?.manifest.version ?? ''}`;
   if (!icons.has(key)) {
-    const rendered = app && fileIcon ? renderExtensionIcon(app.rootDir, fileIcon) : null;
+    const rendered = app && fileIcon ? await renderExtensionIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
     icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
   }

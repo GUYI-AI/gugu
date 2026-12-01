@@ -127,6 +127,13 @@ export const enUSProjectMessages = {
   'projects.home.connecting': 'Connecting to the project; you can send once it is ready…',
   // 卡片头「N 个文件夹 · N 个会话」:两个数各自取单复数,再拼起来(❌「1 folders」)。
   'projects.folders.meta': '{folders}, {sessions}',
+  'projects.folders.groupMeta': '{folders} folders, {agents} Agents, {running} running',
+  'projects.folders.groupOffline': 'This computer is offline. You cannot create an Agent here yet.',
+  'projects.folders.groupMachineOnline': '{machine} is online. Click the card to choose a folder.',
+  'projects.folders.groupMachineOffline': '{machine} is offline. Its folders stay visible.',
+  'projects.folders.groupDetach': 'Remove from this group',
+  'projects.folders.groupDetachLast': 'Keep at least one folder in this group.',
+
   'projects.folders.folderCount_one': '{count} folder',
   'projects.folders.folderCount_other': '{count} folders',
   'projects.folders.sessionCount_one': '{count} agent',
@@ -387,6 +394,13 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'projects.sample.posted': '在群里回复',
   'projects.home.connecting': '正在连接项目，就绪后可发送…',
   'projects.folders.meta': "{folders}，{sessions}",
+  'projects.folders.groupMeta': '{folders} 个文件夹，{agents} 个 Agent，{running} 个运行中',
+  'projects.folders.groupOffline': '这台电脑离线，暂时不能在这里新建 Agent',
+  'projects.folders.groupMachineOnline': '「{machine}」在线，点卡片可选文件夹',
+  'projects.folders.groupMachineOffline': '「{machine}」离线，文件夹仍保留在这里',
+  'projects.folders.groupDetach': '从这个群移除',
+  'projects.folders.groupDetachLast': '群至少需要保留一个文件夹',
+
   'projects.folders.folderCount_one': '{count} 个文件夹',
   'projects.folders.folderCount_other': '{count} 个文件夹',
   'projects.folders.sessionCount_one': '{count} 个 Agent',

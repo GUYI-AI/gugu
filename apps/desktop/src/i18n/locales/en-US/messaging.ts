@@ -68,7 +68,6 @@ export default {
         "network": "Cannot reach the model service",
         "timeout": "Response timed out",
         "rateLimited": "Too many requests",
-        "nextMessage": "The next message will retry automatically",
         "recovered_one": "{{name}} has recovered after {{count}} earlier failed reply.",
         "recovered_other": "{{name}} has recovered after {{count}} earlier failed replies.",
         "settings": "Open settings"
@@ -438,6 +437,41 @@ export default {
     "action": "Add to composer"
   },
   "composer": {
+    "notification": {
+      "noAgents": "No agents notified",
+      "noAgentsTitle": "No agents can be notified",
+      "filteredPassiveTitle": "No agents notified. Pick one to mention.",
+      "filteredEveryoneTitle": "Agents notified ({{count}})",
+
+      "listening": "Notify {{count}} agents",
+      "listening_one": "Notify {{count}} agent",
+      "listening_other": "Notify {{count}} agents",
+      "one": "Only notify {{name}}",
+      "mentions": "Only notify the {{count}} mentioned",
+      "directed": "Only notify these {{count}}",
+      "everyone": "Notify everyone",
+      "passive": "No agents notified. Mention one to notify them.",
+      "listeningTitle": "Actively listening · {{count}} notified",
+      "mentionsTitle": "Only the {{count}} you mentioned",
+      "directedTitle": "Only these {{count}} notified",
+      "everyoneTitle": "Notify everyone",
+      "passiveTitle": "No active listeners. Pick an agent to mention.",
+      "withoutMentions": "Without mentions, notify {{count}} active listeners",
+      "withoutActive": "Without mentions, no agents are notified",
+      "mentionPerson": "Click to mention",
+      "more": "{{count}} more",
+      "showAll": "Click to see everyone",
+      "introTitle": "Who will be notified",
+      "introText": "Without mentions, only actively listening agents are notified.",
+      "introMessage": "A message without mentions",
+      "introActive": "Actively listening · notified",
+      "introOthers": "Others · mention to notify",
+      "understood": "Got it",
+      "owner": "Owner",
+      "admin": "Admin",
+      "member": "Member",
+      "human": "Person"
+},
     "sessionInput": {
       "attachmentsKept": "The attachment draft is kept. You can send it when the connection is restored.",
       "composerNotReady": "The agent input is not ready yet. The draft is kept.",
@@ -1079,8 +1113,6 @@ export default {
     "openFailed": "Could not open the topic. The message may have been deleted. Open the topic from another message."
   },
   "resources": {
-    "copyUrl": "Copy gugu URL",
-    "sendTo": "Copy URL & send to…",
     "appUnderstand": "About this App", "appUnderstandText": "Explain what this App can do.",
     "appFork": "Customize", "appForkText": "Ask me what I want to change, then fork this App with my confirmation.",
     "appImprove": "Suggest a change", "appImproveText": "Help me propose an improvement to this App.",

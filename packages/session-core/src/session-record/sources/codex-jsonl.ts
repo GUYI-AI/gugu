@@ -42,9 +42,23 @@ type Ordinals = {
   last: string; turns: Array<{ id: string; parent: string }>;
   /** The running turn's own id (`task_started.turn_id`), null when its line has none. */
   turnId: string | null;
+  /**
+   * @@@codex-output-items - Codex's history is the items it completes in a turn (`item_completed` `AgentMessage` /
+   * `Reasoning`), each written just before the model output it names. A record that writes them (`outputItems`) shows
+   * only the outputs Codex completed: one with no item (the handoff summary a `/compact` turn writes) is `held` until
+   * its turn says what it is: a completed compaction takes it as its summary; anything else lets it out at the turn's end.
+   */
+  outputItems: boolean; completed: string[]; held: Array<{ id: string; entry: RecordEntry }>;
+  /**
+   * @@@codex-user-item - The person's message last read, until Codex says its id for it: Codex records the prompt
+   * (`response_item`) and on the next line completes it as a `UserMessage` item, whose id is the one the app-server gives
+   * the live message and its receipt. That line gives the message the id (`guguNativeMessageId`), as the runtime's has.
+   */
+  userMessage: string | null;
 };
 
-const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null });
+const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null,
+  outputItems: false, completed: [], held: [], userMessage: null });
 
 export function createCodexJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions, nativeChild = false, ancestors: ReadonlySet<string> = new Set()): SessionRecordSource {
   const lineage = new Set(ancestors);
@@ -52,7 +66,9 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
   const root = createJsonlTailSource<Ordinals>(locator, { ...options, tailDriver: 'external' }, {
     name: 'codex',
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
-    resumeVersion: 11,
+    // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
+    // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
+    resumeVersion: 13,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents(locator, failed),
     continuesElsewhere: true,
@@ -60,7 +76,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     ...(nativeChild ? {} : { awaitsRecord: true as const }),
     prefixes: (path) => rolloutPrefixes(locator, path),
     initial: () => initialOrdinals(),
-    // `calls`, `children` and `turns` are replaced, never changed in place: a snapshot need not copy them.
+    // `calls`, `children`, `turns`, `completed` and `held` are replaced, never changed in place: a snapshot need not copy them.
     snapshot: (ordinals) => ({ ...ordinals }),
     childIds: (ordinals) => Object.keys(ordinals.children),
     node(record, ordinals) {
@@ -90,8 +106,16 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
       const codex = readCodexRecord(record);
       if (codex.turnStart || codex.end) ordinals.userSeen = false;
       const key = `codex:${locator.providerSessionId}:${ordinals.turn}:${ordinals.item}`;
+      const userMessage = ordinals.userMessage;
+      ordinals.userMessage = null;
+      if (userMessage && codex.completedInput) {
+        return [{ key, event: { kind: 'message', role: 'user', messageId: userMessage, text: '', content: [], _meta: { guguNativeMessageId: codex.completedInput } } }];
+      }
       if (rolledBackTurns(record) !== null) return [];
-      if (nativeChild && codex.turnStart) return [{ key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
+      // A turn's bounds let out what it held: it was no compaction's summary.
+      const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
+      if (codex.turnStart || codex.end) { ordinals.held = []; ordinals.completed = []; }
+      if (nativeChild && codex.turnStart) return [...released, { key, at: parseTimestamp(codex.timestamp), event: childState(locator.providerSessionId, 'in_progress') }];
       const item = codex.item;
       if (item?.kind === 'tool_call' && item.namespace === 'collaboration') {
         let input = item.input;
@@ -132,9 +156,32 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
       const answer = finalAnswer(record, ordinals.children);
       if (answer) return [{ key, at: parseTimestamp(codex.timestamp), event: {
         kind: 'subagent_done', parentRecord: true, toolCallId: answer.child.id, agentId: answer.child.id, status: 'completed', outputText: answer.text } }];
+      if (codex.completedOutput) {
+        ordinals.outputItems = true;
+        const own = ordinals.held.filter((held) => held.id === codex.completedOutput);
+        if (own.length > 0) {
+          ordinals.held = ordinals.held.filter((held) => held.id !== codex.completedOutput);
+          return own.map((held) => held.entry);
+        }
+        ordinals.completed = [...ordinals.completed, codex.completedOutput];
+        return [];
+      }
+      if (codex.item?.kind === 'compaction') {
+        const summary = ordinals.held.flatMap((held) => held.entry.event?.kind === 'message' ? [held.entry.event.text] : []).join('\n\n');
+        ordinals.held = [];
+        const at = parseTimestamp(codex.timestamp);
+        return [{ key, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction', compactionId: codex.item.id, status: 'completed', ...(summary ? { summary } : {}) } }];
+      }
       const entry = decode(codex, key);
       const event = entry?.event;
+      const output = codex.item?.kind === 'thinking' || (codex.item?.kind === 'text' && codex.item.role === 'assistant') ? codex.item : null;
+      if (entry && output?.id && ordinals.outputItems && !ordinals.completed.includes(output.id)) {
+        ordinals.held = [...ordinals.held, { id: output.id, entry }];
+        return released;
+      }
+      if (released.length > 0) return [...released, ...(entry ? [entry] : [])];
       if (entry && event?.kind === 'message' && event.role === 'user') {
+        ordinals.userMessage = event.messageId;
         // Only task_started's leading input opens a turn; later inputs continue it.
         const steering = ordinals.turn > 0 && ordinals.userSeen;
         ordinals.userSeen = true;
@@ -220,7 +267,9 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
     );
   }
   if (!record.item) return null;
-  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, key) };
+  // Codex's own id for a reply or a reasoning: the item it completes it as, which the app-server streams it under.
+  const own = record.item.kind === 'thinking' || (record.item.kind === 'text' && record.item.role === 'assistant') ? record.item.id : undefined;
+  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, own ?? key) };
 }
 
 // ─── 定位 ────────────────────────────────────────────────────────────────────
@@ -370,6 +419,8 @@ function toEvent(item: CodexRecordItem, messageId: string): NormalizedEvent {
       return item.text ? { kind: 'thinking', messageId, text: item.text } : { kind: 'ignored' };
     case 'subagent':
       throw new Error('Codex subagent activity must be decoded with its source state');
+    case 'compaction':
+      return { kind: 'compaction', compactionId: item.id, status: 'completed' };
     case 'file_change':
       return { ...toolCallResult(item.id, item.failed ? 'failed' : 'completed', { contentBlocks: codexFilePatches(item) }), title: 'apply_patch', toolKind: 'edit' };
     case 'tool_call':

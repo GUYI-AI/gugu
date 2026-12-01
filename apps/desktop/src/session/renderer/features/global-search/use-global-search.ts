@@ -3,12 +3,11 @@ import { chatActor } from '@renderer/lib/chat/actor-identity'
 import { chatDisplayName } from '@renderer/lib/chat/chat-name'
 import { readChatSummary, resolveChatId } from '@/lib/chatSummariesBridge'
 import { translateSessionMessage } from '../../localization/locale-store'
-import { refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
+import { readSignal, refreshFailure, replica, useReplica, valueOf, type Reading } from '@/lib/replica'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { chatDb } from '@/lib/supabase'
-import { useDebounce } from '@renderer/lib/hooks/useDebounce'
 import { rpc } from '@renderer/lib/ipc'
 import { excerpt, type TaskTurnHit, type TaskTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
@@ -16,7 +15,6 @@ import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
 import type { SearchChip, SearchFacet, SearchKind } from './search-session'
-import { localMessageQueries } from '@/lib/messageIngest'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
@@ -54,26 +52,11 @@ const messageSearch = replica({
   name: 'messageSearch',
   scope: 'account',
   read: async (_owner, query: string, chatId: string | null, _clears: string): Promise<MessageRow[]> => {
-    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT })
+    // Words typed on leave this search unshown: its request stops, and the database stops running it.
+    const { data, error } = await chatDb.rpc('message_search_as', { p_chat_id: chatId, p_query: query, p_limit: SEARCH_LIMIT }).abortSignal(readSignal())
     if (error) throw new Error(error.message)
     return data as MessageRow[]
   },
-  fresh: 5_000,
-  keep: 30_000,
-})
-
-/** Answers offline, never waits for the network. */
-const storedMessageSearch = replica({
-  name: 'storedMessageSearch',
-  scope: 'account',
-  read: async (owner, query: string, chatId: string, from: string | null, _clears: string): Promise<MessageRow[]> => {
-    const search = localMessageQueries().search
-    if (!search) throw new Error('This device keeps no message text index to search.')
-    const rows = await search(owner, chatId, query, SEARCH_LIMIT, from ?? undefined)
-    return rows.map(row => ({ id: row.id, chat_id: row.chat_id, sender_user_id: row.sender_user_id,
-      sender_name: '', content_type: row.content_type, content: row.content, created_at: row.created_at, file_item_id: row.file_item_id ?? null }))
-  },
-  networkMode: 'always',
   fresh: 5_000,
   keep: 30_000,
 })
@@ -121,12 +104,12 @@ export async function firstMessageOn(chatId: string, day: string): Promise<strin
 export const instant = (at: string) => Date.parse(/[TZ+]/.test(at.slice(10)) ? at : `${at.replace(' ', 'T')}Z`)
 
 /** Who is signed in, as the task workspace learns it (the same bridge its chats read): for the @me filter. */
-function useSelfId(): string | null {
+export function useSelfId(): string | null {
   const bridge = readSelfIdentityBridge()
   return useSyncExternalStore((listener) => bridge?.subscribe(listener) ?? (() => {}), () => bridge?.getSnapshot()?.userId ?? null)
 }
 
-function useIdentities() {
+export function useIdentities() {
   const bridge = readIdentityDirectoryBridge()
   const [snapshot, setSnapshot] = useState(() => bridge?.getSnapshot() ?? null)
   useEffect(() => bridge?.subscribe(() => setSnapshot(bridge.getSnapshot())), [bridge])
@@ -143,12 +126,13 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const identities = useIdentities()
   const me = useSelfId()
   const online = useNetworkOnline()
-  const typed = useDebounce(text, 100)
 
   const scopes: SearchChip[] = [...chips]
   let unresolved: string | null = null
   const words: string[] = []
-  for (const word of typed.trim().split(/\s+/).filter(Boolean)) {
+  for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+    // A bare `from:` / `in:` is a scope still being picked (the panel lists the candidates): not words to search for.
+    if (/^(in|from):$/i.test(word)) continue
     const [, key, value] = /^(in|from):(.+)$/i.exec(word) ?? []
     if (key?.toLowerCase() === 'in') {
       const chat = rankPaletteMatches([...summaries], value!, ([, summary]) => [summary.name, summary.alias])[0]
@@ -167,9 +151,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const kinds = scopes.flatMap((chip) => chip.kind === 'type' ? [chip.type] : [])
   // A quick filter (a sender or a kind of message) is a search on its own: no words means every message, newest first.
   const runnable = (!!query || !!from || kinds.length > 0) && !unresolved
-  // Online, one conversation is searched in the cloud like every other scope. Offline, the messages stored on this
-  // device answer instead where the store indexes their text (the desktop's SQLite FTS; the phone's store does not).
-  const localScope = !!inChat && !online && !!localMessageQueries().search
   const boundaries = useMemo(() => [...summaries].flatMap(([id, chat]) => chat.historyClearedAt
     ? [[id, chat.historyClearedAt] as const] : []).sort(([left], [right]) => left.localeCompare(right)), [summaries])
   // Part of every search's arguments: a clear (here, another window, another device) is a new search, ❌ the cached
@@ -181,24 +162,16 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   // are still read: dropping the chip lists them, so the line counting what the chip hides counts them too.
   const turnsAnswer = runnable && !!query && tasks && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
-  const cloud = useReplica(messageSearch, messagesApply && !localScope ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
-  const stored = useReplica(storedMessageSearch, messagesApply && localScope ? [query, inChat.chatId, from ? from.userId : null, clears] : null, { keepPrevious: true })
-  const messages = localScope ? stored : cloud
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
   // The same words everywhere, for the line that says how many more the in: chip is hiding (the unscoped search).
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, { keepPrevious: true })
   const turns = useReplica(taskTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
-  const storedRows = stored.state === 'value' ? stored.value : null
-  useEffect(() => {
-    if (!storedRows) return
-    const ids = [...new Set(storedRows.flatMap(row => row.sender_user_id && !identities[row.sender_user_id] ? [row.sender_user_id] : []))]
-    if (ids.length) readIdentityDirectoryBridge()?.ensure(ids)
-  }, [identities, storedRows])
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && (kinds.length === 0 || kinds.every((kind) => messageKinds(row, me).has(kind)))
 
   // Messages that cannot be asked now are said (❌ placeholders for ever): no account to search for, or the cloud offline.
   const unasked = !messagesApply ? null : messageSearch.key(query, null, clears) === null ? 'globalSearch.signedOut' as const
-    : !localScope && !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
+    : !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
   const applied = [...(messagesApply ? [messages] : []), ...(turnsApply ? [turns] : [])]
   const pending = applied.some((reading) => reading.state === 'unknown')
   // A reading held from the previous words while these words' are on their way (`keepPrevious`).
@@ -208,7 +181,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messageHits: SearchHit[] = messageRows
     .filter(shownRow)
     .map((row) => { const fileName = parseAttachmentContent(row.content)?.fileName ?? null; return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
-      sender: row.sender_user_id === null ? null : localScope ? identities[row.sender_user_id]?.display_name ?? row.sender_name : row.sender_name,
+      sender: row.sender_user_id === null ? null : row.sender_name,
       text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
   const taskHits: SearchHit[] = turnHits
     .filter((hit) => !inTask || hit.sessionId === inTask.taskId)
@@ -250,7 +223,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
       count: hidden.length,
       capped: everywhereRows!.length >= SEARCH_LIMIT || everywhereTurns!.length >= SEARCH_LIMIT,
     } : null,
-    loading: (runnable && (pending || stale)) || text !== typed,
+    loading: runnable && (pending || stale),
     error: unasked ? new Error(translateSessionMessage(unasked)) : (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null),
     taskIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
     stale: runnable && known && stale,

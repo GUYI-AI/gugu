@@ -34,21 +34,21 @@ beforeEach(async () => {
 afterEach(() => { blocker.close(); fixture.close(); mocks.db = undefined; });
 
 function lock() { blocker.exec("BEGIN IMMEDIATE; UPDATE projects SET name='locked' WHERE id='p'"); }
-function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup) {
+function rig(ownedBy = async () => true, nativeInputs?: NativeInputLookup, fork = false) {
   let exit: Parameters<LegAdapter['onExit']>[1] | undefined;
   const run = vi.fn<(at: StageName) => void>();
   const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
   const teardown = vi.fn<LegAdapter['teardown']>(async () => {});
   const failed = vi.fn();
   const store = { ...lifeStore, commit: vi.fn(lifeStore.commit) };
-  const owner = new SessionLife({ logger: noopLogger, sessions: () => ['s'], store: () => store,
+  const owner = new SessionLife({ logger: noopLogger, sessions: () => fork ? [] : ['s'], store: () => store,
     adapter: () => ({ leg: 'acp', timing: 'next-tool-call',
       async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
         run(at);
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exit = cb; return () => {}; } }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
+    forks: () => [], allForks: () => fork ? ['s'] : [], parentOf: () => fork ? 'parent' : null, ownedBy,
     ...(nativeInputs ? { nativeInputs: () => nativeInputs } : {}),
     markRead: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed, now: Date.now });
   return { owner, store, failed, run, dispatch, teardown, exit: () => exit!({ cause: { name: 'Exit', message: 'gone' }, code: 1, signal: null }),
@@ -505,4 +505,22 @@ it.each([2, 3])('native binding change at ownership check %i cannot settle stale
     expect(lifeStore.row('s', seqs[1]!)).toMatchObject({ state: 'unknown', failure: { code: 'native_session_changed' } });
     expect(r.dispatch).not.toHaveBeenCalled();
   } finally { await r.owner.signOut(); await rm(directory, { recursive: true, force: true }); }
+});
+
+it('identity migration preserves an open side chat and its accepted input, then continues with the new credentials', async () => {
+  const r = rig(undefined, undefined, true); await r.owner.signIn('A');
+  const first = r.send('before'); await r.owner.quiescent('s');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  await r.owner.pauseForIdentityMigration('A');
+  expect(r.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'sign-out' });
+  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
+  expect(fixture.sqlite.prepare("SELECT id FROM sessions WHERE id='s'").get()).toBeTruthy();
+  // Publishing the fresh same-human Auth mirror does not resume old credentials.
+  await r.owner.signIn('A');
+  expect(r.dispatch).toHaveBeenCalledTimes(1);
+  await r.owner.resumeAfterIdentityMigration('A');
+  r.send('after'); await r.owner.quiescent('s');
+  expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['before','after']);
+  expect(lifeStore.row('s', first.seq).state).toBe('accepted');
+  await r.owner.signOut();
 });

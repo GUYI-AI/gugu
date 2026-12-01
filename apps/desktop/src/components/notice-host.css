@@ -125,6 +125,18 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+.gugu-notice-card-detail summary {
+  margin-top: 4px;
+  cursor: pointer;
+}
+.gugu-notice-card-detail pre {
+  margin: 4px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-xs, 11px);
+}
 .gugu-notice-card-actions {
   display: flex;
   align-items: center;

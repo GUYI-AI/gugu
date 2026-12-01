@@ -52,6 +52,7 @@ import {
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
 import type { ExtensionHostAction, ExtensionHostActionOrigin, ExtensionHostActionResult } from '@shared/extensions/host-actions';
+import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { EXTENSION_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
 import { fileSync } from '@main/core/extensions/file-sync';
@@ -990,6 +991,7 @@ export async function retargetExtensionSurface(input: {
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
+  const extensionId = bindings.get(webContentsId)?.extensionId;
   bindingChanges.delete(webContentsId);
   closeNativePageResources(webContentsId);
   extensionProjections.closePage(webContentsId);
@@ -1008,6 +1010,21 @@ export function unbindExtensionSurface(webContentsId: number): void {
   stopPageWatches(webContentsId);
   // 面没了,还在等它绑定的调用就别再等满那 5 秒了 —— 醒来发现没有绑定,照旧被拒。
   resolveBindingWaiters(webContentsId);
+  if (extensionId && !hasOpenPage(extensionId)) for (const listener of lastPageClosedListeners) listener(extensionId);
+}
+
+const lastPageClosedListeners = new Set<(extensionId: string) => void>();
+
+/** An App's last page went away (auto-update-apps.ts: an update that waited for it goes in). */
+export function onLastPageClosed(listener: (extensionId: string) => void): () => void {
+  lastPageClosedListeners.add(listener);
+  return () => lastPageClosedListeners.delete(listener);
+}
+
+/** Whether a page of this App (a tab, a window, a widget in a chat) is open now. */
+export function hasOpenPage(extensionId: string): boolean {
+  for (const binding of bindings.values()) if (binding.extensionId === extensionId) return true;
+  return false;
 }
 
 /** Only the visible person's bound widget can enter the local picture cache.
@@ -1255,6 +1272,7 @@ function deliver(binding: SurfaceBinding, action: ExtensionHostAction): Promise<
       sessionId: sessionOfBinding(binding),
       tabId: binding.tabId,
       pageId: binding.pageId,
+      chatId: binding.conversation,
       embedderId: binding.embedderId,
     },
     action
@@ -1568,8 +1586,7 @@ export async function pushBindingSurfaces(extensionId: string, intent?: AppSurfa
     const surface = await appBindingSurface(extensionId, binding, { name }).catch(() => ({ name, state: 'unbound' as const }));
     const contents = webContents.fromId(webContentsId);
     if (bindings.get(webContentsId) !== binding || !contents || contents.isDestroyed()) continue;
-    const { withAssistantPageResume } = await import('./assistant-app-entry');
-    sendEvent(contents, { type: 'bindingSurface', surface: told ? withIntent(surface, told) : await withAssistantPageResume(extensionId, surface) });
+    sendEvent(contents, { type: 'bindingSurface', surface: told ? withIntent(surface, told) : surface });
   }
 }
 
@@ -1979,21 +1996,25 @@ async function selectionMenuOf(page: SurfaceBinding, ref: AppFileRef) {
 }
 
 /**
- * A press on a page's selection menu: the conversation it goes to, and the file named for its readers (`fileReferenceOf`,
- * once per file; a chat file checked against the chat as its pill is read). A file of another place is refused.
+ * A file of this page's own places (another place's is refused): the conversation its quotes go to, and the file named for
+ * its readers (`fileReferenceOf`, once per file; a chat file checked against the chat as its pill is read). Null where none.
  */
-async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+async function pageFile(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation | null; file: FileReference | null }> {
   const { conversation, folders, own } = selectionPlace(page, ref);
   if (!own) throw Object.assign(new Error('A selection is in a file of this page\'s own places'), { code: 'denied' });
-  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
-  const key = JSON.stringify([ref, version ?? null, conversation]);
+  const key = JSON.stringify([ref, version ?? null]);
   const named = selectionNames.get(page) ?? new Map<string, FileReference | null>();
   selectionNames.set(page, named);
   if (!named.has(key)) {
     const { fileReferenceOf } = await import('./file-selection-reference');
     named.set(key, await fileReferenceOf(ref, version, { chat: page.resourceChat, folders }));
   }
-  const file = named.get(key);
+  return { conversation, file: named.get(key) ?? null };
+}
+
+async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: number): Promise<{ conversation: AnnotationConversation; file: FileReference }> {
+  const { conversation, file } = await pageFile(page, ref, version);
+  if (!conversation) throw Object.assign(new Error('This page\'s selection has no conversation to go to'), { code: 'denied' });
   if (!file) throw Object.assign(new Error('Where this file is cannot be named from this computer'), { code: 'not-found' });
   return { conversation, file };
 }
@@ -2241,8 +2262,7 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
       const { appBindingSurface, setBindingSurfacePanel } = await import('./app-unread-bindings');
       if (method === 'bindingsSurface') {
-        const { withAssistantPageResume } = await import('./assistant-app-entry');
-        return await withAssistantPageResume(caller.extensionId, await appBindingSurface(caller.extensionId, page, args));
+        return await appBindingSurface(caller.extensionId, page, args);
       }
       return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
         await deliver(page, { kind: 'conversationPanel', collapsed });
@@ -2487,7 +2507,11 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'showContextMenu': {
       const { showAppContextMenu } = await import('./app-context-menu');
-      return showAppContextMenu(caller.pageId, args);
+      const menu = appContextMenuOf(args);
+      if (!menu.file) return showAppContextMenu(caller.pageId, menu);
+      // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
+      const page = thePage(caller);
+      return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref, menu.file.version), embedderId: page.embedderId });
     }
 
     case 'filesOpen':
@@ -2727,7 +2751,9 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
 
     case 'openLink': {
       const { openLink } = await import('./gugu-links');
-      const outcome = await openLink(typeof args.url === 'string' ? args.url : '');
+      // Asked by a page drawn in a window: it opens there, where the page is (its conversation, its tab).
+      const page = caller.binding;
+      const outcome = await openLink(typeof args.url === 'string' ? args.url : '', undefined, undefined, page && page.embedderId !== null ? (action) => deliver(page, action) : undefined);
       if (outcome.kind !== 'opened') {
         throw Object.assign(new Error(outcome.kind === 'failed' ? `That link did not open: ${outcome.reason}${outcome.detail ? ` (${outcome.detail})` : ''}` : 'Only gugu resource links open here; use gugu.openBrowserTab for a web page.'), { code: outcome.kind === 'failed' ? 'failed' : 'invalid' });
       }

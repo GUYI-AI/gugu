@@ -20,7 +20,7 @@ export const SampleProjectSidebar = observer(function SampleProjectSidebar() {
 });
 
 /** Open the sample's block. */
-function openSampleProject(): void {
+export function openSampleProject(): void {
   showOnScreen({ kind: 'sample-project' });
 }
 

@@ -15,6 +15,7 @@
  * reader's state, so a later open or resume knows them from the start and reads once.
  */
 import { withoutSessionContext } from '../../acp/session-context';
+import { RECORDED_PROMPT_DIGEST, sentPromptDigest } from '../../acp/native-prompt';
 import type { RecordEntry } from '../contract';
 
 export type RecordNode = {
@@ -49,7 +50,9 @@ export const initialTree = (forks: RecordFork[] = []): TreeState => ({ leaf: nul
 
 /**
  * A person's prompt starts a turn: its first user message carries the line's id (`RecordEntry.turn`). The session
- * context Gugu sent in front of a prompt is not part of it (`withoutSessionContext`).
+ * context Gugu sent in front of a prompt is not part of it (`withoutSessionContext`). A prompt the host sent reads back
+ * through its receipt as the person sent it (`host-prompts.ts`, by `RECORDED_PROMPT_DIGEST`); taking the context out
+ * by its tags here is for what has no receipt: turns from before receipts were kept, imported ones, and other machines'.
  */
 export function markTurn(entries: RecordEntry[], node: RecordNode): RecordEntry[] {
   if (node.kind !== 'prompt') return entries;
@@ -57,7 +60,12 @@ export function markTurn(entries: RecordEntry[], node: RecordNode): RecordEntry[
     if (!hasEvent(entry) || entry.event.kind !== 'message' || entry.event.role !== 'user') return [entry];
     const text = withoutSessionContext(entry.event.text);
     if (text === entry.event.text) return [entry];
-    return text ? [{ ...entry, event: { ...entry.event, text } }] : [];
+    // The receipt is of the prompt as sent: the context block, then the person's words (`cell.ts` sends them as blocks).
+    // A record may glue the two its own way (Qwen: with a space), so the blocks are rebuilt before the receipt is taken.
+    const context = entry.event.text.slice(0, entry.event.text.length - text.length).trimEnd();
+    const sent = sentPromptDigest([{ type: 'text', text: context }, ...(text ? [{ type: 'text', text }] : [])]);
+    const _meta = { ...entry.event._meta, [RECORDED_PROMPT_DIGEST]: sent };
+    return text ? [{ ...entry, event: { ...entry.event, text, _meta } }] : [];
   });
   const first = entries.findIndex((entry) => entry.event?.kind === 'message' && entry.event.role === 'user' && entry.event.steering !== true);
   if (first < 0) return entries;

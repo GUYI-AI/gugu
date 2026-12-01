@@ -57,7 +57,7 @@ export {
   emdashProjectName,
   emdashProjectRoot,
   emdashProjectOfGroup,
-  emdashTakeBirthGroup,
+  emdashBirthGroup,
   // 资源库 → MCP:这条任务带上的那几台(会话能力包的桥问它)。
   emdashLibraryMcpForSession,
   emdashLibrarySkillsForSession,
