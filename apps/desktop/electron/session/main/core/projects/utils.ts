@@ -4,12 +4,7 @@ import { db } from '@main/db/client';
 import { workspaces } from '@main/db/schema';
 import { isRetiredRemoteWorkspace } from '@main/core/workspaces/resolve-workspace-kind';
 import { workspaceRegistry } from '@main/core/workspaces/workspace-registry';
-import { sessionWorkspaceManager } from '../sessions/session-workspace-manager';
-
-/** 这条会话挂载出来的运行时;没挂着就是 null。 */
-export function resolveSession(_projectId: string, sessionId: string) {
-  return sessionWorkspaceManager.getSession(sessionId) ?? null;
-}
+export { resolveSession } from './resolve-session';
 
 export async function resolveWorkspace(projectId: string | undefined, workspaceId: string) {
   const cached = workspaceRegistry.get(workspaceId);

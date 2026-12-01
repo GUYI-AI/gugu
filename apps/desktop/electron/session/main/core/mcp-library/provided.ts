@@ -5,12 +5,11 @@ import { localizedManifestText } from '@shared/extensions/catalog';
 import { programName } from '@shared/extensions/manifest';
 import { libraryMcpToolOf, type LibraryMcpCheck, type LibraryMcpProvided, type LibraryMcpProvidedServer } from '@shared/mcp-library';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
-import { guguMcpTools } from '../../../../acp-engine-utils';
-import { listConnectedTools } from '../../../../integration-mcp-bridge';
 import { extensionServerName } from '../extensions/extension-skills';
 import { extensionPrograms } from '../extensions/extension-programs';
 import { extensionsService } from '../extensions/extensions-root';
 import { connectedSessionIntegrations } from '../integrations/session-integrations';
+import { providedToolsHost } from './provided-host';
 import { mcpLibraryService } from './service';
 
 /** 集成那台的名字 —— 与 integration-mcp-bridge 里 `new McpServer({ name: 'connected-apps' })` 同一个。 */
@@ -69,9 +68,9 @@ export async function libraryMcpProvidedTools(key: string): Promise<LibraryMcpCh
     at,
     tools: tools.map(libraryMcpToolOf),
   });
-  if (key === GUGU_MCP_SERVER_NAME) return shape(await guguMcpTools());
+  if (key === GUGU_MCP_SERVER_NAME) return shape(await providedToolsHost().guguMcpTools());
   if (key === 'integrations') {
-    return shape(await listConnectedTools(await connectedSessionIntegrations(), signal, { requestId: 'library' }));
+    return shape(await providedToolsHost().listConnectedTools(await connectedSessionIntegrations(), signal, { requestId: 'library' }));
   }
   const program = extensionPrograms.installed().find((item) => `app:${item.extensionId}/${item.server}` === key);
   if (!program) throw new Error(`MCP ${key} is not installed here any more`);

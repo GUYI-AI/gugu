@@ -77,20 +77,20 @@ function setState(id: string, from: string, to: string, extra: Partial<DeferredM
   return result.changes === 1;
 }
 
+/** This session's waiting deferred messages, oldest first. */
+function waitingDeferredMessages(sessionId: string) {
+  return db.select({ id: messages.id, content: messages.content }).from(messages).where(and(
+    eq(messages.sessionId, sessionId), sql`json_extract(${messages.metadata}, '$.defer') = 1`,
+    sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
+  )).orderBy(asc(messages.timestamp), asc(sql`rowid`)).all();
+}
+
 /** 投完挂着的;`true` = 有一条没投进去、退回了待附带。 */
 async function flushNow(sessionId: string): Promise<boolean> {
   const router = getSessionMessageRouter();
   if (!router) return false;
   const [session] = db.select({ runtime: sessions.runtime }).from(sessions).where(eq(sessions.id, sessionId)).limit(1).all();
-  const pending = db.select({ id: messages.id, content: messages.content })
-    .from(messages)
-    .where(and(
-      eq(messages.sessionId, sessionId),
-      sql`json_extract(${messages.metadata}, '$.defer') = 1`,
-      sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
-    ))
-    .orderBy(asc(messages.timestamp), asc(sql`rowid`))
-    .all();
+  const pending = waitingDeferredMessages(sessionId);
   for (const row of pending) {
     if (!setState(row.id, 'deferred', 'dispatching')) continue;
     try {
@@ -150,11 +150,7 @@ export async function withDeferredMessagesBeforeAdmission<T extends { declined: 
   const current = previous.catch(() => undefined).then(async () => {
     await deferredMessagesSettled(sessionId);
     const claimed = db.transaction(() => {
-      const waiting = db.select({ id: messages.id, content: messages.content }).from(messages).where(and(
-        eq(messages.sessionId, sessionId), sql`json_extract(${messages.metadata}, '$.defer') = 1`,
-        sql`json_extract(${messages.metadata}, '$.state') = 'deferred'`,
-      )).orderBy(asc(messages.timestamp), asc(sql`rowid`)).all();
-      return waiting.filter(row => setState(row.id, 'deferred', 'dispatching'));
+      return waitingDeferredMessages(sessionId).filter(row => setState(row.id, 'deferred', 'dispatching'));
     });
     const prompt = [...claimed.map(row => row.content), text].join('\n\n');
     try {
