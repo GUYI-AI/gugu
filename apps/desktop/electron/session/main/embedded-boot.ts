@@ -91,9 +91,13 @@ import { setupPreviewProtocol } from '@main/core/files/preview-protocol'
 import {
   installExtensionBridgeRelay,
   requestExtensionInstallConsent,
+  setExtensionHostWindowChannel as bindExtensionHostWindowChannel,
+  type ExtensionHostWindowChannel,
 } from '@main/core/extensions/extension-bridge-relay'
 import {
   notifyExtensionAgentsChanged,
+  pushAppStateToAllSurfaces,
+  pushContextToAllSurfaces,
   registerExtensionBridge,
 } from '@main/core/extensions/extension-bridge'
 import { runExtensionAgentAction } from '@main/core/extensions/extension-agent-actions'
@@ -369,10 +373,13 @@ export {
 // @@@2374 — 扩展的宿主动作(改标题/角标、开浏览器 tab、报错、投进对话)最后一步必须回到宿主
 // 那个渲染器。宿主的 renderer 通道住在 main.js 里,会话页这一侧 import 不到它——相对 import
 // 只会把那个模块**再打一份**进本 bundle,而那一份的窗口永远是 null。所以走注入。
-export {
-  setExtensionHostWindowChannel,
-  type ExtensionHostWindowChannel,
-} from '@main/core/extensions/extension-bridge-relay'
+export type { ExtensionHostWindowChannel }
+export function setExtensionHostWindowChannel(channel: ExtensionHostWindowChannel | null): void {
+  bindExtensionHostWindowChannel(channel, {
+    pushAppState: pushAppStateToAllSurfaces,
+    pushContext: pushContextToAllSurfaces,
+  })
+}
 import { reconcileResourceSampler, stopResourceSampler } from '@main/core/resource-monitor/resource-sampler'
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { warmBundledMise } from '@main/core/dependencies/mise-installer'
