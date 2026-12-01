@@ -1,0 +1,70 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
+  const startPrimary = vi.fn(async () => {})
+  const startIntegration = vi.fn(async () => {})
+  const startExtension = vi.fn(async () => {})
+  const persistedMcpGrantCount = vi.fn((_directory: string, name: string) => Number(persisted.includes(name)))
+  const createLogger = vi.fn(() => ({ warn: vi.fn(), info: vi.fn() }))
+  const createStableMcpPersistence = vi.fn((input: {
+    name: string; dataDir: string; ready: () => Promise<unknown>; quitting: () => boolean; wake: (id: string) => Promise<void>
+  }) => input)
+  const createDesktopGuguMcpHost = vi.fn(() => ({ start: startPrimary }))
+  const integrationMcp = { ensureHost: vi.fn(() => ({ start: startIntegration })) }
+  const getExtensionGatewayHost = vi.fn(() => ({ start: startExtension }))
+  const ensureEmdashSession = vi.fn(async () => {})
+  const loadEmdashBridge = vi.fn<() => { ensureEmdashSession: typeof ensureEmdashSession } | null>()
+    .mockReturnValue({ ensureEmdashSession })
+  const globals = {
+    createDesktopGuguMcpHost, persistedMcpGrantCount, createLogger, createStableMcpPersistence,
+    integrationMcp, getExtensionGatewayHost, loadEmdashBridge, primaryGuguMcpHost: null,
+    app: { getPath: () => '/user-data' }, isQuitting: false, sessionpageAgentRehydration: boot,
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const factoryStart = source.indexOf('function hasPersistedMcpGrants')
+  const factoryEnd = source.indexOf('const integrationMcp =', factoryStart)
+  const start = source.indexOf("  if (hasPersistedMcpGrants('gugu-mcp'))")
+  const end = source.indexOf('  installNativeSleepActivity(', start)
+  if ([factoryStart, factoryEnd, start, end].some(pos => pos < 0)) throw new Error('Missing persisted MCP startup wiring')
+  const { outputText } = ts.transpileModule(source.slice(factoryStart, factoryEnd) + source.slice(start, end), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  runInNewContext(outputText, globals)
+  return { ...globals, ensureEmdashSession, startPrimary, startIntegration, startExtension }
+}
+
+describe('persisted MCP startup wiring', () => {
+  it('rebinds only the endpoints with saved grants, starting the primary first', () => {
+    const f = setup(['gugu-mcp', 'extension-gateway'])
+    expect(f.persistedMcpGrantCount.mock.calls).toEqual([
+      ['/user-data', 'gugu-mcp'], ['/user-data', 'integration-mcp'], ['/user-data', 'extension-gateway'],
+    ])
+    expect(f.startPrimary).toHaveBeenCalledTimes(1)
+    expect(f.startExtension).toHaveBeenCalledTimes(1)
+    expect(f.startPrimary.mock.invocationCallOrder[0]).toBeLessThan(f.startExtension.mock.invocationCallOrder[0])
+    expect(f.integrationMcp.ensureHost).not.toHaveBeenCalled()
+  })
+
+  it('supplies the pending readiness promise and uses the current session bridge when waking a grant', async () => {
+    let complete!: () => void
+    const boot = new Promise<void>(resolve => { complete = resolve })
+    const f = setup(['gugu-mcp', 'integration-mcp'], boot)
+    const persistence = f.createStableMcpPersistence.mock.calls[0][0]
+    expect(persistence).toMatchObject({ name: 'gugu-mcp', dataDir: '/user-data' })
+    let ready = false
+    const waiter = persistence.ready().then(() => { ready = true })
+    await Promise.resolve()
+    expect(ready).toBe(false)
+    complete()
+    await waiter
+    expect(ready).toBe(true)
+    expect(f.startIntegration).toHaveBeenCalledTimes(1)
+    await persistence.wake('session')
+    expect(f.ensureEmdashSession).toHaveBeenCalledExactlyOnceWith('session')
+    f.loadEmdashBridge.mockReturnValue(null)
+    await expect(persistence.wake('missing')).rejects.toThrow('session-page session lifecycle is unavailable')
+  })
+})
