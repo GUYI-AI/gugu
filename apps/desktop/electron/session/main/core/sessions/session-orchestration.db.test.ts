@@ -1605,6 +1605,74 @@ describe('session orchestration', () => {
     expect(config).toMatchObject({ firstUtterance: 'Run the OpenCode first turn.' });
   });
 
+  it('keeps the spawn source in both the ACP first turn and the child configuration', async () => {
+    const source = 'gugu-chat://00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
+    await runSessionAction(context, {
+      action: 'spawn',
+      prompt: 'Inspect the request.',
+      source_link: source,
+    });
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    const row = fixture.sqlite.prepare('SELECT config FROM sessions WHERE id = ?').get(sessionId) as { config: string };
+    expect(JSON.parse(row.config)).toMatchObject({
+      activitySourceLinks: [source],
+      firstUtterance: `Source: [original request](${source})\n\nInspect the request.`,
+    });
+    expect(admittedTurns(sessionId)).toEqual([
+      expect.objectContaining({ text: expect.stringContaining(`[original request](${source})`) }),
+    ]);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects a spawn source without a message before writing a child', async () => {
+    await expect(runSessionAction(context, {
+      action: 'spawn',
+      prompt: 'Inspect the request.',
+      source_link: 'gugu-chat://00000000-0000-4000-8000-000000000001',
+    })).rejects.toThrow('source_link requires a message reference');
+
+    expect(childRows()).toEqual([]);
+    expect(mocks.ensureSessionMounted).not.toHaveBeenCalled();
+    expectNothingStarted();
+  });
+
+  it('keeps a child archived when mounting the newly written row fails', async () => {
+    const failure = new Error('could not mount the child workspace');
+    mocks.ensureSessionMounted.mockRejectedValueOnce(failure);
+
+    await expect(runSessionAction(context, { action: 'spawn', prompt: 'Try to mount.' })).rejects.toBe(failure);
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
+      .toEqual({ archived_at: expect.any(String) });
+    expect(mocks.ensureSessionMounted).toHaveBeenCalledExactlyOnceWith(sessionId);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expectNothingStarted();
+  });
+
+  it('archives a PTY child when its durable first turn is refused, before starting the engine', async () => {
+    const failure = new Error('could not queue the first turn');
+    mocks.sendMessage.mockRejectedValueOnce(failure);
+
+    await expect(runSessionAction(context, {
+      action: 'spawn', harness: 'opencode', transport: 'pty', prompt: 'Queue the first turn.',
+    })).rejects.toBe(failure);
+
+    expect(childRows()).toHaveLength(1);
+    const sessionId = childRows()[0]!.id;
+    expect(mocks.sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sessionId, kind: 'session-direct', queuedStartupDelegation: true, text: expect.stringContaining('Queue the first turn.'),
+    }));
+    expect(fixture.sqlite.prepare('SELECT archived_at FROM sessions WHERE id = ?').get(sessionId))
+      .toEqual({ archived_at: expect.any(String) });
+    expect(mocks.ptyStartSession).not.toHaveBeenCalled();
+    expect(mocks.recordDeliveredSessionDirectMessage).not.toHaveBeenCalled();
+    expectNothingStarted();
+  });
+
   it('uses an explicit harness and native model, clearing the caller platform decision', async () => {
     await recordSessionPlatformModel('caller', { modelId: 'gpt-5.6-luna' });
 
