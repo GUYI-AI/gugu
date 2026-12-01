@@ -377,16 +377,20 @@ function settle(state: Extract<Life, { kind: 'stopping' }>, q: PendingView, ctx:
   }
 }
 
+/** A delivery while stopping: refused when the session is going away, a wake-up when it will rest, kept when held. */
+function stoppingDeliver(state: Extract<Life, { kind: 'stopping' }>, event: Extract<RowlessEvent, { k: 'deliver' }>): Transition {
+  switch (state.destination.kind) {
+    case 'archived': case 'deleted': return [state, failedRows([event.seq], SESSION_ARCHIVED)]
+    case 'rest': return [seal({ ...state, destination: { kind: 'rest', wakeAfter: true } }), []]
+    case 'held': return unchanged(state)
+    default: return assertNever(state.destination)
+  }
+}
+
 function stepStopping(state: Extract<Life, { kind: 'stopping' }>, event: RowlessEvent, q: PendingView, ctx: StepContext): Transition {
   switch (event.k) {
     case 'interrupt': return [seal({ ...state, destination: tighten(state.destination, event, q) }), []]
-    case 'deliver':
-      switch (state.destination.kind) {
-        case 'archived': case 'deleted': return [state, failedRows([event.seq], SESSION_ARCHIVED)]
-        case 'rest': return [seal({ ...state, destination: { kind: 'rest', wakeAfter: true } }), []]
-        case 'held': return unchanged(state)
-        default: return assertNever(state.destination)
-      }
+    case 'deliver': return stoppingDeliver(state, event)
     case 'start':
       return state.destination.kind === 'rest' || (state.destination.kind === 'held' && state.destination.hold.reason !== 'sign-out')
         ? [seal({ ...state, destination: { kind: 'rest', wakeAfter: true } }), []] : unchanged(state)
