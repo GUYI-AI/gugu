@@ -232,7 +232,7 @@ const files = createAppFiles({
     return resolveFile({ item_id: ref.id, ...(options.version ? { version: options.version } : {}) }, fileReader(actorId), { signal: fileReadSignal() });
   },
   // Who opens a group file of this kind here — the same choice a tap makes (摩擦单 F39).
-  claimant(typedName) {
+  async claimant(typedName) {
     const candidate = claimantOf(typedName, appsHereNow(), 'chat', phoneApps.remembered)
     if (!candidate) return null
     // The icon it declared for this kind of file (`fileIcons`), as this page re-encoded it (app-icon.ts) — as main does on the desktop.
