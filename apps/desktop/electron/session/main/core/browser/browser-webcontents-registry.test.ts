@@ -2,8 +2,9 @@ import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
-import { browserFocusedChannel } from '@shared/events/browserEvents';
+import { browserFocusedChannel, browserLinkCopiedChannel, browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { BrowserWebContentsRegistry, isSamePreviewNavigation } from './browser-webcontents-registry';
+import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
 import { hostCatalog } from '../../../../../shared/host-localization';
 
@@ -14,8 +15,10 @@ const showEditableMenu = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }));
 vi.mock('../context-menu/editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
 const openExternal = vi.hoisted(() => vi.fn(async () => {}));
+const writeText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock('electron', () => ({
   shell: { openExternal },
+  clipboard: { writeText },
   session: {
     fromPartition: (partition: string) => {
       let value = sessionsByPartition.get(partition);
@@ -261,6 +264,28 @@ describe('BrowserWebContentsRegistry', () => {
     expect(openExternal).toHaveBeenCalledWith('https://example.com/a');
   });
 
+  it('uses an image source for the image actions when the image is also a link', () => {
+    const registry = new BrowserWebContentsRegistry();
+    const contents = fakeWebContents();
+    const loadURL = vi.fn(async () => {});
+    const executeJavaScript = vi.fn(async () => undefined);
+    Object.assign(contents, { loadURL, executeJavaScript });
+    adopt(registry, 'image-browser', contents);
+    showMenu.mockClear();
+    const srcURL = 'https://example.com/picture.png';
+    contents.emitEvent('context-menu', { preventDefault: vi.fn() }, {
+      x: 0, y: 0, selectionText: '', linkURL: 'https://example.com/gallery', srcURL, mediaType: 'image',
+    });
+
+    const items = showMenu.mock.calls[0]?.[0] as ContentMenuEntry[];
+    const actions = items.flatMap((item) => 'id' in item ? [item] : []);
+    expect(actions.map((item) => item.id)).toEqual(['copy-link', 'open-link', 'open-tab', 'reload']);
+    actions.find((item) => item.id === 'open-link')?.click?.();
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(srcURL);
+    actions.find((item) => item.id === 'open-tab')?.click?.();
+    expect(events.emit).toHaveBeenCalledWith(browserOpenInNewTabChannel, { sourceBrowserId: 'image-browser', url: srcURL });
+  });
+
   it('allows OAuth popups as hardened windows and routes tab links in-app', () => {
     const registry = new BrowserWebContentsRegistry();
     registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
@@ -462,6 +487,29 @@ describe('BrowserWebContentsRegistry', () => {
         commandId: 'app.commandPalette',
       });
     }
+  });
+
+  it('publishes the browser URL shortcut only after the clipboard write resolves', async () => {
+    const write = Promise.withResolvers<void>();
+    writeText.mockClear();
+    writeText.mockReturnValueOnce(write.promise);
+    const url = 'https://example.com/docs';
+    const keyEvent = withPlatform('linux', () => {
+      const registry = new BrowserWebContentsRegistry();
+      const contents = fakeWebContents();
+      Object.assign(contents, { getURL: () => url });
+      adopt(registry, 'browser-url', contents);
+      const ev = { preventDefault: vi.fn() };
+      contents.emitEvent('before-input-event', ev, { type: 'keyDown', key: 'C', shift: true, control: true });
+      return ev;
+    });
+    expect(keyEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(url);
+    expect(events.emit).not.toHaveBeenCalledWith(browserLinkCopiedChannel, expect.anything());
+
+    write.resolve();
+    await write.promise;
+    expect(events.emit).toHaveBeenCalledWith(browserLinkCopiedChannel, { kind: 'url', url });
   });
 
   it('does not emit disabled app shortcuts from focused browser webContents', () => {
