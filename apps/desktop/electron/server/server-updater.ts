@@ -38,7 +38,8 @@ const IDLE_POLL_MS = 30 * 1000
 
 type ServerManifest = { version: string; sha256: string; url: string }
 
-function parseManifest(text: string): ServerManifest {
+// @@@overlay-export - gugu-dev 的出包叠加层 operations/client-source/tests/unit/desktop/electron/backfillVersionManifests6264.test.ts 引用它;本仓里搜不到引用,但不能去掉 export。
+export function parseManifest(text: string): ServerManifest {
   const [version, sha256, url] = text.trim().split(/\s+/)
   if (!isServerVersion(version) || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new Error(`版本清单格式不对:${text.trim()}`)
   return { version, sha256, url }
@@ -104,8 +105,9 @@ class VersionNotPublishedError extends Error {}
 /**
  * #6264 某一个版本的清单(给账号换到和桌面匹配的那一版用):`<根>/<版本>/<os>-<arch>.txt`。
  * 发版脚本从带上它那一版起才写;更早的版本没有,这时通道清单正好是这一版也认(与 install.sh --version 同一条)。
+ * @@@overlay-export - 同 parseManifest:gugu-dev 出包叠加层的测试引用它,不能去掉 export。
  */
-async function fetchVersionManifest(
+export async function fetchVersionManifest(
   home: string,
   version: string,
   fetchImpl: (url: string) => Promise<Response> = (url) => egress.fetch(url, { cache: 'no-store' }),
