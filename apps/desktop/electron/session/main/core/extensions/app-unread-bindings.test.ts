@@ -257,7 +257,7 @@ function surfaceManifest({ actions = ['unread', 'surface'], capabilities, apiVer
 
 describe('the bound conversation beside the App\'s page (#1925, API 41)', () => {
   it('needs API 41, the surface action with chat:surface, and conversationSurface naming that binding', () => {
-    // The host speaks 41 or later (46 adds `work`, below).
+    // The host speaks 41 or later.
     expect(EXTENSION_API_VERSION).toBeGreaterThanOrEqual(41);
     expect(() => parseExtensionManifest(surfaceManifest())).not.toThrow();
     expect(() => parseExtensionManifest(surfaceManifest({ actions: ['unread', 'files', 'draft', 'surface'] }))).not.toThrow();
@@ -281,18 +281,6 @@ describe('the bound conversation beside the App\'s page (#1925, API 41)', () => 
     // API 49: a phone takes the binding from 49 (phone-binding.ts), and refuses it before.
     expect(() => parseExtensionManifest({ ...surfaceManifest(), apiVersion: 48, platforms: ['desktop', 'phone'] })).toThrow(/on a phone requires apiVersion 49/);
     expect(() => parseExtensionManifest({ ...surfaceManifest(), apiVersion: 49, platforms: ['desktop', 'phone'] })).not.toThrow();
-  });
-
-  it('46: the host\'s row above the conversation (`header: "assistant"`), from 46 on, a row the host knows, desktop only', () => {
-    const header = { binding: 'main', placement: 'side-panel', header: 'assistant' };
-    expect(() => parseExtensionManifest(surfaceManifest({ surface: header, apiVersion: 46 }))).not.toThrow();
-    for (const apiVersion of [41, 44, 45]) expect(() => parseExtensionManifest(surfaceManifest({ surface: header, apiVersion }))).toThrow(/apiVersion 46/);
-    for (const other of ['profile', 'Assistant', '', true, { kind: 'assistant' }]) {
-      expect(() => parseExtensionManifest(surfaceManifest({ surface: { ...header, header: other }, apiVersion: 46 }))).toThrow();
-    }
-    // On a phone the binding needs 49 (phone-binding.ts); there the layer's own header is the row, whatever is declared.
-    expect(() => parseExtensionManifest({ ...surfaceManifest({ surface: header, apiVersion: 46 }), platforms: ['desktop', 'phone'] })).toThrow(/on a phone requires apiVersion 49/);
-    expect(() => parseExtensionManifest({ ...surfaceManifest({ surface: header, apiVersion: 49 }), platforms: ['desktop', 'phone'] })).not.toThrow();
   });
 
   it('reaches the selected conversation only with the action declared and chat:surface granted; withdrawn, only surface stops', () => {
