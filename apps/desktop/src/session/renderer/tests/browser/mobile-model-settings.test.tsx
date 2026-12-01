@@ -16,6 +16,9 @@ import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const state = vi.hoisted(() => ({ os: 'android', config: vi.fn(), settings: vi.fn(), agents: vi.fn(), hidden: vi.fn() }));
 vi.mock('@/platform', async original => {

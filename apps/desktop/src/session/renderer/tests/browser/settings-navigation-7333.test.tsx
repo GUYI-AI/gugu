@@ -37,6 +37,8 @@ vi.mock('@/lib/fileStorage', async (original) => {
   };
 });
 const { SettingsPanel } = await import('@/components/SettingsPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
 const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');

@@ -29,7 +29,7 @@ import {
 } from '@renderer/lib/machine-clients';
 import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { aliasFixedId, machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
-import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
+import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
 import { attachRemoteHosts } from '@renderer/features/sessions/stores/remote-directory-peers';
 import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
