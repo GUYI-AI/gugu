@@ -174,7 +174,7 @@ export async function resolveLocalAgentSpawnEnv(
  */
 async function resolveCli(providerId: string, role: AgentProgramRole): Promise<AgentRunContext['cli']> {
   // 动态 import:与 harness-model-catalog-wiring 同一个理由 —— 解析器那条链会在加载时读库。
-  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-acp-process-host');
+  const { resolveLocalAgentCli } = await import('@main/core/acp/transport/local-agent-cli');
   try {
     return { kind: 'resolved', path: await resolveLocalAgentCli(providerId, role) };
   } catch (error) {

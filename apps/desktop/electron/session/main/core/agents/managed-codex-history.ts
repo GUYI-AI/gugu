@@ -10,7 +10,7 @@ export async function prepareManagedCodexHistory(
   // Scanning or admitting disk space must not initialize the CLI/PTY environment graph.
   const [{ prepareCodexHistory }, { resolveLocalAgentCli }, { resolveLocalAgentSpawnEnv }] = await Promise.all([
     import('@gugu/session-plugins/agents/codex-history'),
-    import('@main/core/acp/transport/local-acp-process-host'),
+    import('@main/core/acp/transport/local-agent-cli'),
     import('./agent-run-context'),
   ]);
   const [cli, env] = await Promise.all([
