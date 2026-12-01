@@ -7,14 +7,21 @@ function setup() {
   const platformCredentials = { invalidate: vi.fn(), refresh: vi.fn(async () => {}) }
   const emdashBoot = Promise.withResolvers<void>()
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let platformCredentialsBoot:')
+  const start = source.indexOf('const { refresh: refreshPlatformCredentials,')
   const end = source.indexOf('// F33 渲染进程的协调器', start)
-  const bootBinding = source.split('\n').find(line => line.trimStart().startsWith('platformCredentialsBoot = emdashBoot.'))
+  const bootBinding = source.split('\n').find(line => line.trimStart() === 'watchPlatformCredentialsBoot(emdashBoot)')
   if (start < 0 || end < 0 || !bootBinding) throw new Error('Missing platform credential refresh wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}
     ;({ refreshPlatformCredentials, watchBoot: () => { ${bootBinding} } })
   `, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
-  const host = runInNewContext(outputText, { platformCredentials, emdashBoot: emdashBoot.promise }) as {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-platform-credentials.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createPlatformCredentialRefresh = runInNewContext(`${helperJs}\nexports.createPlatformCredentialRefresh`, {
+    exports: {}, require: () => ({ platformCredentials }),
+  })
+  const host = runInNewContext(outputText, { createPlatformCredentialRefresh, emdashBoot: emdashBoot.promise }) as {
     refreshPlatformCredentials: () => void
     watchBoot: () => void
   }

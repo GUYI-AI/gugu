@@ -113,10 +113,10 @@ import './owned-agent-changes' // load order only: used by ./sessionpage/desktop
 import './sessionpage/cloud-task-names' // load order only: used by ./sessionpage/desktop-identity-boot
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import {
-  platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
 } from './sessionpage/host-api/session-state'
+import { createPlatformCredentialRefresh } from './sessionpage/desktop-platform-credentials'
 import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
 import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
@@ -983,16 +983,7 @@ function onHumanAuthSessionChanged(): void {
   void handOffWechatIfAny()
   refreshPlatformCredentials()
 }
-// #921 平台保管的凭据(高德):开机、登录变了就问一次平台哪些连着,本机账号表照着改 —— 另一台设备连的,这台也算连着;
-// #649 留在本机的 key 也在这一步传上去。要等会话页后端 boot 完(账号表是它建的),之前来的那一下由 boot 之后那次补上。
-let platformCredentialsBoot: Promise<unknown> | null = null
-function refreshPlatformCredentials(): void {
-  if (!platformCredentialsBoot) return
-  void platformCredentialsBoot.then(() => {
-    platformCredentials.invalidate()
-    return platformCredentials.refresh()
-  })
-}
+const { refresh: refreshPlatformCredentials, watchBoot: watchPlatformCredentialsBoot } = createPlatformCredentialRefresh()
 // F33 渲染进程的协调器每接受一次会话(登录、每次续期)都写这份镜像,登出 / 会话永久丢失时清掉 ——
 // 这就是它把令牌推给主进程的那一条路,主进程记下来,平时的 getAuth 就不再问渲染进程。
 // 先记再写盘:落盘失败也不该让主进程继续用续期前的那份。
@@ -1861,7 +1852,7 @@ app.whenReady().then(async () => {
     const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
     void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
-    platformCredentialsBoot = emdashBoot.catch(() => undefined)
+    watchPlatformCredentialsBoot(emdashBoot)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
     void emdashBoot
       .then(() => { adoptCloudTaskNames = adoptTaskNames; return adoptTaskNames() })
