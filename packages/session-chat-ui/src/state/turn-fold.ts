@@ -342,6 +342,22 @@ export type TurnFoldRun = {
   completed: boolean;
 };
 
+function extendFoldRun(
+  run: TurnFoldRun | undefined, open: TurnFoldSegment | undefined, fold: TurnFoldPlan,
+  turn: TranscriptTurn, opensDay: boolean,
+): boolean {
+  if (!run || !open || open.tail.length !== 0 || fold.leading.length !== 0 || opensDay) return false;
+  const [first, ...rest] = copySegments(fold.segments);
+  open.process.push(...(first as TurnFoldSegment).process);
+  open.tail = [...(first as TurnFoldSegment).tail];
+  run.segments.push(...rest);
+  run.turnCount += 1;
+  // 并进来的这一段什么时候结束的,整条就什么时候结束 —— 时间头说的是从头到尾。
+  run.endedAt = turn.endedAt;
+  run.completed = turn.outcome?.kind === 'done';
+  return true;
+}
+
 /**
  * 一层里每轮的折叠计划,与「连续折叠回合合并成一条」(#4981)。桌面 `flattenTier` 与手机会话页共用。
  *
@@ -400,15 +416,7 @@ export function planTurnFoldRuns(
       const run = anchor >= 0 ? foldRuns.get(anchor) : undefined;
       // 接得上的是锚的**末段**：只有它还没有尾巴，后面的内容才不会被搬到一条回复的另一侧。
       const open = run?.segments[run.segments.length - 1];
-      if (run && open && open.tail.length === 0 && fold.leading.length === 0 && !opensDay) {
-        const [first, ...rest] = copySegments(fold.segments);
-        open.process.push(...(first as TurnFoldSegment).process);
-        open.tail = [...(first as TurnFoldSegment).tail];
-        run.segments.push(...rest);
-        run.turnCount += 1;
-        // 并进来的这一段什么时候结束的,整条就什么时候结束 —— 时间头说的是从头到尾。
-        run.endedAt = turn.endedAt;
-        run.completed = turn.outcome?.kind === 'done';
+      if (extendFoldRun(run, open, fold, turn, opensDay)) {
         // 整个跳过是安全的：被吸收的回合按上面的条件不开新的一天；而折叠本身就要求
         // `!ctx.active`（不会有 working 行）与 outcome 为 done（不会有 turn-outcome 行），
         // 所以主循环里那三样它一样都产不出来。
@@ -473,16 +481,18 @@ export function completedTurnResult(turn: TranscriptTurn, run: TurnFoldRun | und
     else if (item.kind === 'tool' || ('toolCallId' in item && item.kind !== 'subagent-done-tool-call')) lastCall = index;
   });
   if (lastReply >= 0 && lastReply > lastCall) return null;
-  const text = items.flatMap((item) => {
-    if (itemIsUser(item)) return [];
-    if (item.kind === 'message') return isGuguSilence((item as ChatMessage).text) ? [] : [(item as ChatMessage).text.trim()];
-    if (item.kind === 'thinking') return [(item as { text: string }).text];
-    const title = 'title' in item ? item.title : 'name' in item ? item.name : '';
-    const input = 'rawInput' in item && item.rawInput != null ? JSON.stringify(item.rawInput, null, 2) : '';
-    const output = 'outputText' in item ? item.outputText : 'result' in item ? item.result : '';
-    return [[title, input, output].filter((value): value is string => typeof value === 'string' && value.length > 0).join('\n')];
-  }).filter(Boolean).join('\n\n');
+  const text = items.flatMap(completionItemText).filter(Boolean).join('\n\n');
   return text || null;
+}
+
+function completionItemText(item: ChatItem): string[] {
+  if (itemIsUser(item)) return [];
+  if (item.kind === 'message') return isGuguSilence((item as ChatMessage).text) ? [] : [(item as ChatMessage).text.trim()];
+  if (item.kind === 'thinking') return [(item as { text: string }).text];
+  const title = 'title' in item ? item.title : 'name' in item ? item.name : '';
+  const input = 'rawInput' in item && item.rawInput != null ? JSON.stringify(item.rawInput, null, 2) : '';
+  const output = 'outputText' in item ? item.outputText : 'result' in item ? item.result : '';
+  return [[title, input, output].filter((value): value is string => typeof value === 'string' && value.length > 0).join('\n')];
 }
 
 /** 头开着没有。开关记的是「点过没有」;跑着默认摊开,所以活动层把它反过来读。 */
