@@ -71,11 +71,6 @@
   },
   {
     "rule": "copy-leaks-raw-error-field",
-    "file": "apps/desktop/electron/main.ts",
-    "count": 1
-  },
-  {
-    "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/electron/model-access.ts",
     "count": 1
   },
@@ -92,6 +87,11 @@
   {
     "rule": "copy-leaks-raw-error-field",
     "file": "apps/desktop/electron/session/main/core/sessions/impl/local-session.ts",
+    "count": 1
+  },
+  {
+    "rule": "copy-leaks-raw-error-field",
+    "file": "apps/desktop/electron/sessionpage-shell-ipc.ts",
     "count": 1
   },
   {

@@ -469,7 +469,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
  * runtime said about it means nothing to an agent or the person reading the task, so the error says what is wrong in
  * their terms and what to do (`egressErrorText`); the egress already logged the cause.
  */
-export class RpcTransportError extends Error {
+class RpcTransportError extends Error {
   constructor(kind = 'connect') { super(egressErrorText(kind)); this.kind = kind }
 }
 
@@ -804,7 +804,7 @@ function clampLimit(v, def, lo, hi) {
 }
 // 附件叫什么：默认就是磁盘上那个文件名，要改名才传 file_name。
 // 传了路径还要求再手打一遍文件名是多余的，而多余的那一遍正是打错字的地方。
-export function resolveUploadName(args) {
+function resolveUploadName(args) {
   const explicit = typeof args?.file_name === 'string' ? args.file_name.trim() : ''
   if (explicit) return explicit
   const fromPath = basename(String(args?.file_path || '').trim())
@@ -1544,9 +1544,9 @@ async function floodNotice(deps, chatId, kind) {
 }
 
 /** A search hit longer than this comes back as the stretch around the hit (MCP surface review 11-16: search was 19% of all gugu tool output). */
-export const SEARCH_SNIPPET_CHARS = 300
+const SEARCH_SNIPPET_CHARS = 300
 
-export function searchSnippet(row, query) {
+function searchSnippet(row, query) {
   const content = typeof row?.content === 'string' ? row.content : null
   if (!content || content.length <= SEARCH_SNIPPET_CHARS) return row
   const words = String(query ?? '').toLocaleLowerCase().split(/\s+/).filter(Boolean)
@@ -1560,7 +1560,7 @@ export function searchSnippet(row, query) {
  * Message rows kept under one tool output's byte budget (TOOL_OUTPUT_BYTE_BUDGET): the rows nearest the newest stay, the
  * oldest go — the agent pages back with before_seq, as it would for more. At least one row always comes back.
  */
-export function withinOutputBudget(rows) {
+function withinOutputBudget(rows) {
   if (rows.length <= 1 || Buffer.byteLength(JSON.stringify(rows), 'utf8') <= TOOL_OUTPUT_BYTE_BUDGET) return rows
   const newestFirst = [...rows].sort((a, b) => Number(b?.seq ?? 0) - Number(a?.seq ?? 0))
   const kept = new Set()
@@ -2679,7 +2679,7 @@ async function liveTextOf(source, deps) {
 // 到了就正常返回「还在传」,下载照跑;再调一次就接上。没人等着时失败了,失败留给下一次调用报一次,再下一次重新读。
 const downloading = new Map()
 /** One call's wait, not the download's: about a harness tool timeout, so an agent turn is never held by a long read. */
-export const DOWNLOAD_CALL_BUDGET_MS = 60_000
+const DOWNLOAD_CALL_BUDGET_MS = 60_000
 
 /** message_download_file:唯一取字节的门。判读者 → resolver(字节从哪来由它定)→ 本机 file-store 的只读副本。 */
 async function downloadFile(args, deps) {

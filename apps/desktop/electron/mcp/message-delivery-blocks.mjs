@@ -53,7 +53,7 @@ function refusalRows(rows) {
 }
 
 /** One clause per refusal reason, in a fixed order; empty when every addressed agent was reached. */
-export function deliveryRefusalNotes(blocks) {
+function deliveryRefusalNotes(blocks) {
   const unknown = [...new Set(blocks.map((row) => row.reason).filter((reason) => !Object.hasOwn(REFUSALS, reason)))]
   const known = Object.entries(REFUSALS)
   return [...known, ...unknown.map((reason) => [reason, { label: 'not delivered', after: 'a reason this client does not know yet' }])].flatMap(([reason, { label, after }]) => {

@@ -1,0 +1,110 @@
+// The app notification host, split out of main.ts: the banner the renderer asks for over notifications:show (the
+// title check, the notification gate, test mode, the click route) and the reader that waits for the system's verdict
+// on it (shown, rejected with the system's reason, or unknown after a timeout). main.ts keeps showAppNotification as
+// a function declaration that hands its consts and clickNotification in on every call, because main.ts passes it to
+// registerClipboardNotificationIpcHandlers before its own line.
+import { Notification } from 'electron'
+import type { createLogger } from './lib/logger'
+import type { createNotificationGate } from './linux-notification-service'
+
+export type AppNotification = {
+  title: string
+  body: string
+  chatId: string | null
+  createdAt: string
+  displayed: boolean
+}
+
+export type ShowAppNotificationResult = {
+  success: boolean
+  displayed: boolean
+  unsupported?: boolean
+  error?: string
+}
+
+interface AppNotificationHostDeps {
+  /** main.ts's notificationGate, a const declared before showAppNotification can be called. */
+  notificationGate: ReturnType<typeof createNotificationGate>
+  /** main.ts's IS_TEST_MODE. */
+  isTestMode: boolean
+  /** main.ts's clickNotification: brings the main window up and tells the renderer which chat was clicked. */
+  clickNotification: (notification: AppNotification) => void
+  /** main.ts's notificationLogger (scope 'notification'). */
+  notificationLogger: ReturnType<typeof createLogger>
+}
+
+/**
+ * @@@5301 等系统给出真的结论,而不是「我调用了 show() 就算弹了」。
+ *
+ * macOS 从 Electron 42 起走 UNNotification:`show()` 只是把请求交给系统,系统可能当场拒掉
+ * (未签名、未授权……),这时 Electron 发的是 `failed`,并带着系统给的原因;成功入列才发 `show`。
+ * 原来的代码在 `.show()` 之后无条件写 `displayed = true` —— 那是个**假读数**:通知没弹时,
+ * 产品这一侧一个字都说不出来(owner 2026-09-09:「现在失败都不知道失败在那」)。
+ *
+ * ⚠️ `shown` 只代表**系统收下了这条请求**,不等于用户眼前真的出现了横幅 —— 提醒样式是「无」时,
+ * 它会被直接归档进通知中心,而这一层 Electron 读不到。所以 ❌ 不要把 `shown` 讲成「用户看见了」。
+ */
+const NOTIFICATION_OUTCOME_TIMEOUT_MS = 5000
+
+type NotificationOutcome =
+  | { outcome: 'shown' }
+  | { outcome: 'rejected'; error: string }
+  | { outcome: 'unknown' }
+
+function awaitNotificationOutcome(notification: Notification): Promise<NotificationOutcome> {
+  return new Promise((resolve) => {
+    let settled = false
+    const settle = (result: NotificationOutcome): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(result)
+    }
+    // 超时不叫成功也不叫失败:这条路上没有第三个事件,读不到就如实说读不到。
+    const timer = setTimeout(() => settle({ outcome: 'unknown' }), NOTIFICATION_OUTCOME_TIMEOUT_MS)
+    notification.once('show', () => settle({ outcome: 'shown' }))
+    notification.once('failed', (_event, error) => settle({ outcome: 'rejected', error: String(error) }))
+    notification.show()
+  })
+}
+
+export async function showAppNotification(params: unknown, deps: AppNotificationHostDeps): Promise<ShowAppNotificationResult> {
+  const { notificationGate, isTestMode, clickNotification, notificationLogger } = deps
+  const input = params as { title?: unknown; body?: unknown; chatId?: unknown; silent?: unknown } | null
+  if (typeof input?.title !== 'string' || input.title.trim().length === 0) {
+    throw new Error('Notification title is required')
+  }
+
+  const payload: AppNotification = {
+    title: input.title.trim(),
+    body: typeof input.body === 'string' ? input.body : '',
+    chatId: typeof input.chatId === 'string' && input.chatId.length > 0 ? input.chatId : null,
+    createdAt: new Date().toISOString(),
+    displayed: false
+  }
+  if (!(await notificationGate.usable())) {
+    return { success: true, displayed: false, unsupported: true }
+  }
+  if (isTestMode) {
+    return { success: true, displayed: false }
+  }
+
+  // @@@5301 提示音开关。从前不传 `silent`,走操作系统默认 = 一律响,用户在 app 里关不掉。
+  // 缺省仍是响(`silent: false`),只有渲染层显式说了静音才静音。
+  const notification = new Notification({
+    title: payload.title,
+    body: payload.body,
+    silent: input.silent === true
+  })
+  notification.on('click', () => clickNotification(payload))
+  const result = await awaitNotificationOutcome(notification)
+  if (result.outcome === 'rejected') {
+    notificationLogger.warn(
+      { title: payload.title, error: result.error },
+      `[notification] 系统拒绝显示: ${result.error}`
+    )
+    return { success: false, displayed: false, error: result.error }
+  }
+  payload.displayed = result.outcome === 'shown'
+  return { success: true, displayed: payload.displayed }
+}

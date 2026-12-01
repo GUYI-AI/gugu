@@ -21,13 +21,8 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/lib/logger.ts",
-    "count": 10
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 23
+    "count": 12
   },
   {
     "rule": "console-member",
@@ -233,5 +228,40 @@
     "rule": "console-member",
     "file": "packages/core/src/shared/ui/avatarUrl.ts",
     "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/device-runtime-start.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/emdash-bridge-loader.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/foundation/lib/logger.ts",
+    "count": 10
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-boot-continuation.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-mcp-injector.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/sessionpage-platform-recovery-host.ts",
+    "count": 2
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/update-host.ts",
+    "count": 4
   }
 ]

@@ -6,9 +6,9 @@ import { setAccountAccessTokenSource } from './account-access-token'
 import type { createDesktopFileAccess } from './desktopFileAccess'
 import { requiredIpcString, requiredSessionpageLeg } from './ipc-args'
 import { listPlatformModels } from './model-access'
-import { sessionPlatformModel } from './sessionpage/host-api/platform-models'
 import { setAccountAccessTokenReader, setAccountFileResolver } from './sessionpage/host-api/session-state'
-import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformCatalog } from './sessionpage/sessionpage-platform-catalog'
+import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL } from './sessionpage/sessionpage-platform-catalog'
+import { sessionpageSelectionCatalog } from './sessionpage/sessionpage-platform-hooks'
 import { clearPlatformIssueBackoff } from './sessionpage/sessionpage-platform-model'
 
 // Channels main.ts registers at load time, moved out of main.ts unchanged. main.ts calls each function at the place
@@ -36,12 +36,11 @@ export function registerSessionpagePlatformIpcHandlers(deps: SessionpagePlatform
     // startDeviceRuntimeWhenRendererReady. Lazily create the same renderer-backed auth provider
     // here so an early request cannot be cached as an empty catalog until the user changes agents.
     const catalogAuthProvider = desktopAuthProvider()
-    return sessionpagePlatformCatalog({
+    return sessionpageSelectionCatalog({
       authProvider: catalogAuthProvider,
       providerId: requiredIpcString(row.providerId, 'providerId'),
       surface: requiredSessionpageLeg(row.surface),
       sessionId: typeof row.sessionId === 'string' ? row.sessionId : null,
-      sessionSelectionResolver: sessionPlatformModel,
       env: process.env,
     })
   })
