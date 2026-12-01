@@ -49,10 +49,16 @@ type Ordinals = {
    * its turn says what it is: a completed compaction takes it as its summary; anything else lets it out at the turn's end.
    */
   outputItems: boolean; completed: string[]; held: Array<{ id: string; entry: RecordEntry }>;
+  /**
+   * @@@codex-user-item - The person's message last read, until Codex says its id for it: Codex records the prompt
+   * (`response_item`) and on the next line completes it as a `UserMessage` item, whose id is the one the app-server gives
+   * the live message and its receipt. That line gives the message the id (`guguNativeMessageId`), as the runtime's has.
+   */
+  userMessage: string | null;
 };
 
 const initialOrdinals = (): Ordinals => ({ turn: 0, item: -1, userSeen: false, calls: {}, children: {}, last: RECORD_START, turns: [], turnId: null,
-  outputItems: false, completed: [], held: [] });
+  outputItems: false, completed: [], held: [], userMessage: null });
 
 export function createCodexJsonlSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions, nativeChild = false, ancestors: ReadonlySet<string> = new Set()): SessionRecordSource {
   const lineage = new Set(ancestors);
@@ -61,7 +67,8 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
     name: 'codex',
     // 11: a fork reads its parent's prefix (history_base in a plainly named rollout); state saved before that never did.
     // 12: outputs are held until Codex completes them as items (`@@@codex-output-items`).
-    resumeVersion: 12,
+    // 13: messages carry Codex's own item ids (`@@@codex-user-item`).
+    resumeVersion: 13,
     resolve: () => options?.readMode === 'snapshot' || nativeChild ? resolveRolloutFile(locator, options?.readMode === 'snapshot') : resolveLiveRollout(locator),
     watch: (failed) => new CodexRecordEvents(locator, failed),
     continuesElsewhere: true,
@@ -99,6 +106,11 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
       const codex = readCodexRecord(record);
       if (codex.turnStart || codex.end) ordinals.userSeen = false;
       const key = `codex:${locator.providerSessionId}:${ordinals.turn}:${ordinals.item}`;
+      const userMessage = ordinals.userMessage;
+      ordinals.userMessage = null;
+      if (userMessage && codex.completedInput) {
+        return [{ key, event: { kind: 'message', role: 'user', messageId: userMessage, text: '', content: [], _meta: { guguNativeMessageId: codex.completedInput } } }];
+      }
       if (rolledBackTurns(record) !== null) return [];
       // A turn's bounds let out what it held: it was no compaction's summary.
       const released = (codex.turnStart || codex.end) ? ordinals.held.map((held) => held.entry) : [];
@@ -169,6 +181,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
       }
       if (released.length > 0) return [...released, ...(entry ? [entry] : [])];
       if (entry && event?.kind === 'message' && event.role === 'user') {
+        ordinals.userMessage = event.messageId;
         // Only task_started's leading input opens a turn; later inputs continue it.
         const steering = ordinals.turn > 0 && ordinals.userSeen;
         ordinals.userSeen = true;
@@ -254,7 +267,9 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
     );
   }
   if (!record.item) return null;
-  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, key) };
+  // Codex's own id for a reply or a reasoning: the item it completes it as, which the app-server streams it under.
+  const own = record.item.kind === 'thinking' || (record.item.kind === 'text' && record.item.role === 'assistant') ? record.item.id : undefined;
+  return { key, ...(at !== undefined ? { at } : {}), event: toEvent(record.item, own ?? key) };
 }
 
 // ─── 定位 ────────────────────────────────────────────────────────────────────
