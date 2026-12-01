@@ -29,7 +29,7 @@ export const devicesModel = replica({
 })
 
 /** A machine as the snapshot keeps it: the row without the parts whose size follows the machine's use. */
-export function deviceCard({ session_digest: _digest, projects: _projects, projects_error: _projectsError, ...card }: Device): Device {
+function deviceCard({ session_digest: _digest, projects: _projects, projects_error: _projectsError, ...card }: Device): Device {
   if (!card.capabilities?.actions) return card
   const { actions: _actions, ...capabilities } = card.capabilities
   return { ...card, capabilities }

@@ -73,7 +73,7 @@ function withAuthBudget<T>(label: string, work: Promise<T>, ms = AUTH_CALL_TIMEO
 // (第二次拿同一个旧 refresh token,服务端只当重放)。协调器因此必须在 SDK 这道边界**之前**续期:
 // 它排程的那一刻,SDK 看到的会话永远还没进边界,刷新只由协调器这一次发出。数据请求不经 SDK 会话,见 supabase.ts。
 const AUTH_JS_EXPIRY_MARGIN_MS = 90_000
-export const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
+const REFRESH_EARLY_MS = AUTH_JS_EXPIRY_MARGIN_MS + 30_000
 const PERMANENT_AUTH_CODES = new Set(['session_not_found', 'session_expired', 'refresh_token_not_found',
   'refresh_token_already_used', 'user_not_found', 'user_banned'])
 

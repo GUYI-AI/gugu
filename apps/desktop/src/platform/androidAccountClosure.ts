@@ -24,7 +24,7 @@ const fields = (value: unknown): Record<string, unknown> => {
 const retainedNames = new Set(['auth-code-verifier', 'auth-oauth-pending', 'shared-incoming-file-cache', 'shared-outgoing-file-cache', 'shared-runtime-temp-cache'])
 
 /** Only the transport envelope is platform-specific; the v0 contract is imported. */
-export function androidAccountClosure(native: AndroidClosureBridge): AccountClosureNative {
+function androidAccountClosure(native: AndroidClosureBridge): AccountClosureNative {
   return {
     receipt: {
       put: (scope, receipt) => native.put({ ...scope, receipt }),
@@ -43,7 +43,7 @@ export function androidAccountClosure(native: AndroidClosureBridge): AccountClos
     },
   }
 }
-export function androidClosurePreparation(native: AndroidClosureBridge): AndroidClosurePreparation {
+function androidClosurePreparation(native: AndroidClosureBridge): AndroidClosurePreparation {
   return {
     async prepare(ownerId) {
       const reply = fields(await native.prepareSignOut({ ownerId }))

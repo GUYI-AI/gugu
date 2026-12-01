@@ -11,12 +11,12 @@ import { remoteQuestionResponder } from './questionCardRemote'
  * that reply, its words the choice. The reply's words are the pick when they are one of the card's choices, otherwise
  * the owner's own answer. The session settles once: an answer given elsewhere first wins (`accepted: false`).
  */
-export function questionCardAnswers(card: QuestionCard, text: string): QuestionAnswer[] {
+function questionCardAnswers(card: QuestionCard, text: string): QuestionAnswer[] {
   const words = text.trim()
   return [card.options.includes(words) ? { selected: [words] } : { selected: [], other: words }]
 }
 
-export async function answerQuestionCard(card: QuestionCard, text: string): Promise<SessionpageSessionRespondResult> {
+async function answerQuestionCard(card: QuestionCard, text: string): Promise<SessionpageSessionRespondResult> {
   const input = {
     conversationId: card.sessionId, itemId: card.questionId, kind: 'question' as const, answers: questionCardAnswers(card, text), by: 'desktop',
   }

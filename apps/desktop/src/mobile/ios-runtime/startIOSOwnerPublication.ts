@@ -18,7 +18,6 @@ export const retryIOSOwnerPublication = (): Promise<void> => {
   publication.start()
   return publication.refresh()
 }
-export const stopIOSOwnerPublication = () => publication.stop()
 
 /** A mounts this once at the App root; auth coordinator ownership stays unchanged. */
 export function startIOSOwnerPublication(): () => void {

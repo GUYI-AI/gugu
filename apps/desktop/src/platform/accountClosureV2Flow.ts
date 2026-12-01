@@ -8,7 +8,7 @@ export interface AccountClosureV2FlowState {
   busy: boolean
   error: string | null
 }
-export interface AccountClosureV2FlowPorts {
+interface AccountClosureV2FlowPorts {
   native: AccountClosureV2Native
   /** Clear only this captured account's renderer auth/caches/subscriptions.
    * The integration must reject a current different account, never sign B out.

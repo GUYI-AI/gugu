@@ -7,7 +7,7 @@ import { foldMessageOverlays, type MessageOverlayRows } from './chatMessageReval
 
 const writerLog = rendererLogger('chat/message-writer')
 
-export interface IdempotentChatMessageInput {
+interface IdempotentChatMessageInput {
   id: string
   chatId: string
   senderUserId: string

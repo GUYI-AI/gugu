@@ -29,7 +29,7 @@ const coordinatorLog = rendererLogger('chat/account-revision')
 
 const OPERATION_VIEW_PREFIX = 'account-revision-operation:'
 const RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
-export const PRESENCE_TRAILING_DRAIN_MS = 2100
+const PRESENCE_TRAILING_DRAIN_MS = 2100
 
 type InboxOperation = AccountRevisionOperation & { notify?: boolean; messageCommitted?: boolean }
 export type AccountRevisionListener = (operations: readonly InboxOperation[]) => void | Promise<void>

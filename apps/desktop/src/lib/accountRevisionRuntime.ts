@@ -12,7 +12,7 @@ export type { AccountRevisionOperation } from './accountRevisionOperations'
 const ACCOUNT_REVISION_SKIPPED_KEY = 'account-revision-skipped'
 const DEFAULT_PAGE_SIZE = 100
 // R1 — drain 失败(网络、服务端报错、页序号不连续)后从已提交游标整体重拉的退避节拍。
-export const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
+const DRAIN_RETRY_DELAYS_MS = [1000, 2000, 5000, 10000, 30000] as const
 const runtimeLog = rendererLogger('chat/account-revision-runtime')
 
 export type AccountRevisionPage = {

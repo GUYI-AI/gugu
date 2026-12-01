@@ -7,7 +7,6 @@ import { xhrAttachmentUpload } from './attachmentUploadTransport'
 import { failAttachmentUploadProgress, setAttachmentUploadProgress } from './attachmentUploadProgress'
 import { noteAttachmentChanged } from './attachmentChanges'
 import { rendererLogger } from './log'
-export type { AttachmentUploadTask } from '@gugu/core/cloud/declaredUploads'
 
 const log = rendererLogger('chat/attachment-uploads')
 const timings = new Map<string, ReturnType<typeof attachmentSendTiming>>()
