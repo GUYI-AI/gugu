@@ -15,7 +15,7 @@ import type { FileKeep } from '../shared/fileStorage'
 import { getSupabaseAnonKey, getSupabaseUrl } from './config'
 import { blobSha256, fileSha256 } from '../shared/fileCipher'
 
-export type AttachmentByteProgress = { loaded: number; total?: number }
+type AttachmentByteProgress = { loaded: number; total?: number }
 export type AttachmentUploadTransport = (url: string, init: {
   method: 'POST' | 'PUT'; body: Blob | FormData; headers?: Record<string, string>; signal?: AbortSignal
 }, onProgress?: (progress: AttachmentByteProgress) => void) => Promise<{ status: number; said?: string }>
@@ -129,7 +129,7 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
  * claim: the server names the object after it (`stored` when this account already keeps these bytes) and every reader
  * checks the bytes against it.
  */
-export async function planAttachmentUpload(endpoint: AttachmentsEndpoint, file: { size: number; contentType: string; sha256: string },
+async function planAttachmentUpload(endpoint: AttachmentsEndpoint, file: { size: number; contentType: string; sha256: string },
   scope: { chat_id: string | null; as: string; request_id?: string }, signal?: AbortSignal): Promise<AttachmentUploadPlan & { staging_key: string }> {
   if (!/^[0-9a-f]{64}$/.test(file.sha256)) throw new Error('Invalid upload SHA-256')
   return await call(endpoint, 'upload', {
@@ -210,7 +210,7 @@ async function retryWhileOtherUploads<T>(use: () => Promise<T>, signal?: AbortSi
 }
 
 /** This process's image decoder: an image's preview (560 px wide at most); a format it cannot decode rejects, and is warned. */
-export type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void }
+type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void }
 let previews: ImagePreviewDrawer | null = null
 /**
  * Every image this process uploads or declares offers a preview drawn here, whichever entry sent it (composer, agent,
@@ -527,7 +527,7 @@ async function readManagedUploadPlan(endpoint: AttachmentsEndpoint, file: { size
 }
 
 /** How a sender follows its declared bytes up (all optional: an agent just waits for them). */
-export type DeclaredUploadHooks = {
+type DeclaredUploadHooks = {
   signal?: AbortSignal
   /** The queue keeps the current plan between attempts. A new host can recover it from the original staging key. */
   upload?: DeclaredUploadState
@@ -728,19 +728,19 @@ export async function commitAttachment(endpoint: AttachmentsEndpoint, args: Comm
  * A declared attachment's bytes are up: under its own staging key, or `upload_key` when they went up again under a new
  * plan (a resumed send). The server hashes them against the declaration; other bytes are refused (upload_mismatch).
  */
-export async function finishAttachment(endpoint: AttachmentsEndpoint, args: { staging_key: string; upload_key?: string; file_name: string; content_type: string; message_id: string; keep?: FileKeep }, signal?: AbortSignal): Promise<void> {
+async function finishAttachment(endpoint: AttachmentsEndpoint, args: { staging_key: string; upload_key?: string; file_name: string; content_type: string; message_id: string; keep?: FileKeep }, signal?: AbortSignal): Promise<void> {
   await call(endpoint, 'finish', { ...args }, signal)
 }
 
 /** A declared attachment whose bytes have not reached the server, as its uploader's account lists them. */
-export type PendingAttachmentUpload = { staging_key: string; message_id: string; chat_id: string; as: string; sha256: string; size_bytes: number; content_type: string; file_name: string | null }
+type PendingAttachmentUpload = { staging_key: string; message_id: string; chat_id: string; as: string; sha256: string; size_bytes: number; content_type: string; file_name: string | null }
 
 /** The caller's declared attachments still waiting for their bytes: a restarted sender resumes those it still holds. */
 export async function pendingAttachmentUploads(endpoint: AttachmentsEndpoint): Promise<PendingAttachmentUpload[]> {
   return ((await call(endpoint, 'pending', {})) as { uploads: PendingAttachmentUpload[] }).uploads
 }
 
-export interface OwnerSendArgs {
+interface OwnerSendArgs {
   staging_key: string
   friend_user_id: string
   agent_user_id: string
@@ -757,7 +757,7 @@ export async function sendFileAsOwner(endpoint: AttachmentsEndpoint, args: Owner
   return answer.message
 }
 
-export type PlaceArgs =
+type PlaceArgs =
   | { staging_key: string; chat_id: string; file_name: string; folder?: string | null; as_user_id?: string | null; source_message_ids?: string[]; content_type?: string; keep?: FileKeep }
   | { staging_key: string; item_id: string; expected_version?: number; expected_updated_at?: string; as_user_id?: string | null; content_type?: string; keep?: FileKeep }
 
@@ -768,7 +768,7 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
   return answer.item
 }
 
-export interface ForwardArgs {
+interface ForwardArgs {
   source_message_id: string
   message_id: string
   chat_id: string
@@ -789,7 +789,7 @@ export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: For
   return answer.message
 }
 
-export interface ShareArgs {
+interface ShareArgs {
   item_id: string
   /** A stored file's version (none = its current one); a text document is always sent as its text is now. */
   version?: number | null

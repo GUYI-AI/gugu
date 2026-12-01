@@ -11,7 +11,7 @@ const SESSION_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** Reading a multi-hundred-MB transcript for lineage is wasteful; the copied ancestor
  * prefix sits at the head of the file, so a capped scan still ranks parents correctly.
  * Only used to rank several same-root candidates when a new fork appears — never per sweep. */
-export const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
+const TRANSCRIPT_UUID_SCAN_MAX_LINES = 5000;
 
 /**
  * Claude Code archives transcripts under `<config>/projects/<slug>/<sessionId>.jsonl`,
@@ -29,10 +29,6 @@ export function claudeTranscriptDirFor(
 export type SessionTranscriptFile = {
   providerSessionId: string;
   filePath: string;
-};
-
-export type SessionTranscript = SessionTranscriptFile & {
-  mtimeMs: number;
 };
 
 /** List `<uuid>.jsonl` session transcript files in a Claude project dir — names only, no
@@ -137,7 +133,7 @@ export async function readTranscriptUuids(
   return uuids;
 }
 
-export type ForkParentCandidate = {
+type ForkParentCandidate = {
   sessionId: string;
   uuids: Set<string>;
   lastInteractedAt: string | null;

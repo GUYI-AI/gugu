@@ -112,7 +112,7 @@ function FileOpStatus(props: { item: ChatFileOpToolCall }) {
 
 // ── FileOpRow (single-file) ───────────────────────────────────────────────────
 
-export type FileOpRowProps = {
+type FileOpRowProps = {
   item: ChatFileOpToolCall;
   rowH: number;
   collapsible?: boolean;
@@ -198,7 +198,7 @@ export function FileOpRow(props: FileOpRowProps) {
 
 // ── FileOpHeader (multi-file header) ─────────────────────────────────────────
 
-export type FileOpHeaderProps = {
+type FileOpHeaderProps = {
   item: ChatFileOpToolCall;
   expanded: boolean;
   /** Whether the expanded file list shows more than the collapsed row already does. */
@@ -227,7 +227,7 @@ export function FileOpHeader(props: FileOpHeaderProps) {
 
 // ── FileOpList (expanded per-file list) ───────────────────────────────────────
 
-export type FileOpListProps = {
+type FileOpListProps = {
   item: ChatFileOpToolCall;
   lineH: number;
   padY: number;
@@ -265,7 +265,7 @@ export function FileOpList(props: FileOpListProps) {
 
 // ── FileOpPreviewBody (streaming ops body inside ProjectWindow) ───────────────
 
-export type FileOpPreviewBodyProps = {
+type FileOpPreviewBodyProps = {
   item: ChatFileOpToolCall;
   lineH: number;
   padY: number;

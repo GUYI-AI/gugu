@@ -33,7 +33,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 // `readAgentHistoryForExtension`,不从清单那条路漏出去。
 
 /** 一个扩展的一档 agent 能力够得着谁:声明的宽窄、它是谁。 */
-export interface ExtensionAgentScope {
+interface ExtensionAgentScope {
   scope: AgentReach;
   extensionId: string;
 }

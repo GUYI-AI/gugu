@@ -8,7 +8,7 @@ import { log } from '@main/lib/logger';
 
 const UNKNOWN_VERSION = 'unknown';
 
-export const execCommand = (
+const execCommand = (
   command: string,
   opts?: { maxBuffer?: number; timeout?: number }
 ): Promise<string> =>

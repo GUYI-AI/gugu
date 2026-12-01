@@ -60,7 +60,7 @@ import {
   toolSummary,
 } from './tool.css';
 
-export type ToolProps = {
+type ToolProps = {
   item: ChatToolCall;
   /** True when the row has a payload and is therefore a disclosure control. */
   collapsible: boolean;

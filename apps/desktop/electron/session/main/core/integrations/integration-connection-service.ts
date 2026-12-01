@@ -40,18 +40,18 @@ type ConnectResult =
   | { success: true; accountId?: string; displayName?: string; displayDetail?: string }
   | { success: false; error: string; errorType?: IntegrationError['type'] };
 
-export type CliLoginStartResult =
+type CliLoginStartResult =
   | { success: true; prompt: CliLoginPrompt }
   | { success: true; connected: true; accountId?: string }
   | { success: false; error: string };
 
-export type CliLoginWaitResult =
+type CliLoginWaitResult =
   | { status: 'pending'; prompt?: CliLoginPrompt }
   | { status: 'connected'; accountId?: string }
   | { status: 'failed'; error: string };
 
 /** `cliToolPrepare` 一问的回答:装好了、还在装(进度看 `cliLoginProgress`)、或装失败(原话)。 */
-export type CliToolPrepareResult =
+type CliToolPrepareResult =
   | { status: 'ready' }
   | { status: 'installing' }
   | { status: 'failed'; error: string };
@@ -69,7 +69,7 @@ type PendingCliLogin = {
 const CLI_LOGIN_WAIT_SLICE_MS = 20_000;
 const AUTHORIZATION_ACTIVITY_LIMIT_MS = 30 * 60_000;
 
-export type IntegrationAccountSummary = {
+type IntegrationAccountSummary = {
   accountId: string;
   displayName?: string;
   connectedAt: number;
@@ -78,7 +78,7 @@ export type IntegrationAccountSummary = {
   fields: Record<string, string>;
 };
 
-export type IntegrationAccountCheck = {
+type IntegrationAccountCheck = {
   accountId: string;
   connected: boolean;
   error?: string;

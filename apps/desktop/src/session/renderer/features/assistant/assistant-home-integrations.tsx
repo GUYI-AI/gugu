@@ -11,7 +11,6 @@ import { IntegrationIcon } from '@renderer/features/integrations/integration-ico
 import { useIntegrationsContext } from '@renderer/features/integrations/integrations-provider';
 import { createRemoteLibraryHost, LOCAL_LIBRARY_HOST, useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { connectorOrder } from './assistant-connector-order';
 import { homeTarget } from './assistant-home-sessions';
 import { useAssistantReadError, useReadFailure } from './assistant-read-failure';
@@ -91,14 +90,6 @@ export function useHomeLibraryHost(home: AssistantHomePlace): LibraryHost {
     ? { ...legacyConnectionMetadata(machine.panel,guard),authorityEpoch: authority.route?.epoch } : undefined,prepare,authority.error ?? folderError ?? identityError),
   [base,legacy,machine,guard,prepare,authority.route?.epoch,authority.error,folderError,identityError]);
   return authority.route?.mode === 'owner' ? ownerHost : legacyHost;
-}
-
-/** 点一家直接弹它的连接框(引导里那一步:不往下钻详情页)。 */
-export function useOpenConnector(home: AssistantHomePlace): (id: string) => void {
-  const showIntegrationSetup = useShowModal('integrationSetupModal');
-  const showConnectGitHub = useShowModal('githubConnectModal');
-  const host = useHomeLibraryHost(home);
-  return (id) => (id === 'github' ? showConnectGitHub({ host }) : showIntegrationSetup({ integration: id, host }));
 }
 
 /** 它家那台叫什么(「这台电脑」/ 那台的名字;云上 =「云端」)。 */

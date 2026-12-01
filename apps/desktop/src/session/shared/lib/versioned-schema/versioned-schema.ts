@@ -261,7 +261,7 @@ type BuilderState = {
  *   (same as TPrev until `.version()` is called, at which point it becomes the
  *   new version's output type).
  */
-export class VersionedSchemaBuilder<TPrev, TLatest> {
+class VersionedSchemaBuilder<TPrev, TLatest> {
   constructor(private readonly state: BuilderState) {}
 
   /**

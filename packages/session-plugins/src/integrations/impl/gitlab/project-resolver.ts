@@ -4,7 +4,7 @@ import { resolveInstanceRemote } from '../../helpers/repository-remote';
 import type { IntegrationError } from '../../types';
 import type { GitLabClient, GitLabCredentials } from './types';
 
-export type GitLabProject = {
+type GitLabProject = {
   projectId: number;
   projectName: string | null;
 };

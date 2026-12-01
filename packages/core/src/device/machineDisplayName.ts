@@ -13,7 +13,7 @@ import { isIpLikeLabel } from '../shared/ipLikeLabel'
 
 export { isIpLikeLabel }
 
-export function resolveMachineDisplayName(input: {
+function resolveMachineDisplayName(input: {
   platform: string
   env: NodeJS.ProcessEnv
   hostname: string

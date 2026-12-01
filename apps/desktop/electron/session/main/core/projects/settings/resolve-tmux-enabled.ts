@@ -34,6 +34,6 @@ export async function resolveTmuxEnabled(
  * 不看项目里存的那颗种子 —— 老项目建的时候出厂值还是 false,server 上没有地方让人改它,它也不该被改。
  * 只在包里真带了 tmux(入口设了 GUGU_TMUX_BIN)时才这么做;开发时手动起的 server 没有它,仍按设置走。
  */
-export function serverAlwaysUsesTmux(env: NodeJS.ProcessEnv): boolean {
+function serverAlwaysUsesTmux(env: NodeJS.ProcessEnv): boolean {
   return env.GUGU_SERVER_MODE === '1' && Boolean(env.GUGU_TMUX_BIN?.trim());
 }

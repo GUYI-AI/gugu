@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-export function getWindowsEnvKey(env: NodeJS.ProcessEnv, key: string): string | undefined {
+function getWindowsEnvKey(env: NodeJS.ProcessEnv, key: string): string | undefined {
   if (env[key] !== undefined) return key;
 
   const lowerKey = key.toLowerCase();

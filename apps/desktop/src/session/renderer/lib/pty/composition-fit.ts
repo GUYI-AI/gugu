@@ -18,7 +18,7 @@ import { getCellMetrics } from './xterm-cell-metrics';
  * 贴右边缘时起点落在半格上,看着像错了一格。⇒ 浮层的字距补到格宽(xterm 的 DOM 渲染器给行设
  * letter-spacing 也是同一个办法);DOM 渲染器下补的量是 0。
  */
-export function placeCompositionInsideGrid(p: {
+function placeCompositionInsideGrid(p: {
   cursorLeft: number;
   cursorTop: number;
   width: number;

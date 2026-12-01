@@ -4,7 +4,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { teamCreditStopReason, type TeamCreditStopReason } from '@gugu/session-core/session-record/team-credits'
 
-export interface TeamTaskFunding {
+interface TeamTaskFunding {
   kind: 'team'
   team_id: string
   member_id: string

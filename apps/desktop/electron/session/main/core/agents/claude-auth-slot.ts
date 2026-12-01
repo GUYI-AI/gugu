@@ -78,7 +78,7 @@ async function readJson(path: string): Promise<Json | null> {
 }
 
 /** 账号身份:`oauthAccount.accountUuid`。 */
-export function claudeAccountIdentity(config: Json | null): string | null {
+function claudeAccountIdentity(config: Json | null): string | null {
   const account = config?.oauthAccount;
   if (!isObject(account)) return null;
   const uuid = account.accountUuid;
@@ -256,7 +256,7 @@ function isStale(live: Json, saved: Json | null): boolean {
  *    `native` 还没有保管的账号 ⇒ native(用户自己在 CLI 里登录的);
  * 3. 否则按身份在所有连接里找;找不到 = 未知账号(null)。
  */
-export async function claudeLiveOwner(
+async function claudeLiveOwner(
   paths: ClaudeAuthSlotPaths,
   connectionIds: readonly string[],
   selectedId: string | null

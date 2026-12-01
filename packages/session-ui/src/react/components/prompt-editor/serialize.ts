@@ -16,7 +16,35 @@ import { fallbackToken } from './command-token';
 import type { MentionKind } from '@gugu/session-shared/markdown';
 import type { Node } from '@tiptap/pm/model';
 import { markdownMentionReferences } from '@gugu/session-shared/markdown/dialect';
-import type { ContextMentionProvider, MentionItem } from './types';
+import type { ContextMentionProvider, MentionItem, MentionRole } from './types';
+
+/** A `mention` node's attrs (`extensions/mention.ts` addAttributes; written by `mentionInsertContent`). */
+export interface MentionAttrs {
+  id: string | null;
+  label: string | null;
+  name: string | null;
+  kind: string | null;
+  role: MentionRole | null;
+  engine: string | null;
+  title: string | null;
+  pending: boolean;
+  annotation: string | null;
+}
+
+/** A `slashCommand` node's attrs (`extensions/slash-command.ts` addAttributes). */
+interface SlashCommandAttrs {
+  id: string | null;
+  name: string | null;
+  token: string | null;
+  kind: 'prompt' | null;
+}
+
+/** An `inlineImage` node's attrs (`extensions/inline-image.ts`); every insert sets `id`. */
+export interface InlineImageAttrs {
+  id: string;
+  src: string | null;
+  name: string | null;
+}
 
 /** The initial empty textblock; blank lines and hard breaks are already user input. */
 export function isEmptyPromptDocument(doc: Node): boolean {
@@ -89,18 +117,18 @@ export function serializeMentionLabel(
  */
 export function serializeNode(node: Node): string {
   if (node.type.name === 'mention') {
-    const label = (node.attrs.label as string | null) ?? (node.attrs.id as string | null) ?? '';
-    const name = node.attrs.name as string | null;
-    return serializeMentionLabel(label, node.attrs.kind as string | null, name);
+    const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
+    const name = (node.attrs as MentionAttrs).name;
+    return serializeMentionLabel(label, (node.attrs as MentionAttrs).kind, name);
   }
 
   if (node.type.name === 'slashCommand') {
-    const token = node.attrs.token as string | null;
+    const token = (node.attrs as SlashCommandAttrs).token;
     if (token) return token;
-    return fallbackToken((node.attrs.name as string | null) ?? (node.attrs.id as string | null) ?? '');
+    return fallbackToken((node.attrs as SlashCommandAttrs).name ?? (node.attrs as SlashCommandAttrs).id ?? '');
   }
 
-  if (node.type.name === 'inlineImage') return inlineImageMarker(node.attrs.id as string);
+  if (node.type.name === 'inlineImage') return inlineImageMarker((node.attrs as InlineImageAttrs).id);
 
   if (node.type.name === 'hardBreak') {
     return '\n';

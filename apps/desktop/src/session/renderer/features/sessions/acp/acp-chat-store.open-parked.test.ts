@@ -50,6 +50,11 @@ vi.mock('../stores/session-registry', () => ({
       records.has(id) ? { sessions: new Map([[id, { data: records.get(id) }]]) } : undefined,
   },
 }));
+// session-selectors reads the registry through page-sessions-lookup: route it to the stand-in above, as its import did.
+vi.mock('@renderer/features/sessions/stores/page-sessions-lookup', async () => {
+  const { sessionRegistry } = await import('@renderer/features/sessions/stores/session-registry');
+  return { bindPageSessionsLookup: () => {}, lookupPageSessions: (sessionId: string) => sessionRegistry.get(sessionId) };
+});
 
 const runtime = vi.hoisted(() => ({
   getStoredQueue: vi.fn(async (..._args: unknown[]) => [] as unknown[]),
@@ -177,6 +182,8 @@ timeline.read = async () => {
   return page?.turns ?? [];
 };
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const { MACHINE_LINK_GRACE_MS } = await import('./acp-chat-store');
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
 type Store = InstanceType<typeof AcpChatStore>;

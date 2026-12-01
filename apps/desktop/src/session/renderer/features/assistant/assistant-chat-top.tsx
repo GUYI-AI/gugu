@@ -9,7 +9,7 @@ import { searchInChat } from '@renderer/features/global-search/search-session';
  * What the row shows in its middle: the assistant (face and name; a click opens its profile), or the state the built-in page
  * says it is in when it cannot show it yet (`identity.*`, `provisioning.title`); null: nothing there.
  */
-export type AssistantChatTopIdentity =
+type AssistantChatTopIdentity =
   | { kind: 'assistant'; assistant: Pick<AssistantShellAssistant, 'id' | 'display_name' | 'avatar'>; onOpen: () => void }
   | { kind: 'state'; state: 'loading' | 'none' | 'unreadable' | 'preparing' };
 

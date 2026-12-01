@@ -3,7 +3,7 @@ import {
   makeStdinHookCommand,
 } from '@gugu/session-core/agents/plugins/helpers';
 
-export const AUGGIE_HOOKS_PATH = '.augment/settings.json';
+const AUGGIE_HOOKS_PATH = '.augment/settings.json';
 
 export function buildAuggieHookConfig() {
   return buildNestedJsonHookConfig(

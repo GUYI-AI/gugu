@@ -23,6 +23,8 @@ Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
   eventOn: (channel: string, callback: (data: unknown) => void) => timeline.eventOn(channel, callback) ?? (() => {}),
 } });
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); timeline.show([]); });
 function replica<T>(initial: T) {

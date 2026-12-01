@@ -22,6 +22,8 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 const CAPTION = { size: 12, leading: 18 } as const;
 const COMPACT = { size: 14, leading: 20 } as const;

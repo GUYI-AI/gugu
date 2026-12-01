@@ -14,7 +14,7 @@ const TIMEOUT_MS = 15_000;
 const CACHE_FILE = '.gugu-cli-tier.json';
 const requests = new Map<string, Promise<AgyAcpTier>>();
 class SignedOutError extends Error {}
-export type AgyAcpTier = { kind: 'tier'; name: string; asOf?: number } | { kind: 'not-signed-in' } | null;
+type AgyAcpTier = { kind: 'tier'; name: string; asOf?: number } | { kind: 'not-signed-in' } | null;
 type TierContext = Pick<AgentAuthContext, 'cli' | 'env' | 'exec'>;
 
 /** Keep only the vendor's display name, never account or token metadata. */

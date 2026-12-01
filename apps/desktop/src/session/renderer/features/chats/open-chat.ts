@@ -1,5 +1,5 @@
 import { isScreenView, navigateToGroupRoot, showBesideOnScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { contentKey, screenLayout, type ScreenBlockContent } from '@renderer/app/screen-layout';
 import { openOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus';

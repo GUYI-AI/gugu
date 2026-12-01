@@ -3,7 +3,6 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { readRendererPlatform } from '@/lib/window-chrome';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
@@ -28,9 +27,10 @@ import { rpc } from '@renderer/lib/ipc';
 import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { log } from '@renderer/utils/logger';
 import { setAuxLayer } from './aux-layers';
+import { auxLeadingReserve } from './aux-window-chrome';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { AUX_WINDOW_TRAFFIC_LIGHTS_PX, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
+import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { windowClosed, windowFocused } from './screen-layout-actions';
 
 /**
@@ -214,9 +214,6 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
     </div>
   );
 });
-
-/** mac 上窗的页签条左端让开红绿灯;别的平台标题栏是系统自己那一行,页签条不用让。 */
-export const auxLeadingReserve = (): number => (readRendererPlatform() === 'mac' ? AUX_WINDOW_TRAFFIC_LIGHTS_PX : 0);
 
 /** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {

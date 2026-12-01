@@ -19,7 +19,7 @@ export type ProviderAccount = {
   updatedAt: number;
 };
 
-export type ProviderAccountUpsert = {
+type ProviderAccountUpsert = {
   providerId: string;
   accountId: string;
   /**
@@ -40,7 +40,7 @@ export type ProviderAccountUpsert = {
   credentialRef?: string;
 };
 
-export type ProviderAccountUpsertResult = {
+type ProviderAccountUpsertResult = {
   account: ProviderAccount;
   status: 'created' | 'updated';
 };

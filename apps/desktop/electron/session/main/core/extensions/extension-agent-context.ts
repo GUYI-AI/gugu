@@ -22,7 +22,7 @@ import { knownTaskName } from '@main/core/sessions/task-name';
  * whether or not anything has opened it since this computer started. `workspaceRoot` is null when there is no such
  * folder on this computer — said, not guessed.
  */
-export interface AgentSessionContext {
+interface AgentSessionContext {
   sessionId: string;
   projectId: string;
   /** The workspace it runs in (`sessions.workspaceId`): what the window reads its files through. */

@@ -13,8 +13,7 @@ import {
   INSTALL_CONSENT_HUMAN_WINDOW_MS,
 } from '../src/session/shared/extensions/host-actions'
 import { rendererDrawingId } from './window-drawer'
-
-let _window: BrowserWindow | null = null
+import { registeredMainWindow as _window, setRegisteredMainWindow } from './foundation/main-window'
 
 interface PendingRendererCommand {
   accept: (result: unknown) => void
@@ -67,16 +66,11 @@ function isRendererRpcErrorResult(result: unknown): result is RendererRpcErrorRe
   )
 }
 
-/** The actual application host registered by main.ts; never infer it from window enumeration order. */
-export function getMainWindow(): BrowserWindow | null {
-  return _window && !_window.isDestroyed() ? _window : null
-}
-
 export function setMainWindow(win: BrowserWindow): void {
   if (_window && _window !== win) {
     rejectReadyWaiters(new Error('Renderer window changed before command channel became ready'))
   }
-  _window = win
+  setRegisteredMainWindow(win)
   resetRendererCommandReadiness('Renderer window changed before command response')
   win.webContents.on(
     'did-start-navigation',
@@ -95,7 +89,7 @@ export function setMainWindow(win: BrowserWindow): void {
   win.on('blur', notifyFocusChange)
   win.once('closed', () => {
     if (_window !== win) return
-    _window = null
+    setRegisteredMainWindow(null)
     resetRendererCommandReadiness('Renderer closed before command response')
     rejectReadyWaiters(new Error('Renderer closed before command channel became ready'))
   })

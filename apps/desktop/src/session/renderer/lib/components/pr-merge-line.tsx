@@ -28,7 +28,7 @@ export function PrMergeLine({ pr, className }: { pr: PullRequest; className?: st
   );
 }
 
-export function getPrMergeLineActionText(status: PullRequest['status']) {
+function getPrMergeLineActionText(status: PullRequest['status']) {
   switch (status) {
     case 'merged':
       return 'merged';

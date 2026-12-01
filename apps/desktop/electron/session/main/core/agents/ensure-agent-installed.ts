@@ -12,7 +12,7 @@ import type { DependencyInstallError, InstallProgressReport } from '@gugu/sessio
 
 type InstallResult = { success: true } | { success: false; error: DependencyInstallError };
 
-export interface EnsureAgentInstalledDeps {
+interface EnsureAgentInstalledDeps {
   /** Resolve the requested runtime; launching one agent must not await all other runtimes. */
   probe: (provider: string) => Promise<void>;
   /** 探测后的状态;`available` 以外的一律当作要装。 */
@@ -107,7 +107,7 @@ function megabytes(bytes: number): string {
  * 停在哪一步(#7199):取清单 / 下载(已下多少、共多少、多快)/ 解压安装 / 校验。
  * 字节数都是实测(mise 自己报的,或落点目录量出来的);缺哪样就不说哪样,❌ 不估。
  */
-export function describeStuckAt(progress: InstallProgressReport): string {
+function describeStuckAt(progress: InstallProgressReport): string {
   const amounts: string[] = [];
   if (progress.bytesDone !== undefined) {
     amounts.push(
@@ -122,7 +122,7 @@ export function describeStuckAt(progress: InstallProgressReport): string {
   return `停在:${PHASE_WORDS[progress.phase]}(${amounts.join(', ')}) / stopped at ${progress.phase}`;
 }
 
-export function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
+function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
   /**
    * 同一家 agent 同时只装一次:两个入口(或手机连点两下)撞在一起时,后到的等同一趟,❌ 不报「已有安装在跑」。
    * `waiting`:还在等这一趟的人数。每个人自己取消只是不再等;**所有人都取消了**才停下这次安装(#7199)——

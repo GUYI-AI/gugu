@@ -21,7 +21,7 @@ export interface DeviceRegistrationClient {
   rpc(name: 'register_gugu_device', args: { p_device: DeviceRegistrationInput }): AbortablePromiseLike<RegistrationResponse>
 }
 
-export class DeviceRegistrationError extends Error {
+class DeviceRegistrationError extends Error {
   constructor(message: string, readonly code: string) {
     super(message)
     this.name = 'DeviceRegistrationError'

@@ -22,6 +22,3 @@ export const normalizeSessionName = (input: string, options?: SessionNameTransfo
     .replace(/-+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, MAX_SESSION_NAME_LENGTH);
-
-export const sessionNameCollisionKey = (input: string): string =>
-  normalizeSessionName(input).toLowerCase();

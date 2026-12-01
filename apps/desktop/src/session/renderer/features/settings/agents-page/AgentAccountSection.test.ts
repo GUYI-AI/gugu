@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentCapabilities, AgentPayload } from '@shared/core/agents/agent-payload';
 import { AgentAccountSection } from './AgentAccountSection';
 import { LibraryHostProvider, type LibraryHost } from '@renderer/features/library/library-host';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const mocks = vi.hoisted(() => ({
   auth: null as AuthStatusModelState | null,

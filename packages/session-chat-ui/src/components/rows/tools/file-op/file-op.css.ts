@@ -12,7 +12,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
  * `padY` is set locally by FileOpList / FileOpPreviewBody where it is consumed
  * via `padding-block`.
  */
-export type FileOpStyleVars = {
+type FileOpStyleVars = {
   height: number;
   padY: number;
 };
@@ -138,7 +138,7 @@ export const monoRunning = style({
   color: vars.fgPassive,
 });
 
-export const fileOpStatusIcon = style({
+const fileOpStatusIcon = style({
   marginLeft: 'auto',
   display: 'inline-flex',
   flexShrink: 0,

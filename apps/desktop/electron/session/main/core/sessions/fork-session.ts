@@ -8,7 +8,7 @@ import {
 import { attachAgentToSession } from './attach-agent-to-session';
 import { mapSessionRowToSession, recordedSessionModelOption } from './utils';
 
-export type ForkSessionParams = {
+type ForkSessionParams = {
   projectId: string;
   /** 被分叉的那条会话。新会话的一切(引擎、模型、权限档、上下文)都抄它。 */
   sourceSessionId: string;

@@ -4,7 +4,6 @@ import { type SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmiss
 import { followSessionIndex } from '../session-index/session-index';
 import {
   type SessionTimeline,
-  type PendingRequest,
 } from '@gugu/session-core/session-record';
 import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { type SessionRow } from '@main/db/schema';
@@ -12,13 +11,13 @@ import { log } from '@main/lib/logger';
 import {
   dropTimelineArchive,
 } from './archive-store';
-import { type SessionStateWatch } from './live-permissions';
 import { ensureJournal, journalLocator } from '../sessions/session-journal';
 import { createStandInTimeline } from './stand-in-timeline';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { creationMessageId } from '@main/core/sessions/session-life-creation';
 import { attachInteractive } from './live-feed';
 import { timelineFactory } from './record-timeline';
+import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, remoteAnswerFor, summaryRuntime } from './session-rows';
 
 /**
@@ -32,6 +31,9 @@ import { indexSource, journalOnly, locateRow, readSessionRow, recordReadable, re
  * 一份 timeline 的内容 = 记录(`record-timeline.ts`)+ journal + 运行时状态(`live-feed.ts`);这个文件只管缓存与引用计数。
  */
 
+export { entries } from './timeline-entry-cache';
+export type { TimelineEntry } from './timeline-entry-cache';
+
 const IDLE_DISPOSE_MS = 60_000;
 
 export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission };
@@ -43,33 +45,6 @@ export function fail<T>(code: string, message: string): SessionTimelineResult<T>
   return { ok: false, error: { code, message } };
 }
 
-export type TimelineEntry = {
-  conversationId: string;
-  timeline: SessionTimeline;
-  refs: number;
-  idleTimer: ReturnType<typeof setTimeout> | null;
-  /**
-   * 活运行时里那条「谁在等人回答、谁在排队」的订阅（只有 ACP 腿有）。
-   * `disposed` 是给那场赛跑用的：接上来之前这份 entry 可能已经被拆了。
-   */
-  pendingWatch: SessionStateWatch | null;
-  /** What the live runtime last reported waiting (an ACP session's own approvals); the host's asks are added to it (D-31). */
-  runtimeRequests: readonly PendingRequest[];
-  disposed: boolean;
-  /**
-   * 没有记录可读时的替身(见 stand-in-timeline.ts)。它**不进缓存**:真记录一出现,下一次 acquire
-   * 就该开真时间线,而缓存里的替身会把它挡住。用完即拆。
-   */
-  standIn?: boolean;
-  /** Stops keeping the session index current from this timeline (`followSessionIndex`). */
-  stopIndex?: () => void;
-  /** The agent session whose record this timeline reads; null = journal only. */
-  providerSessionId: string | null;
-  /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
-  evicted?: boolean;
-};
-
-export const entries = new Map<string, TimelineEntry>();
 const opening = new Map<string, Promise<TimelineEntry>>();
 /** 每次整体重置 +1 —— 用来认出「开到一半、代已经翻篇」的那些 timeline。 */
 export let resetGeneration = 0;

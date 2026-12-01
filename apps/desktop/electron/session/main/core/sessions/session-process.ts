@@ -11,7 +11,7 @@ import { LocalExecutionContext } from '@main/core/execution-context/local-execut
 import { decodeTmuxSessionName, listTmuxSessionNames } from '@main/core/pty/tmux-session-name';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
 
-export type SessionProcess = {
+type SessionProcess = {
   readonly home: 'host' | 'tmux';
   readonly start: 'fresh' | 'reattach';
 };

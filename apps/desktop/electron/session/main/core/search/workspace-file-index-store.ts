@@ -4,7 +4,7 @@ import { sqlite } from '@main/db/client';
 import { log } from '@main/lib/logger';
 
 export type FileHit = { path: string; filename: string };
-export type FileIndexStatus = 'complete' | 'stale' | 'truncated';
+type FileIndexStatus = 'complete' | 'stale' | 'truncated';
 export type FileIndexTruncateReason = 'maxEntries' | 'timeBudget';
 export type FileIndexMeta = {
   rootPath: string;

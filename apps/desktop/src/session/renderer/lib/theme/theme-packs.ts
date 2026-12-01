@@ -13,7 +13,7 @@ import Color from 'colorjs.io';
 
 export type ThemeMode = 'dark' | 'light';
 
-export const ANSI_NAMES = [
+const ANSI_NAMES = [
   'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
   'bright-black', 'bright-red', 'bright-green', 'bright-yellow', 'bright-blue', 'bright-magenta', 'bright-cyan', 'bright-white',
 ] as const;
@@ -55,8 +55,8 @@ export type ThemePack = {
   source: ThemePackSource;
 };
 
-export type PaletteRole = 'fg' | 'mutedFg' | 'groundMutedFg' | 'faintFg' | 'live' | 'dangerFg' | 'warnFg' | 'okFg';
-export type PaletteSurface = 'page' | 'bg' | 'card' | 'muted' | 'ground' | 'groundSelected' | 'topicMark';
+type PaletteRole = 'fg' | 'mutedFg' | 'groundMutedFg' | 'faintFg' | 'live' | 'dangerFg' | 'warnFg' | 'okFg';
+type PaletteSurface = 'page' | 'bg' | 'card' | 'muted' | 'ground' | 'groundSelected' | 'topicMark';
 
 export type ResolvedPalette = {
   page: string;
@@ -92,7 +92,7 @@ export function packModes(pack: Pick<ThemePack, 'modes'>): ThemeMode[] {
  * 正文 6(长时间读的字,比 AA 留余量);次级字 / 链接(--live 兼做链接色)/ 危险字 / 警告字 4.5(正文 AA);
  * 图标 / 装饰字:3(WCAG 1.4.11,和默认主题 theme-contrast-floors.test.tsx 同一条)。
  */
-export const CONTRAST_FLOORS: Record<PaletteRole, { min: number; on: ReadonlyArray<PaletteSurface> }> = {
+const CONTRAST_FLOORS: Record<PaletteRole, { min: number; on: ReadonlyArray<PaletteSurface> }> = {
   // ground = 窗口底最深的那个色标(胶囊也是这个色):侧栏的名字、状态、链接都直接写在它上面。
   fg: { min: 6, on: ['page', 'bg', 'card', 'muted', 'ground'] },
   mutedFg: { min: 4.5, on: ['page', 'bg', 'card', 'muted'] },
@@ -281,7 +281,7 @@ export function contrastFailures(p: ResolvedPalette): string[] {
 }
 
 /** 一套解析好的配色写成 CSS 声明。只写种子色;气泡、--bg-secondary 这些由种子算出来的,tokens.css 在 [data-theme] 上自己跟着重算。 */
-export function paletteDeclarations(p: ResolvedPalette, mode: ThemeMode): string[] {
+function paletteDeclarations(p: ResolvedPalette, mode: ThemeMode): string[] {
   const d = (name: string, value: string) => `--${name}: ${value};`;
   const lines = [
     d('page', p.page), d('bg', p.bg), d('card', p.card), d('popover', p.card),

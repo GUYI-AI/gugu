@@ -1,4 +1,4 @@
-export interface CsvParseResult {
+interface CsvParseResult {
   rows: string[][];
   truncatedRows: number;
   truncatedColumns: number;

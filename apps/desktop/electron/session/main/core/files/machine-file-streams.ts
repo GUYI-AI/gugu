@@ -17,7 +17,7 @@ import { FILE_CHUNK_BYTES } from '@gugu/core/shared/fileResolver';
 export type FileStreamBytes = { size: number; etag: string; read(offset: number, length: number): Promise<Uint8Array>; dispose(): Promise<void> };
 
 /** How main streams a file over a device link (`remoteFileStreams`, projectFileSsh.ts); main sets it. */
-export type MachineFileStreams = {
+type MachineFileStreams = {
   linked(deviceId: string): Promise<boolean>;
   /** Resolves with the stream's head: the version it is of (`pin`: what it must be). */
   open(deviceId: string, type: string, request: StreamRequest, pin: { etag?: string }, from: number): Promise<FileStreamBytes>;
@@ -36,7 +36,7 @@ export function machineFileStreams(): MachineFileStreams | null {
 
 type Version = { size: number; etag: string };
 /** The stream request the machine's streamer takes; `etag` = the version it must be of (absent: the one on disk). */
-export type StreamRequest = (offset: number, stream: string, etag?: string) => Record<string, unknown>;
+type StreamRequest = (offset: number, stream: string, etag?: string) => Record<string, unknown>;
 type Open = Version & { next: number; bytes: FileStreamBytes; idle?: ReturnType<typeof setTimeout> };
 const reads = new Map<string, Open>();
 const operations = new Map<string, Promise<void>>();
@@ -119,7 +119,7 @@ export function changedOnItsMachine(error: unknown): boolean {
   return /changed/i.test(error instanceof Error ? error.message : String(error));
 }
 
-export type WorkspaceRange = { size: number; etag: string; offset: number; data: string };
+type WorkspaceRange = { size: number; etag: string; offset: number; data: string };
 
 /**
  * A range of a workspace's file on `deviceId`, with its version: from the start with none named (the stream's head says

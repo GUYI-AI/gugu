@@ -16,7 +16,7 @@ import { makeChatClient } from '../supabase'
 import type { createLogger } from '../lib/logger'
 
 /** Roster cache key: the birth chat this agent has not joined yet, and why (absent = nothing pending). */
-export const BIRTH_GROUP_JOIN_CACHE_KEY = 'sessionpage_birth_group_join_failed'
+const BIRTH_GROUP_JOIN_CACHE_KEY = 'sessionpage_birth_group_join_failed'
 
 type PendingJoin = BirthGroup & { reason: string }
 

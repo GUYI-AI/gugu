@@ -242,8 +242,6 @@ export function cloudWakeFailureText(
 /** 设备接口报的错误码里,「那台机器上的咕咕 server 太旧、不认这个接口」那一个。 */
 // server_outdated:远程 SSH 的机器上咕咕 server 太旧、还不认设备连接(src/lib/sshLink.ts)。
 export const TOO_OLD_CODES = new Set(['unknown_method', 'server_outdated']);
-/** 「那台机器上已经没有这条会话」。 */
-export const GONE_CODES = new Set(['record_not_found', 'not_found', 'conversation_not_found']);
 
 // ── 聊天界面:那台机器有件事要人知道 ─────────────────────────────────────────────
 

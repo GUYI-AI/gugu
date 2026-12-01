@@ -9,8 +9,8 @@ import { icon } from './icon';
  * 都经平台的 MCP 转发口用;Key ❌ 回到任何设备、❌ 进仓库。平台那边有高德的地址、Key 放在哪(`?key=`)和验 Key 的那次调用。
  * 下面的 `mcp` 只给压根没有这项平台服务的安装(社区自托管)用:那里 Key 存在这台电脑的加密凭据库里,由它自己拼地址。
  */
-export const AMAP_MCP_URL = 'https://mcp.amap.com/mcp';
-export const AMAP_KEY_GUIDE_URL = 'https://lbs.amap.com/api/mcp-server/create-project-and-key';
+const AMAP_MCP_URL = 'https://mcp.amap.com/mcp';
+const AMAP_KEY_GUIDE_URL = 'https://lbs.amap.com/api/mcp-server/create-project-and-key';
 
 // 高德对任何格式对的 key 都列工具,真调用才报 INVALID_USER_KEY:连接时查一次北京天气(只读、最便宜)。
 const mcp = {

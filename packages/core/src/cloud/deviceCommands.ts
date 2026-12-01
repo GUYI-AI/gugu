@@ -142,7 +142,7 @@ export function deviceCommandAgentUserId(command: Pick<PendingDeviceCommand, 'pa
 }
 
 /** Age of a command row in ms, or null when created_at is absent/unparseable (callers state their own null policy). */
-export function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string): number | null {
+function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string): number | null {
   if (!createdAt) return null
   const created = Date.parse(createdAt)
   const now = Date.parse(nowIso)
@@ -152,7 +152,7 @@ export function deviceCommandAgeMs(createdAt: string | undefined, nowIso: string
 
 const DEFERRED_DEVICE_COMMAND = Symbol('gugu.device-command.deferred')
 
-export type DeferredDeviceCommandResult<T extends object> = T & {
+type DeferredDeviceCommandResult<T extends object> = T & {
   readonly [DEFERRED_DEVICE_COMMAND]: true
   readonly settlement: Promise<T>
 }
@@ -884,7 +884,7 @@ async function settleDeferredDeviceCommand(
  * here, once, from what was thrown (a failure that knows its reason carries it); every surface reads this code, never the raw
  * error, which stays in the `error` column and the host log.
  */
-export type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
+type AgentDeliverFailureResult = { reply_notice: 'in-chat' | 'context'; reason: AgentFailureReason }
 
 function agentDeliverFailureResult(failure: unknown): AgentDeliverFailureResult {
   const carried = failure && typeof failure === 'object' && 'reason' in failure ? failure.reason : null

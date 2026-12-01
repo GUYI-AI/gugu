@@ -2,7 +2,7 @@ import { computed } from 'mobx';
 import type { ChatSummary } from '@/lib/chatSummariesBridge';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
-import { sidebarStore } from '@renderer/lib/stores/app-state';
+import { sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { agentFamilies, myAgentsInChat, type ChatAgentEntry, type ChatAgentScope } from './chat-agents';
 import { viewAnchor, type InnerSidebarRoomAnchor, type InnerSidebarView } from './inner-sidebar-anchor';
 

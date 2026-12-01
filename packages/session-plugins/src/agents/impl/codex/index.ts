@@ -493,7 +493,6 @@ export const provider = registerPluginBehavior(plugin, {
 export {
   CODEX_GUGU_CAPABILITY_PACKAGE,
   CODEX_ACP_MINIMUM_VERSION,
-  codexSessionBundleDescriptor,
   materializeCodexSessionBundle,
 };
 

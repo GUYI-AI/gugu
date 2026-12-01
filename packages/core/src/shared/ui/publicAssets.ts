@@ -8,7 +8,7 @@
 // filesystem root. The renderer is loaded from `dist/index.html` (loadFile) and Electron only
 // ever sits at that index.html (no deep file:// routes), so a path relative to it (`./assets/…`)
 // is correct. This branch keeps Electron's existing behaviour unchanged (no regression).
-export function resolvePublicAssetUrl(url: string | null | undefined): string | null {
+function resolvePublicAssetUrl(url: string | null | undefined): string | null {
   const value = url?.trim()
   if (!value) return null
   if (/^(https?:|data:|blob:|file:)/i.test(value)) return value

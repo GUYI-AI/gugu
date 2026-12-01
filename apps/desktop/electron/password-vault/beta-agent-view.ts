@@ -67,7 +67,7 @@ export function searchCredentials(items: readonly AgentCredential[], search: Cre
     ...(last < matches.length ? { next: `${last + 1}-${Math.min(matches.length, last + (last - first + 1))}` } : {}) }
 }
 
-export interface AgentSaveInput { name?: string; account?: string; accountSecret?: boolean; password?: string; fields?: { name: string; value?: string; secret?: boolean }[] }
+interface AgentSaveInput { name?: string; account?: string; accountSecret?: boolean; password?: string; fields?: { name: string; value?: string; secret?: boolean }[] }
 /**
  * An Agent's change to a credential it may write, as the fields to save; or `null` when the person has to do it:
  * without write access, when a secret value would stop being secret, or when a new value comes without its value.

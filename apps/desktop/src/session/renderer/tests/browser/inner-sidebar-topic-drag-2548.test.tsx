@@ -21,6 +21,8 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListSlotHost } = await import('@/components/ChatListSlotHost');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 const recent = new Date(Date.now() - 5 * 60_000).toISOString();
 const chats = [

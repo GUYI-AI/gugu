@@ -27,7 +27,7 @@ import {
 
 export { executeFromItem } from './execute.presenter';
 
-export type ExecuteVars = {
+type ExecuteVars = {
   /** Fixed height (px) of the header row. */
   rowH: number;
   /** Max lines shown in the collapsed (preview) state. */

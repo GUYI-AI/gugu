@@ -17,7 +17,7 @@ import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 
-export type HtmlMetrics = { height: number; width: number };
+type HtmlMetrics = { height: number; width: number };
 
 const MAX_CACHE_ENTRIES = 2000;
 const metricsCache = new Map<string, HtmlMetrics>();

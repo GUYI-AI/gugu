@@ -24,7 +24,7 @@ import { dropJournal } from './session-journal';
 import { forgetSessionOutputs } from './session-outputs';
 
 /** One call deletes at most this many named sessions; the renderer drives larger selections batch by batch. */
-export const PERMANENT_DELETE_BATCH = 50;
+const PERMANENT_DELETE_BATCH = 50;
 
 type Row = ArchivedSessionRef & { identities: string[] };
 type Problem = { ref: ArchivedSessionRef; reason: PermanentDeleteFailure; error?: unknown };
@@ -224,7 +224,7 @@ function dropWorkspaceRowIfUnused(workspaceId: string): void {
  * recognised by the harness's own `historySession` rule. The user's own root (~/.claude, ~/.codex — where an imported
  * session's original lives) is never touched.
  */
-export async function dropManagedNativeRecords(provider: string | null, providerSessionId: string | null): Promise<string[]> {
+async function dropManagedNativeRecords(provider: string | null, providerSessionId: string | null): Promise<string[]> {
   if (!provider || !providerSessionId) return [];
   const home = managedAgentHome(provider);
   if (!home?.historySession) return [];

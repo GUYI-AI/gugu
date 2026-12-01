@@ -176,7 +176,7 @@ export function modelAccessFailureReason(error: unknown): ModelAccessFailureReas
 }
 
 /** 请求根本没到 model-access(断网、DNS、TLS):与「到了但被拒」分开,界面要说的下一步不同。 */
-export class ModelAccessUnreachableError extends Error {
+class ModelAccessUnreachableError extends Error {
   constructor(cause: unknown) {
     super(`model access unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     this.name = 'ModelAccessUnreachableError'
@@ -661,7 +661,7 @@ export async function claimPlatformAccessForThisProcess(accessSessionId: string)
   })}\n`)
 }
 
-export type ResidualAccessSettlement = {
+type ResidualAccessSettlement = {
   /** 本次撤销成功的票。 */
   settled: string[]
   /** detached 且其会话仍在运行、由本宿主接回续期的票。 */

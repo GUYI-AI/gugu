@@ -106,9 +106,9 @@ const answered = new Map<string, { at: number; result: Promise<unknown> }>();
  * How long an answer is kept for a call sent again, from when the call came: the asker sends it again at most once, one
  * timeout (75 s) later, and its wait for that one is another 75 s.
  */
-export const APP_CALL_KEPT_MS = 3 * 60_000;
+const APP_CALL_KEPT_MS = 3 * 60_000;
 /** At most this many kept at once (each up to 1 MB): the newest, a page calling often is not stored without bound. */
-export const APP_CALLS_KEPT = 64;
+const APP_CALLS_KEPT = 64;
 
 /**
  * The other side: a page on another of the person's machines (a desktop or the phone) has one of its calls done for a

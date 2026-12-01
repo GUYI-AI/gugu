@@ -3,7 +3,7 @@ import type { WireInstrumentation } from '../../observability';
 import { LiveFollower, type LiveFollowerApplyResult, type LiveMaterializer } from '../follower';
 import type { LiveLogDelta, LiveLogSnapshotData, LiveSnapshot, LiveUpdate } from '../protocol';
 
-export type LiveLogClientDeps = {
+type LiveLogClientDeps = {
   refetchSnapshot: () => Promise<LiveSnapshot<LiveLogSnapshotData>>;
   onReset: (data: LiveLogSnapshotData) => void;
   onAppend: (chunk: string) => void;

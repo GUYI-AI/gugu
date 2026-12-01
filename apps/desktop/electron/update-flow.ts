@@ -41,7 +41,7 @@ export interface UpdateStatusPayload {
 }
 
 /** electron-updater 的 autoUpdater 用到的那几样。 */
-export interface UpdaterLike {
+interface UpdaterLike {
   onUpdateAvailable: (listener: (info: UpdateInfoLike) => void) => void
   onUpdateNotAvailable: (listener: (info: unknown) => void) => void
   onDownloadProgress: (listener: (progress: { percent: number }) => void) => void
@@ -51,7 +51,7 @@ export interface UpdaterLike {
   downloadUpdate: () => Promise<unknown>
 }
 
-export interface UpdateFlowDeps {
+interface UpdateFlowDeps {
   updater: UpdaterLike
   /** 这个包追不追更新(updaterPolicy.enabled)。 */
   enabled: boolean
@@ -72,7 +72,7 @@ export interface UpdateFlowDeps {
   logWarn: (message: string, detail?: Record<string, unknown>) => void
 }
 
-export interface UpdateFlow {
+interface UpdateFlow {
   /** feed 上最新查到的那一条(dmg 路径要它的 files/version)。 */
   readonly lastUpdateInfo: UpdateInfoLike | null
   markDownloading: (percent?: number) => void

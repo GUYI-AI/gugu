@@ -44,7 +44,7 @@ export type FrameInvokePolicy = (channel: string, args?: readonly unknown[]) => 
  * The policy refused this caller. Distinct from `No handler registered`, which only means this build lacks the
  * channel (callers read that one as "the other side is older"); a refusal is never a version signal.
  */
-export const REMOTE_CALL_REFUSED = 'forbidden';
+const REMOTE_CALL_REFUSED = 'forbidden';
 const refusedMessage = (channel: string) => `'${channel}' is not allowed for this caller on this machine`;
 
 const FIRST_SENDER_ID = 1_000_000;

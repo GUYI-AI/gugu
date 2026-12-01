@@ -30,7 +30,7 @@ import { isLegacyAntigravityConversation } from './acp-routing';
  * (`GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:<port>`)+ 本地假 MCP server,零真实推理、零 Google 账号。
  * 形状照 gemini(#4655)那一份:每格带变异或行为对照。
  */
-export const ANTIGRAVITY_ACP_VERSION = '1.1.1';
+const ANTIGRAVITY_ACP_VERSION = '1.1.1';
 
 /**
  * 自治档不走物化:聊天面板腿经 ACP `session/set_mode` 在运行期下发,终端腿由 `buildCommand` 按同一张档位表
@@ -122,8 +122,8 @@ export const ANTIGRAVITY_SESSION_TUI_ENABLED = process.platform !== 'win32';
  * ⚠️ 还原只在 `GUGU_AGY_REAL_HOME` 在场时做 —— 它只由咕咕的启动器(`ANTIGRAVITY_LAUNCH_SCRIPT`)设,
  *    用户自己在别处碰巧 source 到这份文件也什么都不发生。
  */
-export const ANTIGRAVITY_HOME_RESTORE_ZSHENV = '.zshenv';
-export const ANTIGRAVITY_HOME_RESTORE_BASH_ENV = '.gugu-restore-home.sh';
+const ANTIGRAVITY_HOME_RESTORE_ZSHENV = '.zshenv';
+const ANTIGRAVITY_HOME_RESTORE_BASH_ENV = '.gugu-restore-home.sh';
 
 const RESTORE_HOME_BODY = [
   'if [ -n "${GUGU_AGY_REAL_HOME:-}" ]; then',
@@ -560,11 +560,11 @@ function sessionMcpEnvSuffix(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
 }
 
-export function sessionMcpUrlEnv(name: string): string {
+function sessionMcpUrlEnv(name: string): string {
   return `GUGU_SESSION_MCP_URL_${sessionMcpEnvSuffix(name)}`;
 }
 
-export function sessionMcpBearerEnv(name: string): string {
+function sessionMcpBearerEnv(name: string): string {
   return `GUGU_SESSION_MCP_BEARER_${sessionMcpEnvSuffix(name)}`;
 }
 

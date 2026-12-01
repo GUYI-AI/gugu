@@ -18,7 +18,7 @@ type Translate = (key: SessionMessageLookupKey, values?: SessionMessageValues) =
  * 卡头那一套 —— 从前 composer 说「检测失败」、同一台机器上的列表说「未安装」、抽屉说
  * 「读不出版本」,三处说三套话,而用户的下一步动作完全不同。词表只有 `READING_LABEL_KEY` 一张。
  */
-export type AgentGroupKey = InstallationReading;
+type AgentGroupKey = InstallationReading;
 
 /**
  * 四态各自的**词**与在下拉里的先后。
