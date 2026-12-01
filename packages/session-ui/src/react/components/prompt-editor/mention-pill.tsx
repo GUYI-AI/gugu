@@ -28,12 +28,7 @@ type MentionViewProps = Omit<NodeViewProps, 'node'> & {
   node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<MentionAttrs> };
 };
 
-// ── Component ─────────────────────────────────────────────────────────────────
-
-export function MentionPill({
-  node,
-  deleteNode,
-}: MentionViewProps) {
+function mentionDisplayOf(node: MentionViewProps['node']) {
   const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
   const rawName = (node.attrs as MentionAttrs).name ?? null;
   const name = rawName ?? label;
@@ -51,6 +46,16 @@ export function MentionPill({
   const title = isAgent || isFile
     ? ((node.attrs as MentionAttrs).title?.trim() || name)
     : null;
+  return { label, name, kind, role, engine, isParticipant, isFile, isSkill, title };
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
+export function MentionPill({
+  node,
+  deleteNode,
+}: MentionViewProps) {
+  const { label, name, kind, role, engine, isParticipant, isFile, isSkill, title } = mentionDisplayOf(node);
   const pending = node.attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const { name: pillName, place } = isFile ? fileLabelParts(name) : { name, place: '' };
