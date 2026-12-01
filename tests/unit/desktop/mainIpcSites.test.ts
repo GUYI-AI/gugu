@@ -1,0 +1,17 @@
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { mainIpcSites } from '../../support/mainIpcSites'
+
+const MAIN = fileURLToPath(new URL('../../../apps/desktop/electron/main.ts', import.meta.url))
+
+// Functions that a block of main.ts's registrations has moved into, by the module that exports them (relative to
+// main.ts). Their registrations are listed at the call site, so a pure extraction leaves the pinned list unchanged.
+const EXTRACTED: Record<string, string> = {}
+
+describe('main.ts IPC registration sites', () => {
+  it('pins every channel main.ts registers, in source order and with its enclosing context', () => {
+    const sites = mainIpcSites(MAIN, EXTRACTED).map((site) => `${site.style} ${site.channel} @ ${site.context || '<module>'}`)
+    expect(sites.length).toBeGreaterThan(50)
+    expect(sites).toMatchSnapshot()
+  })
+})
