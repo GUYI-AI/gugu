@@ -6,7 +6,6 @@ import type { ExtensionOrigin } from '@shared/extensions/upgrade';
 import { agreeThenInstall, type InstallConsent } from '@shared/extensions/install-consent-flow';
 import type { ExtensionPublisher, InstalledExtension } from './extensions-service';
 
-export type { InstallConsent };
 import { applyInstalledExtension } from './extension-after-install';
 import { actInWindow, announceInstalledChanged, requestExtensionInstallConsent } from './extension-bridge-relay';
 import { extensionsService } from './extensions-root';
