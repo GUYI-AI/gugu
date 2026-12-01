@@ -21,7 +21,7 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/lib/logger.ts",
+    "file": "apps/desktop/electron/foundation/lib/logger.ts",
     "count": 10
   },
   {
