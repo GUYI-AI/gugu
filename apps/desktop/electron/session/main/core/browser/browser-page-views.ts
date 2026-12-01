@@ -14,7 +14,7 @@ import {
 import { BROWSER_PINCH_MAX_LEVEL } from '@shared/preview/pinch-zoom';
 import { hardenWebPreferences } from '../../../../foundation/devtools-lock';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
-import { raiseWindowLayers } from '../../../../window-layers';
+import { raiseWindowLayers } from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';

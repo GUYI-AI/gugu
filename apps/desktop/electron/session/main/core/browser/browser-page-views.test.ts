@@ -195,7 +195,7 @@ import {
   setBrowserPageZoom,
 } from './browser-page-views';
 import { acquireBrowserPage } from './browser-page-runtime';
-import { windowLayerResponse } from '../../../../window-layers';
+import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
 const PARTITION = 'persist:gugu-browser-profile';
