@@ -15,7 +15,6 @@ import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
 import { rankPaletteMatches } from '../command-palette/palette-rank'
 import type { SearchChip, SearchFacet, SearchKind } from './search-session'
-import { localMessageQueries } from '@/lib/messageIngest'
 import { useNetworkOnline } from '@/hooks/useNetworkOnline'
 import { composerCardLine } from '@/lib/composerCardCopy'
 import { markdownPlainText } from '@/lib/markdownPlainText'
@@ -58,22 +57,6 @@ const messageSearch = replica({
     if (error) throw new Error(error.message)
     return data as MessageRow[]
   },
-  fresh: 5_000,
-  keep: 30_000,
-})
-
-/** Answers offline, never waits for the network. */
-const storedMessageSearch = replica({
-  name: 'storedMessageSearch',
-  scope: 'account',
-  read: async (owner, query: string, chatId: string, from: string | null, _clears: string): Promise<MessageRow[]> => {
-    const search = localMessageQueries().search
-    if (!search) throw new Error('This device keeps no message text index to search.')
-    const rows = await search(owner, chatId, query, SEARCH_LIMIT, from ?? undefined)
-    return rows.map(row => ({ id: row.id, chat_id: row.chat_id, sender_user_id: row.sender_user_id,
-      sender_name: '', content_type: row.content_type, content: row.content, created_at: row.created_at, file_item_id: row.file_item_id ?? null }))
-  },
-  networkMode: 'always',
   fresh: 5_000,
   keep: 30_000,
 })
@@ -168,9 +151,6 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const kinds = scopes.flatMap((chip) => chip.kind === 'type' ? [chip.type] : [])
   // A quick filter (a sender or a kind of message) is a search on its own: no words means every message, newest first.
   const runnable = (!!query || !!from || kinds.length > 0) && !unresolved
-  // Online, one conversation is searched in the cloud like every other scope. Offline, the messages stored on this
-  // device answer instead where the store indexes their text (the desktop's SQLite FTS; the phone's store does not).
-  const localScope = !!inChat && !online && !!localMessageQueries().search
   const boundaries = useMemo(() => [...summaries].flatMap(([id, chat]) => chat.historyClearedAt
     ? [[id, chat.historyClearedAt] as const] : []).sort(([left], [right]) => left.localeCompare(right)), [summaries])
   // Part of every search's arguments: a clear (here, another window, another device) is a new search, ❌ the cached
@@ -182,24 +162,16 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   // are still read: dropping the chip lists them, so the line counting what the chip hides counts them too.
   const turnsAnswer = runnable && !!query && tasks && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
-  const cloud = useReplica(messageSearch, messagesApply && !localScope ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
-  const stored = useReplica(storedMessageSearch, messagesApply && localScope ? [query, inChat.chatId, from ? from.userId : null, clears] : null, { keepPrevious: true })
-  const messages = localScope ? stored : cloud
+  const messages = useReplica(messageSearch, messagesApply ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
   // The same words everywhere, for the line that says how many more the in: chip is hiding (the unscoped search).
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, { keepPrevious: true })
   const turns = useReplica(taskTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
-  const storedRows = stored.state === 'value' ? stored.value : null
-  useEffect(() => {
-    if (!storedRows) return
-    const ids = [...new Set(storedRows.flatMap(row => row.sender_user_id && !identities[row.sender_user_id] ? [row.sender_user_id] : []))]
-    if (ids.length) readIdentityDirectoryBridge()?.ensure(ids)
-  }, [identities, storedRows])
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && (kinds.length === 0 || kinds.every((kind) => messageKinds(row, me).has(kind)))
 
   // Messages that cannot be asked now are said (❌ placeholders for ever): no account to search for, or the cloud offline.
   const unasked = !messagesApply ? null : messageSearch.key(query, null, clears) === null ? 'globalSearch.signedOut' as const
-    : !localScope && !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
+    : !online && messages.state === 'unknown' ? 'globalSearch.offline' as const : null
   const applied = [...(messagesApply ? [messages] : []), ...(turnsApply ? [turns] : [])]
   const pending = applied.some((reading) => reading.state === 'unknown')
   // A reading held from the previous words while these words' are on their way (`keepPrevious`).
@@ -209,7 +181,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const messageHits: SearchHit[] = messageRows
     .filter(shownRow)
     .map((row) => { const fileName = parseAttachmentContent(row.content)?.fileName ?? null; return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
-      sender: row.sender_user_id === null ? null : localScope ? identities[row.sender_user_id]?.display_name ?? row.sender_name : row.sender_name,
+      sender: row.sender_user_id === null ? null : row.sender_name,
       text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
   const taskHits: SearchHit[] = turnHits
     .filter((hit) => !inTask || hit.sessionId === inTask.taskId)

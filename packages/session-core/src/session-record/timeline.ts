@@ -1,6 +1,6 @@
-import { endedTurnIds, recordHolds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
+import { endedTurnIds, recordHolds, sameTurnAs, turnIds, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { withJournalTurns } from './journal-turns';
-import { HostPrompts, type HostPromptReceipts } from './host-prompts';
+import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts, type TurnNameMiss } from './host-prompts';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionLiveReply } from './live-reply';
 import { applyHostTurnEnd, type HostTurnEnds, type HostTurnEnd } from './host-turn-end';
@@ -59,7 +59,8 @@ import type { ToolNode } from '../acp/models/turns/tool-calls';
  * 存档只是一条更快的捷径，❌ 任何一处对不上都必须能安全地退回「从头读」——
  * 接错了拼出来的是一份缺了中间的时间线，而那种缺失不报错、和"读得慢"在界面上分不出来。
  */
-export const TIMELINE_ARCHIVE_VERSION = 9;
+// 10: turns take the runtime's names (`@@@turn-identity`); Claude's compactions and `/compact` turns are read.
+export const TIMELINE_ARCHIVE_VERSION = 10;
 
 export type TimelineArchive = {
   readonly version: number;
@@ -122,6 +123,13 @@ export type SessionTimelineDeps = {
   journal?: SessionRecordSource | null;
   /** What the person sent with the prompts the record holds as sent natively (`host-prompts.ts`), kept by the host. */
   hostPrompts?: HostPromptReceipts;
+  /** Which turn each prompt the host sent was sent in (`@@@turn-identity`), kept by the host with its receipt. */
+  promptTurns?: PromptTurnReceipts;
+  /**
+   * A running turn gave way to the record's copy of it under another name (`@@@turn-identity`): that turn's rows are
+   * drawn again. `reason` says why the copy kept the record's name; the host logs it and counts it.
+   */
+  onTurnRenamed?: (reason: TurnNameMiss) => void;
   /** Called after every applied batch, including the initial read (before `createSessionTimeline` returns). A fill drains here. */
   onApplied?: (timeline: SessionTimeline) => void;
   /** Where the source starts when no archive is restored (a fill from the tail, `SessionRecordSource.startingAt`). */
@@ -251,11 +259,20 @@ class RecordTimeline implements SessionTimeline {
   private runtimeTurn: TranscriptTurn | null = null;
   /** The turns that had ended when the runtime's turn started: none of them is a copy of it (`withoutCopiesOf`). */
   private endedBeforeRuntime: ReadonlySet<string> = new Set();
+  /** Every turn the record held when the runtime's turn started: none of them is it (`DrawnTurn.existed`). */
+  private heldBeforeRuntime: ReadonlySet<string> = new Set();
   /**
    * The runtime's turns that ended before the record held them (`recordHolds`), oldest first: each is shown until the
    * record does, so a turn never leaves the timeline between its runtime letting go and its record being read.
    */
   private heldTurns: Array<DrawnTurn & { readToNow: boolean }> = [];
+  /**
+   * For each turn the record took over from the runtime, its items as the runtime numbered them, by the record's id
+   * for the same item (`handOver`): a record that numbers its own lines keeps the runtime's ids for them, so a row
+   * the runtime drew is not drawn again when the record's copy takes its place.
+   */
+  private adoptedIds = new Map<string, Map<string, string>>();
+  private adoptedTurns = new WeakMap<TranscriptTurn, TranscriptTurn>();
   /** The journal's turns by key, in journal order; read again with the journal, never archived. */
   private journalTurns = new Map<string, { turn: TranscriptTurn; recorded: boolean }>();
   private liveReplyDirty = false;
@@ -310,7 +327,7 @@ class RecordTimeline implements SessionTimeline {
     this.epochValue = this.newEpoch();
     this.parser = new AcpTranscriptParser({ sessionId: deps.sessionId });
     this.hostEnds = deps.hostTurnEnds?.read() ?? [];
-    this.sent = new HostPrompts(deps.hostPrompts);
+    this.sent = new HostPrompts(deps.hostPrompts, deps.promptTurns);
   }
 
   async begin(): Promise<void> {
@@ -686,8 +703,12 @@ class RecordTimeline implements SessionTimeline {
     const prior = this.runtimeTurn;
     if (prior === turn) return;
     const moved = turn?.id !== prior?.id;
-    if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, readToNow: false });
-    if (turn && moved) this.endedBeforeRuntime = endedTurnIds(this.recordedTurns().turns);
+    if (moved && prior) this.heldTurns.push({ turn: prior, before: this.endedBeforeRuntime, existed: this.heldBeforeRuntime, readToNow: false });
+    if (turn && moved) {
+      const { turns } = this.recordedTurns();
+      this.endedBeforeRuntime = endedTurnIds(turns);
+      this.heldBeforeRuntime = turnIds(turns);
+    }
     this.runtimeTurn = turn;
     this.sent.learn(turn);
     // @@@runtime-wakes-record - a turn starting, ending or getting a new item is when its record changes: the first
@@ -995,11 +1016,39 @@ class RecordTimeline implements SessionTimeline {
   }
 
   private currentTurns(): TranscriptTurn[] {
-    const { turns, base } = this.recordedTurns();
+    const { turns: recorded, base } = this.recordedTurns();
     const runtime = this.runtimeTurn;
-    // Runtime turn ids start again with the runtime: a held turn the running one took the id of is that turn no more.
-    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => held.turn.id !== runtime?.id && !recordHolds(turns, held, held.readToNow));
+    if (this.heldTurns.length > 0) this.heldTurns = this.heldTurns.filter((held) => {
+      if (held.turn.id === runtime?.id || !recordHolds(recorded, held, held.readToNow)) return held.turn.id !== runtime?.id;
+      this.handOver(held, recorded);
+      return false;
+    });
+    const turns = this.adoptedIds.size === 0 ? recorded : recorded.map((turn) => this.withAdoptedIds(turn));
     return this.inPlace(withDrawnTurns(turns, [...this.heldTurns, ...(runtime ? [{ turn: runtime, before: this.endedBeforeRuntime }] : [])]), base);
+  }
+
+  /** A held runtime turn gives way to the record's copy of it (`recordHolds`): the copy keeps its rows' ids. */
+  private handOver(held: DrawnTurn, recorded: readonly TranscriptTurn[]): void {
+    const same = sameTurnAs(held.turn);
+    const copy = recorded.find((turn) => !held.before.has(turn.id) && same(turn));
+    if (!copy) return;
+    if (copy.id !== held.turn.id) {
+      this.deps.onTurnRenamed?.(this.sent.missOf(copy.id) ?? 'no-receipt');
+      return;
+    }
+    const ids = adoptedItemIds(held.turn, copy);
+    if (ids.size > 0) this.adoptedIds.set(copy.id, ids);
+  }
+
+  private withAdoptedIds(turn: TranscriptTurn): TranscriptTurn {
+    const ids = this.adoptedIds.get(turn.id);
+    if (!ids) return turn;
+    const cached = this.adoptedTurns.get(turn);
+    if (cached) return cached;
+    const items = turn.items.map((item) => (item.id !== undefined && ids.has(item.id) ? { ...item, id: ids.get(item.id)! } : item));
+    const next = items.every((item, index) => item === turn.items[index]) ? turn : { ...turn, items };
+    this.adoptedTurns.set(turn, next);
+    return next;
   }
 
   /** The record's turns with the journal's, before the runtime's turn in progress takes its place; `base`: the first record seq. */
@@ -1369,4 +1418,25 @@ function hasRunningItem(items: readonly TranscriptItem[]): boolean {
     const node = item as unknown as { status?: string; agentStatus?: string; children?: TranscriptItem[] };
     return node.status === 'running' || node.agentStatus === 'running' || (node.children ? hasRunningItem(node.children) : false);
   });
+}
+
+/**
+ * The runtime's id for each item of the record's copy of a turn whose id differs, by the record's id: a tool call by
+ * its call id, any other item by its place among the items of its kind and role (the n-th agent message is the n-th
+ * agent message). Only the items both hold.
+ */
+function adoptedItemIds(runtime: TranscriptTurn, record: TranscriptTurn): Map<string, string> {
+  const kindOf = (item: TranscriptItem) => ('toolCallId' in item && typeof item.toolCallId === 'string' ? `tool:${item.toolCallId}` : `${item.kind}:${'role' in item ? String(item.role) : ''}`);
+  const byKind = (items: readonly TranscriptItem[]) => {
+    const out = new Map<string, string[]>();
+    for (const item of items) if (item.id !== undefined) out.set(kindOf(item), [...(out.get(kindOf(item)) ?? []), item.id]);
+    return out;
+  };
+  const theirs = byKind(runtime.items);
+  const ids = new Map<string, string>();
+  for (const [kind, recordIds] of byKind(record.items)) {
+    const runtimeIds = theirs.get(kind) ?? [];
+    recordIds.forEach((id, index) => { const own = runtimeIds[index]; if (own !== undefined && own !== id) ids.set(id, own); });
+  }
+  return ids;
 }

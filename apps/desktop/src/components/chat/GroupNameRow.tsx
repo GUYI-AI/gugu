@@ -26,12 +26,12 @@ export function GroupNameRow({ chat, name, canEdit, onCommit, hero = false, card
     await updateDisplayAlias(user.id, { kind: 'group', id: chat.id }, alias)
     patchChat(chat.id, { alias: alias.trim() || null })
   }
-  if (hero || card) return <div className={card ? "flex min-w-0 items-center gap-1" : "flex min-w-0 flex-col items-center gap-[6px]"}>
+  if (hero || card) return <div className={card ? "flex w-full min-w-0 items-center gap-1" : "flex min-w-0 flex-col items-center gap-[6px]"}>
     {open ? <InlineNameInput name={chat.alias ?? ''} allowEmpty maxLength={80} testId="group-alias-input"
       placeholder={t('profile.alias')} onCommit={save} onClose={() => setOpen(false)} />
-      : <GroupNameInlineEdit name={name} canEdit={canEdit} onCommit={onCommit} hero />}
+      : <GroupNameInlineEdit name={name} canEdit={canEdit} onCommit={onCommit} hero={!card} card={card} />}
     <ButtonPrimitive data-testid="group-set-alias" onClick={() => setOpen(true)}
-      className="min-w-0 shrink-0 text-[length:var(--font-caption)] leading-[18px] font-normal text-[var(--muted-fg)] hover:underline">{card ? chat.alias?.trim() || t('contextMenu.setAlias') : t('contextMenu.setAlias')}</ButtonPrimitive>
+      className={`min-w-0 shrink-0 text-[length:var(--font-caption)] leading-[18px] font-normal text-[var(--muted-fg)] hover:underline ${card ? 'max-w-[40%] truncate' : ''}`}>{card ? chat.alias?.trim() || t('contextMenu.setAlias') : t('contextMenu.setAlias')}</ButtonPrimitive>
     {!card && chat.alias?.trim() ? <div className="text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]">{t('profile.alias')} : {groupDisplayName(chat)}</div> : null}
   </div>
   return <>

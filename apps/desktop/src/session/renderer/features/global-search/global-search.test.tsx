@@ -26,7 +26,7 @@ import { installPhoneImeDismiss } from '@/mobile/usePhoneImeDismiss'
 import { viewStateCache } from '@renderer/lib/stores/view-state-cache'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
 
-const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][], local: vi.fn(), desktop: false }))
+const remote = vi.hoisted(() => ({ opened: [] as unknown[], turns: vi.fn(), indexStatus: vi.fn(), messages: vi.fn(), signals: [] as AbortSignal[], firstOfDay: vi.fn(), viewFilters: [] as unknown[][] }))
 vi.mock('@/lib/guguLinks', () => ({ followLink: (target: unknown) => { remote.opened.push(target); return true } }))
 // The group roster replica's answer (ids only, as the server sends it): fixed here. The names come from the identity
 // directory the panel reads, and the order from the @ ranking, both for real.
@@ -46,8 +46,6 @@ vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (...args: unknown[]) => ({ abo
   chain.limit = async () => remote.firstOfDay()
   return chain
 } } }))
-vi.mock('@/platform/desktopIpc', () => ({ desktopIpc: () => remote.desktop
-  ? { invoke: remote.local, eventOn: () => () => {} } : null }))
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string, params?: object) => params ? `${key} ${JSON.stringify(params)}` : key }) }))
 
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
@@ -80,8 +78,6 @@ beforeEach(() => {
   // Debounce, query notifications and indexing polls keep their real intervals on a virtual clock.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
   remote.opened = []
-  remote.desktop = false
-  remote.local.mockReset().mockResolvedValue([])
   closed = 0
   remote.turns.mockReset().mockResolvedValue([turn])
   remote.indexStatus.mockReset().mockResolvedValue({ state: 'ready' })
@@ -257,53 +253,6 @@ describe('global search panel', () => {
     expect(takeTaskReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
-  it('preserves system-row filtering and neutral sender identity for scoped SQLite results', async () => {
-    remote.desktop = true
-    setNetwork(false)
-    remote.local.mockResolvedValue([
-      systemRow,
-      { ...systemRow, id: 'senderless-text', content_type: 'text', content: 'orchid senderless text' },
-      { ...rows[0]!, content: 'orchid ordinary message' },
-    ])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
-    await render('orchid')
-    expect(options()).toHaveLength(2)
-    expect(options().map(option => option.textContent)).toEqual(expect.arrayContaining([
-      expect.stringContaining('orchid senderless text'),
-      expect.stringContaining('orchid ordinary message'),
-    ]))
-    expect(host.textContent).toContain('globalSearch.system')
-    expect(host.textContent).not.toContain('未知用户')
-    expect(host.textContent).not.toContain('Codex 1')
-    expect(remote.messages).not.toHaveBeenCalledWith('message_search_as', expect.objectContaining({ p_chat_id: GROUP }))
-  })
-
-  for (const tasks of [true, false]) {
-    const surface = tasks ? 'desktop' : 'phone chat-only entry'
-    it(`excludes system rows from ${surface} search without losing ordinary messages (U-A)`, async () => {
-      remote.turns.mockResolvedValue([])
-      remote.messages.mockResolvedValue({ data: [systemRow, { ...rows[0]!, content: '收到加入了群聊的通知' }], error: null })
-      await render('加入了群聊', tasks)
-      expect(options()).toHaveLength(1)
-      expect(options()[0]!.textContent).toContain('收到加入了群聊的通知')
-      expect(host.textContent).not.toContain('Codex 1')
-      expect(tab('globalSearch.facet.message').textContent).toBe('globalSearch.facet.message1')
-    })
-
-    it(`shows a neutral system identity for a senderless non-system hit in ${surface} search (U-B)`, async () => {
-      // A cannot hide this case: a senderless text row must pass through the real mapping and rendering.
-      remote.turns.mockResolvedValue([])
-      remote.messages.mockResolvedValue({ data: [{ ...systemRow, content_type: 'text' }], error: null })
-      await render('加入了群聊', tasks)
-      expect(options()).toHaveLength(1)
-      expect(options()[0]!.textContent).toContain('globalSearch.system')
-      expect(host.textContent).not.toContain('未知用户')
-      const avatar = options()[0]!.firstElementChild!
-      expect(avatar.querySelector('svg')).not.toBeNull()
-      expect(avatar.textContent).toBe('')
-    })
-  }
-
   it('keeps a real-user from chip filtering by sender id (U-from)', async () => {
     remote.messages.mockResolvedValue({ data: [systemRow, ...rows], error: null })
     await act(async () => updateSearchSession({ chips: [{ kind: 'from', userId: 'u1', name: '阿威' }] }))
@@ -315,18 +264,14 @@ describe('global search panel', () => {
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: null, p_query: '回滚', p_limit: 100 })
   })
 
-  it('executes scoped local search while offline and renders its result without a cloud request', async () => {
-    remote.desktop = true
+  it('offline, one conversation is not searched either: it says so (no local index)', async () => {
     setNetwork(false)
-    remote.local.mockResolvedValue([{ ...rows[0], content: 'orchid offline message', content_type: 'text', retracted_at: null }])
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid', false)
-    expect(remote.local).toHaveBeenCalledWith('imMessages.search', 'me-1', GROUP, 'orchid', 100, undefined)
-    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('orchid offline message')])
     expect(remote.messages).not.toHaveBeenCalled()
-    expect(remote.turns).not.toHaveBeenCalled()
+    expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
+    expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
-
   it('holds the results while a search is on its way: no "nothing found", no 0 beside a filter', async () => {
     let answer!: (value: { data: typeof rows; error: null }) => void
     remote.messages.mockImplementation(() => new Promise((resolve) => { answer = resolve }))
@@ -394,35 +339,16 @@ describe('global search panel', () => {
   })
 
   it('keeps unscoped cloud search paused while offline', async () => {
-    remote.desktop = true
     setNetwork(false)
     await render('orchid', false)
     expect(replicaClient.getQueryCache().find({ queryKey: ['messageSearch', 'me-1', 'orchid', null, '[]'] })?.state.fetchStatus).toBe('paused')
     expect(remote.messages).not.toHaveBeenCalled()
-    expect(remote.local).not.toHaveBeenCalled()
     // Said, ❌ three placeholder rows for as long as the network is away.
     expect(host.querySelector('[role=alert]')?.textContent).toMatch(/offline|没有网络/i)
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
   })
 
-  it('searches the stored messages of the signed-in account and changes ownership when the account changes', async () => {
-    remote.desktop = true
-    setNetwork(false)
-    remote.local.mockImplementation(async (_method, account) => account === 'me-1'
-      ? [{ ...rows[0], content: 'orchid only account A', content_type: 'text', retracted_at: null }] : [])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
-    await render('orchid')
-    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('only account A')])
-    await act(async () => { publishSelfIdentity({ userId: 'account-b', displayName: null, guguNumber: null }); signIn('account-b') })
-    await settle()
-    expect(remote.local).toHaveBeenLastCalledWith('imMessages.search', 'account-b', GROUP, 'orchid', 100, undefined)
-    expect(options()).toHaveLength(0)
-    expect(remote.messages).not.toHaveBeenCalledWith('message_search_as', expect.objectContaining({ p_chat_id: GROUP }))
-  })
-
   it('without a signed-in account nothing is searched, and it says to sign in (❌ placeholders, ❌ no results)', async () => {
-    remote.desktop = true
-    setNetwork(false)
     publishSelfIdentity(null)
     publishRendererSession('SIGNED_OUT', null)
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
@@ -430,40 +356,14 @@ describe('global search panel', () => {
     expect(host.querySelector('[role=alert]')?.textContent).toMatch(/Sign in to search|登录后/)
     expect(host.querySelector('[data-testid="global-search-pending"]')).toBeNull()
     expect(host.textContent).not.toContain('globalSearch.emptyFor')
-    expect(remote.local).not.toHaveBeenCalled()
-    expect(remote.messages).not.toHaveBeenCalledWith('message_search_as', expect.objectContaining({ p_chat_id: GROUP }))
+    expect(remote.messages).not.toHaveBeenCalled()
   })
 
-  it('offline, finds a message the open window never loaded through the local index in the in: scope', async () => {
-    remote.desktop = true
-    setNetwork(false)
-    remote.local.mockResolvedValue([{ ...rows[0], id: 'unloaded-third', content: 'orchid third message', content_type: 'text', retracted_at: null }])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
-    await render('orchid')
-    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('orchid third message')])
-    expect(remote.local).toHaveBeenCalledWith('imMessages.search', 'me-1', GROUP, 'orchid', 100, undefined)
-    expect(remote.messages).not.toHaveBeenCalled()
-  })
-  it('runs a word-less quick filter against the stored messages under in:', async () => {
-    remote.desktop = true
-    setNetwork(false)
-    remote.local.mockResolvedValue([
-      { ...rows[0]!, id: 'stored-link', content: 'see https://example.com', content_type: 'text', retracted_at: null },
-      { ...rows[0]!, id: 'stored-plain', content: 'no link here', content_type: 'text', retracted_at: null },
-    ])
-    resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }, { kind: 'type', type: 'link' }] })
-    await render('')
-    expect(remote.local).toHaveBeenCalledWith('imMessages.search', 'me-1', GROUP, '', 100, undefined)
-    expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('example.com')])
-    expect(remote.messages).not.toHaveBeenCalled()
-  })
   it('online, searches one conversation in the cloud, so rows never stored on this device are found', async () => {
-    remote.desktop = true
     remote.messages.mockResolvedValue({ data: [{ ...rows[0]!, id: 'never-stored', content: 'orchid only in the cloud' }], error: null })
     resetSearchSession({ chips: [{ kind: 'in', chatId: GROUP }] })
     await render('orchid')
     expect(remote.messages).toHaveBeenCalledWith('message_search_as', { p_chat_id: GROUP, p_query: 'orchid', p_limit: 100 })
-    expect(remote.local).not.toHaveBeenCalled()
     expect(options().map(option => option.textContent)).toEqual([expect.stringContaining('orchid only in the cloud')])
   })
 

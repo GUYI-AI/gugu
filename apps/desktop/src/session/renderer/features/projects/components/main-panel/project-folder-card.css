@@ -451,11 +451,11 @@
 }
 .gg-folder-card__group-toggle:hover,
 .gg-folder-card__group-toggle:active { background: transparent; }
-.gg-folder-card--group .gg-folder-card__group-name { min-width: 0; }
-.gg-folder-card--group .gg-folder-card__group-name [data-testid='group-name-display'] {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.gg-folder-card--group .gg-folder-card__group-name {
+  width: 100%;
+  min-width: 0;
+  /* The 52px avatar starts 12px from the edge; keep an 8px gap to its right. */
+  padding-inline-start: 56px;
 }
 .gg-folder-card--group:not(.is-open) .gg-folder-paper__path,
 .gg-folder-card--group:not(.is-open) .gg-folder-paper__where,

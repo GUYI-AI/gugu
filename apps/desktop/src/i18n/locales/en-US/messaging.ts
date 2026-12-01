@@ -68,7 +68,6 @@ export default {
         "network": "Cannot reach the model service",
         "timeout": "Response timed out",
         "rateLimited": "Too many requests",
-        "nextMessage": "The next message will retry automatically",
         "recovered_one": "{{name}} has recovered after {{count}} earlier failed reply.",
         "recovered_other": "{{name}} has recovered after {{count}} earlier failed replies.",
         "settings": "Open settings"

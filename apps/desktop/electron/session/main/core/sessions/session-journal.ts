@@ -175,7 +175,9 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
 function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
   const items = turn.items.filter((item) => item.kind === 'message' && item.role === 'user' && item._meta?.[UNRECORDED_PROMPT] === true);
   if (items.length === 0) return;
-  const input: TranscriptTurn = { ...turn, id: `${turn.id}~input`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
+  // A turn of its own, so not under the name of the turn it asked for (`@@@turn-identity`).
+  const { referenceId: _name, ...rest } = turn;
+  const input: TranscriptTurn = { ...rest, id: `${turn.id}~input`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
   // A turn can be committed again (a reconnect commits the same turn once more): its input is written once.
   void appendJournalTurnOnce(sessionId, input).catch((error: unknown) => {
     log.warn('sessionJournal: an unrecorded input was not written', { sessionId, error: String(error) });
@@ -204,7 +206,7 @@ export function journalCommittedTurn(event: { sessionId: string; providerId?: st
  * @@@running-turn-copy - the turn a session is running, as far as the runtime has streamed it, one file per session
  * (`running-turns.ts` keeps it current). The runtime commits a turn that ends, even one that ends badly, and the commit
  * goes to the journal; a turn the host itself died in (quit, crash, update) is never committed, and an agent that died
- * with it never wrote its reply to its own record. Its copy is left here, and the next host commits it, as stopped.
+ * with it never wrote its reply to its own record. Its copy is left here, and the next host commits it, as failed.
  */
 const RUNNING = 'running';
 
@@ -226,7 +228,10 @@ export function dropRunningTurn(sessionId: string): Promise<void> {
   return queued(sessionId, () => rm(runningFileOf(sessionId), { force: true }));
 }
 
-/** At boot, before any session runs: each running turn the last host left, committed as stopped when its copy was written. */
+/**
+ * At boot, before any session runs: each running turn the last host left, committed as failed when its copy was written.
+ * Its agent's process went down with that host; nobody stopped the turn (turn-identity C6).
+ */
 export async function commitLeftRunningTurns(): Promise<string[]> {
   const names = await readdir(join(root(), RUNNING)).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return [] as string[];
@@ -237,7 +242,7 @@ export async function commitLeftRunningTurns(): Promise<string[]> {
     if (!name.endsWith('.json')) continue;
     const sessionId = name.slice(0, -'.json'.length);
     const left = JSON.parse(await readFile(join(root(), RUNNING, name), 'utf8')) as { at: number; providerId: string; turn: TranscriptTurn };
-    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'cancelled' }, endedAt: left.at };
+    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
     // What was sent, as a committed live turn keeps it: the receipts of its prompt and the session context it carried.
     keepNativePromptReceipts(sessionId, turn);
     await journalCommittedTurn({ sessionId, providerId: left.providerId, source: 'host-exit', turn });

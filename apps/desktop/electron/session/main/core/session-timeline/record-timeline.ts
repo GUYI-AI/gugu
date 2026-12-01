@@ -1,6 +1,6 @@
 import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
-import { nativePromptReceipt } from '../sessions/native-prompt-receipts';
+import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import {
   type RecordLineageNode,
   type SessionRecordLocator,
@@ -58,6 +58,9 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, journal
     ...(journal ? { journal: createSessionRecordSource(journal) } : {}),
     ...(answerableQuestions ? { answerableQuestions } : {}),
     hostPrompts: (digest) => nativePromptReceipt(sessionId, digest),
+    promptTurns: { byReceipt: (digest) => promptTurnsByReceipt(sessionId, digest), byNativeId: (nativeId) => promptTurnByNativeId(sessionId, nativeId) },
+    // @@@turn-identity - the one case a running turn's rows are drawn again: counted from this line (receipt-hit cell).
+    onTurnRenamed: (reason) => log.warn('turn identity: record turn kept its own id', { sessionId, harness: locator?.harness ?? 'journal', reason }),
   });
   try {
     // Observe only an uncovered native turn. Reopening an ended record must not create new end facts.
