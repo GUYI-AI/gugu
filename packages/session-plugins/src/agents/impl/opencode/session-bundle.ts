@@ -25,8 +25,8 @@ import type {
 } from '@gugu/session-core/agents/plugins';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
 
-export const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
-export const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
+const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
+const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
 export const OPENCODE_GUGU_EVENT_MODULE_PATH = '.opencode/plugins/gugu-notifications.js';
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 const OPENCODE_PLATFORM_PROVIDER_NAME = 'Gugu 平台额度';

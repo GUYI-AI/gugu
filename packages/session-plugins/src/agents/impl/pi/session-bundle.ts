@@ -22,8 +22,8 @@ import {
 } from './plugin-file';
 import { PI_AGENT_DIR_LEAF, PI_CONFIG_DIR_NAME, piAgentDir } from './agent-dir';
 
-export const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
-export const PI_GUGU_PACKAGE_VERSION = '1.0.0';
+const PI_GUGU_PACKAGE_ID = 'gugu-product-pi';
+const PI_GUGU_PACKAGE_VERSION = '1.0.0';
 export const PI_GUGU_EVENT_MODULE_PATH = '.pi/extensions/gugu-hook.ts';
 
 export const PI_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
