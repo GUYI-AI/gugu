@@ -13,7 +13,8 @@ import { closedPhoneOwnerQuiesceEntry } from '../platform/mobileRuntimeRegistry'
 import type { AuthUser } from '../store/auth'
 import { ingestMessages } from './messageIngest'
 
-export type SessionCoordinatorStatus = 'boot-restoring' | 'authenticated' | 'degraded' | 'anonymous' | 'expired'
+import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 export interface SessionCoordinatorDeps {
   getSession: () => Promise<{ data: { session: Session | null }; error: unknown }>
