@@ -258,7 +258,7 @@ function rejectAppPending(error) {
 /** Allows a human to complete an MCP approval without the transport timing out first. */
 const GUGU_MCP_TOOL_TIMEOUT_SEC = 900
 
-function mcpConfig(servers) {
+function mcpServerOptions(servers) {
   const config = {}
   const env = {}
   const keys = new Set()
@@ -287,6 +287,10 @@ function mcpConfig(servers) {
       config[`mcp_servers.${key}.bearer_token_env_var`] = envName
     }
   }
+  return { config, env }
+}
+
+function applyMcpConfigFragment(config) {
   // The materializer supplies disabled servers and the session-owned bearer env
   // names through this private child env. Flatten it into the same dotted map so
   // the app-server sees one native override layer and no MCP argv assignments.
@@ -310,6 +314,9 @@ function mcpConfig(servers) {
       }
     }
   }
+}
+
+function applyNotifyConfig(config) {
   // @@@5380 agent 事件 hook 的 `notify` 回调走**同一张 map**。
   //
   // 它原本(#5301)是拼在 argv 上的 `-c notify=…`,靠桥把 argv 原样转发给 `codex app-server`;
@@ -329,7 +336,13 @@ function mcpConfig(servers) {
     }
     config.notify = notify
   }
-  return { config, env }
+}
+
+function mcpConfig(servers) {
+  const options = mcpServerOptions(servers)
+  applyMcpConfigFragment(options.config)
+  applyNotifyConfig(options.config)
+  return options
 }
 
 function hasGuguServer(servers) {
@@ -819,13 +832,11 @@ async function startAppOnce(servers) {
   })
 }
 
-async function startAppAttempt(servers) {
-  const mcp = mcpConfig(servers)
-  appServerThreadConfig = mcp.config
-  appServerThreadConfig['tools.update_plan.enabled'] = true
+function configureCodexThread(config, servers) {
+  config['tools.update_plan.enabled'] = true
   const threshold = Number(process.env[CONTEXT_THRESHOLD_ENV])
   if (Number.isSafeInteger(threshold) && threshold > 0) {
-    appServerThreadConfig.model_auto_compact_token_limit = threshold
+    config.model_auto_compact_token_limit = threshold
   }
   const reasoningSummary = process.env.GUGU_CODEX_REASONING_SUMMARY?.trim()
   if (reasoningSummary) {
@@ -835,19 +846,19 @@ async function startAppAttempt(servers) {
     if (!['auto', 'concise', 'detailed', 'none'].includes(reasoningSummary)) {
       throw new Error(`invalid GUGU_CODEX_REASONING_SUMMARY: ${reasoningSummary}`)
     }
-    appServerThreadConfig.model_reasoning_summary = reasoningSummary
+    config.model_reasoning_summary = reasoningSummary
   }
   if (process.env.GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED === 'true') {
     // Codex documents this as the explicit override for models whose catalog
     // does not advertise reasoning metadata support.
-    appServerThreadConfig.model_supports_reasoning_summaries = true
+    config.model_supports_reasoning_summaries = true
   }
   if (hasGuguServer(servers)) {
     // 咕咕工具只走 MCP 这一份。首轮一定带上咕咕工具:
     // 可选 server 首次取工具只等 1 秒(codex 的 mcp_optional_startup_grace_ms),慢一步就不在那一轮里。
     // 标 required:开场等它起好,起不来就让开场响亮地失败。
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
-    appServerThreadConfig[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.required`] = true
+    config[`mcp_servers.${GUGU_MCP_CONFIG_KEY}.omit_tools_from`] = ['deferred']
   }
   // Library services and full-disclosure Apps keep the materializer's direct-only namespaces.
   // Gugu's own catalog follows Codex's native execution surface without deferred loading.
@@ -857,8 +868,32 @@ async function startAppAttempt(servers) {
     if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
       throw new Error('GUGU_CODEX_DIRECT_TOOL_NAMESPACES must be an array of strings')
     }
-    appServerThreadConfig['features.code_mode.direct_only_tool_namespaces'] = parsed
+    config['features.code_mode.direct_only_tool_namespaces'] = parsed
   }
+}
+
+function watchNativeAppStartup() {
+  let startupStderr = ''
+  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
+  app.on('exit', (code, signal) => {
+    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
+    rejectAppPending(error)
+    appReady = false
+    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
+  })
+  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  return () => startupStderr
+}
+
+function supportsCodexAutoReview(userAgent) {
+  const version = String(userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
+  return !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+}
+
+async function startAppAttempt(servers) {
+  const mcp = mcpConfig(servers)
+  appServerThreadConfig = mcp.config
+  configureCodexThread(appServerThreadConfig, servers)
   const inheritedArgs = process.argv.slice(2)
   const childEnv = { ...process.env, ...mcp.env }
   delete childEnv.GUGU_CODEX_BIN
@@ -887,15 +922,7 @@ async function startAppAttempt(servers) {
     onError: (error) => rejectAppPending(error),
   })
   app = appServer.child
-  let startupStderr = ''
-  app.stderr.on('data', (chunk) => { startupStderr = (startupStderr + chunk.toString()).slice(-8192); process.stderr.write(chunk) })
-  app.on('exit', (code, signal) => {
-    const error = tagCodexStartupFailure(new Error(`local Codex app-server exited (code=${code} signal=${signal})`), 'exited')
-    rejectAppPending(error)
-    appReady = false
-    if (established && !shuttingDown) process.exit(code && code !== 0 ? code : 1)
-  })
-  appReader = createJsonlReader({ input: app.stdout, onLine: onAppLine, onError: failProtocol })
+  const startupStderr = watchNativeAppStartup()
   try {
     const initialized = await appRequest('initialize', {
       clientInfo: { name: 'gugu', title: 'Gugu', version: '0' },
@@ -905,11 +932,10 @@ async function startAppAttempt(servers) {
       executable: codexBin, nativeVersion: codexVersionFromUserAgent(initialized?.userAgent),
       appVersion: process.env.GUGU_APP_VERSION, mode: 'acp-stdio', phase: 'initialized', versionSource: 'initialize',
     })) + '\n')
-    const version = String(initialized?.userAgent ?? '').match(/^[^/]+\/(\d+)\.(\d+)\.(\d+)(?:[\s(/]|$)/)
-    autoReviewSupported = !!version && (Number(version[1]) > 0 || Number(version[2]) > 156 || (Number(version[2]) === 156 && Number(version[3]) >= 1))
+    autoReviewSupported = supportsCodexAutoReview(initialized?.userAgent)
   } catch (error) {
     if (app && (app.exitCode !== null || app.signalCode !== null) && !(app.stdout.readableEnded && app.stderr.readableEnded)) await new Promise(resolve => app.once('close', resolve))
-    error.stderrTail = startupStderr
+    error.stderrTail = startupStderr()
     if (codexBackfillWaiting(error)) throw error
     throw tagCodexStartupFailure(error, error.code === -32601 ? 'protocol' : undefined)
   }
@@ -1109,6 +1135,10 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
     }
     return
   }
+  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands: commandsFromSkills(response) })
+}
+
+function commandsFromSkills(response) {
   const seen = new Set()
   const availableCommands = [...CODEX_OWN_COMMANDS]
   for (const entry of Array.isArray(response?.data) ? response.data : []) {
@@ -1124,7 +1154,7 @@ async function publishAvailableCommandsInner(cwd, extraRoots) {
       })
     }
   }
-  sessionUpdate({ sessionUpdate: 'available_commands_update', availableCommands })
+  return availableCommands
 }
 
 /**
@@ -1498,87 +1528,117 @@ function onAppNotification(message) {
   // app-server also publishes spawned agents' events. Only this thread owns the ACP session;
   // mixing child deltas here fragments messages/thinking and can overwrite the parent's state.
   if (params.threadId && params.threadId !== sessionId) return
+  if (dispatchNativeContext(method, params)) return
+  clearNativeRetryOnOutput(method, params)
+  if (dispatchNativeStream(method, params)) return
+  if (method === 'item/started') return startNativeItem(params)
+  if (method === 'item/completed') return completeNativeItem(params)
+  if (method === 'turn/started') return startNativeTurn(params)
+  if (method === 'turn/completed') completeNativeTurn(params)
+}
+
+function dispatchNativeContext(method, params) {
   if (method === 'error' && params.willRetry === true && isCodexKeyRefusal(params.error)
     && activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-    // #3939 The address refused the key: another attempt sends the same key there again. End the turn on the first refusal;
-    // it settles as this refusal, not as a stop (see turnOutcome).
-    if (!activeCycle.keyRefusal) {
-      activeCycle.keyRefusal = params.error
-      const turnId = activeCycle.turnId
-      void cancelTurn(turnId).catch((error) => {
-        process.stderr.write(`gugu codex-acp: could not stop turn ${turnId} after its key was refused: ${redactAll(String(error?.message ?? error))}\n`)
-      })
-    }
-    return
+    stopRefusedNativeTurn(params)
+    return true
   }
   if (method === 'error' && params.willRetry === true) {
-    // Codex owns both the retry count and cause. Preserve its warning through the existing
-    // ACP notice path; final errors still settle the prompt via turn/completed below.
-    const title = [params.error?.message, params.error?.additionalDetails]
-      .filter((value) => typeof value === 'string' && value.trim())
-      .join(': ')
-    if (title) {
-      const message = redactAll(title)
-      if (activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
-        activeCycle.retrying = { since: activeCycle.retrying?.since ?? Date.now(), message }
-        sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: activeCycle.retrying } })
-      }
-      sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
-    }
-    return
+    warnNativeRetry(params)
+    return true
   }
   if (method === 'item/autoApprovalReview/completed' && params.review?.status === 'denied') {
-    const action = params.action ?? {}
-    const subject = action.command ?? action.toolName ?? action.host ?? action.reason ?? action.type ?? 'Action'
-    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
-    return
+    emitDeniedNativeReview(params)
+    return true
   }
   if (method === 'thread/goal/updated') {
     goalNotices += 1
     latestGoal = params.goal ?? null
     noticeGoalStatus(params.goal)
-    return
+    return true
   }
   if (method === 'thread/goal/cleared') {
     goalNotices += 1
     latestGoal = null
     lastGoalLine = null
-    return
+    return true
   }
   if (method === 'thread/tokenUsage/updated') {
     emitUsageUpdate(params)
-    return
+    return true
   }
   if (method === 'thread/settings/updated') {
-    const settings = params.threadSettings ?? params
-    const profile = permissionProfileId(
-      settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
-    )
-    if (!profile) {
-      process.stderr.write(
-        `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
-      )
-      return
-    }
-    selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
-    void (async () => {
-      const modes = await probePermissionModes(null, selectedPermissionProfile)
-      sessionUpdate({
-        sessionUpdate: 'config_option_update',
-        configOptions: withModelConfigOptions(
-          withPermissionModeConfigOptions(null, modes),
-          selectedModel,
-          selectedEffort,
-          await modelCatalogOnce(),
-        ),
-      })
-    })().catch((error) => {
-      process.stderr.write(
-        `[codex-app-server-acp] failed to publish thread/settings/updated: ${error?.message ?? error}\n`,
-      )
+    publishNativeSettings(params)
+    return true
+  }
+  return false
+}
+
+function stopRefusedNativeTurn(params) {
+  // #3939 The address refused the key: another attempt sends the same key there again. End the turn on the first refusal;
+  // it settles as this refusal, not as a stop (see turnOutcome).
+  if (!activeCycle.keyRefusal) {
+    activeCycle.keyRefusal = params.error
+    const turnId = activeCycle.turnId
+    void cancelTurn(turnId).catch((error) => {
+      process.stderr.write(`gugu codex-acp: could not stop turn ${turnId} after its key was refused: ${redactAll(String(error?.message ?? error))}\n`)
     })
+  }
+}
+
+function warnNativeRetry(params) {
+  // Codex owns both the retry count and cause. Preserve its warning through the existing
+  // ACP notice path; final errors still settle the prompt via turn/completed below.
+  const title = [params.error?.message, params.error?.additionalDetails]
+    .filter((value) => typeof value === 'string' && value.trim())
+    .join(': ')
+  if (title) {
+    const message = redactAll(title)
+    if (activeCycle && (!params.turnId || String(params.turnId) === activeCycle.turnId)) {
+      activeCycle.retrying = { since: activeCycle.retrying?.since ?? Date.now(), message }
+      sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: activeCycle.retrying } })
+    }
+    sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: message })
+  }
+}
+
+function emitDeniedNativeReview(params) {
+  const action = params.action ?? {}
+  const subject = action.command ?? action.toolName ?? action.host ?? action.reason ?? action.type ?? 'Action'
+  sessionUpdate({ sessionUpdate: 'notice', severity: 'warning', title: redactAll(`${subject}: ${params.review.rationale ?? 'Permission denied by the AI reviewer'}`) })
+}
+
+function publishNativeSettings(params) {
+  const settings = params.threadSettings ?? params
+  const profile = permissionProfileId(
+    settings.permissions ?? settings.permissionProfile ?? settings.activePermissionProfile,
+  )
+  if (!profile) {
+    process.stderr.write(
+      `[codex-app-server-acp] thread/settings/updated carried no permission profile; keys=[${Object.keys(params).join(', ')}]\n`,
+    )
     return
   }
+  selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  void (async () => {
+    const modes = await probePermissionModes(null, selectedPermissionProfile)
+    sessionUpdate({
+      sessionUpdate: 'config_option_update',
+      configOptions: withModelConfigOptions(
+        withPermissionModeConfigOptions(null, modes),
+        selectedModel,
+        selectedEffort,
+        await modelCatalogOnce(),
+      ),
+    })
+  })().catch((error) => {
+    process.stderr.write(
+      `[codex-app-server-acp] failed to publish thread/settings/updated: ${error?.message ?? error}\n`,
+    )
+  })
+}
+
+function clearNativeRetryOnOutput(method, params) {
   // Only this foreground cycle's output clears its provider-reported retry. Input echoes,
   // settings, usage and a background/other turn are not evidence that its stream resumed.
   if (activeCycle?.retrying && String(params.turnId ?? '') === activeCycle.turnId
@@ -1588,6 +1648,9 @@ function onAppNotification(message) {
     activeCycle.retrying = null
     sessionUpdate({ sessionUpdate: 'state_update', state: 'running', _meta: { guguRetrying: null } })
   }
+}
+
+function dispatchNativeStream(method, params) {
   if (method === 'item/agentMessage/delta') {
     streamedItems.set(String(params.itemId ?? ''), 0)
     sessionUpdate({
@@ -1595,24 +1658,15 @@ function onAppNotification(message) {
       messageId: String(params.itemId),
       content: { type: 'text', text: String(params.delta ?? '') },
     })
-    return
+    return true
   }
   if (method === 'item/reasoning/textDelta' || method === 'item/reasoning/summaryTextDelta') {
-    // 一段思考分几节(摘要每节以加粗小标题开头),增量各带节号;换节时空一行,与整条补发同一个拼法(codexReasoningText)。
-    const itemId = String(params.itemId ?? '')
-    const part = params.summaryIndex ?? params.contentIndex ?? 0
-    const previous = streamedItems.get(itemId)
-    streamedItems.set(itemId, part)
-    sessionUpdate({
-      sessionUpdate: 'agent_thought_chunk',
-      messageId: String(params.itemId),
-      content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${String(params.delta ?? '')}` },
-    })
-    return
+    emitNativeReasoningDelta(params)
+    return true
   }
   if (method === 'item/commandExecution/outputDelta') {
     sessionUpdate({ sessionUpdate: 'terminal_output_chunk', terminalId: String(params.itemId), data: Buffer.from(String(params.delta ?? ''), 'utf8').toString('base64') })
-    return
+    return true
   }
   if (method === 'turn/plan/updated') {
     sessionUpdate({
@@ -1623,7 +1677,7 @@ function onAppNotification(message) {
         priority: 'medium',
       })),
     })
-    return
+    return true
   }
   if (method === 'item/plan/delta') {
     sessionUpdate({
@@ -1631,87 +1685,109 @@ function onAppNotification(message) {
       messageId: String(params.itemId),
       content: { type: 'text', text: String(params.delta ?? '') },
     })
-    return
+    return true
   }
-  if (method === 'item/started') {
-    if (params.item?.type === 'userMessage') { insertedUserMessage(params.item); return }
-    trackRunningCommand(params, 'started')
-    if (params.item?.type === 'contextCompaction') {
-      if (activeCycle?.turnId === String(params.turnId)) activeCycle.compacted = true
-      return compactionUpdate(params.item, 'in_progress')
-    }
-    const terminal = codexTerminalUpdate(params.item ?? {})
-    if (terminal) sessionUpdate(terminal)
-    const tool = itemTool(params.item)
-    if (tool) {
-      sessionUpdate({
-        sessionUpdate: 'tool_call_update',
-        toolCallId: String(params.item?.id ?? ''),
-        status: acpToolStatus(params.item?.status, 'in_progress'),
-        ...tool,
-      })
-    }
-    return
-  }
-  if (method === 'item/completed') {
-    trackRunningCommand(params, 'completed')
-    const item = params.item ?? {}
-    if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
-    const streamed = streamedItems.has(String(item.id ?? ''))
-    if (item.type === 'agentMessage' && item.text && !streamed) {
-      sessionUpdate({
-        sessionUpdate: 'agent_message_chunk',
-        messageId: String(item.id),
-        content: { type: 'text', text: String(item.text) },
-      })
-    }
-    if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
-    const terminal = codexTerminalUpdate(item, item.id, true)
-    if (terminal) sessionUpdate(terminal)
-    const tool = itemTool(item)
-    if (tool) {
-      sessionUpdate({
-        sessionUpdate: 'tool_call_update',
-        toolCallId: String(item.id ?? ''),
-        status: guguToolFailed(item) ? 'failed' : acpToolStatus(item.status, 'completed'),
-        ...tool,
-      })
-    }
-    return
-  }
-  if (method === 'turn/started') {
-    beginCycle(String(params.turn.id))
-    sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
-    if (compactInsertion !== null) {
-      const entry = compactInsertion
-      compactInsertion = null
-      if (!entry.cancelled) insertedUserMessage({ id: `compact:${params.turn.id}`, clientId: entry.clientId })
-    }
-    return
-  }
-  if (method === 'turn/completed') {
-    for (const [toolCallId, command] of runningCommands) {
-      if (command.turnId !== params.turn?.id) continue
-      command.turnId = null
-      sessionUpdate({
-        sessionUpdate: '_async_task_spawned', asyncTaskId: command.processId, toolCallId,
-        name: command.name, description: command.name, taskType: 'Bash', showInTranscript: true, canStop: true,
-      })
-    }
-    if (activeCycle?.turnId === String(params.turn?.id) && activeCycle.compacted) {
-      const outcome = turnOutcome(params.turn)
-      for (const [clientId, insertion] of promptInsertions) {
-        if (insertion.turnId !== activeCycle.turnId || insertion.messageId !== null) continue
-        promptInsertions.delete(clientId)
-        insertion.resolve({ error: outcome.error?.message ?? `Native turn ended before input insertion (${outcome.stopReason})`,
-          code: outcome.error?.code ?? (outcome.stopReason === 'cancelled' ? -32800 : -32603) })
-      }
-    }
-    if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
-      sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
-    }
-    settleCycle(params.turn)
+  return false
+}
 
+function emitNativeReasoningDelta(params) {
+  // 一段思考分几节(摘要每节以加粗小标题开头),增量各带节号;换节时空一行,与整条补发同一个拼法(codexReasoningText)。
+  const itemId = String(params.itemId ?? '')
+  const part = params.summaryIndex ?? params.contentIndex ?? 0
+  const previous = streamedItems.get(itemId)
+  streamedItems.set(itemId, part)
+  sessionUpdate({
+    sessionUpdate: 'agent_thought_chunk',
+    messageId: String(params.itemId),
+    content: { type: 'text', text: `${previous !== undefined && previous !== part ? '\n\n' : ''}${String(params.delta ?? '')}` },
+  })
+}
+
+function startNativeItem(params) {
+  if (params.item?.type === 'userMessage') { insertedUserMessage(params.item); return }
+  trackRunningCommand(params, 'started')
+  if (params.item?.type === 'contextCompaction') {
+    if (activeCycle?.turnId === String(params.turnId)) activeCycle.compacted = true
+    return compactionUpdate(params.item, 'in_progress')
+  }
+  const terminal = codexTerminalUpdate(params.item ?? {})
+  if (terminal) sessionUpdate(terminal)
+  const tool = itemTool(params.item)
+  if (tool) {
+    sessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: String(params.item?.id ?? ''),
+      status: acpToolStatus(params.item?.status, 'in_progress'),
+      ...tool,
+    })
+  }
+}
+
+function completeNativeItem(params) {
+  trackRunningCommand(params, 'completed')
+  const item = params.item ?? {}
+  if (item.type === 'contextCompaction') return compactionUpdate(item, 'completed')
+  const streamed = streamedItems.has(String(item.id ?? ''))
+  if (item.type === 'agentMessage' && item.text && !streamed) {
+    sessionUpdate({
+      sessionUpdate: 'agent_message_chunk',
+      messageId: String(item.id),
+      content: { type: 'text', text: String(item.text) },
+    })
+  }
+  if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
+  const terminal = codexTerminalUpdate(item, item.id, true)
+  if (terminal) sessionUpdate(terminal)
+  const tool = itemTool(item)
+  if (tool) {
+    sessionUpdate({
+      sessionUpdate: 'tool_call_update',
+      toolCallId: String(item.id ?? ''),
+      status: guguToolFailed(item) ? 'failed' : acpToolStatus(item.status, 'completed'),
+      ...tool,
+    })
+  }
+}
+
+function startNativeTurn(params) {
+  beginCycle(String(params.turn.id))
+  sessionUpdate({ sessionUpdate: 'state_update', state: 'running' })
+  if (compactInsertion !== null) {
+    const entry = compactInsertion
+    compactInsertion = null
+    if (!entry.cancelled) insertedUserMessage({ id: `compact:${params.turn.id}`, clientId: entry.clientId })
+  }
+}
+
+function completeNativeTurn(params) {
+  publishBackgroundCommands(params)
+  settleCompactedInsertions(params)
+  if (!activeCycle || activeCycle.turnId === String(params.turn?.id)) {
+    sessionUpdate({ sessionUpdate: 'state_update', state: 'idle', ...turnOutcome(params.turn) })
+  }
+  settleCycle(params.turn)
+}
+
+function publishBackgroundCommands(params) {
+  for (const [toolCallId, command] of runningCommands) {
+    if (command.turnId !== params.turn?.id) continue
+    command.turnId = null
+    sessionUpdate({
+      sessionUpdate: '_async_task_spawned', asyncTaskId: command.processId, toolCallId,
+      name: command.name, description: command.name, taskType: 'Bash', showInTranscript: true, canStop: true,
+    })
+  }
+}
+
+function settleCompactedInsertions(params) {
+  if (activeCycle?.turnId === String(params.turn?.id) && activeCycle.compacted) {
+    const outcome = turnOutcome(params.turn)
+    for (const [clientId, insertion] of promptInsertions) {
+      if (insertion.turnId !== activeCycle.turnId || insertion.messageId !== null) continue
+      promptInsertions.delete(clientId)
+      insertion.resolve({ error: outcome.error?.message ?? `Native turn ended before input insertion (${outcome.stopReason})`,
+        code: outcome.error?.code ?? (outcome.stopReason === 'cancelled' ? -32800 : -32603) })
+    }
   }
 }
 
