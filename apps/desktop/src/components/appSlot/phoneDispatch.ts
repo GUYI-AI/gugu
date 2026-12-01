@@ -12,56 +12,22 @@ import { AppSendError, type AppDispatchPlatform, type DispatchAgent } from '../.
 import { grantedReach, type ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { phoneAppCaller } from './phoneProgramCall'
 
+type PhoneDispatchContext = { deviceId?: string; chatId?: string | null; agents?: readonly string[] }
+
 /** Read the phone's existing directory; never open another set of machine subscriptions for an App. */
-export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: { deviceId?: string; chatId?: string | null; agents?: readonly string[] }) {
+export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: PhoneDispatchContext) {
   const devices = workspaceDevices(readCachedDevices())
   const live = liveDeviceSessions()
   const rows = directoryRows(devices, live)
-  const ready = (deviceId: string) => {
-    const device = readCachedDevices().find((one) => one.device_id === deviceId)
-    const listed = liveDeviceSessions()[deviceId]
-    return !!device?.is_online && !!listed && !listed.cached && !listed.loading && !listed.error
-  }
-  const local = rows.filter((row) => ready(row.deviceId) && rowOpens(row.session) && row.session.agent)
+  const local = rows.filter((row) => phoneDispatchDeviceReady(row.deviceId) && rowOpens(row.session) && row.session.agent)
     .map((row) => `user:${row.session.agent!.userId}`)
   const computers = visibleMachines(devices, (device) => isAssistantHome(device, null)).filter((device) => device.is_online)
     .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at))
-  const inGroup = (deviceId: string) => rows.some((row) => row.deviceId === deviceId &&
-    ((context.chatId && row.session.chatId === context.chatId) || (row.session.agent && context.agents?.includes(`user:${row.session.agent.userId}`))))
-  const spawnOn = (computers.find((device) => device.device_id === context.deviceId) ?? computers.find((device) => inGroup(device.device_id)) ?? computers[0])?.device_id ?? null
-  // Read the same list as the task tab, afresh for an App call: a just-started agent may precede its subscription push.
-  const read = async () => {
-    const { fetchSessionsList } = await import('../session-watch/sessionpage-rpc')
-    const computers = workspaceDevices(readCachedDevices())
-    const answers = await Promise.allSettled(computers.map(async (device) => {
-      if (!device.is_online) throw new Error(`${device.label} is offline`)
-      const list = await fetchSessionsList(device.device_id)
-      if (list.sessions.some((session) => session.agent === undefined)) throw new Error(`${device.label} is too old to list its agents`)
-      return list.sessions.map((session): ListedSession & { deviceId: string } => ({ session, deviceId: device.device_id, deviceLabel: device.label }))
-    }))
-    const rows: Array<ListedSession & { deviceId: string }> = []
-    const unread: string[] = []
-    const unreached: UnreachedMachine[] = []
-    answers.forEach((answer, index) => {
-      if (answer.status === 'fulfilled') rows.push(...answer.value)
-      else {
-        const device = computers[index]!
-        unread.push(device.label)
-        unreached.push({ deviceId: device.device_id, label: device.label, detail: answer.reason instanceof Error ? answer.reason.message : String(answer.reason) })
-      }
-    })
-    return { rows, unread, unreached }
-  }
-  const locate = async (agent: string) => {
-    const { rows, unread } = await read()
-    const row = rows.find((one) => `user:${one.session.agent?.userId}` === agent)
-    if (row) return row
-    throw new AppSendError(unread.length ? 'failed' : 'not-found', `${agent} is not in your computers' current agent lists${unread.length ? ` (not read: ${unread.join(', ')})` : ''}`)
-  }
+  const spawnOn = phoneSpawnTarget(computers, rows, context)
   function listAgents(): Promise<ExtensionAgentView[]>
   function listAgents(report: true): Promise<ReturnType<typeof agentReport>>
   async function listAgents(report?: true) {
-    const { rows, unread, unreached } = await read()
+    const { rows, unread, unreached } = await readPhoneDispatchDirectory()
     if (unread.length) rendererLogger('app-slot/phone-dispatch').warn({ extensionId: app.extensionId, machines: unread }, 'listAgents: computers were not read')
     const agents = viewsOf(rows, app.extensionId, capabilities)
     if (!report) return agents
@@ -75,13 +41,13 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
   const agents: NonNullable<AppDispatchPlatform['agents']> = {
     async draft(agent: DispatchAgent, text) {
       if (!text) throw new AppSendError('invalid', 'Nothing to compose: text is empty')
-      const row = await locate(agent.agent)
+      const row = await locatePhoneDispatchAgent(agent.agent)
       if (!rowOpens(row.session)) throw new AppSendError('not-found', `${agent.agent} has no task composer on this phone`)
       await composeTaskDraft(row, `${text}\n`, true)
       return agent.agent
     },
     async tell(agent, text, how) {
-      const row = await locate(agent.agent)
+      const row = await locatePhoneDispatchAgent(agent.agent)
       if (agent.named && grantedReach(capabilities, 'agents:control') !== 'all-machines' && row.session.spawnedByExtensionId !== app.extensionId) {
         throw new AppSendError('not-found', `${agent.agent} is not an agent this App started; agents:control:all-machines or the person's sheet pick reaches other agents`)
       }
@@ -97,6 +63,53 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
     },
   }
   return { agents, local, spawnOn, listAgents }
+}
+
+function phoneDispatchDeviceReady(deviceId: string) {
+  const device = readCachedDevices().find((one) => one.device_id === deviceId)
+  const listed = liveDeviceSessions()[deviceId]
+  return !!device?.is_online && !!listed && !listed.cached && !listed.loading && !listed.error
+}
+
+function phoneSpawnTarget(
+  computers: ReturnType<typeof visibleMachines>,
+  rows: ReturnType<typeof directoryRows>,
+  context: PhoneDispatchContext,
+) {
+  const inGroup = (deviceId: string) => rows.some((row) => row.deviceId === deviceId &&
+    ((context.chatId && row.session.chatId === context.chatId) || (row.session.agent && context.agents?.includes(`user:${row.session.agent.userId}`))))
+  return (computers.find((device) => device.device_id === context.deviceId) ?? computers.find((device) => inGroup(device.device_id)) ?? computers[0])?.device_id ?? null
+}
+
+// Read the same list as the task tab, afresh for an App call: a just-started agent may precede its subscription push.
+async function readPhoneDispatchDirectory() {
+  const { fetchSessionsList } = await import('../session-watch/sessionpage-rpc')
+  const computers = workspaceDevices(readCachedDevices())
+  const answers = await Promise.allSettled(computers.map(async (device) => {
+    if (!device.is_online) throw new Error(`${device.label} is offline`)
+    const list = await fetchSessionsList(device.device_id)
+    if (list.sessions.some((session) => session.agent === undefined)) throw new Error(`${device.label} is too old to list its agents`)
+    return list.sessions.map((session): ListedSession & { deviceId: string } => ({ session, deviceId: device.device_id, deviceLabel: device.label }))
+  }))
+  const rows: Array<ListedSession & { deviceId: string }> = []
+  const unread: string[] = []
+  const unreached: UnreachedMachine[] = []
+  answers.forEach((answer, index) => {
+    if (answer.status === 'fulfilled') rows.push(...answer.value)
+    else {
+      const device = computers[index]!
+      unread.push(device.label)
+      unreached.push({ deviceId: device.device_id, label: device.label, detail: answer.reason instanceof Error ? answer.reason.message : String(answer.reason) })
+    }
+  })
+  return { rows, unread, unreached }
+}
+
+async function locatePhoneDispatchAgent(agent: string) {
+  const { rows, unread } = await readPhoneDispatchDirectory()
+  const row = rows.find((one) => `user:${one.session.agent?.userId}` === agent)
+  if (row) return row
+  throw new AppSendError(unread.length ? 'failed' : 'not-found', `${agent} is not in your computers' current agent lists${unread.length ? ` (not read: ${unread.join(', ')})` : ''}`)
 }
 
 function viewsOf(rows: ListedSession[], extensionId: string, capabilities: readonly ExtensionCapability[]) {
