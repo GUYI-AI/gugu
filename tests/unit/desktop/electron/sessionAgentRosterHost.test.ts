@@ -19,9 +19,6 @@ function loadRosterWiring() {
   const extension = { revokeSubject: vi.fn(async () => {}) }
   const globals = {
     loadEmdashBridge: () => bridge,
-    primaryGuguMcpHost: primary,
-    integrationMcp: { currentHost: () => integration },
-    extensionGatewayHost: extension,
     cacheString: (cache: Record<string, string> | undefined, key: string) => cache?.[key],
     SESSION_CACHE_KEY: 'session',
     PARKED_SESSION_CACHE_KEY: 'parked',
@@ -33,20 +30,20 @@ function loadRosterWiring() {
     readSessionpageOpenTarget: vi.fn(async () => ({ sessionId: 'session', projectId: 'project' })),
     process: { env: {} },
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const dispose = main.indexOf('async function disposeSessionpageAgentFromRoster(')
-  const disposeEnd = main.indexOf('function focusMainWindow()', dispose)
-  const retire = main.indexOf('async function retireSessionpageAgent(')
-  const retireEnd = main.indexOf('registerSessionpageAgentIpcHandlers(', retire)
-  expect(dispose).toBeGreaterThanOrEqual(0)
-  expect(disposeEnd).toBeGreaterThan(dispose)
-  expect(retireEnd).toBeGreaterThan(retire)
-  const { outputText } = ts.transpileModule(main.slice(dispose, disposeEnd) + main.slice(retire, retireEnd), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/session-agent-roster-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const host = runInNewContext(
-    `${outputText}\n({ onLocalAgentRosterRemoved, retireSessionpageAgent, stopSessionpageAgent })`, globals,
-  ) as {
+  const host = runInNewContext(`${outputText}\nexports.createSessionAgentRosterHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: {
+      loadEmdashBridge: globals.loadEmdashBridge,
+      mcpHosts: () => [primary, integration, extension],
+      assistantRetireLogger: globals.assistantRetireLogger,
+    },
+  }) as {
     onLocalAgentRosterRemoved: (agent: Agent, reason: string, receipt?: { userId: string }) => Promise<void>
     retireSessionpageAgent: (agentId: string) => Promise<{ found: boolean; schedulesRemoved: number }>
     stopSessionpageAgent: (agentId: string) => Promise<void>
