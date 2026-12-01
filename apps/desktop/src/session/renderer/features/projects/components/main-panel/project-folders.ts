@@ -137,37 +137,18 @@ function membersHash(memberIds: readonly string[]): string {
   return hash.toString(16);
 }
 
-/**
- * @param rowId 代表这个项目的那一行(侧栏那一行)的本地项目 id
- * @param memberIds 这个项目在各台机器上的本地项目(含 rowId;没合并就只有它)
- */
-export function useProjectFolders(rowId: string, memberIds: readonly string[] = [rowId]): ProjectFoldersState {
-  const membersKey = memberIds.join('\u0000');
-  const members = useMemo(() => membersKey ? [...new Set(membersKey.split('\u0000'))] : [], [membersKey]);
-  const readings = useReplicas(projectFolders, members.map((id) => [id] as [string]));
-  const layoutArgs: [string, string] = [rowId, membersHash(members)];
-  const layout = useReplica(projectFolderLayout, layoutArgs, { read: false });
-  const [fresh, setFresh] = useState<string | undefined>(() => freshFolders.get(rowId));
-  const [late, setLate] = useState(false);
-  const [asked, setAsked] = useState(0);
-  const askAgain = useCallback((ids: readonly string[]) => {
-    setAsked((n) => n + 1);
-    for (const id of ids) void projectFolders.refresh(id);
-  }, []);
-
+function projectFolderConnectionKey(members: readonly string[]): string {
   // 读的是 mobx 里的设备行 —— 项目首页是 observer,那一份变了这里才重算。
-  const connectionKey = JSON.stringify(members.map((projectId) => {
+  return JSON.stringify(members.map((projectId) => {
     const deviceId = machineRegistry.machineOf(projectId);
     return [deviceId, deviceId ? remoteHostsStore.connectionState(deviceId) === 'connected' : true,
       accountFolders(projectId)?.length ?? null, accountIsNewer(projectId), accountUnread(projectId)];
   }));
-  const firstConnection = useRef(connectionKey);
-  useEffect(() => {
-    if (firstConnection.current === connectionKey) return;
-    firstConnection.current = connectionKey;
-    askAgain(members);
-  }, [connectionKey, members, askAgain]);
+}
 
+function useFolderReadDeadline(
+  rowId: string, membersKey: string, asked: number, readings: readonly Reading<ProjectFolder[]>[], setLate: (late: boolean) => void,
+): void {
   // A machine silent past the deadline is drawn without; counted from when a read starts, ❌ from the mount.
   const inFlight = readings.map((entry) => entry.state === 'unknown' || (entry.state === 'value' && entry.stale)).join();
   useEffect(() => {
@@ -175,11 +156,12 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
     if (!membersKey) return;
     const deadline = setTimeout(() => setLate(true), UNANSWERED_AFTER_MS);
     return () => clearTimeout(deadline);
-  }, [rowId, membersKey, asked, inFlight]);
+  }, [rowId, membersKey, asked, inFlight, setLate]);
+}
 
-  // 换了项目:「刚挂上」跟着换成那个项目的(❌ 把上一个项目的那张带过来)。
-  useEffect(() => setFresh(freshFolders.get(rowId)), [rowId]);
-
+function projectFolderPanelState(
+  members: readonly string[], readings: readonly Reading<ProjectFolder[]>[], layout: Reading<(number | null)[]>, late: boolean,
+) {
   const lists = members.map((projectId, index) => memberFolders(projectId, readings[index]!, layout, index, late));
   const waiting = lists.some((list) => list === 'waiting');
   const known = lists.filter((list): list is ShownFolder[] => Array.isArray(list));
@@ -192,6 +174,13 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
   const folders = members.length > 0 && (waiting || known.length === 0 || (merged.length === 0 && unanswered.length > 0)) ? null : merged;
   const loadError = members.length > 0 && !waiting && known.length === 0 && lists.every((list) => list === 'nothing');
 
+  return { folders, loadError, unanswered };
+}
+
+function useTrackNewFolder(
+  rowId: string, members: readonly string[], readings: readonly Reading<ProjectFolder[]>[],
+  layout: Reading<(number | null)[]>, layoutArgs: [string, string], setFresh: (id: string) => void,
+): void {
   // A folder new in a member's answer (attached elsewhere, by an agent, undone) is the fresh one.
   const answered = readings.map((reading) => (reading.state === 'value' ? reading.value : null));
   const seen = useRef<{ rowId: string; members: Map<string, ProjectFolder[] | null> } | null>(null);
@@ -217,17 +206,9 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
       setFresh(newest.workspaceId);
     }
   });
+}
 
-  // The choice lives in the module: it outlives a remount.
-  const [, setChoice] = useState(0);
-  const choose = useCallback(
-    (workspaceId: string) => {
-      folderChoice.set(rowId, workspaceId);
-      setChoice((n) => n + 1);
-    },
-    [rowId]
-  );
-
+function useProjectFolderActions(rowId: string, members: readonly string[], setFresh: (id: string | undefined) => void) {
   const attach = useCallback(
     async (projectId: string, path: string): Promise<AttachResult> => {
       try {
@@ -243,7 +224,7 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
         return { ok: false, error: { type: 'rpc-failed', message: error instanceof Error ? error.message : String(error) } };
       }
     },
-    [rowId, members]
+    [rowId, members, setFresh]
   );
 
   const detach = useCallback(
@@ -259,8 +240,58 @@ export function useProjectFolders(rowId: string, memberIds: readonly string[] = 
       await projectFolders.refresh(folder.projectId);
       return true;
     },
-    [rowId, members]
+    [rowId, members, setFresh]
   );
+
+  return { attach, detach };
+}
+
+/**
+ * @param rowId 代表这个项目的那一行(侧栏那一行)的本地项目 id
+ * @param memberIds 这个项目在各台机器上的本地项目(含 rowId;没合并就只有它)
+ */
+export function useProjectFolders(rowId: string, memberIds: readonly string[] = [rowId]): ProjectFoldersState {
+  const membersKey = memberIds.join('\u0000');
+  const members = useMemo(() => membersKey ? [...new Set(membersKey.split('\u0000'))] : [], [membersKey]);
+  const readings = useReplicas(projectFolders, members.map((id) => [id] as [string]));
+  const layoutArgs: [string, string] = [rowId, membersHash(members)];
+  const layout = useReplica(projectFolderLayout, layoutArgs, { read: false });
+  const [fresh, setFresh] = useState<string | undefined>(() => freshFolders.get(rowId));
+  const [late, setLate] = useState(false);
+  const [asked, setAsked] = useState(0);
+  const askAgain = useCallback((ids: readonly string[]) => {
+    setAsked((n) => n + 1);
+    for (const id of ids) void projectFolders.refresh(id);
+  }, []);
+
+  const connectionKey = projectFolderConnectionKey(members);
+  const firstConnection = useRef(connectionKey);
+  useEffect(() => {
+    if (firstConnection.current === connectionKey) return;
+    firstConnection.current = connectionKey;
+    askAgain(members);
+  }, [connectionKey, members, askAgain]);
+
+  useFolderReadDeadline(rowId, membersKey, asked, readings, setLate);
+
+  // 换了项目:「刚挂上」跟着换成那个项目的(❌ 把上一个项目的那张带过来)。
+  useEffect(() => setFresh(freshFolders.get(rowId)), [rowId]);
+
+  const { folders, loadError, unanswered } = projectFolderPanelState(members, readings, layout, late);
+
+  useTrackNewFolder(rowId, members, readings, layout, layoutArgs, setFresh);
+
+  // The choice lives in the module: it outlives a remount.
+  const [, setChoice] = useState(0);
+  const choose = useCallback(
+    (workspaceId: string) => {
+      folderChoice.set(rowId, workspaceId);
+      setChoice((n) => n + 1);
+    },
+    [rowId]
+  );
+
+  const { attach, detach } = useProjectFolderActions(rowId, members, setFresh);
 
   return {
     folders,
