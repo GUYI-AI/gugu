@@ -6,7 +6,7 @@ import {
   type ExtensionBridgeResponse,
 } from '@shared/extensions/bridge-protocol';
 import type { DispatchAsk } from '@shared/extensions/app-dispatch-core';
-import type { ExtensionCapability } from '@shared/extensions/manifest';
+import type { AgentReach, ExtensionCapability } from '@shared/extensions/manifest';
 import type { ExtensionHostAction } from '@shared/extensions/host-actions';
 import type { LinkOpenOutcome } from '@shared/extensions/open-link';
 import type { BridgeCaller } from './extension-bridge-types';
@@ -49,6 +49,19 @@ const hooks = vi.hoisted(() => ({
   members: vi.fn(),
   pick: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
+  linkTo: vi.fn(),
+  enabled: true,
+  reach: 'own' as AgentReach,
+  taskProject: vi.fn(),
+  openTaskPages: vi.fn(),
+  credentials: { request: vi.fn(), choose: vi.fn() },
+  bindings: {
+    get: vi.fn(), list: vi.fn(), read: vi.fn(), surface: vi.fn(), panel: vi.fn(),
+    schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
+  },
+  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
+  notify: vi.fn(),
+  contextMenu: vi.fn(),
   chatList: vi.fn(),
   history: vi.fn(),
   search: vi.fn(),
@@ -75,6 +88,7 @@ const hooks = vi.hoisted(() => ({
     replaceAppFile: vi.fn(), appFilesCanDelete: vi.fn(), appFileVersions: vi.fn(), readAppFileVersion: vi.fn(),
     readAppFileText: vi.fn(), pickFilesToUpload: vi.fn(), uploadAppFiles: vi.fn(),
     downloadAppFile: vi.fn(), forwardTargets: vi.fn(), messageToShow: vi.fn(),
+    mayOpen: vi.fn(), openWithTarget: vi.fn(), openerChoice: vi.fn(), ownTabChoice: vi.fn(),
   },
 }));
 
@@ -98,6 +112,8 @@ vi.mock('./extensions-root', () => ({
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
+    isEnabled: () => hooks.enabled,
+    agentReach: () => hooks.reach,
   }),
 }));
 vi.mock('./app-files', async (load) => ({
@@ -117,7 +133,30 @@ vi.mock('./extension-bridge-relay', async (load) => ({
   ...await load<typeof import('./extension-bridge-relay')>(),
   pickDispatchTarget: hooks.pick,
 }));
-vi.mock('./gugu-links', () => ({ openLink: hooks.link }));
+vi.mock('./gugu-links', () => ({ openLink: hooks.link, linkTo: hooks.linkTo }));
+vi.mock('./projection-task', () => ({ projectionTaskProject: hooks.taskProject }));
+vi.mock('../sessions/session-orchestration', () => ({ openTaskPagesOfApp: hooks.openTaskPages }));
+vi.mock('./app-credentials-instance', () => ({ appCredentials: hooks.credentials }));
+vi.mock('./app-unread-bindings', () => ({
+  appUnreadBinding: hooks.bindings.get,
+  appBindingList: hooks.bindings.list,
+  appBindingRead: hooks.bindings.read,
+  appBindingSurface: hooks.bindings.surface,
+  setBindingSurfacePanel: hooks.bindings.panel,
+}));
+vi.mock('./app-bound-schedules', () => ({
+  appBoundSchedules: hooks.bindings.schedules,
+  appBoundScheduleControl: hooks.bindings.control,
+  watchBoundSchedules: hooks.bindings.watch,
+}));
+vi.mock('./extension-agents', () => ({
+  visibleAgentsForExtension: hooks.agents.visible,
+  listAgentsForExtension: hooks.agents.list,
+  readAgentHistoryForExtension: hooks.agents.readHistory,
+  stopAgentForExtension: hooks.agents.stop,
+}));
+vi.mock('./extension-notifications', () => ({ showExtensionNotification: hooks.notify }));
+vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
 }));
@@ -172,6 +211,9 @@ beforeEach(() => {
   hooks.capabilities.clear();
   hooks.apiVersion = 26;
   hooks.background = true;
+  hooks.enabled = true;
+  hooks.reach = 'own';
+  deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
@@ -292,6 +334,197 @@ describe('dispatch at the App host boundary', () => {
 });
 
 describe('extension host method routing', () => {
+  it('delivers the task shortcut to the task bound at the time of the click', async () => {
+    hooks.capabilities.add('agents:tools');
+    await bind(PAGE, { workspace: sessionWorkspace(SESSION) });
+    expect(await call(PAGE, 'taskMessage', { intent: 'pause' }, true)).toEqual(ok());
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sessionId: SESSION, embedderId: WINDOW }),
+      { kind: 'taskMessage', text: 'Please pause.' },
+    );
+    hooks.enabled = false;
+    expect(await call(PAGE, 'taskMessage', { intent: 'continue' }, true)).toMatchObject({ ok: false });
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the calling program’s task pages and checks the grant after finding the project', async () => {
+    hooks.capabilities.add('agents:tools');
+    const signal = new AbortController().signal;
+    const caller = { ...program, callingSession: SESSION, signal };
+    hooks.taskProject.mockResolvedValueOnce('notes-project');
+    hooks.openTaskPages.mockResolvedValueOnce(['notes']);
+    expect(await answerCall(caller, 'showTaskPages', {})).toEqual(ok(['notes']));
+    expect(hooks.taskProject).toHaveBeenCalledExactlyOnceWith(SESSION);
+    expect(hooks.openTaskPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
+
+    hooks.taskProject.mockImplementationOnce(async () => {
+      hooks.enabled = false;
+      return 'notes-project';
+    });
+    expect(await answerCall(caller, 'showTaskPages', {})).toMatchObject({ ok: false });
+    expect(hooks.openTaskPages).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates the bound window’s tab state and only displays errors there', async () => {
+    await bind();
+    await bind(CHECK_PAGE);
+    deliver.mockClear();
+    expect(await call(PAGE, 'setTabTitle', { title: '  Meeting notes  ' })).toEqual(ok());
+    expect(await call(PAGE, 'setTabBadge', { badge: '123456789' })).toEqual(ok());
+    expect(await call(PAGE, 'setTabDirty', { tabId: 'notes', dirty: true })).toEqual(ok());
+    expect(await call(PAGE, 'setTabDirty', { tabId: 'notes', dirty: 'yes' })).toMatchObject({ ok: false });
+    expect(await call(PAGE, 'reportError', { level: 'hint', message: 'Optional field' })).toEqual(ok());
+    expect(await call(PAGE, 'reportError', { message: 'Cannot load notes' })).toEqual(ok());
+    expect(await call(CHECK_PAGE, 'setTabTitle', { title: 'No window' })).toEqual(ok());
+    expect(await call(PAGE, 'ready')).toEqual(ok());
+    expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
+      { kind: 'setTabTitle', title: 'Meeting notes' },
+      { kind: 'setTabBadge', badge: '12345678' },
+      { kind: 'setTabDirty', tabId: 'notes', dirty: true, webContentsId: PAGE },
+      { kind: 'reportError', message: 'Cannot load notes' },
+    ]);
+  });
+
+  it.each([
+    ['bindingsGet', 'chat:unread', hooks.bindings.get],
+    ['bindingsList', 'chat:files', hooks.bindings.list],
+    ['bindingsRead', 'chat:files', hooks.bindings.read],
+    ['bindingsSchedules', 'chat:schedules', hooks.bindings.schedules],
+    ['bindingsScheduleControl', 'chat:schedules:control', hooks.bindings.control],
+  ] as const)('%s forwards the App identity and arguments', async (method, capability, handler) => {
+    hooks.capabilities.add(capability);
+    await bind();
+    const args = { name: 'notes' };
+    const receipt = { method };
+    handler.mockResolvedValueOnce(receipt);
+    expect(await call(PAGE, method, args, true)).toEqual(ok(receipt));
+    expect(handler).toHaveBeenCalledExactlyOnceWith(APP, args);
+  });
+
+  it('routes conversation panel changes to the window drawing the binding', async () => {
+    hooks.capabilities.add('chat:surface');
+    await bind();
+    const args = { name: 'notes', collapsed: true };
+    hooks.bindings.surface.mockResolvedValueOnce({ name: 'notes' });
+    hooks.bindings.panel.mockImplementationOnce(async (_app, _page, _args, setPanel) => {
+      await setPanel(true);
+      return { collapsed: true };
+    });
+    expect(await call(PAGE, 'bindingsSurface', args)).toEqual(ok({ name: 'notes' }));
+    expect(hooks.bindings.surface).toHaveBeenCalledExactlyOnceWith(APP, expect.objectContaining({ embedderId: WINDOW }), args);
+    expect(await call(PAGE, 'bindingsSurfacePanel', args)).toEqual(ok({ collapsed: true }));
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ embedderId: WINDOW }), {
+      kind: 'conversationPanel', collapsed: true,
+    });
+  });
+
+  it('delivers schedule changes only through the calling page’s active watch', async () => {
+    hooks.capabilities.add('chat:schedules');
+    await bind();
+    const stop = vi.fn();
+    hooks.bindings.watch.mockImplementationOnce(async (_extension, _binding, hear) => {
+      hear();
+      return stop;
+    });
+    const args = { name: 'notes' };
+    expect(await call(PAGE, 'bindingsSchedulesWatch', args)).toEqual(ok());
+    expect(await call(PAGE, 'bindingsSchedulesWatch', args)).toEqual(ok());
+    expect(hooks.bindings.watch).toHaveBeenCalledExactlyOnceWith(APP, args, expect.any(Function), expect.any(Function));
+    expect(contents.get(PAGE)!.send).toHaveBeenCalledWith(expect.any(String), { type: 'schedulesChanged', binding: 'notes' });
+    expect(await call(PAGE, 'bindingsSchedulesWatch', { ...args, on: false })).toEqual(ok());
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes credential requests to the vault with the page’s App identity', async () => {
+    await bind();
+    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    const args = { name: 'workspace' };
+    hooks.credentials.request.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
+    hooks.credentials.choose.mockResolvedValueOnce('notes-vault');
+    expect(await call(PAGE, 'credentialsRead', args)).toEqual(ok(null));
+    expect(await call(PAGE, 'credentialsWrite', args, true)).toEqual(ok(true));
+    expect(hooks.credentials.request.mock.calls).toEqual([[APP, args, false], [APP, args, true]]);
+    expect(await call(PAGE, 'credentialsChoose', args, true)).toEqual(ok('notes-vault'));
+    expect(hooks.credentials.choose).toHaveBeenCalledExactlyOnceWith(APP, 'Notebook', args, expect.objectContaining({ embedderId: WINDOW }));
+    expect(await call(CHECK_PAGE, 'credentialsRead', args)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(CHECK_PAGE, 'credentialsChoose', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(hooks.credentials.request).toHaveBeenCalledTimes(2);
+    expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the host picker’s chosen agent on the corresponding cloud write', async () => {
+    await bind();
+    const words = { title: 'Notes', subject: 'Choose an agent', body: 'For this workspace', action: 'Choose', search: 'Search', empty: 'No agents' };
+    const args = { ...words, write: { name: 'setNotesAgent', args: { workspace: 'notes' }, agent: 'author' } };
+    hooks.pick.mockResolvedValueOnce({ to: { agent: `user:${AGENT}` }, visible: false, text: '' });
+    hooks.cloudWrite.mockResolvedValueOnce('saved');
+    expect(await call(PAGE, 'pickAgent', args, true)).toEqual(ok({ agent: `user:${AGENT}`, written: 'saved' }));
+    expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, expect.objectContaining({ offers: ['my-agent'], pick: words }));
+    expect(hooks.cloudWrite).toHaveBeenCalledExactlyOnceWith({ id: APP, origin: 'market' }, 'setNotesAgent', { workspace: 'notes', author: AGENT });
+  });
+
+  it('reads chat members as the page’s App agent', async () => {
+    hooks.capabilities.add('chat:read');
+    await bind(CHECK_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    hooks.members.mockClear();
+    expect(await call(CHECK_PAGE, 'chatsMembers', { chat: CHAT })).toEqual(ok({ members: [member] }));
+    expect(hooks.members).toHaveBeenCalledExactlyOnceWith(CHAT, { asAgent: AGENT });
+  });
+
+  it('keeps history cursors and the visible agent set intact across the bridge', async () => {
+    hooks.capabilities.add('agents:history');
+    const visibleAgents = new Set([`user:${AGENT}`]);
+    hooks.agents.visible.mockResolvedValue(visibleAgents);
+    hooks.agents.readHistory.mockResolvedValueOnce({ messages: [] });
+    const args = { agentId: `user:${AGENT}`, before: 0 };
+    expect(await answerCall(program, 'readAgentHistory', args)).toEqual(ok({ messages: [] }));
+    expect(hooks.agents.visible).toHaveBeenCalledExactlyOnceWith({ scope: 'own', extensionId: APP });
+    expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
+    expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns agent rows or the observation report requested by the caller', async () => {
+    hooks.capabilities.add('agents:read');
+    const agents = [{ agentId: `user:${AGENT}`, deviceId: null }];
+    const unreached = [{ deviceId: 'other', why: 'unavailable' }];
+    hooks.agents.list.mockResolvedValue({ agents, unreached });
+    expect(await answerCall(program, 'listAgents', {})).toEqual(ok(agents));
+    expect(await answerCall(program, 'listAgents', { report: true })).toMatchObject(ok({
+      agents: [{ ...agents[0], statusFrom: 'this_machine' }], unreached,
+    }));
+    expect(hooks.agents.list).toHaveBeenCalledWith({ scope: 'own', extensionId: APP });
+  });
+
+  it('hands a stop to the local agent service only for a visible local agent', async () => {
+    hooks.capabilities.add('agents:control');
+    const caller = { ...program, callingSession: SESSION };
+    const agentId = `user:${AGENT}`;
+    const visibleAgents = new Set([agentId]);
+    hooks.agents.visible.mockResolvedValue(visibleAgents);
+    expect(await answerCall(caller, 'stopAgent', { agentId })).toEqual(ok());
+    expect(hooks.agents.stop).toHaveBeenCalledExactlyOnceWith({ agentId, visibleAgents, bySession: undefined });
+    hooks.reach = 'all-machines';
+    expect(await answerCall(caller, 'stopAgent', { agentId: 'remote-agent' })).toMatchObject({ ok: false });
+    expect(hooks.agents.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards notifications, typed links and App menu actions at their host boundaries', async () => {
+    hooks.capabilities.add('notifications');
+    await bind();
+    const request = { title: 'Notes ready' };
+    hooks.notify.mockResolvedValueOnce({ shown: true });
+    expect(await answerCall(program, 'notify', request)).toEqual(ok({ shown: true }));
+    expect(hooks.notify).toHaveBeenCalledExactlyOnceWith({ extensionId: APP, request });
+    hooks.linkTo.mockResolvedValueOnce('https://example.test/chat');
+    expect(await call(PAGE, 'linkTo', { kind: 'chat', chat: CHAT, external: true })).toEqual(ok('https://example.test/chat'));
+    expect(hooks.linkTo).toHaveBeenCalledExactlyOnceWith({ kind: 'chat', chatId: CHAT }, true);
+    const menu = { x: 10, y: 20, items: [{ id: 'apply', label: 'Apply' }] };
+    hooks.contextMenu.mockResolvedValueOnce('apply');
+    expect(await call(PAGE, 'showContextMenu', menu, true)).toEqual(ok('apply'));
+    expect(hooks.contextMenu).toHaveBeenCalledExactlyOnceWith(PAGE, menu);
+  });
+
   it.each([
     ['projectionMediaOpen', { sourceId: 'source' }, hooks.projection.acquire, ['source']],
     ['projectionMediaAnswer', { id: 'projection', sdp: 'answer' }, hooks.projection.answer, [{ id: 'projection', sdp: 'answer' }]],
@@ -577,5 +810,54 @@ describe('extension file verb routing', () => {
       { kind: 'forwardFiles', detail: forward },
       { kind: 'showMessage', detail: target },
     ]);
+  });
+
+  it('routes folder opens and chat links to the calling page’s window', async () => {
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, workspace: sessionWorkspace(SESSION) });
+    const ref = { chat: CHAT, id: 'notes-file' };
+    expect(await call(PAGE, 'filesOpenWith', { ref: { folder: 'Meeting' } }, true)).toEqual(ok());
+    expect(await call(PAGE, 'filesOpenWith', { ref, intent: 'newTab', viewState: { line: 6 } }, true)).toEqual(ok());
+    expect(hooks.files.mayOpen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pageId: PAGE }), ref.id);
+    expect(hooks.files.openWithTarget).not.toHaveBeenCalled();
+    expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
+      { kind: 'openSessionFolder', folder: 'Meeting' },
+      { kind: 'openChatFile', chatId: CHAT, itemId: ref.id, intent: 'newTab', viewState: { line: 6 } },
+    ]);
+  });
+
+  it('uses the chosen opener for a chat file and the task action for a working-copy file', async () => {
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, workspace: sessionWorkspace(SESSION) });
+    const chatRef = { chat: CHAT, id: 'notes-file' };
+    const taskRef = { workspace: sessionWorkspace(SESSION), name: 'notes.txt' };
+    const chatFile = { chatId: CHAT, itemId: chatRef.id, typedName: 'notes.txt' };
+    const taskFile = { sessionId: SESSION, path: '/notes/notes.txt' };
+    const choice = { candidates: [] };
+    hooks.files.openWithTarget
+      .mockResolvedValueOnce({ kind: 'chat', target: chatFile })
+      .mockResolvedValueOnce({ kind: 'session', target: taskFile })
+      .mockResolvedValueOnce({ kind: 'peek', target: taskFile })
+      .mockResolvedValueOnce({ kind: 'session', target: taskFile });
+    hooks.files.openerChoice.mockReturnValueOnce(choice);
+    expect(await call(PAGE, 'filesOpenWith', { ref: chatRef, ask: true }, true)).toEqual(ok());
+    expect(hooks.files.openerChoice).toHaveBeenCalledExactlyOnceWith('notes.txt', true);
+    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef }, true)).toEqual(ok());
+    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef, peek: true }, true)).toEqual(ok());
+    expect(await call(PAGE, 'filesOpenWith', { ref: taskRef, tab: 'notes' }, true)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(deliver.mock.calls.map(([, action]) => action)).toEqual([
+      { kind: 'openWith', detail: { ...chatFile, choice, intent: 'navigate' } },
+      { kind: 'openSessionFile', ...taskFile, intent: 'navigate' },
+      { kind: 'peek', target: taskFile },
+    ]);
+  });
+
+  it('starts and removes a chat file watch using the caller’s subscription id', async () => {
+    hooks.capabilities.add('files:read');
+    await bind(PAGE, { resourceChat: CHAT });
+    const args = { watchId: 'notes-watch', place: { chat: CHAT, folder: 'Meeting' } };
+    expect(await call(PAGE, 'filesWatch', { place: args.place })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await call(PAGE, 'filesWatch', args)).toEqual(ok());
+    expect(await call(PAGE, 'filesWatch', args)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await call(PAGE, 'filesWatch', { ...args, on: false })).toEqual(ok());
+    expect(await call(PAGE, 'filesWatch', args)).toEqual(ok());
   });
 });
