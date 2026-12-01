@@ -12,8 +12,6 @@ import { cancelComposerVerb, taskDispatchDraftKey } from '@renderer/features/ses
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { auxWindows, type TabWindowHome } from './aux-windows';
-import { applyHistoryEntry } from '@renderer/lib/components/nav-buttons';
-import type { HistoryEntry } from '@renderer/lib/stores/navigation-history-store';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
@@ -486,17 +484,9 @@ export function takeAppOffScreen(tabKind: string): void {
 
 // ── 单独成窗(spec session-page「一屏几块」:一整块、一个 App 都能单独成窗;窗口怎么叠交给系统) ──
 
-/** 主窗那屏只剩开去窗里的这条会话:回到它之前看的那一步(标题栏 ← 同一条历史);退无可退回首页。 */
-function backPastSession(sessionId: string): void {
-  const aboutIt = (entry: HistoryEntry) => entry.kind === 'tab'
-    ? entry.sessionId === sessionId
-    : entry.viewId === 'session' && (entry.params as { sessionId?: string }).sessionId === sessionId;
-  if (!appState.history.backTo((entry) => !aboutIt(entry), applyHistoryEntry)) appState.navigation.navigate('home');
-}
-
 /**
  * 在新窗口打开(⋮⋮ 右键、App 页签右键、左栏 App 右键、双击左栏一行、详情那一格、拖到窗口外):从这屏拿走 —— 那块收掉;
- * 它是屏上唯一一块,主窗回到之前看的(导航历史后退,跳过还是它的那几步;退无可退回首页),❌ 留一句占位 —— 再开一扇窗装它。
+ * 它是屏上唯一一块,主窗摆回这屏之前看的那一样(screenLayout.previous;没有就回首页),❌ 留一句占位 —— 再开一扇窗装它。
  * 已经在窗里 = 把那扇窗提到前面。
  * `at`:拖到窗口外松手的那一点(屏幕坐标),新窗开在那里。
  */
@@ -516,7 +506,11 @@ export function openInWindow(content: WindowableContent, at?: { screenX: number;
     if (screenLayout.order.length > 1) closeScreenBlock(blockId);
     else {
       screenLayout.forgetSession(content.sessionId);
-      backPastSession(content.sessionId);
+      const previous = screenLayout.previous;
+      if (previous && contentKey(previous) !== contentKey(content) && !auxWindows.windowOf(previous)) {
+        showUnderEntry(previous);
+        followFocus();
+      } else appState.navigation.navigate('home');
     }
   }
   auxWindows.add(content, at);
@@ -540,9 +534,10 @@ export function windowClosed(windowId: string): void {
 export function windowFocused(windowId: string): void {
   if (auxWindows.focusedWindowId === windowId) return;
   auxWindows.setFocused(windowId);
-  // 装一枚页签的窗拿到焦点:导航不动(❌ 为它把那条会话摆上这屏)。
+  // 装一枚页签的窗拿到焦点:导航不动(❌ 为它把那条会话摆上这屏)。主窗这屏空着(看的是首页这类页)也不动:导航指向
+  // 窗里那条会话会把主窗换成一张空的会话页,而主窗该照旧是它之前看的(单独成窗不留占位,刘威、yangchichi 12-01)。
   const content = auxWindows.windows.get(windowId)?.content;
-  if (content?.kind === 'session') appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
+  if (content?.kind === 'session' && screenLayout.layout) appState.navigation.navigate('session', { projectId: content.projectId, sessionId: content.sessionId });
 }
 
 /** 这条会话没了(归档、删除):它那块收掉,导航跟到还在屏上的那块。返回它是不是屏上唯一一块(那时由调用方带人离开)。 */

@@ -104,6 +104,11 @@ export class ScreenLayoutStore {
   entry: string | null = null;
   /** 正在打开的这一样算在哪一行入口下(withinEntry:这屏的入口;openUnder:话题算它的群),不另起入口。 */
   private under: string | null = null;
+  /**
+   * 这屏被换掉之前正看着的那一样(show / showRoot 换屏时记下):开去窗里的那块是屏上唯一一块时,主窗摆回它
+   * (screen-layout-actions openInWindow)。一屏单块不进 parked(它就是入口),只有这里记着它。
+   */
+  previous: ScreenBlockContent | null = null;
 
   constructor() {
     makeObservable(this, {
@@ -262,6 +267,7 @@ export class ScreenLayoutStore {
       this.focus(at);
       return;
     }
+    this.notePrevious();
     const key = contentKey(content);
     // 从这屏里面点开的:换掉这屏,入口不变(只有一块的那屏就是入口的一步,不另记)。
     const entry = this.currentEntry;
@@ -306,12 +312,18 @@ export class ScreenLayoutStore {
       this.entry = key;
       return this.focus(at);
     }
+    this.notePrevious();
     if (this.entry === key && this.order.length < 2) this.clearScreen();
     else {
       if (this.entry === key) this.entry = null;
       this.park();
     }
     this.showAlone(target, key);
+  }
+
+  private notePrevious(): void {
+    const focused = this.focusedBlockId ? this.blocks.get(this.focusedBlockId) : undefined;
+    if (focused) this.previous = focused;
   }
 
   /** 这屏的入口:记着的那一行;没记(存下来的旧摆法读回、一屏多块拆剩一块)的一块屏 = 那一块自己。 */
@@ -417,6 +429,7 @@ export class ScreenLayoutStore {
 
   /** 这样东西没了(会话归档删除、App 停用、项目删除):它那块收掉(收起来的组里也一样);是屏上唯一一块就整屏清空。 */
   forgetContent(content: ScreenBlockContent): void {
+    if (this.previous && sameContent(this.previous, content)) this.previous = null;
     const at = this.blockOf(content);
     if (at) this.forget(at);
     else this.release(content);
