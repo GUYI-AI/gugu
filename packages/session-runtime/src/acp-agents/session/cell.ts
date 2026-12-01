@@ -89,6 +89,7 @@ export interface AcpChatHistory {
 }
 
 type ConfigDimension = 'model' | 'effort' | 'fast';
+type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
 export class SessionCell {
   private readonly promptEchoes = new PromptEchoes();
@@ -1538,7 +1539,7 @@ export class SessionCell {
   }
 
   /** agent 停下:转录里开着的那一组按结局收口,状态回到 ready(抽干队列)。 */
-  private endWork(outcome: TranscriptTurnOutcome, opts?: { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: Result<SessionPromptResult, AcpSendPromptError> }): boolean {
+  private endWork(outcome: TranscriptTurnOutcome, opts?: EndWorkOptions): boolean {
     if (outcome.kind === 'cancelled' || outcome.kind === 'error') this.nativeAdmissionGeneration += 1;
     const working = this.machine.isWorking;
     if (!working && this.transcript.activeTurn === null) {
@@ -1564,6 +1565,16 @@ export class SessionCell {
     this.resolveActiveTurnCompletion = null;
     this.closeTurnCompletion();
     this.queuedTurnFence = false;
+    this.finishForegroundDispatch(outcome, working, opts, resolve);
+    return true;
+  }
+
+  private finishForegroundDispatch(
+    outcome: TranscriptTurnOutcome,
+    working: boolean,
+    opts: EndWorkOptions | undefined,
+    resolve: ((result: PromptResult) => void) | null,
+  ): void {
     try {
       // 正在关:这时出队的那一句只会被 `sendPromptInternal` 以「Session is closing」拒掉,而出队已经把它从队列里拿走了
       // ⇒ 人排的话凭空没了(2026-10-28 07:34:06)。关的时候不出队,队列原样留给关闭那一侧决定去留。
@@ -1573,14 +1584,17 @@ export class SessionCell {
       // Commands can finish without ever reporting running. Their explicit completion releases
       // the same lane; WorkEnded in ready records the outcome but does not itself drain it.
       if (!working && opts?.dequeueQueuedPrompt !== false) this.releaseDispatch();
-      resolve?.(opts?.result ?? (outcome.kind === 'error'
-        ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
-        : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false })));
+      resolve?.(opts?.result ?? this.foregroundWorkResult(outcome));
     } catch (error) {
       this.deps.logger.error('SessionCell: queued dispatch failed', { sessionId: this.sessionId, error });
       resolve?.(acpErr.promptFailed(toSerializedError(error)));
     }
-    return true;
+  }
+
+  private foregroundWorkResult(outcome: TranscriptTurnOutcome): PromptResult {
+    return outcome.kind === 'error'
+      ? acpErr.promptFailed({ name: 'ForegroundError', message: outcome.detail ?? outcome.reason ?? 'Foreground failed' })
+      : outcome.kind === 'cancelled' && this.closeRequested ? cancelledPromptResult(this.sessionId) : ok({ queued: false });
   }
 
   /**
@@ -1704,55 +1718,57 @@ export class SessionCell {
       lastCommittedReason:
         (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason ?? null,
     });
-    if (abnormal) {
-      // A provider exit during an active turn is an abnormal terminal boundary. Settle the
-      // transcript before closing the machine so the failed turn and queued prompts remain visible.
-      if (this.machine.isWorking || this.transcript.activeTurn) {
-        this.endWork(
-          classifyTurnFailure({ at: 'process-exit', exit }).outcome,
-          { dequeueQueuedPrompt: false },
-        );
-      } else {
-        // ⚠️ **这一支才是常态,别把它当边角料。** 连接塌掉的顺序是:stdout 先 EOF ⇒ SDK 把在飞的
-        // `session/prompt` 用一句 `ACP connection closed` 拒掉 ⇒ 我们据此把那一轮落成
-        // `prompt_failed` ⇒ **毫秒之后**才轮到进程的 exit 事件。于是等我们知道"引擎死了、
-        // 退出码是多少"的时候,那一轮已经落定了 —— 真机实测(mac1 2026-09-20,回合中途 kill -9)
-        // 就是这个时序:屏幕上留下的是「这条指令没能送达」,而指令其实送达了。
-        // ⇒ 同一件事在更外一层边界上被重新认识,改口(守卫见 reducer 的 `turn_outcome_superseded`)。
-        // ⚠️ **只改口那条暂定的。** provider 真说过话的那一条(网关 4xx、适配器拒收)
-        // 是 final —— 它带着上游 message 与 request id,而那正是 #5858 要救的东西;
-        // 「失败一轮 → 用户关掉会话 → 引擎退出」是最常见的收尾路径之一,
-        // 早一版的时间窗守卫会在那里把它抹掉,连 #4875 ② 一起退回去。
-        if (this.lastFailureProvisional) {
-          this.lastFailureProvisional = false;
-          const prior = this.transcript.history.at(-1)?.outcome;
-          this.transcript.supersedeLastTurnOutcome(
-            classifyTurnFailure({
-              at: 'process-exit',
-              exit,
-              ...(prior?.kind === 'error' && prior.detail ? { priorDetail: prior.detail } : {}),
-            }).outcome,
-          );
-          this.emitTranscriptChanged();
-          // 改口到底落没落地 —— ❌ 不靠「我调过那个方法了」当读数。
-          this.deps.logger.info('SessionCell: turn outcome superseded', {
-            sessionId: this.sessionId,
-            nowReason:
-              (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason
-              ?? null,
-            nowDetail:
-              (this.transcript.history.at(-1)?.outcome as { detail?: string } | undefined)?.detail
-              ?? null,
-          });
-        }
-      }
-    }
+    if (abnormal) this.settleAbnormalExit(exit);
     for (const [id, request] of this.requests) request.completion.resolve(!abnormal
       ? cancelledPromptResult(this.sessionId, id)
       : acpErr.promptFailed({ name: 'ConnectionClosed', message: 'ACP process closed' }));
     this.requests.clear();
     this.promptEchoes.clear();
     this.applyEvent({ type: 'ProcessClosed', exit, abnormal });
+  }
+
+  private settleAbnormalExit(exit: AdapterExit): void {
+    // A provider exit during an active turn is an abnormal terminal boundary. Settle the
+    // transcript before closing the machine so the failed turn and queued prompts remain visible.
+    if (this.machine.isWorking || this.transcript.activeTurn) {
+      this.endWork(
+        classifyTurnFailure({ at: 'process-exit', exit }).outcome,
+        { dequeueQueuedPrompt: false },
+      );
+    } else {
+      // ⚠️ **这一支才是常态,别把它当边角料。** 连接塌掉的顺序是:stdout 先 EOF ⇒ SDK 把在飞的
+      // `session/prompt` 用一句 `ACP connection closed` 拒掉 ⇒ 我们据此把那一轮落成
+      // `prompt_failed` ⇒ **毫秒之后**才轮到进程的 exit 事件。于是等我们知道"引擎死了、
+      // 退出码是多少"的时候,那一轮已经落定了 —— 真机实测(mac1 2026-09-20,回合中途 kill -9)
+      // 就是这个时序:屏幕上留下的是「这条指令没能送达」,而指令其实送达了。
+      // ⇒ 同一件事在更外一层边界上被重新认识,改口(守卫见 reducer 的 `turn_outcome_superseded`)。
+      // ⚠️ **只改口那条暂定的。** provider 真说过话的那一条(网关 4xx、适配器拒收)
+      // 是 final —— 它带着上游 message 与 request id,而那正是 #5858 要救的东西;
+      // 「失败一轮 → 用户关掉会话 → 引擎退出」是最常见的收尾路径之一,
+      // 早一版的时间窗守卫会在那里把它抹掉,连 #4875 ② 一起退回去。
+      if (this.lastFailureProvisional) {
+        this.lastFailureProvisional = false;
+        const prior = this.transcript.history.at(-1)?.outcome;
+        this.transcript.supersedeLastTurnOutcome(
+          classifyTurnFailure({
+            at: 'process-exit',
+            exit,
+            ...(prior?.kind === 'error' && prior.detail ? { priorDetail: prior.detail } : {}),
+          }).outcome,
+        );
+        this.emitTranscriptChanged();
+        // 改口到底落没落地 —— ❌ 不靠「我调过那个方法了」当读数。
+        this.deps.logger.info('SessionCell: turn outcome superseded', {
+          sessionId: this.sessionId,
+          nowReason:
+            (this.transcript.history.at(-1)?.outcome as { reason?: string } | undefined)?.reason
+            ?? null,
+          nowDetail:
+            (this.transcript.history.at(-1)?.outcome as { detail?: string } | undefined)?.detail
+            ?? null,
+        });
+      }
+    }
   }
 
   dispose(): void {

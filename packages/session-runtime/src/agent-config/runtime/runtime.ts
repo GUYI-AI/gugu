@@ -194,7 +194,7 @@ export class AgentConfigRuntime {
     // 计时按这个进程问到它的时刻,不按厂商给的 readAt;到期本身不触发查询,下次打开才查。
     const fresh = this.lastUsage.get(usageKey);
     const fetchedAt = this.usageFetchedAt.get(usageKey);
-    if (!force && fresh?.kind === 'windows' && fetchedAt !== undefined && Date.now() - fetchedAt < USAGE_REUSE_MS) {
+    if (isReusableUsage(force, fresh, fetchedAt)) {
       return ok(mark(fresh));
     }
     const pendingKey = `${usageKey}\u0000${revision}`;
@@ -217,9 +217,8 @@ export class AgentConfigRuntime {
     const reading: SubscriptionUsageReading = result.success ? result.data
       : { kind: 'unavailable', reason: 'error', message: hostErrorMessage(result.error), readAt: Date.now() };
     const previous = this.lastUsage.get(usageKey);
-    if (reading.kind === 'unavailable' && reading.reason === 'error' && previous?.kind === 'windows') {
-      return ok(mark({ ...previous, refreshError: reading.message ?? '额度刷新失败。' }));
-    }
+    const kept = keptAfterRefreshError(reading, previous);
+    if (kept) return ok(mark(kept));
     this.lastUsage.set(usageKey, reading);
     if (reading.kind === 'windows') this.usageFetchedAt.set(usageKey, Date.now());
     else this.usageFetchedAt.delete(usageKey);
@@ -326,4 +325,24 @@ export class AgentConfigRuntime {
 function hostErrorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
   return JSON.stringify(error);
+}
+
+/** A successful reading this process fetched within `USAGE_REUSE_MS` is answered again without asking the vendor. */
+function isReusableUsage(
+  force: boolean,
+  fresh: SubscriptionUsageReading | undefined,
+  fetchedAt: number | undefined,
+): fresh is Extract<SubscriptionUsageReading, { kind: 'windows' }> {
+  return !force && fresh?.kind === 'windows' && fetchedAt !== undefined && Date.now() - fetchedAt < USAGE_REUSE_MS;
+}
+
+/** A failed refresh over earlier figures keeps those figures and carries the failure; otherwise `undefined`. */
+function keptAfterRefreshError(
+  reading: SubscriptionUsageReading,
+  previous: SubscriptionUsageReading | undefined,
+): SubscriptionUsageReading | undefined {
+  if (reading.kind === 'unavailable' && reading.reason === 'error' && previous?.kind === 'windows') {
+    return { ...previous, refreshError: reading.message ?? '额度刷新失败。' };
+  }
+  return undefined;
 }

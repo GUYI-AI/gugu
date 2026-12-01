@@ -286,6 +286,68 @@ export type HostDependencyManagerOptions = {
   readManagedVersion?: (path: string) => Promise<string | null>;
 };
 
+function ledgerAccessors(options: HostDependencyManagerOptions): {
+  getSelection: (depId: DependencyId) => Promise<HostDependencySelection | null>;
+  getLastCustom: (depId: DependencyId) => Promise<CustomTarget | null>;
+  getInstallRecord: (depId: DependencyId) => Promise<InstallRecord | null>;
+  setInstallRecord: (depId: DependencyId, record: InstallRecord | null) => Promise<void>;
+} {
+  const ledger = options.ledger;
+  return {
+    getSelection:
+      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null)),
+    getLastCustom:
+      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null)),
+    getInstallRecord:
+      ledger?.getInstallRecord.bind(ledger) ??
+      options.getInstallRecord ??
+      (() => Promise.resolve(null)),
+    setInstallRecord:
+      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve()),
+  };
+}
+
+function attributePendingInstall(
+  pending: PendingInstall,
+  installations: Installation[],
+): { installed: Installation | undefined; record: InstallRecord | null } {
+  // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
+  // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
+  const candidates = pending.method
+    ? installations.filter(
+        (i) =>
+          i.provenance.kind === pending.method &&
+          i.provenance.confidence === 'confirmed',
+      )
+    : [];
+  const targetCandidates = pending.targetRealpaths?.length
+    ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
+    : [];
+  const installed = pending.target
+    ? targetCandidates.find((i) => i.status === 'available')
+    : candidates.find((i) => i.isActive) ?? candidates[0];
+  const record: InstallRecord | null =
+    installed && (pending.method !== undefined || pending.registry !== null)
+      ? {
+          ...(pending.method ? { method: pending.method } : {}),
+          ...(pending.registry !== null ? { registry: pending.registry } : {}),
+          realpath: installed.realpath,
+          version: installed.version,
+        }
+      : null;
+  return { installed, record };
+}
+
+function knownMethodOption(
+  descriptor: DependencyDescriptor,
+  platform: Platform,
+  effectiveMethod: InstallMethod,
+  registry: string | undefined,
+): InstallOption | undefined {
+  return pickInstallOption(descriptor, platform, effectiveMethod, registry)
+    ?? descriptor.installCommands?.[platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+}
+
 /**
  * Portable dependency manager for a single host.
  * Responsible only for probing installed versions and running install/update/uninstall
@@ -344,17 +406,11 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     this.ctx = ctx;
     this.connectionId = options.connectionId;
     this.platform = options.platform ?? toPlatform(process.platform);
-    const ledger = options.ledger;
-    this.getSelection =
-      ledger?.getSelection.bind(ledger) ?? options.getSelection ?? (() => Promise.resolve(null));
-    this.getLastCustom =
-      ledger?.getLastCustom?.bind(ledger) ?? (() => Promise.resolve(null));
-    this.getInstallRecord =
-      ledger?.getInstallRecord.bind(ledger) ??
-      options.getInstallRecord ??
-      (() => Promise.resolve(null));
-    this.setInstallRecord =
-      ledger?.setInstallRecord.bind(ledger) ?? options.setInstallRecord ?? (() => Promise.resolve());
+    const accessors = ledgerAccessors(options);
+    this.getSelection = accessors.getSelection;
+    this.getLastCustom = accessors.getLastCustom;
+    this.getInstallRecord = accessors.getInstallRecord;
+    this.setInstallRecord = accessors.setInstallRecord;
     this.logger = options.logger ?? consoleLogger;
     this._dependencies = options.dependencies ?? [];
     this._getDependencyDescriptor =
@@ -760,30 +816,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     const pending = this.pendingInstall.get(id);
     if (pending !== undefined) {
       this.pendingInstall.delete(id);
-      // Attribute only to a package-manager target or a detector-confirmed installation. A PATH
-      // winner, and especially an unknown/inferred copy, is not evidence that this command wrote it.
-      const candidates = pending.method
-        ? installations.filter(
-            (i) =>
-              i.provenance.kind === pending.method &&
-              i.provenance.confidence === 'confirmed',
-          )
-        : [];
-      const targetCandidates = pending.targetRealpaths?.length
-        ? installations.filter((i) => pending.targetRealpaths!.includes(i.realpath))
-        : [];
-      const installed = pending.target
-        ? targetCandidates.find((i) => i.status === 'available')
-        : candidates.find((i) => i.isActive) ?? candidates[0];
-      const record: InstallRecord | null =
-        installed && (pending.method !== undefined || pending.registry !== null)
-          ? {
-              ...(pending.method ? { method: pending.method } : {}),
-              ...(pending.registry !== null ? { registry: pending.registry } : {}),
-              realpath: installed.realpath,
-              version: installed.version,
-            }
-          : null;
+      const { installed, record } = attributePendingInstall(pending, installations);
       await this.setInstallRecord(id, record);
       this.lastInstallRecords.set(id, record);
       if (record && installed) {
@@ -1058,8 +1091,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     | { kind: 'none' } {
     if (effectiveMethod != null) {
       // Known method: route to the matching PM option
-      const opt = pickInstallOption(descriptor, this.platform, effectiveMethod, registry)
-        ?? descriptor.installCommands?.[this.platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+      const opt = knownMethodOption(descriptor, this.platform, effectiveMethod, registry);
       if (opt) {
         if (operation === 'uninstall' && opt.uninstallCommand) {
           return { kind: 'package-manager', command: opt.uninstallCommand, option: opt };

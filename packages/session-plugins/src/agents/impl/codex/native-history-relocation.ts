@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { Readable } from 'node:stream';
 import { createZstdDecompress } from 'node:zlib';
 import type { AgentAuthContext, ResolvedAgentHome } from '@gugu/session-core/agents/plugins';
 import { readAgentHomeRecord, writeAgentHomeRecord, checkAgentHomeImportSpace, streamImportFile } from '@gugu/session-core/agents/plugins/helpers';
@@ -42,7 +43,7 @@ function inside(root: string, path: string) {
 function parent(meta: Meta) {
   return typeof meta.source === 'object' ? meta.source?.subagent?.thread_spawn?.parent_thread_id : undefined;
 }
-async function logicalStream(path: string) {
+async function logicalStream(path: string): Promise<Pick<Readable, 'destroy'> & AsyncIterable<Buffer>> {
   const handle = await fs.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   const input = handle.createReadStream({ autoClose: true });
   if (!path.endsWith('.zst')) return input;
@@ -125,21 +126,26 @@ export function nativeHistoryClosure(root: string, inventory: readonly NativeRol
   }
   return { members, files: [...files] };
 }
-function retention(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], owned: ReadonlySet<string>, ancestry: Record<string, string> = {}) {
-  if (!owned.has(root) || inventory.some(file => file.unreadable || members.has(file.meta.id) && file.meta.model_provider !== PLATFORM)) return 'subtreeNotOwned';
+function hasCompleteAncestry(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], ancestry: Record<string, string>): boolean {
   const parents = new Map(Object.entries(ancestry)), observed = new Map<string, string>();
   for (const file of inventory) if (members.has(file.meta.id) && file.meta.id !== root) {
     const from = parent(file.meta);
-    if (!from || observed.has(file.meta.id) && observed.get(file.meta.id) !== from) return 'subtreeNotOwned';
+    if (!from || observed.has(file.meta.id) && observed.get(file.meta.id) !== from) return false;
     observed.set(file.meta.id, from); parents.set(file.meta.id, from);
   }
   for (const id of members) {
     let current = id; const visited = new Set<string>();
     while (current !== root) {
-      if (visited.has(current) || !members.has(current) || !parents.has(current)) return 'subtreeNotOwned';
+      if (visited.has(current) || !members.has(current) || !parents.has(current)) return false;
       visited.add(current); current = parents.get(current)!;
     }
   }
+  return true;
+}
+
+function retention(root: string, members: ReadonlySet<string>, inventory: readonly NativeRollout[], owned: ReadonlySet<string>, ancestry: Record<string, string> = {}) {
+  if (!owned.has(root) || inventory.some(file => file.unreadable || members.has(file.meta.id) && file.meta.model_provider !== PLATFORM)) return 'subtreeNotOwned';
+  if (!hasCompleteAncestry(root, members, inventory, ancestry)) return 'subtreeNotOwned';
   const rolloutIds = new Set(inventory.filter(file => members.has(file.meta.id)).map(file => file.rolloutId));
   if (inventory.some(file => file.meta.attached_thread && (members.has(file.meta.id) || members.has(file.meta.forked_from_id ?? '')))) return 'referenced';
   if (inventory.some(file => !members.has(file.meta.id) && rolloutIds.has(file.meta.history_base?.thread_id ?? ''))) return 'referenced';
@@ -293,7 +299,7 @@ export async function relocateNativeCodexHistory(options: NativeHistoryOptions):
             signal?.throwIfAborted();
             const source = resolve(home.userConfigRoot, file.path), destination = resolve(home.configRoot, file.path);
             await safePath(home.userConfigRoot, source); await safePath(home.configRoot, destination);
-            if (!await fs.lstat(destination).then(() => true, error => { if (missing(error)) return false; throw error; })) {
+            if (!await fs.lstat(destination).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; })) {
               const created: CreatedFile = { path: file.path };
               entry.created.push(created); await save();
               await fs.mkdir(dirname(destination), { recursive: true });
@@ -308,7 +314,7 @@ export async function relocateNativeCodexHistory(options: NativeHistoryOptions):
         for (const file of entry.files) {
           const source = resolve(home.userConfigRoot, file.path), destination = resolve(home.configRoot, file.destination);
           await safePath(home.userConfigRoot, source); await safePath(home.configRoot, destination);
-          if (await fs.lstat(source).then(() => true, error => { if (missing(error)) return false; throw error; }))
+          if (await fs.lstat(source).then(() => true, (error: unknown) => { if (missing(error)) return false; throw error; }))
             await verifyNativeHistoryPrefix(source, destination, signal);
         }
         await withCodexAppServer(managedCtx, async managed => {

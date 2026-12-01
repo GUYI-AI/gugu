@@ -55,14 +55,16 @@ const labelOf = (models: readonly { id: string; label?: string; displayName?: st
   return (entry?.label ?? entry?.displayName)?.trim() || id;
 };
 
+function preferredPlatformReviewer(input: ClaudeReviewInput, preference: Extract<AutoReviewModel, { kind: 'platform' }>): ClaudeReviewResolution {
+  if (input.route !== 'platform') return { ok: false, reason: 'platformReviewerNeedsPlatformSession' };
+  const model = input.platformModels.find(candidate => candidate.id === preference.modelId);
+  return model && model.enabled !== false && !model.requiresMembership && isAutoReviewCapable(model.id)
+    ? { ok: true, reviewer: { kind: 'platform', modelId: model.id, label: labelOf(input.platformModels, model.id) } }
+    : { ok: false, reason: 'preferenceUnavailable' };
+}
+
 function preferredReviewer(input: ClaudeReviewInput, preference: NonNullable<AutoReviewModel>): ClaudeReviewResolution {
-  if (preference.kind === 'platform') {
-    if (input.route !== 'platform') return { ok: false, reason: 'platformReviewerNeedsPlatformSession' };
-    const model = input.platformModels.find(candidate => candidate.id === preference.modelId);
-    return model && model.enabled !== false && !model.requiresMembership && isAutoReviewCapable(model.id)
-      ? { ok: true, reviewer: { kind: 'platform', modelId: model.id, label: labelOf(input.platformModels, model.id) } }
-      : { ok: false, reason: 'preferenceUnavailable' };
-  }
+  if (preference.kind === 'platform') return preferredPlatformReviewer(input, preference);
   const connection = input.connections.find(candidate => candidate.id === preference.connectionId);
   if (!connection || connection.removed || !connection.keySaved || !connection.anthropicEndpoint
     || !connection.models.some(model => model.id === preference.modelId) || !isAutoReviewCapable(preference.modelId)) {

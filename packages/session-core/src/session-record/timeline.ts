@@ -834,24 +834,12 @@ class RecordTimeline implements SessionTimeline {
           this.prunedDrops += 1;
           continue;
         }
-        const origins = entry.imageOrigins;
-        if (origins && entry.event.kind === 'tool_update' && entry.event.images) {
-          entry.event.images.forEach((image, index) => {
-            const origin = origins[index];
-            if (origin) this.imageOrigins.set(image.data, origin);
-          });
-        }
+        this.keepImageOrigins(entry, entry.event);
         const before = this.parser.snapshotState();
         const boundaryBefore = this.lastBoundaryMessageId;
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
         this.parser.pushRecordEvent(entry.event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
-        const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
-        if (held < 0) this.turnStarts.length += held;
-        // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
-        const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
-          : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
-            timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
-        for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
+        this.holdTurnStarts(entry, before, boundaryBefore, at);
         this.recordRecentActions(this.parser.activeTurn?.items ?? [], at);
         this.trackSettlement(entry.event, at);
       }
@@ -859,6 +847,26 @@ class RecordTimeline implements SessionTimeline {
     }
     if (changed) this.publish();
     this.deps.onApplied?.(this);
+  }
+
+  private keepImageOrigins(entry: RecordEntry, event: NormalizedEvent): void {
+    const origins = entry.imageOrigins;
+    if (origins && event.kind === 'tool_update' && event.images) {
+      event.images.forEach((image, index) => {
+        const origin = origins[index];
+        if (origin) this.imageOrigins.set(image.data, origin);
+      });
+    }
+  }
+
+  private holdTurnStarts(entry: RecordEntry, before: ParserState, boundaryBefore: string | null, at: number): void {
+    const held = this.parser.history.length + (this.parser.activeTurn ? 1 : 0) - this.turnStarts.length;
+    if (held < 0) this.turnStarts.length += held;
+    // A fill's turn start keeps what a read from there needs to go on as this one does (the parser state is immutable).
+    const start: TurnStart | null = entry.position === undefined || held <= 0 ? null
+      : { position: entry.position, ...(entry.state !== undefined ? { state: entry.state } : {}),
+        timeline: { parser: { ...before, transcript: { committed: [], active: null } }, lastBoundaryMessageId: boundaryBefore, lastAt: at } satisfies CarriedState };
+    for (let one = 0; one < held; one += 1) this.turnStarts.push(start);
   }
 
   heldStarts(): ReadonlyArray<TurnStart | null> {
@@ -898,67 +906,79 @@ class RecordTimeline implements SessionTimeline {
    */
   private trackSettlement(update: NormalizedEvent, at: number): void {
     if (update.kind === 'tool_call') {
-      const question = readQuestion(update);
-      if (!question || this.settlements.has(question.itemId)) return;
-      if (question.kind === 'question' && !question.questions) this.questionsAwaitingInput.set(question.itemId, question.toolName);
-      // 连提问内容一起带上：只报一个 pending，手机知道"在等人答"却画不出卡片，
-      // 那张卡就只能显示成一句干瞪眼的提示（契约 @@@settlement-prompt）。
-      this.putSettlement({
-        itemId: question.itemId,
-        kind: question.kind,
-        origin: { source: question.kind === 'question' ? 'harness-question' : 'harness-permission' },
-        title: question.title,
-        ...(question.detail !== undefined ? { detail: question.detail } : {}),
-        ...(question.options.length > 0 ? { options: question.options } : {}),
-        // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
-        ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
-        state: 'pending',
-        optionId: null,
-        resolvedBy: null,
-        resolvedAt: null
-      });
+      this.openQuestionSettlement(update, at);
       return;
     }
     if (update.kind === 'tool_update') {
-      const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
-      if (awaiting !== undefined && update.rawInput !== undefined) {
-        const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
-        if (late?.questions) {
-          this.questionsAwaitingInput.delete(update.toolCallId);
-          const pending = this.settlements.get(update.toolCallId);
-          if (pending?.state === 'pending') {
-            this.putSettlement({
-              ...pending,
-              title: late.title,
-              ...(late.detail !== undefined ? { detail: late.detail } : {}),
-              ...(late.options.length > 0 ? { options: late.options } : {}),
-              ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
-            });
-          }
+      this.fillLateQuestion(update, at);
+      this.closeQuestionSettlement(update, at);
+    }
+  }
+
+  private openQuestionSettlement(update: Extract<NormalizedEvent, { kind: 'tool_call' }>, at: number): void {
+    const question = readQuestion(update);
+    if (!question || this.settlements.has(question.itemId)) return;
+    if (question.kind === 'question' && !question.questions) this.questionsAwaitingInput.set(question.itemId, question.toolName);
+    // 连提问内容一起带上：只报一个 pending，手机知道"在等人答"却画不出卡片，
+    // 那张卡就只能显示成一句干瞪眼的提示（契约 @@@settlement-prompt）。
+    this.putSettlement({
+      itemId: question.itemId,
+      kind: question.kind,
+      origin: { source: question.kind === 'question' ? 'harness-question' : 'harness-permission' },
+      title: question.title,
+      ...(question.detail !== undefined ? { detail: question.detail } : {}),
+      ...(question.options.length > 0 ? { options: question.options } : {}),
+      // 只有宿主能代答的提问才带整份题目(#6798);有它 ⇔ 手机能答。
+      ...(question.questions && this.deps.answerableQuestions ? { questions: question.questions, askedAt: at } : {}),
+      state: 'pending',
+      optionId: null,
+      resolvedBy: null,
+      resolvedAt: null
+    });
+  }
+
+  private fillLateQuestion(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
+    const awaiting = this.questionsAwaitingInput.get(update.toolCallId);
+    if (awaiting !== undefined && update.rawInput !== undefined) {
+      const late = readQuestion({ toolCallId: update.toolCallId, title: awaiting, rawInput: update.rawInput ?? undefined });
+      if (late?.questions) {
+        this.questionsAwaitingInput.delete(update.toolCallId);
+        const pending = this.settlements.get(update.toolCallId);
+        if (pending?.state === 'pending') {
+          this.putSettlement({
+            ...pending,
+            title: late.title,
+            ...(late.detail !== undefined ? { detail: late.detail } : {}),
+            ...(late.options.length > 0 ? { options: late.options } : {}),
+            ...(this.deps.answerableQuestions ? { questions: late.questions, askedAt: at } : {}),
+          });
         }
       }
-      const existing = this.settlements.get(update.toolCallId);
-      if (!existing) return;
-      if (update.status !== 'completed' && update.status !== 'failed') return;
-      // 能代答的提问记下「选择器关了」(questionOpen 靠它);结算照一条规则走,不分腿:
-      // 认领过的是「已在某端回答」;没人认领、有人答了的是在别处答的(卡写「已在其他端回答」),
-      // 没答的才是「这条已经不需要回答了」。❌ 都写成后者:终端里直接答过的每一问,回看时都成了「没答」;
-      // ❌ 拿「正常结束」当「答了」:codex 没答的几种结局都是正常输出(见 questionAnswered)。
-      const closed = existing.questions ? { resultRecorded: true } : {};
-      if (existing.state !== 'pending') {
-        if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, ...closed });
-        return;
-      }
-      this.putSettlement({
-        ...existing,
-        ...closed,
-        itemId: update.toolCallId,
-        state: questionAnswered(this.questionToolName(update.toolCallId), update) ? 'resolved' : 'cancelled',
-        optionId: null,
-        resolvedBy: null,
-        resolvedAt: at
-      });
     }
+  }
+
+  private closeQuestionSettlement(update: Extract<NormalizedEvent, { kind: 'tool_update' }>, at: number): void {
+    const existing = this.settlements.get(update.toolCallId);
+    if (!existing) return;
+    if (update.status !== 'completed' && update.status !== 'failed') return;
+    // 能代答的提问记下「选择器关了」(questionOpen 靠它);结算照一条规则走,不分腿:
+    // 认领过的是「已在某端回答」;没人认领、有人答了的是在别处答的(卡写「已在其他端回答」),
+    // 没答的才是「这条已经不需要回答了」。❌ 都写成后者:终端里直接答过的每一问,回看时都成了「没答」;
+    // ❌ 拿「正常结束」当「答了」:codex 没答的几种结局都是正常输出(见 questionAnswered)。
+    const closed = existing.questions ? { resultRecorded: true } : {};
+    if (existing.state !== 'pending') {
+      if (existing.questions && !existing.resultRecorded) this.putSettlement({ ...existing, ...closed });
+      return;
+    }
+    this.putSettlement({
+      ...existing,
+      ...closed,
+      itemId: update.toolCallId,
+      state: questionAnswered(this.questionToolName(update.toolCallId), update) ? 'resolved' : 'cancelled',
+      optionId: null,
+      resolvedBy: null,
+      resolvedAt: at
+    });
   }
 
   private putSettlement(settlement: Settlement): void {

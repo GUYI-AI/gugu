@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
@@ -231,7 +232,7 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   // A path names one live agent at a time (Codex refuses a second live one), so the latest child with it is the sender.
   const child = Object.values(children).findLast((candidate) => candidate.name === payload.author);
   if (!child || !Array.isArray(payload.content)) return null;
-  const text = payload.content.map((part) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
+  const text = payload.content.map((part: unknown) => asRecord(part)?.text).filter((part): part is string => typeof part === 'string').join('');
   const reply = /^Message Type: FINAL_ANSWER\n[\s\S]*?\nPayload:\n([\s\S]*)$/.exec(text)?.[1];
   return reply === undefined ? null : { child, text: reply };
 }
@@ -364,7 +365,7 @@ async function historyBase(path: string): Promise<{ threadId: string; endByteOff
 }
 
 async function findRollout(root: string, matches: (name: string) => boolean): Promise<string | null> {
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(root, { withFileTypes: true });
   } catch {

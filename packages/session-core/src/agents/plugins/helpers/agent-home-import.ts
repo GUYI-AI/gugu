@@ -864,15 +864,24 @@ export async function diffAgentHome(home: ResolvedAgentHome, signal?: AbortSigna
     const base = marker.files[id];
     // A rejected source is unreadable, never proof of a deletion.
     if (!item && issues.some((entry) => path === entry.path || path.startsWith(`${entry.path}/`))) continue;
-    const uncertain = !base && marker.legacyBaseline === true;
-    const state: AgentHomeDiffState = !item ? 'userDeleted' : !base
-      ? managedHash === item.hash ? 'unchanged' : managedHash || uncertain ? 'bothChanged' : 'userAdded'
-      : item.hash === base ? managedHash === base ? 'unchanged' : 'guguChanged'
-          : managedHash === base ? 'userChanged' : managedHash === item.hash ? 'unchanged' : 'bothChanged';
+    const { uncertain, state } = diffEntryState(item, base, managedHash, marker);
     entries.push({ id, path, group, state, ...(uncertain ? { uncertain: true } : {}),
       revision: hash(stable({ base, user: item?.hash, managed: managedHash })) });
   }
   return { entries, issues };
+}
+function diffEntryState(
+  item: Item | undefined,
+  base: string | undefined,
+  managedHash: string | undefined,
+  marker: AgentHomeMarker,
+): { uncertain: boolean; state: AgentHomeDiffState } {
+  const uncertain = !base && marker.legacyBaseline === true;
+  const state: AgentHomeDiffState = !item ? 'userDeleted' : !base
+    ? managedHash === item.hash ? 'unchanged' : managedHash || uncertain ? 'bothChanged' : 'userAdded'
+    : item.hash === base ? managedHash === base ? 'unchanged' : 'guguChanged'
+        : managedHash === base ? 'userChanged' : managedHash === item.hash ? 'unchanged' : 'bothChanged';
+  return { uncertain, state };
 }
 export async function reimportAgentHome(home: ResolvedAgentHome, decisions: ReadonlySet<string>, expected?: ReadonlyMap<string, string>, signal?: AbortSignal) {
   signal?.throwIfAborted();
