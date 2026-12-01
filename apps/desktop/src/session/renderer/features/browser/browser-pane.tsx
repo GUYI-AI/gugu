@@ -1,4 +1,7 @@
-import { useChatStoreSelect } from '@/store/chatContext';
+import { useChatSummaries } from '@/lib/chatSummariesBridge';
+import { readableTopic } from '@/lib/readableTopic';
+import { useReplica } from '@/lib/replica';
+import { chatViewOf } from '@renderer/features/sidebar/inner-sidebar-scope';
 import { openGroupApp, useGroupApps } from '@/components/chat/GroupAppsHere';
 import { Globe } from '@/lib/icons';
 import { openApp } from '@/components/appSlot/useOpenApp';
@@ -134,7 +137,11 @@ export const ChatBrowserPane = observer(function ChatBrowserPane({ chatId, tabId
   const conversation = isAnnotationConversation(pane.ctx.place) ? pane.ctx.place : undefined;
   const { translate } = useSessionMessages();
   const openFolder = () => openPanelItem(chatId, folderItem(), { from: tabId });
-  const resourceChatId = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.source_chat_id ?? chatId);
+  // A topic's Apps are its group's. The session page does not hold the chat list (chatSummariesBridge): the topic's group
+  // is read the way the inner sidebar reads it, from the summaries, else from the topic's own record.
+  const summaries = useChatSummaries();
+  useReplica(readableTopic, summaries.has(chatId) ? null : [chatId]);
+  const resourceChatId = chatViewOf(chatId, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null).roomChatId ?? chatId;
   const groupApps = useGroupApps(resourceChatId);
   const startPageActions: WorkspacePanelAction[] = [
     { id: 'files', label: translate('workspace.files'), icon: <TabKindMark kind={WORKSPACE_APP_KIND} />, shortcutSettingsKey: 'session.sidebarFiles', onClick: openFolder },

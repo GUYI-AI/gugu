@@ -1,4 +1,5 @@
 import { UI_EVENTS } from '@/lib/uiEvents';
+import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { Folder, Globe } from '@/lib/icons';
 import { i18n } from '@/i18n';
 import { clearViewState, writeViewState } from '@/lib/viewStateTable';
@@ -275,16 +276,18 @@ it('lists the parent group app in a Topic and opens it in the Topic sidebar', as
   window.addEventListener(UI_EVENTS.openApp, opened);
   installSessionTabViews();
   const layout = chatLayoutOf(chatId);
+  // As in the app: the shell publishes the topic's summary; the session page's own chat store holds no chats.
+  publishChatSummaries([{ id: chatId, kind: 'topic', source_chat_id: sourceChatId, unread_count: 0 }]);
   try {
     await renderWithAppProviders(view, <ChatPanes chatId={chatId} actionsSlot={null} body={<div>话题正文</div>}
-      chip={({ tab, host }) => <ChatTabChip tab={tab} host={host} label="示例话题" menu={null} focused />} />,
-    { chat: { chats: [{ id: chatId, kind: 'topic', source_chat_id: sourceChatId }] as never } });
+      chip={({ tab, host }) => <ChatTabChip tab={tab} host={host} label="示例话题" menu={null} focused />} />);
     await act(() => userEvent.click(page.getByRole('button', { name: '显示标签页' })));
     await act(() => userEvent.click(page.getByRole('button', { name: '组织工单', exact: true })));
     expect(readGroupApps).toHaveBeenCalledWith(sourceChatId);
     expect(pickGroupApp).toHaveBeenCalledWith(expect.objectContaining({ extensionId: 'board' }), sourceChatId, expect.any(Function));
     expect(opened).toHaveReturnedWith({ extensionId: 'board', chatId, from: expect.any(String) });
   } finally {
+    publishChatSummaries([]);
     window.removeEventListener(UI_EVENTS.openApp, opened);
     await act(() => {
       for (const { pane } of layout.groups) for (const tab of [...pane.resolvedTabs]) if (tab.kind !== 'chat') closeChatTab(chatId, tab.tabId);
