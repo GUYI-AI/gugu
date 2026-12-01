@@ -60,7 +60,7 @@ import { endCallsIn } from '@main/core/extensions/extension-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import { chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, projectWorkspace, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
-import { placeFor, placeLink, type FileOpenerCandidate } from '@shared/extensions/file-openers';
+import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { coalescedReads } from '@shared/extensions/coalesced-reads';
@@ -2309,6 +2309,49 @@ function openChatFileLink(
   });
 }
 
+type AppFileOperations = typeof import('@main/core/extensions/app-files');
+type AppFileReplica = ReturnType<typeof liveFileReplica>;
+type ChatFileTarget = Extract<Awaited<ReturnType<AppFileOperations['openWithTarget']>>, { kind: 'chat' }>;
+type FileOpenIntent = ReturnType<typeof openWithIntentOf>;
+
+function filePresentationWindow(shown: SurfaceBinding): WebContents | null {
+  return shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
+}
+
+function presentFileReplica(shown: SurfaceBinding, current: AppFileReplica, intent: FileOpenIntent) {
+  return current && current[1].resourceChat ? deliver(shown, {
+    kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
+    onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
+  }) : undefined;
+}
+
+function revokeUnreadableReplica(
+  files: Pick<AppFileOperations, 'AppFileError'>,
+  current: AppFileReplica,
+  resumed: ExtensionHostActionResult,
+  error: unknown,
+): void {
+  if (resumed && current && bindings.get(current[0]) === current[1]
+    && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
+    void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
+  }
+}
+
+function presentChosenChatFile(
+  shown: SurfaceBinding,
+  target: ChatFileTarget,
+  choice: OpenerChoice,
+  { intent, peek, resumed }: { intent: FileOpenIntent; peek: boolean; resumed: ExtensionHostActionResult },
+  args: Record<string, unknown>,
+): Promise<ExtensionHostActionResult> {
+  const { chatId, itemId } = target.target;
+  const place = placeFor(choice, (args as { at?: unknown }).at);
+  if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
+  const detail = { ...target.target, choice, intent, ...fileOpenViewState(args), ...(resumed ? { background: true } : {}) };
+  if (peek) return deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } });
+  return deliver(shown, { kind: 'openWith', detail });
+}
+
 async function dispatchFilePresentation(
   caller: BridgeCaller,
   method: 'filesDownload' | 'filesForward' | 'filesOpenWith' | 'showMessage',
@@ -2318,7 +2361,7 @@ async function dispatchFilePresentation(
   const shown = thePage(caller);
   const page = method === 'showMessage' ? caller.filePage(args) : await caller.resourcePage(args);
   // The window the page is drawn in: dialogs sit on it, and it is the one that shows chats.
-  const owner = shown.embedderId === null ? null : (webContents.fromId(shown.embedderId) ?? null);
+  const owner = filePresentationWindow(shown);
   if (method === 'filesDownload') return await files.downloadAppFile(page, args as never, owner, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total }));
   // 「转发」: the window that shows chats draws its forward page for them (the chats picked are the person's, not the page's).
   if (method === 'filesForward') return void (await deliver(shown, { kind: 'forwardFiles', detail: await files.forwardTargets(page, args, (transferId, done, total) => caller.hear({ type: 'downloadProgress', transferId, done, total })) }));
@@ -2338,11 +2381,7 @@ async function dispatchFilePresentation(
     const intent = openWithIntentOf(args);
     const ref = fileRefOf(args.ref);
     const current = liveFileReplica(shown, page, ref, { ask, peek, tab }, args);
-    const present = () => current && current[1].resourceChat ? deliver(shown, {
-      kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
-      onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
-    }) : undefined;
-    let resumed = tab === undefined ? await present() : undefined;
+    let resumed = tab === undefined ? await presentFileReplica(shown, current, intent) : undefined;
     // A person's page opening one of its chat files plainly: a link to it, opened as one (its tab waiting meanwhile),
     // and named only if the page may read it. The page's own state goes with it, kept on the page.
     if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
@@ -2353,10 +2392,7 @@ async function dispatchFilePresentation(
     try {
       target = await files.openWithTarget(page, { ref, ask, peek });
     } catch (error) {
-      if (resumed && current && bindings.get(current[0]) === current[1]
-        && error instanceof files.AppFileError && (error.code === 'not-found' || error.code === 'denied')) {
-        void fileSync.revoke(current[0], 'removed-from-group', (grant) => grant.itemId === current[1].itemId);
-      }
+      revokeUnreadableReplica(files, current, resumed, error);
       throw error;
     }
     if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
@@ -2366,14 +2402,8 @@ async function dispatchFilePresentation(
       ? files.openerChoice(target.target.typedName, ask)
       : files.ownTabChoice(target.target.typedName, page.extensionId, tab);
     // An explicitly named tab must still claim this file before an existing replica is brought forward.
-    if (tab !== undefined) resumed = await present();
-    const { chatId, itemId } = target.target;
-    const place = placeFor(choice, (args as { at?: unknown }).at);
-    if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
-    const detail = { ...target.target, choice, intent, ...fileOpenViewState(args), ...(resumed ? { background: true } : {}) };
-    if (peek) return void (await deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } }));
-    await deliver(shown, { kind: 'openWith', detail });
-    return undefined;
+    if (tab !== undefined) resumed = await presentFileReplica(shown, current, intent);
+    return void (await presentChosenChatFile(shown, target, choice, { intent, peek, resumed }, args));
   }
   await deliver(shown, { kind: 'showMessage', detail: await files.messageToShow(args as never) });
   return undefined;
