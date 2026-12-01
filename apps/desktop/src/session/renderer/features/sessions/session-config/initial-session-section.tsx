@@ -51,6 +51,7 @@ import {
   type ChangeEvent,
   type Dispatch,
   type ReactNode,
+  type RefObject,
   type SetStateAction,
 } from 'react';
 import { useEffectiveProvider } from '@renderer/features/sessions/use-effective-provider';
@@ -110,6 +111,7 @@ import {
   agentSupportsAcp,
   agentSupportsAutoApprove,
   type AgentCapabilities,
+  type AgentPayload,
 } from '@shared/core/agents/agent-payload';
 import type { PlatformModelOption } from '@shared/core/agents/platform-model';
 import {
@@ -1254,49 +1256,14 @@ interface InitialSessionFieldProps {
   canSubmit?: boolean;
 }
 
-export function InitialSessionField({
-  state,
-  linkedIssue,
-  includeIssueContextByDefault,
-  enableMentions = true,
-  onPromptBlur,
-  placeholder,
-  verb,
-  textareaClassName,
-  showAutoApproveToggle = true,
-  enableAttachments = true,
-  onSubmit,
-  canSubmit = false,
-}: InitialSessionFieldProps) {
-  const { translate } = useSessionMessages();
-  const { navigate } = useNavigate();
-  const editorApiRef = useRef<PromptEditorRef | null>(null);
-  const syncingEditorTextRef = useRef(false);
-  const localMentionItemsRef = useRef<MentionItem[]>([]);
-  const { value: promptLibrary, overrides } = usePromptLibrary();
-  const { options: harnessModelOptions, refresh: refreshHarnessModels, preparation, state: harnessCatalogState } = useHarnessModelOptions(state.provider, sessionpageLegOfView(state.sessionView));
-  const modelPreparationNotice = useCodexPreparationNotice(preparation);
-  const agentsReading = useAgents();
-  const agents = agentsReading.state === 'value' ? agentsReading.value : null;
-  const remoteHost = useLibraryHost().remote;
-  const remoteCreateForActions = remoteHost !== null;
-  // Whether the agent list will answer here (a place is held for it). #6264 a machine not connected is not asked: nothing
-  // is held for it (why it is unreachable is the machine's notice).
-  const agentOptionsLoading = !state.providerKnown && agentsReading.state !== 'error' && remoteHost?.online !== false;
-  const { byEngine: agentCreationToolsByEngine, renderMentionIcon: renderAgentMentionIcon } = useSessionAgentCreationTools();
-  const selectedAgentName = composerOwnTierAgentName(agents, state.provider);
-  // owner:平台额度这件事在 UI 上的核心标志,就是 composer 的模型下拉里多出咕咕提供的模型。
-  // 它们与用户自己那档并列在同一个下拉里(不是另开一个选择器),每条自带积分标注。
-  //
-  // 一张平的清单(owner 11-25):咕咕的模型不带标签,用户自己配的行带标签(Coding Plan 写家名、按量 key 写域名)。
-  // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
-  // 也够不到 React。
-  // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
-  const modelOptions = useComposerModelOptions(
-    harnessModelOptions,
-    state.platformModels,
-    state.provider
-  );
+type InitialSessionTranslate = ReturnType<typeof useSessionMessages>['translate'];
+
+function useInitialSessionAgentOptions(
+  agents: AgentPayload[] | null,
+  state: Pick<InitialSessionState, 'providerSelectionSurface'>,
+  remoteCreateForActions: boolean,
+  translate: InitialSessionTranslate,
+) {
   const installingAgents = useInstallingAgents();
   // spec 项目首页 (owner): provider selector lives in the composer toolbar (下方小按钮), next to
   // Model / 询问 — not as a big full-width row above the input.
@@ -1332,23 +1299,16 @@ export function InitialSessionField({
         })),
     [agents, installingAgents, state.providerSelectionSurface, remoteCreateForActions]
   );
-  const defaultIssueContext = useMemo(
-    () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
-    [linkedIssue]
-  );
+  return agentOptions;
+}
 
-  // Auto-inject issue context whenever the linked issue changes.
-  useEffect(() => {
-    state.setIssueContext(includeIssueContextByDefault ? defaultIssueContext : null);
-  }, [defaultIssueContext, includeIssueContextByDefault]);
-
-  const resolvedCapabilities = useAgentCapabilities(state.provider);
-  // An unavailable provider stays in state so the error can name it, but its payload may contain
-  // incomplete capability fields (for example autoApprove: null). Capability-driven controls must
-  // treat that state as absent instead of dereferencing a partial payload before the error renders.
-  const capabilities = state.providerError ? null : resolvedCapabilities;
-  const canToggleAutoApprove = agentSupportsAutoApprove(capabilities);
-
+function useInitialSessionIssueEditor(
+  state: InitialSessionState,
+  linkedIssue: LinkedIssue | undefined,
+  editorApiRef: RefObject<PromptEditorRef | null>,
+  syncingEditorTextRef: RefObject<boolean>,
+  localMentionItemsRef: RefObject<MentionItem[]>,
+) {
   useEffect(() => {
     const editor = editorApiRef.current;
     if (!editor || editor.getText() === state.prompt) return;
@@ -1378,7 +1338,40 @@ export function InitialSessionField({
       editor.prependMention(linkedIssueMention);
     }
   }, [linkedIssueMention, state.issueContext, state.prompt]);
+  const handleComposerInputChange = useCallback(
+    (text: string) => {
+      state.setPrompt(text);
+      state.setMentionContext(localSessionMentionHiddenContext(text, localMentionItemsRef.current));
+      if (syncingEditorTextRef.current || !linkedIssueMention || !state.issueContext) return;
 
+      if (!promptHasIssueMention(text, linkedIssueMention.id)) {
+        state.setIssueContext(null);
+      }
+    },
+    [linkedIssueMention, state]
+  );
+  return handleComposerInputChange;
+}
+
+function useInitialSessionMentionActions({
+  renderAgentMentionIcon,
+  agentCreationToolsByEngine,
+  enableMentions,
+  editorApiRef,
+  localMentionItemsRef,
+  remoteMachine,
+  translate,
+  attachFiles,
+}: {
+  renderAgentMentionIcon: RenderMentionIcon;
+  agentCreationToolsByEngine: ReturnType<typeof useSessionAgentCreationTools>['byEngine'];
+  enableMentions: boolean;
+  editorApiRef: RefObject<PromptEditorRef | null>;
+  localMentionItemsRef: RefObject<MentionItem[]>;
+  remoteMachine: InitialSessionState['machine'];
+  translate: InitialSessionTranslate;
+  attachFiles?: (files: File[]) => void;
+}) {
   const renderMentionIcon = useCallback<RenderMentionIcon>((attrs) => {
     const { id, kind } = attrs;
     if (kind === 'custom') return renderAgentMentionIcon(attrs);
@@ -1405,8 +1398,7 @@ export function InitialSessionField({
   const { dataDropTypes, onDataDropped } = useSessionMentionDrop({
     provider: localSessionMentionProvider,
     editorApiRef,
-    // Defined below with the composer's other drop paths; called only when something is dropped.
-    attachFiles: enableAttachments ? (files) => handleFiles(files) : undefined,
+    attachFiles,
     dropFolder: (path) => {
       if (remoteMachine) toast({ title: translate('chat.folderDropUnsupportedTitle'), variant: 'destructive' });
       else editorApiRef.current?.insertMention(pathMention(path));
@@ -1440,48 +1432,13 @@ export function InitialSessionField({
       },
     };
   }, [localSessionMentionProvider]);
+  return { renderMentionIcon, mentionProvider, dataDropTypes, onDataDropped };
+}
 
-  // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
-  // ahead of the prompts as in a session. The new agent takes them from its first message on.
-  const querySlashItems = useCallback(
-    async (query: string): Promise<CommandItem[]> => {
-      const normalized = query.trim().toLowerCase();
-      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
-        .map((command) => ({ ...command, section: translate('chat.commands') }));
-      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
-    },
-    [harnessCatalogState, promptLibrary, overrides, translate]
-  );
-
-  const permissionModeOptions = composerPermissionModeOptions({
-    state,
-    translate,
-    selectedAgentName,
-    showAutoApproveToggle,
-    canToggleAutoApprove,
-  });
-
-  const handleComposerInputChange = useCallback(
-    (text: string) => {
-      state.setPrompt(text);
-      state.setMentionContext(localSessionMentionHiddenContext(text, localMentionItemsRef.current));
-      if (syncingEditorTextRef.current || !linkedIssueMention || !state.issueContext) return;
-
-      if (!promptHasIssueMention(text, linkedIssueMention.id)) {
-        state.setIssueContext(null);
-      }
-    },
-    [linkedIssueMention, state]
-  );
-
-  /** Task attachment chips. */
-  const attachInputRef = useRef<HTMLInputElement | null>(null);
-  const handleAttach = useCallback(() => {
-    attachInputRef.current?.click();
-  }, []);
-  // 掉进 composer 的文件都变成**附件 chip**(#5269,owner 2026-09-08:「你应该把他当作附件处理」)。
-  // ❌ 不往正文里插一条路径 pill —— 那是把传输方式摆到用户脸上。
-  const remoteMachine = state.machine;
+function useInitialSessionContextThresholds(
+  state: InitialSessionState,
+  remoteMachine: InitialSessionState['machine'],
+) {
   const contextThresholds = useContextThresholds(state.provider, remoteMachine, state.contextChoice, state.setContextChoice && (async (choice, effort) => {
     const selection = composerModelSelection(choice.model);
     if (choice.model !== composerSelectedOptionId(state)) {
@@ -1490,6 +1447,13 @@ export function InitialSessionField({
     }
     state.setContextChoice?.(choice);
   }));
+  return contextThresholds;
+}
+
+function useInitialSessionFileActions(
+  state: Pick<InitialSessionState, 'acceptsImageAttachments' | 'enqueueAttachments'>,
+  translate: InitialSessionTranslate,
+) {
   const handleFiles = useCallback((files: File[]) => {
     const accepted = state.acceptsImageAttachments === false ? files.filter((file) => !file.type.startsWith('image/')) : files;
     if (accepted.length < files.length) toast({ title: translate('customModels.imagesUnsupported'), variant: 'destructive' });
@@ -1505,6 +1469,15 @@ export function InitialSessionField({
     // 允许连续挑同一个文件:不清空的话第二次 change 不触发。
     e.target.value = '';
   }, [handleFiles]);
+  return { handleFiles, handleAttachPicked };
+}
+
+function useInitialSessionDirectoryDrop(
+  state: Pick<InitialSessionState, 'projectId'>,
+  remoteMachine: InitialSessionState['machine'],
+  editorApiRef: RefObject<PromptEditorRef | null>,
+  translate: InitialSessionTranslate,
+) {
   /**
    * 拖进来的是**文件夹**:不进附件通道(它没有可上传的字节,进去只能静默消失),
    * 落成正文里一条路径引用 —— 与终端/文本框拖文件夹写路径同一个意图,只是这里有 pill 可用。
@@ -1552,7 +1525,14 @@ export function InitialSessionField({
     },
     [remoteMachine, state.projectId, translate]
   );
+  return handleDirectoriesDropped;
+}
 
+function initialSessionToolbar(
+  state: InitialSessionState,
+  selectedAgentName: string,
+  translate: InitialSessionTranslate,
+) {
   const grokPermissionNotice = state.provider === 'grok' ? (
     <span
       role="status"
@@ -1562,11 +1542,6 @@ export function InitialSessionField({
       {translate('taskConfig.grokPermissionWarning')}
     </span>
   ) : undefined;
-
-  // 点开一枚 chip 看里面是什么(#5269,owner 2026-09-09:「点击怎么没法展开预览啊,文件也是」)。
-  // ⚠️ 这一格从前**根本没接**这个回调 —— 于是新建会话页的 chip 一枚都点不开,而那正是他每天
-  // 打开就看见的那一面。
-  const [attachmentViewer, setAttachmentViewer] = useState<ComposerAttachment | null>(null);
 
   // 「终端 | 通用」经 toolbarExtra 进底排(给不给见 `sessionViewOffered`)。选不了的那一头留在原地、
   // 灰掉并说明原因(`sessionViewLock`),❌ 凭空消失(owner 2026-08-21)。
@@ -1580,13 +1555,225 @@ export function InitialSessionField({
     />
   ) : undefined;
 
-  const toolbarExtra =
-    sessionViewControl || grokPermissionNotice ? (
-      <>
-        {sessionViewControl}
-        {grokPermissionNotice}
-      </>
-    ) : undefined;
+  return sessionViewControl || grokPermissionNotice ? (
+    <>
+      {sessionViewControl}
+      {grokPermissionNotice}
+    </>
+  ) : undefined;
+}
+
+function useInitialSessionAttachments(
+  state: InitialSessionState,
+  remoteMachine: InitialSessionState['machine'],
+  editorApiRef: RefObject<PromptEditorRef | null>,
+  translate: InitialSessionTranslate,
+  enableAttachments: boolean,
+) {
+  /** Task attachment chips. */
+  const attachInputRef = useRef<HTMLInputElement | null>(null);
+  const handleAttach = useCallback(() => {
+    attachInputRef.current?.click();
+  }, []);
+  // 掉进 composer 的文件都变成**附件 chip**(#5269,owner 2026-09-08:「你应该把他当作附件处理」)。
+  // ❌ 不往正文里插一条路径 pill —— 那是把传输方式摆到用户脸上。
+  const { handleFiles, handleAttachPicked } = useInitialSessionFileActions(state, translate);
+  const handleDirectoriesDropped = useInitialSessionDirectoryDrop(state, remoteMachine, editorApiRef, translate);
+
+  // 点开一枚 chip 看里面是什么(#5269,owner 2026-09-09:「点击怎么没法展开预览啊,文件也是」)。
+  // ⚠️ 这一格从前**根本没接**这个回调 —— 于是新建会话页的 chip 一枚都点不开,而那正是他每天
+  // 打开就看见的那一面。
+  const [attachmentViewer, setAttachmentViewer] = useState<ComposerAttachment | null>(null);
+
+  return {
+    attachInputRef,
+    handleAttachPicked,
+    handleFiles,
+    attachmentProps: {
+      onAttach: enableAttachments ? handleAttach : undefined,
+      onImageFilesDropped: enableAttachments ? handleFiles : undefined,
+      onFilesDropped: enableAttachments ? handleFiles : undefined,
+      onDirectoriesDropped: enableAttachments ? handleDirectoriesDropped : undefined,
+      onRetryAttachment: state.retryAttachment,
+      attachments: state.attachments,
+      onAttachmentsChange: enableAttachments ? state.setAttachments : undefined,
+      onViewAttachment: (att: ComposerAttachment, cell: HTMLElement) => {
+        if (!openComposerImage(att, cell)) setAttachmentViewer(att);
+      },
+    },
+    viewerProps: {
+      open: !!attachmentViewer,
+      onOpenChange: (open: boolean) => {
+        if (!open) setAttachmentViewer(null);
+      },
+      name: attachmentViewer?.name,
+      text: attachmentViewer?.previewText,
+      truncated: attachmentViewer?.previewTruncated,
+    },
+  };
+}
+
+function initialSessionModelControls(
+  state: InitialSessionState,
+  modelOptions: ReturnType<typeof useComposerModelOptions>,
+  refreshHarnessModels: ReturnType<typeof useHarnessModelOptions>['refresh'],
+  modelPreparationNotice: ReturnType<typeof useCodexPreparationNotice>,
+  contextThresholds: ReturnType<typeof useContextThresholds>,
+) {
+  return {
+    modelOptions: modelOptions === undefined ? null : modelOptions,
+    modelUnknown: modelOptions === undefined || !state.modelKnown,
+    registerModelMenuCommand: registerComposerModelCommand,
+    onModelMenuOpen: refreshHarnessModels,
+    modelMenuNotice: modelPreparationNotice,
+    // 编解码都在装配那份里(@@@composer-model-assembly)—— 这里只把分好的两路写回
+    // **本页自己的**两套 state。❌ 别把 state 也合过去:那两套决定 spawn 走哪条路,
+    // 会话页只有一个活会话,合起来只能靠 surface flag 在里面分叉。
+    selectedModel: composerSelectedOptionId(state),
+    onModelChange: (optionId: string, effortId?: string, effortPicked?: boolean) => {
+      const selection = composerModelSelection(optionId);
+      if (selection.source === 'platform') state.setPlatformModel(selection.modelId, effortId, effortPicked);
+      else state.setModel(selection.modelId || null, effortId, effortPicked);
+    },
+    effortOptionsForModel: state.effortOptionsForModel,
+    // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
+    // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
+    //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
+    modelUnlock: state.harnessModelUnlock,
+    onModelUnlock: state.harnessSignIn ?? undefined,
+    // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
+    ...composerModelFooter(state.platformModels),
+    contextThresholds,
+    effortOptions: state.effortOptions,
+    selectedEffort: state.effort ?? undefined,
+    onEffortChange: (effortId: string) => state.setEffort(effortId || null),
+    fastMode: state.fastMode,
+    onFastModeChange: state.setFastMode,
+    renderFastModeHint: fastModeHint(state.fastTokenMultiplier),
+    defaultEffort: state.defaultEffort ?? undefined,
+    pickedEffort: state.pickedEffort,
+  };
+}
+
+function initialSessionComposerHeading(
+  state: InitialSessionState,
+  placeholder: InitialSessionFieldProps['placeholder'],
+  verb: InitialSessionFieldProps['verb'],
+  selectedAgentName: string,
+) {
+  // Keep the unavailable id in state for the diagnostic below, but do not hand it to
+  // ChatComposer as a selected option: its selected agents must have a capabilities payload.
+  return {
+    placeholder: (typeof placeholder === 'function' ? placeholder(selectedAgentName) : placeholder) ??
+      'Describe what the agent should do, or use / to select a prompt...',
+    tone: verb?.tone,
+    leading: verb?.tag(state.providerError ? undefined : (state.provider ?? undefined)),
+    selectedAgent: state.providerError ? undefined : (state.provider ?? undefined),
+  };
+}
+
+export function InitialSessionField({
+  state,
+  linkedIssue,
+  includeIssueContextByDefault,
+  enableMentions = true,
+  onPromptBlur,
+  placeholder,
+  verb,
+  textareaClassName,
+  showAutoApproveToggle = true,
+  enableAttachments = true,
+  onSubmit,
+  canSubmit = false,
+}: InitialSessionFieldProps) {
+  const { translate } = useSessionMessages();
+  const { navigate } = useNavigate();
+  const editorApiRef = useRef<PromptEditorRef | null>(null);
+  const syncingEditorTextRef = useRef(false);
+  const localMentionItemsRef = useRef<MentionItem[]>([]);
+  const { value: promptLibrary, overrides } = usePromptLibrary();
+  const { options: harnessModelOptions, refresh: refreshHarnessModels, preparation, state: harnessCatalogState } = useHarnessModelOptions(state.provider, sessionpageLegOfView(state.sessionView));
+  const modelPreparationNotice = useCodexPreparationNotice(preparation);
+  const agentsReading = useAgents();
+  const agents = agentsReading.state === 'value' ? agentsReading.value : null;
+  const remoteHost = useLibraryHost().remote;
+  const remoteCreateForActions = remoteHost !== null;
+  // Whether the agent list will answer here (a place is held for it). #6264 a machine not connected is not asked: nothing
+  // is held for it (why it is unreachable is the machine's notice).
+  const agentOptionsLoading = !state.providerKnown && agentsReading.state !== 'error' && remoteHost?.online !== false;
+  const { byEngine: agentCreationToolsByEngine, renderMentionIcon: renderAgentMentionIcon } = useSessionAgentCreationTools();
+  const selectedAgentName = composerOwnTierAgentName(agents, state.provider);
+  // owner:平台额度这件事在 UI 上的核心标志,就是 composer 的模型下拉里多出咕咕提供的模型。
+  // 它们与用户自己那档并列在同一个下拉里(不是另开一个选择器),每条自带积分标注。
+  //
+  // 一张平的清单(owner 11-25):咕咕的模型不带标签,用户自己配的行带标签(Coding Plan 写家名、按量 key 写域名)。
+  // 翻译与图标由装配那边给成品 —— `platform-model-options` 自己不碰 i18n(它同时被黑盒 e2e 引用),
+  // 也够不到 React。
+  // 装配在 `useComposerModelOptions` 里(@@@composer-model-assembly),两个入口共用一份。
+  const modelOptions = useComposerModelOptions(
+    harnessModelOptions,
+    state.platformModels,
+    state.provider
+  );
+  const agentOptions = useInitialSessionAgentOptions(agents, state, remoteCreateForActions, translate);
+  const defaultIssueContext = useMemo(
+    () => (linkedIssue ? buildIssueContextText(linkedIssue) : null),
+    [linkedIssue]
+  );
+
+  // Auto-inject issue context whenever the linked issue changes.
+  useEffect(() => {
+    state.setIssueContext(includeIssueContextByDefault ? defaultIssueContext : null);
+  }, [defaultIssueContext, includeIssueContextByDefault]);
+
+  const resolvedCapabilities = useAgentCapabilities(state.provider);
+  // An unavailable provider stays in state so the error can name it, but its payload may contain
+  // incomplete capability fields (for example autoApprove: null). Capability-driven controls must
+  // treat that state as absent instead of dereferencing a partial payload before the error renders.
+  const capabilities = state.providerError ? null : resolvedCapabilities;
+  const canToggleAutoApprove = agentSupportsAutoApprove(capabilities);
+
+  const handleComposerInputChange = useInitialSessionIssueEditor(
+    state, linkedIssue, editorApiRef, syncingEditorTextRef, localMentionItemsRef,
+  );
+
+  const remoteMachine = state.machine;
+  const { renderMentionIcon, mentionProvider, dataDropTypes, onDataDropped } = useInitialSessionMentionActions({
+    renderAgentMentionIcon,
+    agentCreationToolsByEngine,
+    enableMentions,
+    editorApiRef,
+    localMentionItemsRef,
+    remoteMachine,
+    translate,
+    attachFiles: enableAttachments ? (files) => handleFiles(files) : undefined,
+  });
+
+  // gugu-dev#1644: the selected harness's own commands (its probed catalog, the same list a running session of it reports),
+  // ahead of the prompts as in a session. The new agent takes them from its first message on.
+  const querySlashItems = useCallback(
+    async (query: string): Promise<CommandItem[]> => {
+      const normalized = query.trim().toLowerCase();
+      const commands = filterSlashCommands(catalogCommandItems(harnessCatalogState), normalized)
+        .map((command) => ({ ...command, section: translate('chat.commands') }));
+      return [...commands, ...promptSlashItems(promptLibrary, overrides, translate('chat.prompts'), normalized)];
+    },
+    [harnessCatalogState, promptLibrary, overrides, translate]
+  );
+
+  const permissionModeOptions = composerPermissionModeOptions({
+    state,
+    translate,
+    selectedAgentName,
+    showAutoApproveToggle,
+    canToggleAutoApprove,
+  });
+
+  const contextThresholds = useInitialSessionContextThresholds(state, remoteMachine);
+  const { attachInputRef, handleAttachPicked, handleFiles, attachmentProps, viewerProps } = useInitialSessionAttachments(
+    state, remoteMachine, editorApiRef, translate, enableAttachments,
+  );
+  const toolbarExtra = initialSessionToolbar(state, selectedAgentName, translate);
 
   return (
     <Field>
@@ -1610,12 +1797,7 @@ export function InitialSessionField({
           editorOptions={{ clearOnSubmit: false }}
           canSubmit={canSubmit}
           showSubmitButton={!!onSubmit}
-          placeholder={
-            (typeof placeholder === 'function' ? placeholder(selectedAgentName) : placeholder) ??
-            'Describe what the agent should do, or use / to select a prompt...'
-          }
-          tone={verb?.tone}
-          leading={verb?.tag(state.providerError ? undefined : (state.provider ?? undefined))}
+          {...initialSessionComposerHeading(state, placeholder, verb, selectedAgentName)}
           onSubmit={() => onSubmit?.()}
           onInputChange={handleComposerInputChange}
           editorApiRef={editorApiRef}
@@ -1624,72 +1806,21 @@ export function InitialSessionField({
           queryCommands={querySlashItems}
           agentOptions={agentOptions}
           agentOptionsLoading={agentOptionsLoading}
-          // Keep the unavailable id in state for the diagnostic below, but do not hand it to
-          // ChatComposer as a selected option: the composer expects selected agents to have a
-          // capabilities payload and would otherwise crash before rendering the repair message.
-          selectedAgent={state.providerError ? undefined : (state.provider ?? undefined)}
           onAgentChange={(id) => state.setProvider(id as AgentProviderId)}
           onAgentAction={remoteCreateForActions ? undefined : (id) => openAgentAppDetail(navigate, id)}
-          modelOptions={modelOptions === undefined ? null : modelOptions}
-          modelUnknown={modelOptions === undefined || !state.modelKnown}
-          registerModelMenuCommand={registerComposerModelCommand}
-          onModelMenuOpen={refreshHarnessModels}
-          modelMenuNotice={modelPreparationNotice}
-          // 编解码都在装配那份里(@@@composer-model-assembly)—— 这里只把分好的两路写回
-          // **本页自己的**两套 state。❌ 别把 state 也合过去:那两套决定 spawn 走哪条路,
-          // 会话页只有一个活会话,合起来只能靠 surface flag 在里面分叉。
-          selectedModel={composerSelectedOptionId(state)}
-          onModelChange={(optionId, effortId, effortPicked) => {
-            const selection = composerModelSelection(optionId);
-            if (selection.source === 'platform') state.setPlatformModel(selection.modelId, effortId, effortPicked);
-            else state.setModel(selection.modelId || null, effortId, effortPicked);
-          }}
-          effortOptionsForModel={state.effortOptionsForModel}
-          // 一个模型都拿不到时,「模型」那一行改放一枚「登录解锁 X」的标签,点了开登录终端。
-          // ❌ 不靠左边工具栏那句「需要先登录」代劳:它离模型控件隔了半个底排,
-          //    人在模型那里找不到任何交代(owner 2026-08-26 实测)。
-          modelUnlock={state.harnessModelUnlock}
-          onModelUnlock={state.harnessSignIn ?? undefined}
-          // 底部「管理模型 / 升级解锁更多模型」(#7056),三个模型菜单同一份。
-          {...composerModelFooter(state.platformModels)}
-          contextThresholds={contextThresholds}
-          effortOptions={state.effortOptions}
-          selectedEffort={state.effort ?? undefined}
-          onEffortChange={(effortId) => state.setEffort(effortId || null)}
-          fastMode={state.fastMode}
-          onFastModeChange={state.setFastMode}
-          renderFastModeHint={fastModeHint(state.fastTokenMultiplier)}
-          defaultEffort={state.defaultEffort ?? undefined}
-          pickedEffort={state.pickedEffort}
+          {...initialSessionModelControls(state, modelOptions, refreshHarnessModels, modelPreparationNotice, contextThresholds)}
           permissionModeOptions={withAutoReviewHint(permissionModeOptions, state.provider, state.autoReviewCostSource ?? 'unknown')}
           selectedPermissionMode={permissionModeOptions ? state.permissionMode : undefined}
           onPermissionModeChange={(modeId) => {
             if (isGuguPermissionMode(modeId)) state.setPermissionMode(modeId);
           }}
-          onAttach={enableAttachments ? handleAttach : undefined}
-          onImageFilesDropped={enableAttachments ? handleFiles : undefined}
-          onFilesDropped={enableAttachments ? handleFiles : undefined}
-          onDirectoriesDropped={enableAttachments ? handleDirectoriesDropped : undefined}
-          onRetryAttachment={state.retryAttachment}
+          {...attachmentProps}
           dataDropTypes={dataDropTypes}
           onDataDropped={onDataDropped}
-          attachments={state.attachments}
-          onAttachmentsChange={enableAttachments ? state.setAttachments : undefined}
-          onViewAttachment={(att, cell) => {
-            if (!openComposerImage(att, cell)) setAttachmentViewer(att);
-          }}
           toolbarExtra={toolbarExtra}
           className={textareaClassName}
         />
-        <AttachmentViewerDialog
-          open={!!attachmentViewer}
-          onOpenChange={(open) => {
-            if (!open) setAttachmentViewer(null);
-          }}
-          name={attachmentViewer?.name}
-          text={attachmentViewer?.previewText}
-          truncated={attachmentViewer?.previewTruncated}
-        />
+        <AttachmentViewerDialog {...viewerProps} />
 
       </div>
     </Field>
