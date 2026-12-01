@@ -7,7 +7,7 @@ import { PrivatePermissionRecords } from '../../../../apps/desktop/electron/perm
 import { defaultPermissionPolicy } from '../../../../apps/desktop/electron/permissions/rules'
 
 const host = vi.hoisted(() => ({ client: {} as unknown, token: `x.${Buffer.from(JSON.stringify({ sub: 'owner' })).toString('base64url')}.x` }))
-vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/account-token', () => ({ currentAccountAccessToken: async () => host.token }))
+vi.mock('../../../../apps/desktop/electron/account-access-token', () => ({ currentAccountAccessToken: async () => host.token }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeIdentityClient: () => host.client }))
 const directories: string[] = []
 afterEach(async () => {
