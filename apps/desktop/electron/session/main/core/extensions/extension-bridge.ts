@@ -69,7 +69,7 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
 export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
-import { extensionSurfaceBindings as bindings } from './extension-surface-bindings';
+import { bindings } from './extension-surface-bindings';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**

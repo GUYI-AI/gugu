@@ -2,7 +2,7 @@ import { webContents } from 'electron';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
 
-export const extensionSurfaceBindings = new Map<number, SurfaceBinding>();
+export const bindings = new Map<number, SurfaceBinding>();
 
 /** Native embedding uses only the host's live binding and host-measured surface bounds. */
 export function extensionPagePresentation(caller: BridgeCaller) {
