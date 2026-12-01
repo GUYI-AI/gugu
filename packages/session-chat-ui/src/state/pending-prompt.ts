@@ -192,9 +192,7 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
   const all = [...committed, ...(active ? [active] : [])];
   const bindings = new Map<string, PendingPrompt>();
   const waiting: PendingPrompt[] = [];
-  let remembered = cache ? projectionEchoes.get(cache) : undefined;
-  if (cache && !remembered) { remembered = new Map(); projectionEchoes.set(cache, remembered); }
-  for (const id of remembered?.keys() ?? []) if (!incoming.some(input => input.id === id)) remembered?.delete(id);
+  const remembered = rememberedEchoes(incoming, cache);
   // Committed native messages are immutable. Do not reparse their full envelopes for every streaming token.
   const native = all.map(turn => {
     const previous = turn === active ? undefined : cache?.get(turn);
@@ -204,15 +202,9 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     return { turn, messages };
   });
   for (const input of incoming) {
-    let match: { turnId: string; itemId: string } | undefined;
     const ids = input.received ? sourceMessageIds(input.text) : [];
     const known = input.nativeEcho ?? remembered?.get(input.id) ?? (ids.length ? undefined : findPendingPromptEcho(input, all));
-    for (const { turn, messages } of native) for (const { item, sourceIds } of messages) {
-      const landed = known ? nativeMessageKey(item.id) === nativeMessageKey(known.itemId)
-        : (item.kind === 'message' && item._meta?.guguClientMessageId === input.id) || item.id === input.id || (input.id.length >= 16 && item.id.includes(input.id))
-          || (ids.length ? ids.every(id => sourceIds.has(id)) : pendingPromptLanded(input, [{ ...turn, items: [item] }]));
-      if (landed) match = { turnId: turn.id, itemId: item.id };
-    }
+    const match = lastLandedMessage(input, ids, known, native);
     if (match) { bindings.set(`${match.turnId}\0${match.itemId}`, input); remembered?.set(input.id, match); }
     else if (!known) waiting.push(input);
   }
@@ -246,6 +238,27 @@ export function projectPendingMessages(committed: readonly TranscriptTurn[], act
     return result;
   };
   return { committed: committed.map(decorate), active: active ? decorate(active) : null, waiting: remaining };
+}
+
+/** The cache's remembered echoes, created on first use and pruned to the inputs still incoming. */
+function rememberedEchoes(incoming: readonly PendingPrompt[], cache?: PendingMessageProjectionCache): Map<string, NonNullable<PendingPrompt['nativeEcho']>> | undefined {
+  let remembered = cache ? projectionEchoes.get(cache) : undefined;
+  if (cache && !remembered) { remembered = new Map(); projectionEchoes.set(cache, remembered); }
+  for (const id of remembered?.keys() ?? []) if (!incoming.some(input => input.id === id)) remembered?.delete(id);
+  return remembered;
+}
+
+/** The last native user message that is this input's echo, scanning turns and their messages in order. */
+function lastLandedMessage(input: PendingPrompt, ids: readonly string[], known: PendingPrompt['nativeEcho'],
+  native: readonly { turn: TranscriptTurn; messages: readonly NativeDelivery[] }[]): { turnId: string; itemId: string } | undefined {
+  let match: { turnId: string; itemId: string } | undefined;
+  for (const { turn, messages } of native) for (const { item, sourceIds } of messages) {
+    const landed = known ? nativeMessageKey(item.id) === nativeMessageKey(known.itemId)
+      : (item.kind === 'message' && item._meta?.guguClientMessageId === input.id) || item.id === input.id || (input.id.length >= 16 && item.id.includes(input.id))
+        || (ids.length ? ids.every(id => sourceIds.has(id)) : pendingPromptLanded(input, [{ ...turn, items: [item] }]));
+    if (landed) match = { turnId: turn.id, itemId: item.id };
+  }
+  return match;
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
