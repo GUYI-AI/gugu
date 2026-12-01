@@ -25,6 +25,7 @@ export { readCurrentActivityInput } from './core/sessions/session-activity-sourc
 import { installActivityCollector } from '@main/core/activity/collector'
 import { integrationConnectionService } from './core/integrations/integration-connection-service'
 import { openLink } from './core/extensions/gugu-links'
+import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
 import type { LinkOpenOutcome } from '@shared/extensions/open-link'
 import * as path from 'node:path'
 import { appSourcesRoot, extensionDataRoot, extensionsService } from './core/extensions/extensions-root'
@@ -190,7 +191,6 @@ import { pluginRegistry, type AgentProviderId } from '@gugu/session-plugins/agen
 import {
   localSessionIds,
   assertOutboundProjectIds,
-  resolveCreateModelChoice,
   runRemoteSessionAction,
   runSessionAction,
   sessionCallerFacts,

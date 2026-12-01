@@ -95,10 +95,10 @@ import {
   sessionOpenFileInPaneChannel,
 } from '@shared/events/appEvents';
 import { sessionOutputs } from './session-outputs';
+import { resolveCreateModelChoice } from './spawn-model-selection';
 import {
   openSessionFileForApp,
   openTaskBrowserPane,
-  resolveCreateModelChoice,
   runSessionAction,
   setRemotePaneOpener,
   showTaskPageOnDesktop,
