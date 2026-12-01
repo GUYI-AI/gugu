@@ -1,4 +1,2 @@
 # Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
 # Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
-layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/realtime-channel.ts
-layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/supabase.ts
