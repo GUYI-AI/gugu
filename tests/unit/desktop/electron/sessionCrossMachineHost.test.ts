@@ -61,11 +61,11 @@ describe('cross-machine session host wiring', () => {
     ports.run(caller, { action: 'app_manage' })
     const consent = { kind: 'install' }
     ports.run(caller, { action: 'app_manage', consent })
-    const install = { action: 'app_install' }
-    ports.run(caller, install)
+    const installAction = { action: 'app_install' }
+    ports.run(caller, installAction)
     const action = { action: 'session:list' }
     ports.run(caller, action)
-    expect(f.appInstallFrom).toHaveBeenCalledExactlyOnceWith('remote-device', install)
+    expect(f.appInstallFrom).toHaveBeenCalledExactlyOnceWith('remote-device', installAction)
     expect(f.emdash.runEmdashExtensionAction.mock.calls).toEqual([
       [{ action: 'manage', consent: { kind: 'return' } }],
       [{ action: 'manage', consent }],

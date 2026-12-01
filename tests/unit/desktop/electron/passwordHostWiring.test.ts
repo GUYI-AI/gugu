@@ -5,7 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 function install(serverMode: boolean, closureReady = true) {
   const emdash = {
-    createServerPasswordAgent: vi.fn(() => 'server-agent'),
+    createServerPasswordAgent: vi.fn((_host: {
+      desktops: () => Promise<string[]>
+      ownerId: () => Promise<string | null>
+      thisDevice: () => Promise<string>
+      call: (device: string, payload: object, signal: AbortSignal) => Promise<unknown>
+    }) => 'server-agent'),
     installPasswordBetaHost: vi.fn(),
     passwordBetaAgent: 'desktop-agent',
   }
