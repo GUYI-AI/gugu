@@ -11,7 +11,7 @@ import {
   storedAutomationSessionConfig,
 } from '@shared/core/automations/config';
 
-function parseRunError(raw: string | null | undefined): RunError | null {
+export function parseRunError(raw: string | null | undefined): RunError | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
