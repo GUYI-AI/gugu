@@ -26,6 +26,7 @@ vi.mock('@gugu/core/cloud/supabase', () => ({
 const { createAppFiles } = await import('./app-files-core');
 
 const asked: { version?: number }[] = [];
+const MARKDOWN = { id: 'markdown', name: 'Markdown' } as never;
 const platform: FilesPlatform = {
   account: async () => ({ token: 'token', userId: PERSON }),
   hasCapability: () => false,
@@ -34,6 +35,8 @@ const platform: FilesPlatform = {
   faces: async () => ({}),
   filesUrl: () => 'http://files.test',
   warn: () => undefined,
+  // An App claims markdown: a snapshot opens with its claim like the file it is a version of.
+  claimant: async (typedName) => (typedName.endsWith('.md') ? { suffix: '', app: MARKDOWN, state: false } : null),
   // This machine keeps no copy of it (`localOnly`): every version is the server's.
   resolveFile: async (_ref, _actor, options) => {
     if (options.localOnly) return null;
@@ -57,13 +60,13 @@ describe('a named version opens as that snapshot', () => {
     expect(opened.access).toBe('ro');
     expect(new TextDecoder().decode(opened.bytes)).toBe(SENT);
     expect(opened.docName).toBe('');
-    expect(opened.entry).toMatchObject({ type: 'binary', version: 1, size: bytes.length });
+    expect(opened.entry).toMatchObject({ type: 'binary', version: 1, size: bytes.length, claimedBy: MARKDOWN });
   });
 
   it('a named version with no opening (a tab restored, the page reading it again): still that snapshot, never the live text', async () => {
     const opened = await files.open(surface, { ref: { id: ITEM, chat: CHAT }, expectedVersion: 1 });
     expect(asked).toEqual([{ version: 1 }]);
-    expect(opened).toMatchObject({ access: 'ro', docName: '', entry: { type: 'binary', version: 1, size: bytes.length } });
+    expect(opened).toMatchObject({ access: 'ro', docName: '', entry: { type: 'binary', version: 1, size: bytes.length, claimedBy: MARKDOWN } });
     expect(new TextDecoder().decode(opened.bytes)).toBe(SENT);
   });
 
