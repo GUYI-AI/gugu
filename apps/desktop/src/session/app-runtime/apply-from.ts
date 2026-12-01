@@ -55,6 +55,12 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     }
   }
   if (found < 0) return null;
+  const edits = walkBack(trace, found, offset, n, m);
+  return hunksOf(edits);
+}
+
+/** `myers`' walk back from (n, m) along `trace`: the single-token edits, in order. */
+function walkBack(trace: Int32Array[], found: number, offset: number, n: number, m: number): { a: number; b: number; kind: 'del' | 'ins' }[] {
   // Walk back: every step is one deletion (a) or insertion (b), between runs of equal tokens.
   const edits: { a: number; b: number; kind: 'del' | 'ins' }[] = [];
   let x = n;
@@ -72,6 +78,11 @@ function myers<T>(a: readonly T[], b: readonly T[], maxD: number): { aFrom: numb
     y = prevY;
   }
   edits.reverse();
+  return edits;
+}
+
+/** `myers`' single-token edits, in order, as its hunks. */
+function hunksOf(edits: readonly { a: number; b: number; kind: 'del' | 'ins' }[]): { aFrom: number; aTo: number; bFrom: number; bTo: number }[] {
   // Consecutive edits (no equal token between) make one hunk.
   const hunks: { aFrom: number; aTo: number; bFrom: number; bTo: number }[] = [];
   for (const edit of edits) {

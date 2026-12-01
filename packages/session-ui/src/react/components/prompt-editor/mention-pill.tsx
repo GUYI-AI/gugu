@@ -24,12 +24,16 @@ import type { MentionAttrs } from './serialize';
 import type { MentionKind } from './types';
 import * as styles from './mention-pill.css';
 
+type MentionViewProps = Omit<NodeViewProps, 'node'> & {
+  node: Omit<NodeViewProps['node'], 'attrs'> & { attrs: Partial<MentionAttrs> };
+};
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function MentionPill({
   node,
   deleteNode,
-}: NodeViewProps) {
+}: MentionViewProps) {
   const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
   const rawName = (node.attrs as MentionAttrs).name ?? null;
   const name = rawName ?? label;
