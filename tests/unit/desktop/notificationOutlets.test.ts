@@ -9,6 +9,7 @@ const outlets: Record<string, string> = {
   'apps/desktop/electron/session/main/core/agent-hooks/notification.ts': 'Agent waits, decided by shouldNotify; banner owns sound.',
   'apps/desktop/electron/session/main/core/extensions/extension-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
   'apps/desktop/electron/main.ts': 'Platform banner/badge implementation; documented auth-expiry and first close-to-tray hints.',
+  'apps/desktop/electron/app-notification-host.ts': 'Platform banner for notifications:show, split out of main.ts: behind the notification gate, silent only when the renderer asks.',
   'apps/desktop/src/store/chatListProjection.ts': 'Chat banners decided by shouldNotify.',
   'apps/desktop/src/store/chat.tsx': 'Badge counts chatAttention().askingYou.',
   'apps/desktop/src/lib/agent-wait/agent-wait-banner.ts': 'Agent waits seen through session lists (the phone watcher; the desktop for other machines), decided by agent-watch-alerts.',
