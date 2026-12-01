@@ -1264,13 +1264,8 @@ export class SessionManager implements InboundRouter {
     const pending = this.stoppingSessions.get(sessionId);
     if (pending) return pending;
     let record = this.cells.get(sessionId);
-    if (onlyIfIdle && record) {
-      const state = record.cell.sessionState;
-      if (record.phase !== 'ready' || state.lifecycle !== 'ready' || state.isGenerating || record.cell.hasInFlightPrompt
-        || state.pendingPermissions.length > 0 || state.queuedPrompts.length > 0
-        || state.backgroundAgentCount > 0 || state.backgroundCommandCount > 0) {
-        return acpErr.stopFailed(toSerializedError(new Error('Session is no longer idle; reclamation declined')));
-      }
+    if (onlyIfIdle && record && this.hasStopReclamationBlock(record)) {
+      return acpErr.stopFailed(toSerializedError(new Error('Session is no longer idle; reclamation declined')));
     }
     // A lost record outlives an ordinary stop (a crash teardown stops it too): the next start reconnects through it.
     // `forgetLost` is for an owner who replaced the engine session (it went missing): the next start must not load the
@@ -1315,6 +1310,18 @@ export class SessionManager implements InboundRouter {
     try { return await operation; } finally {
       if (this.stoppingSessions.get(sessionId) === operation) this.stoppingSessions.delete(sessionId);
     }
+  }
+
+  private hasStopReclamationBlock(record: SessionRecord): boolean {
+    const state = record.cell.sessionState;
+    return record.phase !== 'ready'
+      || state.lifecycle !== 'ready'
+      || state.isGenerating
+      || record.cell.hasInFlightPrompt
+      || state.pendingPermissions.length > 0
+      || state.queuedPrompts.length > 0
+      || state.backgroundAgentCount > 0
+      || state.backgroundCommandCount > 0;
   }
 
   private async stopReadyRecord(
