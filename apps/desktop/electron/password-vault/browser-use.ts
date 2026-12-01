@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import type { AuditInput, AuditReceipt, CredentialUseResult, VaultBrowserSink, VaultUseBinding, VaultUseCapability, VaultUseControl, VaultSinkControl } from './contracts'
 import { VaultError } from './contracts'
-import { log } from '@main/lib/logger'
+import { log } from '../sessionpage/host-api/password-vault-log'
 import type { OutcomeAuditIssuer } from './outcome-audit'
 import type { PostUseAuditResult, UseOutcomeContext } from '../sessionpage/host-api/password-vault'
 
