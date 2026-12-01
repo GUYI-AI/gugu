@@ -103,8 +103,10 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
   </div>;
 }
 
-export function CatalogModelFields({ entries, onChange, protocolControl, limitDrafts, onLimitDraft }: {
+export function CatalogModelFields({ entries, onChange, protocolControl, fastSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
+  /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
+  fastSupported: boolean;
   protocolControl: ReactNode;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
   /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
@@ -162,6 +164,9 @@ export function CatalogModelFields({ entries, onChange, protocolControl, limitDr
       {checkbox(translate('customModels.thinking'), thinking, next => onChange({ thinking: next }))}
       {thinking.value !== false && checkbox(translate('customModels.thinkingOnly'), sameValue(entry => entry?.thinkingOnly ?? false), thinkingOnly => onChange({ thinkingOnly }))}
       {thinking.value !== false && checkbox(translate('customModels.thinkingOptional'), sameValue(entry => entry?.thinkingOptional ?? true), thinkingOptional => onChange({ thinkingOptional }))}
+      {(({ value, differs }) => <label className="gg-model-check" data-testid="custom-model-fast" data-disabled={fastSupported ? undefined : ''}>
+        <Checkbox checked={fastSupported && (value ?? false)} indeterminate={fastSupported && differs} disabled={!fastSupported}
+          onCheckedChange={fast => onChange({ fast })} />{translate('customModels.fast')}</label>)(sameValue(entry => entry?.fast ?? false))}
       {protocolControl}
     </div>
     {thinking.value !== false && <div className="gg-model-thinking">

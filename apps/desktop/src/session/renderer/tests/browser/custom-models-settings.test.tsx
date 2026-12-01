@@ -1012,7 +1012,8 @@ it('applies advanced changes to all selected models and preserves their other se
   const protocol = advanced.getByTestId('custom-model-custom-protocol');
   await expect.element(protocol).toBeVisible();
   const protocolRow = protocol.element().parentElement!;
-  expect(protocolRow.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.thinkingOptional'));
+  // The same order as one model's form: the thinking options, Fast, then Custom protocol with its routes under it.
+  expect(protocolRow.previousElementSibling?.textContent).toBe(translateSessionMessage('customModels.fast'));
   await userEvent.click(protocol);
   const routes = advanced.getByTestId('custom-model-routes');
   await expect.element(routes).toBeVisible();
@@ -1029,12 +1030,13 @@ it('applies advanced changes to all selected models and preserves their other se
   }
   await userEvent.click(page.getByRole('option', { name: 'Medium', exact: true }));
   await userEvent.click(advanced.getByRole('button', { name: '128K', exact: true }));
+  await userEvent.click(advanced.getByRole('checkbox', { name: translateSessionMessage('customModels.fast'), exact: true }));
   expect(state.saved).toBeNull();
   await userEvent.click(dialog.getByTestId('custom-model-save'));
   await until('the bulk configuration is saved', () => state.saved !== null);
   expect(state.saved?.models).toMatchObject([
-    { id: 'first', image: true, contextWindow: 131_072, efforts: ['low', 'medium'], defaultEffort: 'medium' },
-    { id: 'second', image: true, contextWindow: 131_072, efforts: ['medium', 'high'], defaultEffort: 'medium' },
+    { id: 'first', image: true, fast: true, contextWindow: 131_072, efforts: ['low', 'medium'], defaultEffort: 'medium' },
+    { id: 'second', image: true, fast: true, contextWindow: 131_072, efforts: ['medium', 'high'], defaultEffort: 'medium' },
   ]);
   expect(state.saved?.disabledModels).toEqual(connection.disabledModels);
 });

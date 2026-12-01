@@ -390,7 +390,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         if (!modelEdits.has(id)) return item;
         const max = maxContextOf(item);
         if (max && item.contextWindow && max > item.contextWindow) throw new Error(translate('customModels.maxContextOverInput'));
-        return { ...item, contextWindow: item.contextWindow ?? max };
+        return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved) };
       };
       const catalogModels = enabledModels.map(catalogStored);
       const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
@@ -569,7 +569,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           <div className="gg-model-advanced" data-testid="custom-model-advanced">
             <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
             {manageCatalog ? enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
-              <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>}
+              <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>} fastSupported={fastSupported}
                 limitDrafts={limitDrafts} onLimitDraft={(key, text) => setLimitDrafts(current => ({ ...current, [key]: text }))}
                 onChange={patch => setModelEdits(current => {
                   // Only the field changed here is written to every model on; what each had otherwise stays its own.
