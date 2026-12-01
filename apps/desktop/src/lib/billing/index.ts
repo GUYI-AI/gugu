@@ -14,28 +14,13 @@
 // 周期发放已退役(库侧 claim_daily_gift 已 DROP)。注册礼包与邀请返利保留 —— 它们只发一次、
 // 只进不过期积分,不构成第二套周期额度。
 export {
-  getCreditsBalance,
-} from './balance'
-export {
-  daysUntilExpiry,
-  type Membership,
-  type MembershipTier,
-} from './membership'
-export {
-  getQuotaWindows,
   quotaWindowLabel,
   quotaWindowViews,
-  type QuotaWindowView,
-  type QuotaWindows,
 } from './quota'
-export type { UsageActivityRow } from './usage'
 export {
   creditCount,
-  describeSpendingPower,
   formatCredits,
   formatUsageCredits,
-  formatUntil,
-  type SpendingPowerCopy,
 } from './spendingPowerCopy'
 export {
   refreshSpendingPower,
@@ -44,8 +29,4 @@ export {
 } from './useSpendingPower'
 export {
   isLowBalance,
-  LOW_BALANCE_CREDITS,
-  type SpendBlockReason,
-  type SpendingPower,
-  type SpendWindow,
 } from '@gugu/core/billing'
