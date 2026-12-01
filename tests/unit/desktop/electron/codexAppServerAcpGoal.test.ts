@@ -25,7 +25,14 @@ rl.on('line', (line) => {
   if (m.id === undefined || !m.method) return
   const bearerMatched = m.method === 'thread/start' ? process.env.GUGU_MCP_BEARER_DOCS_API === 'fixture-bearer' : undefined
   fs.appendFileSync(process.env.WIRE_LOG, JSON.stringify({ method: m.method, params: m.params, bearerMatched }) + '\\n')
-  if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread }, model: 'm' } })
+  if (m.method === 'thread/start') return out({ id: m.id, result: { thread: { id: thread,
+    ...(process.env.FIXTURE_PAGINATED ? { historyMode: 'paginated' } : {}) }, model: 'm' } })
+  if (m.method === 'thread/list') return out({ id: m.id, result: { data: [
+    { id: thread, cwd: '/fixture/home', name: 'Named thread', preview: 'ignored', updatedAt: 60 },
+    { id: 'preview-only', cwd: '/fixture/other', preview: 'First request' },
+  ], nextCursor: 'next-page' } })
+  if (m.method === 'thread/fork') return out({ id: m.id, result: { thread: { id: 'th-fork', ephemeral: m.params.ephemeral } } })
+  if (m.method === 'thread/revert') return out({ id: m.id, result: { thread: { id: thread } } })
   if (m.method === 'skills/list') {
     const error = process.env.FIXTURE_SKILLS_ERROR
     if (error) return out({ id: m.id, error: { code: Number(error), message: 'native skills unavailable' } })
@@ -146,6 +153,58 @@ async function openSession(rig: ReturnType<typeof start>) {
 }
 
 const prompt = (text: string) => [{ type: 'text', text }, { type: 'text', text: 'host context that is not the goal' }]
+
+describe('Codex ACP session requests', () => {
+  it('lists native threads with their cursor and closes only the thread it owns', async () => {
+    const rig = start()
+    const sessionId = await openSession(rig)
+    expect(await rig.reply(rig.send('session/list', { cursor: 'page-2' }), 'list')).toEqual({
+      sessions: [
+        { sessionId, cwd: '/fixture/home', title: 'Named thread', updatedAt: '1970-01-01T00:01:00.000Z' },
+        { sessionId: 'preview-only', cwd: '/fixture/other', title: 'First request' },
+      ],
+      nextCursor: 'next-page',
+    })
+    expect(rig.requests().find(({ method }) => method === 'thread/list')?.params).toEqual({ cursor: 'page-2' })
+    expect(await rig.reply(rig.send('session/close', { sessionId: 'someone-else' }), 'foreign close')).toEqual({
+      code: -32602, message: `cannot close Codex session someone-else; adapter owns ${sessionId}`,
+    })
+    expect(await rig.reply(rig.send('session/close', { sessionId }), 'own close')).toEqual({})
+    expect(rig.requests().some(({ method }) => method === 'thread/unsubscribe')).toBe(false)
+    expect(await rig.reply(rig.send('session/unavailable', {}), 'unsupported method')).toEqual({
+      code: -32601, message: 'unsupported ACP method: session/unavailable',
+    })
+  })
+
+  it('validates revert requests before asking a paginated thread to revert', async () => {
+    const rig = start({ FIXTURE_PAGINATED: '1' })
+    const sessionId = await openSession(rig)
+    const revert = (target: string, restoreFiles = false) =>
+      rig.reply(rig.send('_session/revert', { sessionId: target, before: 'turn-3', restoreFiles }), 'revert')
+    expect(await revert('someone-else')).toMatchObject({ message: 'Invalid conversation revert target' })
+    expect(await revert(sessionId, true)).toMatchObject({ message: 'Codex cannot restore files on revert' })
+    expect(rig.requests().filter(({ method }) => method === 'thread/revert')).toEqual([])
+    expect(await revert(sessionId)).toEqual({ sessionId })
+    expect(rig.requests().find(({ method }) => method === 'thread/revert')?.params)
+      .toEqual({ threadId: sessionId, beforeTurnId: 'turn-3' })
+  })
+
+  it.each([true, false])('opens a native fork with ephemeral=%s, adding the handoff only to a persisted fork', async (ephemeralFork) => {
+    const rig = start()
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize')
+    const identity = '<agent_identity>new agent</agent_identity>'
+    const _meta = { systemPrompt: { append: identity }, ...(ephemeralFork ? {} : { gugu: { ephemeralFork: false } }) }
+    expect(await rig.reply(rig.send('session/fork', { cwd: dir, sessionId: 'source', mcpServers: [], _meta }), 'fork'))
+      .toHaveProperty('sessionId', 'th-fork')
+    const forked = rig.requests().find(({ method }) => method === 'thread/fork')
+    expect(forked?.params).toMatchObject({ threadId: 'source', ephemeral: ephemeralFork, excludeTurns: true })
+    const injection = rig.requests().find(({ method }) => method === 'thread/inject_items')
+    if (ephemeralFork) expect(injection).toBeUndefined()
+    else expect(injection?.params).toMatchObject({ threadId: 'th-fork',
+      items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: expect.stringContaining(identity) }] }],
+    })
+  })
+})
 
 describe('Codex ACP extension setup on a new thread', () => {
   async function newThread(rig: ReturnType<typeof start>, extra: Record<string, unknown> = {}) {
