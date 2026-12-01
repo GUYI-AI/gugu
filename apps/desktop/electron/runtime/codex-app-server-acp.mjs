@@ -1757,19 +1757,21 @@ function settleCycle(turn) {
   cycle.resolveCompletion()
 }
 
+function interruptedTurnOutcome(keyRefusal, _meta) {
+  if (!keyRefusal) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
+  const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
+    ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
+  return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
+    data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
+}
+
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
-  if (status === 'interrupted' && keyRefusal) {
-    // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
-    const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
-      ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
-    return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
-      data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
-  }
-  if (status === 'interrupted') return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
   // A turn ends as Codex says it did. Whether its reply was delivered is the delivery's fact (the message_send row
   // shows its own failure), never the turn's outcome (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
