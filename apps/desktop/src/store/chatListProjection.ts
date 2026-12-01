@@ -134,20 +134,19 @@ export async function notifyForIngestedMessage(
   }).catch((error: unknown) => log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'chat notification picture refresh failed'))
 }
 
+interface OnScreenAcknowledgementContext {
+  current?: readonly ChatItem[]
+  onScreen: (chatId: string) => boolean
+  canAcknowledge?: (chatId: string) => boolean
+  /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
+  visibleSeqOf?: (chatId: string) => number
+  /** 延迟写入真正执行时用它读**当前**的行:决策与执行之间隔着 await(评审)。 */
+  liveRows?: () => readonly ChatItem[]
+  deferPersist?: (persist: () => void) => void
+}
+
 /** 屏上正打开的主时间线不产生未读红点；手工标未读与别的话题流仍保留。 */
-function acknowledgeOnScreenChatRows(
-  rows: readonly ChatItem[],
-  context: {
-    current?: readonly ChatItem[]
-    onScreen: (chatId: string) => boolean
-    canAcknowledge?: (chatId: string) => boolean
-    /** 屏幕上真正可见的最大 seq(已落地的窗口消息);确认不得越过它。 */
-    visibleSeqOf?: (chatId: string) => number
-    /** 延迟写入真正执行时用它读**当前**的行:决策与执行之间隔着 await(评审)。 */
-    liveRows?: () => readonly ChatItem[]
-    deferPersist?: (persist: () => void) => void
-  },
-): ChatItem[] {
+function acknowledgeOnScreenChatRows(rows: readonly ChatItem[], context: OnScreenAcknowledgementContext): ChatItem[] {
   const currentById = new Map(context.current?.map((chat) => [chat.id, chat]) ?? [])
   return rows.map((chat) => {
     if (!context.onScreen(chat.id) || context.canAcknowledge?.(chat.id) === false || chat.is_marked_unread) return chat
@@ -163,16 +162,23 @@ function acknowledgeOnScreenChatRows(
     const seq = Math.min(Math.max(basis.last_read_seq, basis.next_message_seq - 1), visible)
     if (seq <= basis.last_read_seq) return basis
     const prepared = prepareProjectedReadWatermark(basis, seq)
-    const persist = () => {
-      // 决策到这里中间隔着 await(评审):用户若刚标了手工未读,或读状态已往前走,这条确认作废 —— 本地不写,RPC 也不发。
-      const latest = context.liveRows?.().find((row) => row.id === chat.id)
-      if (latest?.is_marked_unread || (latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
-      prepared.persist()
-    }
-    if (context.deferPersist) context.deferPersist(persist)
-    else persist()
+    persistOnScreenRead(context, chat, basis, prepared)
     return prepared.chat
   })
+}
+
+function persistOnScreenRead(
+  context: OnScreenAcknowledgementContext, chat: ChatItem, basis: ChatItem,
+  prepared: ReturnType<typeof prepareProjectedReadWatermark>,
+): void {
+  const persist = () => {
+    // 决策到这里中间隔着 await(评审):用户若刚标了手工未读,或读状态已往前走,这条确认作废 —— 本地不写,RPC 也不发。
+    const latest = context.liveRows?.().find((row) => row.id === chat.id)
+    if (latest?.is_marked_unread || (latest?.read_state_version ?? 0) > (basis.read_state_version ?? 0)) return
+    prepared.persist()
+  }
+  if (context.deferPersist) context.deferPersist(persist)
+  else persist()
 }
 
 // @@@chat-projection — store 这一侧怎么消费投影:属主按账号一个、权威行落地、接到 revision 派发上。
