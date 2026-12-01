@@ -564,6 +564,48 @@ async function unclaimedRows(agentUserId: string, rows: AgentInboxUnreadRow[], d
   return rows.filter((row) => !claimed.has(row.id))
 }
 
+function inboxScanComplete(batch: Pick<AgentInboxPullResult, 'verdict'>, rows: readonly AgentInboxUnreadRow[]): boolean {
+  return (batch.verdict !== 'accepted' && batch.verdict !== 'enqueued') || rows.length < PULL_LIMIT
+}
+
+function advanceScanCursor(
+  fetchedRows: readonly AgentInboxUnreadRow[],
+  scanAfter: AgentInboxFetchInput['scanAfter'],
+  scanFence: number | undefined,
+): { scanAfter: { chatId: string; seq: number }; scanFence: number } {
+  const tail = fetchedRows[fetchedRows.length - 1]!
+  if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
+    throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
+  }
+  const fence = scanFence ?? tail.scanFence
+  if (fence === undefined || !Number.isFinite(fence)) {
+    throw new Error('pull_agent_inbox_v2 page has no server scan fence')
+  }
+  return { scanAfter: { chatId: tail.chatId, seq: tail.seq }, scanFence: fence }
+}
+
+function canPullAppUnread(verdict: AgentInboxPullResult['verdict']): boolean {
+  return verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued'
+}
+
+function collectInboxCompletion(batch: Pick<AgentInboxPullResult, 'completion'>, completions: Promise<void>[]): void {
+  if (batch.completion) completions.push(batch.completion)
+}
+
+function inboxPullResult(
+  pulled: number,
+  injected: number,
+  verdict: AgentInboxPullResult['verdict'],
+  completions: Promise<void>[],
+): AgentInboxPullResult {
+  return {
+    pulled,
+    injected,
+    verdict,
+    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
+  }
+}
+
 async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promise<AgentInboxPullResult> {
   if (deps.recipientIsRegistered && !(await deps.recipientIsRegistered(agentUserId))) return { pulled: 0, injected: 0, verdict: 'not-now' }
   const beforeFetch = await deps.sessionArchival?.(agentUserId)
@@ -595,22 +637,15 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
     const batchResult = await injectBatch(agentUserId, unclaimed, deps, beforeFetch?.cloudRevision)
     injectedTotal += batchResult.injected
     verdict = batchResult.verdict
-    if (batchResult.completion) completions.push(batchResult.completion)
+    collectInboxCompletion(batchResult, completions)
     // not-live / not-now:游标不动,本轮结束,等下一个触发(唤醒完成/回合末)。
-    if (batchResult.verdict !== 'accepted' && batchResult.verdict !== 'enqueued') break
-    if (fetchedRows.length < PULL_LIMIT) break
-    const tail = fetchedRows[fetchedRows.length - 1]!
-    if (scanAfter && (tail.chatId < scanAfter.chatId || (tail.chatId === scanAfter.chatId && tail.seq <= scanAfter.seq))) {
-      throw new Error('pull_agent_inbox_v2 scan cursor did not advance')
-    }
-    scanFence ??= tail.scanFence
-    if (scanFence === undefined || !Number.isFinite(scanFence)) {
-      throw new Error('pull_agent_inbox_v2 page has no server scan fence')
-    }
-    scanAfter = { chatId: tail.chatId, seq: tail.seq }
+    if (inboxScanComplete(batchResult, fetchedRows)) break
+    const next = advanceScanCursor(fetchedRows, scanAfter, scanFence)
+    scanAfter = next.scanAfter
+    scanFence = next.scanFence
   }
   // App 来源:聊天这一轮受理完(或本来就没有)才拉 —— 会话不 live / 此刻不收时它也不收,等下一个触发。
-  if (deps.fetchAppUnread && (verdict === 'idle' || verdict === 'accepted' || verdict === 'enqueued')) {
+  if (deps.fetchAppUnread && canPullAppUnread(verdict)) {
     const appRows = await deps.fetchAppUnread(agentUserId)
     pulled += appRows.length
     if (appRows.length > 0) {
@@ -620,15 +655,10 @@ async function pullOnce(agentUserId: string, deps: AgentInboxReaderDeps): Promis
       const batchResult = await injectBatch(agentUserId, unclaimed, deps)
       injectedTotal += batchResult.injected
       verdict = batchResult.verdict
-      if (batchResult.completion) completions.push(batchResult.completion)
+      collectInboxCompletion(batchResult, completions)
     }
   }
-  return {
-    pulled,
-    injected: injectedTotal,
-    verdict,
-    ...(completions.length > 0 ? { completion: Promise.all(completions).then(() => undefined) } : {}),
-  }
+  return inboxPullResult(pulled, injectedTotal, verdict, completions)
 }
 
 /** One row a unit settles once its agent accepts it, with what acceptance records for it. */
