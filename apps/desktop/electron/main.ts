@@ -117,14 +117,13 @@ import './device-command-wake' // load order only: used by ./device-runtime-star
 import { subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
 import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
-import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
   platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
 } from './sessionpage/host-api/session-state'
 import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
-import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
+import '@gugu/session-core/session-record/message-preview' // load order only: used by ./sessionpage/primary-device-rpc-host
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
@@ -356,7 +355,7 @@ import { createServerAuthProvider, type ServerAuthProvider } from './server/serv
 import { ensureUtf8Locale } from './server/server-locale'
 import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
-import { singleServerUpdater, serverUpdateRpcHandlers } from './server/server-updater'
+import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
 import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
@@ -421,6 +420,7 @@ import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { installDesktopFileHost } from './sessionpage/desktop-file-host'
+import { createPrimaryDeviceRpcHost } from './sessionpage/primary-device-rpc-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -1188,25 +1188,6 @@ function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string)
 }
 
 /**
- * 主账号这台机器的设备 RPC 处理表:咕咕云频道(createDesktopDeviceRpcSubscription)与 SSH 设备连接
- * (server/device-link-host.ts)共用这一份 —— 两条通道只差字节走哪。
- */
-function createPrimaryDeviceRpcHandlers(io?: { openTopicPublisher: OpenTopicPublisher }) {
-  // 桥拿不到 = 会话页后端没起来 ⇒ 响亮失败。❌ 别退回一个空 handler 集:
-  // 那会让手机端「正在读取会话…」永远转下去,而日志里一个字都没有。
-  const bridge = loadEmdashBridge()
-  if (!bridge) throw new Error('任务页桥未加载,设备 RPC 的会话处理器装不上')
-  // MessagePreview(#6357)只挂咕咕云频道:它往 realtime topic 推,SSH 设备连接没有这条路。
-  const base = projectionDeviceRuntime.track(bridge.createSessionpageSessionDeviceRpcHandlers(io
-    ? { preview: messagePreviewHostDeps(io), projection: projectionDeviceRuntime.options } : undefined))
-  // #7199 第二步:别的机器上的 agent 调这台电脑的单个动作(请执行 / 结果收到)。
-  // 「本机送」(#2481): the account's servers ask the desktop that keeps the vault. A server has no vault to answer from.
-  const passwords = process.env.GUGU_SERVER_MODE === '1' ? {} : bridge.passwordBetaRemoteHandlers()
-  return { ...base, handlers: { ...base.handlers, ...serverUpdateRpcHandlers(), ...deviceActionsRuntime().rpcHandlers(), ...tunnelRpcHandlers(), ...desktopFiles.handlers(io ? 'realtime' : 'ssh'), ...passwords } }
-}
-
-
-/**
  * 远程隧道 · 这台 server 这一头(server/tunnel-endpoint.ts):账号进程起来后起一次。没起成(这个构建没配中转、
  * 包里没有 frpc、端口开不出来)就把原因留着,别的电脑来要 `tunnel.open` 时如实答 —— ❌ 装作没有这个动作。
  * 还认不出本机设备 id(开机那一刻连不上咕咕云)不算没起成:设备运行时认出来、续上租约时再起(见 onRuntimeLeaseRenewed),
@@ -1254,20 +1235,6 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
     SERVER_MODE,
     setDeviceActionsRuntimeInstance: (runtime) => { deviceActionsRuntimeInstance = runtime },
   })
-}
-
-function messagePreviewHostDeps({ openTopicPublisher }: {
-  openTopicPublisher: OpenTopicPublisher
-}): MessagePreviewHostDeps {
-  const previewLog = createLogger('sessionpage/message-preview')
-  return {
-    // agent → 会话与「打开会话页」同一映射。
-    resolveSessionId: async (agentId) =>
-      (await readSessionpageOpenTarget(agentId))?.sessionId ??
-      emdashAgentRegistry.liveSessionIdByAgent(agentId),
-    openPublisher: (topic) => openTopicPublisher(topic, MESSAGE_PREVIEW_EVENT),
-    warn: (message, meta) => previewLog.warn(meta ?? {}, message),
-  }
 }
 
 // 免费额度跟设备走(官方会员口径):owner 确立时认领一次,结果记在本机;失败静默,下次启动再试。
@@ -1417,6 +1384,10 @@ const {
   loadEmdashBridge,
   hasEmdashBridge: () => !!emdashBridge,
   extensionActionsFor,
+})
+
+const createPrimaryDeviceRpcHandlers = createPrimaryDeviceRpcHost({
+  loadEmdashBridge, projectionDeviceRuntime, deviceActionsRuntime, tunnelRpcHandlers, desktopFiles,
 })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
@@ -1920,7 +1891,6 @@ const { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks } = installDeepLink
 // (B2, 10-17): a hand-written shape beside it drifted, and the compiler checks the real exports at every call.
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 // Shapes this file hands the bridge, read off the bridge's own parameters (same reason: no second copy to drift).
-type MessagePreviewHostDeps = NonNullable<NonNullable<Parameters<EmdashBridgeModule['createSessionpageSessionDeviceRpcHandlers']>[0]>['preview']>
 let sessionpageLocalSessionSource: HostLocalSessionSource | null = null
 
 async function localSessionPeers(

@@ -32,18 +32,16 @@ function loadDeviceRpcWiring() {
     process: { env: { GUGU_SERVER_MODE: '0' } },
     MESSAGE_PREVIEW_EVENT,
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function createPrimaryDeviceRpcHandlers(')
-  const end = source.indexOf('/**\n * 远程隧道', start)
-  const preview = source.indexOf('function messagePreviewHostDeps(')
-  const previewEnd = source.indexOf('// 免费额度跟设备走', preview)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  expect(previewEnd).toBeGreaterThan(preview)
-  const { outputText } = ts.transpileModule(source.slice(start, end) + source.slice(preview, previewEnd), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/primary-device-rpc-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const createHandlers = runInNewContext(`${outputText}\ncreatePrimaryDeviceRpcHandlers`, globals) as (
+  const createHandlers = runInNewContext(`${outputText}\nexports.createPrimaryDeviceRpcHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: globals,
+  }) as (
     io?: { openTopicPublisher: (topic: string, event: string) => unknown },
   ) => typeof base
   return { createHandlers, createSessionpageSessionDeviceRpcHandlers, passwordBetaRemoteHandlers, liveSessionIdByAgent, base, state, ...globals }
