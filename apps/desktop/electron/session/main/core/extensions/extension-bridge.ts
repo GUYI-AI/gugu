@@ -857,7 +857,7 @@ export function currentOrLastSession(): { sessionId: string; projectId: string }
  * 页面自己订的文件监听(`files.onChanged(place)`)说的是它点名的地方,和这一格在哪无关,留着。
  * 尺寸留着:新的一格换完会再报一次,一样大就什么都不推,不一样大才再推一次(摩擦单 F115:原来清零,每换一次都推两遍)。
  */
-export async function retargetExtensionSurface(input: {
+type RetargetExtensionSurfaceInput = {
   resourceChat?: string;
   opening?: PreparedChatFile;
   webContentsId: number;
@@ -868,16 +868,10 @@ export async function retargetExtensionSurface(input: {
   byHost?: boolean;
   itemId?: string;
   snapshot?: number;
-} & Partial<AppWhere>): Promise<void> {
-  const binding = bindings.get(input.webContentsId);
-  if (!binding) throw new Error('That surface is not bound yet');
-  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
-    || input.workspace !== binding.workspace
-    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
-    throw new Error('A message view cannot be retargeted to another widget');
-  }
-  const contents = webContents.fromId(input.webContentsId);
-  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+} & Partial<AppWhere>;
+
+export async function retargetExtensionSurface(input: RetargetExtensionSurfaceInput): Promise<void> {
+  const binding = liveRetargetBinding(input);
   // Moved to another place: a project's folder only stays its workspace for a file of it (G1).
   const workspace = input.workspace && workspaceSession({ workspace: input.workspace }) ? input.workspace : null;
   const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? binding.workspace };
@@ -892,14 +886,48 @@ export async function retargetExtensionSurface(input: {
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, binding.operator, input.resourceChat).catch(recover);
   const conversation = input.conversation ?? null;
-  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
-  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  verifyRetargetStillCurrent(input, binding, change, conversation);
   // Another handed-over file: the one it could open without a capability was the old one, so its open files go (it is
   // told, and reopens what it may). Its other files were never the place's to give.
   if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId || input.snapshot !== binding.snapshot) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   const was = fileOf(binding);
+  applySurfaceRetarget(binding, input, workspace, filePath, conversation, resourceChat);
+  bindingChanges.delete(input.webContentsId);
+  pushContext(input.webContentsId);
+  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
+  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
+}
+
+function liveRetargetBinding(input: RetargetExtensionSurfaceInput): SurfaceBinding {
+  const binding = bindings.get(input.webContentsId);
+  if (!binding) throw new Error('That surface is not bound yet');
+  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
+    || input.workspace !== binding.workspace
+    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
+    throw new Error('A message view cannot be retargeted to another widget');
+  }
+  const contents = webContents.fromId(input.webContentsId);
+  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+  return binding;
+}
+
+function verifyRetargetStillCurrent(
+  input: RetargetExtensionSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
+): void {
+  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
+  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+}
+
+function applySurfaceRetarget(
+  binding: SurfaceBinding,
+  input: RetargetExtensionSurfaceInput,
+  workspace: string | null,
+  filePath: string | null,
+  conversation: string | null,
+  resourceChat: string | null,
+): void {
   const folderChanged = binding.resourceChat !== resourceChat || binding.itemId !== (input.itemId ?? null);
   binding.workspace = workspace;
   binding.conversation = conversation;
@@ -919,10 +947,6 @@ export async function retargetExtensionSurface(input: {
     openingFolders.delete(binding);
     preloadFolder(binding, input.webContentsId);
   }
-  bindingChanges.delete(input.webContentsId);
-  pushContext(input.webContentsId);
-  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
-  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
