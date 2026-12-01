@@ -72,9 +72,10 @@ import { conversationBubbleKey, latestConversationBubbleId } from './components/
 import type { ChatCaches } from './core/caches';
 import type { ThemeVarKey } from './core/config';
 import type { MeasureCtx } from './core/define';
-import { itemBlockInView, keepMounted, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
+import { itemBlockInView, overscanRange, sizedRows } from './chat-root/chat-root-geometry';
 import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
+import { readViewportFrame, SCROLL_SETTLE_MS, writeViewportFrame } from './chat-root/viewport-frame';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
 import { keepUnchangedUnits, unitContainsItem, unitReservedHeight } from './core/units';
@@ -93,7 +94,6 @@ import {
 } from './state/flatten';
 import type { UnitsView } from './state/flatten';
 import { segmentCtxFor } from './state/segment-ctx';
-import type { LayoutSnapshot } from './state/geometry';
 import { sameRange } from './state/geometry';
 import {
   canvas,
@@ -131,30 +131,8 @@ const PREFETCH_BEHIND = 20;
 // for the browser's own idle tasks).
 const PREFETCH_MIN_REMAINING_MS = 3;
 
-// onReachStart fires when scrollTop is within this threshold of the canvas top,
-// or within OLDER_PAGE_AHEAD_SCREENS viewport heights when that is larger. Debounced: fires once until the reader
-// scrolls away or the rendered history changes (#2403).
-const REACH_START_THRESHOLD_PX = 200;
-// @@@older-pages-ahead-by-screens — how much loaded history is kept above the reader, in screens. A page is a number
-// of bytes, not of rows: one page of folded exchanges can add less than a screen. Asking again after each landing
-// until this much is above keeps the reader from catching up with the top, whatever a page turns out to hold.
-const OLDER_PAGE_AHEAD_SCREENS = 3;
-
 // How long an older-page request may run before the list shows it as loading.
 const OLDER_PAGE_LOADING_DELAY_MS = 150;
-
-// Maximum absolute scrollTop delta that can originate from a writeScrollTop
-// self-write (sub-pixel / device-pixel rounding). Any delta larger than this
-// is classified as a real user scroll and updates lastUserScrollAt.
-// Keeping it tight (0.5 px) avoids suppressing short-distance programmatic
-// adjustments that should also be treated as self-writes.
-const USER_SCROLL_EPSILON = 0.5;
-
-// After a user/smooth scroll, suppress anchor projection until the gesture has
-// been quiet this long. Must be comfortably longer than one rAF frame (~16 ms)
-// so a momentary hold or an inter-event gap mid-drag does not open the gate
-// and let projectAnchor jump the thumb forward. Tunable.
-const SCROLL_SETTLE_MS = 120;
 
 export type ComposerPlacement = 'bottom' | 'center';
 
@@ -1089,228 +1067,20 @@ export function ChatRoot(props: ChatRootProps) {
   }));
   const foldHeldOutOfView = () => { if (heldOpen && !unitInView(bubbleUnitIndex(heldOpen.bubbleId))) foldHeld(); };
 
-  const readPhase = () => {
-    const el = scrollEl;
-    if (!el) return;
-    // @@@skipped-scroller — a retained page behind another view is skipped (content-visibility, lib/retainedSurface.ts in
-    // the desktop app), and its scroller keeps the geometry of its last layout while the model grows. The frame neither
-    // reads nor writes it then: its frozen scrollTop against the grown model would read as the reader scrolling up, and
-    // the tail would turn into an anchor at the spot they left. No reader input reaches a skipped scroller, so the first
-    // drawn frame takes the browser's scrollTop as written and projects the intent the reader had.
-    const wasSkipped = frame.skipped;
-    // WebView < 105 has no checkVisibility (this runs every frame): there, only a scroller without a box counts as skipped.
-    frame.skipped = !viewShown() || !(typeof el.checkVisibility === 'function' ? el.checkVisibility() : el.getClientRects().length > 0);
-    if (frame.skipped) return;
-    if (wasSkipped) {
-      frame.expectedScrollTop = el.scrollTop;
-      frame.needsProject = true;
-    }
-    foldHeldOutOfView();
-    for (const id of pendingBubbleMeasures) {
-      const index = unitIndexOf(id);
-      if (index >= 0) measureUnitAt(index);
-    }
-    pendingBubbleMeasures.clear();
-    // Settle size changes that landed between frames against the previous
-    // intent before reading intent from virt (a translation: userDelta survives).
-    applyAboveCompensation();
-    const st = el.scrollTop;
-    // Capture shadow values for the write phase. These are stable for the
-    // entire frame: computeVisible/computePin consume them without re-reading.
-    frame.shadowScrollTop = st;
-    frame.shadowViewHeight = viewHeight();
-    // @@@clamp-is-not-a-reader — the position we left is past the end: content got shorter, or the end rounds below it, and the
-    // browser put scrollTop at the end. Nobody scrolled. A reader's step up from a position that still exists is a step up.
-    if (st < frame.expectedScrollTop) {
-      const end = el.scrollHeight - el.clientHeight;
-      // `end` is scrollHeight rounded to a whole CSS pixel, so a position within half a pixel of it may still exist.
-      if (frame.expectedScrollTop > end + 0.5 && st >= end - 1) frame.expectedScrollTop = st;
-    }
-    const userDelta = st - frame.expectedScrollTop;
-    setScrollVelocity(userDelta);
-
-    // Smooth-scroll suppression: while a smooth scroll animation is in flight
-    // the browser moves scrollTop without user input. Keep expectedScrollTop in
-    // sync so we don't misread intermediate frames as user scrolls.
-    // Treat animation frames identically to user scrolls for settle-window
-    // purposes so projectAnchor never fights an in-flight animation.
-    const target = frame.smoothScrollTarget;
-    if (frame.smoothScrolling && target !== undefined) {
-      frame.lastUserScrollAt = performance.now();
-      frame.expectedScrollTop = st;
-      if (Math.abs(st - target) < 1) { frame.smoothScrollTarget = undefined; frame.needsProject = true; }
-      schedulePrefetch();
-      return;
-    }
-
-    if (frame.smoothScrolling) {
-      // No target = aborted by a model swap (#6578): the browser may still land the aborted animation's step on any
-      // later frame. Such a delta is absorbed and the new intent re-projected, until the reader's own input (onReaderInput).
-      if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
-        frame.expectedScrollTop = st;
-        frame.needsProject = true;
-      }
-    } else if (Math.abs(userDelta) > USER_SCROLL_EPSILON) {
-      frame.activityCollapse = null;
-      // Only re-derive intent when the user actually moved the scrollbar.
-      // Use USER_SCROLL_EPSILON to filter sub-pixel self-write rounding so the
-      // arithmetic clamp in writeScrollTop is never misread as a user scroll.
-      frame.lastUserScrollAt = performance.now();
-      frame.expectedScrollTop = st;
-      const nowAtBottom = userDelta > 0 && maxScrollTop() - st <= SCROLL_END_EPSILON_PX;
-      const prevAnchor = anchor();
-      const prevAtBottom = prevAnchor.kind === 'tail';
-      if (nowAtBottom) {
-        if (!prevAtBottom) {
-          setAnchor({ kind: 'tail' });
-        }
-      } else {
-        const pt = padTop();
-        const anchorUnitIdx = virt.findIndex(Math.max(0, st - pt));
-        const anchorUnit = units().at(anchorUnitIdx);
-        if (anchorUnit) {
-          setAnchor({
-            kind: 'anchor',
-            itemId: anchorUnit.itemId,
-            edge: 'top',
-            offset: st - (virt.top(anchorUnitIdx) + pt),
-          });
-        }
-      }
-      emitAtBottom(nowAtBottom);
-    }
-
-    const rendered = units();
-    const rows = `${rendered.length}\u0000${rendered.at(0)?.id ?? ''}`;
-    if (rows !== frame.reachStartRows) { frame.reachStartRows = rows; frame.reachStartFired = false; }
-    // @@@older-pages-for-a-reader — the pages above are for a reader who goes up. One who stays on the newest end
-    // (just opened, following the tail) asks for none; over a device link that page is half a megabyte competing with
-    // the first screen. Rows that do not fill the viewport still ask: there is nothing to scroll (#2403).
-    // Fill is read from the canvas (estimates included), not scrollHeight: before the first layout that equals the viewport.
-    const readingUp = anchor().kind !== 'tail' || (rendered.length > 0 && virt.total() <= frame.shadowViewHeight);
-    if (readingUp && st <= Math.max(REACH_START_THRESHOLD_PX, OLDER_PAGE_AHEAD_SCREENS * frame.shadowViewHeight)) {
-      if (!frame.reachStartFired) {
-        frame.reachStartFired = true;
-        showOlderPageLoading(props.onReachStart?.());
-      }
-    } else {
-      frame.reachStartFired = false;
-    }
-
-    schedulePrefetch();
+  const frameReads = {
+    frame, scroller: () => scrollEl, virt, anchor, units, padTop, maxScrollTop, applyAboveCompensation, emitAtBottom,
   };
-
-  const animatePhase = (): boolean => tweenRegistry.advance(performance.now());
-
-  // ── commit() — single-owner geometry committer ────────────────────────────
-  //
-  // commit() diffs a new LayoutSnapshot against lastLayout and applies only
-  // the changed fields to the DOM / signals. This ensures:
-  //   - No DOM read inside the write phase (all reads were in readPhase).
-  //   - At most one forced reflow per frame (from projectAnchor if needsProject).
-  //   - Zero signal writes on stable frames (snapshot diff + equals guards).
-
-  function commit(next: LayoutSnapshot, nextVisible: number[]): void {
-    const prev = frame.lastLayout;
-
-    // Canvas height — write only when changed.
-    if (!prev || prev.canvasHeight !== next.canvasHeight) {
-      if (canvasEl) canvasEl.style.height = `${next.canvasHeight}px`;
-    }
-
-    // Visible set — setVisible uses sameRange so <For> reconciles on changes only.
-    setVisible(nextVisible);
-
-    // Row positions — only write what actually changed.
-    const pt = padTop();
-    for (const idx of nextVisible) {
-      const el = rowEls.get(idx);
-      if (el) placeRow(el, idx, virt.top(idx) + pt);
-    }
-
-    frame.lastLayout = next;
-  }
-
-  const writePhase = (): boolean => {
-    if (frame.skipped) return false; // @@@skipped-scroller
-    if (frame.totalDirty) {
-      frame.totalDirty = false;
-      setTotalHeight(virt.total());
-    }
-    applyAboveCompensation();
-    // Projection is coalesced: at most one projectAnchor per frame (not per row).
-    // This is the fix for the per-row layout-thrash perf regression.
-    //
-    // Gate on a settle window instead of a per-frame flag: if the user scrolled
-    // (or a smooth-scroll animation ran) within the last SCROLL_SETTLE_MS, skip
-    // the correction so the browser thumb is never fought mid-gesture. This
-    // eliminates the in-direction jump that a per-frame gate allowed (any rAF
-    // tick landing between scroll events would open the old gate mid-drag).
-    // While unsettled, scheduler.request() keeps the loop alive so the
-    // projection fires after the window without any further events.
-    // request() does not increment the converge counter, so it cannot trip
-    // the MAX_CONVERGE halt in the frame scheduler.
-    if (frame.needsProject) {
-      const settled = performance.now() - frame.lastUserScrollAt > SCROLL_SETTLE_MS;
-      if (settled) {
-        frame.needsProject = false;
-        projectAnchor(anchor());
-        // projectAnchor flushed canvas height and wrote scrollTop; re-capture
-        // shadow scrollTop so computeVisible/computePin use the projected value.
-        if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
-      } else {
-        scheduler.request();
-      }
-    }
-    let nextVisible = computeVisible();
-    // @@@tail-settles-before-paint — a reader following the tail sees the bottom in the frame the rows mount.
-    // Rows mounting below measure themselves (heights kept from a previous visit, or estimates, fall short of what
-    // grew since), but the total and the tail projection above used the old sizes. Left to the next frame, this
-    // one draws the rows at their real offsets inside the old canvas, the view a few hundred px above the latest
-    // reply (reopening a conversation on a phone: one frame 448 px up, then a jump down). So when following the
-    // tail, the rows are mounted first without unmounting any (a row unmounted and mounted again in one flush
-    // loses its node, #2296), the total and the tail are settled, and only then the set is trimmed.
-    // An anchor needs none of this: rows above it are settled by the above-compensation, its own row does not move.
-    const followingTail = anchor().kind === 'tail' && performance.now() - frame.lastUserScrollAt > SCROLL_SETTLE_MS;
-    // Rows mounting here measure synchronously; settle their deltas before any
-    // row position is computed from the new geometry.
-    setVisible(followingTail ? keepMounted(untrack(visible), nextVisible, units().length, virt) : nextVisible);
-    applyAboveCompensation();
-    if (followingTail) {
-      if (frame.totalDirty && frame.needsProject) {
-        frame.totalDirty = false;
-        setTotalHeight(virt.total());
-        frame.needsProject = false;
-        projectAnchor(anchor());
-        if (scrollEl) frame.shadowScrollTop = scrollEl.scrollTop;
-        nextVisible = computeVisible();
-      }
-      setVisible(nextVisible);
-      applyAboveCompensation();
-    }
-    const pt = padTop();
-    const next: LayoutSnapshot = {
-      start: nextVisible[0] ?? 0,
-      end: nextVisible[nextVisible.length - 1] ?? -1,
-      canvasHeight: contentH(),
-    };
-    commit(next, nextVisible);
-    emitViewportProtection(nextVisible);
-
-    emitAtBottom(anchor().kind === 'tail' && maxScrollTop() - frame.shadowScrollTop <= SCROLL_END_EPSILON_PX);
-    frame.lastTopUnitIndex = virt.findIndex(Math.max(0, frame.shadowScrollTop - pt));
-
-    // Emit active-user-message visibility change when the state flips.
-    if (props.onActiveUserMessageVisibilityChange) {
-      const visible = computeActiveUserVisible(frame.shadowScrollTop, frame.shadowViewHeight, pt);
-      if (visible !== frame.lastActiveUserVisible) {
-        frame.lastActiveUserVisible = visible;
-        props.onActiveUserMessageVisibilityChange(visible);
-      }
-    }
-
-    return false;
+  const readFrameOptions = {
+    ...frameReads, props, viewShown, foldHeldOutOfView, pendingBubbleMeasures, unitIndexOf, measureUnitAt,
+    viewHeight, setScrollVelocity, setAnchor, showOlderPageLoading, schedulePrefetch: () => schedulePrefetch(),
   };
+  const writeFrameOptions = {
+    ...frameReads, props, canvas: () => canvasEl, rowEls, placeRow, visible, setVisible, setTotalHeight, contentH,
+    projectAnchor, requestFrame: () => scheduler.request(), computeVisible, emitViewportProtection, computeActiveUserVisible,
+  };
+  const readPhase = () => readViewportFrame(readFrameOptions);
+  const animatePhase = () => tweenRegistry.advance(performance.now());
+  const writePhase = () => writeViewportFrame(writeFrameOptions);
 
   const scheduler = createFrameScheduler({
     read: readPhase,
