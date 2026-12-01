@@ -605,6 +605,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "云端咕咕升级未完成，请重试",
       "open": "开通你的咕咕",
       "opening": "正在开通…",
       "assistant": "你的咕咕",
@@ -871,22 +872,9 @@ export default {
     "cascadeConfirm_other": "我已了解这 {{count}} 个 Agent 会被永久删除",
     "checkingAgents": "正在检查 Agent…",
     "copied": "已复制地址",
-    "assistantPage": {
-      "title": "设备",
-      "presence": {
-        "awake": "在线"
-      },
-      "allDay": "24 小时可用",
-      "allDayHint": "全天接收消息，可随时调用",
-      "notAllDay": "非全天可用",
-      "notAllDayHint": "仅在手机上的咕咕运行时（含后台）可调用，关闭后无法调用",
-      "granted": "已授权：{{list}}",
+    "actionsPage": {
       "noneGranted": "尚未授权",
-      "readFailed": "工具清单读取失败",
-      "notCallable": "暂不可调用",
-      "reading": "正在读取…",
-      "phoneTitle": "这台手机",
-      "empty": "暂无设备。"
+      "reading": "正在读取…"
     },
     "connectors": {
       "back": "连接应用",

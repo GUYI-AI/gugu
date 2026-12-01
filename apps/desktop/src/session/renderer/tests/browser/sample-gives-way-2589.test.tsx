@@ -61,7 +61,7 @@ vi.mock('@/components/chat/InnerSidebarTopics', () => ({ InnerSidebarTopics: () 
 vi.mock('@/hooks/useNativeAgentChats', () => ({ useNativeAgentChats: <T,>(chats: T) => chats }));
 vi.mock('@/hooks/useMarkChatsRead', () => ({ useMarkChatsRead: () => () => {} }));
 vi.mock('@/lib/projectGroupChatsBridge', () => ({ useProjectGroupChats: () => NO_GROUPS }));
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => OWNER }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => OWNER }));
 // 会话页这棵树:真的 SidebarOneList 与 useSampleProject;行本身用替身(这里只数行)。
 vi.mock('@/lib/sampleProject', () => ({
   readSampleProject: async () => ({ version: 1, dismissed: false }),

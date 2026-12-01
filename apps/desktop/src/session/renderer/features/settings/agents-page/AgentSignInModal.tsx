@@ -10,7 +10,7 @@ import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { cancelsLoginOnClose, loginAttemptSucceeded, pendingUrlToOpen, rereadOnReturn } from './login-success';
 import { SignInLinkBody, type SignInCodeEntry, type SignInLinkPhase } from './SignInLinkBody';
 import { AcpAuthenticateSignIn } from './AcpAuthenticateSignIn';
-import { resolveSignInMethods } from './agent-account';
+import { resolveSignInMethods, signInManualCommand } from './agent-account';
 import { useAgent } from '@renderer/lib/stores/use-agents';
 import { SignInTitle } from './SignInTitle';
 import { Button } from '@renderer/lib/ui/button';
@@ -123,6 +123,29 @@ export function AgentSignInModal({ providerId, providerName, steps, remote, conn
   if (!listed) return null;
   // 远端只走终端登录那一种(见 `remote`),不摆选择。
   const choices = remote ? [] : resolveSignInMethods(agent?.capabilities, listed.program);
+  // 这份 CLI 的登录命令在窗口里跑不通(OpenCode 2.x):不起它，说清楚去终端里登。
+  const manual = remote || listed.program !== undefined
+    ? null
+    : signInManualCommand(choices.find((method) => method.id === listed.methodId), agent);
+  if (manual) {
+    const values = { provider: providerName, version: manual.version };
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
+        </DialogHeader>
+        <DialogContentArea className="flex flex-col gap-3">
+          <p className="text-sm text-foreground">{translate('agentsPage.signInManualOnly', values)}</p>
+          <CommandBlock command={manual.command} />
+        </DialogContentArea>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {translate('common.close')}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
   if (choices.length > 1 && chosen[index] === undefined) {
     return (
       <>

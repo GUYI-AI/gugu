@@ -53,7 +53,7 @@ import { useDeviceRemoval } from './useDeviceRemoval'
 import { SettingsGroup, SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { DeviceActionsPage } from './DeviceActionsPage'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { withoutAssistantHome } from '../../lib/assistantHome'
+import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
@@ -80,7 +80,7 @@ export function DevicesSection({
   const allDevices = useMemo(() => [...deviceRows, ...(phones ?? [])], [deviceRows, phones])
   // #7199 个人助理住的那台云端宿主不在这一页(owner 10-15:用户看不到它住在哪);开通、叫醒、关闭都在「助理」App 里。
   const cloudDeviceId = cloudSnapshotOf(cloudComputer)?.deviceId ?? null
-  const machines = useMemo(() => deviceMachines(withoutAssistantHome(allDevices, cloudDeviceId)), [allDevices, cloudDeviceId])
+  const machines = useMemo(() => deviceMachines(withoutCloudComputer(allDevices, cloudDeviceId)), [allDevices, cloudDeviceId])
   const [inspectedEndpoint, setInspectedEndpoint] = useState<string | null>(null)
   const devices = useMemo(() => machines.map(machine =>
     machine.configurations.find(device => device.device_id === inspectedEndpoint) ?? machine.device

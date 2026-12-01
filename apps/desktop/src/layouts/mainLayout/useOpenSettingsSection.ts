@@ -3,7 +3,7 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
 import { isAssistantSettingsSection, type ActiveSection } from '@gugu/core/shared/enums/settingsSectionModels'
 import { navigateMobile } from '@/mobile/navigateMobile'
 import { deviceRecoveryTarget } from '../../lib/deviceActionsIntent'
-import { openAssistantPageInApp } from '../../lib/assistantEntry'
+import { openRetiredAssistantPage } from '../../lib/retiredAssistantRoutes'
 import { UI_EVENTS } from '../../lib/uiEvents'
 import { requestSettingsFocus } from '../../components/settings/settings-focus'
 
@@ -21,7 +21,7 @@ export function useOpenSettingsSection({ mobile, setActiveTab, setSettingsModalO
   const openSettingsSection = useCallback((section: ActiveSection) => {
     if (!mobile && isAssistantSettingsSection(section)) {
       setSettingsModalOpen(false)
-      openAssistantPageInApp(section === 'assistant' ? 'settings' : 'connected-apps')
+      openRetiredAssistantPage(section === 'assistant' ? 'settings' : 'connected-apps')
       return
     }
     if (mobile && section === 'assistant') return

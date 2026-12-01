@@ -314,7 +314,7 @@ import {
   type IntegrationMcpHost,
 } from './integration-mcp-bridge'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
-import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
+import { retiredAssistantSessionBindings } from './sessionpage/retired-assistant'
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
 import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp-persistence'
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
@@ -3102,14 +3102,14 @@ app.whenReady().then(async () => {
       getAuth: getSessionpageAuth,
       instanceId: () => deviceRuntimeHost?.instanceId ?? null,
       deviceId: async () => { const id = await localDeviceId(); if (!id) throw new Error('CONNECTION_DEVICE_UNAVAILABLE'); return id },
-      local: emdash.assistantPanelLocal,guguHome: resolveGuguHome(process.env),
+      local: emdash.connectionLocal,guguHome: resolveGuguHome(process.env),
       subscribeChanges: (ownerId,changed) => subscribeDesktopOwnerBroadcast({ supabase,
         warn: message => createLogger('owner-connections').warn({},message),
         topic: `gugu:user:${ownerId}:events`,event: 'connection_changed',label: `owner-connections:${ownerId}`,said: 'Owner connections',onChanged: changed }),
       failed: () => createLogger('owner-connections').warn({},'Owner connection publication will retry on the next change'),
     })
     watchOwnerConnections = ownerConnections.watch
-    emdash.assistantPanelLocal.setOwnerConnectionControl(ownerConnections)
+    emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
     emdash.setSessionAdmissionPreparation(async (sessionId,text) => {
       if (!SERVER_MODE) {
@@ -3123,7 +3123,7 @@ app.whenReady().then(async () => {
     emdash.setAssistantProjectCleanupOwner(async () => (await getSessionpageAuth())?.userId ?? null, localDeviceId, async () => {
       const auth = await getSessionpageAuth()
       if (!auth) return []
-      const bindings = await personalAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
+      const bindings = await retiredAssistantSessionBindings(auth, await listAgents(process.env, { includeGuests: true }))
       if ((await getSessionpageAuth())?.userId !== auth.userId) throw new Error('Assistant cleanup account changed')
       return bindings
     })

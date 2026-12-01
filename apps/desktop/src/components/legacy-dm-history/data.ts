@@ -1,6 +1,6 @@
 import { messageItemFromRow, MESSAGES_VIEW_SELECT, type RawMessageRow } from '@gugu/core/cloud/messageItem';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
-import { ASSISTANT_APP_ID } from '@gugu/core/shared/assistantProvision';
+import { ASSISTANT_APP_ID } from '@gugu/core/shared/retiredAssistant';
 import { chatDb, identityDb } from '@/lib/supabase';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { currentAuthSessionSignal } from '@/lib/authSessionLoss';
