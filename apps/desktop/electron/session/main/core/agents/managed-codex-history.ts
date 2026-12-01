@@ -11,7 +11,7 @@ export async function prepareManagedCodexHistory(
   const [{ prepareCodexHistory }, { resolveLocalAgentCli }, { resolveLocalAgentSpawnEnv }] = await Promise.all([
     import('@gugu/session-plugins/agents/codex-history'),
     import('@main/core/acp/transport/local-agent-cli'),
-    import('./agent-run-context'),
+    import('./agent-spawn-env'),
   ]);
   const [cli, env] = await Promise.all([
     resolveLocalAgentCli('codex', 'primary'), resolveLocalAgentSpawnEnv('codex', 'version-probe'),
