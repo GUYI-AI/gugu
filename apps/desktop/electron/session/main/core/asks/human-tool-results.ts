@@ -100,7 +100,7 @@ export function deliverHumanToolResult(record: HumanToolRecord, projectId?: stri
     // Also migrate a pre-fix finished record before retrying it. Never encode typed IDs twice.
     record = prepareHumanToolResult(record, record.result);
     saveHumanToolRecord(record);
-    const project = projectId ?? (await import('../session-timeline/service')).readSessionRow(record.sessionId)?.projectId;
+    const project = projectId ?? (await import('../session-timeline/session-rows')).readSessionRow(record.sessionId)?.projectId;
     if (!project) throw new Error('Human tool result has no session project');
     const { sendMessage } = await import('../sessions/sendMessage');
     const payload = JSON.stringify({ tool: record.tool, request_id: record.requestId, state: 'finished', result: record.result,
