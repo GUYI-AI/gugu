@@ -16,18 +16,26 @@ const GROUP = '10000000-0000-4000-8000-000000000001';
 const TOPIC = '20000000-0000-4000-8000-000000000002';
 const OTHER = '30000000-0000-4000-8000-000000000003';
 const ITEM = '40000000-0000-4000-8000-000000000004';
-const state = vi.hoisted(() => ({ fileChat: '' }));
+const state = vi.hoisted(() => ({
+  fileChat: '',
+  fileLookup: vi.fn(),
+  fileLookupPending: null as Promise<void> | null,
+}));
 vi.mock('@/components/appSlot/appsHere', () => ({
   appsHere: {
-    groupFileOpener: async ({ itemId }: { itemId: string }) => ({
-      success: true,
-      data: { chatId: state.fileChat, itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } },
-    }),
+    groupFileOpener: async (request: { itemId: string }) => {
+      state.fileLookup(request);
+      if (state.fileLookupPending) await state.fileLookupPending;
+      return {
+        success: true,
+        data: { chatId: state.fileChat, itemId: request.itemId, name: 'gradient.png', typedName: 'gradient.png', file: { contentType: 'image/png', version: 1 }, choice: { kind: 'none' } },
+      };
+    },
   },
 }));
 
 const { useLinkNavigation } = await import('@/hooks/useLinkNavigation');
-const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET } = await import('@/lib/guguLinks');
+const { chatShowingFile, openLinkTarget, openWithPlace, OPEN_LINK_TARGET, OpenSuperseded } = await import('@/lib/guguLinks');
 const { APP_OPEN_WITH_EVENT } = await import('@/session/shared/extensions/app-runtime-protocol');
 const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
 
@@ -70,16 +78,23 @@ describe("a page's files.openWith answer", () => {
   });
 });
 
-describe('a file opened from a topic', () => {
+describe('opening links in the chat shell', () => {
   let root: Root;
   const opened = vi.fn();
+  const openChat = vi.fn();
+  const openSender = vi.fn();
+  const openApp = vi.fn();
+  const openProject = vi.fn();
+  const openOwnApp = vi.fn();
+  const sender = { id: 'fixture-sender', display_name: 'Fixture sender', avatar: null, bio: null };
   beforeEach(async () => {
     state.fileChat = GROUP;
-    opened.mockReset();
+    state.fileLookupPending = null;
+    for (const mock of [state.fileLookup, opened, openChat, openSender, openApp, openProject, openOwnApp]) mock.mockReset();
     function Shell() {
       useLinkNavigation({
-        ownerId: 'owner', chats: () => chats, contacts: () => [],
-        openChat: vi.fn(), openFile: (chatId) => { opened(chatId); }, openApp: vi.fn(), openProject: vi.fn(), openOwnApp: vi.fn(),
+        ownerId: 'owner', chats: () => chats, contacts: () => [sender],
+        openChat, openSender, openFile: (chatId) => { opened(chatId); }, openApp, openProject, openOwnApp,
       });
       return null;
     }
@@ -109,6 +124,59 @@ describe('a file opened from a topic', () => {
     state.fileChat = OTHER;
     await act(async () => { await openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } }); });
     expect(opened).toHaveBeenCalledWith(OTHER);
+  });
+
+  it('joins a second click on a pending file and resolves the named snapshot in the source group', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    await act(async () => {
+      const target = { kind: 'file' as const, itemId: ITEM, version: 3 };
+      const first = openLinkTarget(target, { chatId: TOPIC, from: { chatId: TOPIC, tabId: 'asking-tab' } });
+      const second = openLinkTarget(target);
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledWith({ itemId: ITEM, chatId: GROUP, version: 3 }));
+      pending.resolve();
+      await Promise.all([first, second]);
+    });
+    expect(state.fileLookup).toHaveBeenCalledTimes(1);
+    expect(opened.mock.calls).toEqual([[TOPIC]]);
+  });
+
+  it('does not open an older file when a project navigation overtakes its reply', async () => {
+    const pending = Promise.withResolvers<void>();
+    state.fileLookupPending = pending.promise;
+    await act(async () => {
+      const first = openLinkTarget({ kind: 'file', itemId: ITEM }, { from: { chatId: TOPIC } });
+      const superseded = expect(first).rejects.toBeInstanceOf(OpenSuperseded);
+      await vi.waitFor(() => expect(state.fileLookup).toHaveBeenCalledTimes(1));
+      await openLinkTarget({ kind: 'project', projectId: 'fixture-project' });
+      pending.resolve();
+      await superseded;
+    });
+    expect(openProject).toHaveBeenCalledWith('fixture-project');
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it('opens a sender inside the source group or beside the current layout when requested', async () => {
+    await act(async () => {
+      await expect(openLinkTarget({ kind: 'sender', userId: sender.id, sourceChatId: TOPIC })).resolves.toBe('own');
+      await expect(openLinkTarget({ kind: 'sender', userId: sender.id, sourceChatId: TOPIC, beside: true })).resolves.toBe('own');
+    });
+    expect(openSender.mock.calls).toEqual([[sender, GROUP], [sender, undefined, true]]);
+  });
+
+  it('reports the placement of an App link using the requested tab', async () => {
+    const app = { kind: 'app' as const, extensionId: 'fixture-app', tab: 'detail', path: '', query: {} };
+    await act(async () => {
+      await expect(openLinkTarget({ ...app, place: null })).resolves.toBe('own');
+      await expect(openLinkTarget({ ...app, place: { chat: TOPIC } })).resolves.toEqual({ chat: TOPIC });
+    });
+    expect(openOwnApp).toHaveBeenCalledWith('fixture-app', 'detail');
+    expect(openApp).toHaveBeenCalledWith(TOPIC, 'fixture-app', 'detail');
+  });
+
+  it('propagates a beside request when opening a plain conversation', async () => {
+    await act(async () => { await openLinkTarget({ kind: 'chat', chatId: TOPIC, beside: true }); });
+    expect(openChat).toHaveBeenCalledWith(TOPIC, true);
   });
 });
 
