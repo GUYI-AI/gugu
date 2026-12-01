@@ -108,7 +108,7 @@ export async function readFirstLines(
 
 // ── 帧 → 会话摘要（通用规则，35 家同一套）───────────────────────────────────────
 
-export interface TranscriptDigest {
+interface TranscriptDigest {
   providerSessionId: string | null
   cwd: string | null
   title: string | null

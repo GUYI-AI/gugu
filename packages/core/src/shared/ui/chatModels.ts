@@ -25,7 +25,7 @@ export function readsWholeChat(kind: ChatKind): boolean {
 }
 
 /** 一行会话的未读读数。三个字段语义不同,❌ 强求相等,❌ 在别处另算(owner 10-28、10-30)。 */
-export type ChatAttention = {
+type ChatAttention = {
   /** 这一行自己的全部未读:话题页签、行内原始数。 */
   unread: number
   /** 列表里算到你头上的:话题只算叫到你的(点名你、@all、回复你说的),其余会话算全部未读。 */
@@ -37,7 +37,7 @@ export type ChatAttention = {
 }
 
 /** Personal list visibility. Hidden rows remain addressable in the full chat directory. */
-export type ConversationVisibility = Pick<ChatItem,
+type ConversationVisibility = Pick<ChatItem,
   'conversation_cleared_at' | 'conversation_hidden_at' | 'source_conversation_hidden_at' |
   'conversation_visibility_revision' | 'source_conversation_visibility_revision'>
 
@@ -164,10 +164,6 @@ function createOptimisticChat(
     read_state_version: 0,
     next_message_seq: 1,
   }
-}
-
-export function createOptimisticAgentChat(chatId: string, agentUserId: string | null = null): ChatItem {
-  return createOptimisticChat(chatId, 'ai', '', agentUserId)
 }
 
 export function createOptimisticDmChat(chatId: string, peerUserId: string): ChatItem {

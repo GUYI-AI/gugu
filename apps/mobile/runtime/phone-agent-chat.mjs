@@ -1,4 +1,4 @@
-import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
+import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
 import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
 import { uuid } from './phone-agent-store.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'

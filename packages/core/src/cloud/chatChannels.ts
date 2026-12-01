@@ -11,7 +11,7 @@ import { anySignal } from '../shared/anySignal'
 
 export type ChatChannelKind = 'wechat' | 'feishu' | 'dingtalk' | 'telegram'
 
-export type ChatChannelHealth =
+type ChatChannelHealth =
   | { state: 'starting' }
   | { state: 'running' }
   /** 渠道说凭据失效,管家隔一阵自动再试(微信暂停一小时)。 */
@@ -43,7 +43,7 @@ export interface ChatChannelList {
 }
 
 /** expired 且 everScanned=false:也可能是扫了被微信风控拦下(服务端分不出来)。save_failed = 连上了但管家没存下。 */
-export type ChatChannelLoginFailure = 'expired' | 'verify_blocked' | 'network' | 'already_bound' | 'protocol' | 'save_failed'
+type ChatChannelLoginFailure = 'expired' | 'verify_blocked' | 'network' | 'already_bound' | 'protocol' | 'save_failed'
 
 export type ChatChannelLogin =
   | { phase: 'loading' }

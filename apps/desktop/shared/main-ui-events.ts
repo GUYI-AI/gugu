@@ -1,9 +1,9 @@
 // 主进程 → 界面的事件:主进程按这里的定义发(main.ts 的 sendUiEvent),preload 按同一份定义转成 window 上同名键的
 // UI_EVENTS。通道名只写在这一处 —— 任一头拼错、或改回手写字符串,都当场编译不过(❌ 两头各写一遍裸字符串)。
 // 载荷类型能写的写上;渲染层监听方读 detail 时仍是自己 cast(那是下一步)。
-import { defineEvent, type EventDefinition } from '../session/shared/lib/ipc/events'
-import type { UI_EVENTS } from './uiEvents'
-import type { FeedbackContext } from '../../shared/feedback-attachments'
+import { defineEvent, type EventDefinition } from '../src/session/shared/lib/ipc/events'
+import type { UI_EVENTS } from './ui-events'
+import type { FeedbackContext } from './feedback-attachments'
 
 export const MAIN_UI_EVENTS = {
   updateReady: defineEvent<void>('update-ready'),

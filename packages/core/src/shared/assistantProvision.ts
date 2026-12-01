@@ -9,10 +9,6 @@ export type AssistantProvisionRow = Pick<AgentProvision, 'agent_user_id' | 'devi
   // representation, but require exactly one identity before trusting its state.
   agent: ProvisionIdentity | ProvisionIdentity[] | null;
 };
-export function provisionIdentityRemovedAt(row: Pick<AssistantProvisionRow, 'agent'>): string | null | undefined {
-  const identity = Array.isArray(row.agent) ? row.agent.length === 1 ? row.agent[0] : null : row.agent;
-  return identity?.removed_at;
-}
 
 /** The App the personal assistant is: the person's assistant is whichever agent this App is bound to on the account. */
 export const ASSISTANT_APP_ID = 'gugu-assistant';

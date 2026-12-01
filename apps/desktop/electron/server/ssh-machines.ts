@@ -22,8 +22,8 @@ import {
   type SshMachineSummary,
   type SshSignInState,
 } from '../../shared/server-ssh-machines'
-import type { DirectTerminalResolver } from '../session/main/core/pty/direct-terminal/controller'
-import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'
+import type { DirectTerminalResolver } from '../sessionpage/host-api/server'
+import type { DirectTerminalAskpass } from '../sessionpage/host-api/server'
 import {
   buildEnsureMasterArgs,
   buildForwardSshArgs,

@@ -21,9 +21,10 @@ import type { DirectTerminalReason } from '../../../src/session/shared/direct-te
 import { MACHINE_LIMIT_ERROR, parseMachineLimitRefusal, type MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 import { serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { isIpLikeLabel } from '@gugu/core/shared/ipLikeLabel'
-import { quoteShellArg } from '../../session/main/utils/shellEscape'
+import { quoteShellArg } from '../../sessionpage/host-api/server'
 import { parseStatusJson } from '../server-status'
 import { desktopServerChannel, remoteServerPaths } from '../server-names'
+import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from '../server-login-marks'
 
 // ── 用户填的地址 ───────────────────────────────────────────────────────────────
 
@@ -427,9 +428,6 @@ export function describePrompt(message: string, mode = '', home = ''): Omit<Serv
 
 export const PROBE_BEGIN = '__GUGU_PROBE_BEGIN__'
 export const PROBE_END = '__GUGU_PROBE_END__'
-/** 与 electron/server/server-login.ts 同名常量一致;那边打、这边读。 */
-const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 /** 下载脚本打给桌面看的机器可读行。 */
 const BYTES_MARK = '__GUGU_BYTES__'
 const TOTAL_MARK = '__GUGU_TOTAL__'

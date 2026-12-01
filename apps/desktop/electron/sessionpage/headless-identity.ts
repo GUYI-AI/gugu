@@ -59,7 +59,7 @@ import { log } from '../session/main/lib/logger'
 import { createLogger } from '../lib/logger'
 
 /** 浏览器推送的登录态,最近一份即真相。 */
-export function createSessionpageIdentityAuthStore() {
+function createSessionpageIdentityAuthStore() {
   let current: SessionpageIdentityAuthSnapshot | null = null
   return {
     set(auth: SessionpageIdentityAuth | null): void {

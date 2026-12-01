@@ -51,16 +51,16 @@ export type Admission =
   | Readonly<{ kind: 'free' }>
   | Readonly<{ kind: 'awaiting'; seq: Seq }>
   | Readonly<{ kind: 'busy' }>
-export type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
-export type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
+type UserStopHold = Readonly<{ reason: 'user-stop'; barrier: Seq | null }>
+type SignOutHold = Readonly<{ reason: 'sign-out'; ownerUserId: string; prior: UserStopHold | null }>
 /**
  * awaitsPerson: the leg said only the person can resolve it (e.g. the engine no longer has the session's record): new
  * input waits in the queue instead of starting it again; their explicit retry or a new configuration starts it.
  */
 export type StartFailedHold = Readonly<{ reason: 'start-failed'; barrier: Seq | null; stage: StageName; cause: SerializedError; awaitsPerson?: true }>
 /** v3.1 #9: an effect threw. Like start-failed, its barrier keeps the failed batch from retrying on its own. */
-export type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError }>
-export type FailureHold = StartFailedHold | FaultHold
+type FaultHold = Readonly<{ reason: 'effect-fault'; barrier: Seq | null; cause: SerializedError }>
+type FailureHold = StartFailedHold | FaultHold
 export type Hold = UserStopHold | SignOutHold | FailureHold
 export type Destination =
   | Readonly<{ kind: 'rest'; wakeAfter: boolean }>
@@ -76,7 +76,7 @@ export interface ExitFact {
   readonly signal: string | null
 }
 
-export type Residue = Readonly<{ gen: Gen | null; have: Partial<StageOut> }>
+type Residue = Readonly<{ gen: Gen | null; have: Partial<StageOut> }>
 
 export type LifeShape =
   | Readonly<{ kind: 'dormant'; hold: UserStopHold | SignOutHold | null; lastExit: ExitFact | null }>

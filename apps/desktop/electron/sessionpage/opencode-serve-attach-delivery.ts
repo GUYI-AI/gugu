@@ -47,7 +47,7 @@ type Binding = {
 }
 
 /** What the serve leg hands main.ts so it can build the user-facing `attach <url> --session <id>` argv. */
-export interface OpencodeServeHandle {
+interface OpencodeServeHandle {
   url: string
   providerSessionId: string
 }

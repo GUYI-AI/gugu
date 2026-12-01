@@ -4,9 +4,9 @@ import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
 import { feedbackWindow, fitBundle, linesWithin, readTail, type FeedbackWindow } from './feedback-trim'
-import { currentTaskLogFile } from '../session/main/lib/file-logger'
-import { journalTurns } from '../session/main/core/sessions/session-journal'
-import { locateRow, readSessionRow } from '../session/main/core/session-timeline/session-rows'
+import { currentTaskLogFile } from '../sessionpage/host-api/feedback-bundle'
+import { journalTurns } from '../sessionpage/host-api/feedback-bundle'
+import { locateRow, readSessionRow } from '../sessionpage/host-api/feedback-bundle'
 
 /** The diagnostics bundle, gzipped; logs give way first. The window screenshot has its own cap. */
 const BUNDLE_MAX_BYTES = 3 * 1024 * 1024

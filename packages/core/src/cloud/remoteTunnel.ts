@@ -61,7 +61,7 @@ export function resolveRelayEndpoint(env: NodeJS.ProcessEnv = process.env): Rela
 export const TUNNEL_OPEN_RPC_TYPE = 'tunnel.open'
 
 /** 这台电脑交过去的:自己那把咕咕钥匙的公钥(`ssh-ed25519 AAAA… 注释`)。 */
-export type TunnelOpenRequest = { publicKey: string }
+type TunnelOpenRequest = { publicKey: string }
 
 /** 那台机器答的:经哪个中转、找哪个 stcp、用什么密钥;它 SSH 服务端的主机公钥;登哪个用户。 */
 export type TunnelOpenResponse = {

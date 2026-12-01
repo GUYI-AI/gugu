@@ -35,7 +35,7 @@ import { agentToolsOf, extensionPrograms, programFailureReason } from './extensi
 import { configureExtensionSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import { isAllowedExtensionNavigation } from './extension-webview-security';
-import { readExtensionSkills } from '../../../../extension-session-mcp';
+import { readExtensionSkills } from './extension-skills';
 import { extensionsService } from './extensions-root';
 import { phoneWidgetWidth } from '@gugu/core/shared/ui/messageBubbleLayout';
 import enMessaging from '../../../../../src/i18n/locales/en-US/messaging';

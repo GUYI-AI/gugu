@@ -29,7 +29,7 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { atomicWriteText } from '@gugu/core'
 import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../session/main/core/pty/tmux-session-name'
+import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../sessionpage/host-api/task-to-session'
 import { makePtySessionId } from '../../../src/session/shared/core/pty/ptySessionId'
 import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps } from '../../sessionpage/tmux-backend'
 
@@ -39,7 +39,7 @@ export const ORPHAN_DIR = 'task-to-session-orphans'
 const LEGACY_TUI_PREFIX = 'emdash-'
 const LEGACY_ROSTER_KEY = 'emdash_task_id'
 
-export interface TaskToSessionDeps {
+interface TaskToSessionDeps {
   db: BetterSqlite3.Database
   userData: string
   /** 跑一条 tmux 命令(已含 `-L` 套接字标签),回 stdout。 */

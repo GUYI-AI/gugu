@@ -56,9 +56,9 @@ import { agentsForOwner } from '@gugu/core/local/state/agentOwner'
 import { AGENT_CLOUD_IDENTITY_STATE_CACHE_KEY } from '@gugu/core/local/state/agentCloudIdentity'
 import { emdashAgentRegistry, registerEmdashAgent, unregisterEmdashAgent } from './emdash-agent-registry'
 // #5419 撤回一行没落地的本机身份 = 释放它的本机足迹,与「owner 删 agent」「回收器收 agent」
-// 是同一个动作的第三条驱动 ⇒ 用同一个实现。(该模块回头引本文件的 cache key 常量,两边都只在
-// 调用时用,模块初始化期互不依赖。)
+// 是同一个动作的第三条驱动 ⇒ 用同一个实现。
 import { releaseAgentLocalFootprint } from './agent-local-footprint'
+import { cacheString } from './roster-cache'
 import {
   prepareSessionpageDeliveryOwner,
   type SessionpageDeliveryOwnerKind,
@@ -86,10 +86,10 @@ export const SESSION_CACHE_KEY = SESSIONPAGE_SESSION_CACHE_KEY
 export const GROUP_CACHE_KEY = SESSIONPAGE_GROUP_CHAT_CACHE_KEY
 export const DIRECT_CHAT_CACHE_KEY = 'sessionpage_direct_chat_id'
 export const PROJECT_CACHE_KEY = SESSIONPAGE_PROJECT_CACHE_KEY
-export const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
+const PROVIDER_CACHE_KEY = 'sessionpage_provider_id'
 export const OWNER_CACHE_KEY = SESSIONPAGE_OWNER_CACHE_KEY
 export const PARKED_SESSION_CACHE_KEY = SESSIONPAGE_PARKED_SESSION_CACHE_KEY
-export const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
+const SURFACE_CACHE_KEY = 'sessionpage_session_surface'
 /**
  * #5331 公网身份落地状态:'pending'(本机身份已起、云端那一发在后台跑)/ 'ready' / 'failed'。
  * 老行没有这一格 = ready(它们是同步铸出来的)。
@@ -343,7 +343,7 @@ export interface ProvisionedSessionpageAgent {
   event: SessionpageAgentProvisionedEvent
 }
 
-export interface SessionpageAgentIdentityInput {
+interface SessionpageAgentIdentityInput {
   /** Existing cloud identity from the durable provision row. */
   agentUserId: string
   displayName?: string
@@ -355,7 +355,7 @@ export interface SessionpageAgentIdentityInput {
   roster: RosterRow[]
 }
 
-export interface ProvisionedSessionpageAgentIdentity {
+interface ProvisionedSessionpageAgentIdentity {
   guguAgentUserId: string
   chatId: string
   /**
@@ -392,7 +392,7 @@ const provisionedListeners = new Set<(event: SessionpageAgentProvisionedEvent) =
 // #5331 内网身份即刻、公网身份后台(owner 2026-09-09:「有两层身份,内网身份和公网身份,往外分享才是公网身份;
 // 原则上不能阻塞用户的会话起来」)。会话拿着本机预生成的 id / 名字 / 群 id 立刻起来;云端那一发在这里登记、
 // 后台跑;「身份就绪」的通知等它落地再发 —— 通知的消费者(分享按钮、presence 投影)要的正是公网那一层。
-export type CloudIdentityState = 'pending' | 'ready' | 'failed'
+type CloudIdentityState = 'pending' | 'ready' | 'failed'
 const cloudStateByAgent = new Map<string, CloudIdentityState>()
 const cloudWorkByAgent = new Map<string, Promise<void>>()
 const pendingProvisionedEvents = new Map<string, SessionpageAgentProvisionedEvent>()
@@ -543,7 +543,7 @@ export function withSessionpageProvisionLock<T>(label: string, fn: () => Promise
 // 480s 供应队列自身的兜底；agent.create 的有界启动预算另由 #4184 的 host abort（150s）权威约束。
 // #4320 —— run 内部的分段计时。#4181 让「队列在不在跑」可见，但一次 run 里连着 6~8 个顺序云调用，
 // 它们合起来只呈现为一行「exceeded 5s」——慢在哪一个调用上说不出来。每个云往返自己报名。
-export function provisionStage(label: string, startedAt: number) {
+function provisionStage(label: string, startedAt: number) {
   return (stage: string, extra?: Record<string, unknown>): void => {
     provisionLogger.info(
       { label, stage, elapsedMs: Date.now() - startedAt, ...extra },
@@ -614,10 +614,8 @@ function serialize<T>(
   })
 }
 
-export function cacheString(cache: Record<string, unknown> | null | undefined, key: string): string {
-  const value = cache?.[key]
-  return typeof value === 'string' ? value : ''
-}
+// The roster's cache reader lives in roster-cache.ts (a leaf, so agent-local-footprint can use it without a cycle).
+export { cacheString }
 
 /** Replay a create against its durable roster binding, never the process-local registry. */
 export async function sessionpageAgentSessionForStart(agentUserId: string, ownerUserId: string): Promise<string | undefined> {
@@ -1692,7 +1690,7 @@ async function groupIsUsable(chat: ReturnType<typeof makeChatClient>, chatId: st
  *  · Archived groups wait for explicit recovery, including a legacy server returning a replacement group.
  *  · 服务端另建了 foreign 群 ⇒ 映射与名册改指新群。
  */
-export function resolveProvisionedProjectGroup(
+function resolveProvisionedProjectGroup(
   job: { groupName?: string | null; groupChatId: string },
   minted: { groupChatId: string; priorGroupState: string },
 ): { kind: 'pending-approval' | 'not-joined' | 'remapped' | 'unchanged'; groupChatId: string } {

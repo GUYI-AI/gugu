@@ -48,7 +48,7 @@ export interface SettingsTableClient {
 
 const SETTINGS_COLUMNS = 'scope, config, updated_at'
 
-export function normalizeSettingsRow(value: unknown): GuguSettingsRow | null {
+function normalizeSettingsRow(value: unknown): GuguSettingsRow | null {
   if (!value || typeof value !== 'object') return null
   const row = value as { scope?: unknown; config?: unknown; updated_at?: unknown }
   if (typeof row.scope !== 'string' || typeof row.updated_at !== 'string') {

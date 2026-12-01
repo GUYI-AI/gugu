@@ -45,14 +45,14 @@ export interface DeviceActionTarget {
   this_machine?: boolean
 }
 
-export interface DeviceActionCallerDeps {
+interface DeviceActionCallerDeps {
   listDevices(): Promise<DeviceActionTarget[]>
   rpc(deviceId: string, type: string, payload: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<DeviceRpcResponse<unknown>>
   newCallId?: () => string
   now?: () => number
 }
 
-export interface DeviceActionCallInput {
+interface DeviceActionCallInput {
   deviceId: string
   action: string
   args?: Record<string, unknown>
@@ -84,7 +84,7 @@ export interface DeviceActionCaller {
   describe(deviceId?: string, filter?: { group?: string; name?: string }): Promise<DeviceActionDeviceView[]>
 }
 
-export interface DeviceActionDeviceView {
+interface DeviceActionDeviceView {
   device_id: string
   label: string
   platform: string | null
@@ -100,9 +100,9 @@ export interface DeviceActionDeviceView {
   read_error?: string
 }
 
-export type DeviceActionBrief = Pick<DeviceActionManifestEntry, 'name' | 'title' | 'available' | 'risk' | 'confirm' | 'unavailable_reason' | 'unavailable_detail'>
+type DeviceActionBrief = Pick<DeviceActionManifestEntry, 'name' | 'title' | 'available' | 'risk' | 'confirm' | 'unavailable_reason' | 'unavailable_detail'>
 
-export interface DeviceActionGroupBrief {
+interface DeviceActionGroupBrief {
   group: string
   /** 这一组里有能用的动作。 */
   available: boolean

@@ -265,7 +265,7 @@ export function waitForCodexAppServerEndpoint(
   })
 }
 
-export interface CodexAppServerSpawn {
+interface CodexAppServerSpawn {
   command: string
   args: string[]
   windowsVerbatimArguments?: boolean
@@ -283,7 +283,7 @@ export interface CodexAppServerSpawn {
  * ⇒ 壳能换成真程序的一律不经 cmd(咕咕托管的 codex 启动器就是一行 `"%~dp0…\codex.exe" %*`);
  *   换不出来又超长的,当场说清楚,❌ 交给 cmd 换一句乱码。
  */
-export const CMD_COMMAND_LINE_LIMIT = 8191
+const CMD_COMMAND_LINE_LIMIT = 8191
 
 /** Resolve a Windows launcher into an argv-only child_process spawn. */
 export function resolveCodexAppServerSpawn(

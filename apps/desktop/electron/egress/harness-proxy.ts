@@ -29,7 +29,7 @@ const PROBE_URL = 'https://dl.google.com/'
 /** Loopback always goes direct: Gugu's MCP and hooks are on 127.0.0.1 and break behind a proxy. */
 const LOOPBACK_NO_PROXY = 'localhost,127.0.0.1,::1'
 
-export type SystemProxyReading =
+type SystemProxyReading =
   | { proxy: string }
   | { proxy: null; reason: 'direct' | 'unsupported'; detail: string }
 
@@ -39,7 +39,7 @@ let reading: SystemProxyReading | null = null
  * The first route only (Chromium tries them in order). SOCKS is not translated: many clients do not accept socks:// in
  * `HTTP(S)_PROXY`, so it is reported as unsupported, ❌ never guessed.
  */
-export function proxyFromAnswer(answer: string): SystemProxyReading {
+function proxyFromAnswer(answer: string): SystemProxyReading {
   let route: ProxyRoute
   // An answer the egress cannot parse is reported like SOCKS; the boot that asks must not fail on it.
   try { route = parseProxyAnswer(answer) } catch { return { proxy: null, reason: 'unsupported', detail: answer } }

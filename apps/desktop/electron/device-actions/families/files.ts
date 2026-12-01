@@ -65,7 +65,7 @@ const notConnected = (raw: string, granted: ReadonlySet<string>) =>
   `${raw} is not inside a location connected on this computer (connected: ${grantedRootTitles(granted).join(', ') || 'none'})`
 
 /** 本地时间、带偏移(2026-10-15T14:48:11+08:00):agent 一眼看出是当地几点。 */
-export function isoLocal(date: Date): string {
+function isoLocal(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const offset = -date.getTimezoneOffset()
   const sign = offset >= 0 ? '+' : '-'
