@@ -288,8 +288,41 @@ it('keeps the block through left padding, opens its menu, and changes only on an
   await until('leaving the preview and handle hides the actions', () => controls().hidden === true);
   await pointer(second.left + 50, second.top + second.height / 2);
   await until('returning to a paragraph restores the actions', () => !controls().hidden);
-  await pointer(gutter, second.top, 'mouseWheel', { deltaX: 0, deltaY: 300 });
-  await until('a real preview scroll hides the handle', () => preview.scrollTop > 0 && controls().hidden === true);
+  await scrollCarriesHandle(preview, () => preview.querySelector<HTMLElement>('p[data-line="5-5"]')!.getBoundingClientRect().top, gutter, second.top);
+});
+
+// A scroll carries the handle with its block in the frame it moves the text (owner 12-01: pinned to the paragraph,
+// never easing after it). Read at the scroller's first scroll event, before any pointer event could place it again.
+async function scrollCarriesHandle(scroller: HTMLElement, blockTop: () => number, x: number, y: number) {
+  const offset = () => handle().getBoundingClientRect().top - blockTop();
+  const before = offset();
+  const moved = new Promise<number>((resolve) => scroller.addEventListener('scroll', () => resolve(offset()), { once: true }));
+  await pointer(x, y, 'mouseWheel', { deltaX: 0, deltaY: 120 });
+  expect(await moved, 'the handle keeps its place on its block').toBeCloseTo(before, 0);
+  expect(scroller.scrollTop).toBeGreaterThan(0);
+  expect(controls().hidden).toBe(false);
+}
+
+it('styles the reading through the element it is rendered into', () => {
+  // The document is drawn into #preview-doc, beside the handle in the #preview scroller: the reading column's rules apply.
+  const page = byId('preview-doc').firstElementChild as HTMLElement;
+  expect(page.classList.contains('gg-md')).toBe(true);
+  expect(getComputedStyle(page).maxWidth).toBe('720px');
+  expect(getComputedStyle(page.querySelector('h1, h2')!).scrollMarginTop).toBe('16px');
+});
+
+it('carries the source handle with its block while the editor scrolls', async () => {
+  const source = editor();
+  const lineTop = () => source.coordsAtPos(source.state.doc.line(3).from)!.top;
+  const at = source.coordsAtPos(source.state.doc.line(3).from)!;
+  await pointer(at.left + 30, at.top + 4);
+  await until('the source paragraph shows its handle', () => !controls().hidden);
+  expect(handle().getBoundingClientRect().top).toBeCloseTo(lineTop() + 2, 0);
+  try {
+    await scrollCarriesHandle(source.scrollDOM, lineTop, at.left + 30, at.top + 4);
+  } finally {
+    source.scrollDOM.scrollTop = 0;
+  }
 });
 
 async function insertAtFirst(label: string) {
@@ -555,7 +588,7 @@ it.each([
   await until('the source is rendered as the requested number of lists', () => byId('preview').querySelectorAll('.gg-md > ul, .gg-md > ol').length === count && byId('preview').textContent?.includes('Added') === true);
 });
 
-it('releases mouse-menu focus and keeps focus in the reading when scrolling hides controls', async () => {
+it('releases mouse-menu focus, and a scroll keeps a focused handle on its block', async () => {
   await paragraphMenu('First paragraph keeps its own actions.');
   const title = byId('doc-title').getBoundingClientRect();
   await pointer(title.left + 10, title.top + 5);
@@ -565,9 +598,14 @@ it('releases mouse-menu focus and keeps focus in the reading when scrolling hide
   const paragraph = byId('preview').querySelector('p[data-line="3-3"]')!.getBoundingClientRect();
   await pointer(paragraph.left + 30, paragraph.top + 5);
   handle('block-handle').focus();
+  const block = () => byId('preview').querySelector('p[data-line="3-3"]')!.getBoundingClientRect().top;
+  const offset = handle().getBoundingClientRect().top - block();
+  const scrolled = new Promise<Event>((resolve) => byId('preview').addEventListener('scroll', resolve, { once: true }));
   byId('preview').scrollTop = 200;
-  await until('scroll hides the focused controls', () => controls().hidden === true);
-  expect(document.activeElement).toBe(byId('preview'));
+  await scrolled;
+  expect(controls().hidden, 'a scroll does not take the focused handle away').toBe(false);
+  expect(handle().getBoundingClientRect().top - block()).toBeCloseTo(offset, 0);
+  expect(document.activeElement).toBe(handle());
 });
 
 it.each([['Heading', '## '], ['List', '- '], ['Quote', '> ']])('turns an empty code block into an editable %s template', async (label, expected) => {

@@ -20,6 +20,9 @@ import { mountOutline } from './outline.js'
 import { KINDS, SORTS, compareNames, fitTools, comparer, defaultView, fileUnavailable, keepable, keptAs, kindOf, matches, rangeOf, sectionOf, sizeOf, timeLeft, unavailableState, wantsThumb } from './list.js'
 
 const $ = (id) => document.getElementById(id)
+// The block handle moves into the scroller of the block it marks (placeBlockHandle), which a new document or preview
+// render may empty: keep the element itself, not its id.
+const blockControls = $('block-controls'), blockHandle = $('block-handle')
 
 const STRINGS = {
   zh: {
@@ -659,7 +662,7 @@ async function previewKit() {
 // A Workspace page starts when its folder or file is opened. Prepare its existing reader while it awaits context.
 const previewReady = previewKit().then((md) => ({ md }), (error) => ({ error }))
 // The headings of the document being read, beside it (outline.js).
-mountOutline($('outline'), $('preview'))
+mountOutline($('outline'), $('preview'), $('preview-doc'))
 
 // A leading `---` block is the file's front matter, as the preview reads it: one quiet block, not the setext heading
 // lezer's markdown makes of `key: value` above the closing `---`.
@@ -820,7 +823,7 @@ function renderChrome() {
     $(`fmt-${fmt}`).setAttribute('aria-label', t[fmt])
     $(`fmt-${fmt}`).title = t[fmt]
   }
-  $('block-handle').setAttribute('aria-label', t.blockActions)
+  blockHandle.setAttribute('aria-label', t.blockActions)
   $('outline').setAttribute('aria-label', t.outline)
   $('doc-empty-title').textContent = t.emptyTitle
   $('preview-cut').textContent = fmt(t.previewCut, { size: sizeOf(LONG_TEXT) })
@@ -2873,7 +2876,7 @@ function closeCurrent() {
 function clearShownFile() {
   syncBlockControls()
   $('editor').replaceChildren()
-  $('preview').replaceChildren()
+  $('preview-doc').replaceChildren()
   $('peers').replaceChildren()
   $('doc-empty').hidden = $('preview-cut').hidden = true
   document.body.classList.remove('empty-doc')
@@ -3276,7 +3279,7 @@ async function mountText(current, preview) {
   const longFile = () => current.entry.size > LONG_TEXT
   const render = () => {
     if (state.current !== current) return
-    md.render($('preview'), longFile() ? firstBytes(file.text, LONG_TEXT) : file.text, { density: 'comfortable', frontmatter: true, sourceLines: true, file: current.entry })
+    md.render($('preview-doc'), longFile() ? firstBytes(file.text, LONG_TEXT) : file.text, { density: 'comfortable', frontmatter: true, sourceLines: true, file: current.entry })
     $('preview-cut').hidden = !longFile()
     current.previewPending = current.previewDeferred = false
     syncBlockControls()
@@ -3606,7 +3609,7 @@ function scheduleBlockHandleHide() {
 }
 
 function scheduleBlockHandleHideUnlessHovered() {
-  if (!$('preview').matches(':hover') && !$('block-controls').matches(':hover')) scheduleBlockHandleHide()
+  if (!$('preview').matches(':hover') && !blockControls.matches(':hover')) scheduleBlockHandleHide()
 }
 
 function hideBlockHandle(force = false) {
@@ -3615,11 +3618,11 @@ function hideBlockHandle(force = false) {
     handleFrame = handleTarget = null
   }
   cancelBlockHandleHide()
-  if (!force && $('block-controls').contains(document.activeElement)) return
+  if (!force && blockControls.contains(document.activeElement)) return
   if (force || !blockMenuOpen) {
-    if ($('block-controls').contains(document.activeElement)) $('preview').focus({ preventScroll: true })
+    if (blockControls.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
     handleBlock = null
-    $('block-controls').hidden = true
+    blockControls.hidden = true
   }
 }
 
@@ -3640,7 +3643,6 @@ function syncBlockControls(reposition = false) {
       bind('pointermove', showBlockHandle)
       bind('pointerenter', cancelBlockHandleHide)
       bind('pointerleave', scheduleBlockHandleHide)
-      bind('scroll', hideBlockHandleOnScroll)
     }
   }
   if (!enabled || changed || reposition) {
@@ -3649,13 +3651,11 @@ function syncBlockControls(reposition = false) {
   }
 }
 
-function hideBlockHandleOnScroll() {
-  hideBlockHandle(true)
-}
-
 function showBlockHandle(event) {
   if (!blockControlsEnabled()) return hideBlockHandle(true)
   cancelBlockHandleHide()
+  // The handle sits inside the pane it serves: pointing at it keeps it where it is.
+  if (blockControls.contains(event.target)) return
   handleTarget = { target: event.target, editorView: event.editorView }
   if (handleFrame === null) handleFrame = requestAnimationFrame(() => {
     try { placeBlockHandle() } catch (error) {
@@ -3685,7 +3685,7 @@ function placeBlockHandle() {
     span = [view.state.doc.lineAt(block.from).number, view.state.doc.lineAt(Math.max(block.from, block.to - 1)).number]
   } else {
     element = element?.closest('[data-line]')
-    const root = $('preview').firstElementChild
+    const root = $('preview-doc').firstElementChild
     if (!element || !root?.contains(element)) return
     while (element.parentElement !== root) element = element.parentElement
     span = spanOf(element.dataset.line)
@@ -3695,10 +3695,13 @@ function placeBlockHandle() {
   const box = editor ? view.coordsAtPos(view.state.doc.line(span[0]).from) : element.getBoundingClientRect()
   if (!box) return hideBlockHandle(true)
   handleBlock = { span, element, editor }
-  const handle = $('block-controls')
-  handle.style.top = `${box.top + 2}px`
-  handle.style.left = `${Math.max(28, box.left)}px`
-  handle.hidden = false
+  // The handle is placed in its block's own scroller, so scrolling carries it with the text in the same frame.
+  const scroller = editor ? view.scrollDOM : $('preview')
+  if (blockControls.parentElement !== scroller) scroller.append(blockControls)
+  const origin = scroller.getBoundingClientRect()
+  blockControls.style.top = `${box.top - origin.top - scroller.clientTop + scroller.scrollTop + 2}px`
+  blockControls.style.left = `${Math.max(28, box.left - origin.left - scroller.clientLeft + scroller.scrollLeft)}px`
+  blockControls.hidden = false
 }
 
 // Opposite associations retain the first and last characters. A deleted block collapses the range, so the next
@@ -3734,11 +3737,11 @@ function blockAction(run) {
 // open at a time, hover intent, flipping at the window's edge, the keyboard). The handle stays while its menu is open.
 // A pointer's press leaves the focus on the page, not on the handle (a keyboard's stays on the handle).
 async function openBlockMenu(event) {
-  const box = $('block-handle').getBoundingClientRect()
+  const box = blockHandle.getBoundingClientRect()
   blockMenuOpen = true
   try { await blockAction(() => blockMenu(box))() } finally {
     blockMenuOpen = false
-    if (event.detail > 0 && $('block-controls').contains(document.activeElement)) $('preview').focus({ preventScroll: true })
+    if (event.detail > 0 && blockControls.contains(document.activeElement)) $('preview').focus({ preventScroll: true })
     scheduleBlockHandleHideUnlessHovered()
   }
 }
@@ -3898,7 +3901,7 @@ function contentMenu(event, inPreview) {
 // The source lines of the reading's top-level block under a point.
 function readingBlock(target) {
   let block = target instanceof Element ? target.closest('[data-line]') : null
-  const root = $('preview').firstElementChild
+  const root = $('preview-doc').firstElementChild
   if (!block || !root?.contains(block)) return null
   while (block.parentElement !== root) block = block.parentElement
   const span = spanOf(block.dataset.line)
@@ -4696,10 +4699,10 @@ function start() {
   }
   $('preview').addEventListener('contextmenu', (event) => contentMenu(event, true))
   $('editor').addEventListener('contextmenu', (event) => contentMenu(event, false))
-  $('block-controls').addEventListener('pointerenter', cancelBlockHandleHide)
-  $('block-controls').addEventListener('pointerleave', scheduleBlockHandleHide)
-  $('block-controls').addEventListener('focusout', scheduleBlockHandleHideUnlessHovered)
-  $('block-handle').onclick = (event) => void openBlockMenu(event)
+  blockControls.addEventListener('pointerenter', cancelBlockHandleHide)
+  blockControls.addEventListener('pointerleave', scheduleBlockHandleHide)
+  blockControls.addEventListener('focusout', scheduleBlockHandleHideUnlessHovered)
+  blockHandle.onclick = (event) => void openBlockMenu(event)
   $('preview').addEventListener('change', tickTask)
   $('empty-write').onclick = () => {
     setMode(state.mode === 'split' && !narrowPane?.matches ? 'split' : 'edit')
