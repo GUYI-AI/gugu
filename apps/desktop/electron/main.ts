@@ -4,8 +4,8 @@ import { IdentityMigrationPause } from './account-identity-migration-pause'
 import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
-import { createAttachmentUploadHost } from './attachmentUploadHost'
-import { egress } from '@gugu/core/shared/egress'
+import './attachmentUploadHost' // load order only: used by ./sessionpage/desktop-file-host
+import '@gugu/core/shared/egress' // load order only: used by ./sessionpage/desktop-file-host
 import { bindPasswordBetaAgent } from './password-vault/beta-runtime-port'
 import { PASSWORD_AGENT_RPC } from './password-vault/server-delivery'
 import { createPasswordBetaPolicyReader } from './password-vault/beta-policy-reader'
@@ -26,18 +26,18 @@ import { noteExitReason } from './lib/exit-reason'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
 import { registerContentContextMenus } from './sessionpage/content-context-menu'
 import { registerHostLayer } from './host-layer'
-import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
+import '@gugu/core/cloud/attachmentsApi' // load order only: used by ./sessionpage/desktop-file-host
 import '@gugu/core/local/agent/firstTurnRender' // load order only: used by ./sessionpage-pty-start
-import { createDesktopFileAccess, signedInFileRpc } from './desktopFileAccess'
-import { loadAppFiles, loadFileSync } from './sessionpage/host-api/app-host'
-import { loadPreviewProtocol, setMachineFileStreams } from './sessionpage/host-api/file-streams'
-import { remoteFileStreams } from './projectFileSsh'
-import { nodeImagePreview } from '@gugu/core/local/files/nodeImagePreview'
-import { rendererImagePreview } from './imagePreview'
-import { createNativeFileHost, registerNativeFileIpc } from './nativeFileHost'
+import './desktopFileAccess' // load order only: used by ./sessionpage/desktop-file-host
+import './sessionpage/host-api/app-host' // load order only: used by ./sessionpage/desktop-file-host
+import './sessionpage/host-api/file-streams' // load order only: used by ./sessionpage/desktop-file-host
+import './projectFileSsh' // load order only: used by ./sessionpage/desktop-file-host
+import '@gugu/core/local/files/nodeImagePreview' // load order only: used by ./sessionpage/desktop-file-host
+import './imagePreview' // load order only: used by ./sessionpage/desktop-file-host
+import './nativeFileHost' // load order only: used by ./sessionpage/desktop-file-host
 import { registerExternalImportIpc } from './external-import/ipc'
 import '@gugu/core/local/agent/sessionFileHandoff' // load order only: used by ./session-message-routing
-import { writeTaskCopy } from './projectFilePublication'
+import './projectFilePublication' // load order only: used by ./sessionpage/desktop-file-host
 import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
@@ -48,7 +48,6 @@ import {
   app,
   session,
   BrowserWindow,
-  shell,
   ipcMain,
   Tray,
   Menu,
@@ -97,7 +96,7 @@ import {
   setupRendererCommandIpcHandlers,
 } from './ipc-bridge'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
-import { readDocumentNow } from '@shared/extensions/chat-folder-text'
+import '@shared/extensions/chat-folder-text' // load order only: used by ./sessionpage/desktop-file-host
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
 import './updaterCache' // load order only: used by ./update-host
 import './installer-failure-log' // load order only: used by ./update-host
@@ -106,10 +105,7 @@ import { createSelectAccountHandler, webAuthnKeychainGroup } from './macWebAuthn
 import { teamAccountTokenHint } from '../shared/team-account-claims'
 import { installDeepLinkHost } from './deep-link-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
-import {
-  cleanupStaleRemoteFileDirectories,
-  trackRemoteFileDirectory,
-} from './remoteFileOpen'
+import { cleanupStaleRemoteFileDirectories } from './remoteFileOpen'
 import '../shared/update-state' // load order only: used by ./update-host
 import { installBuiltRendererProtocol } from './renderer-protocol'
 import { installHostEgress } from './egress/install'
@@ -307,7 +303,6 @@ import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
   createDesktopGuguMcpHost,
-  type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
 import { startDeviceRuntime } from './device-runtime-start'
@@ -437,6 +432,7 @@ import { registerWindowChromeIpcHandlers } from './window-chrome-ipc'
 import { getArgValue } from './process-args'
 import { appInstallFrom } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
+import { installDesktopFileHost } from './sessionpage/desktop-file-host'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
 import { installSshMachines } from './ssh-machines-host'
@@ -1504,88 +1500,17 @@ const teamPaymentCheckout = registerTeamPaymentHost({
   title: () => hostCopy().teamPaymentTitle,
 })
 registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
-const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
-const remoteFileOpenDirectories = new Set<string>()
-const desktopFiles = createDesktopFileAccess({ auth: () => desktopAuthProvider().getAuth(), tempRoot: remoteFileTempRoot,
-  rpc: signedInFileRpc(() => desktopAuthProvider().getAuth(), makeChatClient),
-  fetch: egress.fetch, links: () => sshLinks,
-  root: async projectId => { const bridge = loadEmdashBridge(); if (!bridge) throw new Error('Project registry is unavailable'); return bridge.emdashProjectRoot(projectId) },
-  deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+const {
+  remoteFileTempRoot, remoteFileOpenDirectories, desktopFiles, nativeFiles, drainProjectFiles, resumeDeclaredUploads, sessionSocialBridge,
+} = installDesktopFileHost({
+  desktopAuthProvider,
+  requireAuth,
+  links: () => sshLinks,
+  linkReaches,
+  loadEmdashBridge,
+  hasEmdashBridge: () => !!emdashBridge,
+  extensionActionsFor,
 })
-// A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
-setMachineFileStreams(remoteFileStreams(() => sshLinks ?? null, async () => (await requireAuth()).userId, linkReaches))
-function drainProjectFiles() { void desktopFiles.drain().catch(error => createLogger('files').warn({ error: String(error) }, 'Project transfer reconciliation failed')) }
-// Every image main uploads (the composer's, an agent's, an App's, a project publication) offers a preview. The decoder
-// belongs to the runtime: the desktop is Electron, and its window's renderer draws (main never decodes a photo on its own
-// thread); the headless server is plain Node with no window and draws with sharp. sharp is never loaded into Electron:
-// its libvips clashes with the glib Electron loads on Linux.
-drawImagePreviews({ draw: process.versions.electron ? rendererImagePreview : nodeImagePreview, warn: error => createLogger('files/image-preview').warn({ error: String(error) }, 'Image preview offer failed') })
-const attachmentUploads = createAttachmentUploadHost({
-  account: async () => {
-    const auth = await desktopAuthProvider().getAuth()
-    if (!auth?.userId || !auth.accessToken) return null
-    return { id: auth.userId, home: resolveGuguHome(process.env), endpoint: async () => {
-      const current = await desktopAuthProvider().getAuth()
-      if (current?.userId !== auth.userId || !current.accessToken) throw new Error('Attachment upload account changed')
-      return accountAttachmentsEndpoint({
-        supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(), getAccessToken: async () => current.accessToken,
-      })
-    } }
-  },
-  result: result => createLogger('files/attachment-uploads')[result.outcome === 'failed' ? 'warn' : 'info'](result, 'Attachment upload outcome'),
-  progress: event => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('attachments:progress', event) },
-  warn: error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Attachment upload failed; pending bytes remain on this device'),
-})
-const resumeDeclaredUploads = () => { void attachmentUploads.resume().catch(error => createLogger('files/attachment-uploads').warn({ error: String(error) }, 'Pending attachment uploads not read')) }
-// Main owns the desktop's pending uploads: it resumes them at start, at sign-in and when the backend comes back.
-subscribeBackendRecovered(resumeDeclaredUploads)
-const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
-  owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
-  alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-  local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
-  openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
-  stored: sha256 => desktopFiles.here(sha256),
-  versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
-  serve: async (sha256, contentType, file) => {
-    const { createBytesPreview, releasePreview } = await loadPreviewProtocol()
-    const { url, previewId } = createBytesPreview(sha256, contentType, file)
-    return { url, release: () => releasePreview(previewId) }
-  },
-  cloud: { ...desktopFiles.cloud,
-    download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-      async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
-  },
-})
-/**
- * The one social bridge every session surface wires (an ACP session, its side-chat fork, a terminal session): the same
- * file resolver and publisher, uploads and session actions, so no surface loses a tool another has. `ownerReads` says what
- * the owner reads of the session: its record (`session`), its terminal (`terminal`), or neither (a side chat).
- */
-function sessionSocialBridge(host: DesktopGuguMcpHost, sessionId: string, runAction: BuildSocialBridgeDeps['runHostAction'],
-  ownerReads?: BuildSocialBridgeDeps['ownerReads']): BuildSocialBridgeDeps {
-  return {
-    host,
-    ...(ownerReads ? { ownerReads } : {}),
-    resolveFile: desktopFiles.resolve,
-    // A live text file has no stored bytes: its text is the file service's, read as the Files App reads it.
-    readDocument: async (itemId, accessToken, actorId) => {
-      const { fileServiceUrl } = await loadFileSync()
-      return readDocumentNow({ filesUrl: fileServiceUrl, fetch: (...args) => egress.fetch(...args) }, accessToken, itemId, actorId)
-    },
-    publishFile: (chat, file, actor, message, next, parentId) => desktopFiles.publish(chat, file, parentId ?? null, actor, undefined, { message, next }),
-    attachments: attachmentUploads,
-    grantKey: sessionpageSurfaceKey(sessionId),
-    nativeSessionId: sessionId,
-    runHostAction: runAction,
-    runSessionAction: runAction,
-    // @@@2374 No auth: writing files and installing Apps call no cloud API for the person. Without the bridge this leg
-    // is not wired, so gugu_session's app_* actions fail when called rather than look usable.
-    ...(emdashBridge ? { runExtensionAction: extensionActionsFor(sessionId) } : {}),
-  }
-}
-registerNativeFileIpc(ipcMain, nativeFiles, error => createLogger('files').warn({ error: String(error) }, 'Native file operation failed'))
-app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop().catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed')) })
 
 // @@@payment-window (#1907) - 支付在专用 BrowserWindow 原生 POST 落地,主窗不再被支付页顶掉。
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.

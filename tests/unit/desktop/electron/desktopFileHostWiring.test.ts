@@ -53,17 +53,25 @@ function loadFileWiring() {
     registerNativeFileIpc,
     ipcMain,
     sessionpageSurfaceKey: (id: string) => `taskpage:${id}`,
-    emdashBridge: null,
   }
-  const main = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = main.indexOf('const remoteFileTempRoot =')
-  const end = main.indexOf('// @@@payment-window', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(main.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-file-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const { sessionSocialBridge } = runInNewContext(`${outputText}\n({ sessionSocialBridge })`, globals) as {
+  const { sessionSocialBridge } = runInNewContext(`${outputText}\nexports.installDesktopFileHost(options)`, {
+    require: () => globals,
+    exports: {},
+    process: globals.process,
+    options: {
+      desktopAuthProvider: globals.desktopAuthProvider,
+      requireAuth: vi.fn(),
+      links: () => null,
+      linkReaches: globals.linkReaches,
+      loadEmdashBridge: () => null,
+      hasEmdashBridge: () => false,
+      extensionActionsFor: vi.fn(),
+    },
+  }) as {
     sessionSocialBridge: (host: object, id: string, runAction: () => void, reads?: 'session' | 'terminal') => object
   }
   return {
