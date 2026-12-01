@@ -1997,122 +1997,130 @@ async function agentStatusReadings(deps, agentUserIds) {
   return { readings, unavailable: problems.length ? problems.join('; ') : null }
 }
 
-async function handleConv(args, deps) {
-  if (args.action === 'members') {
-    const chatId = await requireChat(args, deps)
-    // 这条**不**走 memberRowsOfMyChat:message_members 可以问一条我不在的线,零行是合法答案。
-    const rows = (await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })) ?? []
-    // 名录必须带名字:寻址是「按可读名找 ID 再发」(人说「让 Codex 8 去干」→ agent 查名录得 id →
-    // to_user_ids)。只回 user_id 的名单无法完成这一步,等于逼模型猜 id。display_name + 咕咕号从
-    // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
-    if (!rows.length) return { items: rows }
-    const users = await restGetInBatches(rows.map((r) => r.user_id), (batch) => deps.restGet(
-      `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`,
-      'identity',
-    ))
-    const byId = new Map(users.map((u) => [u.id, u]))
-    const members = rows.map((r) => {
-      const u = byId.get(r.user_id)
-      return {
-        ...r,
-        display_name: u?.display_name ?? null,
-        type: u?.type ?? null,
-        gugu_number: u?.gugu_number ?? null,
-        is_self: r.user_id === deps.context.agentId,
-      }
-    })
-    const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
-    // 成员没有活动时间可排:按名字排,翻页才有确定的顺序。
-    const items = members
-      .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
-      .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
-    return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
-  }
-  if (args.action === 'list') {
-    const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
-    const rows = [
-      ...chats.map((c) => ({
-        id: c.chat_id,
-        public_id: c.public_id,
-        kind: c.kind,
-        status: c.status,
-        name: c.name,
-        pinned: pinned.has(c.chat_id),
-        last_message_at: c.last_message_at,
-        last_message_preview: c.last_message_preview,
-      })),
-      // #84 主人与好友的私聊:名字用主人的备注,没有就用好友自己的名字;friend_user_id 直接喂代发工具。
-      ...ownerDms.map((c) => ({
-        id: c.chat_id,
-        public_id: c.public_id,
-        kind: c.kind,
-        status: c.status,
-        name: c.owner_remark || c.friend_display_name,
-        owner_dm: true,
-        friend_user_id: c.friend_user_id,
-        friend_display_name: c.friend_display_name,
-        pinned: pinned.has(c.chat_id),
-        last_message_at: c.last_message_at,
-        last_message_preview: c.last_message_preview,
-      })),
-    ]
-    // 两份各自已按最近消息排好,并成一张再按同一键排一次;稳定排序,同一时刻(含都没有消息)保持原序。
-    const recency = (row) => (row.last_message_at ? Date.parse(row.last_message_at) || 0 : 0)
-    return rows.sort((a, b) => recency(b) - recency(a))
-  }
-  if (args.action === 'rules') {
-    const chatId = await requireChat(args, deps)
-    const rows = await deps.restGet(
-      `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
-    )
-    // @@@3643 主动读也记已读:读过这一版就不该再被 send 闸拦。记的是原文,与发送时取到的当前版逐字比对。
-    // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
-    const raw = rows[0]?.group_prompt
-    const own = typeof raw === 'string' && raw.trim() ? raw : ''
-    const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
-    deps.state.readGroupRules.set(chatId, effective)
-    const chat = rows[0]
-      ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
-      : null
-    if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
-      // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
-      // in one MCP session from repeating a one-time prompt; it never guesses from message times.
-      const joinRows = await deps.restRpc(
-        'get_agent_join_context',
-        { p_agent_user_id: deps.context.agentId, p_chat_id: chatId },
-        'identity',
-      )
-      deps.state.joinContextShown.add(chatId)
-      const joinContext = parseJoinContext(joinRows, chatId)
-      if (joinContext) return JSON.stringify({ ...chat, join_context: joinContext })
+async function readConversationMembers(args, deps) {
+  const chatId = await requireChat(args, deps)
+  // 这条**不**走 memberRowsOfMyChat:message_members 可以问一条我不在的线,零行是合法答案。
+  const rows = (await deps.restRpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: deps.context.agentId })) ?? []
+  // 名录必须带名字:寻址是「按可读名找 ID 再发」(人说「让 Codex 8 去干」→ agent 查名录得 id →
+  // to_user_ids)。只回 user_id 的名单无法完成这一步,等于逼模型猜 id。display_name + 咕咕号从
+  // identity 富化(与 history/@ 校验同一路数),空名单零额外查询。
+  if (!rows.length) return { items: rows }
+  const users = await restGetInBatches(rows.map((r) => r.user_id), (batch) => deps.restGet(
+    `users?id=in.(${batch.map(enc).join(',')})&select=id,display_name,type,gugu_number`,
+    'identity',
+  ))
+  const byId = new Map(users.map((u) => [u.id, u]))
+  const members = rows.map((r) => {
+    const u = byId.get(r.user_id)
+    return {
+      ...r,
+      display_name: u?.display_name ?? null,
+      type: u?.type ?? null,
+      gugu_number: u?.gugu_number ?? null,
+      is_self: r.user_id === deps.context.agentId,
     }
-    return JSON.stringify(chat)
-  }
-  if (args.action === 'lookup') {
-    // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
-    // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
-    // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
-    // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
-    const raw = args.gugu_number
-    const hit = typeof raw === 'string' && raw.trim().startsWith('user:')
-      ? await lookupUserId(userIdArg(raw), deps)
-      : await lookupGuguNumber(guguNumberArg(raw), deps)
-    // 好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts 是死表）。
-    // owner token + fs_select RLS 只回当事人两行，两向匹配即「是 owner 的好友」。❌ 吞错：查失败要响亮报错。
-    const friendships = await deps.restGet(
-      `active_friendships?or=(user_a_id.eq.${enc(hit.id)},user_b_id.eq.${enc(hit.id)})&select=user_a_id,user_b_id`,
+  })
+  const status = await agentStatusReadings(deps, members.filter((m) => m.type === 'agent').map((m) => m.user_id))
+  // 成员没有活动时间可排:按名字排,翻页才有确定的顺序。
+  const items = members
+    .map((m) => (m.type === 'agent' ? { ...m, ...status.readings.get(m.user_id) } : m))
+    .sort((a, b) => compareByName({ id: a.user_id, name: a.display_name }, { id: b.user_id, name: b.display_name }))
+  return status.unavailable ? { items, status_unavailable: status.unavailable } : { items }
+}
+
+async function listConversationRows(deps) {
+  const [chats, ownerDms, pinned] = await Promise.all([myChats(deps), ownerFriendDms(deps), ownerPinnedChatIds(deps)])
+  const rows = [
+    ...chats.map((c) => ({
+      id: c.chat_id,
+      public_id: c.public_id,
+      kind: c.kind,
+      status: c.status,
+      name: c.name,
+      pinned: pinned.has(c.chat_id),
+      last_message_at: c.last_message_at,
+      last_message_preview: c.last_message_preview,
+    })),
+    // #84 主人与好友的私聊:名字用主人的备注,没有就用好友自己的名字;friend_user_id 直接喂代发工具。
+    ...ownerDms.map((c) => ({
+      id: c.chat_id,
+      public_id: c.public_id,
+      kind: c.kind,
+      status: c.status,
+      name: c.owner_remark || c.friend_display_name,
+      owner_dm: true,
+      friend_user_id: c.friend_user_id,
+      friend_display_name: c.friend_display_name,
+      pinned: pinned.has(c.chat_id),
+      last_message_at: c.last_message_at,
+      last_message_preview: c.last_message_preview,
+    })),
+  ]
+  // 两份各自已按最近消息排好,并成一张再按同一键排一次;稳定排序,同一时刻(含都没有消息)保持原序。
+  const recency = (row) => (row.last_message_at ? Date.parse(row.last_message_at) || 0 : 0)
+  return rows.sort((a, b) => recency(b) - recency(a))
+}
+
+async function readConversationRules(args, deps) {
+  const chatId = await requireChat(args, deps)
+  const rows = await deps.restGet(
+    `chats?id=eq.${enc(chatId)}&select=id,public_id,name,kind,status,group_prompt,default_agent_type,join_mode,hide_history`
+  )
+  // @@@3643 主动读也记已读:读过这一版就不该再被 send 闸拦。记的是原文,与发送时取到的当前版逐字比对。
+  // #3641 话题没立规矩时沿用来源群的 —— 回给 agent 的也是那份生效的规矩,并注明出处。
+  const raw = rows[0]?.group_prompt
+  const own = typeof raw === 'string' && raw.trim() ? raw : ''
+  const effective = rows[0]?.kind === 'topic' && !own ? await currentGroupRules(deps, chatId) : own
+  deps.state.readGroupRules.set(chatId, effective)
+  const chat = rows[0]
+    ? { ...rows[0], ...(effective !== own ? { group_prompt: effective, group_prompt_from: 'source_chat' } : {}) }
+    : null
+  if (chat?.kind === 'group' && !deps.state.joinContextShown.has(chatId)) {
+    // This RPC is the join gate's fact source. The in-memory bit prevents repeated rules calls
+    // in one MCP session from repeating a one-time prompt; it never guesses from message times.
+    const joinRows = await deps.restRpc(
+      'get_agent_join_context',
+      { p_agent_user_id: deps.context.agentId, p_chat_id: chatId },
       'identity',
     )
-    return JSON.stringify({
-      user_id: hit.id,
-      display_name: hit.display_name ?? null,
-      type: hit.type ?? null,
-      gugu_number: hit.gugu_number ?? null,
-      agent_public: hit.agent_public ?? null,
-      is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
-    })
+    deps.state.joinContextShown.add(chatId)
+    const joinContext = parseJoinContext(joinRows, chatId)
+    if (joinContext) return JSON.stringify({ ...chat, join_context: joinContext })
   }
-  throw new Error(`gugu_conv: unknown action ${args.action}`)
+  return JSON.stringify(chat)
+}
+
+async function lookupConversationIdentity(args, deps) {
+  // 咕咕号用来**找人**，UUID 用来记事：人报一个号，这里把它解析成 canonical identity（人或公开 agent 都有号；
+  // 未公开的 agent 没有号，也就找不到）。可见性与人在「添加好友」搜索里看到的一致——同一个 SECURITY DEFINER
+  // RPC（identity.search_users），❌ 不另开一条更宽的查人路径。返回的 id 就是别的动作要的 user: id；
+  // 能不能发消息仍由会话成员关系 / 本机 session 路由决定，这里只回答「这个号是谁、是不是 owner 的联系人」。
+  const raw = args.gugu_number
+  const hit = typeof raw === 'string' && raw.trim().startsWith('user:')
+    ? await lookupUserId(userIdArg(raw), deps)
+    : await lookupGuguNumber(guguNumberArg(raw), deps)
+  // 好友关系的唯一真值是 identity.friendships（无 status 列，行存在即已接受；#1985 收敛后 chat.contacts 是死表）。
+  // owner token + fs_select RLS 只回当事人两行，两向匹配即「是 owner 的好友」。❌ 吞错：查失败要响亮报错。
+  const friendships = await deps.restGet(
+    `active_friendships?or=(user_a_id.eq.${enc(hit.id)},user_b_id.eq.${enc(hit.id)})&select=user_a_id,user_b_id`,
+    'identity',
+  )
+  return JSON.stringify({
+    user_id: hit.id,
+    display_name: hit.display_name ?? null,
+    type: hit.type ?? null,
+    gugu_number: hit.gugu_number ?? null,
+    agent_public: hit.agent_public ?? null,
+    is_owner_contact: Array.isArray(friendships) && friendships.length > 0,
+  })
+}
+
+function handleConv(args, deps) {
+  if (args.action === 'members') return readConversationMembers(args, deps)
+  if (args.action === 'list') return listConversationRows(deps)
+  if (args.action === 'rules') return readConversationRules(args, deps)
+  if (args.action === 'lookup') return lookupConversationIdentity(args, deps)
+  return Promise.reject(new Error(`gugu_conv: unknown action ${args.action}`))
 }
 
 // ── topic_ ── 话题:从一条已有消息长出来的独立工作线(product spec)。
