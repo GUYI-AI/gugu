@@ -429,6 +429,28 @@ function warnModelCatalogShape(what, response) {
   process.stderr.write(`gugu codex-acp: ${what}; keys=[${keys}]\n`)
 }
 
+function visibleCatalogModel(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id ?? raw.model ?? '').trim()
+  if (!isUserFacingModelId(id)) return null
+  if (!id) return null
+  // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
+  if (raw.hidden === true) return null
+  const efforts = Array.isArray(raw.supportedReasoningEfforts)
+    ? raw.supportedReasoningEfforts
+        .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
+        .filter(Boolean)
+    : []
+  return {
+    id,
+    name: String(raw.displayName ?? id).trim() || id,
+    ...(raw.description ? { description: String(raw.description) } : {}),
+    efforts,
+    defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
+    serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
+  }
+}
+
 /**
  * 读这台 codex 真正能用的模型目录。
  *
@@ -447,25 +469,8 @@ async function loadModelCatalog(timeoutMs = 45_000) {
       timeoutMs
     )
     for (const raw of modelsFromResponse(response)) {
-      if (!raw || typeof raw !== 'object') continue
-      const id = String(raw.id ?? raw.model ?? '').trim()
-      if (!isUserFacingModelId(id)) continue
-      if (!id) continue
-      // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
-      if (raw.hidden === true) continue
-      const efforts = Array.isArray(raw.supportedReasoningEfforts)
-        ? raw.supportedReasoningEfforts
-            .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
-            .filter(Boolean)
-        : []
-      models.push({
-        id,
-        name: String(raw.displayName ?? id).trim() || id,
-        ...(raw.description ? { description: String(raw.description) } : {}),
-        efforts,
-        defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
-        serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
-      })
+      const model = visibleCatalogModel(raw)
+      if (model) models.push(model)
     }
     cursor = String(response?.nextCursor ?? response?.next_cursor ?? '').trim() || null
     safety += 1
