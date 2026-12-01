@@ -206,17 +206,20 @@ class HermesSqliteSource extends SqlitePollSource<SessionRecordLocator> {
       return out;
     }
     this.openTurn = null;
-    // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
-    // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
-    const boundary: RecordBoundary =
-      row.finish_reason === 'content_filter'
-        ? { kind: 'turn_end', stopReason: 'refusal' }
-        : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
-          ? { kind: 'turn_failed' }
-          : { kind: 'turn_end', stopReason: 'end_turn' };
+    const boundary = finishedTurnBoundary(row);
     out.push(boundaryEntry(`hermes:${row.id}`, at, boundary));
     return out;
   }
+}
+
+function finishedTurnBoundary(row: MessageRow): RecordBoundary {
+  // Hermes 自己把 `error` / `agent_error` / `content_filter` 都算作出错(`hermes_state.py` 的 finish_reason 分类);
+  // 这里把 `content_filter` 细分成 ACP 的「被拒」(`refusal`),Hermes 的分类里没有这一档。
+  return row.finish_reason === 'content_filter'
+    ? { kind: 'turn_end', stopReason: 'refusal' }
+    : row.finish_reason === 'error' || row.finish_reason === 'agent_error'
+      ? { kind: 'turn_failed' }
+      : { kind: 'turn_end', stopReason: 'end_turn' };
 }
 
 // ─── 映射 ────────────────────────────────────────────────────────────────────
