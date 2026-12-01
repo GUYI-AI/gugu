@@ -42,7 +42,6 @@ import './resource-monitor-window' // load order only: used by ./main-window
 import './sessionpage/host-api/projects' // load order only: used by ./local-session-actions, ./sessionpage-boot-continuation
 import {
   killAllMiseProcessesSync,
-  startResourceMonitor,
   writeSharedUserDataPointer,
 } from './sessionpage/host-api/resources'
 import {
@@ -127,11 +126,11 @@ import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
-  appSettingsService,
   platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
 } from './sessionpage/host-api/session-state'
+import { installResourceMonitorHost, syncResourceMonitorPermission } from './sessionpage/resource-monitor-host'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
@@ -1342,16 +1341,7 @@ function startServerTunnelEndpoint(): Promise<void> {
  * 授权一变就立刻跑一轮心跳,把新的动作清单登记上去(❌ 等下一个 30 秒)。
  */
 let deviceActionsRuntimeInstance: DeviceActionsRuntime | null = null
-// The resource monitor reads macOS phys_footprint through the same native helper (System.swift `process.footprint`);
-// without the helper (an uncompiled dev checkout) it keeps RSS and says so.
-void startResourceMonitor(() => {
-  const helper = deviceActionsRuntimeInstance?.macHelper()
-  if (!helper) return null
-  return async (pids) => {
-    const { footprints } = await helper.call<{ footprints: Record<string, number> }>('process.footprint', { pids }, { timeoutMs: 5_000 })
-    return new Map(Object.entries(footprints).map(([pid, bytes]) => [Number(pid), bytes]))
-  }
-}).catch((error: unknown) => createLogger('resource-monitor').warn({ error }, 'could not clear trace leftovers'))
+installResourceMonitorHost(() => deviceActionsRuntimeInstance)
 
 function deviceActionsRuntime(): DeviceActionsRuntime {
   if (deviceActionsRuntimeInstance) return deviceActionsRuntimeInstance
@@ -3260,13 +3250,7 @@ app.whenReady().then(async () => {
       .then(() => { adoptCloudTaskNames = adoptTaskNames; return adoptTaskNames() })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
     refreshPlatformCredentials()
-    // The resource monitor switch is also the agents' grant to read it (ResourceMonitorSettingsPage): a monitor that was
-    // already on, from before that or from another start, gets the perf group connected here.
-    void emdashBoot.then(async () => {
-      if (!(await appSettingsService.get('resourceMonitor')).enabled || !deviceActionsRuntime().ungrantedGroup('perf.snapshot')) return
-      const result = await deviceActionsRuntime().connect('perf')
-      if (!result.ok) createLogger('device-actions').warn({ code: result.code, message: result.message }, 'could not connect perf for the running resource monitor')
-    }).catch((error: unknown) => createLogger('device-actions').warn({ error: String(error) }, 'could not connect perf for the running resource monitor'))
+    syncResourceMonitorPermission(emdashBoot, deviceActionsRuntime)
     // session-life signs in once the backend that owns it is up; later account changes come through the auth IPC.
     void emdashBoot.then(async () => {
       sessionLifeBooted = true

@@ -14,24 +14,22 @@ function installForTest() {
   const warn = vi.fn()
   const createLogger = () => ({ warn })
   const emdashBoot = Promise.withResolvers<void>()
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const startup = source.indexOf('void startResourceMonitor(')
-  const startupEnd = source.indexOf('\nfunction deviceActionsRuntime(', startup)
-  const settings = source.indexOf("if (!(await appSettingsService.get('resourceMonitor')).enabled")
-  const sync = source.lastIndexOf('void emdashBoot.then(', settings)
-  const syncEnd = source.indexOf('\n    // session-life signs in', settings)
-  expect(startup).toBeGreaterThanOrEqual(0)
-  expect(startupEnd).toBeGreaterThan(startup)
-  expect(sync).toBeGreaterThan(startupEnd)
-  expect(syncEnd).toBeGreaterThan(settings)
-  const { outputText } = ts.transpileModule(source.slice(startup, startupEnd) + source.slice(sync, syncEnd), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/resource-monitor-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
-  runInNewContext(outputText, {
-    startResourceMonitor, deviceActionsRuntimeInstance: { macHelper },
-    deviceActionsRuntime: () => ({ ungrantedGroup, connect }),
-    emdashBoot: emdashBoot.promise, appSettingsService: { get: getSettings }, createLogger,
-  })
+  const imports: Record<string, unknown> = {
+    '../lib/logger': { createLogger },
+    './host-api/resources': { startResourceMonitor },
+    './host-api/session-state': { appSettingsService: { get: getSettings } },
+  }
+  const exports = {} as {
+    installResourceMonitorHost: (read: () => { macHelper: typeof macHelper }) => void
+    syncResourceMonitorPermission: (boot: Promise<void>, read: () => { ungrantedGroup: typeof ungrantedGroup; connect: typeof connect }) => void
+  }
+  runInNewContext(outputText, { exports, require: (id: string) => imports[id] })
+  exports.installResourceMonitorHost(() => ({ macHelper }))
+  exports.syncResourceMonitorPermission(emdashBoot.promise, () => ({ ungrantedGroup, connect }))
   return { startResourceMonitor, macHelper, call, emdashBoot, getSettings, ungrantedGroup, connect, warn }
 }
 
