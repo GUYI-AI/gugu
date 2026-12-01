@@ -429,7 +429,7 @@ export function createGugu(
 function withRefs<T>(files: unknown, run: (refs: ReturnType<typeof refOf>[]) => Promise<T>): Promise<T> {
   let refs: ReturnType<typeof refOf>[];
   try {
-    refs = (Array.isArray(files) ? files : [files]).map((file) => refOf(file));
+    refs = (Array.isArray(files) ? files : [files]).map((file: unknown) => refOf(file));
   } catch (error) {
     return Promise.reject(error);
   }
@@ -477,7 +477,7 @@ async function uploadsOf(file: unknown): Promise<{ name: string; contentType: st
   const blobs = Array.isArray(file) ? file : [file];
   if (blobs.length === 0) throw guguError('invalid', 'gugu.files.upload takes a File, or a Blob with a name');
   return Promise.all(
-    blobs.map(async (blob) => {
+    blobs.map(async (blob: unknown) => {
       const name = blob instanceof Blob ? (blob as Blob & { name?: unknown }).name : undefined;
       if (!(blob instanceof Blob) || typeof name !== 'string' || !name.trim()) {
         throw guguError('invalid', 'gugu.files.upload takes a File, or a Blob with a name');

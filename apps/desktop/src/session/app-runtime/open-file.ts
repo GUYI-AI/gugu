@@ -1428,7 +1428,7 @@ export class OpenFile {
     };
     const data = new Proxy(Object.create(null) as Record<string | symbol, unknown>, {
       get: (_target, key) => Reflect.get(current(), key),
-      set: (_target, key, value) => Reflect.set(current(), key, value),
+      set: (_target, key, value: unknown) => Reflect.set(current(), key, value),
       deleteProperty: (_target, key) => Reflect.deleteProperty(current(), key),
       has: (_target, key) => Reflect.has(current(), key),
       ownKeys: () => Reflect.ownKeys(current()),

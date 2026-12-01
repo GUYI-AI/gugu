@@ -1,7 +1,7 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { stringifyMention } from '@gugu/session-shared/markdown';
-import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef } from './app-runtime-protocol';
+import { APP_COMPOSE_IMAGE_MAX_BYTES, APP_COMPOSE_MAX_IMAGES, fileRefOf, isWorkspace, type AppComposeDetail, type AppComposeImage, type AppComposeRef, type AppFileRef } from './app-runtime-protocol';
 import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchPicked, type DispatchSpawn, type DispatchTarget } from './app-dispatch-core';
 
 /**
@@ -76,7 +76,7 @@ const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim();
 function placeOf(at: unknown, index: number): Record<string, string> {
   const shape = `refs[${index}].at is where in the file: its keys and values, such as { slide: 3, shape: 12 }`;
   if (typeof at !== 'object' || at === null || Array.isArray(at)) throw new AppSendError('invalid', shape);
-  const entries = Object.entries(at);
+  const entries: [string, unknown][] = Object.entries(at);
   if (entries.length === 0) throw new AppSendError('invalid', shape);
   return Object.fromEntries(entries.map(([key, value]) => {
     if (!key || !(typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value)))) throw new AppSendError('invalid', shape);
@@ -87,9 +87,9 @@ function placeOf(at: unknown, index: number): Record<string, string> {
 function refsOf(refs: unknown): CheckedRef[] {
   if (!Array.isArray(refs) || refs.length === 0) throw new AppSendError('invalid', 'refs is a list of { file, at?, label?, version? }, at least one');
   if (refs.length > APP_REFS_MAX) throw new AppSendError('invalid', `At most ${APP_REFS_MAX} refs in one call`);
-  return refs.map((ref, index) => {
+  return refs.map((ref: unknown, index) => {
     const { file, at, label, version } = (ref ?? {}) as { file?: unknown; at?: unknown; label?: unknown; version?: unknown };
-    let place;
+    let place: AppFileRef;
     try {
       place = fileRefOf(file);
     } catch (error) {
@@ -197,7 +197,7 @@ export function composeImagesOf(images: unknown): AppComposeImage[] {
   if (images === undefined || images === null) return [];
   if (!Array.isArray(images)) throw new AppSendError('invalid', 'images is a list of images (Blobs)');
   if (images.length > APP_COMPOSE_MAX_IMAGES) throw new AppSendError('invalid', `At most ${APP_COMPOSE_MAX_IMAGES} images in one compose`);
-  return images.map((image, index) => {
+  return images.map((image: unknown, index) => {
     const { name, type, bytes } = (image ?? {}) as Partial<AppComposeImage>;
     if (!(bytes instanceof ArrayBuffer) || typeof type !== 'string' || !/^image\//i.test(type)) {
       throw new AppSendError('invalid', `images[${index}] is not an image: pass a Blob or File whose type is image/*`);
