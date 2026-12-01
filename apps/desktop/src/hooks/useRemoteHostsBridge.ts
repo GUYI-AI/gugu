@@ -29,7 +29,6 @@ import { reconnectMachine } from '../session/renderer/lib/machine-clients'
 import { isAssistantHome } from '../lib/assistantHome'
 import { useAssistantName } from './useAssistantHomeLabel'
 import { useTranslation } from 'react-i18next'
-import { metadataSeparator } from '@/i18n/format'
 import { deviceVersionLabel } from '../lib/deviceVersionLabel'
 import {
   CloudComputerWakeFailed,
@@ -89,9 +88,9 @@ export function useRemoteHostsBridge(
           id: device.device_id,
           machineId: device.machine_id,
           ...(machineKeyOf(device) === currentMachineKey ? { isCurrentMachine: true as const } : {}),
-          // 同一台电脑的另一个版本和本机同名(主机名):名字带上版本(「mac · 咕咕」),连不上时的报错才分得清是哪一个。
+          // 同一台电脑的另一个版本和本机同名(主机名):名字后面括上版本(「mac (咕咕)」,同通讯录重名设备的括注),连不上时的报错才分得清是哪一个。
           label: isAssistantHome(device, homeId) ? homeName
-            : machineKeyOf(device) === currentMachineKey ? [device.label, deviceVersionLabel(device.tier, ts)].join(metadataSeparator())
+            : machineKeyOf(device) === currentMachineKey ? `${device.label} (${deviceVersionLabel(device.tier, ts)})`
               : device.label,
           ...remoteLinkFacts(device.device_id, sshMachines, reportedSshUpdate(device, linkProblems.get(device.device_id) ?? null), device.is_online),
           platform: device.platform,
