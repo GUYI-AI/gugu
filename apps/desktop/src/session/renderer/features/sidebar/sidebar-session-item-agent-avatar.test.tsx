@@ -75,7 +75,7 @@ vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShe
 vi.mock('@renderer/features/extensions/installed-extensions', () => ({ LOCAL_HOST: 'local', useInstalledApps: () => ({ state: 'value', value: { appName: () => undefined }, stale: false, error: null }) }));
 vi.mock('@renderer/features/sessions/archive-session-flow', () => ({ requestArchiveSession: () => {} }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: () => {} }));
-vi.mock('@renderer/features/sessions/fork-task', () => ({ forkTask: () => {} }));
+vi.mock('@renderer/features/sessions/fork-task', () => ({ startSessionFork: () => {} }));
 vi.mock('@renderer/features/sessions/open-session-in-session', () => ({ openSessionInSessionWhenReady: () => {} }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({
   closeScreenBlock: () => {},

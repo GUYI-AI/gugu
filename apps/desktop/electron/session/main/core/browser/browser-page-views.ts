@@ -20,7 +20,7 @@ import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { isPreviewPageUrl, validateBrowserPageMount } from './webview-security';
 import { nativePagePresentation } from './page-presentation';
-import type { TaskPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPagePresentation } from '@shared/extensions/task-page-protocol';
 
 /**
  * #7274 会话页浏览器页签里的网页:主进程持有的 `WebContentsView`,盖在咕咕窗口里页签那一块上。
@@ -515,7 +515,7 @@ export function setBrowserPageZoom(browserId: string, factor: number): boolean {
 }
 
 /** A host-only lookup captured by a task lease; the App never supplies a native contents/window ID. */
-export function browserPagePresentation(browserId: string): TaskPagePresentation | null {
+export function browserPagePresentation(browserId: string): SessionAppPagePresentation | null {
   const page = livePage(browserId);
   try { return page && pageIsShown(page) ? nativePagePresentation(page.view, page.runtime.host) : null; }
   catch (error) { log.warn('Could not measure page presentation', { error: String(error) }); return null; }
@@ -527,7 +527,7 @@ function notifyPresentation(page: BrowserPage): void {
   }
 }
 
-export function onBrowserPagePresentation(browserId: string, listener: (value: TaskPagePresentation | null) => void): () => void {
+export function onBrowserPagePresentation(browserId: string, listener: (value: SessionAppPagePresentation | null) => void): () => void {
   const page = livePage(browserId);
   if (!page) throw new Error('The task page was closed');
   const changed = () => listener(browserPagePresentation(browserId));

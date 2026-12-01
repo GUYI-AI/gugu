@@ -891,7 +891,7 @@ describe('an agent\'s session on another machine, for opening it', () => {
 
 // Owner 2026-11-15: the first 8 characters of a session id or Agent ID are enough; every addressing entry resolves here.
 describe('ids written as a prefix', () => {
-  const B_TASK = '50ac61ad-1111-4111-8111-111111111111'
+  const B_SESSION = '50ac61ad-1111-4111-8111-111111111111'
   const B_TWIN = '50ac61ad-2222-4222-8222-222222222222'
   const B_AGENT = 'a9e1c3d5-3333-4333-8333-333333333333'
   const LOCAL = '7f00c0de-4444-4444-8444-444444444444'
@@ -900,9 +900,9 @@ describe('ids written as a prefix', () => {
   const local = async () => [{ sessionId: LOCAL, agentUserId: null, title: 'here' }]
 
   it('resolves a unique prefix, session: or aid:, on this machine or another, and passes full ids without listing', async () => {
-    const { xm, call } = remote([{ conversationId: B_TASK, title: 'design lane', agent: { userId: B_AGENT } }])
+    const { xm, call } = remote([{ conversationId: B_SESSION, title: 'design lane', agent: { userId: B_AGENT } }])
     const resolved = await xm.resolveIdPrefixes({ sessionIds: ['50ac61ad', '7F00C0DE-4444', B_TWIN], agentIds: ['a9e1c3d5'] }, local)
-    expect([...resolved.sessions]).toEqual([['50ac61ad', B_TASK], ['7F00C0DE-4444', LOCAL]])
+    expect([...resolved.sessions]).toEqual([['50ac61ad', B_SESSION], ['7F00C0DE-4444', LOCAL]])
     expect([...resolved.agents]).toEqual([['a9e1c3d5', B_AGENT]])
 
     call.mockClear()
@@ -912,15 +912,15 @@ describe('ids written as a prefix', () => {
   })
 
   it('refuses a prefix several sessions share, listing each candidate with where it is', async () => {
-    const { xm } = remote([{ conversationId: B_TASK, title: 'design lane' }, { conversationId: B_TWIN, title: 'review lane' }])
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }, { conversationId: B_TWIN, title: 'review lane' }])
     await expect(xm.resolveIdPrefixes({ sessionIds: ['50ac61ad'], agentIds: [] }, local)).rejects.toThrow(
-      `session:50ac61ad matches 2 sessions: session:${B_TASK} ("design lane", "gpu server" (device:dev-b)), `
+      `session:50ac61ad matches 2 sessions: session:${B_SESSION} ("design lane", "gpu server" (device:dev-b)), `
       + `session:${B_TWIN} ("review lane", "gpu server" (device:dev-b)). Pass a longer prefix or the full id; nothing was sent`,
     )
   })
 
   it('says first that no session matches, and names the machine it could not check after', async () => {
-    const { xm } = remote([{ conversationId: B_TASK, title: 'design lane' }])
+    const { xm } = remote([{ conversationId: B_SESSION, title: 'design lane' }])
     const error = await xm.resolveIdPrefixes({ sessionIds: ['deadbeef'], agentIds: [] }, local).catch((e: Error) => e.message)
     expect(error).toMatch(/^No session matches session:deadbeef on this machine or on any of this account's online machines\./)
     expect(error).toMatch(/Not checked: "laptop" \(device:dev-c\) is offline \(last seen 3 h ago\)\.$/)

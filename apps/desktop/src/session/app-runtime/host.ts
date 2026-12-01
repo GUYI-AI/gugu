@@ -5,7 +5,7 @@ import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFileOpened, ty
 import type { BridgeErrorCode, ErrorDetail, ExtensionFileChangeBatch, PageCounts } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndexOptions, AppSessionIndex, AppSessionReadOptions, AppSessionRead } from '@shared/extensions/app-sessions';
 import type { ProjectionHost } from './projection-source';
-import type { TaskPageHost } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPageHost } from '@shared/extensions/task-page-protocol';
 import type { AppSurfaceHost } from '@shared/extensions/app-surface';
 
 /**
@@ -14,7 +14,7 @@ import type { AppSurfaceHost } from '@shared/extensions/app-surface';
  * Only the part the runtime itself calls is typed here; every other member is copied onto
  * `window.gugu` verbatim (`gugu-entry.ts`), so the v1 verbs keep their preload-side types.
  */
-export interface GuguHost extends ProjectionHost, TaskPageHost, AppSurfaceHost {
+export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurfaceHost {
   readonly bindings?: {
     get(name: string): Promise<import('@shared/extensions/unread-binding').AppUnreadBinding>;
     list?(name: string, options?: { folder?: string }): Promise<import('@shared/extensions/unread-binding').AppBoundList>;

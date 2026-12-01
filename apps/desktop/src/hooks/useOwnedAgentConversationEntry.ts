@@ -2,7 +2,7 @@ import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentRe
 import { useMyAssistant } from '@/lib/myAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
-import { composeTaskDraft } from '@/lib/composeDraft'
+import { composeSessionDraft } from '@/lib/composeDraft'
 import { useCallback, useEffect, useRef } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
@@ -22,7 +22,7 @@ import type { GroupParticipantRequest } from '@/session/renderer/features/chats/
  * The task is up: the file beside its conversation, as a link in that conversation opens. Beside a group the task has half
  * the window: the file in front of its conversation, so what was asked for has the room.
  */
-async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
+async function openFileInSession(target: Awaited<ReturnType<typeof ownedAgentConversation>>, file: SenderFile, besideGroup: boolean): Promise<void> {
   const [{ machineCodec }, { prepareSessionPane }, { makeFileLinkHandlers }] = await Promise.all([
     import('@renderer/lib/machine-routing'), import('@renderer/features/sessions/session-pane-ready'), import('@renderer/features/sessions/stores/open-file-in-file-editor'),
   ])
@@ -90,7 +90,7 @@ export function useOwnedAgentConversationEntry(input: {
       const requestArgs: [] | [string] = groupParticipantRequestId ? [groupParticipantRequestId] : []
       if (text || carried.length) {
         const row = target.kind === 'remote' ? target : { session: { conversationId: target.sessionId, projectId: target.projectId } as import('@gugu/session-core/session-record/contract').SessionpageSessionSummary }
-        await composeTaskDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
+        await composeSessionDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
         if (chatId && asked === generation.current && current.current.ownerId === state.ownerId) {
           const latest = current.current.readChats()
           if (latest.drafts?.[chatId] === text) latest.writeDraft(chatId, '')
@@ -103,7 +103,7 @@ export function useOwnedAgentConversationEntry(input: {
         await openTarget({ ...(target.kind === 'local'
           ? { kind: 'session', sessionId: target.sessionId, projectId: target.projectId }
           : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }), ...(beside ? { beside: true } : {}) }, ...requestArgs)
-        if (file) await openFileInTask(target, file, !!sourceChatId)
+        if (file) await openFileInSession(target, file, !!sourceChatId)
       }
       if (!state.mobile && asked === generation.current && current.current.ownerId === state.ownerId) {
         requestComposerEntryFocus(purpose ? null : 'session:' + (target.kind === 'local' ? target.sessionId : target.session.conversationId))

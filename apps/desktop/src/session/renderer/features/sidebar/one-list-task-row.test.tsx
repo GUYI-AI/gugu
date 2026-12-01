@@ -23,7 +23,7 @@ vi.mock('@/components/session-watch/StatusGlyph', () => ({
   ),
 }));
 
-const { OneListTaskRow } = await import('./one-list-task-row');
+const { OneListSessionRow } = await import('./one-list-task-row');
 
 let host: HTMLDivElement;
 let root: Root;
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 it('is a two-line list row: the session\'s avatar and status, its title (no time column: 界面减法 #3 hides the time); open = selected', async () => {
-  await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="pty-1" />));
+  await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
   const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
   expect(row.dataset.taskRow).toBe('pty-1');
   expect(row.dataset.selected).toBe('true');
@@ -50,7 +50,7 @@ it('is a two-line list row: the session\'s avatar and status, its title (no time
 });
 
 it('a click opens the task; a ⌘ click opens it the same way (the one list does not split the screen)', async () => {
-  await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="pty-1" />));
+  await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
   const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
   await act(async () => row.click());
   await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
@@ -58,7 +58,7 @@ it('a click opens the task; a ⌘ click opens it the same way (the one list does
 });
 
 it('draws nothing once the sidebar no longer holds the session', async () => {
-  await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="gone" />));
+  await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="gone" />));
   expect(host.querySelector('[data-slot="list-row"]')).toBeNull();
 });
 
@@ -67,7 +67,7 @@ it('opened from a group / project column: that room\'s row is the lit one, not t
   const { runInAction } = await import('mobx');
   runInAction(() => innerSidebarChat.set({ kind: 'group', chatId: 'group' }));
   try {
-    await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="pty-1" />));
+    await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
     expect(host.querySelector<HTMLElement>('[data-slot="list-row"]')!.dataset.selected).toBeUndefined();
   } finally {
     runInAction(() => innerSidebarChat.set(null));

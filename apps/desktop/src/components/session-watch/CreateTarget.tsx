@@ -36,7 +36,7 @@ export type CreationConfiguration = {
 }
 
 /** The mobile creation row reads the same device, project and model catalogs as before. */
-export function CreateTarget({ projects, project, onProject, machines, machine, onMachine, machineLabel: label, busy, configuration, projectTask, existingSession, controlsExtra, scopeChatId, conversationKey }: {
+export function CreateTarget({ projects, project, onProject, machines, machine, onMachine, machineLabel: label, busy, configuration, projectSession, existingSession, controlsExtra, scopeChatId, conversationKey }: {
   projects: readonly CreateProject[]; project: CreateProject | null; onProject: (key: string | null) => void
   machines: readonly CreateMachine[]; machine: CreateMachine | undefined; onMachine: (deviceId: string) => void
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
@@ -45,7 +45,7 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
   controlsExtra?: ReactNode
   conversationKey?: string
   /** An in-place project task already owns its project; its folder determines the run device. */
-  projectTask?: { onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean }
+  projectSession?: { onFolder: (anchor: RefObject<HTMLButtonElement | null>) => void; open: boolean }
 }) {
   const { t } = useTranslation('mobileCreateControls')
   const { t: tm } = useTranslation('main')
@@ -66,9 +66,9 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
   const activeModel = existingSession?.model?.options?.[activeModelId ?? '']
   const modelLabel = existingSession ? activeModel?.shortName ?? activeModel?.name : modelName
   const phone = !!machine && isPhoneDevice(machine.device)
-  const menu = phoneMenuBar(existingSession ? 'agent' : projectTask ? 'projectTask' : 'create', {
+  const menu = phoneMenuBar(existingSession ? 'agent' : projectSession ? 'projectTask' : 'create', {
     work: !existingSession || !!machine || !!existingSession.model?.options || existingPermissions.length > 0,
-    project: !existingSession && !projectTask, folder: !!projectTask,
+    project: !existingSession && !projectSession, folder: !!projectSession,
     skills: !!machine && !phone && (!existingSession || !!configuration?.selection.harness),
   })
   const skillCatalog = useReplica(creationSkills, view === 'skills' && machine && !phone && configuration?.selection.harness
@@ -84,9 +84,9 @@ export function CreateTarget({ projects, project, onProject, machines, machine, 
       {menu.includes('work') && <PhoneComposerControl label={t('modelDevice')} icon={<DeviceIcon device={machine?.device} />} active={workOpen} disabled={busy}
         menuExpanded={workOpen}
         testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
-      {menu.includes('folder') && projectTask ? <PhoneComposerControl label={t('project')} icon={<Folder />} disabled={busy}
-          menuExpanded={projectTask.open}
-          testId="agent-watch-create-folder" buttonRef={projectButton} onClick={() => projectTask.onFolder(projectButton)} />
+      {menu.includes('folder') && projectSession ? <PhoneComposerControl label={t('project')} icon={<Folder />} disabled={busy}
+          menuExpanded={projectSession.open}
+          testId="agent-watch-create-folder" buttonRef={projectButton} onClick={() => projectSession.onFolder(projectButton)} />
       : menu.includes('project') && <PhoneComposerControl label={t('project')} icon={<Folder />} active={view === 'project'} disabled={busy}
         menuExpanded={view === 'project'}
         testId="agent-watch-create-project" buttonRef={projectButton} onClick={() => setView('project')} />}

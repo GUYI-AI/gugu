@@ -938,7 +938,7 @@ export class SessionCell {
     try {
       await this.agent.cancel({ sessionId: subagentSessionId });
       return ok();
-    } catch (error) { return acpErr.stopTaskFailed(toSerializedError(error)); }
+    } catch (error) { return acpErr.stopSessionFailed(toSerializedError(error)); }
   }
 
   /** Hold prompt admission until the host has persisted the reverted history. */
@@ -1004,7 +1004,7 @@ export class SessionCell {
       }
       return ok();
     } catch (e) {
-      return acpErr.stopTaskFailed(toSerializedError(e));
+      return acpErr.stopSessionFailed(toSerializedError(e));
     }
   }
 

@@ -9,7 +9,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge'
 import { chatDb } from '@/lib/supabase'
 import { rpc } from '@renderer/lib/ipc'
-import { excerpt, type TaskTurnHit, type TaskTurnIndexStatus } from '@shared/core/search'
+import { excerpt, type SessionTurnHit, type SessionTurnIndexStatus } from '@shared/core/search'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 import { readSelfIdentityBridge } from '@/lib/selfIdentityBridge'
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens'
@@ -43,7 +43,7 @@ export interface SearchView {
   elsewhere: { count: number; capped: boolean } | null
   loading: boolean
   error: Error | null
-  taskIndex?: TaskTurnIndexStatus
+  sessionIndex?: SessionTurnIndexStatus
   /** Hits and counts are the previous words' while these words' are on their way. */
   stale: boolean
 }
@@ -61,12 +61,12 @@ const messageSearch = replica({
   keep: 30_000,
 })
 
-const taskTurnSearch = replica({
+const sessionTurnSearch = replica({
   name: 'taskTurnSearch',
   scope: 'account',
   // This computer's own index: answers offline.
   networkMode: 'always',
-  read: async (_owner, query: string, _clears: string): Promise<{ hits: TaskTurnHit[]; index: TaskTurnIndexStatus }> => {
+  read: async (_owner, query: string, _clears: string): Promise<{ hits: SessionTurnHit[]; index: SessionTurnIndexStatus }> => {
     const [index, hits] = await Promise.all([
       rpc.search.taskTurnIndexStatus(),
       rpc.search.taskTurns({ query, limit: SEARCH_LIMIT }),
@@ -121,7 +121,7 @@ export function useIdentities() {
  * what was said in local tasks (search.taskTurns, only where this device has tasks). Both come newest first, so the
  * merged list is newest first too; there is no other order.
  */
-export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, tasks: boolean): SearchView {
+export function useGlobalSearch(text: string, chips: readonly SearchChip[], facet: SearchFacet, sessions: boolean): SearchView {
   const summaries = useChatSummaries()
   const identities = useIdentities()
   const me = useSelfId()
@@ -146,7 +146,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   }
   const query = words.join(' ')
   const inChat = scopes.find((chip) => chip.kind === 'in')
-  const inTask = scopes.find((chip) => chip.kind === 'in-task')
+  const inSession = scopes.find((chip) => chip.kind === 'in-task')
   const from = scopes.find((chip) => chip.kind === 'from')
   const kinds = scopes.flatMap((chip) => chip.kind === 'type' ? [chip.type] : [])
   // A quick filter (a sender or a kind of message) is a search on its own: no words means every message, newest first.
@@ -157,15 +157,15 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   // answer or one already on its way. Hiding a chat keeps the same history and the same search.
   const clears = JSON.stringify(boundaries)
 
-  const messagesApply = runnable && !inTask
+  const messagesApply = runnable && !inSession
   // Task turns answer words alone (no sender, no kind of message). An in: chip leaves them out of the list, but they
   // are still read: dropping the chip lists them, so the line counting what the chip hides counts them too.
-  const turnsAnswer = runnable && !!query && tasks && !from && kinds.length === 0
+  const turnsAnswer = runnable && !!query && sessions && !from && kinds.length === 0
   const turnsApply = turnsAnswer && !inChat
   const messages = useReplica(messageSearch, messagesApply ? [query, inChat ? inChat.chatId : null, clears] : null, { keepPrevious: true })
   // The same words everywhere, for the line that says how many more the in: chip is hiding (the unscoped search).
   const everywhere = useReplica(messageSearch, messagesApply && query && inChat ? [query, null, clears] : null, { keepPrevious: true })
-  const turns = useReplica(taskTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
+  const turns = useReplica(sessionTurnSearch, turnsAnswer ? [query, clears] : null, { keepPrevious: true })
   const shownRow = (row: MessageRow) => row.content_type !== 'system' && (!from || row.sender_user_id === from.userId)
     && (kinds.length === 0 || kinds.every((kind) => messageKinds(row, me).has(kind)))
 
@@ -183,22 +183,22 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     .map((row) => { const fileName = parseAttachmentContent(row.content)?.fileName ?? null; return { kind: 'message', id: `m:${row.id}`, group: row.chat_id, chatId: row.chat_id, messageId: row.id, senderId: row.sender_user_id,
       sender: row.sender_user_id === null ? null : row.sender_name,
       text: excerpt(fileName ?? markdownPlainText(renderMentionTokens(composerCardLine(row.content ?? ''))), query), at: row.created_at, file: row.file_item_id !== null, fileName } })
-  const taskHits: SearchHit[] = turnHits
-    .filter((hit) => !inTask || hit.sessionId === inTask.taskId)
+  const sessionHits: SearchHit[] = turnHits
+    .filter((hit) => !inSession || hit.sessionId === inSession.taskId)
     .map((hit) => {
       const activity = activityPreviewLabel(hit.activity, { actor: chatActor, viewerId: me ?? undefined, chatName: chatDisplayName,
       chatKind: id => readChatSummary(resolveChatId(id) ?? id)?.kind ?? null, translate: translateSessionMessage });
       return { kind: 'task', id: `t:${hit.sessionId}:${hit.itemId}`, group: `task:${hit.sessionId}`, taskId: hit.sessionId, projectId: hit.projectId,
       title: hit.title, itemId: hit.itemId, role: hit.role, text: activity ?? hit.excerpt, activity: activity !== null, at: hit.at } })
   // `instant` 是正则 + Date.parse:放进比较器里等于每次排序都付 O(n log n) 遍解析的费用。
-  const all = [...messageHits, ...taskHits]
+  const all = [...messageHits, ...sessionHits]
     .map((hit) => ({ hit, at: instant(hit.at) }))
     .sort((a, b) => b.at - a.at)
     .map((entry) => entry.hit)
   const counts: Record<SearchFacet, number> = {
     all: all.length,
     message: messageHits.length,
-    task: taskHits.length,
+    task: sessionHits.length,
     file: messageHits.filter((hit) => hit.kind === 'message' && hit.file).length,
   }
   const inFacet = (kind: SearchHit['kind'], file: boolean) => facet === 'all' || (facet === 'task' ? kind === 'task' : kind === 'message' && (facet === 'message' || file))
@@ -212,7 +212,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
   const everywhereTurns = turnsAnswer && inFacet('task', false) ? answered(turns)?.hits ?? null : []
   const hidden = everywhereRows && everywhereTurns ? [
     ...everywhereRows.filter((row) => row.chat_id !== inChat?.chatId && shownRow(row) && inFacet('message', row.file_item_id !== null)),
-    ...everywhereTurns.filter((hit) => !inTask || hit.sessionId === inTask.taskId),
+    ...everywhereTurns.filter((hit) => !inSession || hit.sessionId === inSession.taskId),
   ] : null
   return {
     query, scopes, unresolved,
@@ -225,7 +225,7 @@ export function useGlobalSearch(text: string, chips: readonly SearchChip[], face
     } : null,
     loading: runnable && (pending || stale),
     error: unasked ? new Error(translateSessionMessage(unasked)) : (messagesApply ? refreshFailure(messages) : null) ?? refreshFailure(everywhere) ?? (turnsApply ? refreshFailure(turns) : null),
-    taskIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
+    sessionIndex: turnsApply && turns.state === 'value' ? turns.value.index : undefined,
     stale: runnable && known && stale,
   }
 }

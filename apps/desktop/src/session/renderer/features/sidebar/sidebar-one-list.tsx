@@ -11,7 +11,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { useSampleProject } from '@renderer/features/sample-project/use-sample-project';
 import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { OneListTaskRow, oneListTaskLit } from './one-list-task-row';
+import { OneListSessionRow, oneListSessionLit } from './one-list-task-row';
 import { openSidebarSession } from './sidebar-session-item';
 import { SidebarProjectItem } from './project-item';
 import { openSampleProject, SampleProjectSidebar } from './sample-project-row';
@@ -40,13 +40,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
   );
   const pinned = pinsWithoutChat(useSidebarPinnedAgents(), useChatSummaries().values());
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const tail = oneListTail(sidebarStore.tasksWithoutAgent.filter((task) => !pinnedIds.has(task.sessionId)), sample.shown && sample.owner !== null);
+  const tail = oneListTail(sidebarStore.sessionsWithoutAgent.filter((session) => !pinnedIds.has(session.sessionId)), sample.shown && sample.owner !== null);
   const readError = isLeftOpen && accountProjectsStore.status === 'error';
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
-  const taskRow = (projectId: string, sessionId: string): OneListEndRow =>
-    ({ id: `task:${sessionId}`, lit: () => oneListTaskLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
-  const head = pinned.map((pin) => taskRow(pin.projectId, pin.sessionId));
-  const end = tail.map((row) => row.kind === 'sample' ? { id: 'sample', lit: sampleProjectInView, open: openSampleProject } : taskRow(row.projectId, row.sessionId));
+  const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
+    ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
+  const head = pinned.map((pin) => sessionRow(pin.projectId, pin.sessionId));
+  const end = tail.map((row) => row.kind === 'sample' ? { id: 'sample', lit: sampleProjectInView, open: openSampleProject } : sessionRow(row.projectId, row.sessionId));
   const order = `${head.map((row) => row.id).join(',')}|${end.map((row) => row.id).join(',')}`;
   useEffect(() => {
     publishOneListEnds({ head, tail: end });
@@ -57,7 +57,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
     <>
       {pinned.length ? (
         <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
-          {pinned.map((pin) => <OneListTaskRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
+          {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
         </div>
       ) : null}
       <SidebarChatsSection />
@@ -77,7 +77,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
             row.kind === 'sample' ? (
               <SampleProjectSidebar key="sample" />
             ) : (
-              <OneListTaskRow key={`task:${row.sessionId}`} projectId={row.projectId} sessionId={row.sessionId} />
+              <OneListSessionRow key={`task:${row.sessionId}`} projectId={row.projectId} sessionId={row.sessionId} />
             )
           )}
           {readError ? <AccountProjectsError className="px-2 py-2 text-xs" /> : null}

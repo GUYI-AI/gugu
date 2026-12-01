@@ -313,12 +313,12 @@ function InnerLayout({
     },
     openProject: (projectId) => { setOpenedPhoneApp(null); setActiveTab('tasks'); appState.navigation.navigate('project', { projectId }) },
     openChat: (chatId, beside) => openChatTarget(chatId, undefined, beside),
-    openAssistant: (tasks) => {
+    openAssistant: (sessions) => {
       // A phone has no assistant surface of its own: its chat is any chat.
       if (mobile) return undefined
       setOpenedPhoneApp(null); setActiveTab('tasks')
       // The assistant's chat as any chat; a task it started opens as any session (AssistantTaskChatOpener).
-      if (tasks) return undefined
+      if (sessions) return undefined
       const chatId = readAssistantShellBridge()?.getSnapshot()?.chatId
       return chatId ? openChatTarget(chatId) : undefined
     },
@@ -833,8 +833,8 @@ function InnerLayout({
     const host: SessionpageMessageHost = {
       // Through the outbox like any message: durable, retried, idempotent on its id.
       async sendCardToChat(chatId, content) { await sendMessageToChat(chatId, content, { contentType: 'card' }) },
-      rememberedTaskProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
-      rememberTaskProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
+      rememberedSessionProject: async (chatId, localDeviceId) => rememberedChatProject(await readAgentCreateDefaults(), chatId, localDeviceId),
+      rememberSessionProject: async (chatId, deviceId, projectId) => { await rememberAgentCreateProject(deviceId, projectId, chatId) },
     }
     w.__GUGU_SESSIONPAGE_MESSAGES__ = host
     return () => {

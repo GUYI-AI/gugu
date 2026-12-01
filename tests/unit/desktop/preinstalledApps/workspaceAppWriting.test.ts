@@ -53,11 +53,11 @@ const md = {
       return
     }
     const lines = text.split('\n')
-    const task = (n: number) => {
+    const session = (n: number) => {
       const done = /\[x\]/i.test(lines[n - 1]!)
       return `<li data-line="${n}-${n}"><input type="checkbox" disabled${done ? ' checked' : ''}> ${lines[n - 1]!.slice(6)}</li>`
     }
-    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${task(3)}${task(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
+    element.innerHTML = `<div class="gg-md"><h1 data-line="1-1">计划</h1><ul data-line="3-4">${session(3)}${session(4)}</ul><p data-line="6-6">${lines[5]}</p></div>`
   }),
 }
 // The host's menu (showContextMenu): it takes the App's rows and answers with the picked one's id, or null.

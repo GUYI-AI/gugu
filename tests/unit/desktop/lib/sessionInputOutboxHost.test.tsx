@@ -10,7 +10,7 @@ import { SessionInputQueue } from '../../../../apps/desktop/src/components/chat/
 import { updateDeviceSessions } from '../../../../apps/desktop/src/session/shared/remote-sessions/session-directory'
 import { messageQuoteText, readMessageQuote } from '@gugu/core/shared/ui/messageQuote'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
-import { TASK_ATTACHMENT_PROTOCOL } from '@gugu/session-core/session-record/contract'
+import { SESSION_ATTACHMENT_PROTOCOL } from '@gugu/session-core/session-record/contract'
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
@@ -215,7 +215,7 @@ describe('native input shell lifecycle', () => {
     expect(rows()).toEqual([])
   })
 
-  it.each([undefined, TASK_ATTACHMENT_PROTOCOL - 1])('drains queued files as caption plus count when a phone returns with protocol %s', async protocol => {
+  it.each([undefined, SESSION_ATTACHMENT_PROTOCOL - 1])('drains queued files as caption plus count when a phone returns with protocol %s', async protocol => {
     signIn(`old-phone-${protocol}`)
     scope.devices = []
     scope.phones = [{ device_id: 'phone', is_online: false, capabilities: { host_kind: 'phone' } }]
@@ -236,7 +236,7 @@ describe('native input shell lifecycle', () => {
 
   it('keeps phone task files compatible at protocol 16 when the desktop learns resumable uploads', async () => {
     signIn('phone-stable-attachment-protocol')
-    scope.devices = [{ device_id: 'phone-16', is_online: true, capabilities: { host_kind: 'phone', remote_protocol: TASK_ATTACHMENT_PROTOCOL } }];
+    scope.devices = [{ device_id: 'phone-16', is_online: true, capabilities: { host_kind: 'phone', remote_protocol: SESSION_ATTACHMENT_PROTOCOL } }];
     scope.phones = scope.devices as typeof scope.phones;
     await harness.render(<SessionInputOutboxHost accountId={scope.owner} />);
     const files = [{ itemId: 'file', version: 1, name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 3 }];

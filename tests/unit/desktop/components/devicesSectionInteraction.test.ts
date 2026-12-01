@@ -701,11 +701,11 @@ describe('DevicesSection interaction', () => {
         activeAgents -= 1
       }
     })
-    const tasks = Array.from({ length: 8 }, (_, index) => ({ id: `task-${index}`, projectId: 'project-1' }))
-    const finishTasks = Promise.withResolvers<void>()
-    hostSessions.getSessions.mockReset().mockResolvedValue(tasks)
+    const sessions = Array.from({ length: 8 }, (_, index) => ({ id: `task-${index}`, projectId: 'project-1' }))
+    const finishSessions = Promise.withResolvers<void>()
+    hostSessions.getSessions.mockReset().mockResolvedValue(sessions)
     hostSessions.archiveSession.mockReset().mockImplementation(async () => {
-      await finishTasks.promise
+      await finishSessions.promise
       return { archived: [], unreached: [] }
     })
     try {
@@ -737,7 +737,7 @@ describe('DevicesSection interaction', () => {
       expect(archiveAgent).toHaveBeenLastCalledWith('agent-1', { removeSocialIdentity: true })
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(6)
       expect(confirms()).toHaveLength(0)
-      await act(async () => { finishTasks.resolve() })
+      await act(async () => { finishSessions.resolve() })
       expect(hostSessions.archiveSession).toHaveBeenCalledTimes(8)
       expect(hostSessions.archiveSession).toHaveBeenCalledWith('project-1', 'task-0', { removeSocialIdentity: true })
       expect(confirms()).toEqual([['server-ssh-machines:uninstall-confirm', confirming.runId]])

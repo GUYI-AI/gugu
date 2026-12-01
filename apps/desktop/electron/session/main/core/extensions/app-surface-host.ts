@@ -32,7 +32,7 @@ export function appSurfaceScreen(args: unknown): AppSurfaceScreen {
 export const extensionAppSurfaces = new ExtensionAppSurfaces(extensionId => {
   const service = extensionsService(); service.get(extensionId);
   if (!service.isEnabled(extensionId) || !service.hasCapability(extensionId, 'agents:tools')) throw new Error('App surface access was revoked');
-}, async sessionId => (await import('./projection-task')).projectionTaskProject(sessionId),
+}, async sessionId => (await import('./projection-task')).projectionSessionProject(sessionId),
 async ({ id, extensionId, sessionId, options, signal, closed }) => {
   if (process.env.GUGU_SERVER_MODE === '1') throw new Error('This host has no desktop surface');
   const installed = extensionsService().get(extensionId), service = extensionsService();

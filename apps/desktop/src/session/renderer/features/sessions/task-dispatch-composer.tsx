@@ -15,7 +15,7 @@ import { ComposerBirthGroupChip, ComposerProjectPicker } from './composer-contex
 import { ComposerFolderPicker } from '@renderer/features/projects/components/main-panel/composer-folder-picker';
 import { useProjectFolderStage } from '@renderer/features/projects/components/main-panel/project-folder-stage';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
-import { rememberedTaskRow, taskProjectChoice } from './task-project-memory';
+import { rememberedSessionRow, sessionProjectChoice } from './task-project-memory';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { composerDrafts } from './composer-drafts';
 import { ComposerTray } from './composer-tray';
@@ -26,15 +26,15 @@ import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
 import { machineComposerProps } from './use-machine-create-target';
 
 /** The project a chat remembers for new tasks on this computer (kept by the host per chat and device; never pushed). */
-const chatTaskProject = replica({
+const chatSessionProject = replica({
   name: 'chatTaskProject',
   scope: 'account',
   networkMode: 'always',
-  read: (_owner, chatId: string, deviceId: string) => sessionpageMessageHost().rememberedTaskProject(chatId, deviceId),
+  read: (_owner, chatId: string, deviceId: string) => sessionpageMessageHost().rememberedSessionProject(chatId, deviceId),
   fresh: 0,
 });
 
-export function taskDispatchDraftKey(chatId: string): string {
+export function sessionDispatchDraftKey(chatId: string): string {
   return `task:${chatId}`;
 }
 
@@ -47,7 +47,7 @@ export function taskDispatchDraftKey(chatId: string): string {
  * 选了项目它就住那个项目,没选就住这个群(#2599),沿用上回的选择会让它悄悄住进一个这次没选的项目。`joinChat` = 这个 agent 进群
  * (群里派的;私聊里 agent 进不去,卡留在私聊、结果回它自己的会话)。项目块里的新任务是项目首页那个框(ProjectTaskComposer)。
  */
-export const TaskDispatchComposer = observer(function TaskDispatchComposer({
+export const SessionDispatchComposer = observer(function SessionDispatchComposer({
   chatId,
   chatName,
   joinChat = false,
@@ -69,7 +69,7 @@ export const TaskDispatchComposer = observer(function TaskDispatchComposer({
   const { translate } = useSessionMessages();
   // #2548 the chip reads 「新智能体」, as the composer button that opened this box (mock v33 派智能体); the box asks
   // 「新智能体要做什么？」 (already says it is a new one, so no per-caller wording) and the group chip reads 「加入：群名」.
-  const draftKey = taskDispatchDraftKey(verbKey);
+  const draftKey = sessionDispatchDraftKey(verbKey);
   // 选词那一刻框里写着的话跟过来:要在 NewSessionComposer 挂上(读草稿)之前放好。
   useState(() => {
     const carried = takeComposerCarry(verbKey);
@@ -81,7 +81,7 @@ export const TaskDispatchComposer = observer(function TaskDispatchComposer({
   const localDeviceId = self.state === 'value' ? self.value : null;
   // 这个对话记着的项目(哪台机器上的都算,认回账号上的项目):群和它的话题里 ❌ 沿用(#2599)。
   const remembers = !inGroup && picked === null;
-  const memory = useReplica(chatTaskProject, remembers && localDeviceId ? [chatId, localDeviceId] : null);
+  const memory = useReplica(chatSessionProject, remembers && localDeviceId ? [chatId, localDeviceId] : null);
   // The remembered project is unknown until read (❌ "no project", then it pops in); unreadable memory blocks sending
   // (❌ the task goes to the implicit directory instead of the project used last). This computer's id read as none and
   // not read again is unreadable too (❌ "no project" from a read that failed); an id read is this computer's for good.
@@ -92,10 +92,10 @@ export const TaskDispatchComposer = observer(function TaskDispatchComposer({
     : selfFailure ? { known: false, failed: selfFailure }
     : memory.state === 'error' ? { known: false, failed: memory.error }
     : self.state === 'unknown' || (localDeviceId !== null && memory.state === 'unknown') ? { known: false, failed: null }
-    : { known: true, projectId: memory.state === 'value' && memory.value ? rememberedTaskRow(memory.value, accountProjectsStore) : undefined };
+    : { known: true, projectId: memory.state === 'value' && memory.value ? rememberedSessionRow(memory.value, accountProjectsStore) : undefined };
   const retryMemory = () => {
     if (selfFailure) void thisDeviceId.refresh();
-    else if (localDeviceId) void chatTaskProject.refresh(chatId, localDeviceId);
+    else if (localDeviceId) void chatSessionProject.refresh(chatId, localDeviceId);
   };
   const selectedId = selection.known ? selection.projectId : undefined;
   // 没选项目:与新建会话页同一个隐式工作目录(「未选择项目」是真状态,不是列表第一个)。
@@ -105,9 +105,9 @@ export const TaskDispatchComposer = observer(function TaskDispatchComposer({
   const pickProject = (projectId: string | undefined) => {
     setPicked({ projectId });
     if (localDeviceId && !inGroup) {
-      const choice = taskProjectChoice(projectId, localDeviceId, (id) => machineRegistry.machineOf(id));
-      const entry = chatTaskProject.at(chatId, localDeviceId);
-      void sessionpageMessageHost().rememberTaskProject(chatId, choice.deviceId, choice.projectId).then(() => {
+      const choice = sessionProjectChoice(projectId, localDeviceId, (id) => machineRegistry.machineOf(id));
+      const entry = chatSessionProject.at(chatId, localDeviceId);
+      void sessionpageMessageHost().rememberSessionProject(chatId, choice.deviceId, choice.projectId).then(() => {
         entry.set(choice.projectId ? { deviceId: choice.deviceId, projectId: choice.projectId } : null);
       }, (error: unknown) => {
         log.warn('remember the project picked for a chat failed', { chatId, error: error instanceof Error ? error.message : String(error) });
@@ -222,7 +222,7 @@ export function ComposerVerbDock({ chatId }: { chatId: string }) {
   return (
     <div className={sessionComposerDockBandClassName}>
       <div className={sessionComposerDockedWidthClassName}>
-        <TaskDispatchComposer chatId={chatId} chatName={chat?.name} joinChat={chat?.joinable} inGroup={chat?.inGroup} />
+        <SessionDispatchComposer chatId={chatId} chatName={chat?.name} joinChat={chat?.joinable} inGroup={chat?.inGroup} />
       </div>
     </div>
   );

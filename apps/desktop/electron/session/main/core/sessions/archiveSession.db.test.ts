@@ -9,11 +9,11 @@ import type { AppDb } from '@main/db/client';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
 import type { RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import type { SessionLife } from './session-life';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './task-name';
 
 // Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 /**
  * spec session-graph 的归档合同,打在真 SQLite 上。

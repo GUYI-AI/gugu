@@ -9,13 +9,13 @@ vi.mock('node:worker_threads', () => ({ Worker: class extends EventEmitter {
 vi.mock('@main/worker-manifest', () => ({ desktopWorkerPath: (id: string) => `/build/${id}.js` }));
 vi.mock('@main/db/path', () => ({ resolveDatabasePath: () => '/isolated/history.db' }));
 
-const { searchTaskTurnMatches, stopTaskTurnSearch } = await import('./task-turn-search');
-afterEach(() => { stopTaskTurnSearch(); mocks.workers.length = 0; });
+const { searchSessionTurnMatches, stopSessionTurnSearch } = await import('./task-turn-search');
+afterEach(() => { stopSessionTurnSearch(); mocks.workers.length = 0; });
 const match = (excerpt: string) => ({ sessionId: 's1', projectId: 'p1', agentDisplayName: 'Task one', archived: false, itemId: 'a', role: 'user' as const, excerpt, activity: null, at: '2026-01-01 00:00:00' });
 
 describe('task-turn search thread boundary', () => {
   it('asks one thread, started by the first search on the session database, and gives each search its own answer', async () => {
-    const first = searchTaskTurnMatches('li', 100), second = searchTaskTurnMatches('lin');
+    const first = searchSessionTurnMatches('li', 100), second = searchSessionTurnMatches('lin');
     expect(mocks.workers).toHaveLength(1);
     const worker = mocks.workers[0]!;
     expect(worker.file).toBe('/build/task-turn-search.js');
@@ -29,7 +29,7 @@ describe('task-turn search thread boundary', () => {
   });
 
   it('fails the search whose query failed, and no other', async () => {
-    const bad = searchTaskTurnMatches('"'), good = searchTaskTurnMatches('fine');
+    const bad = searchSessionTurnMatches('"'), good = searchSessionTurnMatches('fine');
     const [badId, goodId] = mocks.workers[0]!.postMessage.mock.calls.map(([asked]: [{ id: number }]) => asked.id);
     mocks.workers[0]!.emit('message', { id: badId, error: 'SqliteError: fts5: syntax error' });
     mocks.workers[0]!.emit('message', { id: goodId, matches: [] });
@@ -38,10 +38,10 @@ describe('task-turn search thread boundary', () => {
   });
 
   it('fails everything asked of a thread that died, and starts another for the next search', async () => {
-    const lost = searchTaskTurnMatches('li');
+    const lost = searchSessionTurnMatches('li');
     mocks.workers[0]!.emit('exit', 1);
     await expect(lost).rejects.toThrow('Task search thread exited (1)');
-    void searchTaskTurnMatches('li').catch(() => {});
+    void searchSessionTurnMatches('li').catch(() => {});
     expect(mocks.workers).toHaveLength(2);
   });
 });

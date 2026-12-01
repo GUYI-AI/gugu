@@ -58,13 +58,13 @@ vi.mock('./implicit-session-home-project', async () => {
   const { replica } = await import('@/lib/replica');
   return { implicitSessionHome: replica({ name: 'implicitSessionHome', scope: 'account', read: () => new Promise<string>(() => {}), fresh: Infinity }) };
 });
-const messageHost = vi.hoisted(() => ({ rememberedTaskProject: vi.fn(async () => null), rememberTaskProject: vi.fn(async () => {}) }));
+const messageHost = vi.hoisted(() => ({ rememberedSessionProject: vi.fn(async () => null), rememberSessionProject: vi.fn(async () => {}) }));
 vi.mock('@renderer/lib/sessionpage-message-host', () => ({ sessionpageMessageHost: () => messageHost }));
 vi.mock('@renderer/lib/components/agent-icon', () => ({ AgentIcon: () => null }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ sidebarStore: { orderedProjects: [] } }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 
-const { TaskDispatchComposer } = await import('./task-dispatch-composer');
+const { SessionDispatchComposer } = await import('./task-dispatch-composer');
 const { followRendererSession, queryClient } = await import('@/lib/replica');
 const { platform } = await import('@/platform');
 const { thisDeviceId } = await import('@/store/thisDevice');
@@ -94,14 +94,14 @@ const verbTag = () => host.querySelector<HTMLElement>('[data-composer-placeholde
 
 describe('TaskDispatchComposer copy', () => {
   it('in a group: asks 新智能体要做什么？ and the chip reads 加入：<群名>', async () => {
-    await act(async () => root.render(<TaskDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
+    await act(async () => root.render(<SessionDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
     expect(placeholder()).toBe('新 Agent 要做什么？');
     expect(chip()?.textContent).toBe('加入：产品讨论群');
     expect(verbTag()).toContain('新建 Agent');
   });
 
   it('in a chat it cannot join (a DM): the same question, no group chip', async () => {
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-1" />));
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-1" />));
     // The chat's remembered project is read first (none here).
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(placeholder()).toBe('新 Agent 要做什么？');
@@ -111,47 +111,47 @@ describe('TaskDispatchComposer copy', () => {
 
 describe('#2599 the project field in a group', () => {
   it('starts empty in a group: the project picked for this chat before is not read (a project there is where the agent lives)', async () => {
-    messageHost.rememberedTaskProject.mockClear();
-    await act(async () => root.render(<TaskDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
+    messageHost.rememberedSessionProject.mockClear();
+    await act(async () => root.render(<SessionDispatchComposer chatId="group-1" chatName="产品讨论群" joinChat />));
     await act(async () => {});
-    expect(messageHost.rememberedTaskProject).not.toHaveBeenCalled();
+    expect(messageHost.rememberedSessionProject).not.toHaveBeenCalled();
   });
 
   it('starts empty in a topic too: the agent does not join it, but it lives in the topic\'s group', async () => {
-    messageHost.rememberedTaskProject.mockClear();
-    await act(async () => root.render(<TaskDispatchComposer chatId="topic-1" chatName="定价页方案" inGroup />));
+    messageHost.rememberedSessionProject.mockClear();
+    await act(async () => root.render(<SessionDispatchComposer chatId="topic-1" chatName="定价页方案" inGroup />));
     await act(async () => {});
-    expect(messageHost.rememberedTaskProject).not.toHaveBeenCalled();
+    expect(messageHost.rememberedSessionProject).not.toHaveBeenCalled();
   });
 
   it('the account\'s device list unreadable (offline): the box still asks the remembered project of this computer (❌ the box replaced by a failure about the project)', async () => {
-    messageHost.rememberedTaskProject.mockClear();
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-offline" />));
+    messageHost.rememberedSessionProject.mockClear();
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-offline" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-    expect(messageHost.rememberedTaskProject).toHaveBeenCalledWith('dm-offline', 'mac');
+    expect(messageHost.rememberedSessionProject).toHaveBeenCalledWith('dm-offline', 'mac');
     expect(host.querySelector('[data-testid="task-dispatch-project-failed"]')).toBeNull();
     expect(host.querySelector('[data-composer-placeholder]')).not.toBeNull();
   });
 
   it('a direct message still starts from the project picked for it before', async () => {
-    messageHost.rememberedTaskProject.mockClear();
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-1" />));
+    messageHost.rememberedSessionProject.mockClear();
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-1" />));
     await act(async () => {});
-    expect(messageHost.rememberedTaskProject).toHaveBeenCalledWith('dm-1', 'mac');
+    expect(messageHost.rememberedSessionProject).toHaveBeenCalledWith('dm-1', 'mac');
   });
 });
 
 describe('the remembered project is a reading', () => {
   it('holds the box while a direct message\'s remembered project is read (❌ the machine box first, then the project\'s)', async () => {
-    messageHost.rememberedTaskProject.mockImplementationOnce(() => new Promise(() => {}));
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-2" />));
+    messageHost.rememberedSessionProject.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-2" />));
     expect(host.querySelector('[data-composer-placeholder]')).toBeNull();
     expect(host.querySelector('[data-unknown]')).not.toBeNull();
   });
 
   it('a remembered project that could not be read is said with a retry, and nothing can be sent (❌ "no project" and the implicit directory)', async () => {
-    messageHost.rememberedTaskProject.mockRejectedValueOnce(new Error('host gone'));
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-3" />));
+    messageHost.rememberedSessionProject.mockRejectedValueOnce(new Error('host gone'));
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-3" />));
     await act(async () => {});
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     const failed = host.querySelector('[data-testid="task-dispatch-project-failed"]');
@@ -159,7 +159,7 @@ describe('the remembered project is a reading', () => {
     // No composer: the task cannot be sent anywhere until the project is known.
     expect(host.querySelector('[data-composer-placeholder]')).toBeNull();
 
-    messageHost.rememberedTaskProject.mockResolvedValueOnce(null);
+    messageHost.rememberedSessionProject.mockResolvedValueOnce(null);
     await act(async () => { failed!.querySelector<HTMLButtonElement>('[data-read-failed] button')!.click(); });
     // react-query hands the answer over on its next notify tick.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -168,14 +168,14 @@ describe('the remembered project is a reading', () => {
   });
 
   it('read before, a re-read that fails is said with a retry over the box (❌ the project read before as if current)', async () => {
-    messageHost.rememberedTaskProject.mockResolvedValueOnce(null);
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-5" />));
+    messageHost.rememberedSessionProject.mockResolvedValueOnce(null);
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-5" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(host.querySelector('[data-refresh-failed]')).toBeNull();
     // Opened again: the memory is read again (fresh 0), and that read fails.
-    messageHost.rememberedTaskProject.mockRejectedValueOnce(new Error('host gone'));
+    messageHost.rememberedSessionProject.mockRejectedValueOnce(new Error('host gone'));
     await act(async () => root.render(<></>));
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-5" />));
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-5" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     expect(host.querySelector('[data-refresh-failed]')).not.toBeNull();
@@ -185,8 +185,8 @@ describe('the remembered project is a reading', () => {
   });
 
   it('after a failed read the project can be picked by hand, and the task goes to the picked project', async () => {
-    messageHost.rememberedTaskProject.mockRejectedValueOnce(new Error('host gone'));
-    await act(async () => root.render(<TaskDispatchComposer chatId="dm-4" />));
+    messageHost.rememberedSessionProject.mockRejectedValueOnce(new Error('host gone'));
+    await act(async () => root.render(<SessionDispatchComposer chatId="dm-4" />));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     const failed = host.querySelector('[data-testid="task-dispatch-project-failed"]')!;
     // The picker sits beside the failure; with nothing picked there is no composer, so nothing can be sent.

@@ -1,4 +1,4 @@
-import { taskNameFor } from './task-name';
+import { sessionNameFor } from './task-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { NEW_SESSION_PERMISSION_MODE, type GuguPermissionMode } from '@gugu/session-core/acp';
@@ -144,7 +144,7 @@ export async function attachAgentToSession(
   if (composerChoice !== undefined) await recordSessionPlatformModel(id, composerChoice);
   else if (derivedFromId) await inheritSessionPlatformModel(id, derivedFromId);
 
-  const agentDisplayName = await taskNameFor(params.provider, params.agentDisplayName);
+  const agentDisplayName = await sessionNameFor(params.provider, params.agentDisplayName);
   const [row] = await database
     .insert(sessions)
     .values(

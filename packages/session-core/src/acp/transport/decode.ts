@@ -133,7 +133,7 @@ function decodeLegacyChildUpdate(wrapped: SessionUpdate): NormalizedEvent | null
       const raw = update as unknown as {
         subagentSessionId?: string;
         name?: string;
-        task?: string;
+        session?: string;
         capabilities?: { cancel?: boolean; close?: boolean } | null;
         background?: boolean;
         model?: string;
@@ -150,7 +150,7 @@ function decodeLegacyChildUpdate(wrapped: SessionUpdate): NormalizedEvent | null
         toolCallId: raw.subagentSessionId,
         subagentSessionId: raw.subagentSessionId,
         ...(raw.name ? { title: raw.name } : {}),
-        ...(raw.task ? { inputSummary: raw.task } : {}),
+        ...(raw.session ? { inputSummary: raw.session } : {}),
         status: raw.background === true ? 'completed' : 'in_progress',
         parentToolCallId: raw.parentToolCallId ?? null,
         canCancel: raw.capabilities?.cancel === true,

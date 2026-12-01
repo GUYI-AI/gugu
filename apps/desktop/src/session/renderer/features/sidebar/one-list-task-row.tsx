@@ -27,17 +27,17 @@ import { withMountedSession } from './with-mounted-session';
  * Lit when it is the open session, unless the inner column is attached to a group / project: then that row alone is lit
  * (left-sidebar's focusedChatId), even when this task was opened from the column. Read where it is drawn and walked (⌘↑/⌘↓).
  */
-export function oneListTaskLit(sessionId: string): boolean {
+export function oneListSessionLit(sessionId: string): boolean {
   const { currentViewId, viewParamsStore } = appState.navigation;
   return currentViewId === 'session' && (viewParamsStore.session as { sessionId?: string } | undefined)?.sessionId === sessionId && innerSidebarChat.get() === null;
 }
 
-export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sessionId, agentId }: { projectId: string; sessionId: string; agentId?: string }) {
+export const OneListSessionRow = observer(function OneListSessionRow({ projectId, sessionId, agentId }: { projectId: string; sessionId: string; agentId?: string }) {
   const entry = sidebarStore.placement.nodeById.get(sessionId)?.item;
   const name = useShownAgentName({ name: entry?.title ?? '', createdAt: entry?.createdAt });
   const menu = useRowContextMenu();
   if (!entry) return null;
-  const open = oneListTaskLit(sessionId);
+  const open = oneListSessionLit(sessionId);
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),

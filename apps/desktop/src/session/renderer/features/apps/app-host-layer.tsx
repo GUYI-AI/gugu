@@ -211,7 +211,7 @@ function AppHostLayerSlot({ extensionId, className, testId }: { extensionId: str
 }
 
 /** A task: the built-in panel's task view — the task window with its own back control, the collapse in its corner. */
-function HostTaskLayer({ extensionId, onCollapse }: { extensionId: string; onCollapse: (() => void) | null }) {
+function HostSessionLayer({ extensionId, onCollapse }: { extensionId: string; onCollapse: (() => void) | null }) {
   const { t } = useTranslation('assistant');
   return (
     <>
@@ -276,7 +276,7 @@ function AssistantProjectsPage() {
 /** The host page over the App's panel, with the host's own controls (`onCollapse`: the panel's collapse; null: none). */
 export function AppHostLayerView({ extensionId, kind, onCollapse }: { extensionId: string; kind: AppHostLayer['kind']; onCollapse: (() => void) | null }) {
   return kind === 'work'
-    ? <HostTaskLayer extensionId={extensionId} onCollapse={onCollapse} />
+    ? <HostSessionLayer extensionId={extensionId} onCollapse={onCollapse} />
     : <HostPageLayer extensionId={extensionId} kind={kind} onCollapse={onCollapse} />;
 }
 

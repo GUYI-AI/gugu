@@ -207,8 +207,8 @@ import {
   sessionCallerFacts,
   spawnSessionForApp,
   setRemotePaneOpener,
-  setRemoteTaskViewers,
-  openTaskPagesOfApp,
+  setRemoteSessionViewers,
+  openSessionAppPagesOfApp,
   stopExactSessionpageSession,
   type SessionCallerContext,
   stopSessionByPerson,
@@ -226,11 +226,11 @@ import {
   describeOutsideWorkspace,
   describePageOutsideWorkspace,
 } from '../session-timeline/remote-pane';
-import { setTaskNamer } from './task-name';
+import { setSessionNamer } from './task-name';
 
 // Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -949,7 +949,7 @@ describe('session orchestration', () => {
       });
     }
 
-    function taskWorkspace(): void {
+    function sessionWorkspace(): void {
       fixture.sqlite.prepare(`INSERT INTO projects (id, name, path, kind) VALUES (?, 'Task workspace', '/tasks', 'workspace')`).run(IMPLICIT_SESSION_HOME_PROJECT_ID);
       fixture.sqlite.exec(`INSERT INTO workspaces (id, type, path) VALUES ('workspace-home', 'local', '/tasks')`);
       mocks.workspaces.set('workspace-home', { path: '/tasks', fileSystem: { stat: mocks.stat } });
@@ -975,7 +975,7 @@ describe('session orchestration', () => {
     });
 
     it('makes a missing association explicit when falling back to the task workspace', async () => {
-      taskWorkspace();
+      sessionWorkspace();
       bindings();
       const result = await runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect' }) as { session_id: string; project_note: string };
       expect(result).toMatchObject({ project_id: null });
@@ -987,7 +987,7 @@ describe('session orchestration', () => {
     });
 
     it('keeps task-workspace placement for older callers or callers outside projects', async () => {
-      taskWorkspace();
+      sessionWorkspace();
       const result = await runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect' }) as { session_id: string };
       expect(result).toMatchObject({ project_id: null, project_note: expect.stringContaining('no caller project group supplied') });
       expect(workspaceOf(result.session_id)).toBe('workspace-home');
@@ -1014,7 +1014,7 @@ describe('session orchestration', () => {
     });
 
     it('refuses a named project group this device has no folder for, instead of the task workspace', async () => {
-      taskWorkspace();
+      sessionWorkspace();
       bindings('project-2');
       await expect(runRemoteSessionAction({ ...remoteCaller, groupChatId: 'shared-project-group' }, { action: 'spawn', prompt: 'inspect', project_id: 'unknown-group' }))
         .rejects.toThrow('project_add_device');
@@ -1031,7 +1031,7 @@ describe('session orchestration', () => {
     });
 
     it('does not silently fall back when reading project associations fails', async () => {
-      taskWorkspace();
+      sessionWorkspace();
       setProjectGroupHost({
         listBindings: async () => err({ type: 'not-signed-in', message: 'Sign in first' }),
         ensureGroup: vi.fn(), bindToGroup: vi.fn(), unbind: vi.fn(),
@@ -2986,21 +2986,21 @@ describe('session_archive', () => {
     beforeEach(() => {
       viewers.open.mockReset(); viewers.watching.mockReset();
       mocks.installedExtensions = [{ manifest: { id: 'computer-use', contributes: { tabs: [{ name: 'settings' }, { name: 'preview', perSession: true }] } } }];
-      setRemoteTaskViewers(viewers);
+      setRemoteSessionViewers(viewers);
     });
-    afterEach(() => setRemoteTaskViewers(null));
+    afterEach(() => setRemoteSessionViewers(null));
 
     it('opens the page in this window and on the computer watching the task', async () => {
       viewers.watching.mockReturnValue(true);
       viewers.open.mockResolvedValue({ opened: true });
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).toHaveBeenCalledWith('caller', { kind: 'app-tab', tabKind: 'computer-use.preview', ifAbsent: true }, 'pinned');
       expect(mocks.emit).toHaveBeenCalledWith(sessionOpenExtensionInPaneChannel, expect.objectContaining({ sessionId: 'caller', tabKind: 'computer-use.preview', ifAbsent: true }));
     });
 
     it('asks no other computer when nobody elsewhere is watching (nothing queued for later)', async () => {
       viewers.watching.mockReturnValue(false);
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       expect(viewers.open).not.toHaveBeenCalled();
     });
 
@@ -3008,9 +3008,9 @@ describe('session_archive', () => {
       viewers.watching.mockReturnValue(true);
       mocks.nextOpenFileResult = { success: false, error: 'this window could not' };
       viewers.open.mockResolvedValue({ opened: true });
-      await expect(openTaskPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).resolves.toEqual(['computer-use.preview']);
       viewers.open.mockRejectedValue(new Error('the watching window could not'));
-      await expect(openTaskPagesOfApp(target, 'computer-use')).rejects.toThrow('this window could not');
+      await expect(openSessionAppPagesOfApp(target, 'computer-use')).rejects.toThrow('this window could not');
     });
   });
 

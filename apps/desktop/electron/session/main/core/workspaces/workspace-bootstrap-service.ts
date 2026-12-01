@@ -19,7 +19,7 @@ import { isRetiredRemoteWorkspace, RETIRED_REMOTE_WORKSPACE_MESSAGE } from './re
 import { createWorkspaceFactory } from './workspace-factory';
 import { workspaceGitContext, type WorkspaceGitContext } from './workspace-git-context';
 import { workspaceRegistry } from './workspace-registry';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/task-name';
 
 export type WorkspaceBootstrapResult = {
   path: string;
@@ -76,7 +76,7 @@ export class WorkspaceBootstrapService {
     if (!project) throw new Error(`Project ${projectRow.id} could not be opened`);
     const acquired = await this._acquireWorkspace(
       workspaceId,
-      session ? { id: session.id, title: taskName(session) } : { id: workspaceId, title: projectRow.name },
+      session ? { id: session.id, title: sessionName(session) } : { id: workspaceId, title: projectRow.name },
       project,
       workspaceRow.path,
       workspaceGitContext(project, { kind: workspaceRow.kind, path: workspaceRow.path }),
@@ -180,7 +180,7 @@ export class WorkspaceBootstrapService {
       projectManager.getProject(row.projectId) ?? (await this.openOnDemand(row.projectId));
     if (!project) throw new Error(`Project ${row.projectId} not found`);
 
-    return this.ensureWorkspaceSetup(wsRow, { id: row.id, title: taskName(row) }, project);
+    return this.ensureWorkspaceSetup(wsRow, { id: row.id, title: sessionName(row) }, project);
   }
 
   /**

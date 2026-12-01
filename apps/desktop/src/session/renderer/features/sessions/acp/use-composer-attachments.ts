@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, type RefObject } from 'react';
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { registerPastedScreenshot } from '@/lib/pastedScreenshot';
-import { pushTaskDirectory, taskAttachmentUsesSsh } from '@/lib/taskAttachmentTarget';
+import { pushSessionDirectory, sessionAttachmentUsesSsh } from '@/lib/taskAttachmentTarget';
 import { readAttachmentPreviewText } from '@gugu/session-ui/react/components';
 import type { ComposerAttachment, PromptEditorRef } from '@gugu/session-ui/react/components';
 import { asProvisioned, getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -93,13 +93,13 @@ export function useComposerAttachActions({ store, translate, acceptsImages, edit
     (files: File[], entries: FileSystemDirectoryEntry[]) => {
       const deviceId = machineRegistry.machineOf(store.projectId);
       if (deviceId) {
-        if (!taskAttachmentUsesSsh(deviceId)) {
+        if (!sessionAttachmentUsesSsh(deviceId)) {
           toast({ title: translate('chat.folderDropUnsupportedTitle'), description: translate('chat.folderDropUnsupportedDescription'), variant: 'destructive' });
           return;
         }
         const workspaceId = asProvisioned(getSessionPageStore(store.projectId, store.sessionId))?.workspaceId;
         for (const entry of entries) {
-          void pushTaskDirectory({ deviceId, projectId: store.projectId, workspaceId, chatId: '', owner: '' }, entry).then(path => {
+          void pushSessionDirectory({ deviceId, projectId: store.projectId, workspaceId, chatId: '', owner: '' }, entry).then(path => {
             editorApiRef.current?.insertMention({ id: path, label: path, kind: 'file', name: entry.name });
           }).catch(error => {
             log.warn('Task folder placement failed', { error: String(error) });

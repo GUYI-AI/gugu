@@ -180,7 +180,7 @@ const OPTIONAL_HANDLERS: readonly OptionalHandler[] = ['onShowMessage', 'onOpenT
 type RowView = {
   msg: MessageItem
   /** Set for a task-exchange row: whom the exchange was for. */
-  taskRecipient: string | undefined
+  sessionRecipient: string | undefined
   album: readonly MessageItem[] | undefined
   showReplyQuote: boolean
   showTimeDivider: boolean
@@ -230,7 +230,7 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const prevMsg = prevRow?.type === 'message' ? prevRow.message : null
     const view: RowView = {
       msg,
-      taskRecipient: row.type === 'task-exchange' ? row.recipientUserId : undefined,
+      sessionRecipient: row.type === 'task-exchange' ? row.recipientUserId : undefined,
       album,
       showReplyQuote: quoteIds.has(msg.id),
       showTimeDivider,
@@ -272,7 +272,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
     forward: () => handlers.onForward(album),
     delete: () => { for (const member of album) handlers.onDelete(member.id) },
   }, [album, handlers])
-  const reported = !view || view.taskRecipient !== undefined || shared.readOnly ? null : (whole?.newest ?? view.msg)
+  const reported = !view || view.sessionRecipient !== undefined || shared.readOnly ? null : (whole?.newest ?? view.msg)
 
   useEffect(() => {
     const node = anchorRef.current?.closest<HTMLElement>('[data-msg-id]')
@@ -353,7 +353,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {view.taskRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.taskRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
+      {view.sessionRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.sessionRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
         <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
       ) : !selectMode && notice?.kind === 'member-joined' ? (
         <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />

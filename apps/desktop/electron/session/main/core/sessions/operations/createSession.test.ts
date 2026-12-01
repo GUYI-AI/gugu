@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { birthGroupOfConfig } from '@shared/core/sessions/create-session';
 import { createSession } from './createSession';
-import { setTaskNamer } from '../task-name';
+import { setSessionNamer } from '../task-name';
 
 // Sessions are named at creation by the host's namer (task-name.ts); number defaults per provider.
-beforeEach(() => setTaskNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
-afterEach(() => setTaskNamer(null));
+beforeEach(() => setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error("no identities in this test") } }));
+afterEach(() => setSessionNamer(null));
 
 const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),

@@ -10,7 +10,7 @@ import { accountProjectsStore } from '@renderer/features/projects/stores/account
 import { ChatEmptyContent, ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
 import { cancelComposerVerb, composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
 import { composerDrafts, projectDraftKey } from '@renderer/features/sessions/composer-drafts';
-import { ProjectTaskComposer } from '@renderer/features/projects/components/main-panel/project-home';
+import { ProjectSessionComposer } from '@renderer/features/projects/components/main-panel/project-home';
 import { setComposerVerb, takeComposerCarry, useComposerVerb } from '@/lib/composerVerbBridge';
 import { useProjectFolderStage } from '@renderer/features/projects/components/main-panel/project-folder-stage';
 import { useFloatingCardKeys, useFloatingCardShown } from './floating-card-keys';
@@ -103,7 +103,7 @@ export const ProjectBlock = observer(function ProjectBlock({
           <ChatSlot chatId={chatId} className="flex min-h-0 min-w-0 flex-1 flex-col" />
           <ChatEmptyContent chatId={chatId}><ProjectMainPanel projectId={projectId} /></ChatEmptyContent>
           {/* gugu-dev#181 群里输入框选了「新任务」:那个框收起,这里换上新任务的框(建在这个项目里)。 */}
-          {verb === 'task' ? <ProjectTaskDock chatId={chatId} projectId={projectId} /> : null}
+          {verb === 'task' ? <ProjectSessionDock chatId={chatId} projectId={projectId} /> : null}
         </div>
       }
     />
@@ -116,7 +116,7 @@ export const ProjectBlock = observer(function ProjectBlock({
  * 卡让开;按 Esc 卡也让开。打字不让开(owner 10-26「一打字，彩色文件夹就消失了，这不对」),框里本来就有字也照样浮着。
  * 点卡旁边的空白不让开(owner 10-23:点空了不该把这一页退掉)。卡就是项目首页那一张(useProjectFolderStage),❌ 另画一份。
  */
-const ProjectTaskDock = observer(function ProjectTaskDock({ chatId, projectId }: { chatId: string; projectId: string }) {
+const ProjectSessionDock = observer(function ProjectSessionDock({ chatId, projectId }: { chatId: string; projectId: string }) {
   const { translate } = useSessionMessages();
   // 选「新任务」那一刻群里输入框写着的话跟过来:要在新建框挂上(读草稿)之前放好。
   useState(() => {
@@ -142,7 +142,7 @@ const ProjectTaskDock = observer(function ProjectTaskDock({ chatId, projectId }:
         </div>
       ) : null}
       <div ref={dockRef} className="relative z-30">
-        <ProjectTaskComposer
+        <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
           verb={composerVerbLook('task', { label: translate('taskDispatch.task'), onCancel: () => cancelComposerVerb(chatId, projectDraftKey(projectId)), testId: 'task-dispatch' })}

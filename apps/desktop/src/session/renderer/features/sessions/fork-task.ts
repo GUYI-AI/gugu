@@ -10,7 +10,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
  * The fork reuses the source task's workspace, which exists only once the source is provisioned: navigate first, fork
  * when ready.
  */
-export function forkTask({ projectId, sessionId, navigate, translate }: {
+export function startSessionFork({ projectId, sessionId, navigate, translate }: {
   projectId: string;
   sessionId: string;
   navigate: (view: 'session', params: { projectId: string; sessionId: string }) => void;

@@ -28,7 +28,7 @@ const log = rendererLogger('session/message-actions');
 export type SessionMessageActions = {
   canEdit?: (itemId: string) => boolean;
   onEdit?: (itemId: string) => void;
-  onForkTask?: () => void;
+  onForkSession?: () => void;
   phone?: boolean;
 };
 
@@ -134,7 +134,7 @@ export function useSessionMessageQuotes(store: (Pick<AcpChatStore, 'sessionId' |
         } : {}),
         ...(file && carried && !unavailable ? { onOpenFile: usable(() => openSentFile(file, carried, commands)) } : {}),
         ...(message.role === 'user' && !message.guguDelivery && acts.canEdit?.(target.itemId) ? { onEditMessage: usable(() => acts.onEdit?.(target.itemId)) } : {}),
-        ...(acts.onForkTask ? { onForkTask: usable(acts.onForkTask) } : {}),
+        ...(acts.onForkSession ? { onForkSession: usable(acts.onForkSession) } : {}),
         ...(pieces ? { onForward: usable(() => openForward(pieces)) } : {}),
       });
     };

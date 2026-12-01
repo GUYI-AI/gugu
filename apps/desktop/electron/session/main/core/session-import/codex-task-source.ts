@@ -87,7 +87,7 @@ export async function indexCodexRollouts(root: string): Promise<Map<string, stri
 /** A closed WAL database may need sidecars even for a read-only connection.
  * Read that case in a disposable directory, never create sidecars in the source.
  * A live WAL remains SQLite's authority; never ignore it with immutable=1. */
-async function readTaskIndex(path: string): Promise<IndexedTask[]> {
+async function readSessionIndex(path: string): Promise<IndexedTask[]> {
   const before = await lstat(path);
   if (!before.isFile() || before.isSymbolicLink()) throw new Error('Invalid source index');
   const hasWal = async () => {
@@ -129,7 +129,7 @@ export async function scanCodexTasks(sourceRoot: string): Promise<CodexTaskScan>
   let rows: IndexedTask[];
   try {
     const path = join(root, 'state_5.sqlite');
-    rows = await readTaskIndex(path);
+    rows = await readSessionIndex(path);
   } catch (error) {
     return { ...result, status: 'unavailable', reason: missing(error) ? 'missing-index' : 'unsupported-index' };
   }

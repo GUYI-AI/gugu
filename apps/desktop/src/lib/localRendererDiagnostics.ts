@@ -10,7 +10,7 @@ let current: ReturnType<typeof createLocalRendererDiagnostics> | null = null
 /** Only metadata is read. No values, textContent, titles, URL queries, or input other than Escape. */
 export function createLocalRendererDiagnostics(win: Window & typeof globalThis, output: (fields: DiagnosticFields) => void) {
   const pageId = win.crypto.randomUUID()
-  let stopped = false, layerId = 0, sequence = 0, windowAt = Date.now(), emitted = 0, tasks = 0, suppressed = 0, longTasksSuppressed = 0
+  let stopped = false, layerId = 0, sequence = 0, windowAt = Date.now(), emitted = 0, sessions = 0, suppressed = 0, longTasksSuppressed = 0
   const layers = new Map<Element, Layer>()
   const ids = new WeakMap<Element, number>()
   const escapes = new WeakMap<Event, EscapeTrace>()
@@ -24,9 +24,9 @@ export function createLocalRendererDiagnostics(win: Window & typeof globalThis, 
       const now = Date.now()
       if (now - windowAt >= 60_000) {
         if (suppressed || longTasksSuppressed) output({ event: 'suppressed', pageId, at: now, suppressed, longTasksSuppressed })
-        windowAt = now; emitted = 0; tasks = 0; suppressed = 0; longTasksSuppressed = 0
+        windowAt = now; emitted = 0; sessions = 0; suppressed = 0; longTasksSuppressed = 0
       }
-      if (fields.event === 'long-task' && tasks++ >= 10) { longTasksSuppressed++; return }
+      if (fields.event === 'long-task' && sessions++ >= 10) { longTasksSuppressed++; return }
       if (fields.event !== 'memory' && emitted++ >= 50) { suppressed++; return }
       const safe = sanitizeDiagnosticFields({ ...fields, pageId, at: fields.at ?? now })
       if (safe) output(safe)

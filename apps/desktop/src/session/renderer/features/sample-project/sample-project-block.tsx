@@ -12,7 +12,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { SampleComposer } from './sample-composer';
 import { SampleProjectTranscript, sampleFileBytes } from './sample-project-transcript';
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface';
-import { SampleTaskPane } from './sample-task-pane';
+import { SampleSessionPane } from './sample-task-pane';
 import { openSamplePane, samplePane } from './sample-project-view';
 import { sampleProjectContent, useSampleProject } from './use-sample-project';
 
@@ -34,7 +34,7 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
   // 这一块收掉了,右边那一栏跟着关:下次打开从对话开始。
   useEffect(() => () => openSamplePane(null), []);
   const file = pane?.kind === 'file' ? content.files.find((entry) => entry.id === pane.fileId) : undefined;
-  const taskOpen = pane?.kind === 'task';
+  const sessionOpen = pane?.kind === 'task';
   return (
     <>
       <TabStripShell
@@ -53,14 +53,14 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
         <div
           className="flex min-h-0 min-w-0 flex-1 flex-col"
           data-sample-conversation=""
-          style={taskOpen ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}
+          style={sessionOpen ? RETAINED_SURFACE_HIDDEN_STYLE : undefined}
         >
           {sample.owner ? (
             <SampleProjectTranscript
               content={content}
               owner={sample.owner}
               onOpenFile={(fileId) => openSamplePane({ kind: 'file', fileId })}
-              onOpenTask={() => openSamplePane({ kind: 'task' })}
+              onOpenSession={() => openSamplePane({ kind: 'task' })}
             />
           ) : <div className="min-h-0 flex-1" />}
           {sample.owner ? <SampleComposer ownerId={sample.owner.id} content={content} /> : null}
@@ -74,8 +74,8 @@ export const SampleProjectBlock = observer(function SampleProjectBlock({ blockId
             onClose={() => openSamplePane(null)}
           />
         ) : null}
-        {taskOpen ? (
-          <SampleTaskPane content={content} onOpenFile={(fileId) => openSamplePane({ kind: 'file', fileId })} onClose={() => openSamplePane(null)} />
+        {sessionOpen ? (
+          <SampleSessionPane content={content} onOpenFile={(fileId) => openSamplePane({ kind: 'file', fileId })} onClose={() => openSamplePane(null)} />
         ) : null}
       </div>
     </>

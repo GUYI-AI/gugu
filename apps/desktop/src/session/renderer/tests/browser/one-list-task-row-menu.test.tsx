@@ -26,7 +26,7 @@ vi.mock('@renderer/features/sidebar/with-mounted-session', () => ({ withMountedS
 vi.mock('@renderer/features/sidebar/sidebar-session-item', () => ({ openSidebarSession: () => undefined }))
 vi.mock('@/components/session-watch/StatusGlyph', () => ({ SessionAvatar: () => <span /> }))
 
-import { OneListTaskRow } from '@renderer/features/sidebar/one-list-task-row'
+import { OneListSessionRow } from '@renderer/features/sidebar/one-list-task-row'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -52,7 +52,7 @@ afterEach(() => {
 async function openMenu(): Promise<HTMLElement[]> {
   root.render(
     <SessionLocalizationProvider>
-      <OneListTaskRow projectId="workspace" sessionId="task-1" />
+      <OneListSessionRow projectId="workspace" sessionId="task-1" />
     </SessionLocalizationProvider>
   )
   await until('task row mounted', () => host.querySelector('[data-task-row="task-1"]') !== null)

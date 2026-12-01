@@ -13,7 +13,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useRef } from 'react';
 import { requestArchiveSession } from '@renderer/features/sessions/archive-session-flow';
 import { moveSessionUnder } from '@renderer/features/sessions/set-session-parent-flow';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-task';
 import { copySessionId } from '@renderer/features/sessions/copy-session-id';
 import { sessionMenu, type SessionMenuAction } from '@/session/shared/session-menu';
 import { MenuTableItems } from '@/components/MenuTableItems';
@@ -228,7 +228,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
     'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, sidebarPin === 'pin'),
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: requestArchive,
-    fork: () => forkTask({ projectId, sessionId, navigate, translate }),
+    fork: () => startSessionFork({ projectId, sessionId, navigate, translate }),
     'copy-id': () => void copySessionId(sessionId),
     'leave-split': () => leaveSplit(blockKey.session(sessionId)),
     'open-window': () => openInWindow({ kind: 'session', projectId, sessionId }),

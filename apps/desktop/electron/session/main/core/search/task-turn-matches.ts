@@ -1,10 +1,10 @@
 import type BetterSqlite3 from 'better-sqlite3';
 import type { ActivityPreviewSource } from '@gugu/session-chat-ui/activity-preview';
-import { excerpt, type TaskTurnHit } from '@shared/core/search';
+import { excerpt, type SessionTurnHit } from '@shared/core/search';
 import { textCondition } from './text-condition';
 
 /** A hit before its task is named: a task's name is the main process's to give (task-name.ts). */
-export type TaskTurnMatch = Omit<TaskTurnHit, 'title'> & { agentDisplayName: string | null; messageTime?: bigint };
+export type SessionTurnMatch = Omit<SessionTurnHit, 'title'> & { agentDisplayName: string | null; messageTime?: bigint };
 
 /**
  * What was said in local tasks (turn_text, kept from each session's timeline by core/session-index), newest first:
@@ -13,7 +13,7 @@ export type TaskTurnMatch = Omit<TaskTurnHit, 'title'> & { agentDisplayName: str
  * Its cost follows what is indexed: a short piece scans the indexed text and a common word ranks every match. So it
  * takes the connection it is given and never runs on the main thread (task-turn-search-worker.ts).
  */
-export function matchTaskTurns(connection: BetterSqlite3.Database, query: string, limit = 30, offset = 0, indexSchema: 'main' | 'history_search' = 'main'): TaskTurnMatch[] {
+export function matchSessionTurns(connection: BetterSqlite3.Database, query: string, limit = 30, offset = 0, indexSchema: 'main' | 'history_search' = 'main'): SessionTurnMatch[] {
   const condition = textCondition(query, 'turn_text', ['r.text']);
   if (!condition) return [];
   const where = condition.sql.replace('turn_text MATCH ?', `r.id IN (SELECT rowid FROM ${indexSchema}.turn_text WHERE turn_text MATCH ?)`);

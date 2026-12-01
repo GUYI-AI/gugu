@@ -2,7 +2,7 @@ import type { ExtensionSurfaceMetrics } from './bridge-protocol';
 export type NativePageRect = { x: number; y: number; width: number; height: number };
 
 /** Intersect App-local CSS geometry with host-measured visible bounds, including App zoom and clipping. */
-export function taskPageViewport(metrics: ExtensionSurfaceMetrics, rect: NativePageRect, scale: number): NativePageRect | null {
+export function sessionAppPageViewport(metrics: ExtensionSurfaceMetrics, rect: NativePageRect, scale: number): NativePageRect | null {
   if (!metrics.visible || metrics.occluded || !Number.isFinite(metrics.x) || !Number.isFinite(metrics.y) || !Number.isFinite(scale) || scale <= 0) return null;
   const x = metrics.x! + rect.x * scale, y = metrics.y! + rect.y * scale;
   const width = rect.width * scale, height = rect.height * scale;

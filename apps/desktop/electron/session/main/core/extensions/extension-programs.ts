@@ -216,13 +216,13 @@ export const AGENT_NAME_META_KEY = 'gugu/agentName';
  * face) — what an App shows beside the agent's name outside gugu, as the GitHub App's PR stamp does. Built here, no request.
  */
 export const AGENT_FACE_META_KEY = 'gugu/agentFace';
-export const TASK_TITLE_META_KEY = 'gugu/taskTitle';
+export const SESSION_TITLE_META_KEY = 'gugu/taskTitle';
 /** The caller's conversation: the person's private chat with it — where `gugu.dispatch` / `sendToMember` reaches them. */
 export const CONVERSATION_META_KEY = 'gugu/conversation';
 
 /** Where the calling session works, read at call time; null when the session is not a session-page one. */
 export type CallerSessionContext = (agentId: string) => Promise<{ sessionId: string; workspaceRoot: string | null; model: string | null; modelLabel?: string | null;
-  agentName?: string; taskTitle?: string; conversation?: string | null } | null>;
+  agentName?: string; sessionTitle?: string; conversation?: string | null } | null>;
 
 /** The agent calling: its session here (`agentId`) and its gugu identity (`agentUserId`, a uuid). */
 export interface Caller {
@@ -263,7 +263,7 @@ export async function callerMeta(caller: Caller, sessionContext?: CallerSessionC
     ...(context?.model ? { [MODEL_META_KEY]: context.model } : {}),
     ...(context?.modelLabel ? { [MODEL_LABEL_META_KEY]: context.modelLabel } : {}),
     ...(context?.agentName ? { [AGENT_NAME_META_KEY]: context.agentName } : {}),
-    ...(context?.taskTitle ? { [TASK_TITLE_META_KEY]: context.taskTitle } : {}),
+    ...(context?.sessionTitle ? { [SESSION_TITLE_META_KEY]: context.sessionTitle } : {}),
   };
 }
 
@@ -684,7 +684,7 @@ export const extensionPrograms: ExtensionPrograms = {
           ...(context?.workspaceRoot ? { [WORKSPACE_META_KEY]: context.workspaceRoot } : {}),
           ...(context?.conversation ? { [CONVERSATION_META_KEY]: context.conversation } : {}),
           ...(context?.agentName ? { [AGENT_NAME_META_KEY]: context.agentName } : {}),
-          ...(context?.taskTitle ? { [TASK_TITLE_META_KEY]: context.taskTitle } : {}),
+          ...(context?.sessionTitle ? { [SESSION_TITLE_META_KEY]: context.sessionTitle } : {}),
         };
         return use(program, signal, (client) => client.callTool({ name, arguments: args, _meta }, undefined, { signal }) as Promise<CallToolResult>,
           { id, sessionId: from.sessionId, callerKind: 'person', handed: [], handedChats: [] });

@@ -30,7 +30,7 @@ export type ProjectFileNextVersion = { itemId: string; expectedAt?: string; expe
  * the version kept here. `itemId`: the id a new file takes, chosen by the sender beforehand (a new task's first turn
  * names its files before the agent's DM exists).
  */
-export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; task?: boolean; itemId?: string }
+export type ProjectFilePublishOptions = { message?: ProjectFileMessage; next?: ProjectFileNextVersion; session?: boolean; itemId?: string }
 type Publisher = NonNullable<FilesPlatform['publishFile']>
 type AppUpload = Parameters<Publisher>[1]
 type Rpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
@@ -92,7 +92,7 @@ export function createProjectFilePublisher(deps: {
    */
   const publish = async (chatId: string, upload: AppUpload | SelectedProjectFile, parentId: string | null, actor: string,
     store?: Parameters<Publisher>[4], options: ProjectFilePublishOptions = {}) => {
-    if (!options.task) return null
+    if (!options.session) return null
     const file: SelectedProjectFile = 'bytes' in upload
       ? { name: upload.name, path: '', size: upload.bytes.byteLength, contentType: upload.contentType, data: upload.bytes }
       : upload
@@ -114,7 +114,7 @@ export function createProjectFilePublisher(deps: {
  * (HEIC/HEIF, turned into PNG here as the old task-attachments path did) — written once, where agents' downloads land. It
  * is the agent's copy; the version kept in the DM folder is cloned from it when published (`importProjectFile`).
  */
-export async function writeTaskCopy(directory: string, name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }> {
+export async function writeSessionCopy(directory: string, name: string, bytes: Uint8Array, mimeType?: string): Promise<{ path: string; name: string; size: number; mimeType?: string }> {
   const normalized = await normalizeDroppedImageBytes(bytes, { name, mimeType })
   const declared = inferDroppedBlobExtension(name, mimeType)
   const converted = !!normalized.ext && normalized.ext !== declared

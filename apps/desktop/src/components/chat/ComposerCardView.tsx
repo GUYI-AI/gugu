@@ -66,34 +66,34 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
 }) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
-  const task = card.type === 'task' ? card : null
-  const agent = task && memberProfiles?.[task.agentUserId]
+  const session = card.type === 'task' ? card : null
+  const agent = session && memberProfiles?.[session.agentUserId]
   const owned = agent?.ownerUserId ? agent.ownerUserId === user?.id : isMine
-  const identity = useAvatarIdentity(task?.agentUserId ?? '')
+  const identity = useAvatarIdentity(session?.agentUserId ?? '')
   const agentName = useShownAgentName({
-    name: identity?.display_name ?? task?.agentName ?? '',
-    agentType: task?.agentType,
+    name: identity?.display_name ?? session?.agentName ?? '',
+    agentType: session?.agentType,
     createdAt: identity?.created_at ?? undefined,
   })
-  const place = useTaskCardPlace(task, owned, agent?.ownerDisplayName || senderName)
-  const seated = !!task && !!memberProfiles?.[task.agentUserId] && memberProfiles[task.agentUserId]!.membership !== 'former'
-  const join = useMyAgentJoin(owned && isGroup && !seated ? chatId : null, task?.agentUserId ?? null)
-  const status = useAgentDisplayStatuses(task ? [task.agentUserId] : [])[task?.agentUserId ?? '']
-  const openable = task && (onOpenTopic || (owned && place.local !== null))
+  const place = useTaskCardPlace(session, owned, agent?.ownerDisplayName || senderName)
+  const seated = !!session && !!memberProfiles?.[session.agentUserId] && memberProfiles[session.agentUserId]!.membership !== 'former'
+  const join = useMyAgentJoin(owned && isGroup && !seated ? chatId : null, session?.agentUserId ?? null)
+  const status = useAgentDisplayStatuses(session ? [session.agentUserId] : [])[session?.agentUserId ?? '']
+  const openable = session && (onOpenTopic || (owned && place.local !== null))
   return (
     <ComposerCardFrame
       cardType={card.type}
       // 卡上记着接手的是哪种 agent(贴卡时写下的),谁看都画这一枚;没记的老卡画通用的星 —— ❌ 去查这个 agent 现在看不看得到。
-      mark={task ? (task.agentType ? <EngineIcon engine={task.agentType} size={13} /> : <Sparkles size={13} />) : <Clock size={13} />}
-      title={task ? t('message.taskCard.task') : `${t('message.taskCard.schedule')}: ${card.type === 'schedule' ? card.scheduleLabel : ''}`}
+      mark={session ? (session.agentType ? <EngineIcon engine={session.agentType} size={13} /> : <Sparkles size={13} />) : <Clock size={13} />}
+      title={session ? t('message.taskCard.task') : `${t('message.taskCard.schedule')}: ${card.type === 'schedule' ? card.scheduleLabel : ''}`}
       time={time}
       text={card.text}
-      onOpen={openable ? () => (onOpenTopic ? onOpenTopic() : openTaskCardSession(task, place.local === true)) : undefined}
+      onOpen={openable ? () => (onOpenTopic ? onOpenTopic() : openTaskCardSession(session, place.local === true)) : undefined}
       links={!!onOpenFile}
     >
-      {task?.files?.length ? (
+      {session?.files?.length ? (
         <span className="flex flex-col break-words text-[var(--font-caption)] text-[var(--muted-fg)]">
-          {task.files.map(file => {
+          {session.files.map(file => {
             const open = onOpenFile && (() => onOpenFile({ kind: isRenderableImage(file.name, file.mimeType) ? 'image' : 'file', fileName: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes, source: { kind: 'item', itemId: file.itemId, version: file.version } }))
             return open
               ? <span key={`${file.itemId}@${file.version}`} role="link" tabIndex={0} data-testid="task-card-file" className="cursor-pointer hover:underline"
@@ -102,15 +102,15 @@ export function ComposerCardView({ card, isMine, isGroup, chatId, senderName, ti
           })}
         </span>
       ) : null}
-      {task && !owned ? (
+      {session && !owned ? (
         <span className="break-words text-[var(--font-caption)] text-[var(--muted-fg)]">{place.label}</span>
-      ) : task && (
+      ) : session && (
         <TaskCardHandedTo
           agentName={agentName}
-          agentAvatar={identity?.avatar ?? task.agentAvatar ?? null}
-          agentUserId={task.agentUserId}
+          agentAvatar={identity?.avatar ?? session.agentAvatar ?? null}
+          agentUserId={session.agentUserId}
           note={join === 'pending' ? ` ${t('message.taskCard.awaitingApproval')}` : join === 'rejected' ? ` ${t('message.taskCard.rejected')}` : join === 'unknown' ? '' : place.label ? ` ${place.label}` : ''}
-          mark={join ? null : <TaskStatusMark status={status} />}
+          mark={join ? null : <SessionStatusMark status={status} />}
         />
       )}
     </ComposerCardFrame>
@@ -191,7 +191,7 @@ export function TaskCardHandedTo({ agentName, agentAvatar, agentUserId, note, ma
  * 行尾那一格,和侧栏会话行同一枚字形(AgentStatusGlyph,同一个 presentAgentStatus):在跑 = 字形在转、后台在跑 = 同一个字形停住、
  * 需要你 = 感叹号字形、出错 = 红点;做完(空闲)= 勾;归档 / 离线不画。
  */
-export function TaskStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
+export function SessionStatusMark({ status }: { status: AgentDisplayStatus | undefined }) {
   const { t } = useTranslation('common')
   if (!status || status === 'pending' || status === 'starting' || status === 'removed' || status === 'archived' || status === 'offline') return null
   if (status === 'idle') return <Check role="img" aria-label={t('agentStatus.idle')} size={14} className="text-[var(--muted-fg)]" />
@@ -206,18 +206,18 @@ export function TaskStatusMark({ status }: { status: AgentDisplayStatus | undefi
  * 我在别的电脑上派的 = 那台电脑,名字和选择器、设备列表同一个(设备表的 label;卡上存的是派出时的名字,设备没了才用它);
  * 同事的卡 = 在他的电脑上(过程看不到,结果看群里)。
  */
-function useTaskCardPlace(task: TaskCard | null, isMine: boolean, senderName: string): { local: boolean | null; label: string | null } {
+function useTaskCardPlace(session: TaskCard | null, isMine: boolean, senderName: string): { local: boolean | null; label: string | null } {
   const { t } = useTranslation('messaging')
   // 这台电脑是哪一台:本机宿主说(IPC,❌ 等云端设备表 —— 离线或没读过时它是未知)。
-  const self = useReplica(thisDeviceId, task && isMine ? [] : null)
+  const self = useReplica(thisDeviceId, session && isMine ? [] : null)
   const { devices } = useDevicesStore()
-  if (!task) return { local: false, label: null }
+  if (!session) return { local: false, label: null }
   if (!isMine) return { local: false, label: t('message.taskCard.onColleagueComputer', { name: senderName }) }
   // 还不知道这台是哪台:卡上不写「在哪」,也不能点(❌ 猜)。本机宿主答不出(error):按会话 id 打开,对哪台电脑都成立。
   if (self.state === 'unknown') return { local: null, label: null }
   if (self.state === 'error') return { local: false, label: null }
   const here = self.value
-  if (here !== task.deviceId) return { local: false, label: here ? t('message.taskCard.onMachine', { machine: devices.find((device) => device.device_id === task.deviceId)?.label || task.machineLabel }) : null }
+  if (here !== session.deviceId) return { local: false, label: here ? t('message.taskCard.onMachine', { machine: devices.find((device) => device.device_id === session.deviceId)?.label || session.machineLabel }) : null }
   return { local: true, label: null }
 }
 

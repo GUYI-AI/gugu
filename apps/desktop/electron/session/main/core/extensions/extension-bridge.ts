@@ -2045,7 +2045,7 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
     if (method === 'appSurfacePost') return extensionAppSurfaces.post(caller, args.message);
   }
   if (method.startsWith('taskPage')) {
-    const { extensionTaskPages } = await import('./task-page-host');
+    const { extensionSessionAppPages: extensionTaskPages } = await import('./task-page-host');
     if (method === 'taskPageAcquire') return await extensionTaskPages.acquire(caller, args);
     if (method === 'taskPageSend') return await extensionTaskPages.send(caller, args);
     if (method === 'taskPageMaintain') return await extensionTaskPages.maintain(caller, args);
@@ -2079,7 +2079,7 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
         (page, text) => deliver(page, { kind: 'taskMessage', text }));
     }
     case 'showTaskPages': {
-      const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
+      const [{ showSessionAppPages: showTaskPages }, { projectionSessionProject: projectionTaskProject }, { openSessionAppPagesOfApp: openTaskPagesOfApp }] = await Promise.all([
         import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
       ]);
       return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {

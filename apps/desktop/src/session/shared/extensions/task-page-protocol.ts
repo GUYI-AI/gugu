@@ -1,7 +1,7 @@
-import type { TaskPageFileRef, TaskPageFilePayload } from './task-page-files';
+import type { SessionAppPageFileRef, SessionAppPageFilePayload } from './task-page-files';
 
 /** Native page geometry, measured by the host. CSS page points scale by zoomFactor into bounds. */
-export type TaskPagePresentation = {
+export type SessionAppPagePresentation = {
   space: 'screen-dip';
   bounds: { x: number; y: number; width: number; height: number };
   clip: { x: number; y: number; width: number; height: number };
@@ -9,23 +9,23 @@ export type TaskPagePresentation = {
   relativeTo: { windowId: string };
 };
 
-export type TaskPageEvent =
+export type SessionAppPageEvent =
   | { watchId: string; type: 'message'; method: string; params: Record<string, unknown>; sessionId?: string }
-  | { watchId: string; type: 'presentation'; presentation: TaskPagePresentation | null }
+  | { watchId: string; type: 'presentation'; presentation: SessionAppPagePresentation | null }
   | { watchId: string; type: 'closed'; reason: string };
 
-export interface TaskPageHost {
+export interface SessionAppPageHost {
   readonly pages?: {
     acquire(args: { watchId: string; url?: string }): Promise<{ id: string; title: string; url: string }>;
     send(args: { id: string; method: string; params?: Record<string, unknown>; sessionId?: string }): Promise<unknown>;
     maintain?(args: { id: string; method: string; params?: Record<string, unknown>; sessionId?: string }): Promise<unknown>;
-    presentation?(args: { id: string }): Promise<TaskPagePresentation | null>;
-    filePayloads?(args: { id: string; refs: readonly TaskPageFileRef[] }): Promise<TaskPageFilePayload[]>;
+    presentation?(args: { id: string }): Promise<SessionAppPagePresentation | null>;
+    filePayloads?(args: { id: string; refs: readonly SessionAppPageFileRef[] }): Promise<SessionAppPageFilePayload[]>;
     release(args: { id: string }): Promise<void>;
     mount(args: { id: string; rect: { x: number; y: number; width: number; height: number } }): Promise<void>;
     unmount(args: { id: string }): Promise<void>;
   };
-  onTaskPage?(handler: (event: TaskPageEvent) => void): () => void;
+  onTaskPage?(handler: (event: SessionAppPageEvent) => void): () => void;
   /** The App page's own error report (its console in 咕咕's diagnostics). */
   reportError?(message: string): Promise<void>;
 }

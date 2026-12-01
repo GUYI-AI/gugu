@@ -10,7 +10,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
-import { assistantOf, importOfferShown, listHasNoTasks } from './sidebar-one-list-empty-rule';
+import { assistantOf, importOfferShown, listHasNoSessions } from './sidebar-one-list-empty-rule';
 
 /** 会话历史导入那一部分的读法,只问有没有:一节就够(有几节在 matched 里)。 */
 const IMPORT_PART_QUERY = { status: SESSION_HISTORY_IMPORT_PART.status, limit: 1 };
@@ -35,23 +35,23 @@ export function SidebarOneListEmpty() {
   const devices = useDirectoryDevices();
   const directory = useLiveDeviceSessions();
   const assistantId = assistantOf(shell);
-  const noTasks = useMemo(
-    () => listHasNoTasks(devices.map((device) => deviceSessionsOf(device, directory)), assistantId),
+  const noSessions = useMemo(
+    () => listHasNoSessions(devices.map((device) => deviceSessionsOf(device, directory)), assistantId),
     [devices, directory, assistantId]
   );
-  const importable = useSessionHistoryDirectories(IMPORT_PART_QUERY, noTasks === true ? THIS_COMPUTER : NO_MACHINE).byMachine[LOCAL_IMPORT_DEVICE];
+  const importable = useSessionHistoryDirectories(IMPORT_PART_QUERY, noSessions === true ? THIS_COMPUTER : NO_MACHINE).byMachine[LOCAL_IMPORT_DEVICE];
   const readError = importable?.error ?? null;
   useEffect(() => {
     if (readError) log.error('[sidebar] reading importable sessions failed', { error: readError });
   }, [readError]);
-  if (!isLeftOpen || noTasks !== true) return null;
+  if (!isLeftOpen || noSessions !== true) return null;
   return (
     <div className="flex flex-col gap-4 px-5 pt-2 pb-4 text-xs leading-relaxed text-foreground-muted" data-sidebar-empty-hint="">
       <div>
         <p className="m-0">{translate('sidebar.emptyHintCreate')}</p>
         <p className="m-0">{translate('sidebar.emptyHintPlace')}</p>
       </div>
-      {importOfferShown(noTasks, importable?.page?.matched ?? null) ? (
+      {importOfferShown(noSessions, importable?.page?.matched ?? null) ? (
         <Button
           variant="ghost"
           className="h-auto w-full flex-col items-start rounded-md border-dashed border-border px-3 py-2 text-left text-xs leading-relaxed whitespace-normal text-foreground"

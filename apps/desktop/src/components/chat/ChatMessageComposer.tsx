@@ -18,7 +18,7 @@ import { useTheme } from '../../store/theme'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useInChatSlot, useChatSlotProjectName } from '../../lib/shellSlots'
 import { sessionComposerDockedWidthClassName } from '../../session/renderer/features/sessions/session-composer-styles'
-import { useChatTaskDrop } from './useChatTaskDrop'
+import { useChatSessionDrop } from './useChatTaskDrop'
 import { translateSessionMessage } from '../../session/renderer/localization/locale-store'
 import { useDraftAttachmentPreview } from './useDraftAttachmentPreview'
 import { useChatDraft, makePendingAttachment, revokeAttachmentPreviewUrls } from './useChatDraft'
@@ -102,7 +102,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     }))])
     return picked
   }, [fileSelection, setAttachments])
-  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatTaskDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
+  const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
   // 照片 / 拍摄先原样进附件区,压完按 id 换成压缩件:这期间发送、删除、切会话都找不到这个 id,换不到别处去。
   const enqueuePhotos = useCallback((files: File[], recentPhotoId?: string) => {
     for (const { file, id } of enqueueFiles(files, recentPhotoId)) {

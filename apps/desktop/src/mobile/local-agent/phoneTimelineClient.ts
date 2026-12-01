@@ -1,7 +1,7 @@
 import type { LeanPage, RecordCursor, SessionpageSessionRespondRequest, SessionpageSessionRespondResult, TimelineAfterResult, TimelineOlderResult, TimelineSnapshot } from '@gugu/session-core/session-record/contract'
 import type { SessionpageTimelineClient } from '../../components/session-watch/use-timeline-session'
 import { invokePhoneHost } from './phoneHostRpc'
-import { sendPhoneTaskText } from './phoneTaskSend'
+import { sendPhoneSessionText } from './phoneTaskSend'
 import { reconnectDelayMs } from '@/session/shared/remote-reconnect'
 
 type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; lean?: LeanPage; timer?: ReturnType<typeof setTimeout>; running: boolean; failures: number }
@@ -85,7 +85,7 @@ export function createPhoneTimelineClient(invoke = invokePhoneHost): Sessionpage
         document.removeEventListener('visibilitychange', wake)
       }
     },
-    sendSessionText: (deviceId, sessionId, text) => sendPhoneTaskText(deviceId, sessionId, text, invoke),
+    sendSessionText: (deviceId, sessionId, text) => sendPhoneSessionText(deviceId, sessionId, text, invoke),
     cancelSessionTurn: (deviceId, sessionId) => invoke<{ cancelled: boolean }>(deviceId, 'sessionTimeline.sessionCancel', [{ conversationId: sessionId }]),
     respondToSettlement: (deviceId, input: SessionpageSessionRespondRequest) => invoke<SessionpageSessionRespondResult>(deviceId, 'sessionTimeline.sessionRespond', [input]),
   }

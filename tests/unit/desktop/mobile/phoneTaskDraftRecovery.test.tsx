@@ -23,7 +23,7 @@ vi.mock('../../../../apps/desktop/src/components/assistant-ui/session-transcript
 
 import { SessionConversation } from '../../../../apps/desktop/src/components/session-watch/SessionConversation'
 import { emptyAgentWatchTimeline } from '../../../../apps/desktop/src/components/session-watch/agent-watch-store'
-import { phoneTaskSendKey, readPhoneTaskSend, restorePhoneTaskDraft, sendPhoneTaskText } from '../../../../apps/desktop/src/mobile/local-agent/phoneTaskSend'
+import { phoneSessionSendKey, readPhoneSessionSend, restorePhoneSessionDraft, sendPhoneSessionText } from '../../../../apps/desktop/src/mobile/local-agent/phoneTaskSend'
 
 let harness: ReturnType<typeof createReactHarness>
 const oldScroll = Element.prototype.scrollTo
@@ -33,7 +33,7 @@ const recovery = () => harness.container.querySelector<HTMLElement>('[data-testi
 const retry = () => harness.container.querySelector<HTMLElement>('[data-testid="phone-task-retry-original"]')!
 async function leaveUnconfirmed(text: string) {
   const invoke = vi.fn().mockRejectedValue(new Error('lost acknowledgement'))
-  await expect(sendPhoneTaskText('phone-draft', 'task-draft', text, invoke)).rejects.toThrow('lost acknowledgement')
+  await expect(sendPhoneSessionText('phone-draft', 'task-draft', text, invoke)).rejects.toThrow('lost acknowledgement')
   return invoke.mock.calls[0][2][0]
 }
 async function show(onSend = async (_text: string) => undefined) {
@@ -130,23 +130,23 @@ describe('the existing phone task composer recovers an unacknowledged send', () 
     auth.owner = 'draft-owner-b'
     await show()
     await waitForCondition(() => recovery() === null && draft() === '', 'owner B sees no owner A draft')
-    expect(readPhoneTaskSend('draft-owner-a', 'phone-draft', 'task-draft')?.text).toBe('属于账号A的原稿')
-    expect(readPhoneTaskSend('draft-owner-b', 'phone-draft', 'task-draft')).toBeNull()
+    expect(readPhoneSessionSend('draft-owner-a', 'phone-draft', 'task-draft')?.text).toBe('属于账号A的原稿')
+    expect(readPhoneSessionSend('draft-owner-b', 'phone-draft', 'task-draft')).toBeNull()
   })
 
   it('keeps a corrupt record and shows a readable error without making a request', async () => {
-    localStorage.setItem(phoneTaskSendKey(auth.owner, 'phone-draft', 'task-draft'), '{broken')
+    localStorage.setItem(phoneSessionSendKey(auth.owner, 'phone-draft', 'task-draft'), '{broken')
     const onSend = vi.fn(async () => undefined)
     await show(onSend)
     await waitForCondition(() => !!recovery()?.querySelector('[role="alert"]'), 'corrupt recovery failure visible')
     expect(onSend).not.toHaveBeenCalled()
-    expect(localStorage.getItem(phoneTaskSendKey(auth.owner, 'phone-draft', 'task-draft'))).toBe('{broken')
+    expect(localStorage.getItem(phoneSessionSendKey(auth.owner, 'phone-draft', 'task-draft'))).toBe('{broken')
   })
 
   it('does not overwrite whitespace or selected attachments when deciding whether a composer is empty', () => {
     const setText = vi.fn()
-    expect(restorePhoneTaskDraft({ getState: () => ({ text: ' ', attachments: [] }), setText }, 'old')).toBe(false)
-    expect(restorePhoneTaskDraft({ getState: () => ({ text: '', attachments: [{}] }), setText }, 'old')).toBe(false)
+    expect(restorePhoneSessionDraft({ getState: () => ({ text: ' ', attachments: [] }), setText }, 'old')).toBe(false)
+    expect(restorePhoneSessionDraft({ getState: () => ({ text: '', attachments: [{}] }), setText }, 'old')).toBe(false)
     expect(setText).not.toHaveBeenCalled()
   })
 })

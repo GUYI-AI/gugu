@@ -4,7 +4,7 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AppPeekSlot } from '@/components/appSlot/AppPeekSlot';
 import { ExtensionTabToolbar } from './extension-tab-toolbar';
 import { extensionViewStore } from './extension-view-store';
-import { useTaskConversation, useTaskProjectChat } from '@/lib/taskConversation';
+import { useSessionConversation, useSessionProjectChat } from '@/lib/taskConversation';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
 import { WORKSPACE_APP_ID } from '@shared/extensions/app-runtime-protocol';
 
@@ -45,8 +45,8 @@ export function ExtensionSharedSlot({
   // session now shown. Claim while shown, release when hidden — the page itself stays in the root layer.
   const shown = useContext(SurfaceShownContext);
   // A session's slot is in the person's private chat with its agent (`AppWhere`); a chat's slot is in its chat.
-  const conversation = useTaskConversation(chatId ? null : sessionId) ?? undefined;
-  const resourceChat = useTaskProjectChat(!chatId && parseExtensionTabKind(tabKind)?.extensionId === WORKSPACE_APP_ID ? sessionId : null) ?? undefined;
+  const conversation = useSessionConversation(chatId ? null : sessionId) ?? undefined;
+  const resourceChat = useSessionProjectChat(!chatId && parseExtensionTabKind(tabKind)?.extensionId === WORKSPACE_APP_ID ? sessionId : null) ?? undefined;
 
   // Where it is, and nothing else: the session's own facts (its agent, project, working copy) are main's to read
   // (真源原则 13), and what is on screen is `getAppState()`'s.

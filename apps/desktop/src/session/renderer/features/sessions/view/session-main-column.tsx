@@ -24,7 +24,7 @@ import { homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sessionViewOfRuntime } from '@shared/core/sessions/sessions';
 import { parseExtensionTabKind } from '@shared/extensions/manifest';
-import { isTaskOwnedTab } from '../../extensions/task-owned-tab';
+import { isSessionOwnedTab } from '../../extensions/task-owned-tab';
 import { openSessionInSessionWhenReady } from '../open-session-in-session';
 import { PaneEmptyState } from '../pane-empty-state';
 import { keepBlockFilled } from './keep-block-filled';
@@ -74,16 +74,16 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
       const state = entry.state as { sessionId?: string; filePath?: string } | undefined;
       if (CHAT_TAB_KINDS.has(entry.kind) && state?.sessionId === pageSessionId) return { kind: 'session', projectId, sessionId: pageSessionId };
       // A tab that is one per task (#7317) is this task's own page: it never leaves for a window of its own.
-      if (parseExtensionTabKind(entry.kind) && !state?.filePath && !isTaskOwnedTab(entry)) return { kind: 'app', tabKind: entry.kind };
+      if (parseExtensionTabKind(entry.kind) && !state?.filePath && !isSessionOwnedTab(entry)) return { kind: 'app', tabKind: entry.kind };
       return null;
     }
     return null;
   };
   /** 一个任务一份的 App 页签(#7317):❌ 单独成窗(右键里没有这一项,拖出窗外也不开)。 */
-  const ownedByTask = (tabId: string): boolean => {
+  const ownedBySession = (tabId: string): boolean => {
     for (const { pane } of paneLayout.groups) {
       const entry = pane.entries.get(tabId);
-      if (entry) return isTaskOwnedTab(entry);
+      if (entry) return isSessionOwnedTab(entry);
     }
     return false;
   };
@@ -94,7 +94,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
    */
   useEffect(() => {
     paneLayout.setWindowOpener((tabId) => {
-      if (ownedByTask(tabId)) return null;
+      if (ownedBySession(tabId)) return null;
       const content = windowContentOf(tabId);
       if (content?.kind === 'session') return null;
       if (content) return windowId ? null : () => openInWindow(content);
@@ -114,7 +114,7 @@ export const SessionMainColumn = observer(function SessionMainColumn() {
     // 一个任务一份的 App 页签不成窗(#7317)。
     openWindow: (tabId) => {
       const content = windowContentOf(tabId);
-      if (ownedByTask(tabId) || (content && windowId)) return null;
+      if (ownedBySession(tabId) || (content && windowId)) return null;
       return (at) => (content ? openInWindow(content, at) : openTabInWindow({ projectId, sessionId: pageSessionId }, paneLayout, tabId, at));
     },
   });

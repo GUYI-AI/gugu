@@ -27,9 +27,9 @@ export async function deliverPasswordBetaDecision(sessionId: string, requestId: 
 }
 
 /** From 咕咕系统, not the person: the person sees a readable system notice, and an approval reads as something to do now. */
-function envelope(messageId: string, content: string, task: boolean): string {
+function envelope(messageId: string, content: string, session: boolean): string {
   const input = { messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }
-  return task ? buildSystemTaskEnvelope(input) : buildSystemNoticeEnvelope(input)
+  return session ? buildSystemTaskEnvelope(input) : buildSystemNoticeEnvelope(input)
 }
 
 function decisionMessageId(requestId: string, status: string): string {

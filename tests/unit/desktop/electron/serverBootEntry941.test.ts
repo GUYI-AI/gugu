@@ -37,8 +37,8 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   globalVersionProcessSweep?: () => Promise<void>
 }, viaModule = false, database?: { initialize: () => Promise<Database.Database>; migrate: () => void; editorBufferService?: EditorBufferService }) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-boot-entry941-'))
-  const tasks = sessionBootTasks
-  for (const failure of tasks.snapshot()) tasks.clearTask(failure.taskId)
+  const sessions = sessionBootTasks
+  for (const failure of sessions.snapshot()) sessions.clearTask(failure.taskId)
   const registered = vi.fn(() => presenceProbe?.registered?.())
   const delivery = vi.fn(() => presenceProbe?.deliveryReady?.())
   const paneRelay = vi.fn()
@@ -59,7 +59,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   const fault = (operation: string) => () => { if (fail === operation) throw new Error(`refused ${operation}`) }
   const overrides: Record<string, Record<string, unknown>> = {
     './core/agents/install-progress-ledger': installs,
-    './core/boot-tasks': { sessionBootTasks: tasks },
+    './core/boot-tasks': { sessionBootTasks: sessions },
     '@main/core/session-timeline/service': { listSessionStates: () => ({ projects: [], sessions: states }), activeSessionStates: () => states },
     '@gugu/core/shared/agentStatus': { busyForVersionSwitch, parseAgentStatusView },
     '@main/core/sessions/session-pending': { lifeSessions: () => [...pending.keys()],
@@ -128,7 +128,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   try {
     await presenceProbe?.inspect?.(registered, delivery)
     await booting
-    return { paneRelay, tasks, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows, activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures, failures: module.exports.sessionpageBootFailures() }
+    return { paneRelay, sessions, registered, statusHooks, sessionHooks, rows, states, pending, lifeRows, activity: module.exports.sessionpageVersionSwitchActivity, readFailures: module.exports.sessionpageBootFailures, failures: module.exports.sessionpageBootFailures() }
   } finally {
     await booting.catch(() => {})
     fs.rmSync(home, { recursive: true, force: true })
@@ -300,18 +300,18 @@ describe('real session host boot entry', () => {
   it('wires archive (the one gone event, deletion included) and successful task completion to the same ledger cleanup', async () => {
     const result = await boot('')
     for (const event of ['session:archived']) {
-      result.tasks.record('outbox-drain', 'task', 'refused')
+      result.sessions.record('outbox-drain', 'task', 'refused')
       result.sessionHooks.get(event)!('task')
-      expect(result.tasks.snapshot()).toEqual([])
+      expect(result.sessions.snapshot()).toEqual([])
     }
-    result.tasks.record('outbox-drain', 'task', 'refused')
+    result.sessions.record('outbox-drain', 'task', 'refused')
     for (const callback of result.statusHooks) callback({ sessionId: 'task', reading: { status: 'idle', detail: 'done' } })
-    expect(result.tasks.snapshot()).toEqual([])
+    expect(result.sessions.snapshot()).toEqual([])
   })
   it('clears disappeared tasks without discarding a still-existing project recovery failure', async () => {
     const result = await boot('')
-    result.tasks.record('outbox-drain', 'deleted-task', 'refused')
-    result.tasks.record('project-open', 'existing-project', 'project refused')
+    result.sessions.record('outbox-drain', 'deleted-task', 'refused')
+    result.sessions.record('project-open', 'existing-project', 'project refused')
     result.rows.projects.push({ id: 'existing-project' })
     expect(result.readFailures()).toEqual([{ operation: 'project-open', taskId: 'existing-project', message: 'project refused' }])
     result.rows.projects.length = 0

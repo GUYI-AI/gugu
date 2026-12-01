@@ -16,14 +16,14 @@ import { navigateMobile } from '@/mobile/navigateMobile'
 import { visibleMachines, workspaceDevices } from '../../components/session-watch/machine-list'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { attachPhoneProjectFolder } from './attachPhoneProjectFolder'
-import { folderCardMachine, type ChatTaskFolders, type TaskFolderHome } from './phoneTaskFolders'
+import { folderCardMachine, type ChatSessionFolders, type SessionFolderHome } from './phoneTaskFolders'
 import { MAX_PROJECT_FOLDERS, type ShownFolder } from '@/session/renderer/features/projects/components/main-panel/project-folders'
 
 const log = rendererLogger('phone-folder-attach')
-type Added = { folder: ShownFolder; home: TaskFolderHome }
+type Added = { folder: ShownFolder; home: SessionFolderHome }
 
 /** 新项目和挂文件夹共用机器清单、远端目录树;卡片自身提供机器菜单。 */
-export function usePhoneFolderAttach(project: ChatTaskFolders | null, devices: Device[], refresh: () => Promise<void>) {
+export function usePhoneFolderAttach(project: ChatSessionFolders | null, devices: Device[], refresh: () => Promise<void>) {
   const { t } = useTranslation('messaging')
   const { translate: st } = useSessionMessages()
   const { isHome, label } = useMachineLabel()

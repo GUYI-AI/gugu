@@ -7,14 +7,14 @@ import { directoryDevices, directoryRows, listedSession, liveDeviceSessions, sub
  * App there is in (`getContext().chat`), on the desktop and the phone alike. Null for a session whose agent has no identity
  * yet (its private chat is made when it is provisioned).
  */
-export function useTaskConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+export function useSessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   // Subscribed to the one value it is (a chat id), as useTaskProjectChat below: a device heartbeat re-renders nothing here.
-  const read = useCallback(() => taskConversation(sessionId, deviceId), [sessionId, deviceId])
+  const read = useCallback(() => sessionConversation(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
 
 /** The same row useConversationSessionSummary finds: the directory's rows, then each device's live sessions. */
-function taskConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+function sessionConversation(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   if (!sessionId) return null
   const live = liveDeviceSessions()
   const current = Object.entries(live).flatMap(([id, value]) => value.sessions.map((session) => ({ deviceId: id, session })))
@@ -26,12 +26,12 @@ function taskConversation(sessionId: string | null | undefined, deviceId?: strin
  * The task's project group, for Files' chat root. Other Apps keep the task's private conversation. Subscribed to the one
  * value it is (a chat id): device heartbeats and session-list changes that leave it as it was re-render nothing.
  */
-export function useTaskProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
-  const read = useCallback(() => taskProjectChat(sessionId, deviceId), [sessionId, deviceId])
+export function useSessionProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+  const read = useCallback(() => sessionProjectChat(sessionId, deviceId), [sessionId, deviceId])
   return useSyncExternalStore(subscribeDeviceSessions, read)
 }
 
-function taskProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
+function sessionProjectChat(sessionId: string | null | undefined, deviceId?: string | null): string | null {
   if (!sessionId) return null
   const devices = directoryDevices()
   const listed = listedSession(deviceId ? devices.filter((device) => device.device_id === deviceId) : devices, liveDeviceSessions(), sessionId)

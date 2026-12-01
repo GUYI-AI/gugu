@@ -1,14 +1,14 @@
-import type { TaskPageEvent, TaskPageHost, TaskPagePresentation } from '@shared/extensions/task-page-protocol';
-import type { TaskPageFileRef } from '@shared/extensions/task-page-files';
+import type { SessionAppPageEvent, SessionAppPageHost, SessionAppPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPageFileRef } from '@shared/extensions/task-page-files';
 
 type Message = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 type Lease = { id?: string; closed?: string; messages: Set<Message>; closures: Set<(reason: string) => void>;
-  presentations: Set<(value: TaskPagePresentation | null) => void>; presentationVersion: number; presentation?: TaskPagePresentation | null };
+  presentations: Set<(value: SessionAppPagePresentation | null) => void>; presentationVersion: number; presentation?: SessionAppPagePresentation | null };
 
 const describe = (error: unknown) => error instanceof Error ? error.message : String(error);
-const reporter = (host: TaskPageHost) => (what: string, error: unknown) => void host.reportError?.(`${what}: ${describe(error)}`);
+const reporter = (host: SessionAppPageHost) => (what: string, error: unknown) => void host.reportError?.(`${what}: ${describe(error)}`);
 
-function tellPresentation(page: Lease, value: TaskPagePresentation | null, report: (what: string, error: unknown) => void): void {
+function tellPresentation(page: Lease, value: SessionAppPagePresentation | null, report: (what: string, error: unknown) => void): void {
   page.presentation = value; page.presentationVersion++;
   for (const listener of page.presentations) {
     try { listener(value); } catch (error) { report('App page presentation listener failed', error); }
@@ -16,7 +16,7 @@ function tellPresentation(page: Lease, value: TaskPagePresentation | null, repor
 }
 
 /** One opaque host lease, with App-local protocol adaptation left to the caller. */
-export function taskPagesApi(host: TaskPageHost) {
+export function taskPagesApi(host: SessionAppPageHost) {
   const pages = new Map<string, Lease>();
   const report = reporter(host);
   const finish = (watchId: string, reason: string) => {
@@ -29,7 +29,7 @@ export function taskPagesApi(host: TaskPageHost) {
     page.messages.clear();
     pages.delete(watchId);
   };
-  host.onTaskPage!((event: TaskPageEvent) => {
+  host.onTaskPage!((event: SessionAppPageEvent) => {
     const page = pages.get(event.watchId);
     if (!page || page.closed) return;
     if (event.type === 'closed') { finish(event.watchId, event.reason); return; }
@@ -65,14 +65,14 @@ export function taskPagesApi(host: TaskPageHost) {
             // An event received while this snapshot was in flight is newer than its reply.
             return page.presentationVersion !== version ? page.presentation ?? null : value;
           },
-          async filePayloads(refs: readonly TaskPageFileRef[]) {
+          async filePayloads(refs: readonly SessionAppPageFileRef[]) {
             if (page.closed) throw new Error(page.closed);
             if (!host.pages!.filePayloads) throw new Error('This host cannot read task file payloads');
             const value = await host.pages!.filePayloads({ id: leased.id, refs });
             if (page.closed) throw new Error(page.closed);
             return value;
           },
-          onPresentation(listener: (value: TaskPagePresentation | null) => void) {
+          onPresentation(listener: (value: SessionAppPagePresentation | null) => void) {
             if (!page.closed) page.presentations.add(listener);
             return () => { page.presentations.delete(listener); };
           },
@@ -103,7 +103,7 @@ export function taskPagesApi(host: TaskPageHost) {
 }
 
 /** Native input stays with the real page; the App's element only supplies a clipped viewport. */
-export async function mountTaskPage(host: TaskPageHost, element: HTMLElement, id: string, options: { error?(error: unknown): void } = {}) {
+export async function mountTaskPage(host: SessionAppPageHost, element: HTMLElement, id: string, options: { error?(error: unknown): void } = {}) {
   let closed = false, closing: Promise<void> | undefined;
   let pending: { x: number; y: number; width: number; height: number } | undefined;
   let updating: Promise<void> | undefined;

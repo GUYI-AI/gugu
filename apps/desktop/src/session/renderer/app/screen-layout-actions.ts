@@ -757,8 +757,8 @@ export function resolveBlockDrop(x: number, y: number, content: ScreenBlockConte
         ? (frame ? paneExtent(removePane(screenLayout.layout, from), blockId, axis, frame[axis]) ?? 0 : 0)
         : rect[axis];
       const splittable = available >= blockMinExtent(blockId, axis) + contentMinExtent(content, axis) + 1;
-      const taskInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
-      if ((distance[edge] <= EDGE_SHARE || taskInChat) && splittable) return { blockId, edge };
+      const sessionInChat = content.kind === 'session' && screenLayout.blocks.get(blockId)?.kind === 'chat';
+      if ((distance[edge] <= EDGE_SHARE || sessionInChat) && splittable) return { blockId, edge };
     }
     return content.kind === 'app' ? paneDropAt(x, y, blockId, content.tabKind) : null;
   }

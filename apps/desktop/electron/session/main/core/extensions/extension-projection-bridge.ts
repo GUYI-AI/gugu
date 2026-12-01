@@ -314,8 +314,8 @@ export const extensionProjections = new ExtensionProjectionBridge((id) => {
   service.get(id);
   if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App program access was revoked');
 }, async sessionId => {
-  const { projectionTaskProject } = await import('./projection-task');
-  return projectionTaskProject(sessionId);
+  const { projectionSessionProject } = await import('./projection-task');
+  return projectionSessionProject(sessionId);
 });
 
 // These hooks run synchronously, before another input can be admitted; a round finishing is not a task ending.

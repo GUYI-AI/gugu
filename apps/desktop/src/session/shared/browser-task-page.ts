@@ -1,11 +1,11 @@
 import { isBrowserAnnotationQuery, type BrowserAnnotationQuery, type BrowserAnnotationInspection } from './browser-annotation';
-export type TaskPageControlResult = BrowserAnnotationInspection | void;
+export type SessionAppPageControlResult = BrowserAnnotationInspection | void;
 /**
  * #1607 node 5 — a task's browser page that lives on another of the person's computers (a Gugu server's headless
  * Chromium), shown in this session's browser tab with the same toolbar as a page on this computer: what that toolbar
  * shows, and what the person can do from it.
  */
-export type TaskPageState = {
+export type SessionAppPageState = {
   url: string;
   title: string;
   isLoading: boolean;
@@ -13,7 +13,7 @@ export type TaskPageState = {
   canGoForward: boolean;
 };
 
-export type TaskPageControl =
+export type SessionAppPageControl =
   | { action: 'annotate'; query: BrowserAnnotationQuery; capture: boolean }
   | { action: 'navigate'; url: string }
   | { action: 'back' | 'forward' | 'reload' | 'stop' }
@@ -24,7 +24,7 @@ const ACTIONS = new Set(['navigate', 'back', 'forward', 'reload', 'stop', 'resiz
 const size = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 
 /** A control as it arrives from another computer; null when it is not one. */
-export function readTaskPageControl(value: unknown): TaskPageControl | null {
+export function readSessionAppPageControl(value: unknown): SessionAppPageControl | null {
   if (!value || typeof value !== 'object') return null;
   const body = value as Record<string, unknown>;
   if (typeof body.action !== 'string' || !ACTIONS.has(body.action)) return null;

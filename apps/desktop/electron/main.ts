@@ -44,7 +44,7 @@ import { rendererImagePreview, rendererScaleImage } from './imagePreview'
 import { createNativeFileHost, registerNativeFileIpc } from './nativeFileHost'
 import { registerExternalImportIpc } from './external-import/ipc'
 import { uploadSessionFiles } from '@gugu/core/local/agent/sessionFileHandoff'
-import { writeTaskCopy } from './projectFilePublication'
+import { writeSessionCopy } from './projectFilePublication'
 import { resourceMonitorWindow } from './resource-monitor-window'
 import { linkProjectDevice } from './session/main/core/projects/project-device-link'
 import { killAllMiseProcessesSync } from './session/main/core/dependencies/mise-process'
@@ -172,7 +172,7 @@ import { handOffLegacyWechat } from './wechat/handoff'
 import { LegacyWechatStore } from './wechat/store'
 import { createDesktopDeviceCommandWakeSubscription } from './device-command-wake'
 import { createDesktopOwnedAgentChangesSubscription, subscribeDesktopOwnerBroadcast } from './owned-agent-changes'
-import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
+import { createCloudSessionNameAdopter } from './sessionpage/cloud-task-names'
 import { createDesktopDeviceRpcSubscription, type OpenTopicPublisher } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
 import type { MessagePreviewHostDeps } from './session/main/core/session-timeline/preview-rpc'
@@ -1279,8 +1279,8 @@ async function onLocalAgentRosterRemoved(
       if (sessionId) {
         const emdash = loadEmdashBridge()
         if (!emdash) throw new Error('Task runtime is unavailable for confirmed identity removal')
-        const task = (await emdash.emdashSessionpageSessionFacts()).find(row => row.sessionId === sessionId)
-        if (task) await emdash.archiveSession(task.projectId, sessionId, { removeSocialIdentity: true }, receipt)
+        const facts = (await emdash.emdashSessionpageSessionFacts()).find(row => row.sessionId === sessionId)
+        if (facts) await emdash.archiveSession(facts.projectId, sessionId, { removeSocialIdentity: true }, receipt)
       }
     }
     return
@@ -2058,7 +2058,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
       warn: message => createLogger('device-runtime').warn({}, message),
     }),
     onOwnedAgentsChanged: async () => {
-      void adoptCloudTaskNames?.()
+      void adoptCloudSessionNames?.()
       try {
         const auth = await hostAuthProvider.getAuth()
         if (auth?.accessToken && auth.userId) refreshAgentNamingFacts(auth)
@@ -2406,8 +2406,8 @@ subscribeBackendRecovered(resumeDeclaredUploads)
 const nativeFiles = createNativeFileHost({ root: remoteFileTempRoot, attachments: attachmentUploads,
   owner: async () => (await desktopAuthProvider().getAuth())?.userId ?? null,
   alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
-  local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { task: true, itemId: task.itemId } : {}) }),
-  taskCopy: (name, bytes, mimeType) => writeTaskCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
+  local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message, task) => desktopFiles.publish(chat, file, null, actor, undefined, { message, ...(task ? { session: true, itemId: task.itemId } : {}) }),
+  sessionCopy: (name, bytes, mimeType) => writeSessionCopy(join(resolveGuguHome(process.env), 'attachments'), name, bytes, mimeType), publication: async () => false,
   openPath: path => shell.openPath(path), published: directory => trackRemoteFileDirectory(remoteFileOpenDirectories, directory),
   stored: sha256 => desktopFiles.here(sha256),
   versions: { known: desktopFiles.knownVersion, sent: desktopFiles.recordSent, refused: desktopFiles.forgetFile },
@@ -2616,7 +2616,7 @@ ipcMain.handle('clipboard:write-text', async (_event, value: unknown) => {
 ipcMain.handle('notifications:show', (_event, params: unknown) => showAppNotification(params))
 // #5906 —— 登录态的变化是**事件**,设备 runtime 靠它当场重新确立 owner 边界 / 订上命令 wake / 登出时撤订阅。
 // 宿主不再有 2 秒一轮的 tick 去「碰巧发现」登录了;不通知的话,要等一个对账周期(30 s)设备才跟上。
-let adoptCloudTaskNames: (() => Promise<void>) | null = null
+let adoptCloudSessionNames: (() => Promise<void>) | null = null
 
 function humanAuthUserId(): string | null {
   return typeof pushedHumanAuth === 'object' ? pushedHumanAuth?.userId ?? null : null
@@ -2639,8 +2639,8 @@ function onHumanAuthSessionChanged(): void {
   externalImport?.ownerChanged()
   resumeDeclaredUploads()
   projectionDeviceRuntime.invalidate()
-  void emdashBridgeModule?.setTaskNameOwner(signedInAccountId())
-    .then(() => adoptCloudTaskNames?.())
+  void emdashBridgeModule?.setSessionNameOwner(signedInAccountId())
+    .then(() => adoptCloudSessionNames?.())
     .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
   void nativeFiles.ownerChanged(signedInAccountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
   void refreshElectronSupabaseAuth().catch((error: unknown) => {
@@ -4280,7 +4280,7 @@ ipcMain.handle('sessionpage:agent-context', async (_event, agentUserId: unknown)
   // 这里只答「映射到哪条会话」与平台恢复;这个 agent 的状态与审阅门 / 阻塞走按 agent 的流(agent-status-feed),
   // ❌ 在这里再读一遍 —— 同一件事两条通道就会给出两个答案。
   // `view` = 这条会话现在以哪种展示开(编程 / 通用):私聊头部的模式按钮把它排前、写「使用中」(#7167)。
-  if (!emdash) return { ...target, view: null, platformRecovery: null, projectionError: hostCopy().hostErrors.taskRuntimeUnavailable }
+  if (!emdash) return { ...target, view: null, platformRecovery: null, projectionError: hostCopy().hostErrors.sessionRuntimeUnavailable }
   try {
     const view = await emdash.emdashSessionView(target)
     return {
@@ -5281,7 +5281,7 @@ app.whenReady().then(async () => {
         deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
         deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
         home: () => app.getPath('userData'),
-        privateLogin: (sessionId, input) => emdash.serverTaskPrivateLogin(sessionId, input),
+        privateLogin: (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
       }))
     } else {
     emdash.installPasswordBetaHost({ window: () => mainWindow, account: async () => {
@@ -5349,8 +5349,8 @@ app.whenReady().then(async () => {
     })
     const sessionpageIdentityDeps = sessionpageIdentityHost.provisionDeps
     emdash.setSessionIdentityHost(sessionpageIdentityHost)
-    emdash.setTaskNamer({
-      defaultName: (provider, taken) => sessionpageIdentityHost.defaultTaskName(provider, taken),
+    emdash.setSessionNamer({
+      defaultName: (provider, taken) => sessionpageIdentityHost.defaultSessionName(provider, taken),
       // A task rename renames its agent: the shell's contacts re-read the published name.
       renameBound: async (sessionId, agentUserId, name, source) => {
         await sessionpageIdentityHost.renameBound(sessionId, agentUserId, name)
@@ -5359,20 +5359,20 @@ app.whenReady().then(async () => {
         sendUiEvent(MAIN_UI_EVENTS.ownedAgentRenamed, { agentUserId, displayName: name })
       },
     })
-    await emdash.setTaskNameOwner(signedInAccountId())
+    await emdash.setSessionNameOwner(signedInAccountId())
     // A name renamed offline is published once the backend answers this process again (no timer).
     let publishing: Promise<void> | null = null
-    const publishPendingTaskNames = () => {
+    const publishPendingSessionNames = () => {
       publishing ??= sessionpageIdentityHost.publishPendingNames()
         .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Publishing pending task names failed'))
         .finally(() => { publishing = null })
     }
-    onElectronCloudAnswer(() => { if (emdash.hasPendingTaskNames()) publishPendingTaskNames() })
-    publishPendingTaskNames()
+    onElectronCloudAnswer(() => { if (emdash.hasPendingSessionNames()) publishPendingSessionNames() })
+    publishPendingSessionNames()
     // Cloud names first (a rename on another device is a person's), then the one-time legacy names (0043).
     // Both need the projected roster, so they become available once the session host booted (below).
-    const adoptTaskNames = createCloudTaskNameAdopter({
-      adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacyTaskNames()).then(() => undefined),
+    const adoptSessionNames = createCloudSessionNameAdopter({
+      adopt: () => sessionpageIdentityHost.adoptCloudNames().then(() => emdash.adoptLegacySessionNames()).then(() => undefined),
       failed: (error) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting cloud task names failed'),
     })
     const nativeInbox = emdash.startNativeConversationInboxHost({
@@ -6405,7 +6405,7 @@ app.whenReady().then(async () => {
     platformCredentialsBoot = emdashBoot.catch(() => undefined)
     // Task names are projected during boot; adopting names (cloud, then the one-time legacy ones) follows it.
     void emdashBoot
-      .then(() => { adoptCloudTaskNames = adoptTaskNames; return adoptTaskNames() })
+      .then(() => { adoptCloudSessionNames = adoptSessionNames; return adoptSessionNames() })
       .catch((error: unknown) => createLogger('sessionpage/task-names').error({ error: String(error) }, 'Adopting task names failed'))
     refreshPlatformCredentials()
     // The resource monitor switch is also the agents' grant to read it (ResourceMonitorSettingsPage): a monitor that was

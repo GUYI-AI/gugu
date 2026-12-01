@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { liveWindowSourcesChanged } from './live-window-source-changes';
 import { log } from '@main/lib/logger';
 import { anySignal } from '@gugu/core/shared/anySignal';
-import type { TaskPageEvent, TaskPagePresentation } from '@shared/extensions/task-page-protocol';
+import type { SessionAppPageEvent, SessionAppPagePresentation } from '@shared/extensions/task-page-protocol';
 import type { PageProtocol } from '../browser/page-protocol';
 import { isSupportedBrowserNavigationUrl } from '../browser/browser-navigation';
 import { openExtensionProgramAccess } from './extension-program-access';
@@ -11,11 +11,11 @@ import { ownProgramResource } from './program-resource-lifetime';
 import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { ownAppPageResource } from './app-page-resources';
 import { pageProtocolMaintenance } from '../browser/page-protocol-maintenance';
-import type { TaskPageFilePayload } from '@shared/extensions/task-page-files';
+import type { SessionAppPageFilePayload } from '@shared/extensions/task-page-files';
 
-export type TaskPageRect = { x: number; y: number; width: number; height: number };
+export type SessionAppPageRect = { x: number; y: number; width: number; height: number };
 
-export interface TaskPageNative {
+export interface SessionAppPageNative {
   projectId: string;
   title: string;
   url: string;
@@ -23,15 +23,15 @@ export interface TaskPageNative {
   setActive(active: boolean): void;
   release(): void;
   cleanup?(): Promise<void>;
-  presentation?(): TaskPagePresentation | null;
-  onPresentation?(listener: (value: TaskPagePresentation | null) => void): () => void;
-  mount?(caller: BridgeCaller, rect: TaskPageRect): { layout(rect: TaskPageRect): void; close(): void };
+  presentation?(): SessionAppPagePresentation | null;
+  onPresentation?(listener: (value: SessionAppPagePresentation | null) => void): () => void;
+  mount?(caller: BridgeCaller, rect: SessionAppPageRect): { layout(rect: SessionAppPageRect): void; close(): void };
 }
 type RecordOfPage = {
   id: string; owner: number; extensionId: string; sessionId: string; watchId: string;
-  native: TaskPageNative; closed: boolean; active: number; lifetime: AbortController;
+  native: SessionAppPageNative; closed: boolean; active: number; lifetime: AbortController;
   access: ReturnType<typeof openExtensionProgramAccess>;
-  hear(event: TaskPageEvent): void;
+  hear(event: SessionAppPageEvent): void;
   listen(): void;
   off(): void;
   unmount?(): void;
@@ -39,18 +39,18 @@ type RecordOfPage = {
 };
 
 /** App-owned, task-scoped raw page leases. No browser tools or driver policy here. */
-export class ExtensionTaskPages {
+export class ExtensionSessionAppPages {
   private readonly pages = new Map<string, RecordOfPage>();
   private readonly owners = new Map<number, { live: boolean; controller: AbortController; pending: Set<Promise<void>>; release(): void }>();
-  private readonly taskEpochs = new Map<string, number>();
+  private readonly sessionEpochs = new Map<string, number>();
   private readonly deletedProjects = new Set<string>();
-  private readonly mounted = new Map<number, { id: string; layout(rect: TaskPageRect): void; close(): void }>();
+  private readonly mounted = new Map<number, { id: string; layout(rect: SessionAppPageRect): void; close(): void }>();
   private readonly closing = new Map<number, Set<Promise<void>>>();
 
   constructor(private readonly authorize: (extensionId: string) => void,
-    private readonly select: (input: { sessionId: string; url?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<TaskPageNative>,
+    private readonly select: (input: { sessionId: string; url?: string; signal: AbortSignal; lifetime: AbortSignal }) => Promise<SessionAppPageNative>,
     private readonly report: (error: unknown) => void = error => log.error('App task page cleanup failed', { error: error instanceof Error ? error.message : String(error) }),
-    private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<TaskPageFilePayload[]>) {}
+    private readonly files?: (caller: BridgeCaller, refs: unknown, signal: AbortSignal) => Promise<SessionAppPageFilePayload[]>) {}
 
   /** No acquisition or driver startup: describe existing, admitted leases of this task only. */
   describeSession(sessionId: string) {
@@ -111,19 +111,19 @@ export class ExtensionTaskPages {
     owner.pending.add(pending.promise);
     void pending.promise.catch(this.report);
     let cleanupFailure: unknown;
-    const epoch = this.taskEpochs.get(from.sessionId) ?? 0;
+    const epoch = this.sessionEpochs.get(from.sessionId) ?? 0;
     // A returned connection is the App/task's resource, not the acquiring call's.
     // Individual acquisition/commands still take that call's signal; stopping the
     // task revokes this independent resource scope without cancelling concurrent B when only A ends.
     const access = openExtensionProgramAccess(caller.extensionId, undefined, from.sessionId);
     const signal = anySignal([from.signal, access.signal, owner.controller.signal]);
-    let native: TaskPageNative | undefined;
+    let native: SessionAppPageNative | undefined;
     let admitted: RecordOfPage | undefined;
     try {
       signal.throwIfAborted();
       native = await this.select({ sessionId: from.sessionId, ...(args.url === undefined ? {} : { url: args.url as string }), signal, lifetime: access.signal });
       signal.throwIfAborted();
-      if (!owner.live || epoch !== (this.taskEpochs.get(from.sessionId) ?? 0) || this.deletedProjects.has(native.projectId)) {
+      if (!owner.live || epoch !== (this.sessionEpochs.get(from.sessionId) ?? 0) || this.deletedProjects.has(native.projectId)) {
         throw new Error('The task page owner changed while acquiring the page');
       }
       const page: RecordOfPage = {
@@ -147,7 +147,7 @@ export class ExtensionTaskPages {
       };
       offClose = native.protocol.onClose(reason => this.endFromNative(page, reason));
       if (page.closed) { page.off(); throw new Error('Task page closed during acquisition'); }
-      const showPresentation = (presentation: TaskPagePresentation | null) => {
+      const showPresentation = (presentation: SessionAppPagePresentation | null) => {
         if (page.closed || page.access.signal.aborted) return;
         try { page.hear({ watchId: page.watchId, type: 'presentation', presentation }); }
         catch (error) { this.report(error); }
@@ -219,14 +219,14 @@ export class ExtensionTaskPages {
       args.sessionId as string | undefined, page.access.signal);
   }
 
-  presentation(caller: BridgeCaller, args: Record<string, unknown>): TaskPagePresentation | null {
+  presentation(caller: BridgeCaller, args: Record<string, unknown>): SessionAppPagePresentation | null {
     if (Object.keys(args).length !== 1 || !Object.hasOwn(args, 'id')) throw new Error('A presentation query takes only its page lease');
     const page = this.resource(caller, args.id);
     if (!page.native.presentation) throw new Error('This host cannot measure a task page presentation');
     return page.native.presentation();
   }
 
-  async filePayloads(caller: BridgeCaller, args: Record<string, unknown>): Promise<TaskPageFilePayload[]> {
+  async filePayloads(caller: BridgeCaller, args: Record<string, unknown>): Promise<SessionAppPageFilePayload[]> {
     const page = this.own(caller, args.id);
     if (Object.keys(args).length !== 2 || !Object.hasOwn(args, 'id') || !Object.hasOwn(args, 'refs')) throw new Error('File payloads take only a page lease and file cards');
     if (!this.files) throw new Error('This host cannot read task file payloads');
@@ -251,7 +251,7 @@ export class ExtensionTaskPages {
     const page = typeof args.id === 'string' ? this.pages.get(args.id) : undefined;
     if (!page || page.closed || page.extensionId !== caller.extensionId || page.sessionId !== workspaceSession(caller.binding)) throw new Error('This page is not in the App task');
     page.access.signal.throwIfAborted();
-    const rect = args.rect as TaskPageRect | undefined;
+    const rect = args.rect as SessionAppPageRect | undefined;
     if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || rect.width < 0 || rect.height < 0) throw new Error('Invalid task page rectangle');
     const current = this.mounted.get(caller.pageId);
     if (current?.id === page.id) { current.layout(rect); return; }
@@ -259,7 +259,7 @@ export class ExtensionTaskPages {
     if (!page.native.mount) throw new Error('This host cannot mount a native task page');
     const native = page.native.mount(caller, rect);
     let box = rect, closed = false, off = () => {};
-    const handle = { id: page.id, layout: (next: TaskPageRect) => { box = next; native.layout(next); }, close: () => {
+    const handle = { id: page.id, layout: (next: SessionAppPageRect) => { box = next; native.layout(next); }, close: () => {
       if (closed) return; closed = true; off();
       if (this.mounted.get(caller.pageId) === handle) this.mounted.delete(caller.pageId);
       if (page.unmount === handle.close) delete page.unmount;
@@ -326,7 +326,7 @@ export class ExtensionTaskPages {
   }
 
   closeScope(scope: { sessionId: string } | { projectId: string }): void {
-    if ('sessionId' in scope) this.taskEpochs.set(scope.sessionId, (this.taskEpochs.get(scope.sessionId) ?? 0) + 1);
+    if ('sessionId' in scope) this.sessionEpochs.set(scope.sessionId, (this.sessionEpochs.get(scope.sessionId) ?? 0) + 1);
     else this.deletedProjects.add(scope.projectId);
     for (const page of [...this.pages.values()]) {
       if ('sessionId' in scope ? page.sessionId === scope.sessionId : page.native.projectId === scope.projectId) this.endFromNative(page, 'Task page ended');

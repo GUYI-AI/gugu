@@ -60,14 +60,14 @@ function WorkLedgerReader({ ownerId, assistantId, readiness }: { ownerId: string
   const directory = readIdentityDirectoryBridge()
   const identities = useSyncExternalStore(directory?.subscribe ?? noop, () => directory?.getSnapshot() ?? null)
   const [now, setNow] = useState(() => Date.now())
-  const tasks = read.state === 'loading' ? [] : read.data
-  const { rows, namingUntil } = pushedRowsOf(tasks, (agentId) => identities?.[agentId]?.created_at ?? undefined, now)
+  const sessions = read.state === 'loading' ? [] : read.data
+  const { rows, namingUntil } = pushedRowsOf(sessions, (agentId) => identities?.[agentId]?.created_at ?? undefined, now)
   const state = ledgerStateOf(read)
-  const latest = useRef(tasks)
-  latest.current = tasks
+  const latest = useRef(sessions)
+  latest.current = sessions
 
   // The task agents' identities say when each was made: what "naming…" is measured from (`AssistantTaskName`).
-  const agents = JSON.stringify([...new Set(tasks.flatMap((task) => (task.agentId ? [task.agentId] : [])))].sort())
+  const agents = JSON.stringify([...new Set(sessions.flatMap((session) => (session.agentId ? [session.agentId] : [])))].sort())
   useEffect(() => {
     const missing = (JSON.parse(agents) as string[]).filter((id) => !directory?.getSnapshot()?.[id])
     if (missing.length > 0) directory?.ensure(missing)
@@ -84,8 +84,8 @@ function WorkLedgerReader({ ownerId, assistantId, readiness }: { ownerId: string
       ownerId,
       assistantId,
       open: (workId, sessionId) => {
-        const task = latest.current.find((candidate) => candidate.workId === workId && candidate.id === sessionId)
-        return task ? { ...assistantPanelTaskChat({ assistantId }, task), workId: task.workId } : null
+        const session = latest.current.find((candidate) => candidate.workId === workId && candidate.id === sessionId)
+        return session ? { ...assistantPanelTaskChat({ assistantId }, session), workId: session.workId } : null
       },
     })
     return () => setAppWorkRows(null)

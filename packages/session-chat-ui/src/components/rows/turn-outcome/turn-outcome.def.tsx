@@ -239,8 +239,8 @@ function outcomeLaneLayout(data: TurnOutcomeItem, ctx: MeasureCtx) {
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refused?.action) actions.push(actionWidth(refused.action.label));
-  if (outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneTask
-    && commands.canRetryPhoneTask?.(outcome.phoneInterruption.jobId) !== false) actions.push(actionWidth(t('transcript.retryPhoneTask')));
+  if (outcome.kind === 'error' && outcome.phoneInterruption?.retryable && commands?.onRetryPhoneSession
+    && commands.canRetryPhoneSession?.(outcome.phoneInterruption.jobId) !== false) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (outcome.kind === 'cancelled' && outcome.reason !== 'interrupted_for_message') {
     if (commands?.onContinueTurn) actions.push(actionWidth(t('transcript.continueTurn'), true));
     actions.push(actionWidth(t('transcript.discardTurn')));
@@ -307,9 +307,9 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
     const retryablePhone = () => {
-      const outcome = props.data.outcome, go = commands().onRetryPhoneTask;
+      const outcome = props.data.outcome, go = commands().onRetryPhoneSession;
       const target = outcome.kind === 'error' ? outcome.phoneInterruption : null;
-      return target?.retryable && go && commands().canRetryPhoneTask?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
+      return target?.retryable && go && commands().canRetryPhoneSession?.(target.jobId) !== false ? { jobId: target.jobId, go } : null;
     };
 
     /**

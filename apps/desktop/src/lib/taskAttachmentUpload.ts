@@ -19,7 +19,7 @@ export async function attachmentSha256(bytes: ArrayBuffer): Promise<string> {
 }
 
 /** The context belongs to one selected representation and survives ordinary retries. */
-export async function resumeTaskAttachment(input: {
+export async function resumeSessionAttachment(input: {
   source: Blob; itemId: string; name: string; scope: string; context: AttachmentUploadContext;
   transport: AttachmentUploadTransport; signal?: AbortSignal;
   onProgress?: (received: number, total: number) => void;

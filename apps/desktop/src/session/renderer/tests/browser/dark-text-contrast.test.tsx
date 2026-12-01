@@ -112,7 +112,7 @@ describe('dark informational text contrast (#916)', () => {
       scheduler: { chat_id: 'group', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-29T10:00:00Z' },
       humans: [{ id: 'owner', role: 'owner', type: 'human', account_status: null }],
       agents: [{ id: 'helper', role: 'member', type: 'agent', account_status: 'active', client: 'Codex', model_source: null, tools: [], permission_scope: null, current_task_id: null, current_task_title: null, last_action: null, last_active_at: null, listen_mode: 'active' }],
-      tasks: [],
+      sessions: [],
     };
     setAgentModelNameOverride('helper', 'Test model');
     await renderWithAppProviders(harness, createNode(MemberListPanel, {
@@ -135,7 +135,7 @@ describe('dark informational text contrast (#916)', () => {
       room: { snapshot: {
         scheduler: { chat_id: 'group', paused: false, queue_count: 0, blocked_count: 0, summary: null, updated_at: '2026-10-29T10:00:00Z' },
         humans: ['one', 'two', 'three', 'four'].map(id => ({ id, role: 'member' as const, type: 'human' as const, account_status: null })),
-        agents: [], tasks: [],
+        agents: [], sessions: [],
       }, settings: null, onReload: vi.fn(async () => {}) },
       onSearch: vi.fn(), onOpenFolder: vi.fn(),
       onOpenInfo: vi.fn(), onCloseInfo: vi.fn(), onToggleHeaderMenu: vi.fn(), onCloseHeaderMenu: vi.fn(),

@@ -36,7 +36,7 @@ const DIR_CONCURRENCY = 16;
  * 拿它当身份键会让同一件事在恢复前后各算一次(历史直接翻倍)。序号只由「这份文件从头数到这里」
  * 决定，同一份文件读多少遍都一样;续读时随续读点装回去，接着数。
  */
-type Child = { id: string; name: string; callId: string; task?: string; model?: string };
+type Child = { id: string; name: string; callId: string; session?: string; model?: string };
 type Ordinals = {
   turn: number; item: number; userSeen: boolean; calls: Record<string, Record<string, unknown>>; children: Record<string, Child>;
   /** The previous line on the chain, and the turns still in the thread: each turn's first line and the line before it. */
@@ -131,7 +131,7 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
         const input = ordinals.calls[item.id] ?? {};
         const child = ordinals.children[item.threadId] ?? {
           id: item.threadId, name: item.name, callId: item.id,
-          ...(typeof input.message === 'string' ? { task: input.message } : {}),
+          ...(typeof input.message === 'string' ? { session: input.message } : {}),
           ...(typeof input.model === 'string' ? { model: input.model } : {}),
         };
         const first = !ordinals.children[item.threadId];
@@ -147,11 +147,11 @@ export function createCodexJsonlSource(locator: SessionRecordLocator, options?: 
         return [{ key: `${key}#0`, at, event: {
           kind: 'subagent', toolCallId: child.id, subagentSessionId: child.id,
           ...(child.name ? { title: child.name } : {}),
-          ...((child.task ?? child.name) ? { inputSummary: child.task ?? child.name } : {}),
+          ...((child.session ?? child.name) ? { inputSummary: child.session ?? child.name } : {}),
           status: 'completed', parentToolCallId: null, canCancel: false, background: true,
           ...(child.model ? { model: child.model } : {}),
           ...(child.callId ? { agentToolUseId: child.callId } : {}),
-          ...(child.task ? { rawInput: child.task } : {}),
+          ...(child.session ? { rawInput: child.session } : {}),
         } }, ...done];
       }
       const answer = finalAnswer(record, ordinals.children);

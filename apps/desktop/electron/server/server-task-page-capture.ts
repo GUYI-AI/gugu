@@ -1,5 +1,5 @@
 import { browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-import type { TaskPageScreenFrame } from './server-task-browser';
+import type { SessionAppPageScreenFrame } from './server-task-browser';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 type Viewport = { frame: string; loader: string; width: number; height: number; x: number; y: number; scale: number };
@@ -22,7 +22,7 @@ async function viewport(send: Send): Promise<Viewport> {
  * Chromium versions without a monotonic screencast timestamp use the same page/session and capture API.
  * One capture is in flight across stop/start; late results cannot publish into a new viewing generation.
  */
-export class TaskPageCapture {
+export class SessionAppPageCapture {
   private generation = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private tail: Promise<void> = Promise.resolve();
@@ -31,7 +31,7 @@ export class TaskPageCapture {
   constructor(private readonly send: Send, private readonly feedback: BrowserPageFeedback,
     private readonly available: () => boolean, private readonly failed: (error: unknown) => void) {}
 
-  async start(publish: (frame: TaskPageScreenFrame) => void): Promise<void> {
+  async start(publish: (frame: SessionAppPageScreenFrame) => void): Promise<void> {
     this.stop();
     const generation = this.generation;
     const live = () => generation === this.generation && this.available();

@@ -81,7 +81,7 @@ export async function releaseProjectWorkspace(projectId: string, workspaceId: st
 }
 
 /** Read/write an assistant directory without registering it as a project or a user-added folder. */
-export async function acquireTaskDirectory(projectId: string, directory: string) {
+export async function acquireSessionDirectory(projectId: string, directory: string) {
   if (!isImplicitSessionHomeProjectId(projectId)) throw new Error('A task workspace is required');
   const { workspaceId, path } = await resolveAssistantSessionWorkspace(directory);
   const opened = await openProject(projectId);

@@ -7,7 +7,7 @@ vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where:
 vi.mock('@main/db/schema', () => ({ sessions: { id: 'id' } }))
 vi.mock('drizzle-orm', () => ({ eq: () => true }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/task-name', () => ({
-  boundTaskName: () => state.bound, knownTaskName: () => state.title,
+  boundSessionName: () => state.bound, knownSessionName: () => state.title,
 }))
 import { passwordRequestPresentation } from '../../../../apps/desktop/electron/session/main/core/sessions/password-beta-presentation'
 

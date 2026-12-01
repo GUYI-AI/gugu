@@ -93,7 +93,7 @@ export type ChatSessionState = {
    * 此刻还在跑的后台任务(宿主按花名册算好、滤掉人按过 × 的);没有就给空的。
    * 转录把它画成列表末尾的一行,见 `BackgroundTasksItem`。
    */
-  setBackgroundTasks(tasks: BackgroundTasks): void;
+  setBackgroundTasks(sessions: BackgroundTasks): void;
   setDeliveredMessages(messages: ReadonlyMap<string, DeliveryMessagePresentation>): void;
   /** The host's drawn size of one sent message's MessageBody slot (`onMessageBodyMount`); rows re-measure with it. */
   setBodySize(messageId: string, size: BodySize): void;

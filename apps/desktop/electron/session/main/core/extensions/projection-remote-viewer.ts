@@ -3,7 +3,7 @@ import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { ProjectionInputFailure } from './extension-projections';
-import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-task-page';
 import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC, type ProjectionRemotePacketEvent, type ProjectionRemotePageStateEvent } from './projection-remote-host';
 
 /**
@@ -18,7 +18,7 @@ let caller: ProjectionRemoteCaller | null = null;
 /** Installed by the main process with its cross-machine requester; its events come back through `projectionRemoteEvent`. */
 export function setProjectionRemoteCaller(next: ProjectionRemoteCaller | null): void { caller = next; }
 
-const watches = new Map<string, { deviceId: string; deliver(packet: ProjectionHostPacket): void; state?(state: TaskPageState): void }>();
+const watches = new Map<string, { deviceId: string; deliver(packet: ProjectionHostPacket): void; state?(state: SessionAppPageState): void }>();
 
 /**
  * A push from another machine, as the device requester hands it over: still in its broadcast envelope (`{ type: 'broadcast',
@@ -53,8 +53,8 @@ export async function watchRemoteProjection(
   input: ({ app: string; version: string; session: string; source: string } | { session: string; page: true }) & { presentation?: 1 },
   deliver: (packet: ProjectionHostPacket) => void,
   /** A task page's toolbar state, as it changes there. */
-  state?: (state: TaskPageState) => void,
-): Promise<{ receive(packet: unknown): Promise<void>; control(control: TaskPageControl): Promise<TaskPageControlResult>; close(): void }> {
+  state?: (state: SessionAppPageState) => void,
+): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void }> {
   const watch = randomUUID();
   let closed = false;
   // Registered before asking: the first picture can arrive before the answer.
@@ -82,7 +82,7 @@ export async function watchRemoteProjection(
     async control(control) {
       if (closed) throw new Error('Projection viewer is closed');
       const result = await ask(deviceId, PROJECTION_REMOTE_RPC.control, { watch, control }, 30_000);
-      return result.inspection as TaskPageControlResult;
+      return result.inspection as SessionAppPageControlResult;
     },
     close() {
       if (closed) return;

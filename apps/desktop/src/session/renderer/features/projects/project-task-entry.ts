@@ -11,7 +11,7 @@ import { carryRunMachine } from './components/main-panel/project-run-machine';
  * 还没有消息时项目块就是项目首页,那个框本来就是新任务。
  * `machine`:人在这之前选好的机器(设备 id),项目块里先选它;❌ 记上账号 —— 在它上面真建了任务才记。
  */
-export function prepareProjectTask(projectId: string, carryFrom?: string, machine?: string): void {
+export function prepareProjectSession(projectId: string, carryFrom?: string, machine?: string): void {
   if (carryFrom) composerDrafts.moveToEmpty(carryFrom, projectDraftKey(projectId));
   if (machine) carryRunMachine(sidebarStore.rowProjectIdOf(projectId), machine);
   const chatId = accountProjectsStore.projectOfLocal(projectId)?.chatId;

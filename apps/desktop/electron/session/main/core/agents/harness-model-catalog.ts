@@ -607,7 +607,7 @@ async function ensureCatalog(
   const running = inFlight.get(key);
   if (running) return running;
 
-  const task = (async () => {
+  const session = (async () => {
     // @@@catalog-probe-no-spin (#7649):抛出也要缓存终态,否则 lookup 永远返回 unknown 并反复探测。
     // 原因码由界面按当前语言呈现,异常细节只进日志。
     let state: HarnessCatalogState;
@@ -636,8 +636,8 @@ async function ensureCatalog(
     preparation.delete(key);
     inFlight.delete(key);
   });
-  inFlight.set(key, task);
-  return task;
+  inFlight.set(key, session);
+  return session;
 }
 
 export async function getHarnessModelCatalog(

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { resumeTaskAttachment, type AttachmentUploadContext, type AttachmentUploadTransport } from '../../../../apps/desktop/src/lib/taskAttachmentUpload';
+import { resumeSessionAttachment, type AttachmentUploadContext, type AttachmentUploadTransport } from '../../../../apps/desktop/src/lib/taskAttachmentUpload';
 
 function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 function rig() {
@@ -19,7 +19,7 @@ it('joins an already-started block when preparing a later block fails', async ()
   r.context.source = bad;
   r.context.spec = { uploadId: 'upload-1234', itemId: r.input.itemId, name: r.input.name, size: 4, sha256: 'a'.repeat(64) };
   let ended = false;
-  const uploading = resumeTaskAttachment(r.input).catch(error => { ended = true; return error; });
+  const uploading = resumeSessionAttachment(r.input).catch(error => { ended = true; return error; });
   await vi.waitFor(() => expect(r.transport.write).toHaveBeenCalledTimes(1));
   await Promise.resolve(); await Promise.resolve();
   const endedBeforeBlock = ended;
@@ -31,10 +31,10 @@ it('joins an already-started block when preparing a later block fails', async ()
 it('restarts a cancelled partial upload on the next retry', async () => {
   const r = rig(), controller = new AbortController();
   r.transport.write = vi.fn(async chunk => { controller.abort(new Error('cancelled')); return r.state(chunk.offset + 2); });
-  await expect(resumeTaskAttachment({ ...r.input, signal: controller.signal })).rejects.toThrow('cancelled');
+  await expect(resumeSessionAttachment({ ...r.input, signal: controller.signal })).rejects.toThrow('cancelled');
   const prior = r.context.spec?.uploadId;
   r.transport.write = vi.fn(async chunk => r.state(chunk.offset + 2));
-  expect(await resumeTaskAttachment(r.input)).toBe(r.state().workspacePath);
+  expect(await resumeSessionAttachment(r.input)).toBe(r.state().workspacePath);
   expect(r.context.spec?.uploadId).not.toBe(prior);
   expect(r.transport.begin).toHaveBeenCalledTimes(2);
   expect(r.transport.status).not.toHaveBeenCalled();
@@ -42,16 +42,16 @@ it('restarts a cancelled partial upload on the next retry', async () => {
 
 it('refuses an incomplete committed receipt before returning its path', async () => {
   const r = rig(); r.transport.begin = vi.fn(async () => r.state(1, true));
-  await expect(resumeTaskAttachment(r.input)).rejects.toThrow('acknowledgement');
+  await expect(resumeSessionAttachment(r.input)).rejects.toThrow('acknowledgement');
 });
 
 it('retries the same upload after a transient block failure', async () => {
   const r = rig(); r.transport.write = vi.fn(async () => { throw new Error('connection lost'); });
-  await expect(resumeTaskAttachment(r.input)).rejects.toThrow('connection lost');
+  await expect(resumeSessionAttachment(r.input)).rejects.toThrow('connection lost');
   const prior = r.context.spec?.uploadId;
   r.transport.status = vi.fn(async () => r.state(2));
   r.transport.write = vi.fn(async chunk => r.state(chunk.offset + 2));
-  expect(await resumeTaskAttachment(r.input)).toBe(r.state().workspacePath);
+  expect(await resumeSessionAttachment(r.input)).toBe(r.state().workspacePath);
   expect(r.context.spec?.uploadId).toBe(prior);
   expect(r.transport.write).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ offset: 2 }));
 });

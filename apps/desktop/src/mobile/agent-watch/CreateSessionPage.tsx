@@ -54,7 +54,7 @@ import { creationAttachmentPorts } from './create-attachment-rpc'
 import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { completeAttachmentCreation, readAttachmentCreation, readAttachmentCreationDevice, submitAttachmentCreation } from './create-attachment-submission'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
-import { usePhoneProjectTaskFolder } from '../chat/usePhoneProjectTaskFolder'
+import { usePhoneProjectSessionFolder } from '../chat/usePhoneProjectTaskFolder'
 import '../../components/session-watch/task-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import {
@@ -132,23 +132,23 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
   const { machine: machineId, pick } = useProjectRunMachine(runKey, runCandidates(rows, project), project?.chatId)
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, taskGroup?.chatId) : null
   const submittedDeviceId = draftKey ? readAttachmentCreationDevice(draftKey) : null
-  const projectTask = usePhoneProjectTaskFolder(taskGroup?.chatId)
-  const machine = projectTask ? projectTask.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
+  const projectSession = usePhoneProjectSessionFolder(taskGroup?.chatId)
+  const machine = projectSession ? projectSession.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
   const previousMachine = useRef<typeof machine>(undefined)
   const previousOwner = useRef(ownerId)
   if (previousOwner.current !== ownerId) { previousOwner.current = ownerId; previousMachine.current = undefined }
   if (machine) previousMachine.current = machine
   const editingMachine = machine ?? (submittedDeviceId && previousMachine.current?.device.device_id !== submittedDeviceId ? undefined : previousMachine.current)
-  const targetMachines = projectTask ? (machine ? [machine] : []) : rows
+  const targetMachines = projectSession ? (machine ? [machine] : []) : rows
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget projects={projects} project={project} onProject={setProjectKey} machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${taskGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} projectTask={projectTask?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
+      busy={busy} configuration={configuration} projectSession={projectSession?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
   )
 
   if (!editingMachine) {
     if (inSheet) return <div className="gg-aw gg-phone-group-agent-form">
-      {target(false)}{projectTask ? projectTask.overlay : <PhoneHostSetupEntry />}
+      {target(false)}{projectSession ? projectSession.overlay : <PhoneHostSetupEntry />}
     </div>
     return (
       <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
@@ -161,15 +161,15 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
       key={ownerId ?? 'signed-out'}
       device={editingMachine.device}
       projectId={machine?.localProjectId ?? null}
-      targetAvailable={!!machine && (!projectTask || machine.available)}
-      cwd={projectTask?.machine?.path ?? undefined}
+      targetAvailable={!!machine && (!projectSession || machine.available)}
+      cwd={projectSession?.machine?.path ?? undefined}
       draftKey={draftKey}
-      overlay={projectTask?.overlay}
+      overlay={projectSession?.overlay}
       target={target}
       taskGroup={taskGroup}
       onBack={onBack}
       onCreated={(...created) => {
-        rememberRunMachine(projectTask ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
+        rememberRunMachine(projectSession ? taskGroup?.chatId : project?.chatId, editingMachine.device.device_id)
         onCreated(editingMachine.device, ...created)
       }}
     />

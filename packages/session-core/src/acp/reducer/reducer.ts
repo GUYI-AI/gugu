@@ -542,7 +542,7 @@ function reduceSubagentStream(
   }
 }
 
-function resolveTaskNotification(
+function resolveSessionNotification(
   event: Extract<NormalizedEvent, { kind: 'subagent_done' }>,
   agents: readonly AgentState[],
   t: TranscriptSlice
@@ -1119,7 +1119,7 @@ function reduceState(s: ParserState, input: ReducerInput, deps: ReducerDeps): Pa
   //   · 谁也对不上 → 不是我们知道的任务,丢弃,❌ 编一行。
   let resolvedEvent: typeof event = event;
   if (event.kind === 'subagent_done') {
-    const target = resolveTaskNotification(event, agents, t);
+    const target = resolveSessionNotification(event, agents, t);
     if (target === null) return s;
     resolvedEvent = target;
   }

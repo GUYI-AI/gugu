@@ -69,12 +69,12 @@ function parseToolCompletion(body: Record<string, unknown>): CanonicalHookEvent 
 const NOT_WORKING_BACKGROUND_TYPES = new Set(['monitor', 'teammate']);
 
 function readStopSelfDrivenWork(body: Record<string, unknown>): { backgroundTasks?: number; scheduledTasks?: number } {
-  const tasks = body.background_tasks;
+  const sessions = body.background_tasks;
   const crons = body.session_crons;
-  if (tasks !== undefined && !Array.isArray(tasks)) throw new Error('claude Stop hook background_tasks is not an array');
+  if (sessions !== undefined && !Array.isArray(sessions)) throw new Error('claude Stop hook background_tasks is not an array');
   if (crons !== undefined && !Array.isArray(crons)) throw new Error('claude Stop hook session_crons is not an array');
-  const types = tasks?.map((task) => {
-    const type = (task as { type?: unknown } | null)?.type;
+  const types = sessions?.map((session) => {
+    const type = (session as { type?: unknown } | null)?.type;
     if (typeof type !== 'string') throw new Error('claude Stop hook background task carries no type');
     return type;
   });

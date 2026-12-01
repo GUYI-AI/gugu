@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  root: '', oldTasks: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
+  root: '', oldSessions: false, kv: new Map<string, unknown>(), markers: new Map<string, unknown>(),
   importHome: vi.fn(), diff: vi.fn(), reimport: vi.fn(), probe: vi.fn(), report: vi.fn(), prepare: undefined as undefined | ((id: string) => Promise<void>),
 }));
 vi.mock('@gugu/session-plugins/agents', () => ({
@@ -31,7 +31,7 @@ vi.mock('@gugu/session-core/agents/plugins/helpers', () => ({
   checkAgentHomeImportSpace: async () => {},
 }));
 vi.mock('@main/app/app-scope', () => ({ appScope: { add: vi.fn() } }));
-vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldTasks ? [{ id: 'old' }] : [] }) }) }) }) } }));
+vi.mock('@main/db/client', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => ({ all: () => state.oldSessions ? [{ id: 'old' }] : [] }) }) }) }) } }));
 vi.mock('@main/db/schema', () => ({ sessions: {} }));
 vi.mock('@main/db/kv', () => ({ KV: class {
   async get(key: string) { return state.kv.get(key) ?? null; }
@@ -47,7 +47,7 @@ vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeo
 vi.mock('../../../../error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
 
 beforeEach(async () => {
-  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldTasks = false; vi.clearAllMocks();
+  vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldSessions = false; vi.clearAllMocks();
   state.probe.mockResolvedValue(undefined);
   state.root = await mkdtemp(join(tmpdir(), 'gugu-first-install-'));
   state.importHome.mockImplementation(async ({ providerId }) => {
@@ -96,7 +96,7 @@ it('leaves upgrade automatic imports in place and never offers the first-install
 });
 
 it('treats an old task database as an upgrade even without the earlier profile record', async () => {
-  state.oldTasks = true;
+  state.oldSessions = true;
   const api = await import('./agent-homes');
   api.initializeAgentHomeUpgrade(false);
   await state.prepare!('codex'); await state.prepare!('claude');

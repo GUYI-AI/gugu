@@ -27,19 +27,19 @@ function statusOf(status: AssistantPanelTask['status']): AppWorkStatus | null {
  * "naming…" stands in for it, as `AssistantTaskName` decides), its indicator, its unseen dot, the time it is sorted and
  * grouped by — and the two ids `openWork` finds it by, which stay in main. `namingUntil`: when the first "naming…" ends.
  */
-export function pushedRowsOf(tasks: readonly AssistantPanelTask[], createdAt: (agentId: string) => string | undefined, now: number): { rows: PushedWorkRow[]; namingUntil: number | null } {
+export function pushedRowsOf(sessions: readonly AssistantPanelTask[], createdAt: (agentId: string) => string | undefined, now: number): { rows: PushedWorkRow[]; namingUntil: number | null } {
   let namingUntil: number | null = null
-  const rows = tasks.map((task): PushedWorkRow => {
-    const until = agentNamingUntil(task.title, task.harness, task.agentId ? createdAt(task.agentId) : undefined, now)
+  const rows = sessions.map((session): PushedWorkRow => {
+    const until = agentNamingUntil(session.title, session.harness, session.agentId ? createdAt(session.agentId) : undefined, now)
     if (until !== null) namingUntil = namingUntil === null ? until : Math.min(namingUntil, until)
     return {
-      workId: task.workId,
-      sessionId: task.id,
-      title: task.title.slice(0, WORK_TITLE_MAX),
+      workId: session.workId,
+      sessionId: session.id,
+      title: session.title.slice(0, WORK_TITLE_MAX),
       naming: until !== null,
-      status: statusOf(task.status),
-      unseen: task.unseen,
-      updatedAt: task.lastInteractedAt,
+      status: statusOf(session.status),
+      unseen: session.unseen,
+      updatedAt: session.lastInteractedAt,
     }
   })
   return { rows, namingUntil }

@@ -11,7 +11,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge'
 import { followLink } from '@/lib/guguLinks'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { messageForUser } from '@/lib/userFacingError'
-import { askTaskReveal } from '@/hooks/useSourceMessageReveal'
+import { askSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { askFlashWords } from '@/lib/sourceMessageReveal'
 import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
@@ -68,7 +68,7 @@ function formatWhen(iso: string): string {
  */
 export function openHit(hit: SearchHit, words = '', beside = false): void {
   if (hit.kind === 'message') { askFlashWords(hit.messageId, words); followLink(conversationLink(hit.chatId, hit.messageId)); return }
-  askTaskReveal(hit.taskId, messageQuoteLink({ kind: 'session', sessionId: hit.taskId, itemId: hit.itemId }))
+  askSessionReveal(hit.taskId, messageQuoteLink({ kind: 'session', sessionId: hit.taskId, itemId: hit.itemId }))
   followLink({ kind: 'session', sessionId: hit.taskId, projectId: hit.projectId, ...(beside ? { beside: true as const } : {}) })
   window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked))
 }
@@ -79,25 +79,25 @@ export function openHit(hit: SearchHit, words = '', beside = false): void {
  * local tasks to search (the phone has none, so it has no task filter). `onOpen` closes the panel because a result was
  * opened (done, not dismissed: focus goes to the result, not back to the box that opened the panel).
  */
-export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClose: () => void; onOpen: () => void }) {
+export function GlobalSearch({ sessions, onClose, onOpen }: { sessions: boolean; onClose: () => void; onOpen: () => void }) {
   const { translate } = useSessionMessages()
   const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
-  const view = useGlobalSearch(text, chips, facet, tasks)
+  const view = useGlobalSearch(text, chips, facet, sessions)
   const [composition, setComposition] = useState<string | null>(null)
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const lineWindowRef = useRef<GrowingListWindow | null>(null)
-  const facets: readonly SearchFacet[] = tasks ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
+  const facets: readonly SearchFacet[] = sessions ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
 
   const chatName = (chatId: string) => summaries.get(chatId)?.alias || summaries.get(chatId)?.name || translate('globalSearch.unknownChat')
   const chipLabel = (chip: SearchChip) => chip.kind === 'in' ? chatName(chip.chatId) : chip.kind === 'in-task' ? chip.title : chip.kind === 'type' ? translate(`globalSearch.kind.${chip.type}`) : chip.name
-  const groups: { key: string; label: string; task: boolean; scope: SearchChip; hits: SearchHit[] }[] = []
+  const groups: { key: string; label: string; session: boolean; scope: SearchChip; hits: SearchHit[] }[] = []
   if (view.hits) for (const hit of view.hits) {
     let group = groups.find((existing) => existing.key === hit.group)
     if (!group) {
       group = hit.kind === 'task'
-        ? { key: hit.group, label: hit.title, task: true, scope: { kind: 'in-task', taskId: hit.taskId, title: hit.title }, hits: [] }
-        : { key: hit.group, label: chatName(hit.chatId), task: false, scope: { kind: 'in', chatId: hit.chatId }, hits: [] }
+        ? { key: hit.group, label: hit.title, session: true, scope: { kind: 'in-task', taskId: hit.taskId, title: hit.title }, hits: [] }
+        : { key: hit.group, label: chatName(hit.chatId), session: false, scope: { kind: 'in', chatId: hit.chatId }, hits: [] }
       groups.push(group)
     }
     group.hits.push(hit)
@@ -257,18 +257,18 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
           </div>
         )}
         {view.error && <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{messageForUser(view.error)}</div>}
-        {hasQuery && view.taskIndex?.state === 'preparing' && (facet === 'all' || facet === 'task') && (
-          <div role="status" className="px-3 py-3 text-sm text-foreground/50">{view.taskIndex.total
-            ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (view.taskIndex.done ?? 0) / view.taskIndex.total) })
+        {hasQuery && view.sessionIndex?.state === 'preparing' && (facet === 'all' || facet === 'task') && (
+          <div role="status" className="px-3 py-3 text-sm text-foreground/50">{view.sessionIndex.total
+            ? translate('globalSearch.indexingTasksProgress', { percent: Math.floor(100 * (view.sessionIndex.done ?? 0) / view.sessionIndex.total) })
             : translate('globalSearch.indexingTasks')}</div>
         )}
-        {hasQuery && view.taskIndex?.state === 'failed' && (facet === 'all' || facet === 'task') && (
+        {hasQuery && view.sessionIndex?.state === 'failed' && (facet === 'all' || facet === 'task') && (
           <div role="alert" className="px-3 py-3 text-sm text-[var(--em-foreground-destructive)]">{translate('globalSearch.indexingTasksFailed')}</div>
         )}
         {!hasQuery && !picking && (
           <>
           {/* The phone page lists the types one per row, every label on one line. */}
-          {!tasks && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
+          {!sessions && <SectionLabel className="px-3 pt-4">{translate('globalSearch.byType')}</SectionLabel>}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(max(8em,calc((100%_-_0.5rem)/3)),1fr))] gap-1 border-t border-foreground/[0.08] px-1 pt-2 text-[length:var(--font-body)] max-sm:flex max-sm:flex-col max-sm:gap-0 max-sm:border-t-0 max-sm:pt-0" data-testid="global-search-quick">
             {quick.filter((item) => !item.scoped || inChat).map((item) => (
               <span key={item.key} className="relative">
@@ -301,7 +301,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
         )}
         {!hasQuery && !picking && (
           <div className="px-3 pb-4 pt-3 text-[length:var(--font-body)] leading-6 text-foreground/50 max-sm:hidden">
-            <div>{translate(tasks ? 'globalSearch.introWhat' : 'globalSearch.introWhatChats')}</div>
+            <div>{translate(sessions ? 'globalSearch.introWhat' : 'globalSearch.introWhatChats')}</div>
             <div>{translate('globalSearch.introScope')} <code className="rounded bg-foreground/[0.06] px-1 font-mono text-xs text-foreground/70">in:</code> <code className="rounded bg-foreground/[0.06] px-1 font-mono text-xs text-foreground/70">from:</code></div>
           </div>
         )}
@@ -348,7 +348,7 @@ export function GlobalSearch({ tasks, onClose, onOpen }: { tasks: boolean; onClo
                   className="flex w-full items-center gap-2 px-2 pb-1 pt-3 text-left text-xs text-foreground/45 hover:text-foreground/70"
                   onClick={() => setChips([...chips, group.scope])}>
                   <span className="truncate font-medium">{group.label}</span>
-                  {group.task && <span className="shrink-0 text-foreground/35"> {translate('globalSearch.task')}</span>}
+                  {group.session && <span className="shrink-0 text-foreground/35"> {translate('globalSearch.task')}</span>}
                 </button>
               )
             }

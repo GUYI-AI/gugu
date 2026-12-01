@@ -41,7 +41,7 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/task-name';
 
 /**
  * The one way this module inserts or updates automation_runs rows. `write` performs the write and returns the rows it
@@ -141,7 +141,7 @@ export async function withAgentSessions(list: Automation[]): Promise<Automation[
   return list.map((automation) => {
     if (!automation.agentSessionId) return automation;
     const row = byId.get(automation.agentSessionId);
-    const name = row ? taskName(row) : null;
+    const name = row ? sessionName(row) : null;
     return { ...automation, agentSession: { name, gone: !row, ...(row?.archivedAt != null ? { archived: true } : {}) } };
   });
 }

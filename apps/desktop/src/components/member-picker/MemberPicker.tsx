@@ -7,7 +7,7 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
 import { useDisplayDevices } from '@/hooks/useAssistantHomeLabel'
-import { useLiveDeviceSessions,usePhoneTaskDirectory } from '@/session/shared/remote-sessions/session-directory'
+import { useLiveDeviceSessions,usePhoneSessionDirectory } from '@/session/shared/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
@@ -71,7 +71,7 @@ export type MemberPickerProps = PickerSelection & {
 }
 
 export function MemberPicker({ title, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, underlineMobileSources = false }: MemberPickerProps) {
-  usePhoneTaskDirectory()
+  usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
   const { contacts, contactsStatus, loadingContacts, refreshContacts } = useContactsStore()
@@ -335,7 +335,7 @@ function PickerOption({ row, index, mobile, active, checked, locked, where, note
   const nameText = hit?.field === 'title' ? <Marked text={name} hits={hit.hits} /> : name
   const faint = note
     ?? (hit && hit.field !== 'title' && hit.field !== 'device' && hit.field !== 'type' ? <Marked text={hit.text} hits={hit.hits} /> : null) // 设备在行尾、类型就是图标,❌ 再说一遍
-    ?? (isAgent ? entry.task ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
+    ?? (isAgent ? entry.session ?? entry.project : contact.gugu_number == null ? null : `${t('common.guguNumber')} ${contact.gugu_number}`)
   const time = entry.lastAt ? formatCalendarDay(new Date(entry.lastAt).toISOString()) : ''
   const marks = isAgent ? (
     <span className="inline-flex shrink-0 items-center gap-1" title={label} aria-label={label}>

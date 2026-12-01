@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { activityEventSchema, activityObservationSchema, activityQuerySchema, type ActivityEvent, type ActivityObservation,
   type ActivityQuery } from '@shared/core/activity';
 import { withoutSleep, type ConfirmedSleep } from './confirmed-sleep';
-import { taskName } from '../sessions/task-name';
+import { sessionName } from '../sessions/task-name';
 
 type Row = { seq: number; data: string };
 type Coverage = { started_at: number; last_seen_at: number; ended_at: number | null };
@@ -118,7 +118,7 @@ export class ActivityJournal {
       .map(event => ({ since: event.occurred_at!, until: event.sleep_until_at!, source: event.sleep_source! }));
     return {
       events: page.map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq })),
-      session_titles: Object.fromEntries(named.map(row => [row.id, taskName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
+      session_titles: Object.fromEntries(named.map(row => [row.id, sessionName({ id: row.id, config: { agentDisplayName: row.agentDisplayName ?? undefined } })])),
       next_cursor: rows.length > q.limit ? Buffer.from(JSON.stringify({ v: 1, signature, after: page.at(-1)!.seq, high })).toString('base64url') : null,
       order: 'observation_sequence',
       coverage: { scope: 'this_machine', queried_at: this.now(), collector_running: this.segmentId !== null,

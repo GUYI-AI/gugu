@@ -1,14 +1,14 @@
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 
-export type TaskPageFileRef = { file: string; expectedVersion?: number };
-export type TaskPageFilePayload = { name: string; mimeType: string; bytes: ArrayBuffer; version: number };
-export const TASK_PAGE_FILE_COUNT_MAX = 8;
+export type SessionAppPageFileRef = { file: string; expectedVersion?: number };
+export type SessionAppPageFilePayload = { name: string; mimeType: string; bytes: ArrayBuffer; version: number };
+export const SESSION_APP_PAGE_FILE_COUNT_MAX = 8;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const invalid = () => Object.assign(new Error('Give at most eight file-card references with optional expectedVersion; local paths are unavailable'), { code: 'invalid' });
 
 /** File cards only, never paths, workspace references or an App-selected actor. */
-export function taskPageFileRefs(value: unknown): { itemId: string; expectedVersion?: number }[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > TASK_PAGE_FILE_COUNT_MAX) throw invalid();
+export function sessionAppPageFileRefs(value: unknown): { itemId: string; expectedVersion?: number }[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > SESSION_APP_PAGE_FILE_COUNT_MAX) throw invalid();
   const seen = new Set<string>();
   return value.map(ref => {
     if (!ref || typeof ref !== 'object' || Array.isArray(ref) || !Object.hasOwn(ref, 'file') || typeof ref.file !== 'string'

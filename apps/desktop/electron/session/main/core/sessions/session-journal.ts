@@ -49,8 +49,8 @@ export function journalLineId(turn: Pick<TranscriptTurn, 'id' | 'startedAt'>): s
 }
 
 const tails = new Map<string, Promise<unknown>>();
-function queued<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-  const next = (tails.get(sessionId) ?? Promise.resolve()).then(task, task);
+function queued<T>(sessionId: string, session: () => Promise<T>): Promise<T> {
+  const next = (tails.get(sessionId) ?? Promise.resolve()).then(session, session);
   const tail = next.then(() => undefined, () => undefined);
   tails.set(sessionId, tail);
   void tail.then(() => { if (tails.get(sessionId) === tail) tails.delete(sessionId); });

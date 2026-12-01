@@ -108,4 +108,4 @@ export function redactDiagnosticLog(value: string): string {
 }
 
 /** The session half's log file, for a feedback report. */
-export const currentTaskLogFile = resolveLogPath;
+export const currentSessionLogFile = resolveLogPath;

@@ -3,19 +3,19 @@ import { useTranslation } from 'react-i18next'
 import '@/components/session-watch/task-flow-catalog'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/store/auth'
-import { phoneTaskSendKey, readPhoneTaskSend, restorePhoneTaskDraft, retryPhoneTaskSend, subscribePhoneTaskSend, type PhoneTaskComposer, type StoredPhoneTaskSend } from './phoneTaskSend'
+import { phoneSessionSendKey, readPhoneSessionSend, restorePhoneSessionDraft, retryPhoneSessionSend, subscribePhoneSessionSend, type PhoneSessionComposer, type StoredPhoneSessionSend } from './phoneTaskSend'
 
 /** An unacknowledged request is never replayed just because this component mounted. */
-export function PhoneTaskDraftRecovery({ deviceId, sessionId, composer, sending }: {
+export function PhoneSessionDraftRecovery({ deviceId, sessionId, composer, sending }: {
   deviceId: string
   sessionId: string
-  composer: PhoneTaskComposer
+  composer: PhoneSessionComposer
   sending: boolean
 }) {
   const { t } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id
-  const key = ownerId ? phoneTaskSendKey(ownerId, deviceId, sessionId) : null
-  const [saved, setSaved] = useState<{ key: string; pending: StoredPhoneTaskSend | null; error: string | null } | null>(null)
+  const key = ownerId ? phoneSessionSendKey(ownerId, deviceId, sessionId) : null
+  const [saved, setSaved] = useState<{ key: string; pending: StoredPhoneSessionSend | null; error: string | null } | null>(null)
   const [retryState, setRetryState] = useState<{ key: string; busy: boolean; error: string | null } | null>(null)
   const currentKey = useRef(key)
   currentKey.current = key
@@ -35,18 +35,18 @@ export function PhoneTaskDraftRecovery({ deviceId, sessionId, composer, sending 
   useEffect(() => {
     if (!ownerId || !key) return
     const refresh = () => {
-      try { setSaved({ key, pending: readPhoneTaskSend(ownerId, deviceId, sessionId), error: null }) }
+      try { setSaved({ key, pending: readPhoneSessionSend(ownerId, deviceId, sessionId), error: null }) }
       catch { setSaved({ key, pending: null, error: t('draftRecovery.readFailed') }) }
     }
     refresh()
-    const stop = subscribePhoneTaskSend((changed) => { if (changed === key) refresh() })
+    const stop = subscribePhoneSessionSend((changed) => { if (changed === key) refresh() })
     const onStorage = (event: StorageEvent) => { if (event.key === key || event.key === null) refresh() }
     window.addEventListener('storage', onStorage)
     return () => { stop(); window.removeEventListener('storage', onStorage) }
   }, [ownerId, deviceId, sessionId, key, t])
 
   useEffect(() => {
-    if (pending && key && !sending && !retrying && restorePhoneTaskDraft(composer, pending.text)) restored.current = { key, text: pending.text }
+    if (pending && key && !sending && !retrying && restorePhoneSessionDraft(composer, pending.text)) restored.current = { key, text: pending.text }
   }, [composer, pending, sending, retrying, key])
 
   const retry = async () => {
@@ -54,7 +54,7 @@ export function PhoneTaskDraftRecovery({ deviceId, sessionId, composer, sending 
     const startedFor = key
     setRetryState({ key, busy: true, error: null })
     try {
-      await retryPhoneTaskSend(ownerId!, deviceId, sessionId, pending.id)
+      await retryPhoneSessionSend(ownerId!, deviceId, sessionId, pending.id)
       if (currentKey.current !== startedFor) return
       const current = composer.getState()
       if (current.text === pending.text && !current.attachments?.length) composer.setText('')

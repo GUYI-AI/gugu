@@ -51,8 +51,8 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...aw
     selectedCredential: 'credentialed', models: [{ id: 'model', name: '测试模型', source: 'harness' }] })),
 }))
 vi.mock('@/lib/attachmentsEndpoint', async original => ({ ...await original<object>(),
-  prepareTaskAttachment: async () => null,
-  placeTaskAttachment: async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }),
+  prepareSessionAttachment: async () => null,
+  placeSessionAttachment: async (file: File) => ({ itemId: file.name, version: 1, name: file.name, mimeType: file.type, sizeBytes: file.size }),
 }))
 vi.mock('@/components/session-watch/useSessionLifeView', () => ({ useSessionLifeView: () => ({ view: null, error: null }) }))
 
@@ -66,7 +66,7 @@ cases.push(...(['single', 'agent', 'new-task'] as const).flatMap(surface =>
 let harness: ReturnType<typeof createReactHarness>
 const screenshotHead = import.meta.env.VITE_QA_SOURCE_HEAD as string | undefined
 
-function ProjectTaskComposer() {
+function ProjectSessionComposer() {
   const base = useDevicesStore()
   return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [], { projects: [{
     localProjectId: 'project', name: '测试项目', rootPath: '/fixture', createdAt: '2026-11-07T00:00:00Z', chatId: 'position-task',
@@ -79,7 +79,7 @@ function Composer({ surface }: { surface: Surface }) {
     sessionId="position-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
-  if (surface === 'new-task') return <ProjectTaskComposer />
+  if (surface === 'new-task') return <ProjectSessionComposer />
   return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />
 }
 

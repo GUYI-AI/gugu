@@ -78,12 +78,12 @@ export async function prepareAgentFirstRunState(
 function resolveOnce(providerId: string): Promise<Resolved> {
   const cached = cache.get(providerId);
   if (cached) return cached;
-  const task = compute(providerId).catch((error: unknown) => {
-    if (cache.get(providerId) === task) cache.delete(providerId);
+  const session = compute(providerId).catch((error: unknown) => {
+    if (cache.get(providerId) === session) cache.delete(providerId);
     throw error;
   });
-  cache.set(providerId, task);
-  return task;
+  cache.set(providerId, session);
+  return session;
 }
 
 async function compute(providerId: string, purpose?: 'version-probe'): Promise<Resolved> {

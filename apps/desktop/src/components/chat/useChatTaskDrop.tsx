@@ -11,7 +11,7 @@ import type { ChatMessageComposerProps } from './chatComposerModels'
 const folderNotice = () => notify({ title: translateSessionMessage('chat.folderDropUnsupportedTitle'), tier: 'error' })
 
 /** A group drop shares the normal mention resolver and the normal member picker. */
-export function useChatTaskDrop({ chatId, isGroupChat, groupMembers = [], provider, editorApiRef, enabled, attachFiles }: Pick<ChatMessageComposerProps, 'chatId' | 'isGroupChat' | 'groupMembers'> & {
+export function useChatSessionDrop({ chatId, isGroupChat, groupMembers = [], provider, editorApiRef, enabled, attachFiles }: Pick<ChatMessageComposerProps, 'chatId' | 'isGroupChat' | 'groupMembers'> & {
   provider: LocalSessionMentionProvider
   editorApiRef: { current: PromptEditorRef | null }
   enabled: boolean

@@ -5,7 +5,7 @@ import type { AccountProjectsStore } from '@renderer/features/projects/stores/ac
  * ❌ 一律记成这台电脑:别的机器上的项目会被记成「这台 + 那台的 id」,读回来对不上,还盖掉这台电脑最近选的项目。
  * 不选项目 = 这台电脑上清掉。
  */
-export function taskProjectChoice(
+export function sessionProjectChoice(
   rowId: string | undefined,
   localDeviceId: string,
   machineOf: (projectId: string) => string | null,
@@ -14,7 +14,7 @@ export function taskProjectChoice(
 }
 
 /** 记着的(机器, 本地项目)认回账号上的项目,选它此刻的代表(与侧栏、项目块同一个身份);归档了 / 认不出 = undefined。 */
-export function rememberedTaskRow(
+export function rememberedSessionRow(
   choice: { deviceId: string; projectId: string },
   accounts: Pick<AccountProjectsStore, 'projectOfLocal' | 'representativeOf'>,
 ): string | undefined {

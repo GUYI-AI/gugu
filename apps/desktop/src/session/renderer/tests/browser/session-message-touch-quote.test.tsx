@@ -70,7 +70,7 @@ it('lifts the bubble into the chat\'s message menu from phone bubble padding: co
     expect(menu.lift?.bubble).toBe(bubble);
     expect(menu.lift?.mine).toBe(true);
     expect(menu.onEditMessage).toBeUndefined();
-    expect(menu.onForkTask).toBeUndefined();
+    expect(menu.onForkSession).toBeUndefined();
     menu.onForward?.();
     expect(forwards).toEqual([[{ kind: 'text', sender: null, text: 'Original message words' }]]);
     menu.onQuoteToComposer?.();

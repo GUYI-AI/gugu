@@ -2,7 +2,7 @@ import { and, eq, gt, sql, inArray } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { messages, sessionPending, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/task-name';
 import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
 
 const PAGE_SIZE = 200;
@@ -64,6 +64,6 @@ export function readAssistantWorkReceipts(after=0,retry:number[]=[]) {
   const pending:number[]=[]
   return {entries:rows.flatMap(({config,receipt:state,...row})=>{
     if(state==='queued'||state==='dispatching')pending.push(row.position)
-    return state==='accepted' ? [{...row,title:taskName({id:row.sessionId,config}),spawnedByRemote:config?.spawnedByRemote??null}] : []
+    return state==='accepted' ? [{...row,title:sessionName({id:row.sessionId,config}),spawnedByRemote:config?.spawnedByRemote??null}] : []
   }),cursor,hasMore:scanned.length===PAGE_SIZE,pending}
 }

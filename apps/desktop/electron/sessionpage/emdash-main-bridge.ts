@@ -14,7 +14,7 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../s
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
-export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
+export { serverSessionPrivateLogin } from '../session/main/core/extensions/task-page-host'
 export { archiveSession } from '../session/main/core/sessions/archiveSession'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
 export { sessionModelName } from '../session/main/core/sessions/session-model-name'
@@ -98,10 +98,10 @@ export {
   sessionProcess,
   setOtherMachines,
   // A session is named at creation; the identity host numbers default names (task-name.ts).
-  setTaskNamer,
-  setTaskNameOwner,
-  hasPendingTaskNames,
-  adoptLegacyTaskNames,
+  setSessionNamer,
+  setSessionNameOwner,
+  hasPendingSessionNames,
+  adoptLegacySessionNames,
   // 打开会话那一条路上只有宿主知道的两件事(agent 的会话在哪、本机会话的平台恢复)。
   setSessionOpening,
   // #7341 第二步 项目跨设备:`projects.*` 的项目群四件事由宿主实现(sessionpage-project-group-binding.ts),

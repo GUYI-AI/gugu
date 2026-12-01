@@ -47,9 +47,9 @@ native?.eventOn('attachments:progress', value => {
   progress(event.messageId, event.done ? undefined : event)
 })
 const retry = (messageId: string): Promise<unknown> => native ? invoke('attachments:retry', messageId) : local!.retry(messageId)
-export function beginAttachmentUpload(task: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
+export function beginAttachmentUpload(session: AttachmentUploadTask, file: Blob, plan: AttachmentUploadPlan | null): Promise<void> {
   if (!local) throw new Error('Desktop attachment uploads begin in the native host')
-  return local.begin(task, file, plan)
+  return local.begin(session, file, plan)
 }
 export function dropAttachmentUpload(messageId: string): void {
   timings.delete(messageId)

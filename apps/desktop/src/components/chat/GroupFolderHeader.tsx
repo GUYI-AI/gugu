@@ -1,5 +1,5 @@
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { usePhoneProjectTaskFolder } from '@/mobile/chat/usePhoneProjectTaskFolder'
+import { usePhoneProjectSessionFolder } from '@/mobile/chat/usePhoneProjectTaskFolder'
 import { requestAddServerOnOpen } from '@/lib/addServerIntent'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import type { FolderCardHeader } from '@renderer/features/projects/components/main-panel/project-folder-card'
@@ -60,7 +60,7 @@ const DesktopHeader = observer(function DesktopHeader({ header, onChosen }: Head
   return useProjectFolderStage(header.chatId, { header, onChosen }).card
 })
 function PhoneHeader({ header, onChosen }: HeaderProps) {
-  const folder = usePhoneProjectTaskFolder(header.chatId, { header, onChosen, onAddMachine: () => {
+  const folder = usePhoneProjectSessionFolder(header.chatId, { header, onChosen, onAddMachine: () => {
     requestAddServerOnOpen()
     window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'devices' } }))
   } })

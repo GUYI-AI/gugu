@@ -543,10 +543,10 @@ function DeviceRow({
   const detailsId = `device-recovery-${device.device_id}`
   const acceptsWork = deviceAcceptsWork(device)
   const supervisorReady = model.update?.scope === 'supervisor' && model.update.state === 'ready'
-  const hasBusyTasks = typeof model.update?.busy_agents === 'number' && model.update.busy_agents > 0
+  const hasBusySessions = typeof model.update?.busy_agents === 'number' && model.update.busy_agents > 0
   const readyText = supervisorReady
     ? t('devices.update.supervisorReady', { version: model.update?.version })
-    : t(hasBusyTasks ? 'devices.update.readyCount' : 'devices.update.ready', { count: model.update?.busy_agents })
+    : t(hasBusySessions ? 'devices.update.readyCount' : 'devices.update.ready', { count: model.update?.busy_agents })
 
   const managementMenu = (
     <DropdownMenu.Root
@@ -667,7 +667,7 @@ function DeviceRow({
         }}>
         {bootFailures.map((failure) => (
           <div key={`${failure.operation}:${failure.taskId}`} role="alert" className="mt-1 text-[length:var(--font-caption)] text-[var(--danger-fg)]" data-testid="settings-device-boot-failure">
-            {t('devices.bootTaskFailed', { task: failure.taskId, operation: failure.operation, message: failure.message })}
+            {t('devices.bootTaskFailed', { session: failure.taskId, operation: failure.operation, message: failure.message })}
           </div>
         ))}
 

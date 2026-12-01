@@ -1,7 +1,7 @@
 import { useObserver } from 'mobx-react-lite';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { resolveConversationMessageReference, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
-import { takeTaskReveal } from '@/hooks/useSourceMessageReveal';
+import { takeSessionReveal } from '@/hooks/useSourceMessageReveal';
 import { revealSourceMessage, SOURCE_MESSAGE_FLASH_MS } from '@/lib/sourceMessageReveal';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { parseMessageQuoteLink } from '@gugu/core/shared/ui/messageQuote';
@@ -137,13 +137,13 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
  * A message found by the global search panel is revealed once this task's view and first history page are in, now or
  * when it opens. Taking the request any earlier spends it: nothing is loaded yet and there is no cursor to page back with.
  */
-export function useSearchedTaskReveal(store: { sessionId: string; historyLoading: boolean } | null | undefined, view: ChatView | null, reveal: (reference: string) => void) {
+export function useSearchedSessionReveal(store: { sessionId: string; historyLoading: boolean } | null | undefined, view: ChatView | null, reveal: (reference: string) => void) {
   const sessionId = store?.sessionId;
   const ready = useObserver(() => !!view && store?.historyLoading === false);
   useEffect(() => {
     if (!ready || !sessionId) return;
     const take = () => {
-      const reference = takeTaskReveal(sessionId);
+      const reference = takeSessionReveal(sessionId);
       if (reference) reveal(reference);
     };
     take();

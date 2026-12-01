@@ -1,5 +1,5 @@
-import { browserTaskPagePacketChannel, browserTaskPageStateChannel } from '@shared/events/browserEvents';
-import type { TaskPageControl, TaskPageControlResult } from '@shared/browser-task-page';
+import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
+import type { SessionAppPageControl, SessionAppPageControlResult } from '@shared/browser-task-page';
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
@@ -11,15 +11,15 @@ import { watchRemoteProjection } from '../extensions/projection-remote-viewer';
  * computers (a Gugu server's headless Chromium). The tab watches it over this computer's device connection to that
  * machine (projection-remote-host.ts → task-page-screen.ts there) and gets its packets as `browserTaskPagePacketChannel`.
  */
-const watches = new Map<string, Promise<{ receive(packet: unknown): Promise<void>; control(control: TaskPageControl): Promise<TaskPageControlResult>; close(): void }>>();
+const watches = new Map<string, Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void }>>();
 
-export async function watchRemoteTaskPage(args: { watchId: string; deviceId: string; sessionId: string }): Promise<{ success: true }> {
+export async function watchRemoteSessionAppPage(args: { watchId: string; deviceId: string; sessionId: string }): Promise<{ success: true }> {
   if (typeof args.watchId !== 'string' || !args.watchId || args.watchId.length > 128) throw new Error('A task page watch needs an id');
   // The picture's reset asks again with the same id (as for a projection on this computer): start that watch over.
-  unwatchRemoteTaskPage(args.watchId);
+  unwatchRemoteSessionAppPage(args.watchId);
   const watching = watchRemoteProjection(args.deviceId, { session: args.sessionId, page: true, presentation: 1 },
-    (packet) => events.emit(browserTaskPagePacketChannel, { watchId: args.watchId, packet }),
-    (state) => events.emit(browserTaskPageStateChannel, { watchId: args.watchId, state }));
+    (packet) => events.emit(browserSessionAppPagePacketChannel, { watchId: args.watchId, packet }),
+    (state) => events.emit(browserSessionAppPageStateChannel, { watchId: args.watchId, state }));
   watches.set(args.watchId, watching);
   try { await watching; }
   catch (error) { if (watches.get(args.watchId) === watching) watches.delete(args.watchId); throw error; }
@@ -27,7 +27,7 @@ export async function watchRemoteTaskPage(args: { watchId: string; deviceId: str
 }
 
 /** A frame shown (ack) or the person's input, with the same outcomes as a picture on this computer. */
-export async function sendRemoteTaskPage(args: { watchId: string; packet: unknown }): Promise<ProjectionInputOutcome> {
+export async function sendRemoteSessionAppPage(args: { watchId: string; packet: unknown }): Promise<ProjectionInputOutcome> {
   const watching = watches.get(args.watchId);
   if (!watching) throw new Error('This task page is not watched');
   const viewer = await watching;
@@ -44,14 +44,14 @@ export async function sendRemoteTaskPage(args: { watchId: string; packet: unknow
 }
 
 /** The toolbar's buttons and address bar, and the tab's size, applied to the page there. */
-export async function controlRemoteTaskPage(args: { watchId: string; control: TaskPageControl }): Promise<{ success: true; inspection?: Exclude<TaskPageControlResult, void> }> {
+export async function controlRemoteSessionAppPage(args: { watchId: string; control: SessionAppPageControl }): Promise<{ success: true; inspection?: Exclude<SessionAppPageControlResult, void> }> {
   const watching = watches.get(args.watchId);
   if (!watching) throw new Error('This task page is not watched');
   const inspection = await (await watching).control(args.control);
   return { success: true, ...(inspection ? { inspection } : {}) };
 }
 
-export function unwatchRemoteTaskPage(watchId: string): boolean {
+export function unwatchRemoteSessionAppPage(watchId: string): boolean {
   const watching = watches.get(watchId);
   if (!watching) return false;
   watches.delete(watchId);

@@ -463,7 +463,7 @@ describe('#5906 device runtime is event-driven: no shared metronome', () => {
 })
 
 describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
-  const task = (overrides: Partial<AgentScheduledTaskRow>): AgentScheduledTaskRow => ({
+  const session = (overrides: Partial<AgentScheduledTaskRow>): AgentScheduledTaskRow => ({
     id: 'task-1',
     agent_user_id: 'agent-1',
     owner_user_id: USER_ID,
@@ -508,9 +508,9 @@ describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
 
   test('nextDueAtMs 取推进后的排期;到期却没推进成的任务不参与(否则定时器原地空转)', async () => {
     const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const fired = task({ id: 'fired', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
-    const offline = task({ id: 'offline', agent_user_id: 'agent-offline', next_run_at: '2026-09-19T11:58:00.000Z' })
-    const later = task({ id: 'later', next_run_at: '2026-09-19T12:10:00.000Z' })
+    const fired = session({ id: 'fired', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
+    const offline = session({ id: 'offline', agent_user_id: 'agent-offline', next_run_at: '2026-09-19T11:58:00.000Z' })
+    const later = session({ id: 'later', next_run_at: '2026-09-19T12:10:00.000Z' })
     const result = await runDueScheduledTasks(
       {
         listEnabledTasks: async () => [fired, offline, later],
@@ -528,7 +528,7 @@ describe('#5906 scheduled tasks fire on their due time, not on a tick', () => {
 
   test('推进排期是 CAS:别的设备先推进了 ⇒ 这一轮不入队(多台设备在同一个到期时刻醒来)', async () => {
     const nowMs = Date.parse('2026-09-19T12:00:00.000Z')
-    const due = task({ id: 'due', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
+    const due = session({ id: 'due', next_run_at: '2026-09-19T11:59:00.000Z', interval_seconds: 300 })
     const enqueue = vi.fn(async () => 'cmd-1')
     const seenExpected: Array<string | null> = []
     const result = await runDueScheduledTasks(

@@ -249,7 +249,7 @@ export type ChatSubagentToolCall = {
    * 没有它的时候,并行派出去的 N 个子任务在界面上是 N 行一模一样的「Agent 已完成」——
    * 入口解码保留原生派活描述，领域条目通过 `inputSummary` 传到这里，按任务正文展示。
    */
-  task?: string;
+  session?: string;
   background?: boolean;
   awaitingPermission?: boolean;
   /** Optional failure message shown in the failed state tooltip. */

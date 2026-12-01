@@ -6,19 +6,19 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 import type { ResolvedTab, TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { events, rpc } from '@renderer/lib/ipc';
-import { browserTaskPagePacketChannel, browserTaskPageStateChannel } from '@shared/events/browserEvents';
-import type { TaskPageControl } from '@shared/browser-task-page';
+import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
+import type { SessionAppPageControl } from '@shared/browser-task-page';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 import { mountProjection, type ProjectionViewState } from '@/session/app-runtime/projection-view';
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '@/lib/retainedSurface';
 import { BrowserToolbar } from './browser-toolbar';
-import type { TaskPageResource } from './task-page-tab';
+import type { SessionAppPageResource } from './task-page-tab';
 
 /**
  * The task page's picture fills the tab, as the page itself does on the computer it is on: the shared projection view
  * (picture, pointer, keys, IME text), fed over this computer's connection to that machine (`rpc.browser.watchTaskPage`).
  */
-function taskPageHost(deviceId: string, sessionId: string, watching: { asked(watchId: string): void; answered(watchId: string): void }): ProjectionHost {
+function sessionAppPageHost(deviceId: string, sessionId: string, watching: { asked(watchId: string): void; answered(watchId: string): void }): ProjectionHost {
   return {
     projection: {
       watch: ({ watchId }) => {
@@ -33,7 +33,7 @@ function taskPageHost(deviceId: string, sessionId: string, watching: { asked(wat
       closed: () => Promise.resolve(),
       inputResult: () => Promise.resolve(),
     },
-    onProjection: (handler) => events.on(browserTaskPagePacketChannel, ({ watchId, packet }) => handler(watchId, packet)),
+    onProjection: (handler) => events.on(browserSessionAppPagePacketChannel, ({ watchId, packet }) => handler(watchId, packet)),
   };
 }
 
@@ -41,7 +41,7 @@ function taskPageHost(deviceId: string, sessionId: string, watching: { asked(wat
  * The same tab as a page on this computer: the browser toolbar on top (back, forward, reload, address), the page filling
  * the rest. The page there lays out to this tab's size, so its picture fills it as the page itself would.
  */
-const TaskPageScreen = observer(function TaskPageScreen({ resource, visible }: { resource: TaskPageResource; visible: boolean }) {
+const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, visible }: { resource: SessionAppPageResource; visible: boolean }) {
   const { translate } = useSessionMessages();
   const root = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
@@ -57,11 +57,11 @@ const TaskPageScreen = observer(function TaskPageScreen({ resource, visible }: {
     setState('connecting');
     // The toolbar follows the watch this tab opened. Its first state can come before the answer: listen from the ask.
     let current: string | null = null;
-    const host = taskPageHost(resource.deviceId, resource.sessionId, {
+    const host = sessionAppPageHost(resource.deviceId, resource.sessionId, {
       asked: (id) => { current = id; },
       answered: (id) => { if (!gone && current === id) setWatchId(id); },
     });
-    const offState = events.on(browserTaskPageStateChannel, ({ watchId: id, state: page }) => {
+    const offState = events.on(browserSessionAppPageStateChannel, ({ watchId: id, state: page }) => {
       if (id === current) resource.setPage(page);
     });
     void mountProjection(host, root.current, `${resource.deviceId}:${resource.sessionId}`, {
@@ -73,7 +73,7 @@ const TaskPageScreen = observer(function TaskPageScreen({ resource, visible }: {
     return () => { gone = true; offState(); setWatchId(null); void mounted?.close(); };
   }, [resource, visible]);
 
-  const control = (next: TaskPageControl) => {
+  const control = (next: SessionAppPageControl) => {
     if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next }).catch(() => undefined);
   };
   // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would).
@@ -132,14 +132,14 @@ const TaskPageScreen = observer(function TaskPageScreen({ resource, visible }: {
   );
 });
 
-export const TabContent = observer(function TaskPageTabContent({ host }: TabContentProps) {
+export const TabContent = observer(function SessionAppPageTabContent({ host }: TabContentProps) {
   const pageActive = useContext(SurfaceShownContext);
-  const tabs = host.resolvedTabs.filter((t): t is ResolvedTab<TaskPageResource> => t.kind === 'task-page');
+  const tabs = host.resolvedTabs.filter((t): t is ResolvedTab<SessionAppPageResource> => t.kind === 'task-page');
   return (
     <>
       {tabs.map((tab) => (
         <div key={tab.tabId} className="absolute" style={tab.isActive ? { inset: 0 } : RETAINED_SURFACE_HIDDEN_STYLE} data-pane-tab={tab.tabId}>
-          <TaskPageScreen resource={tab.resource} visible={tab.isActive && pageActive} />
+          <SessionAppPageScreen resource={tab.resource} visible={tab.isActive && pageActive} />
         </div>
       ))}
     </>

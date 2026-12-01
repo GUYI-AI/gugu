@@ -48,7 +48,7 @@ const TOPIC_MARK = <MessageSquare size={12} />
 const GROUP_MARK = <Users size={12} />
 const PERSON_MARK = <User size={12} />
 const AGENT_MARK = <Bot size={12} />
-const TASK_MARK = <ListChecks size={12} />
+const SESSION_MARK = <ListChecks size={12} />
 
 type DrawProps = {
   href: string
@@ -216,13 +216,13 @@ function SessionPill({ href, onClick, children, rest, sessionId }: DrawProps & {
   const preview = useRowPreviewHover(sessionLinkCard, one, (card) =>
     <SessionLinkCard card={card.card} rowKey={card.rowKey} anchor={card.anchor} session={card.subject} side="bottom" />)
   if (listed.found.length > 1) {
-    return <SeveralPill href={href} icon={TASK_MARK} title={t('linkPill.severalSessions', { count: listed.found.length, prefix: `session:${sessionId}` })}
+    return <SeveralPill href={href} icon={SESSION_MARK} title={t('linkPill.severalSessions', { count: listed.found.length, prefix: `session:${sessionId}` })}
       label={t('linkPill.sessions', { count: listed.found.length })}
       choices={listed.found.map((row) => ({ key: row.id, label: row.title, open: () => open(row.id) }))} />
   }
   const unavailable = !one && !listed.reading
   return <>
-    <MentionPill href={href} icon={unavailable ? null : TASK_MARK} title={unavailable ? t('linkPill.unavailable') : undefined}
+    <MentionPill href={href} icon={unavailable ? null : SESSION_MARK} title={unavailable ? t('linkPill.unavailable') : undefined}
       unavailable={unavailable} onClick={short && one ? (event) => { event.preventDefault(); open(one.id, event.metaKey || event.ctrlKey) } : onClick} rest={{ ...rest, ...preview.hover }}>{one?.title ?? (unavailable ? t('linkPill.sessionUnavailable') : children)}</MentionPill>
     {preview.card}
   </>

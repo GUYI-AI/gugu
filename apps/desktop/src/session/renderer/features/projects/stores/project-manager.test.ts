@@ -722,13 +722,13 @@ describe('remote project classification on reconnect', () => {
       known.state = 'mounted';
       known.mountedProject = { sessionManager: { sessions: new Map([['task', { id: 'task' }]]) }, dispose: vi.fn() } as never;
     }
-    const taskState = known.mountedProject;
+    const sessionState = known.mountedProject;
     try {
       store.syncMachineProjects(deviceId, [{ ...project, kind: 'workspace' }]);
       expect(isWorkspaceProject(known)).toBe(true);
       expect(store.projects.get(project.id)).toBe(known);
-      expect(known.mountedProject).toBe(taskState);
-      if (taskState) expect(taskState.dispose).not.toHaveBeenCalled();
+      expect(known.mountedProject).toBe(sessionState);
+      if (sessionState) expect(sessionState.dispose).not.toHaveBeenCalled();
       expect(mocks.openProject).not.toHaveBeenCalled();
       const updated = known.data;
       store.syncMachineProjects(deviceId, [{ ...project, kind: 'workspace' }]);
@@ -737,7 +737,7 @@ describe('remote project classification on reconnect', () => {
       // The user may later explicitly add this same folder as a real project.
       store.syncMachineProjects(deviceId, [project]);
       expect(isWorkspaceProject(known)).toBe(false);
-      expect(known.mountedProject).toBe(taskState);
+      expect(known.mountedProject).toBe(sessionState);
     } finally {
       store.dispose();
       machineRegistry.forgetMachine(deviceId);
@@ -768,7 +768,7 @@ describe('remote project classification on reconnect', () => {
     const { machineRegistry } = await import('@renderer/lib/machine-routing');
     const deviceId = 'migrated-assistant-device';
     const old = localProject({ id: 'legacy-assistant-project' });
-    const tasks = localProject({ id: 'machine-task-workspace', kind: 'workspace' });
+    const sessions = localProject({ id: 'machine-task-workspace', kind: 'workspace' });
     const store = new ProjectManagerStore();
     store.syncMachineProjects(deviceId, [old]);
     const saved = appState.navigation.viewParamsStore;
@@ -776,13 +776,13 @@ describe('remote project classification on reconnect', () => {
     const order: string[] = [];
     vi.mocked(appState.navigation.updateViewParams).mockImplementation(() => {
       expect(store.projects.has(old.id)).toBe(true);
-      expect(store.projects.has(tasks.id)).toBe(true);
+      expect(store.projects.has(sessions.id)).toBe(true);
       order.push('align');
     });
     vi.mocked(appState.navigation.revalidate).mockImplementation(() => order.push('revalidate'));
     try {
-      store.syncMachineProjects(deviceId, [tasks], [{ conversationId: 'moved-assistant', projectId: tasks.id }]);
-      expect(appState.navigation.updateViewParams).toHaveBeenCalledWith('session', { projectId: tasks.id, sessionId: 'moved-assistant' });
+      store.syncMachineProjects(deviceId, [sessions], [{ conversationId: 'moved-assistant', projectId: sessions.id }]);
+      expect(appState.navigation.updateViewParams).toHaveBeenCalledWith('session', { projectId: sessions.id, sessionId: 'moved-assistant' });
       expect(order).toEqual(['align', 'revalidate']);
       expect(store.projects.has(old.id)).toBe(false);
     } finally {

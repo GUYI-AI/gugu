@@ -1,22 +1,22 @@
 import type { SessionpageSessionCreateRequest, TurnFileRef } from '@gugu/session-core/session-record/contract'
 import { assertCreationAttachmentReceipt, type SessionCreateAttachmentDraftRequest, type SessionCreateAttachmentDraftResult,
   type SessionAdmitCreatedAttachmentsRequest } from '@gugu/session-core/session-record/creation-attachment-protocol'
-import type { TaskAttachmentTarget } from '@/lib/taskAttachmentTarget'
-import type { TaskAttachmentPlacement } from '@/lib/attachmentsEndpoint'
+import type { SessionAttachmentTarget } from '@/lib/taskAttachmentTarget'
+import type { SessionAttachmentPlacement } from '@/lib/attachmentsEndpoint'
 
 export type CreationFile = { id: string; file: File }
 export type CreationAttachmentPorts = {
   assertAccount(): Promise<void>
   describe(file: File): Promise<{ name: string; mimeType: string; sizeBytes: number; sha256: string }>
   create(request: SessionCreateAttachmentDraftRequest): Promise<SessionCreateAttachmentDraftResult>
-  place(file: File, target: TaskAttachmentTarget, placement: TaskAttachmentPlacement): Promise<TurnFileRef>
+  place(file: File, target: SessionAttachmentTarget, placement: SessionAttachmentPlacement): Promise<TurnFileRef>
   admit(input: SessionAdmitCreatedAttachmentsRequest): Promise<SessionCreateAttachmentDraftResult>
 }
 type Receipt = { request: SessionCreateAttachmentDraftRequest; result: SessionCreateAttachmentDraftResult }
 type Attempt = {
   ownerId: string; deviceId: string; input: string; files: CreationFile[]
   request?: SessionCreateAttachmentDraftRequest; result?: SessionCreateAttachmentDraftResult
-  placements: Map<string, { context: TaskAttachmentPlacement; file?: TurnFileRef }>
+  placements: Map<string, { context: SessionAttachmentPlacement; file?: TurnFileRef }>
   running?: Promise<Receipt>
 }
 // Like the existing creation draft, this account-scoped memory survives route/device remounts and retains original Files.
@@ -75,7 +75,7 @@ export function submitAttachmentCreation({ key, ownerId, deviceId, request, file
     }
     const created = retained.result
     if (created.attachmentDraft.state === 'admitted') return { request: original, result: created }
-    const target: TaskAttachmentTarget = { owner: ownerId, deviceId, sessionId: created.conversationId,
+    const target: SessionAttachmentTarget = { owner: ownerId, deviceId, sessionId: created.conversationId,
       projectId: created.projectId, chatId: created.attachmentTarget.chatId }
     const placements: SessionAdmitCreatedAttachmentsRequest['placements'] = []
     for (const entry of retained.files) {

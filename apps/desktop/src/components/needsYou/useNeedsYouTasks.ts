@@ -14,7 +14,7 @@ import { isNeedsYou, presentationAttention } from '@gugu/core/shared/agentStatus
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
 import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
 
-export type NeedsYouTask = {
+export type NeedsYouSession = {
   deviceId: string
   machine: string
   local: boolean
@@ -25,9 +25,9 @@ export type NeedsYouTask = {
 }
 
 /** Acknowledge through the task host's existing read bit; never clear its error or settle an ask. */
-export async function markNeedsYouTaskSeen(task: Pick<NeedsYouTask, 'deviceId' | 'local' | 'phoneHost'> & { session: Pick<SessionpageSessionSummary, 'conversationId'> }): Promise<void> {
-  if (task.phoneHost) return invokePhoneHost(task.deviceId, 'sessions.markSessionSeen', [task.session.conversationId])
-  await machineRpc(task.deviceId, task.local).sessions.markSessionSeen(task.session.conversationId)
+export async function markNeedsYouSessionSeen(session: Pick<NeedsYouSession, 'deviceId' | 'local' | 'phoneHost'> & { session: Pick<SessionpageSessionSummary, 'conversationId'> }): Promise<void> {
+  if (session.phoneHost) return invokePhoneHost(session.deviceId, 'sessions.markSessionSeen', [session.session.conversationId])
+  await machineRpc(session.deviceId, session.local).sessions.markSessionSeen(session.session.conversationId)
 }
 
 /**
@@ -36,7 +36,7 @@ export async function markNeedsYouTaskSeen(task: Pick<NeedsYouTask, 'deviceId' |
  * counted only while it needs you (isNeedsYou): reading a failure drops it from `count`, never from `tasks`.
  * An answered approval stays listed as handled for as long as a failure would (`lastAnswered`), below what still waits, never counted.
  */
-export function useNeedsYouTasks(): { tasks: NeedsYouTask[]; count: number; attention: AgentAttention; error: string | null; loading: boolean } {
+export function useNeedsYouSessions(): { rows: NeedsYouSession[]; count: number; attention: AgentAttention; error: string | null; loading: boolean } {
   const { user } = useAuth()
   const { devices, phones = [], loading: devicesLoading } = useDevicesStore()
   usePhoneAgentDirectory([...devices, ...phones])
@@ -56,9 +56,9 @@ export function useNeedsYouTasks(): { tasks: NeedsYouTask[]; count: number; atte
     return () => { foreground(); sync.stop() }
   }, [ownerId, localId])
 
-  const tasks: NeedsYouTask[] = []
+  const rows: NeedsYouSession[] = []
   const statuses: AgentAttention[] = []
-  if (!ownerId) return { tasks, count: 0, attention: null, error: null, loading: true }
+  if (!ownerId) return { rows, count: 0, attention: null, error: null, loading: true }
   let loading = devicesLoading
   for (const device of devices) {
     const here = device.device_id === localId
@@ -73,10 +73,10 @@ export function useNeedsYouTasks(): { tasks: NeedsYouTask[]; count: number; atte
       const handled = presentationAttention(presentation) === null ? session.lastAnswered ?? null : null
       if (presentationAttention(presentation) === null && !handled) continue
       if (isNeedsYou(presentation, session.unseen === true)) statuses.push(presentationAttention(presentation))
-      tasks.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), session, handled })
+      rows.push({ deviceId: device.device_id, machine: device.label, local: here, phoneHost: isPhoneDevice(device), session, handled })
     }
   }
-  const at = (task: NeedsYouTask) => task.handled ? task.handled.resolvedAt ?? 0 : Date.parse(task.session.lastInteractedAt ?? '') || 0
-  tasks.sort((a, b) => Number(!!a.handled) - Number(!!b.handled) || at(b) - at(a))
-  return { tasks, count: statuses.length, attention: mostUrgentAttention(statuses), error: localId ? error : null, loading }
+  const at = (session: NeedsYouSession) => session.handled ? session.handled.resolvedAt ?? 0 : Date.parse(session.session.lastInteractedAt ?? '') || 0
+  rows.sort((a, b) => Number(!!a.handled) - Number(!!b.handled) || at(b) - at(a))
+  return { rows, count: statuses.length, attention: mostUrgentAttention(statuses), error: localId ? error : null, loading }
 }

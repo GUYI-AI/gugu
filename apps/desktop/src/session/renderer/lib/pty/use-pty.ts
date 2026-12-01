@@ -19,7 +19,7 @@ import { appPasteChannel, terminalContextMenuActionChannel } from '@shared/event
 import { terminalIsBehindModal } from './terminal-behind-modal';
 import { usePaneSizingContext } from './pane-sizing-context';
 import type { FrontendPty, SessionTheme } from './pty';
-import { isRealTaskInput, SubmittedInputBuffer } from './pty-input-buffer';
+import { isRealSessionInput, SubmittedInputBuffer } from './pty-input-buffer';
 import {
   CTRL_J_ASCII,
   CTRL_U_ASCII,
@@ -268,7 +268,7 @@ export function usePty(
       if (shouldTrack) {
         const submittedMessages = submittedInputBufferRef.current.feed(data);
         for (const message of submittedMessages) {
-          if (isRealTaskInput(message)) {
+          if (isRealSessionInput(message)) {
             onEnterPressRef.current?.(message);
           }
         }

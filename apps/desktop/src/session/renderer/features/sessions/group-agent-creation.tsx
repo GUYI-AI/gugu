@@ -20,7 +20,7 @@ import { ComposerEmptyHero, NewSessionComposer } from './new-session-page';
 import { ComposerTray } from './composer-tray';
 import { cancelComposerVerb, composerVerbLook } from './composer-verb-tag';
 import { sessionComposerDockBandClassName, sessionComposerDockedWidthClassName, sessionComposerTrayTriggerClassName } from './session-composer-styles';
-import { ComposerVerbDock, taskDispatchDraftKey } from './task-dispatch-composer';
+import { ComposerVerbDock, sessionDispatchDraftKey } from './task-dispatch-composer';
 import { describeImplicitProjectFailure, machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { openGroupFolder, rememberGroupFolder, retryGroupFolderMemory, useGroupFolderMemory, takeGroupCreationFolder, type GroupFolderChoice } from './group-agent-folder';
 
@@ -48,7 +48,7 @@ export function GroupAgentChatBody({ chatId, children }: { chatId: string; child
 
 const GroupAgentCreation = observer(function GroupAgentCreation({ chatId }: { chatId: string }) {
   const { translate } = useSessionMessages();
-  const draftKey = taskDispatchDraftKey(chatId);
+  const draftKey = sessionDispatchDraftKey(chatId);
   const [selection, setSelection] = useState<Selection | undefined>(() => {
     const folder = takeGroupCreationFolder(chatId);
     return folder ? { deviceId: folder.deviceId, folder } : undefined;

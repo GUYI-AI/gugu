@@ -47,9 +47,9 @@ export function createSessionpageSessionDeviceRpcHandlers(options?: {
     observe: (sessionId, changed) => observeLiveWindowSources(sessionId, changed),
     connect: async (input, send) => (await import('../extensions/projection-remote-admit')).admitRemoteProjection(input, send),
     page: async (session, send, state, presentation) => {
-      const [{ connectTaskPageScreen }, { taskPageForScreen }] = await Promise.all([
+      const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
         import('../browser/task-page-screen'), import('../extensions/task-page-host')]);
-      return connectTaskPageScreen(session, () => taskPageForScreen(session), send, state, presentation);
+      return connectSessionAppPageScreen(session, () => sessionAppPageForScreen(session), send, state, presentation);
     },
   }));
 

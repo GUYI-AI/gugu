@@ -45,7 +45,7 @@ import { SessionOptionsError, readSessionOptions, setSessionOption } from './liv
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
 import { sessionBornInChatId } from '@shared/core/sessions/sessions';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/task-name';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
@@ -241,7 +241,7 @@ function summaryOf(
     ...(cwd ? { cwd } : {}),
     conversationId: session.id,
     projectId: session.projectId,
-    title: taskName(session),
+    title: sessionName(session),
     // `harness` 报的是 provider 自己的 id：三家之外也要看得见是哪一家，
     // 而不是被折叠成一个「不支持」。
     harness: session.provider ?? 'unknown',
@@ -909,7 +909,7 @@ export async function updateSession(
     return {
       ok: true,
       value: {
-        title: taskName(after ?? row),
+        title: sessionName(after ?? row),
         isPinned: (after?.isPinned ?? row.isPinned) === 1,
         archived: !!after?.archivedAt,
       },

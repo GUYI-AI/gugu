@@ -88,7 +88,7 @@ export interface SessionpageIdentityHost extends SessionIdentityHost {
   readonly provisionDeps: SessionpageProvisionDeps
   readonly nativePublication: ReturnType<typeof createNativePublicationTransport>
   /** The default name a new task is created with on this host (task-name.ts `TaskNamer`). */
-  defaultTaskName(providerId: string, taken: readonly string[]): Promise<string>
+  defaultSessionName(providerId: string, taken: readonly string[]): Promise<string>
   /** Rename a bound session's identity locally first, then publish it (task-name.ts `TaskNamer`). */
   renameBound(sessionId: string, agentUserId: string, name: string): Promise<void>
   /** Publish every pending local name of the signed-in owner's agents. */
@@ -265,7 +265,7 @@ export function createSessionpageIdentityHost(deps: SessionpageIdentityHostDeps)
         throw new Error('Restoring this task requires a new identity')
       }
     },
-    async defaultTaskName(providerId, taken) {
+    async defaultSessionName(providerId, taken) {
       return defaultTaskAgentName(providerId, taken, (await deps.getAuth())?.userId ?? null, env)
     },
     async agentCard(sessionId) {

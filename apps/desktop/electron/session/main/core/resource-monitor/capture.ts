@@ -64,13 +64,13 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
     clock.set(e.pid!, t);
   }
   const ms = (us: number) => Math.round(us / 100) / 10;
-  const tasks: ResourceCaptureTask[] = tops.filter((t) => (t.dur ?? 0) >= LONG_TASK_MS * 1000).map((task) => {
-    const end = task.ts! + task.dur!;
-    const inside = onMain.filter((e) => e.ts! >= task.ts! && e.ts! < end);
+  const sessions: ResourceCaptureTask[] = tops.filter((t) => (t.dur ?? 0) >= LONG_TASK_MS * 1000).map((session) => {
+    const end = session.ts! + session.dur!;
+    const inside = onMain.filter((e) => e.ts! >= session.ts! && e.ts! < end);
     const sum = (name: string) => inside.filter((e) => e.name === name).reduce((a, e) => a + (e.dur ?? 0), 0);
     const anchors = new Map<string, number>();
     let script = 0;
-    const own = samples.filter((s) => s.ts >= task.ts! && s.ts < end);
+    const own = samples.filter((s) => s.ts >= session.ts! && s.ts < end);
     own.forEach((s, i) => {
       const leaf = s.stack[0]?.functionName ?? '';
       if (!s.stack.length || /^\((idle|program|garbage collector|root)\)$/.test(leaf)) return;
@@ -80,7 +80,7 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
       anchors.set(label, (anchors.get(label) ?? 0) + dt);
     });
     return {
-      ms: ms(task.dur!),
+      ms: ms(session.dur!),
       styleMs: ms(sum('UpdateLayoutTree')),
       styleElements: Math.max(0, ...inside.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args?.elementCount ?? 0)),
       layoutMs: ms(sum('Layout')),
@@ -92,9 +92,9 @@ export function summarizeTrace(events: readonly TraceEvent[], pids: ReadonlySet<
   return {
     seconds,
     mainThreadBusyMs: ms(busy),
-    longTasks: tasks.length,
-    longTaskMs: Math.round(tasks.reduce((a, t) => a + t.ms, 0) * 10) / 10,
-    tasks: tasks.sort((a, b) => b.ms - a.ms).slice(0, 10),
+    longTasks: sessions.length,
+    longTaskMs: Math.round(sessions.reduce((a, t) => a + t.ms, 0) * 10) / 10,
+    sessions: sessions.sort((a, b) => b.ms - a.ms).slice(0, 10),
   };
 }
 

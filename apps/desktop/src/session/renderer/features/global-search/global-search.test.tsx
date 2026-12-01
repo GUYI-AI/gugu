@@ -11,9 +11,9 @@ import { conversationLink } from '@gugu/core/shared/ui/guguLink'
 import { messageQuoteLink } from '@gugu/core/shared/ui/messageQuote'
 import { publishChatSummaries, publishContactSummaries } from '@/lib/chatSummariesBridge'
 import { UI_EVENTS } from '@/lib/uiEvents'
-import { takeTaskReveal } from '@/hooks/useSourceMessageReveal'
+import { takeSessionReveal } from '@/hooks/useSourceMessageReveal'
 import { takeFlashWords } from '@/lib/sourceMessageReveal'
-import type { TaskTurnHit } from '@shared/core/search'
+import type { SessionTurnHit } from '@shared/core/search'
 import { GlobalSearch } from './global-search'
 import { messageKinds } from './use-global-search'
 import { resetSearchSession, updateSearchSession, useSearchSession, type SearchSession } from './search-session'
@@ -59,7 +59,7 @@ const GROUP = '0b1e7c1a-0000-4000-8000-000000000001'
 const OTHER = '0b1e7c1a-0000-4000-8000-000000000002'
 const NEW = '0b1e7c1a-0000-4000-8000-0000000000aa'
 const OLD = '0b1e7c1a-0000-4000-8000-0000000000bb'
-const turn: TaskTurnHit = { sessionId: 's1', projectId: 'p1', title: '发布排查', archived: false, itemId: 's1:turn:s3:m', role: 'assistant', excerpt: '已经把回滚开关打开了', at: '2026-10-31 08:00:00' }
+const turn: SessionTurnHit = { sessionId: 's1', projectId: 'p1', title: '发布排查', archived: false, itemId: 's1:turn:s3:m', role: 'assistant', excerpt: '已经把回滚开关打开了', at: '2026-10-31 08:00:00' }
 const rows = [
   { id: NEW, chat_id: GROUP, sender_user_id: 'u1', sender_name: '阿威', content_type: 'text', content: '收到，回滚脚本已经演练过', created_at: '2026-10-31T09:00:00Z', file_item_id: null },
   { id: OLD, chat_id: OTHER, sender_user_id: 'u2', sender_name: '小林', content_type: 'attachment', content: '回滚方案.pdf', created_at: '2026-10-30T09:00:00Z', file_item_id: 'f1' },
@@ -126,8 +126,8 @@ const settle = async () => { for (let round = 0; round < 3; round++) await act(a
 /** A result row's name (the face before it draws a group's initials). */
 const rowTitle = (row: Element) => row.querySelector('.gg-list-row-title')?.textContent ?? null
 
-async function render(text: string, tasks = true) {
-  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch tasks={tasks} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
+async function render(text: string, sessions = true) {
+  await act(async () => root.render(<QueryClientProvider client={replicaClient}><GlobalSearch sessions={sessions} onClose={() => {}} onOpen={() => { closed++ }} /><SessionProbe /></QueryClientProvider>))
   await act(async () => updateSearchSession({ text }))
   await settle()
 }
@@ -202,12 +202,12 @@ describe('global search sender avatars', () => {
     expect(ensureIdentity).toHaveBeenCalledWith(['u1'])
     expect(options()[0]!.querySelector('img')?.getAttribute('src')).toBe(faceImageUrl(identityFace({ id: 'u1', avatar: null, type: 'human' }), 'test'))
     const messageCalls = remote.messages.mock.calls.length
-    const taskCalls = remote.turns.mock.calls.length
+    const sessionCalls = remote.turns.mock.calls.length
     await act(async () => publishIdentityDirectory({ u1: displayIdentity('u1', { avatar: photo }) }, ensureIdentity))
     expect(options()[0]!.querySelector('img')?.getAttribute('src')).toBe(photo)
     expect(options().find((option) => option.getAttribute('aria-selected') === 'true')).toBe(selected)
     expect(remote.messages).toHaveBeenCalledTimes(messageCalls)
-    expect(remote.turns).toHaveBeenCalledTimes(taskCalls)
+    expect(remote.turns).toHaveBeenCalledTimes(sessionCalls)
   })
 
   it('keeps the file icon even when the sender has a photo', async () => {
@@ -257,7 +257,7 @@ describe('global search panel', () => {
     expect(options()).toHaveLength(3)
     expect(options()[1]!.textContent).toContain('Worker')
     await act(async () => options()[1]!.click())
-    expect(takeTaskReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
+    expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: turn.itemId }))
   })
 
   it('keeps a real-user from chip filtering by sender id (U-from)', async () => {
@@ -459,7 +459,7 @@ describe('global search panel', () => {
     expect(remote.opened).toEqual([conversationLink(GROUP, NEW)])
     await act(async () => options()[1]!.click())
     expect(remote.opened[1]).toEqual({ kind: 'session', sessionId: 's1', projectId: 'p1' })
-    expect(takeTaskReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: 's1:turn:s3:m' }))
+    expect(takeSessionReveal('s1')).toBe(messageQuoteLink({ kind: 'session', sessionId: 's1', itemId: 's1:turn:s3:m' }))
   })
 
   it('scoped to one conversation, a line counts the hits in every other one and widens to them', async () => {

@@ -38,7 +38,7 @@ export interface PictureSize {
 export const GROUP_PANEL: PictureSize = { width: 520, touch: false, says: '520 wide (a group\'s side panel)' };
 export const PHONE: PictureSize = { width: PHONE_VIEWPORT_WIDTH, touch: true, says: '412 wide (a phone, touch)' };
 /** A tab on the task page: `shown`, its width there now if it is open, else one pane of the window it opens at. */
-export function taskPane(shown: number | null): PictureSize {
+export function sessionPane(shown: number | null): PictureSize {
   return shown === null
     ? { width: 952, touch: false, says: '952 wide (a tab on the task page)' }
     : { width: shown, touch: false, says: `${shown} wide (its tab on the task page, as wide as it is shown now)` };

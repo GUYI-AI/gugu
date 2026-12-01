@@ -107,7 +107,7 @@ const render = async (visible = true) => act(async () => {
 const settle = () => act(async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); });
 const lastPushed = () => pushed.mock.calls.at(-1)?.[0] as { ownerId: string | null; assistantId: string | null; state: string; rows: Record<string, unknown>[] } | undefined;
 const chats = () => readAppHostLayerBridge()!.getSnapshot();
-const openTask = (target: { ownerId?: string; workId?: string; sessionId?: string } = {}) =>
+const openSession = (target: { ownerId?: string; workId?: string; sessionId?: string } = {}) =>
   act(async () => readAppHostLayerBridge()!.open(APP, { kind: 'work', ownerId: OWNER, workId: WORK_A, sessionId: 'exec-a', ...target }));
 const note = (extensionId?: string) => act(async () => { for (const listener of state.inventoryNotes) listener({ extensionId }); });
 
@@ -187,16 +187,16 @@ describe('the ledger, read as the built-in list reads it', () => {
   });
 
   it('"naming…" while a new agent keeps its default name, as the built-in row shows it — until its deadline', () => {
-    const task = { key: 'k', workId: WORK_A, id: 'exec-a', title: 'Codex 3', deviceId: DEVICE_THERE, agentId: AGENT_A, lastInteractedAt: '2026-11-11T08:00:00.000Z',
+    const session = { key: 'k', workId: WORK_A, id: 'exec-a', title: 'Codex 3', deviceId: DEVICE_THERE, agentId: AGENT_A, lastInteractedAt: '2026-11-11T08:00:00.000Z',
       // The projection's type has no 'active' (its `??` drops the work's own outcome), though its rows carry it.
       outcome: 'active' as never, assistants: [], status: null, harness: 'codex' as never, unseen: false };
     const created = '2026-11-11T08:00:00.000Z';
     const at = Date.parse(created);
-    expect(pushedRowsOf([task], () => created, at + 1_000)).toEqual({ rows: [expect.objectContaining({ title: 'Codex 3', naming: true })], namingUntil: at + 60_000 });
-    expect(pushedRowsOf([task], () => created, at + 61_000)).toEqual({ rows: [expect.objectContaining({ naming: false })], namingUntil: null });
-    expect(pushedRowsOf([{ ...task, title: 'Compare flights' }], () => created, at + 1_000).rows[0]).toMatchObject({ naming: false });
+    expect(pushedRowsOf([session], () => created, at + 1_000)).toEqual({ rows: [expect.objectContaining({ title: 'Codex 3', naming: true })], namingUntil: at + 60_000 });
+    expect(pushedRowsOf([session], () => created, at + 61_000)).toEqual({ rows: [expect.objectContaining({ naming: false })], namingUntil: null });
+    expect(pushedRowsOf([{ ...session, title: 'Compare flights' }], () => created, at + 1_000).rows[0]).toMatchObject({ naming: false });
     // A word the build does not know is no indicator.
-    expect(pushedRowsOf([{ ...task, status: { status: 'sleeping' as never, detail: null } }], () => undefined, at).rows[0]).toMatchObject({ status: null });
+    expect(pushedRowsOf([{ ...session, status: { status: 'sleeping' as never, detail: null } }], () => undefined, at).rows[0]).toMatchObject({ status: null });
   });
 
   it('a failed read with nothing kept is failed; with rows kept, stale', async () => {
@@ -309,7 +309,7 @@ describe('a task drawn in the App\'s panel', () => {
 
   it('is the built-in task window, opened as a row of the built-in list opens it, in the App\'s cell; its back control closes it', async () => {
     await ready();
-    await openTask();
+    await openSession();
     await settle();
     const drawn = cell.querySelector('[data-testid="task-window"]')!;
     expect(drawn.getAttribute('data-owner')).toBe(OWNER);
@@ -340,7 +340,7 @@ describe('a task drawn in the App\'s panel', () => {
 
   it('another account signing in takes it away at once — not drawn in that render, and closed', async () => {
     await ready();
-    await openTask();
+    await openSession();
     await settle();
     state.owner = OTHER;
     // The render that sees the new account draws nothing of the old one's task.
@@ -362,7 +362,7 @@ describe('a task drawn in the App\'s panel', () => {
     ]) {
       Object.assign(state, { inventory: [reading(APP), plain('notes')], disabled: [] });
       await ready();
-      await openTask();
+      await openSession();
       expect(Object.keys(chats())).toEqual([APP]);
       await leave();
       await settle();
@@ -373,7 +373,7 @@ describe('a task drawn in the App\'s panel', () => {
 
   it('another App\'s change leaves it open; the closeWork path takes it away; closing nothing changes nothing', async () => {
     await ready();
-    await openTask();
+    await openSession();
     await note('notes');
     expect(Object.keys(chats())).toEqual([APP]);
     await act(async () => readAppHostLayerBridge()!.close(APP, 'work'));
@@ -400,7 +400,7 @@ describe('the assistant\'s settings page over the App\'s panel (gugu.assistant.o
     expect(cell.querySelector('[data-testid="settings-page"]')?.getAttribute('data-panel-navigation')).toBe('true');
     expect(reported).toHaveBeenLastCalledWith({ extensionId: APP, layer: { kind: 'assistant-settings', ownerId: OWNER } });
     // One page at a time: a task opened over it takes its place, and the settings go.
-    await openTask();
+    await openSession();
     await settle();
     expect(cell.querySelector('[data-testid="settings-page"]')).toBeNull();
     expect(cell.querySelector('[data-testid="task-window"]')).not.toBeNull();

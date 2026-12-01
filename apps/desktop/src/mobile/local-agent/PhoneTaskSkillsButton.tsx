@@ -14,16 +14,16 @@ import { thisPhoneDeviceId } from '../phone-device/phoneDeviceSettings'
 import { PhoneSkillFields } from './PhoneSkillFields'
 import { PhoneSheetHandle } from '../PhoneSheetHandle'
 import { useReplica, useReplicaFetching } from '@/lib/replica'
-import { importPhoneTaskSkill, phoneTaskSkills, savePhoneTaskSkills, validatePhoneTaskSkills, type PhoneTaskSkill, type PhoneTaskSkillsSnapshot } from './phoneTaskSkills'
+import { importPhoneSessionSkill, phoneSessionSkills, savePhoneSessionSkills, validatePhoneSessionSkills, type PhoneSessionSkill, type PhoneSessionSkillsSnapshot } from './phoneTaskSkills'
 import './phone-task-skills.css'
 import { PhoneComposerControl } from '../composer/PhoneComposerControls'
 import { useTranslation } from 'react-i18next'
 import '@/components/session-watch/create-controls-catalog'
 
-const NO_SKILLS: PhoneTaskSkill[] = []
+const NO_SKILLS: PhoneSessionSkill[] = []
 
 /** The phone's owner configures this task through the existing trusted native UI bridge. */
-export function PhoneTaskSkills({ deviceId, sessionId, online, busy = false, menuBar = false }: { deviceId: string; sessionId: string; online: boolean; busy?: boolean; menuBar?: boolean }) {
+export function PhoneSessionSkills({ deviceId, sessionId, online, busy = false, menuBar = false }: { deviceId: string; sessionId: string; online: boolean; busy?: boolean; menuBar?: boolean }) {
   const { t } = useTranslation('mobileCreateControls')
   const ownerId = useAuth().user?.id ?? null
   const [open, setOpen] = useState(false)
@@ -40,16 +40,16 @@ export function PhoneTaskSkills({ deviceId, sessionId, online, busy = false, men
 
 export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { deviceId: string; sessionId: string; busy: boolean; onClose: () => void }) {
   const { t } = useTranslation('mobileCreateControls')
-  const reading = useReplica(phoneTaskSkills, [deviceId, sessionId])
+  const reading = useReplica(phoneSessionSkills, [deviceId, sessionId])
   const loaded = reading.state === 'value' ? reading.value : null
   // ③ The draft, on top of the revision it started from: a newer revision read meanwhile keeps it; the host refuses its save
   // if that moved (said, with reload).
-  const [edited, setEdited] = useState<{ base: PhoneTaskSkillsSnapshot['revision']; skills: PhoneTaskSkill[] } | null>(null)
+  const [edited, setEdited] = useState<{ base: PhoneSessionSkillsSnapshot['revision']; skills: PhoneSessionSkill[] } | null>(null)
   const draft = edited ? edited.skills : loaded ? loaded.skills : NO_SKILLS
-  const setDraft = (change: (items: PhoneTaskSkill[]) => PhoneTaskSkill[]) => { if (loaded) setEdited({ base: edited?.base ?? loaded.revision, skills: change(draft) }) }
+  const setDraft = (change: (items: PhoneSessionSkill[]) => PhoneSessionSkill[]) => { if (loaded) setEdited({ base: edited?.base ?? loaded.revision, skills: change(draft) }) }
   const [editId, setEditId] = useState<string | null>(null)
   const loading = reading.state === 'unknown'
-  const rereading = useReplicaFetching(phoneTaskSkills, [deviceId, sessionId])
+  const rereading = useReplicaFetching(phoneSessionSkills, [deviceId, sessionId])
   const [saving, setSaving] = useState(false)
   const [importing, setImporting] = useState(false)
   const [actionError, setError] = useState<string | null>(null)
@@ -60,24 +60,24 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
   const dirty = loaded !== null && JSON.stringify(draft) !== JSON.stringify(loaded.skills)
   const disabled = saving || importing || loading || rereading || busy || loaded?.busy === true || loaded?.editable !== true
   const selected = draft.find((skill) => skill.id === editId)
-  const reload = () => { setEdited(null); setEditId(null); setDiscard(null); setError(null); void phoneTaskSkills.refresh(deviceId, sessionId) }
+  const reload = () => { setEdited(null); setEditId(null); setDiscard(null); setError(null); void phoneSessionSkills.refresh(deviceId, sessionId) }
 
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   const close = () => { if (!saving && !importing) dirty ? setDiscard('close') : onClose() }
-  const update = (next: PhoneTaskSkill) => { setDraft((items) => items.map((item) => item.id === next.id ? next : item)); setError(null); setDiscard(null) }
+  const update = (next: PhoneSessionSkill) => { setDraft((items) => items.map((item) => item.id === next.id ? next : item)); setError(null); setDiscard(null) }
   const add = () => {
     const skill = { id: crypto.randomUUID(), name: '', description: '', instructions: '', enabled: true }
     setDraft((items) => [...items, skill]); setEditId(skill.id); setError(null); setDiscard(null)
   }
   const save = async () => {
     if (!loaded || disabled || !dirty) return
-    try { validatePhoneTaskSkills(draft, loaded.limits) }
+    try { validatePhoneSessionSkills(draft, loaded.limits) }
     catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return }
     setSaving(true); setError(null)
-    const entry = phoneTaskSkills.at(deviceId, sessionId)
+    const entry = phoneSessionSkills.at(deviceId, sessionId)
     try {
-      const value = await savePhoneTaskSkills(deviceId, sessionId, edited?.base ?? loaded.revision, draft)
+      const value = await savePhoneSessionSkills(deviceId, sessionId, edited?.base ?? loaded.revision, draft)
       entry.set(value)
       if (!alive.current) return
       setEdited(null); onClose()
@@ -88,9 +88,9 @@ export function PhoneSkillsManager({ deviceId, sessionId, busy, onClose }: { dev
     if (!loaded || disabled) return
     setImporting(true)
     try {
-      const skill = await importPhoneTaskSkill(file, loaded.limits)
+      const skill = await importPhoneSessionSkill(file, loaded.limits)
       if (!alive.current) return
-      validatePhoneTaskSkills([...draft, skill], loaded.limits)
+      validatePhoneSessionSkills([...draft, skill], loaded.limits)
       setDraft((items) => [...items, skill]); setEditId(skill.id); setError(null)
     } catch (cause) { if (alive.current) setError(cause instanceof Error ? cause.message : String(cause)) }
     finally { if (alive.current) setImporting(false) }

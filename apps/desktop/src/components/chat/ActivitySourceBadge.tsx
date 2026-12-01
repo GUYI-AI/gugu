@@ -19,19 +19,19 @@ export const ActivitySourceBadge = observer(function ActivitySourceBadge({ chatI
   const records=useAssistantWorkRecords(assistant?.chatId===chatId?owner:null,assistant?.assistant?.id??'')
   const works=useAssistantWorkTitles(owner,records.state==='value'?records.value:null)
   // Not read yet (or unreadable): no badge — it is an association drawn after the message, ❌ a placeholder in the bubble.
-  const tasks = !works ? [] : works.filter(work=>{
+  const sessions = !works ? [] : works.filter(work=>{
     const source = work.source_link?parseConversationLink(work.source_link):null
     return source?.chatId === chatId && source.messageId === messageId
   }).flatMap(work=>work.executors.map(executor=>({...assistantWorkTarget(work,executor.session_id)!,titleKnown:work.titleKnown})))
   const {identitiesById}=useChatStore('identitiesById')
-  const names=useShownAgentName(tasks.map(task=>({name:task.title??'',createdAt:identitiesById[task.taskAgentId??'']?.created_at??undefined})))
+  const names=useShownAgentName(sessions.map(session=>({name:session.title??'',createdAt:identitiesById[session.taskAgentId??'']?.created_at??undefined})))
   if (!assistant?.assistant || assistant.chatId !== chatId) return null
-  if (!tasks.length) return null
+  if (!sessions.length) return null
   return <span className="activity-source-links">
-    {tasks.map((task,index) => <Button variant="ghost" size="sm" key={`${task.workId}:${task.task.sessionId}`}
+    {sessions.map((session,index) => <Button variant="ghost" size="sm" key={`${session.workId}:${session.task.sessionId}`}
       className="activity-source-link" title={names[index]} aria-label={t('links.task', { title: names[index] })}
-      onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT,{detail:task}))}>
-      <span aria-hidden="true">↗</span>{task.titleKnown ? <span>{names[index]}</span> : <Unknown className="w-16" />}
+      onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ASSISTANT_TASK_CHAT,{detail:session}))}>
+      <span aria-hidden="true">↗</span>{session.titleKnown ? <span>{names[index]}</span> : <Unknown className="w-16" />}
     </Button>)}
   </span>
 })

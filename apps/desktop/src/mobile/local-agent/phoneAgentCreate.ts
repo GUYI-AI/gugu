@@ -1,4 +1,4 @@
-import { taskFlowText } from '@/components/session-watch/task-flow-catalog'
+import { sessionFlowText } from '@/components/session-watch/task-flow-catalog'
 
 export interface PhoneAgentCreateAttempt {
   version: 1
@@ -30,16 +30,16 @@ export function readPhoneAgentCreateAttempt(ownerId: string, deviceId: string, s
   try {
     value = JSON.parse(raw) as Partial<PhoneAgentCreateAttempt>
   } catch {
-    throw new Error(taskFlowText('errors.phoneCreateRecordIncomplete'))
+    throw new Error(sessionFlowText('errors.phoneCreateRecordIncomplete'))
   }
   if (value.version !== 1 || value.ownerId !== ownerId || value.deviceId !== deviceId
     || !text(value.id) || !text(value.name) || !text(value.prompt) || !text(value.model)
-    || (value.chatId !== undefined && !text(value.chatId))) throw new Error(taskFlowText('errors.phoneCreateRecordIncomplete'))
+    || (value.chatId !== undefined && !text(value.chatId))) throw new Error(sessionFlowText('errors.phoneCreateRecordIncomplete'))
   return value as PhoneAgentCreateAttempt
 }
 
 export function forgetPhoneAgentCreateAttempt(attempt: PhoneAgentCreateAttempt, storage: CreationStorage = window.localStorage): void {
   const saved = readPhoneAgentCreateAttempt(attempt.ownerId, attempt.deviceId, storage)
-  if (saved && saved.id !== attempt.id) throw new Error(taskFlowText('errors.phoneCreateRecordChanged'))
+  if (saved && saved.id !== attempt.id) throw new Error(sessionFlowText('errors.phoneCreateRecordChanged'))
   storage.removeItem(storageKey(attempt.ownerId, attempt.deviceId))
 }

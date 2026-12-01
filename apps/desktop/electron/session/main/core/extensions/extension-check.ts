@@ -30,7 +30,7 @@ import {
   watchExtensionSurfaceErrors,
 } from './extension-bridge';
 import { ariaSnapshot, byDeadline, readTree, runSteps, type StepHost } from './extension-check-steps';
-import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pictureOf, picturesOf, showAtSize, taskPane, type PictureSize } from './extension-look-picture';
+import { endPictures, GROUP_PANEL, keepPainting, PHONE, PICTURE_MAX_HEIGHT, pictureOf, picturesOf, showAtSize, sessionPane, type PictureSize } from './extension-look-picture';
 import { agentToolsOf, extensionPrograms, programFailureReason } from './extension-programs';
 import { configureExtensionSession } from './extension-session';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
@@ -475,7 +475,7 @@ function openPage(request: ExtensionCheckRequest): CheckPage {
     ? PHONE
     : request.chatId
       ? GROUP_PANEL
-      : taskPane(request.sessionId ? shownTabWidth(installed.manifest.id, request.tabName, request.sessionId) : null);
+      : sessionPane(request.sessionId ? shownTabWidth(installed.manifest.id, request.tabName, request.sessionId) : null);
 
   const win = new BrowserWindow({
     show: false,

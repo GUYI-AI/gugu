@@ -11,7 +11,7 @@ import { i18n } from '../i18n'
 import type { AttachmentUploadContext } from './taskAttachmentUpload'
 import { pathOfFile } from './fileOnDisk'
 import { holdSentItem } from './sentFileCopies'
-import { prefetchTaskFiles, pushTaskFiles, pushTaskAttachment, taskAttachmentUsesSsh, taskAttachmentWorkspacePath, type TaskAttachmentTarget } from './taskAttachmentTarget'
+import { prefetchSessionFiles, pushSessionFiles, pushSessionAttachment, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath, type SessionAttachmentTarget } from './taskAttachmentTarget'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a task's attachment) offers this preview.
 drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
@@ -84,7 +84,7 @@ export async function commitPreparedChatAttachment(endpoint: AttachmentsEndpoint
  * the agent's DM exists; a task page places them right away. The phone has no file to hand over: it names nothing
  * beforehand (`placeTaskAttachment` without a prepared ref uploads).
  */
-export async function prepareTaskAttachment(file: File): Promise<TurnFileRef | null> {
+export async function prepareSessionAttachment(file: File): Promise<TurnFileRef | null> {
   const api = window.electronAPI
   if (!api) return null
   const name = file.name || 'file', mimeType = await sniffFileMimeType(file)
@@ -104,22 +104,22 @@ export async function prepareTaskAttachment(file: File): Promise<TurnFileRef | n
  * bytes stay on this device and another device fetches them when it opens them (owner 10-31) — under the id `prepared`
  * named. The phone uploads it into the folder.
  */
-export type TaskAttachmentPlacement = { published?: TurnFileRef; upload?: AttachmentUploadContext }
-export async function placeTaskAttachment(file: File, prepared: TurnFileRef | null, to: TaskAttachmentTarget, onProgress?: (sent: number, total: number) => void,
-  options: { signal?: AbortSignal; placement?: TaskAttachmentPlacement; resumable?: boolean; onPhase?: (phase: 'uploading' | 'resuming' | 'confirming') => void } = {}): Promise<TurnFileRef> {
+export type SessionAttachmentPlacement = { published?: TurnFileRef; upload?: AttachmentUploadContext }
+export async function placeSessionAttachment(file: File, prepared: TurnFileRef | null, to: SessionAttachmentTarget, onProgress?: (sent: number, total: number) => void,
+  options: { signal?: AbortSignal; placement?: SessionAttachmentPlacement; resumable?: boolean; onPhase?: (phase: 'uploading' | 'resuming' | 'confirming') => void } = {}): Promise<TurnFileRef> {
   const { signal } = options
   const placement = options.placement ?? {}
   await sniffFileMimeType(file)
   signal?.throwIfAborted()
   if (prepared?.path) {
     if (!placement.published) {
-      const row = await publishNative({ chatId: to.chatId, task: true, itemId: prepared.itemId,
+      const row = await publishNative({ chatId: to.chatId, session: true, itemId: prepared.itemId,
         file: { name: prepared.name, path: prepared.path, size: prepared.sizeBytes, contentType: prepared.mimeType } }) as { id: string; version: number } | null
       if (!row || row.id !== prepared.itemId || row.version !== prepared.version) throw new Error('Task attachment was not published as named')
       placement.published = prepared
     }
     signal?.throwIfAborted()
-    if (to.deviceId && taskAttachmentUsesSsh(to.deviceId)) {
+    if (to.deviceId && sessionAttachmentUsesSsh(to.deviceId)) {
       let source: Blob = file
       if (prepared.mimeType !== resolveFileMimeType(file)) {
         const copy = await (await import('@/session/renderer/lib/ipc')).rpcOn(null).app.readUserImageDataUrl(prepared.path)
@@ -127,11 +127,11 @@ export async function placeTaskAttachment(file: File, prepared: TurnFileRef | nu
         signal?.throwIfAborted()
         source = await fetch(copy.dataUrl, { signal }).then(response => response.blob())
       }
-      if (options.resumable) await pushTaskAttachment(to, prepared, source, placement.upload ??= {}, onProgress, signal, options.onPhase)
-      else await pushTaskFiles(to, prepared.itemId, [{ segments: [prepared.name], size: source.size, slice: async (start, end) => new Uint8Array(await source.slice(start, end).arrayBuffer()) }], onProgress, signal)
-      return { ...prepared, path: undefined, workspacePath: taskAttachmentWorkspacePath(prepared.itemId, prepared.name) }
+      if (options.resumable) await pushSessionAttachment(to, prepared, source, placement.upload ??= {}, onProgress, signal, options.onPhase)
+      else await pushSessionFiles(to, prepared.itemId, [{ segments: [prepared.name], size: source.size, slice: async (start, end) => new Uint8Array(await source.slice(start, end).arrayBuffer()) }], onProgress, signal)
+      return { ...prepared, path: undefined, workspacePath: sessionAttachmentWorkspacePath(prepared.itemId, prepared.name) }
     }
-    if (to.deviceId) await prefetchTaskFiles(to, [prepared], signal)
+    if (to.deviceId) await prefetchSessionFiles(to, [prepared], signal)
     signal?.throwIfAborted()
     onProgress?.(prepared.sizeBytes, prepared.sizeBytes)
     return prepared
@@ -147,7 +147,7 @@ export async function placeTaskAttachment(file: File, prepared: TurnFileRef | nu
     placement.published = { itemId: item.id, version: item.version, name, mimeType, sizeBytes: file.size, ...(size ? { imageDimensions: size } : {}) }
   }
   signal?.throwIfAborted()
-  await prefetchTaskFiles(to, [placement.published], signal)
+  await prefetchSessionFiles(to, [placement.published], signal)
   signal?.throwIfAborted()
   return placement.published
 }

@@ -1,4 +1,4 @@
-import { TaskCardHandedTo, TaskStatusMark } from '@/components/chat/ComposerCardView';
+import { TaskCardHandedTo, SessionStatusMark } from '@/components/chat/ComposerCardView';
 import { FileAttachmentCard } from '@/components/chat/FileAttachmentCard';
 import { Markdown } from '@/components/markdown/Markdown';
 import { IconButton } from '@/components/ui/IconButton';
@@ -11,9 +11,9 @@ import { SAMPLE_AGENT_SEED, sampleFileBytes } from './sample-project-transcript'
  * 点示例里那张任务卡(或内层侧栏里那个智能体):整块换成它,和项目里点开一个智能体同一个样子(#2548),× 回到对话。写的是这一趟真做过的:原话、交给谁、做完了,
  * 它做了哪几步(固化时从那次会话里取的,取不到的就不写),交付了哪些文件(点了看)。
  */
-export function SampleTaskPane({ content, onOpenFile, onClose }: { content: SampleProjectContent; onOpenFile: (fileId: string) => void; onClose: () => void }) {
+export function SampleSessionPane({ content, onOpenFile, onClose }: { content: SampleProjectContent; onOpenFile: (fileId: string) => void; onClose: () => void }) {
   const { translate, locale } = useSessionMessages();
-  const task = content.messages.find((message) => message.kind === 'task');
+  const session = content.messages.find((message) => message.kind === 'task');
   const delivered = content.messages.flatMap((message) => (message.kind === 'file' ? [message.file] : []));
   const files = content.files.filter((file) => delivered.includes(file.id));
   const list = new Intl.ListFormat(locale, { type: 'conjunction' });
@@ -28,13 +28,13 @@ export function SampleTaskPane({ content, onOpenFile, onClose }: { content: Samp
         <IconButton size="md" aria-label={close} title={close} onClick={onClose}><X size={18} /></IconButton>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-[18px] py-4">
-        {task ? <p className="m-0 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{task.text}</p> : null}
+        {session ? <p className="m-0 whitespace-pre-wrap break-words text-[var(--font-prose)] leading-[var(--lh-prose)]">{session.text}</p> : null}
         <TaskCardHandedTo
           agentName={content.agent.name}
           agentAvatar={null}
           agentUserId={SAMPLE_AGENT_SEED}
           note={`${translate('projects.sample.taskDone')} ${content.task.startedAt}–${content.task.endedAt}`}
-          mark={<TaskStatusMark status="idle" />}
+          mark={<SessionStatusMark status="idle" />}
         />
         {content.task.steps.length > 0 ? (
           <section className="flex flex-col gap-2">

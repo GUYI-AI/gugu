@@ -533,12 +533,12 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.childRoots = { ...this.childRoots, [id]: this.nativeChild ? this.locator.roots : [join(dirname(this.primaryPath!),
         typeof record.sessionId === 'string' ? record.sessionId : this.locator.providerSessionId, 'subagents')] };
       const title = [input?.name, input?.description, launch.name].find((value): value is string => typeof value === 'string' && value !== '');
-      const task = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
+      const session = [input?.description, input?.prompt].find((value): value is string => typeof value === 'string' && value !== '');
       return [
         { ...entry, key: `${entry.key}#spawn`, event: {
           kind: 'subagent', toolCallId: id, subagentSessionId: id,
           ...(title ? { title } : {}),
-          ...(task ? { inputSummary: task } : {}),
+          ...(session ? { inputSummary: session } : {}),
           status: result.isAsync === true ? 'completed' : 'in_progress',
           parentToolCallId: null, canCancel: false,
           ...(result.isAsync === true ? { background: true } : {}),

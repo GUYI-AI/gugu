@@ -186,12 +186,12 @@ function attachedBackground(ownerId: string, ctx: RenderCtx) {
 
 /** 还在跑的后台任务与过程行同一行(owner 2026-10-27 原型):回复的头、只有过程的那一行(turn-process)都用这一颗。 */
 export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }) {
-  return <Show when={attachedBackground(props.ownerId, props.ctx)}>{tasks =>
+  return <Show when={attachedBackground(props.ownerId, props.ctx)}>{sessions =>
     <span style={{ display: 'inline-flex', 'align-items': 'center', gap: '9px', 'margin-left': '-9px', 'padding-left': '9px', 'box-sizing': 'border-box' }}>
       <span class={conversationTimeSeparator} aria-hidden="true" />
       <button type="button" class={conversationProcessButton} data-slot="background-tasks-pill"
         style={{ width: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.width}px`, height: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.height}px` }}
-        data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={tasks().expanded}>
+        data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={sessions().expanded}>
         {/* The text slot is the measured width and nothing more: it must not shrink below its own content. A rendering a
             hair wider than the canvas measure (another font, another pixel ratio) would otherwise wrap the last glyph, and
             the second line spills out of this one-line box over the process header above it. */}
@@ -204,7 +204,7 @@ export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }
 
 /** 单子就地展开在过程行下面(高度见 `backgroundHeight`)。 */
 export function ProcessBackgroundList(props: { ownerId: string; ctx: RenderCtx }) {
-  return <Show when={attachedBackground(props.ownerId, props.ctx)?.expanded ? attachedBackground(props.ownerId, props.ctx) : null}>{tasks =>
-    <BackgroundTasksList commands={tasks().commands} subagents={tasks().subagents} measureCtx={props.ctx.measureCtx!} anchorId={props.ownerId} />
+  return <Show when={attachedBackground(props.ownerId, props.ctx)?.expanded ? attachedBackground(props.ownerId, props.ctx) : null}>{sessions =>
+    <BackgroundTasksList commands={sessions().commands} subagents={sessions().subagents} measureCtx={props.ctx.measureCtx!} anchorId={props.ownerId} />
   }</Show>;
 }

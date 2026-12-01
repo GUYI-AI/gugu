@@ -18,11 +18,11 @@ vi.mock('@main/db/client', () => ({
 }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 // The matcher runs on a thread of its own in the app (task-turn-search-worker.test.ts); here it reads the fixture.
-vi.mock('./task-turn-search', () => ({ searchTaskTurnMatches: async (query: string, limit?: number, offset?: number) => matchTaskTurns(fixtureRef.current!.sqlite, query, limit, offset, 'history_search') }));
+vi.mock('./task-turn-search', () => ({ searchSessionTurnMatches: async (query: string, limit?: number, offset?: number) => matchSessionTurns(fixtureRef.current!.sqlite, query, limit, offset, 'history_search') }));
 
 const { initializeDatabase } = await import('@main/db/initialize');
 const { searchService } = await import('./search-service');
-const { matchTaskTurns } = await import('./task-turn-matches');
+const { matchSessionTurns } = await import('./task-turn-matches');
 const { textCondition } = await import('./text-condition');
 const { searchController } = await import('./controller');
 const { createSessionIndexStore, openSessionIndex, sessionIndexPath } = await import('../session-index/store');
@@ -41,7 +41,7 @@ const said = (id: string, role: 'user' | 'assistant', text: string) => ({ kind: 
 
 const fixture = () => fixtureRef.current!;
 const indexed = () => index.prepare('SELECT session_id, turn_id, role, text FROM turn_text_rows ORDER BY session_id, id').all();
-const matches = (query: string) => matchTaskTurns(fixture().sqlite, query, undefined, undefined, 'history_search');
+const matches = (query: string) => matchSessionTurns(fixture().sqlite, query, undefined, undefined, 'history_search');
 const found = (query: string) => matches(query).map((hit) => hit.excerpt);
 
 describe('textCondition', () => {
@@ -111,7 +111,7 @@ describe('task content search (turn_text, written from each session timeline)', 
       { ...said('new', 'assistant', 'privacy searchable new'), at: at + 1000 },
     ])]);
     vi.spyOn(await import('../sessions/native-publication-host'), 'nativeConversationHistoryFloor').mockResolvedValue('2026-11-14T00:00:00.000501Z');
-    const hits = await searchService.searchTaskTurns('privacy searchable');
+    const hits = await searchService.searchSessionTurns('privacy searchable');
     expect(hits.map(hit => hit.excerpt)).toEqual(['privacy searchable new']);
     expect(found('privacy searchable')).toHaveLength(2);
   });
@@ -121,7 +121,7 @@ describe('task content search (turn_text, written from each session timeline)', 
     writeSessionIndex('s2', [turn('retained', [{ ...said('keep', 'user', 'sharedsearch retained'), at: at - 1000 }])]);
     writeSessionIndex('s1', Array.from({ length: 4 }, (_, index) => turn(`cleared-${index}`, [{ ...said(`old-${index}`, 'user', 'sharedsearch cleared'), at: at - 1000 }])));
     vi.spyOn(await import('../sessions/native-publication-host'), 'nativeConversationHistoryFloor').mockImplementation(async id => id === 's1' ? '2026-11-14T00:00:00Z' : null);
-    const hits = await searchService.searchTaskTurns('sharedsearch', 2);
+    const hits = await searchService.searchSessionTurns('sharedsearch', 2);
     expect(hits.map(hit => [hit.sessionId, hit.excerpt])).toEqual([['s2', 'sharedsearch retained']]);
   });
 
@@ -138,7 +138,7 @@ describe('task content search (turn_text, written from each session timeline)', 
     expect(found('登录')).toEqual(['请帮我修复登录页面的 crash']);
     expect(found('deployment')).toEqual(['The deployment script is fixed.']);
     expect(found('secret')).toEqual([]);
-    const [hit] = await searchService.searchTaskTurns('crash');
+    const [hit] = await searchService.searchSessionTurns('crash');
     expect(hit).toMatchObject({ sessionId: 's1', projectId: 'p1', title: 'Task one', role: 'user', archived: false, itemId: 'u' });
   });
 

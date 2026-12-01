@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { createCloudTaskNameAdopter } from '../../../../apps/desktop/electron/sessionpage/cloud-task-names'
+import { createCloudSessionNameAdopter } from '../../../../apps/desktop/electron/sessionpage/cloud-task-names'
 
 describe('cloud task name adoption', () => {
   test('coalesces a burst and adopts the current owner in its trailing pass', async () => {
@@ -12,7 +12,7 @@ describe('cloud task name adoption', () => {
       if (seen.length === 1) await blocked
     })
     const failed = vi.fn()
-    const refresh = createCloudTaskNameAdopter({ adopt, failed })
+    const refresh = createCloudSessionNameAdopter({ adopt, failed })
     const first = refresh()
     owner = 'owner-b'
     const pending = Array.from({ length: 10 }, () => refresh())
@@ -31,7 +31,7 @@ describe('cloud task name adoption', () => {
     const blocked = new Promise<void>((_resolve, fail) => { reject = fail })
     const adopt = vi.fn().mockImplementationOnce(() => blocked).mockResolvedValue(undefined)
     const failed = vi.fn()
-    const refresh = createCloudTaskNameAdopter({ adopt, failed })
+    const refresh = createCloudSessionNameAdopter({ adopt, failed })
     const first = refresh()
     refresh()
     const error = new Error('cloud unavailable')

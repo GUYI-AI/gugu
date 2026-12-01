@@ -10,7 +10,7 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { PhoneTaskDraftRecovery } from '../../mobile/local-agent/PhoneTaskDraftRecovery'
+import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneTaskDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
 import { machineRpc } from './sessionpage-rpc'
 import { assistantTimelineClient, readConversationFile } from '@/components/assistant/assistantTimelineClient'
@@ -72,7 +72,7 @@ import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { pendingPromptLanded } from '@session-chat/state/pending-prompt'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
-import { markNeedsYouTaskSeen } from '@/components/needsYou/useNeedsYouTasks'
+import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouTasks'
 import { rendererLogger } from '@/lib/log'
 
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
@@ -115,7 +115,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
   useMarkSeenWhenShown(useMemo(() => ({
     seen: !unseen,
     markSeen: () => {
-      markNeedsYouTaskSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
+      markNeedsYouSessionSeen({ deviceId, local, phoneHost, session: { conversationId: sessionId } }).catch((error: unknown) => {
         rendererLogger('session/read').warn({ sessionId, error: String(error) }, 'The shown task could not be marked read')
       })
     },
@@ -384,7 +384,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     {footerNotice}
     {backgroundError ? <div role="alert">{backgroundError}</div> : null}
     {life.error || receiptHistory.error ? <div role="alert">{life.error ?? receiptHistory.error}</div> : null}
-    {phoneHost ? <PhoneTaskDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
+    {phoneHost ? <PhoneSessionDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     <AgentConversationComposer {...(appPanel ? panelComposerOptions(options.props) : options.props)} {...queue.props} {...(appPanel || composerControls ? {} : lockedHarness(harness))}

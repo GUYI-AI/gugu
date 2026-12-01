@@ -109,7 +109,7 @@ import { rpcRouter } from '@main/rpc' // ← the complete router, every controll
 import { initializeDatabase } from '@main/db/initialize'
 import { installDatabaseMaintenance } from '@main/core/install-database-maintenance'
 import { noteDatabaseActivity, withDatabaseActivity } from '@main/db/maintenance-activity'
-import { stopTaskTurnSearch } from '@main/core/search/task-turn-search'
+import { stopSessionTurnSearch } from '@main/core/search/task-turn-search'
 import { indexSessionsInBackground, stopSessionIndexBackfill, type SessionIndexLogger } from '@main/core/session-index/background'
 import { stopSessionIndex } from '@main/core/session-index/session-index'
 import { migrateProjectKind } from '@main/core/projects/operations/migrate-project-kind'
@@ -201,7 +201,7 @@ import {
   runSessionAction,
   sessionCallerFacts,
   setRemotePaneOpener,
-  setRemoteTaskViewers,
+  setRemoteSessionViewers,
   stopExactSessionpageSession,
   type SessionAction,
   type SessionCallerContext,
@@ -245,8 +245,8 @@ import { connectionConfigRoot, managedConfigRoot } from '@main/core/agents/harne
 import { setSessionCancel, setSessionWake } from '@main/core/session-timeline/write-bridge'
 import { setOtherMachines } from '@main/core/sessions/session-family'
 import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
-import { hasPendingTaskNames, loadTaskNames, setTaskNamer, setTaskNameOwner } from '@main/core/sessions/task-name'
-import { adoptLegacyTaskNames } from '@main/core/sessions/renameSession'
+import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/task-name'
+import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppMessage } from '@main/core/extensions/extension-send'
 import { answerAppCall } from '@main/core/extensions/app-programs-elsewhere'
@@ -268,10 +268,10 @@ export {
 export {
   localSessionIds,
   setOtherMachines,
-  setTaskNamer,
-  setTaskNameOwner,
-  hasPendingTaskNames,
-  adoptLegacyTaskNames,
+  setSessionNamer,
+  setSessionNameOwner,
+  hasPendingSessionNames,
+  adoptLegacySessionNames,
   runRemoteSessionAction,
   runSessionAction,
   assertOutboundProjectIds,
@@ -446,7 +446,7 @@ export async function bootEmdashModule(ipcMain: IpcMain, discovery?: Pick<Sessio
   // #6264 没有窗口:会话里的 open_in_tab 送到正看着这条会话的桌面,❌ 问一个不存在的渲染层干等超时(remote-pane.ts)。
   if (HEADLESS_SERVER) setRemotePaneOpener(sharedRemotePaneRoute())
   // #1607 桌面:别的电脑正看着这台机器上的任务时,App 的任务页签也推给它们(本机面板照开)。
-  else setRemoteTaskViewers(sharedRemotePaneRoute())
+  else setRemoteSessionViewers(sharedRemotePaneRoute())
   const electronIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain })
   // @@@task-web-host 方案 A:桌面 app 额外对浏览器开一个 WebSocket 口。owner 09-03 硬约束——这个口等于
   // 「操纵本机 agent 与 shell」,**对安装用户必须不可用**:打包版永远不起;dev 也要显式开关。
@@ -642,7 +642,7 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   if (migrateAgentHomes) initializeAgentHomeUpgrade(priorProfile)
   // Task names: a bound task is named by its roster identity (task-name.ts). The roster keys were just
   // renamed above, and every reader of a name below (search backfill first) needs the projection.
-  await loadTaskNames()
+  await loadSessionNames()
   await loadAcpForkHandshakes()
   // #6892 起任何 agent / worker 之前问一次系统代理,只补给 agent 与安装器(egress/harness-proxy.ts)。
   log.info('[session-host] system proxy for agent processes', await resolveSystemProxy((url) => electronSession.defaultSession.resolveProxy(url)))
@@ -860,7 +860,7 @@ let stopDatabaseMaintenance: (() => Promise<void>) | undefined
 async function disposeEmdashModuleOnce(): Promise<void> {
   // #3884 Before anything below takes away what an engine needs (the headless host has no earlier quit intent).
   beginSessionLifeHostQuit()
-  stopTaskTurnSearch()
+  stopSessionTurnSearch()
   stopSessionIndexBackfill()
   const failures: unknown[] = []
   const runPhase = async (phase: string, action: () => void | Promise<void>): Promise<void> => {

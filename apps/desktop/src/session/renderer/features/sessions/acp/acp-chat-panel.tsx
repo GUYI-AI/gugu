@@ -19,7 +19,7 @@ import { readNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOff
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput';
 import { appendToDraft } from '@/store/chatContext';
 import { registerNativeComposer } from '@/lib/nativeComposerHandoff';
-import { useSearchedTaskReveal, useSessionSourceMessage } from './use-session-source-message';
+import { useSearchedSessionReveal, useSessionSourceMessage } from './use-session-source-message';
 import { canQueueNativeInput } from './queue-native-input';
 import { composerCanSubmit } from './composer-can-submit';
 import { sendComposerInput } from './send-composer-input';
@@ -118,7 +118,7 @@ import { useComposerMentions, useComposerSlashItems } from './use-composer-menti
 import { useBirthGroupJoin } from './use-birth-group-join';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { agentForksOn } from '@shared/core/agents/agent-payload';
-import { forkTask } from '@renderer/features/sessions/fork-task';
+import { startSessionFork } from '@renderer/features/sessions/fork-task';
 import {
   ThreadWelcome,
   type ThreadSuggestion,
@@ -1395,7 +1395,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     setComposerSlot(null);
     setHeroSlot(null);
   }, [bindGoneView]);
-  useSearchedTaskReveal(store, chatView, sourceMessage.reveal);
+  useSearchedSessionReveal(store, chatView, sourceMessage.reveal);
 
   /**
    * 滚到顶 ⇒ 往上翻一页(#5381)。
@@ -1803,11 +1803,11 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   const messageEditPending = store?.reverting ?? false;
   // The agent speaking in this transcript is this task; its name is the task's one name.
   const conversationAgentName = sessionStore?.data.title ?? null;
-  const canForkTask = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
+  const canForkSession = !!store && agentForksOn(agents?.find(agent => agent.id === providerId)?.capabilities, 'acp');
   const quotes = useSessionMessageQuotes(store, editorApiRef, {
     canEdit: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
     onEdit: (itemId) => store?.beginMessageEdit(itemId),
-    ...(canForkTask ? { onForkTask: () => forkTask({ projectId: store.projectId, sessionId: store.sessionId, navigate, translate }) } : {}),
+    ...(canForkSession ? { onForkSession: () => startSessionFork({ projectId: store.projectId, sessionId: store.sessionId, navigate, translate }) } : {}),
   });
   const openWebLink = useOpenWebLink();
   const transcriptCommands = useMemo<ChatCommands>(

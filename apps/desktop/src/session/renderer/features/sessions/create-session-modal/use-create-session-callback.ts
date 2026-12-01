@@ -22,7 +22,7 @@ import { buildInitialSession } from './build-create-session-params';
 import { firstTurnTransportOf } from './first-turn-transport';
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
 import { turnAttachmentText } from '@gugu/core/shared/attachmentFolderLine';
-import { assertTaskAttachmentProtocol, taskAttachmentUsesSsh, taskAttachmentWorkspacePath } from '@/lib/taskAttachmentTarget';
+import { assertSessionAttachmentProtocol, sessionAttachmentUsesSsh, sessionAttachmentWorkspacePath } from '@/lib/taskAttachmentTarget';
 import { readCachedDevices } from '@/store/devicesCache';
 import type { CreateSessionState } from './use-create-session-state';
 import { composerDrafts, type PendingCreationMessage, type SubmittedComposerDraft } from '../composer-drafts';
@@ -227,8 +227,8 @@ export function useCreateSessionCallback({
     if (selectionKey) {
       sessionPlatformSelection.set(selectionKey, { agentDefault: null, sessionSelection: input.platformModel ? { modelId: input.platformModel } : null });
     }
-    const files = named.map(ref => deviceId && taskAttachmentUsesSsh(deviceId)
-      ? { ...ref, path: undefined, workspacePath: taskAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
+    const files = named.map(ref => deviceId && sessionAttachmentUsesSsh(deviceId)
+      ? { ...ref, path: undefined, workspacePath: sessionAttachmentWorkspacePath(ref.itemId, ref.name) } : ref);
     // ACP keeps the person's words: Life prepares file context only after placement. PTY retains its text-only leg.
     const text = baseSession.type === 'acp' ? input.prompt.trim() : [input.prompt.trim(),
       ...named.map(ref => turnAttachmentText(ref, deviceId || !ref.path || taskChatId ? null : { localPath: ref.path })),
@@ -424,7 +424,7 @@ export function useCreateSessionCallback({
     if (pendingAttachmentCount > 0 && !pendingMessage()) {
       const deviceId = selectedProjectId ? machineRegistry.machineOf(selectedProjectId) : null;
       if (deviceId) {
-        try { assertTaskAttachmentProtocol(readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.remote_protocol); }
+        try { assertSessionAttachmentProtocol(readCachedDevices().find(device => device.device_id === deviceId)?.capabilities?.remote_protocol); }
         catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
           log.warn('Attachment protocol check failed', { machineId: deviceId, error: detail });

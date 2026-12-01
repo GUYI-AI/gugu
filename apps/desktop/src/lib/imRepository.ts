@@ -584,7 +584,7 @@ export function readGroupRoster(repository: AccountImRepository, chatId: string)
       })
     } else humans.push(base)
   }
-  return { scheduler: emptyScheduler(chatId), humans, agents, tasks: [] }
+  return { scheduler: emptyScheduler(chatId), humans, agents, sessions: [] }
 }
 
 /** The place a new row keeps in its conversation until it is confirmed (stored with its outbox write). */

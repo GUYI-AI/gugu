@@ -33,7 +33,7 @@ export function useLinkNavigation(input: {
   openProject: (projectId: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (extensionId: string, tab: string) => void
-  openAssistant: (tasks: boolean) => string | void
+  openAssistant: (sessions: boolean) => string | void
 }) {
   const current = useRef(input)
   current.current = input

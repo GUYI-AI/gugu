@@ -2,13 +2,13 @@ import { rendererLogger } from '@/lib/log';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc';
-import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
+import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-task-page';
 import type { ProjectionHostPacket, ProjectionInputOutcome } from '@shared/extensions/projection-protocol';
 import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE } from '@shared/extensions/projection-remote-rpc';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 
 /** A person's phone watches the task's existing page through the same authenticated watch as another desktop. */
-export function phoneTaskBrowserHost(deviceId: string, sessionId: string, page: (state: TaskPageState) => void) {
+export function phoneSessionBrowserHost(deviceId: string, sessionId: string, page: (state: SessionAppPageState) => void) {
   let watch: string | null = null;
   let generation = '';
   let switching = false;
@@ -30,7 +30,7 @@ export function phoneTaskBrowserHost(deviceId: string, sessionId: string, page: 
       close: async () => {}, closed: async () => {}, inputResult: async () => {},
     },
     onProjection: handler => subscribeDeviceRpcEvents(deviceId, payload => {
-      const event = unwrapPayload(payload) as { type?: string; watch?: string; packet?: ProjectionHostPacket; state?: TaskPageState };
+      const event = unwrapPayload(payload) as { type?: string; watch?: string; packet?: ProjectionHostPacket; state?: SessionAppPageState };
       if (!watch || event.watch !== watch) return;
       if (event.type === PROJECTION_REMOTE_PACKET && event.packet) { generation = event.packet.generation; handler(watch, event.packet); }
       if (event.type === PROJECTION_REMOTE_PAGE_STATE && event.state) page(event.state);
@@ -46,8 +46,8 @@ export function phoneTaskBrowserHost(deviceId: string, sessionId: string, page: 
       },
     }),
   };
-  return { host, async control(control: TaskPageControl): Promise<TaskPageControlResult> {
+  return { host, async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
     if (!watch) throw new Error('The browser page is not watched');
-    return (await ask(PROJECTION_REMOTE_RPC.control, { watch, control })).inspection as TaskPageControlResult;
+    return (await ask(PROJECTION_REMOTE_RPC.control, { watch, control })).inspection as SessionAppPageControlResult;
   } };
 }

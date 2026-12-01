@@ -31,7 +31,7 @@ import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/assistantEntr
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouTasks'
-const taskRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
+const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
 const connectionAuthority = vi.hoisted(() => ({ mode: 'legacy',failed: false }))
 vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { read: async () => {
   if (connectionAuthority.failed) throw new Error('ROUTING_UNAVAILABLE')
@@ -39,7 +39,7 @@ vi.mock('@/lib/connectionBridge',() => ({ connectionBridge: () => ({ routing: { 
 } } }) }))
 vi.mock('../../../../apps/desktop/src/lib/ownedAgentConversation', async original => {
   const actual = await original<typeof import('../../../../apps/desktop/src/lib/ownedAgentConversation')>()
-  return { ...actual, ownedAgentConversation: (...args: Parameters<typeof actual.ownedAgentConversation>) => taskRoute.remote
+  return { ...actual, ownedAgentConversation: (...args: Parameters<typeof actual.ownedAgentConversation>) => sessionRoute.remote
     ? Promise.resolve({ kind: 'remote', deviceId: 'host', session: { conversationId: 'task-session', projectId: 'project', title: 'Task', harness: 'claude', supported: true } })
     : actual.ownedAgentConversation(...args) }
 })
@@ -275,8 +275,8 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
   return {
     ...actual,
     ContactsProvider: ({ children }: { children: unknown }) => children,
-    useContactsStore: () => ({ contacts: taskRoute.contacts, pendingRequests: [] }),
-    useContactsReader: () => () => ({ contacts: taskRoute.contacts, pendingRequests: [] }),
+    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
+    useContactsReader: () => () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
@@ -355,7 +355,7 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   harness = createReactHarness()
-  taskRoute.remote = false
+  sessionRoute.remote = false
   connectionAuthority.mode = 'legacy'; connectionAuthority.failed = false
   // Routing assertions commit synchronously in reduced-motion mode; real spring frames are covered in phone-chat-motion.browser.
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
@@ -366,7 +366,7 @@ beforeEach(() => {
       this.dispatchEvent(new Event('scroll'))
     },
   })
-  taskRoute.contacts = []
+  sessionRoute.contacts = []
   fileOwner.mockResolvedValue({ data: { chat_id: 'personal-dm' }, error: null })
   activationProbe.calls.length = 0
   chatAreaProbe.mounts = 0
@@ -552,8 +552,8 @@ describe('MainLayout', () => {
   it.each(['list', 'chat'] as const)('returns from an owned phone task to the unchanged %s opener in one step', async source => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    taskRoute.remote = true
-    taskRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
+    sessionRoute.remote = true
+    sessionRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
     chatStoreMock.chats = [{ id: 'original-chat', kind: 'group' }, { id: 'task-dm', kind: 'dm', peer_user_id: 'task-agent' }] as never
     chatStoreMock.activeChatId = 'original-chat'
     chatStoreMock.setActiveChatId.mockImplementation(id => { chatStoreMock.activeChatId = id })
@@ -609,8 +609,8 @@ describe('MainLayout', () => {
   it.each(['messages', 'contacts', 'project', 'notification'] as const)('adds one session layer from %s and returns to the retained source', async source => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    taskRoute.remote = true
-    taskRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
+    sessionRoute.remote = true
+    sessionRoute.contacts = [{ id: 'task-agent', type: 'agent', owner_user_id: 'user-1' }]
     chatStoreMock.chats = [{ id: 'task-dm', kind: 'dm', peer_user_id: 'task-agent' }] as never
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     if (source !== 'messages') {
@@ -993,7 +993,7 @@ describe('MainLayout', () => {
   it.each(['error', 'needs_user', null] as const)('keeps global notifications independent of the assistant without prepending attention rows (attention=%s)', async attention => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
-    const read = vi.spyOn(needsYouTasks, 'useNeedsYouTasks').mockReturnValue({ tasks: [], count: 0, attention, error: null, loading: false })
+    const read = vi.spyOn(needsYouTasks, 'useNeedsYouSessions').mockReturnValue({ rows: [], count: 0, attention, error: null, loading: false })
     try {
       await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
       expect(read).toHaveBeenCalled()
@@ -1182,7 +1182,7 @@ it.each(['owned', 'group'] as const)('opens a %s file on its file host and prese
   const chatId = 'file-chat'
   const source = message({ id: 'receipt', chat_id: chatId, file_item_id: 'F1', file_version: 1 })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') { taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true }
+  if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
@@ -1205,7 +1205,7 @@ it.each(['owned', 'group'] as const)('a %s file the host refuses: nothing is lef
   const chatId = 'refused-file-chat'
   const source = message({ id: 'receipt-refused', chat_id: chatId, file_item_id: 'F9', file_version: 1 })
   chatStoreMock.chats = [{ id: chatId, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') { taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true }
+  if (kind === 'owned') { sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true }
   fileOwner.mockResolvedValue({ data: null, error: null })
   await renderMainLayoutWithToast()
   await act(async () => { await expect(openLinkTarget({ kind: 'file', itemId: 'F9', version: 1 }, { message: source })).rejects.toThrow() })
@@ -1229,7 +1229,7 @@ it('opens an owned agent\'s file beside its task on the phone, as on a computer'
   platformMock.capabilities.sessionHost = false
   const chatId = 'phone-file-chat'
   chatStoreMock.chats = [{ id: chatId, kind: 'dm', peer_user_id: 'agent' }] as never
-  taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; taskRoute.remote = true
+  sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]; sessionRoute.remote = true
   fileOwner.mockResolvedValue({ data: { chat_id: chatId }, error: null })
   resourceHosts.host.mockClear()
   await renderMainLayoutWithToast()
@@ -1240,9 +1240,9 @@ it('opens an owned agent\'s file beside its task on the phone, as on a computer'
 })
 
 it('opens an App card beside the owned agent session without an IM block', async () => {
-  taskRoute.remote = true
+  sessionRoute.remote = true
   chatStoreMock.chats = [{ id: 'owned-app', kind: 'dm', peer_user_id: 'agent' }] as never
-  taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
   openNativeConversation.mockClear()
   await renderMainLayoutWithToast()
   await act(async () => { await openLinkTarget({ kind: 'app', extensionId: 'board', tab: 'main', path: '', query: {}, place: { chat: 'owned-app' } }) })
@@ -1313,7 +1313,7 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   const dm = kind === 'owned' || kind === 'assistant'
   chatStoreMock.activeChatId = 'other-chat'
   chatStoreMock.chats = [{ id: parent, kind: 'group' }, { id: target, kind: dm ? 'dm' : kind, source_chat_id: kind === 'topic' ? parent : null, peer_user_id: dm ? 'agent' : null }] as never
-  if (kind === 'owned') taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  if (kind === 'owned') sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
   if (kind === 'assistant') { installAssistantShellBridge(); publishAssistantShell({ assistant: { id: 'agent' }, chatId: target } as never) }
   await renderMainLayoutWithToast()
   await act(async () => { window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
@@ -1333,7 +1333,7 @@ it.each(['group', 'owned'] as const)('a draft for a %s conversation drawn beside
   const target = '0b1e7c1a-0000-4000-8000-000000000003'
   chatStoreMock.activeChatId = 'other-chat'
   chatStoreMock.chats = [{ id: target, kind: kind === 'owned' ? 'dm' : 'group', peer_user_id: kind === 'owned' ? 'agent' : null }] as never
-  if (kind === 'owned') taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
+  if (kind === 'owned') sessionRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
   const navigate = vi.spyOn(appState.navigation, 'navigate').mockImplementation(() => undefined)
   try {
     besideApp.add(target)
@@ -1520,7 +1520,7 @@ describe('MainLayout: initial private-chat drafts', () => {
 describe('MainLayout: agent sender-name entry', () => {
   it.each(['owned', 'existing-external', 'new-external'] as const)('uses the contact chat action and its access rules for %s', async scenario => {
     const peer = { id: 'sender-agent', type: 'agent', display_name: 'Sender agent', owner_user_id: scenario === 'owned' ? 'user-1' : 'other-owner' }
-    taskRoute.contacts = [peer]
+    sessionRoute.contacts = [peer]
     openNativeConversation.mockClear()
     if (scenario === 'owned') Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
       invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
@@ -1547,7 +1547,7 @@ describe('MainLayout: agent sender-name entry', () => {
 })
 
 it('does not create private conversations or refresh their timestamps when owned agents appear at startup', async () => {
-  taskRoute.contacts = [
+  sessionRoute.contacts = [
     { id: 'unused-owned-agent', type: 'agent', owner_user_id: 'user-1' },
     { id: 'existing-owned-agent', type: 'agent', owner_user_id: 'user-1' },
   ]

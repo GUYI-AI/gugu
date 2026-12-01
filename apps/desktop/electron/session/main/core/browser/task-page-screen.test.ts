@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
-import type { TaskPageScreenFrame, TaskPageScreenTarget } from '../../../../server/server-task-browser';
-import { connectTaskPageScreen, releaseHeld, taskPageInput, type HeldInput } from './task-page-screen';
+import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from '../../../../server/server-task-browser';
+import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './task-page-screen';
 
 const frame = { width: 1280, height: 720 };
 const held = (): HeldInput => ({ buttons: new Set(), keys: new Set() });
@@ -10,27 +10,27 @@ const held = (): HeldInput => ({ buttons: new Set(), keys: new Set() });
 describe('the person\'s input on a task page\'s picture, as page input (#1607 node 5)', () => {
   it('points land on the page\'s CSS pixels, with the buttons held and the modifiers pressed', () => {
     const own = held();
-    expect(taskPageInput({ kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left', modifiers: ['shift', 'control'] }, frame, own)).toEqual([
+    expect(sessionAppPageInput({ kind: 'pointer', action: 'down', x: 0.5, y: 0.25, button: 'left', modifiers: ['shift', 'control'] }, frame, own)).toEqual([
       { method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 640, y: 180, modifiers: 10, buttons: 1, button: 'left', clickCount: 1 } },
     ]);
-    expect(taskPageInput({ kind: 'pointer', action: 'move', x: 0.75, y: 0.5, button: 'left' }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'pointer', action: 'move', x: 0.75, y: 0.5, button: 'left' }, frame, own)[0]!.params)
       .toMatchObject({ type: 'mouseMoved', x: 960, y: 360, buttons: 1, button: 'left' });
-    expect(taskPageInput({ kind: 'pointer', action: 'up', x: 0.75, y: 0.5, button: 'left' }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'pointer', action: 'up', x: 0.75, y: 0.5, button: 'left' }, frame, own)[0]!.params)
       .toMatchObject({ type: 'mouseReleased', buttons: 0, button: 'left', clickCount: 1 });
     expect(own.buttons.size).toBe(0);
   });
 
   it('wheel scrolls where it is; keys that type nothing carry their key code; text is inserted as typed', () => {
     const own = held();
-    expect(taskPageInput({ kind: 'wheel', x: 0.1, y: 0.1, deltaX: 0, deltaY: 120 }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'wheel', x: 0.1, y: 0.1, deltaX: 0, deltaY: 120 }, frame, own)[0]!.params)
       .toEqual({ type: 'mouseWheel', x: 128, y: 72, modifiers: 0, deltaX: 0, deltaY: 120 });
-    expect(taskPageInput({ kind: 'key', action: 'down', key: 'Enter' }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'key', action: 'down', key: 'Enter' }, frame, own)[0]!.params)
       .toEqual({ type: 'keyDown', key: 'Enter', modifiers: 0, windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
-    expect(taskPageInput({ kind: 'key', action: 'down', key: 'ArrowDown' }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'key', action: 'down', key: 'ArrowDown' }, frame, own)[0]!.params)
       .toEqual({ type: 'rawKeyDown', key: 'ArrowDown', modifiers: 0, windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40 });
-    expect(taskPageInput({ kind: 'key', action: 'down', key: 'a', modifiers: ['meta'] }, frame, own)[0]!.params)
+    expect(sessionAppPageInput({ kind: 'key', action: 'down', key: 'a', modifiers: ['meta'] }, frame, own)[0]!.params)
       .toMatchObject({ key: 'a', modifiers: 4, windowsVirtualKeyCode: 65 });
-    expect(taskPageInput({ kind: 'text', text: '你好' }, frame, own)).toEqual([{ method: 'Input.insertText', params: { text: '你好' } }]);
+    expect(sessionAppPageInput({ kind: 'text', text: '你好' }, frame, own)).toEqual([{ method: 'Input.insertText', params: { text: '你好' } }]);
     // Leaving releases exactly what is still held.
     expect(releaseHeld(own).map(command => command.params)).toEqual([
       { type: 'keyUp', key: 'Enter' }, { type: 'keyUp', key: 'ArrowDown' }, { type: 'keyUp', key: 'a' },
@@ -41,9 +41,9 @@ describe('the person\'s input on a task page\'s picture, as page input (#1607 no
 
 function fakePage() {
   const emitter = new EventEmitter();
-  let onFrame: ((frame: TaskPageScreenFrame) => void) | null = null;
+  let onFrame: ((frame: SessionAppPageScreenFrame) => void) | null = null;
   const page = {
-    startScreen: vi.fn(async (listener: (frame: TaskPageScreenFrame) => void) => { onFrame = listener; }),
+    startScreen: vi.fn(async (listener: (frame: SessionAppPageScreenFrame) => void) => { onFrame = listener; }),
     stopScreen: vi.fn(async () => { onFrame = null; }),
     input: vi.fn(async () => ({})),
     isDestroyed: () => false,
@@ -52,7 +52,7 @@ function fakePage() {
     control: vi.fn(async () => {}),
     on: (event: 'state', listener: () => void) => emitter.on(event, listener),
     off: (event: 'state', listener: () => void) => emitter.off(event, listener),
-  } satisfies TaskPageScreenTarget;
+  } satisfies SessionAppPageScreenTarget;
   return { page, paint: (data = 'aGVsbG8=') => onFrame?.({ data, width: 1280, height: 720 }), destroy: () => emitter.emit('destroyed'),
     changed: () => emitter.emit('state') };
 }
@@ -62,7 +62,7 @@ describe('a task page watched from another computer', () => {
   it('starts painting for its first viewer, sends input against the picture shown, and stops with the last viewer', async () => {
     const { page, paint } = fakePage();
     const packets: ProjectionHostPacket[] = [];
-    const viewer = await connectTaskPageScreen('task-screen-1', async () => page, packet => packets.push(packet));
+    const viewer = await connectSessionAppPageScreen('task-screen-1', async () => page, packet => packets.push(packet));
     expect(page.startScreen).toHaveBeenCalledOnce();
     paint();
     await tick();
@@ -82,7 +82,7 @@ describe('a task page watched from another computer', () => {
   it('the toolbar there sees where the page is as it changes, and drives it', async () => {
     const { page, changed } = fakePage();
     const states: unknown[] = [];
-    const viewer = await connectTaskPageScreen('task-screen-3', async () => page, () => {}, state => states.push(state));
+    const viewer = await connectSessionAppPageScreen('task-screen-3', async () => page, () => {}, state => states.push(state));
     expect(states).toEqual([expect.objectContaining({ url: 'https://example.com/', title: 'Example' })]);
     page.state.mockReturnValue({ url: 'https://example.org/', title: 'Org', isLoading: true, canGoBack: true, canGoForward: false });
     changed();
@@ -96,10 +96,10 @@ describe('a task page watched from another computer', () => {
   });
 
   it('watching never opens a page, and a closed page ends its viewers', async () => {
-    await expect(connectTaskPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });
+    await expect(connectSessionAppPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });
     const { page, destroy } = fakePage();
     const packets: ProjectionHostPacket[] = [];
-    await connectTaskPageScreen('task-screen-2', async () => page, packet => packets.push(packet));
+    await connectSessionAppPageScreen('task-screen-2', async () => page, packet => packets.push(packet));
     destroy();
     await tick();
     expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed' });

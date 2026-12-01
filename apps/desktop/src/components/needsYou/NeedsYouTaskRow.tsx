@@ -10,11 +10,11 @@ import { useTranslation } from 'react-i18next'
 import { responderName } from '@/components/session-watch/responder'
 import { Avatar } from '../Avatar'
 import { ListRow } from '../ui/ListRow'
-import type { NeedsYouTask } from './useNeedsYouTasks'
+import type { NeedsYouSession } from './useNeedsYouTasks'
 
 /** Attention tasks retain their canonical status without restoring standalone tasks to Chats. */
-export const NeedsYouTaskRow = observer(function NeedsYouTaskRow({ task, onClick, onKeyDown, mobile = true, emphasis }: {
-  task: NeedsYouTask
+export const NeedsYouSessionRow = observer(function NeedsYouSessionRow({ entry, onClick, onKeyDown, mobile = true, emphasis }: {
+  entry: NeedsYouSession
   mobile?: boolean
   /** Unread (still counted): bold title and the status mark in the avatar's corner (the triangle already says it needs you,
    * so there is no count beside it). A read row is muted, regular weight, with no mark: its state stays in words on the
@@ -25,7 +25,7 @@ export const NeedsYouTaskRow = observer(function NeedsYouTaskRow({ task, onClick
 }) {
   const { t } = useTranslation('main')
   const { identitiesById } = useChatStore('identitiesById')
-  const { session, handled } = task
+  const { session, handled } = entry
   // A handled approval is drawn as read history: no status mark, its outcome in place of the state.
   const presentation = handled ? null : sessionPresentation(session, true)
   const by = handled && responderName(handled.resolvedBy, t)

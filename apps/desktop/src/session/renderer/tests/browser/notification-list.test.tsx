@@ -32,8 +32,8 @@ vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => 
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }))
 // The unit integration covers the real directory. These layout cases keep all 100 pending tasks stable.
 vi.mock('@/components/needsYou/useNeedsYouTasks', () => ({
-  markNeedsYouTaskSeen: markSeen,
-  useNeedsYouTasks: () => ({ attention: 'approval', error: null, count: 100, tasks: Array.from({ length: 100 }, (_, index) => ({
+  markNeedsYouSessionSeen: markSeen,
+  useNeedsYouSessions: () => ({ attention: 'approval', error: null, count: 100, rows: Array.from({ length: 100 }, (_, index) => ({
     deviceId: 'host', machine: 'Host', local: false, phoneHost: false,
     session: { conversationId: `task-${index}`, title: `Task ${index}`, status: { status: 'needs_user', detail: 'approval' }, agentStatus: 'needs_user', unseen: true },
   })) }),

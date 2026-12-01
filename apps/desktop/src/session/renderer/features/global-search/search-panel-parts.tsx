@@ -90,7 +90,7 @@ export const PersonFace = observer(function PersonFace({ userId, name }: { userI
 })
 
 /** A task's face, as its row in the one list draws it: its agent's, with its status. */
-export const TaskFace = observer(function TaskFace({ sessionId }: { sessionId: string }) {
+export const SessionFace = observer(function SessionFace({ sessionId }: { sessionId: string }) {
   const entry = sidebarStore.placement.nodeById.get(sessionId)?.item
   return <SessionAvatar agentId={sessionAgentBindings.bindingFor(sessionId)?.agentUserId} sessionId={sessionId} presentation={entry?.presentation ?? null} size={ONE_LIST_AVATAR_PX} />
 })

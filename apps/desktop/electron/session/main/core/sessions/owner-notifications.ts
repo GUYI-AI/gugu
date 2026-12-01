@@ -46,8 +46,8 @@ async function snapshotFile(root: string, input: OwnerNotificationInput): Promis
 
 // One session's notifications commit one after another: the retry of a request finds the first one written.
 const tails = new Map<string, Promise<unknown>>();
-function serially<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-  const next = (tails.get(sessionId) ?? Promise.resolve()).then(task, task);
+function serially<T>(sessionId: string, session: () => Promise<T>): Promise<T> {
+  const next = (tails.get(sessionId) ?? Promise.resolve()).then(session, session);
   const tail = next.then(() => undefined, () => undefined);
   tails.set(sessionId, tail);
   void tail.then(() => { if (tails.get(sessionId) === tail) tails.delete(sessionId); });

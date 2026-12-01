@@ -10,13 +10,13 @@ import type { CreateMachine } from '../../components/session-watch/create-target
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { projectRpcOn } from '../partners/projectRpc'
-import { taskFoldersOfChat, type ChatTaskFolders } from './phoneTaskFolders'
+import { sessionFoldersOfChat, type ChatSessionFolders } from './phoneTaskFolders'
 import { usePhoneFolderAttach } from './usePhoneFolderAttach'
 
 const subscribeAccountStatus = (listener: () => void) => reaction(() => accountProjectsStore.status, listener)
 
 /** The project group's selected folder determines the existing creation form's execution target. */
-export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
+export function usePhoneProjectSessionFolder(chatId: string | undefined, options: {
   header?: FolderCardHeader & { name: string }
   onChosen?: (folder: import('@renderer/features/projects/components/main-panel/project-folders').ShownFolder) => void
   onAddMachine?: () => void
@@ -30,7 +30,7 @@ export function usePhoneProjectTaskFolder(chatId: string | undefined, options: {
   const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
   const headerName = options.header?.name
   const accountProject = useMemo(
-    () => (chatId ? taskFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, { label: machineLabel, isHome }) ?? (headerName ? { chatId, rowId: chatId, name: headerName, memberIds: [], folders: [], homeOf: () => undefined } satisfies ChatTaskFolders : null) : null),
+    () => (chatId ? sessionFoldersOfChat(accountList.find((one) => one.chatId === chatId), devices, { label: machineLabel, isHome }) ?? (headerName ? { chatId, rowId: chatId, name: headerName, memberIds: [], folders: [], homeOf: () => undefined } satisfies ChatSessionFolders : null) : null),
     [chatId, accountList, devices, machineLabel, isHome, headerName],
   )
   const attach = usePhoneFolderAttach(accountProject, devices, refresh)

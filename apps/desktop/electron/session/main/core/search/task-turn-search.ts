@@ -1,10 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import { resolveDatabasePath } from '@main/db/path';
 import { desktopWorkerPath } from '@main/worker-manifest';
-import type { TaskTurnMatch } from './task-turn-matches';
+import type { SessionTurnMatch } from './task-turn-matches';
 
-type Answer = { id: number; matches: TaskTurnMatch[] } | { id: number; error: string };
-type Live = { worker: Worker; asked: Map<number, { resolve: (matches: TaskTurnMatch[]) => void; reject: (error: Error) => void }> };
+type Answer = { id: number; matches: SessionTurnMatch[] } | { id: number; error: string };
+type Live = { worker: Worker; asked: Map<number, { resolve: (matches: SessionTurnMatch[]) => void; reject: (error: Error) => void }> };
 let live: Live | null = null;
 let lastId = 0;
 
@@ -30,7 +30,7 @@ function start(): Live {
 }
 
 /** Task-turn matches, found on the search thread (started by the first search): the query never holds the main thread. */
-export function searchTaskTurnMatches(query: string, limit?: number, offset?: number): Promise<TaskTurnMatch[]> {
+export function searchSessionTurnMatches(query: string, limit?: number, offset?: number): Promise<SessionTurnMatch[]> {
   const own = live ??= start();
   return new Promise((resolve, reject) => {
     const id = ++lastId;
@@ -39,7 +39,7 @@ export function searchTaskTurnMatches(query: string, limit?: number, offset?: nu
   });
 }
 
-export function stopTaskTurnSearch(): void {
+export function stopSessionTurnSearch(): void {
   const own = live; live = null;
   if (own) void own.worker.terminate();
 }

@@ -7,7 +7,7 @@ type Dependencies = {
 };
 
 /** Bring up this App's declared per-task pages; the App decides when, the host decides where. */
-export async function showTaskPages(caller: BridgeCaller, deps: Dependencies): Promise<string[]> {
+export async function showSessionAppPages(caller: BridgeCaller, deps: Dependencies): Promise<string[]> {
   if (caller.kind !== 'program' || !caller.callingSession || !caller.signal) throw new Error('Opening task pages needs a current task program call');
   caller.signal.throwIfAborted(); deps.authorize(caller.extensionId);
   const sessionId = caller.callingSession;

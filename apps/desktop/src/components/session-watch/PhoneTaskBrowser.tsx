@@ -5,21 +5,21 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mountProjection, type ProjectionViewState } from '@/session/app-runtime/projection-view';
 import { PhoneBrowserToolbar } from './PhoneBrowserToolbar';
-import { TaskPageResource } from '@renderer/features/browser/task-page-tab';
+import { SessionAppPageResource } from '@renderer/features/browser/task-page-tab';
 import { useBrowserAnnotations } from '@renderer/features/browser/browser-annotations';
 import { sessionAnnotations } from '@renderer/features/sessions/annotations/session-annotations';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { TaskPageControl } from '@shared/browser-task-page';
-import { phoneTaskBrowserHost } from './phone-task-browser-host';
+import type { SessionAppPageControl } from '@shared/browser-task-page';
+import { phoneSessionBrowserHost } from './phone-task-browser-host';
 
-export const PHONE_TASK_BROWSER = 'gugu:task-browser';
+export const PHONE_SESSION_BROWSER = 'gugu:task-browser';
 
-export const PhoneTaskBrowser = observer(function PhoneTaskBrowser({ deviceId, sessionId, onSent }: {
+export const PhoneSessionBrowser = observer(function PhoneSessionBrowser({ deviceId, sessionId, onSent }: {
   deviceId: string; sessionId: string; onSent: () => void;
 }) {
   const { translate } = useSessionMessages();
-  const resource = useMemo(() => new TaskPageResource(deviceId, sessionId), [deviceId, sessionId]);
-  const transport = useMemo(() => phoneTaskBrowserHost(deviceId, sessionId, state => resource.setPage(state)), [deviceId, sessionId, resource]);
+  const resource = useMemo(() => new SessionAppPageResource(deviceId, sessionId), [deviceId, sessionId]);
+  const transport = useMemo(() => phoneSessionBrowserHost(deviceId, sessionId, state => resource.setPage(state)), [deviceId, sessionId, resource]);
   const visibility = useConversationVisibility(true);
   const viewport = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
@@ -46,7 +46,7 @@ export const PhoneTaskBrowser = observer(function PhoneTaskBrowser({ deviceId, s
     const observer = new ResizeObserver(read); observer.observe(viewport.current); read();
     return () => observer.disconnect();
   }, []);
-  const control = useCallback((control: TaskPageControl) => { void transport.control(control).catch(error => setError(messageForUser(error))); }, [transport]);
+  const control = useCallback((control: SessionAppPageControl) => { void transport.control(control).catch(error => setError(messageForUser(error))); }, [transport]);
   useEffect(() => {
     if (!visibility.shown || state !== 'live' || size.width < 100 || size.height < 100) return;
     const timer = setTimeout(() => control({ action: 'resize', width: Math.round(size.width), height: Math.round(size.height), scale: Math.min(2, Math.max(1, window.devicePixelRatio || 1)) }), 120);

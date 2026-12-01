@@ -2,7 +2,7 @@ import { agentReceiptNote } from '@gugu/core/shared/agentReceiptNote';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary';
-import { taskName, taskNameFor } from './task-name';
+import { sessionName, sessionNameFor } from './task-name';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
 import { assistantWorkIntentSchema,type AssistantWorkIntent } from '@gugu/core/shared/assistantWorkIntent';
@@ -393,7 +393,7 @@ function resolveSessionRow(rows: SessionRow[], sessionId: string): SessionRow {
 type EnvelopeSender = { sessionId: string; title: string | null };
 
 async function localEnvelopeSender(caller: SessionRow): Promise<EnvelopeSender> {
-  return { sessionId: caller.id, title: taskName(caller) };
+  return { sessionId: caller.id, title: sessionName(caller) };
 }
 
 /** 别的机器上的发信人:名字后面带上机器名 —— 收信的 agent 与看转录的人都要知道这句话从哪台机器来。 */
@@ -466,7 +466,7 @@ function sessionMetadata(row: SessionRow, outward: (localProjectId: string) => s
     ...(!row.spawnedBySessionId && remoteSpawner ? { spawned_by_device_id: remoteSpawner.deviceId } : {}),
     parent_session_id: sessionParentId(row),
     project_id: outward(row.projectId),
-    title: taskName(row),
+    title: sessionName(row),
     provider_id: row.provider ?? 'unknown',
     transport,
     status: sessionStatus(row),
@@ -1088,7 +1088,7 @@ async function createChildSession(input: {
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const mark = (stage: string, extra?: Record<string, unknown>) => ledger.mark(stage, extra);
   // Binding the identity first binds the name the task carries, so it is named here, by the one rule (task-name.ts).
-  const title = input.bindIdentityFirst ? await taskNameFor(provider, input.title) : input.title?.trim() || undefined;
+  const title = input.bindIdentityFirst ? await sessionNameFor(provider, input.title) : input.title?.trim() || undefined;
   // A gugu-spawned child is a chat member, not a session-page session with a person present to answer
   // permission prompts. Its autonomy is therefore decided here, once, before either transport sees it.
   // Keep the session-page composer's durable choice unchanged; only this delegated child is fully automatic.
@@ -1460,11 +1460,11 @@ export function setRemotePaneOpener(opener: RemotePaneOpener | null): void {
  * this one). Every machine records them (embedded-boot, device-pane-relay); an App's task page goes to them as well as to
  * this window, so the person sees it where they are looking.
  */
-type RemoteTaskViewers = Pick<RemotePaneRoute, 'open' | 'watching'>;
-let remoteTaskViewers: RemoteTaskViewers | null = null;
+type RemoteSessionViewers = Pick<RemotePaneRoute, 'open' | 'watching'>;
+let remoteSessionViewers: RemoteSessionViewers | null = null;
 
-export function setRemoteTaskViewers(viewers: RemoteTaskViewers | null): void {
-  remoteTaskViewers = viewers;
+export function setRemoteSessionViewers(viewers: RemoteSessionViewers | null): void {
+  remoteSessionViewers = viewers;
 }
 
 type OpenInTabIntent = 'preview' | 'pinned';
@@ -1618,7 +1618,7 @@ function claimingTab(requestedKind: string, absolutePath: string): string {
  * 与 `open_in_tab` 走同一条「请会话页打开、等它回话」的路,❌ 另起一条:开在哪、并排规则、
  * 会话页没挂着时先准备它,全都一样。没有窗口的咕咕 server 上没有页签可操作 —— 说出来,❌ 干等超时。
  */
-export async function openTaskBrowserPane(
+export async function openSessionBrowserPane(
   target: { projectId: string; sessionId: string },
   url: string | undefined,
   signal?: AbortSignal,
@@ -1653,7 +1653,7 @@ export async function openTaskBrowserPane(
  * that session's browser cell, where the person can take it over. Not on a computer with windows: there the page is in
  * its own tab already. A desktop that is not watching gets it when it opens the task (the relay queues it).
  */
-export async function showTaskPageOnDesktop(sessionId: string, signal?: AbortSignal): Promise<void> {
+export async function showSessionAppPageOnDesktop(sessionId: string, signal?: AbortSignal): Promise<void> {
   if (!remotePaneOpener) return;
   await remotePaneOpener.open(sessionId, { kind: 'task-page' }, 'pinned', signal);
 }
@@ -1782,7 +1782,7 @@ async function openExtensionInTab(
  * request-and-wait as `open_in_tab`; one already open anywhere in the task stays where it is, and the tab the person is
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */
-export async function openTaskPagesOfApp(
+export async function openSessionAppPagesOfApp(
   target: { projectId: string; sessionId: string },
   extensionId: string,
   signal?: AbortSignal,
@@ -1804,8 +1804,8 @@ export async function openTaskPagesOfApp(
       events.emit(sessionOpenExtensionInPaneChannel, { requestId, ...target, tabKind, intent: 'pinned', ifAbsent: true });
     }, signal);
     // A desktop task watched from another computer: that computer draws it too (the same hand-over as a server's).
-    const elsewhere = remoteTaskViewers?.watching(target.sessionId)
-      ? remoteTaskViewers.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned')
+    const elsewhere = remoteSessionViewers?.watching(target.sessionId)
+      ? remoteSessionViewers.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned')
       : null;
     if (!elsewhere) {
       await here;

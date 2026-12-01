@@ -10,7 +10,7 @@ import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sessionHostCopy } from '../host-copy';
 import { systemNotificationsUsable } from './system-notifications';
-import { taskName } from '@main/core/sessions/task-name';
+import { sessionName } from '@main/core/sessions/task-name';
 
 const activeNotifications = new Set<Notification>();
 
@@ -47,7 +47,7 @@ async function getSessionLabel(sessionId: string): Promise<{ title: string | nul
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return { title: row ? taskName(row) : null, provider: row?.provider ?? null };
+  return { title: row ? sessionName(row) : null, provider: row?.provider ?? null };
 }
 
 function getProviderName(providerId: string): string {

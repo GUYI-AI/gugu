@@ -52,7 +52,7 @@ import {
 import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, sessionpagePlatformGate } from './sessionpage-platform-catalog'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../../src/session/shared/core/agents/platform-model'
 import { clearPlatformIssueBackoff } from './sessionpage-platform-model'
-import { adoptLegacyTaskNames, announceEmdashSession, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashBirthGroup, setTaskNamer, setTaskNameOwner } from '../session/main/embedded-boot'
+import { adoptLegacySessionNames, announceEmdashSession, emdashSessionProvisionInput, emdashProjectName, emdashSessionpageSessionFacts, emdashBirthGroup, setSessionNamer, setSessionNameOwner } from '../session/main/embedded-boot'
 import { sessionpageRenameAnnouncement, type SessionpageAgentNameTaken } from './sessionpage-rename-announcement'
 import type { HostIpc } from '../session/main/lib/host-ipc'
 import { log } from '../session/main/lib/logger'
@@ -92,8 +92,8 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     listSessionFacts: () => emdashSessionpageSessionFacts(),
   })
   setSessionIdentityHost(identity)
-  setTaskNamer({
-    defaultName: (provider, taken) => identity.defaultTaskName(provider, taken),
+  setSessionNamer({
+    defaultName: (provider, taken) => identity.defaultSessionName(provider, taken),
     renameBound: (sessionId, agentUserId, name) => identity.renameBound(sessionId, agentUserId, name),
   })
   const nativeInbox = startNativeConversationInboxHost({
@@ -178,12 +178,12 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   const controller = createRPCController<SessionpageIdentityRpc>({
     setAuth: async (next) => {
       auth.set(next)
-      await setTaskNameOwner(next?.userId ?? null)
+      await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()
       if (next) await identity.adoptCloudNames()
       // Once, after the cloud names: a legacy task's old title names its default-named identity (0043).
-      if (next) await adoptLegacyTaskNames()
+      if (next) await adoptLegacySessionNames()
       log.info('[session-host] identity auth ' + (next ? `set for ${next.userId}` : 'cleared'))
     },
     agentCard: (sessionId) => identity.agentCard(sessionId),
@@ -223,7 +223,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   return {
     dispose() {
       nativeInbox.dispose()
-      setTaskNamer(null)
+      setSessionNamer(null)
       unsubscribeProvisioned()
       unsubscribeBirthGroupJoin()
       unsubscribeGroupMapping()

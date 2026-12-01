@@ -498,7 +498,7 @@ export interface GroupCollabSnapshot {
   scheduler: GroupSchedulerState
   humans: GroupMemberItem[]
   agents: GroupAgentItem[]
-  tasks: GroupTaskItem[]
+  sessions: GroupTaskItem[]
 }
 
 // @@@group-announcements (#986) — 群公告 posted by owner/admin in a group chat.

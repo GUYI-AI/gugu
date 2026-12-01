@@ -1,6 +1,6 @@
 import { reaction } from 'mobx'
-import { ATTACHMENT_UPLOAD_PROTOCOL, TASK_ATTACHMENT_PROTOCOL, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_FOLDER_FILES, type TurnFileRef } from '@gugu/session-core/session-record/contract'
-import { resumeTaskAttachment, type AttachmentUploadContext } from './taskAttachmentUpload'
+import { ATTACHMENT_UPLOAD_PROTOCOL, SESSION_ATTACHMENT_PROTOCOL, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_FOLDER_FILES, type TurnFileRef } from '@gugu/session-core/session-record/contract'
+import { resumeSessionAttachment, type AttachmentUploadContext } from './taskAttachmentUpload'
 import { isSshMachine, sshMachinesReady } from './sshLinkChannel'
 import { machineCodec } from '@/session/renderer/lib/machine-routing'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
@@ -11,28 +11,28 @@ import { transfersFor } from '@/session/renderer/features/remote-hosts/workspace
 import type { UploadItem } from '@/session/renderer/features/remote-hosts/workspace/remote-transfers'
 import { entryUploadItems, type DropEntry } from '@/session/renderer/features/remote-hosts/workspace/remote-drop-items'
 
-export type TaskAttachmentTarget = {
+export type SessionAttachmentTarget = {
   chatId: string; owner: string; sessionId?: string; deviceId?: string | null
   projectId?: string; workspaceId?: string
 }
 
-export const taskAttachmentWorkspacePath = (id: string, name: string) => `.gugu/attachments/${id}/${name}`
+export const sessionAttachmentWorkspacePath = (id: string, name: string) => `.gugu/attachments/${id}/${name}`
 
 /** Only this computer's explicit SSH mapping can carry attachment bytes. A tunnel is a different route. */
-export function taskAttachmentUsesSsh(deviceId: string): boolean {
+export function sessionAttachmentUsesSsh(deviceId: string): boolean {
   return findRemoteHostsBridge()?.listDevices().find(device => device.id === deviceId)?.connectVia === 'ssh'
 }
 
-export function assertTaskAttachmentProtocol(protocol: number | undefined): void {
-  if ((protocol ?? 0) < TASK_ATTACHMENT_PROTOCOL) throw Object.assign(new Error('Update the task host to send attachments'), { code: 'host_update_required' })
+export function assertSessionAttachmentProtocol(protocol: number | undefined): void {
+  if ((protocol ?? 0) < SESSION_ATTACHMENT_PROTOCOL) throw Object.assign(new Error('Update the task host to send attachments'), { code: 'host_update_required' })
 }
 
-export async function pushTaskDirectory(to: TaskAttachmentTarget, entry: FileSystemDirectoryEntry): Promise<string> {
+export async function pushSessionDirectory(to: SessionAttachmentTarget, entry: FileSystemDirectoryEntry): Promise<string> {
   const items = await entryUploadItems(entry as unknown as DropEntry)
   if (items.length > MAX_ATTACHMENT_FOLDER_FILES || items.reduce((size, item) => size + item.size, 0) > MAX_ATTACHMENT_BYTES) {
     throw Object.assign(new Error('A folder can contain at most 10,000 files and 50 MiB in total'), { code: 'folder_too_large' })
   }
-  const relative = await pushTaskFiles(to, crypto.randomUUID(), items)
+  const relative = await pushSessionFiles(to, crypto.randomUUID(), items)
   if (!items.length) {
     const directory = await rpcOn(to.deviceId).workspace.files.getAbsolutePath(to.projectId!, to.workspaceId!, relative)
     if (!directory.success) throw new Error('The uploaded folder is not available')
@@ -44,10 +44,10 @@ export async function pushTaskDirectory(to: TaskAttachmentTarget, entry: FileSys
   return result.data.path
 }
 
-export async function pushTaskFiles(to: TaskAttachmentTarget, id: string, items: UploadItem[], onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<string> {
+export async function pushSessionFiles(to: SessionAttachmentTarget, id: string, items: UploadItem[], onProgress?: (sent: number, total: number) => void, signal?: AbortSignal): Promise<string> {
   signal?.throwIfAborted()
-  if (!to.deviceId || !taskAttachmentUsesSsh(to.deviceId)) throw new Error('This computer has no SSH connection to the task host')
-  assertTaskAttachmentProtocol(readCachedDevices().find(row => row.device_id === to.deviceId)?.capabilities?.remote_protocol)
+  if (!to.deviceId || !sessionAttachmentUsesSsh(to.deviceId)) throw new Error('This computer has no SSH connection to the task host')
+  assertSessionAttachmentProtocol(readCachedDevices().find(row => row.device_id === to.deviceId)?.capabilities?.remote_protocol)
   if (!to.projectId || !to.workspaceId) throw new Error('The task workspace is not available')
   const files = rpcOn(to.deviceId).workspace.files
   const root = await files.getAbsolutePath(to.projectId, to.workspaceId, '.')
@@ -83,13 +83,13 @@ export async function pushTaskFiles(to: TaskAttachmentTarget, id: string, items:
 
 /** Only references cross the host RPC. Offline hosts resolve them at delivery instead. */
 // Cancellation drops the chip and caller's wait; an already-started host prefetch may finish in this task's directory.
-export async function prefetchTaskFiles(to: TaskAttachmentTarget, files: TurnFileRef[], signal?: AbortSignal): Promise<void> {
+export async function prefetchSessionFiles(to: SessionAttachmentTarget, files: TurnFileRef[], signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted()
   if (!to.sessionId) return
   const input = { conversationId: to.sessionId, files }
   const device = to.deviceId ? readCachedDevices().find(row => row.device_id === to.deviceId) : null
   if (device?.is_online === false) return
-  if (device?.capabilities?.remote_protocol !== undefined) assertTaskAttachmentProtocol(device.capabilities.remote_protocol)
+  if (device?.capabilities?.remote_protocol !== undefined) assertSessionAttachmentProtocol(device.capabilities.remote_protocol)
   const timeoutMs = 60_000 + Math.ceil(files.reduce((total, file) => total + file.sizeBytes, 0) / (64 * 1024)) * 1000
   let results: Array<{ itemId: string; ok: boolean; error?: string; code?: string }>
   if (to.deviceId && device?.capabilities?.host_kind === 'phone') {
@@ -100,7 +100,7 @@ export async function prefetchTaskFiles(to: TaskAttachmentTarget, files: TurnFil
     const reply = await callDeviceRpc<{ value: typeof results; protocol?: number }>(to.deviceId, 'taskhost.call',
       { channel: 'sessionTimeline.prefetchFiles', args: [machineCodec(to.deviceId).outbound(input)], protocol: REMOTE_PROTOCOL_VERSION }, { timeoutMs, signal })
     if (reply.error) throw new Error(reply.error.message)
-    assertTaskAttachmentProtocol(reply.result?.protocol)
+    assertSessionAttachmentProtocol(reply.result?.protocol)
     results = reply.result!.value
   } else {
     let abort = () => {}
@@ -119,16 +119,16 @@ export async function prefetchTaskFiles(to: TaskAttachmentTarget, files: TurnFil
 }
 
 /** Use durable task-file uploads when supported; protocol-16 hosts retain their existing SSH transfer. */
-export async function pushTaskAttachment(to: TaskAttachmentTarget, file: TurnFileRef, source: Blob, context: AttachmentUploadContext,
+export async function pushSessionAttachment(to: SessionAttachmentTarget, file: TurnFileRef, source: Blob, context: AttachmentUploadContext,
   onProgress?: (sent: number, total: number) => void, signal?: AbortSignal, onPhase?: (phase: 'uploading' | 'resuming' | 'confirming') => void): Promise<string> {
   signal?.throwIfAborted()
   await sshMachinesReady()
   signal?.throwIfAborted()
   if (!to.deviceId || !isSshMachine(to.deviceId)) throw new Error('This computer has no SSH connection to the task host')
-  if (!to.deviceId || !taskAttachmentUsesSsh(to.deviceId) || !to.projectId || !to.workspaceId) throw new Error('The SSH task workspace is not available')
+  if (!to.deviceId || !sessionAttachmentUsesSsh(to.deviceId) || !to.projectId || !to.workspaceId) throw new Error('The SSH task workspace is not available')
   const protocol = readCachedDevices().find(row => row.device_id === to.deviceId)?.capabilities?.remote_protocol ?? 0
   if (protocol < ATTACHMENT_UPLOAD_PROTOCOL) {
-    const directory = await pushTaskFiles(to, file.itemId, [{ segments: [file.name], size: source.size,
+    const directory = await pushSessionFiles(to, file.itemId, [{ segments: [file.name], size: source.size,
       slice: async (start, end) => new Uint8Array(await source.slice(start, end).arrayBuffer()) }], onProgress, signal)
     return `${directory}/${file.name}`
   }
@@ -137,7 +137,7 @@ export async function pushTaskAttachment(to: TaskAttachmentTarget, file: TurnFil
     if (!result.success) throw Object.assign(new Error(result.error.message ?? result.error.type), { code: result.error.type })
     return result.data
   }
-  return resumeTaskAttachment({ source, itemId: file.itemId, name: file.name,
+  return resumeSessionAttachment({ source, itemId: file.itemId, name: file.name,
     scope: `${to.deviceId}/${to.projectId}/${to.workspaceId}`, context, signal, onProgress, onPhase,
     transport: {
       begin: async spec => unwrap(await api.attachmentUploadBegin(to.projectId!, to.workspaceId!, spec)),

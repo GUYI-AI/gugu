@@ -16,7 +16,7 @@ import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { ComposerFolderPicker } from './composer-folder-picker';
 import { useProjectFolderStage, type ProjectFolderStage } from './project-folder-stage';
-import { prepareProjectTask } from '@renderer/features/projects/project-task-entry';
+import { prepareProjectSession } from '@renderer/features/projects/project-task-entry';
 import { composerVerbLook } from '@renderer/features/sessions/composer-verb-tag';
 import type { ComposerVerbLook } from '@renderer/features/sessions/session-config/initial-session-section';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -40,7 +40,7 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
           {stage.card}
         </div>
 
-        <ProjectTaskComposer
+        <ProjectSessionComposer
           projectId={projectId}
           stage={stage}
           verb={composerVerbLook('task', { label: translate('taskDispatch.task') })}
@@ -55,7 +55,7 @@ export const ProjectHome = observer(function ProjectHome({ projectId }: { projec
  * 换上来的也是它(gugu-dev#181 ⑦ ⑧ 同一个样子),❌ 另画一份。
  * 输入框是新建任务页那一个(托盘 + NewSessionComposer):首句落成项目群里的一张任务卡,发完人留在项目块里。
  */
-export const ProjectTaskComposer = observer(function ProjectTaskComposer({
+export const ProjectSessionComposer = observer(function ProjectSessionComposer({
   projectId,
   stage,
   verb,
@@ -90,7 +90,7 @@ export const ProjectTaskComposer = observer(function ProjectTaskComposer({
       navigate('new-session');
       return;
     }
-    prepareProjectTask(nextId, projectDraftKey(projectId));
+    prepareProjectSession(nextId, projectDraftKey(projectId));
     navigate('project', { projectId: nextId });
   };
   return (

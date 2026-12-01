@@ -1,5 +1,5 @@
 /** Share the boot, auth-change and owned-agent refresh flight; a burst needs one trailing adoption. */
-export function createCloudTaskNameAdopter({ adopt, failed }: {
+export function createCloudSessionNameAdopter({ adopt, failed }: {
   adopt: () => Promise<void>
   failed: (error: unknown) => void
 }): () => Promise<void> {

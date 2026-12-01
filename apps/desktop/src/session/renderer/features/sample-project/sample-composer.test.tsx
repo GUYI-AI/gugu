@@ -79,7 +79,7 @@ vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ forgetSampleProjectOnScreen: io.forget }));
 vi.mock('@renderer/features/projects/project-task-entry', async () => {
   const { composerDrafts, projectDraftKey } = await import('@renderer/features/sessions/composer-drafts');
-  return { prepareProjectTask: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
+  return { prepareProjectSession: (projectId: string, from: string) => composerDrafts.moveToEmpty(from, projectDraftKey(projectId)) };
 });
 vi.mock('@renderer/features/projects/stores/account-projects-store', () => ({
   accountProjectsStore: {

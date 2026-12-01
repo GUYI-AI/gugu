@@ -271,7 +271,7 @@ export class AgentPluginHost {
   private provisionAgentHome(providerId: string): Promise<ResolvedAgentHome | null> {
     const cached = this.agentHomeOnce.get(providerId);
     if (cached) return cached;
-    const task = (async (): Promise<ResolvedAgentHome | null> => {
+    const session = (async (): Promise<ResolvedAgentHome | null> => {
       const provisioner = this.deps.agentHome;
       if (!provisioner) return null;
       const bundle = this.registry.get(providerId)?.capabilities.sessionBundle;
@@ -280,11 +280,11 @@ export class AgentPluginHost {
       if (bundle.injectionMode !== 'managed-config-root') return null;
       return provisioner.provision(providerId, bundle.injectionMode, bundle.configRoot);
     })().catch((error: unknown) => {
-      if (this.agentHomeOnce.get(providerId) === task) this.agentHomeOnce.delete(providerId);
+      if (this.agentHomeOnce.get(providerId) === session) this.agentHomeOnce.delete(providerId);
       throw error;
     });
-    this.agentHomeOnce.set(providerId, task);
-    return task;
+    this.agentHomeOnce.set(providerId, session);
+    return session;
   }
 
   get(providerId: string): CLIAgentPluginProvider | undefined {

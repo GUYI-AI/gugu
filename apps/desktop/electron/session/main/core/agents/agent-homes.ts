@@ -38,7 +38,7 @@ function homeFor(providerId: string) {
 export function managedAgentHome(providerId: string) {
   return homeFor(providerId);
 }
-function hasOldTasks(providerId: string): boolean {
+function hasOldSessions(providerId: string): boolean {
   return db.select({ id: sessions.id }).from(sessions).where(eq(sessions.provider, providerId)).limit(1).all().length > 0;
 }
 
@@ -99,7 +99,7 @@ async function planUpgrade(priorProfile: boolean): Promise<ReadonlySet<string>> 
   const changed: Record<string, boolean> = {};
   for (const { metadata: { id } } of unknown) {
     const status = localDependencyManager.get(id as DependencyId)?.status;
-    if (hasOldTasks(id) || (existingProfile && status === 'available')) changed[id] = true;
+    if (hasOldSessions(id) || (existingProfile && status === 'available')) changed[id] = true;
     else if (!existingProfile || observed && status === 'missing') changed[id] = false;
   }
   if (Object.keys(changed).length) await upgradeState.setOrThrow('inventory', { ...inventory, ...changed });

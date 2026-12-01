@@ -1,5 +1,5 @@
 import { runtimeModelId, customModelRefFromOption, customModelOptionId } from '@gugu/session-core/models/custom-model';
-import { knownTaskName, taskName } from './task-name';
+import { knownSessionName, sessionName } from './task-name';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { type SessionRow } from '@main/db/schema';
 import { readInterruptedTurn } from '@main/core/agent-status/interrupted-turns';
@@ -88,7 +88,7 @@ export function mapSessionRowToSession(
   return {
     id: row.id,
     // The task's one name (task-name.ts): its identity's when bound, else its pending-bind record.
-    title: taskName(row),
+    title: sessionName(row),
     createdAt: row.createdAt,
     projectId: row.projectId,
     ...(row.workspaceId ? { workspaceId: row.workspaceId } : {}),
@@ -151,7 +151,7 @@ export function mapSessionRowToSession(
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
     providerSessionEndpoint: config?.providerSessionEndpoint,
     // Its one name: a bound task's pending-bind record is empty (task-name.ts).
-    agentDisplayName: knownTaskName({ id: row.id, config }),
+    agentDisplayName: knownSessionName({ id: row.id, config }),
     // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。
     // 口径与 restartSession 完全一致 —— 界面据此决定摆「重来」还是「删掉」。
     firstUtterance: config?.initialPrompt?.trim() || config?.firstUtterance?.trim() || undefined,

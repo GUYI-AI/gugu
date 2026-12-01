@@ -180,11 +180,11 @@ function mapGroupChatSettingsRow(row: GroupChatSettingsRow): GroupChatSettings {
 function mapGroupCollabAgents(
   members: GroupMemberItem[],
   agentStates: GroupCollabAgentStateRow[],
-  tasks: GroupCollabTaskRow[],
+  sessions: GroupCollabTaskRow[],
   listenModeByUserId: Map<string, ListenMode>
 ): GroupAgentItem[] {
   const stateByAgentId = new Map(agentStates.map((state) => [state.agent_user_id, state]))
-  const taskTitleById = new Map(tasks.map((task) => [task.id, task.title]))
+  const sessionTitleById = new Map(sessions.map((session) => [session.id, session.title]))
   return members
     .filter((member) => member.type === 'agent')
     .map((member) => {
@@ -197,7 +197,7 @@ function mapGroupCollabAgents(
         permission_scope: state?.permission_scope ?? null,
         current_task_id: state?.current_task_id ?? null,
         current_task_title: state?.current_task_id
-          ? (taskTitleById.get(state.current_task_id) ?? null)
+          ? (sessionTitleById.get(state.current_task_id) ?? null)
           : null,
         last_action: state?.last_action ?? null,
         last_active_at: state?.last_active_at ?? null,
@@ -210,12 +210,12 @@ function mapGroupCollabAgents(
 function buildGroupCollabScheduler(
   schedulerRow: GroupSchedulerState | null,
   chatId: string,
-  tasks: GroupTaskItem[]
+  sessions: GroupTaskItem[]
 ): GroupSchedulerState {
-  const fallbackQueueCount = tasks.filter(
-    (task) => task.status !== 'done' && task.status !== 'cancelled'
+  const fallbackQueueCount = sessions.filter(
+    (session) => session.status !== 'done' && session.status !== 'cancelled'
   ).length
-  const fallbackBlockedCount = tasks.filter((task) => task.status === 'review').length
+  const fallbackBlockedCount = sessions.filter((session) => session.status === 'review').length
 
   if (schedulerRow) {
     return {
@@ -548,7 +548,7 @@ export const chatService = {
     const collabChatDb = dataClient.schema('chat')
 
     const fetchSnapshotRows = async () => {
-      const [schedulerResult, membersResult, tasksResult, agentStatesResult] =
+      const [schedulerResult, membersResult, sessionsResult, agentStatesResult] =
         await Promise.all([
           collabChatDb
             .from('group_scheduler_states')
@@ -579,7 +579,7 @@ export const chatService = {
         return result.data
       }
       const members = (read('active_members', membersResult) ?? []) as GroupCollabMemberRow[]
-      const tasksRaw = (read('group_tasks', tasksResult) ?? []) as GroupCollabTaskRow[]
+      const tasksRaw = (read('group_tasks', sessionsResult) ?? []) as GroupCollabTaskRow[]
       const agentStatesRaw = (read('group_agent_states', agentStatesResult) ?? []) as GroupCollabAgentStateRow[]
       const schedulerRow = read('group_scheduler_states', schedulerResult) as GroupSchedulerState | null
 
@@ -611,7 +611,7 @@ export const chatService = {
     const agents = mapGroupCollabAgents(baseMembers, agentStatesRaw, tasksRaw, listenModeByUserId)
     const scheduler = buildGroupCollabScheduler(schedulerRow, chatId, tasksRaw)
     // 名册连同身份一起出门(与 replaceChatRowsAndIdentities 同构):从前 usersById 只用来推 type 就丢掉,下游没有任何写入方。
-    return { snapshot: { scheduler, humans, agents, tasks: tasksRaw }, identities: [...usersById.values()] }
+    return { snapshot: { scheduler, humans, agents, sessions: tasksRaw }, identities: [...usersById.values()] }
   },
 
   async getGroupChatSettings(chatId: string): Promise<GroupChatSettings> {
