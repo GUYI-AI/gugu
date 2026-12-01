@@ -335,7 +335,7 @@ export function unreadRowFromRpc(raw: Record<string, unknown>): AgentInboxUnread
     contentType: text(raw.content_type),
     widgetId: text(raw.widget_id),
     toUserIds: Array.isArray(raw.to_user_ids)
-      ? raw.to_user_ids.filter((value): value is string => typeof value === 'string')
+      ? raw.to_user_ids.filter((value: unknown): value is string => typeof value === 'string')
       : null,
     isWhisper: raw.is_whisper === true,
     viaApp: text(raw.via_app) || null,
@@ -714,7 +714,7 @@ async function injectBatch(
   const failures: DisclosedFailure[] = []
   const completions: Promise<void>[] = []
   const observeCompletions = () => {
-    for (const completion of completions) void completion.catch(error => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
+    for (const completion of completions) void completion.catch((error: unknown) => log.error({ agentUserId, err: errorText(error) }, 'an already admitted item failed while the inbox pull was interrupted'))
   }
   const reject = async (members: PreparedMessage[], text: string, error: unknown): Promise<void> => {
     // No permanent queue receipt or chat disclosure for a temporary storage failure. The outer
