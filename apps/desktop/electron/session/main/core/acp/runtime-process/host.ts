@@ -227,12 +227,16 @@ type AcpRuntimeHandle = Omit<AcpRuntimeProcessHandle, 'client'> & {
 
 const acpRuntimeScope = appScope.child('acp-runtime-host');
 
-/** 用时再 import:agent-config 那一侧的 worker ❌ 因为 ACP 起来就被提前拉起。 */
-const authExpiryWriter: AuthExpiryWriter = {
-  mark: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).markAgentAuthExpired(providerId, sessionId),
-  clear: async (providerId, sessionId) => (await import('@main/core/agent-config/runtime-process/host')).clearAgentAuthExpired(providerId, sessionId),
-  log: (message, detail) => log.warn(message, detail),
+type AcpRuntimePorts = {
+  authExpiryWriter: AuthExpiryWriter;
+  revertBoundary(sessionId: string, anchor: string): Promise<number | null>;
 };
+let runtimePorts: AcpRuntimePorts | undefined;
+
+export function setAcpRuntimePorts(ports: AcpRuntimePorts): void {
+  runtimePorts = ports;
+}
+
 const acpWorker = lazyWorker(
   () => {
     return {
@@ -278,7 +282,7 @@ const acpWorker = lazyWorker(
       handle.scope.add(await handle.client.turnCommitted.subscribe(undefined, {
         onEvent: event => {
           void observeCommittedTurn(event).catch(error => log.error('Committed turn: its effects failed', { sessionId: event.sessionId, error }));
-          void applyTurnToAuthExpiry(event, authExpiryWriter);
+          if (runtimePorts) void applyTurnToAuthExpiry(event, runtimePorts.authExpiryWriter);
           void journalCommittedTurn(event);
           if (event.source !== 'replay') runningTurns.committed(event.sessionId, event.turn);
         },
@@ -721,8 +725,10 @@ function decorateRuntimeClient(client: ContractClient<AcpRuntimeApiContract>): A
       return client.cancelTurn(input, meta);
     },
     revertSession: createHistoryReverter({
-      // The session-timeline service reads the host's runtime: loaded when a revert asks, ❌ at host load.
-      boundary: async (sessionId, anchor) => (await import('../../session-timeline/service')).revertPointStartedAt(sessionId, anchor),
+      boundary: async (sessionId, anchor) => {
+        if (!runtimePorts) throw new Error('ACP history revert is not wired');
+        return runtimePorts.revertBoundary(sessionId, anchor);
+      },
       revert: client.revertSession,
       truncate: async (sessionId, from, anchor) => {
         await revertJournal(sessionId, anchor, from);
@@ -786,8 +792,8 @@ export async function callSessionStart<T extends { success: boolean }>(
 ): Promise<T> {
   try {
     const result = await start();
-    if (!result.success) await applyStartToAuthExpiry({ providerId, sessionId, hostCredentials: credentialInjected,
-      failure: 'error' in result ? result.error : undefined }, authExpiryWriter);
+    if (!result.success && runtimePorts) await applyStartToAuthExpiry({ providerId, sessionId, hostCredentials: credentialInjected,
+      failure: 'error' in result ? result.error : undefined }, runtimePorts.authExpiryWriter);
     if (credentialInjected && !result.success) {
       await releaseEmdashPlatformSession(sessionId);
     }

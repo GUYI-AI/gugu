@@ -229,10 +229,13 @@ import {
   initializeAgentConfigRuntimeProcess,
 } from '@main/core/agent-config/controller'
 import { clearAgentAuthExpired, markAgentAuthExpired } from '@main/core/agent-config/runtime-process/host'
+import { setAcpRuntimePorts } from '@main/core/acp/runtime-process/host'
+import type { AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import {
   activeSessionStates,
   listSessionStates,
+  revertPointStartedAt,
   setConnectionConfigRootResolver,
   setSessionStatusFeed,
 } from '@main/core/session-timeline/service'
@@ -491,11 +494,13 @@ export async function bootSessionHostCore(options: SessionHostBootOptions): Prom
   setWorkspaceRestorer((projectId, workspaceId) =>
     workspaceBootstrapService.ensureWorkspaceSetupForWorkspace(projectId, workspaceId)
   )
-  agentHookService.setAuthExpiryWriter({
+  const authExpiryWriter: AuthExpiryWriter = {
     mark: markAgentAuthExpired,
     clear: clearAgentAuthExpired,
     log: (message, detail) => log.warn(message, detail),
-  })
+  }
+  agentHookService.setAuthExpiryWriter(authExpiryWriter)
+  setAcpRuntimePorts({ authExpiryWriter, revertBoundary: revertPointStartedAt })
   // 经网络连进来的线(别的电脑、手机)开的时间线 / 会话列表订阅,线断了一并拆:寿命跟着连接走,❌ 另设保活。
   options.hostIpc.onConnectionClosed?.(releaseSubscriptionsOf)
   // #2558 一条线断了,它正在放的首轮附件不会再放完:那几句照已放好的发出,❌ 一直等。
