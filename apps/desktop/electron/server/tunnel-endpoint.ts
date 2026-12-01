@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { Server, utils, type Connection, type ParsedKey, type ServerChannel } from 'ssh2'
+import { Server, utils, type AcceptConnection, type Connection, type ParsedKey, type RejectConnection, type ServerChannel, type TcpipRequestInfo } from 'ssh2'
 import {
   noteTunnelActivity,
   parseTunnelOpenRequest,
@@ -113,6 +113,28 @@ export function ensureHostKey(file: string): { privateKey: string; publicKey: st
   throw new Error(`ssh2 连着 ${HOST_KEY_ATTEMPTS} 次生成的主机钥匙都读不回`)
 }
 
+function forwardLoopbackTcp(accept: AcceptConnection<ServerChannel>, reject: RejectConnection, info: TcpipRequestInfo): void {
+  // 只转发到这台机器自己的回环地址(浏览器 / 端口打开的是那台机器上的 localhost)。
+  if (!LOOPBACK.has(info.destIP) || !Number.isInteger(info.destPort) || info.destPort <= 0 || info.destPort > 65535) return reject()
+  const socket = net.connect({ host: info.destIP === 'localhost' ? 'localhost' : info.destIP, port: info.destPort })
+  socket.once('connect', () => {
+    const channel = accept()
+    // 浏览器 / 端口:任何一个字节都算「在用」(云电脑的管家据此判闲置;只是开着转发、没人访问 = 没有字节)。
+    socket.on('data', () => noteTunnelActivity())
+    channel.on('data', () => noteTunnelActivity())
+    socket.pipe(channel).pipe(socket)
+    channel.on('close', () => socket.destroy())
+    socket.on('close', () => channel.close())
+  })
+  socket.once('error', () => {
+    try {
+      reject()
+    } catch {
+      // 已经 accept 过了:通道随 socket 关掉
+    }
+  })
+}
+
 function handleConnection(client: Connection, deps: {
   keys: ReturnType<typeof createAuthorizedKeys>
   env: () => NodeJS.ProcessEnv
@@ -144,27 +166,7 @@ function handleConnection(client: Connection, deps: {
         runExec(stream, info.command, deps)
       })
     })
-    client.on('tcpip', (accept, reject, info) => {
-      // 只转发到这台机器自己的回环地址(浏览器 / 端口打开的是那台机器上的 localhost)。
-      if (!LOOPBACK.has(info.destIP) || !Number.isInteger(info.destPort) || info.destPort <= 0 || info.destPort > 65535) return reject()
-      const socket = net.connect({ host: info.destIP === 'localhost' ? 'localhost' : info.destIP, port: info.destPort })
-      socket.once('connect', () => {
-        const channel = accept()
-        // 浏览器 / 端口:任何一个字节都算「在用」(云电脑的管家据此判闲置;只是开着转发、没人访问 = 没有字节)。
-        socket.on('data', () => noteTunnelActivity())
-        channel.on('data', () => noteTunnelActivity())
-        socket.pipe(channel).pipe(socket)
-        channel.on('close', () => socket.destroy())
-        socket.on('close', () => channel.close())
-      })
-      socket.once('error', () => {
-        try {
-          reject()
-        } catch {
-          // 已经 accept 过了:通道随 socket 关掉
-        }
-      })
-    })
+    client.on('tcpip', (accept, reject, info) => forwardLoopbackTcp(accept, reject, info))
     client.on('request', (_accept, reject) => reject?.())
     client.on('openssh.streamlocal', (_accept, reject) => reject())
   })
