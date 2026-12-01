@@ -2136,97 +2136,103 @@ function handleConv(args, deps) {
 // 话题的开、列、删走独立命令；收发消息、看历史、查成员都走
 // 既有的 message_* / topic_members,❌ 不为话题另造一套收发工具(造了就是第二条会漂移的路)。
 // 删除由数据库同时核验当前 agent 的来源群管理权和逐字确认名。
-async function handleTopic(args, deps) {
-  if (args.action === 'open') {
-    const sourceChatId = await requireChat(args, deps)
-    const sourceMessageId = String(args.source_message_id ?? '').trim()
-    if (!sourceMessageId) {
-      throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
-    }
-    const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
-    const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
-    // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
-    // (= 主人),于是话题被记成主人开的,来源线里也不会留下那条「X 开了话题」的痕迹 —— 静默的错:
-    // 话题照样建出来,只是归属和留痕都错了。spec:「agent 建的话题归属它的主人,但来源线里要显示是它开的」。
-    // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
-    // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
-    await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
-    const rows = await deps.restRpc('create_topic', {
-      p_source_chat_id: sourceChatId,
-      p_source_message_id: sourceMessageId,
-      p_name: name,
-      p_member_user_ids: memberUserIds,
-      p_as_user_id: deps.context.agentId,
-    })
-    const row = Array.isArray(rows) ? rows[0] : rows
-    if (!row || typeof row.chat_id !== 'string' || !row.chat_id.trim()) {
-      throw new Error('topic_open: create_topic returned no chat_id')
-    }
-    // 服务端会**悄悄滤掉**不在来源线里的人(话题的取人范围是来源线,这条规则是对的),
-    // 但悄悄这件事不对:调用方以为三个人都进去了。❌ 不静默丢掉一个收件人 —— 把真实名单回出去,
-    // 并把没进来的人单列一行,agent 一眼看得出该不该改用别的线。
-    // ❗这里不抛错:同一次调用里「大部分人进去了」是有价值的结果,抛掉等于连话题也没了。
-    // 与 topic_invite 的分工:那个只拉人,全员失败就没有任何意义,所以它 fail-loud。
-    const members = await deps.restRpc('list_member_ids',
-      { p_chat_id: row.chat_id, p_as_user_id: deps.context.agentId })
-    const joined = new Set((Array.isArray(members) ? members : []).map((m) => String(m.user_id)))
-    // ⚠️ 一条话题至少有它的创建者,所以「读到 0 行」只可能是**读不到**,不可能是真的没人。
-    // 那时 ❌ 不许下「这些人不在来源线里」的结论 —— 那与事实相反。
-    // (这条读已经带 p_as_user_id 按 agent 自己判了;仍然留这道闸,因为 RPC 本身也可能读空。)
-    if (joined.size === 0) {
-      return JSON.stringify({
-        ...row,
-        link: conversationLink(row.chat_id),
-        member_user_ids_unavailable:
-          'The topic exists, but its member list is not readable as you (your owner is not in it). '
-          + 'Check again with topic_members and the topic\'s own chat_id.',
-      })
-    }
-    // 服务端会**悄悄滤掉**不在来源线里的人。悄悄这件事不对:调用方以为三个人都进去了。
-    const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
+async function openTopicFromTool(args, deps) {
+  const sourceChatId = await requireChat(args, deps)
+  const sourceMessageId = String(args.source_message_id ?? '').trim()
+  if (!sourceMessageId) {
+    throw new Error('topic_open: source_message_id is required — a topic grows from an existing message, never from nothing')
+  }
+  const memberUserIds = await resolveRecipientAddresses(normToList(args.to_user_ids), deps, 'to_user_ids')
+  const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : null
+  // ⚠️ p_as_user_id 必须是**当前 agent**,不是主人。漏传时 create_topic 会 COALESCE 成 auth.uid()
+  // (= 主人),于是话题被记成主人开的,来源线里也不会留下那条「X 开了话题」的痕迹 —— 静默的错:
+  // 话题照样建出来,只是归属和留痕都错了。spec:「agent 建的话题归属它的主人,但来源线里要显示是它开的」。
+  // #84 库里的 create_topic 只要主人在来源线就放行 agent;来源是主人与好友的私聊时,开话题等于把好友拉进来、
+  // 再往那条私聊里留一条「X 开了话题」—— 绕过「那里只读不写,以主人名义说话只走代发」。
+  await assertNotOwnerFriendDm(deps, sourceChatId, 'topic_open', 'message_send_as_owner')
+  const rows = await deps.restRpc('create_topic', {
+    p_source_chat_id: sourceChatId,
+    p_source_message_id: sourceMessageId,
+    p_name: name,
+    p_member_user_ids: memberUserIds,
+    p_as_user_id: deps.context.agentId,
+  })
+  const row = Array.isArray(rows) ? rows[0] : rows
+  if (!row || typeof row.chat_id !== 'string' || !row.chat_id.trim()) {
+    throw new Error('topic_open: create_topic returned no chat_id')
+  }
+  // 服务端会**悄悄滤掉**不在来源线里的人(话题的取人范围是来源线,这条规则是对的),
+  // 但悄悄这件事不对:调用方以为三个人都进去了。❌ 不静默丢掉一个收件人 —— 把真实名单回出去,
+  // 并把没进来的人单列一行,agent 一眼看得出该不该改用别的线。
+  // ❗这里不抛错:同一次调用里「大部分人进去了」是有价值的结果,抛掉等于连话题也没了。
+  // 与 topic_invite 的分工:那个只拉人,全员失败就没有任何意义,所以它 fail-loud。
+  const members = await deps.restRpc('list_member_ids',
+    { p_chat_id: row.chat_id, p_as_user_id: deps.context.agentId })
+  const joined = new Set((Array.isArray(members) ? members : []).map((m) => String(m.user_id)))
+  // ⚠️ 一条话题至少有它的创建者,所以「读到 0 行」只可能是**读不到**,不可能是真的没人。
+  // 那时 ❌ 不许下「这些人不在来源线里」的结论 —— 那与事实相反。
+  // (这条读已经带 p_as_user_id 按 agent 自己判了;仍然留这道闸,因为 RPC 本身也可能读空。)
+  if (joined.size === 0) {
     return JSON.stringify({
       ...row,
       link: conversationLink(row.chat_id),
-      member_user_ids: [...joined],
-      ...(dropped.length
-        ? {
-            not_added_user_ids: dropped,
-            not_added_reason:
-              'These people are not in the chat the topic grew from. A topic only narrows that chat\'s members; '
-              + 'opening one never brings in outsiders. To reach them, open it in a chat you share with them.',
-          }
-        : {}),
+      member_user_ids_unavailable:
+        'The topic exists, but its member list is not readable as you (your owner is not in it). '
+        + 'Check again with topic_members and the topic\'s own chat_id.',
     })
   }
-  if (args.action === 'list') {
-    const sourceChatId = await requireChat(args, deps)
-    // ⚠️ p_as_user_id 与 open 那一支同理,漏传就是**静默的错**:list_topics_of_chat 判的是 auth.uid()
-    // (= 主人),于是 is_participant 回答的是「主人在不在」,而工具描述写的是「whether **you** are in it」。
-    // 主人自己开的话题 → agent 读到 true → 不再 @ 自己进去 → 永远收不到这条线的任何消息。
-    // 反过来 agent 在主人不在的线上开的话题,不传 actor 时整条线列不出来,它会一条一条重复开。
-    const rows = await deps.restRpc('list_topics_of_chat', {
-      p_source_chat_id: sourceChatId,
-      p_as_user_id: deps.context.agentId,
-    })
-    // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
-    return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
+  // 服务端会**悄悄滤掉**不在来源线里的人。悄悄这件事不对:调用方以为三个人都进去了。
+  const dropped = (memberUserIds ?? []).filter((id) => !joined.has(id))
+  return JSON.stringify({
+    ...row,
+    link: conversationLink(row.chat_id),
+    member_user_ids: [...joined],
+    ...(dropped.length
+      ? {
+          not_added_user_ids: dropped,
+          not_added_reason:
+            'These people are not in the chat the topic grew from. A topic only narrows that chat\'s members; '
+            + 'opening one never brings in outsiders. To reach them, open it in a chat you share with them.',
+        }
+      : {}),
+  })
+}
+
+async function listTopicsFromTool(args, deps) {
+  const sourceChatId = await requireChat(args, deps)
+  // ⚠️ p_as_user_id 与 open 那一支同理,漏传就是**静默的错**:list_topics_of_chat 判的是 auth.uid()
+  // (= 主人),于是 is_participant 回答的是「主人在不在」,而工具描述写的是「whether **you** are in it」。
+  // 主人自己开的话题 → agent 读到 true → 不再 @ 自己进去 → 永远收不到这条线的任何消息。
+  // 反过来 agent 在主人不在的线上开的话题,不传 actor 时整条线列不出来,它会一条一条重复开。
+  const rows = await deps.restRpc('list_topics_of_chat', {
+    p_source_chat_id: sourceChatId,
+    p_as_user_id: deps.context.agentId,
+  })
+  // A topic's link opens it with a tap, for anyone in the source chat (the platform prompt: cite "the link a tool gave").
+  return Array.isArray(rows) ? rows.map((row) => ({ ...row, link: conversationLink(row.chat_id) })) : []
+}
+
+async function deleteTopicFromTool(args, deps) {
+  if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
+    throw new Error('topic_delete: confirm_name is required and must be the exact current topic name')
   }
-  if (args.action === 'delete') {
-    if (typeof args.confirm_name !== 'string' || args.confirm_name.length === 0) {
-      throw new Error('topic_delete: confirm_name is required and must be the exact current topic name')
-    }
-    const chatId = await assertIsTopic(args, deps, 'topic_delete')
-    const row = await deps.restRpc('archive_topic_as', {
-      p_chat_id: chatId,
-      p_as_user_id: deps.context.agentId,
-      p_confirm_name: args.confirm_name,
-    })
-    if (row?.chat_id !== chatId || row?.status !== 'archived') {
-      throw new Error('topic_delete: database did not confirm topic deletion')
-    }
-    return JSON.stringify(row)
+  const chatId = await assertIsTopic(args, deps, 'topic_delete')
+  const row = await deps.restRpc('archive_topic_as', {
+    p_chat_id: chatId,
+    p_as_user_id: deps.context.agentId,
+    p_confirm_name: args.confirm_name,
+  })
+  if (row?.chat_id !== chatId || row?.status !== 'archived') {
+    throw new Error('topic_delete: database did not confirm topic deletion')
   }
-  throw new Error(`gugu_topic: unknown action ${args.action}`)
+  return JSON.stringify(row)
+}
+
+function handleTopic(args, deps) {
+  if (args.action === 'open') return openTopicFromTool(args, deps)
+  if (args.action === 'list') return listTopicsFromTool(args, deps)
+  if (args.action === 'delete') return deleteTopicFromTool(args, deps)
+  return Promise.reject(new Error(`gugu_topic: unknown action ${args.action}`))
 }
 
 // ── group_ ── #6492 主人所在的群:列出来、自己进去、把主人名下的其他 agent 拉进去。
@@ -2708,6 +2714,25 @@ const downloading = new Map()
 /** One call's wait, not the download's: about a harness tool timeout, so an agent turn is never held by a long read. */
 export const DOWNLOAD_CALL_BUDGET_MS = 60_000
 
+function downloadedFileItem(source, file) {
+  // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
+  // which file_put hands back to make the next version (gugu-dev#1865).
+  const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
+  return source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
+    : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+}
+
+function savedDownloadDetails(saved, item) {
+  return {
+    ...saved,
+    ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}),
+    ...(item ? {
+      file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }),
+      next: attachmentFolderLine(item.itemId, item.version, item.stamp),
+    } : {}),
+  }
+}
+
 /** message_download_file:唯一取字节的门。判读者 → resolver(字节从哪来由它定)→ 本机 file-store 的只读副本。 */
 async function downloadFile(args, deps) {
   const source = await downloadSourceOf(args, deps)
@@ -2737,17 +2762,13 @@ async function downloadFile(args, deps) {
       if (file.status !== 'ready') throw new Error(`message_download_file: this file is no longer readable (${file.status})`)
       const home = typeof deps.context.guguHome === 'string' ? deps.context.guguHome.trim() : ''
       if (!home) { await file.dispose(); throw new Error('gugu MCP context has no guguHome; cannot save the file') }
-      // The link the copy is: a snapshot's names its version (a message's, a ?v link's); the file as it is now names its stamp,
-      // which file_put hands back to make the next version (gugu-dev#1865).
-      const current = !source.item && 'item_id' in source.ref && file.revision.item_id && file.revision.updated_at
-      const item = source.item ?? (current ? { itemId: file.revision.item_id, stamp: file.revision.updated_at }
-        : file.revision.item_id && file.revision.version ? { itemId: file.revision.item_id, version: file.revision.version } : null)
+      const item = downloadedFileItem(source, file)
       const saved = await saveToFileStore(file, home, file.revision.file_name).catch((error) => {
         // §2.5: the bytes are not the ones their sha names (the uploader's claim). Nothing was saved.
         if (isFileIntegrityError(error)) throw new Error(`message_download_file: integrity_failed — the bytes of ${file.revision.file_name} do not match their SHA-256; nothing was saved`)
         throw error
       })
-      return { ...saved, ...(saved.read_only ? { note: SHARED_READ_ONLY_COPY } : {}), ...(item ? { file: groupFileLink(item.itemId, item.stamp ? { stamp: item.stamp } : { version: item.version }), next: attachmentFolderLine(item.itemId, item.version, item.stamp) } : {}) }
+      return savedDownloadDetails(saved, item)
     })()
     // Registered before any caller's wait, so it runs first: a failure a caller is waiting for goes to that caller; one
     // nobody waits for is kept (never an unhandled rejection) for the next call. A finished read leaves its copy in the
