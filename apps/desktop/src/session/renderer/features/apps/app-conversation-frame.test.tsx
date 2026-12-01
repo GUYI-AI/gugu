@@ -21,6 +21,8 @@ vi.mock('@renderer/features/extensions/extension-shared-slot', () => ({
 vi.mock('@renderer/features/global-search/search-session', () => ({ searchInChat: (chatId: string) => state.searched.push(chatId) }));
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: { reportConversationSurface: async (args: unknown) => { state.reports.push(args); return { success: true }; } } } }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { navigation: { navigate: vi.fn() } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 const { AppConversationFrame } = await import('./app-conversation-frame');
 const { applyExtensionHostAction } = await import('@renderer/features/extensions/host-action-handlers');
@@ -100,7 +102,7 @@ describe('an App\'s main page beside its bound conversation', () => {
     const anchor = find('app-conversation-panel')!.querySelector('[data-app-page-anchor]');
     expect(anchor?.contains(find('app-page'))).toBe(true);
     const { readFileSync } = await import('node:fs');
-    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/assistant/assistant-today.css`, 'utf8');
+    const css = readFileSync(`${process.cwd()}/apps/desktop/src/session/renderer/features/apps/app-conversation.css`, 'utf8');
     const panel = /\n\.ta-panel \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(panel).toContain('border: 1px solid var(--ta-panel-border);');
     expect(panel).toContain('border-radius: var(--ta-radius-panel);');

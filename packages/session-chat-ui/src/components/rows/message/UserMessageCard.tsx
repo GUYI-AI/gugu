@@ -23,6 +23,7 @@ import {
   userAvailableWidth,
   userInnerWidth,
   userPillWidth,
+  replyMarkRoom,
 } from './metrics';
 import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import { srOnly } from './message.css';
@@ -47,15 +48,18 @@ import {
   userMessageExpandRow,
 } from './user-message.css';
 
-export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars; conversation?: boolean; sender?: () => string | null; footerReference?: () => JSX.Element }) {
+export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars: MessageVars; conversation?: boolean; sender?: () => string | null; bubbleReference?: () => JSX.Element }) {
   const translate = useChatTranslator();
   const commands = useCommands();
   const [textRoot, setTextRoot] = createSignal<HTMLDivElement>();
   const [menuRoot, setMenuRoot] = createSignal<HTMLDivElement>();
+  // A message of files alone draws no bubble: its file strip carries the message menu (quote, copy, forward) instead.
+  const [stripRoot, setStripRoot] = createSignal<HTMLDivElement>();
   const textMount = createMemo(() => commands().onMessageTextMount);
   const textMessageId = createMemo(() => props.data.id);
   createEffect(() => {
-    const root = textRoot(), bubble = menuRoot(), mount = textMount(), itemId = textMessageId();
+    // A ref outlives its element: the bubble drawn before the first measure leaves its text root behind once it goes.
+    const strip = stripRoot(), drawn = hasBubble(), root = drawn ? textRoot() : strip, bubble = drawn ? menuRoot() : strip, mount = textMount(), itemId = textMessageId();
     if (!props.conversation || !root || !mount) return;
     const cleanup = mount({ root, menuRoot: bubble, itemId, message: () => props.data, sender: () => props.sender?.() ?? null, commands });
     if (cleanup) onCleanup(cleanup);
@@ -75,6 +79,8 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
   };
 
   const isCurrent = () => turn.currentMessageId() === props.data.id;
+  /** Whether the bubble is drawn: not for a message of files alone (`stack`/`sent` are declared below; read lazily). */
+  const hasBubble = () => Boolean(!mCtx() || stack() || sent() || props.data.streaming);
   /** 这一条就是正在跑的那一轮 —— 卡片高亮用它，与宿主接没接停止回调无关。 */
   const isGenerating = () => !commands().canDiscardSend?.(props.data.id) && isCurrent() && turn.turnStatus() === 'generating';
   /**
@@ -110,10 +116,12 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const ctx = mCtx(), messages = props.data.sentMessages;
     return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
   });
+  /** The reply mark's room in the bubble: the same call the row's measure makes. */
+  const markRoom = (ctx: MeasureCtx) => replyMarkRoom(parse(ctx), ctx.replyMarkInBubble);
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
     if (!ctx || sent()) return null;
-    const blocks = parse(ctx);
+    const { blocks } = markRoom(ctx);
     if (blocks.length === 0) return null;
     const innerCtx = { ...ctx, width: innerWidth() };
     return layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
@@ -129,13 +137,13 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     if (!ctx) return v.collapsedMaxH;
     const innerW = userInnerWidth(availableWidth(), v);
     const bodies = sent();
-    if (bodies) return bodies.height + 2 * v.userCardPadY + 2 * v.cardBorder;
-    const blocks = parse(ctx);
+    if (bodies) return bodies.height + replyMarkRoom([], ctx.replyMarkInBubble).extra + 2 * v.userCardPadY + 2 * v.cardBorder;
+    const { blocks, extra } = markRoom(ctx);
     // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
+    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
     const innerCtx = { ...ctx, width: innerW };
     const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
-    return s.height + 2 * v.userCardPadY + 2 * v.cardBorder;
+    return s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
   });
 
   const edit = () => {
@@ -205,6 +213,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         {/* 附件**贴在消息上面**,不在气泡里(#5269,owner 2026-09-10 给的参考是 Kimi 那个形状:
             附件卡浮在气泡外、上方,气泡只包文字)——从前它长在卡片里,于是卡片被撑成一大块灰。 */}
         <div
+          ref={setStripRoot}
           class={`${attachmentStrip} gg-file-rows`}
           style={{
             ...fileRowStyle(),
@@ -220,7 +229,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
       </Show>
     <Show when={edit()} fallback={<>
     {/* 只有附件、没有正文(长文本自动转成的 pasted-text.txt 就是这样):不画气泡 —— 空气泡是一条整行宽的色带。 */}
-    <Show when={!mCtx() || stack() || sent() || props.data.streaming}>
+    <Show when={hasBubble()}>
     <div
       ref={setMenuRoot}
       data-user-card={props.data.id}
@@ -256,6 +265,12 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
       <Show when={!isExpanded() && isOverflowing()}>
         <div class={cardFadeOverlay} style={destination() ? { bottom: `${destination()!.height + vars().userCardPadY}px` } : undefined} />
       </Show>
+      {/* The reply mark in the bubble's bottom-right corner, on the room its last line keeps (a chat bubble's place for it). */}
+      <Show when={props.bubbleReference}>{reference =>
+        <span data-bubble-reply-mark style={{ position: 'absolute', right: `${vars().userCardPadX}px`, display: 'inline-flex',
+          bottom: `${vars().userCardPadY + (destination()?.height ?? 0)}px`, height: `${mCtx()!.theme.fonts.body.lineHeight}px`, 'align-items': 'center' }}>
+          {reference()()}
+        </span>}</Show>
       <Show when={destination()}>{target => <ConversationDestination text={target().text} width={target().width} />}</Show>
       <Show when={showStop()}>
         <button
@@ -284,9 +299,9 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
           data-conversation-bubble-key={conversationBubbleKey(props.data)}>{translate('transcript.showFullText')}</button>
       </div>
     </Show>
-    <Show when={!props.conversation || conversationTailLane(props.data, canCollapse(), Boolean(props.footerReference)) !== 'none'}>
+    <Show when={!props.conversation || conversationTailLane(props.data, canCollapse()) !== 'none'}>
     <UserMessageActions itemId={props.data.id} text={props.data.text} at={props.data.at}
-      reference={props.footerReference} gap={actionGap(layout())}
+      gap={actionGap(layout())}
       collapse={canCollapse() ? { bubbleKey: conversationBubbleKey(props.data), anchorId: props.data.id } : undefined}
       generating={isGenerating()} readOnly={Boolean(props.data.guguDelivery) || (props.conversation && props.data.role === 'assistant')} vars={props.vars} />
     </Show>

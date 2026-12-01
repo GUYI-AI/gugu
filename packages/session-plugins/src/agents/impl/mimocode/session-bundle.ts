@@ -18,6 +18,7 @@ import {
   parseOpenCodeFamilyConfig,
   type OpenCodeFamilyConfigSpec,
 } from '../../helpers/opencode-family-session-config';
+import { renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import type {
   HarnessSessionSurface,
   SessionBundleDescriptor,
@@ -32,7 +33,7 @@ const MIMOCODE_CONFIG_ENV = 'MIMOCODE_CONFIG_CONTENT';
 export const MIMOCODE_GUGU_EVENT_MODULE_PATH = '.mimocode/plugins/gugu-notifications.js';
 
 /** 与 opencode 同一套约定：模型按 `<providerId>/<model>` 寻址，所以 provider 要一起声明。 */
-export const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
+const MIMOCODE_FAMILY_MODEL_SPEC: OpenCodeFamilyModelSpec = {
   displayName: 'MiMo-Code',
   dialect: 'mimocode-config-content',
   platformProviderId: 'gugu-platform',
@@ -252,7 +253,7 @@ export const mimocodeSessionBundleDescriptor = {
 } satisfies SessionBundleDescriptor;
 
 /** MiMo-Code shares the OpenCode family config and recovery capability. */
-export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
+function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
   const lifecycle = resolveCredentialLifecycle(mimocodeSessionBundleDescriptor, surface);
   if (!lifecycle) throw new Error(`MiMo-Code credential lifecycle is undeclared for surface '${surface}'`);
   return lifecycle;
@@ -266,7 +267,7 @@ export function mimocodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 少 `todowrite`。❌ 别把两份合成一份 —— 合了之后写给对方一个它不认识的键，
  * 厂商会照单全收编译成永不匹配的死规则，一声不吭（fail-open）。
  */
-export const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const MIMOCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   displayName: 'MiMo-Code',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'bash_delete', 'task',
@@ -293,11 +294,6 @@ const MIMOCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   configEnvKey: MIMOCODE_CONFIG_ENV,
   runHomeSlug: 'mimocode-capability-runs',
 };
-
-/** 与 opencode 同一套：平台自述在前，身份在后。 */
-function renderPromptBlocks(blocks: SessionCapabilityBundle['promptBlocks']): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
 
 /**
  * MiMo-Code 的物化。

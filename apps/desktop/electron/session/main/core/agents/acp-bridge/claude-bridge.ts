@@ -52,7 +52,7 @@ export type ClaudeBridgeDeps = {
 };
 
 /** 缓存里某个桥接版本的入口。 */
-export function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
+function cachedBridgeEntry(cacheDir: string, packageName: string, version: string): string {
   return join(cacheDir, `${CLAUDE_BRIDGE_KEY}@${version}`, 'node_modules', ...packageName.split('/'), 'dist', 'index.js');
 }
 

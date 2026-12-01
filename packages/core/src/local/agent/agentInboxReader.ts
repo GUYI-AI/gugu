@@ -374,7 +374,7 @@ function deliveryContextOf(raw: Record<string, unknown>): { groupRules: string |
 }
 
 
-export type DisclosureRow = { agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason }
+type DisclosureRow = { agentUserId: string; chatId: string; threadRootId: string | null; key: string; reason: AgentFailureReason }
 
 /**
  * The failure row's content: what agents and clients that cannot read the reason see. Fixed English, so an agent reads the
@@ -403,7 +403,7 @@ const FAILURE_CONTENT: Record<AgentFailureReason, string> = {
  * links), so the notice gets one too — derived from its dedupe key, so the same failure posted again lands on the same
  * row (409) and stays one notice. Rows written before this used the key itself as the id; readers still accept them.
  */
-export function disclosureMessageId(key: string): string {
+function disclosureMessageId(key: string): string {
   const hex = createHash('sha256').update(key).digest('hex')
   const variant = ((Number.parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
@@ -884,7 +884,7 @@ function sendUnit(entries: PreparedMessage[]): PreparedUnit {
 }
 
 /** How long a send whose other files have not reached the conversation is held back, counted from its last arrival. */
-export const SEND_GROUP_WAIT_MS = 60_000
+const SEND_GROUP_WAIT_MS = 60_000
 const sendWaits = new Map<string, { seen: number; changedAt: number; timer?: ReturnType<typeof setTimeout> }>()
 
 /**
@@ -1249,7 +1249,7 @@ function failureReason(completionError: unknown): AgentFailureReason {
 }
 
 /** What a batch failure's disclosure did: whether its row is in the chat, and the reason it was told with. */
-export type Disclosure = { said: boolean; reason: AgentFailureReason }
+type Disclosure = { said: boolean; reason: AgentFailureReason }
 
 /**
  * A batch's failure once the host has disclosed it (编号 17): whether its row went into the chat (#7125 同一次失败只说一次 —

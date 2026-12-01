@@ -8,7 +8,7 @@ const deliveryRank: Record<DeliveryStatus, number> = {
   read: 2,
 }
 
-export function maxDeliveryStatus(
+function maxDeliveryStatus(
   a: MessageItem['delivery_status'],
   b: MessageItem['delivery_status'],
 ): MessageItem['delivery_status'] {
@@ -108,7 +108,7 @@ export function applyDeliveryReceipt(
 
 // @@@recipient-read (#521) - last_read_seq per OTHER member of the chat (the viewer is excluded
 // upstream, where the map is built with `.neq('user_id', self)`).
-export type MemberReadSeqs = Record<string, number>
+type MemberReadSeqs = Record<string, number>
 
 /** Agents each message wakes (chat.message_agent_wakes), decided by the server when the message was written. */
 export type MessageAgentWakes = ReadonlyMap<string, ReadonlySet<string>>
@@ -136,7 +136,7 @@ function messageRecipientIds(message: MessageItem, memberIds: readonly string[],
 }
 
 // @@@recipient-read (#521) - a message is read once every one of ITS recipients has read it (their
-export function isReadByRecipients(message: MessageItem, memberReadSeqs: MemberReadSeqs, facts: MessageRecipientFacts): boolean {
+function isReadByRecipients(message: MessageItem, memberReadSeqs: MemberReadSeqs, facts: MessageRecipientFacts): boolean {
   const recipients = messageRecipientIds(message, Object.keys(memberReadSeqs), facts)
   if (!recipients?.length) return false
   return recipients.every((id) => memberReadSeqs[id] >= message.seq)
@@ -146,7 +146,7 @@ export function isReadByRecipients(message: MessageItem, memberReadSeqs: MemberR
 // chat.message_deliveries 'read' rows (agents). Decoupled from the monotonic last_read_seq watermark:
 // a directed message's receipt can flip to 已读 even when earlier directed-to-OTHERS messages keep the
 // agent's watermark behind (the watermark stays honest for unread counts; the guard is untouched).
-export type MessageReaders = Record<string, ReadonlySet<string>>
+type MessageReaders = Record<string, ReadonlySet<string>>
 
 // @@@per-message-read (#598) - extract the agent's user_id from a message_deliveries device_id
 // ('gugu-agent:<uid>'); null for anything that isn't an agent delivery row.
@@ -159,7 +159,7 @@ export function agentReaderUserId(deviceId: string | null | undefined): string |
 // @@@per-message-read (#598) - a message is read once every one of ITS *current* recipients has a
 // per-message read row. `memberIds` = current OTHER members (excludes sender); a recipient who left
 // the group drops out of the denominator (S-L5).
-export function isReadByRecipientsPrecise(
+function isReadByRecipientsPrecise(
   message: MessageItem,
   memberIds: readonly string[],
   messageReaders: MessageReaders,
@@ -194,7 +194,7 @@ export function deriveMessageSendState(
 // @@@1313 逐成员读回执（水位派生，不建逐条表，Supervisor 拍板）：
 // 消息「已读成员」= 其收件方中 last_read_seq ≥ message.seq 的成员（∪ agent 的 precise 读行）。
 // 「已读 N / 未读 M」+ 已读名单全派生自现有 memberReadSeqs（per-other-member 水位）；群聊/私聊同机制。
-export interface MessageReadReceipt {
+interface MessageReadReceipt {
   // 已读人数（收件方中已读的）。
   readCount: number
   // 未读人数（收件方总数 − 已读）。

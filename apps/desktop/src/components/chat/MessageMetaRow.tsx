@@ -26,7 +26,7 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 //     ❌ 不渲染成「未知来源」,那和「你无权看见」在用户那里不是一回事。
 // 从 MessageBubble(god file, #1897 冻结)抽出:该组件返回 Fragment,两 span 仍是父 flex 的直接子项。
 
-export interface MessageMetaRowProps {
+interface MessageMetaRowProps {
   /** 兜底徽标标签(路由有、正文缺 @token 的对象;displayName / 「全员」)。一致态为空 → 不挂。 */
   targetingLabels: readonly string[]
   sentByAgent?: boolean

@@ -22,6 +22,8 @@ vi.mock('@renderer/features/tabs/tab-bar/generic-tab-item', () => {
 
 // The providers load through the registry, as the app loads them (each alone meets the registry half-built).
 await import('@renderer/features/sessions/session-tab-registry')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state')
 const { sessionDetailsTabProvider } = await import('@renderer/features/sessions/session-details-tab')
 const { createExtensionTabProvider } = await import('@renderer/features/extensions/extension-tab-provider')
 

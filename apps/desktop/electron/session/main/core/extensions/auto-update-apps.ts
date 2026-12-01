@@ -22,7 +22,7 @@ import type { CloudExtensionMarket } from './market-catalog';
  * What a pass did, and what waits for the person, goes to the window as one notice each (`appsAutoUpdatedChannel`).
  */
 
-export interface AutoUpdateDependencies extends MarketInstallDependencies {
+interface AutoUpdateDependencies extends MarketInstallDependencies {
   market?: Pick<CloudExtensionMarket, 'updatesFor' | 'entry' | 'materialize' | 'hold' | 'held' | 'discard'>;
   /** Whether the App has a page open now (extension-bridge's bindings). */
   hasOpenPage?: (extensionId: string) => boolean;

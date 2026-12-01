@@ -48,12 +48,16 @@ export function wholeReadSeq(chats: readonly ChatItem[], chatId: string, seenSeq
   return chat && readsWholeChat(chat.kind) ? Math.max(seenSeq, chat.next_message_seq - 1) : seenSeq
 }
 
-/** A message seen on screen moves the watermark; a DM clears its counters, other chats keep theirs until the tail is confirmed. */
-export function advanceSeenReadWatermark(chats: ChatItem[], chatId: string, seenSeq: number, patchChat: PatchChat): void {
+/**
+ * A message seen on screen moves the watermark. A DM clears its counters; another chat clears them only when its window is
+ * confirmed at the tail (`tailConfirmed`) and the seen message is the last one (unreadAfterConfirm), as a send does;
+ * otherwise it keeps them until the server's read revision refreshes the projection.
+ */
+export function advanceSeenReadWatermark(chats: ChatItem[], chatId: string, seenSeq: number, patchChat: PatchChat, tailConfirmed: boolean): void {
   const chat = chats.find((c) => c.id === chatId)
   const seq = wholeReadSeq(chats, chatId, seenSeq)
   if (chat && seq > chat.last_read_seq)
-    advanceReadWatermark(chats, chatId, seq, patchChat, readsWholeChat(chat.kind) ? undefined : { first_unread: chat.first_unread, calls: chat.calls, first_call: chat.first_call })
+    advanceReadWatermark(chats, chatId, seq, patchChat, readsWholeChat(chat.kind) || tailConfirmed ? undefined : { first_unread: chat.first_unread, calls: chat.calls, first_call: chat.first_call })
 }
 
 export function advanceReadWatermark(

@@ -1,7 +1,5 @@
 import { app } from 'electron';
-import { firstRunRunner, type FirstRunDeps, type FirstRunState } from '@shared/extensions/first-run';
-import { firstRunArrivingChannel } from '@shared/extensions/marketEvents';
-import { events } from '@main/lib/events';
+import { firstRunRunner, type FirstRunDeps } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
 import { extensionsService } from './extensions-root';
 import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './first-run-record';
@@ -9,11 +7,8 @@ import { noteFirstRunProfile, readFirstRunRecord, writeFirstRunRecord } from './
 /**
  * 首启默认组在这台电脑上(规矩在 @shared/extensions/first-run.ts):main 一起来就开始(embedded-boot.ts),❌ 等登录、
  * ❌ 等窗口 —— 市场索引和包都是下载站上的公开文件,装上写的也都是这台电脑自己的东西。咕咕 server 走同一个 boot,同样装上
- * (以前预装时 server 包里也带着它们;server 在一个账号连上来时才为它起宿主,所以是「账号连上就装」)。界面只看「还在路上的有哪些」
- * (群面板说「正在装好」),问一次、听变化。
+ * (以前预装时 server 包里也带着它们;server 在一个账号连上来时才为它起宿主,所以是「账号连上就装」)。
  */
-
-let state: FirstRunState = { apps: [], pending: false };
 
 function deviceDeps(): FirstRunDeps {
   const userData = app.getPath('userData');
@@ -46,10 +41,7 @@ function deviceDeps(): FirstRunDeps {
       if (!outcome.installed) throw new Error(`${id}@${version} did not go in (${outcome.outcome})`);
       log.info('first-run: in', { id, version });
     },
-    arriving: (next) => {
-      state = next;
-      events.emit(firstRunArrivingChannel, next);
-    },
+    arriving: () => {},
     now: () => new Date().toISOString(),
     warn: (message, detail) => log.warn(`first-run: ${message}`, detail),
   };
@@ -62,9 +54,6 @@ export function runFirstRunApps(): Promise<void> {
   runner ??= firstRunRunner(deviceDeps());
   return runner.run();
 }
-
-/** The Apps of the set on their way now, and whether the set is still to be done (neither, for a profile that is not new). */
-export const firstRunArriving = (): FirstRunState => state;
 
 /**
  * First-run at boot, for the hosts it belongs to: the desktop and 咕咕 server — both boot with `browserFeatures`. The web build's

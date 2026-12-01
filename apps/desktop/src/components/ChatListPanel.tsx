@@ -1,6 +1,4 @@
 import { isImeComposing } from '@/lib/ime'
-import type { PersonalConversationHiding } from '../lib/hideListedConversation'
-import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
@@ -8,32 +6,25 @@ import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallbac
 import { flushSync } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
-import { BellOff, MessageCircle, PanelLeft, Plus, SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
+import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
 import { useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
-import { DropdownMenu, MenuItem } from './ui/Menu'
+import { DropdownMenu } from './ui/Menu'
 import { PaneEmptyState } from './ui/PaneEmptyState'
 import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
-import { ListRow } from './ui/ListRow'
 import { IconButton } from './ui/IconButton'
 import { useChatStore } from '../store/chatContext'
-import { ChatRowContextMenu } from './chat/ChatRowContextMenu'
-import { warmRowAuthority } from './chat/useGroupChatSettings'
 import { chatPreviewText } from '../lib/systemNoticeText'
-import { formatCalendarDay } from '@/i18n/format'
 import { CreateGroupChatForm, MEMBER_PICKER_SHEET } from './CreateGroupChatModal'
-import { AddFriendSearch } from './AddFriendSearch'
-import { Avatar } from './Avatar'
-import { chatLineCalls, chatLineIsUnread, chatLineNews } from '@/lib/chatLineUnread'
-import { AvatarUnread } from './AvatarUnread'
+import { chatLineCalls, chatLineIsUnread } from '@/lib/chatLineUnread'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
 import { readSessionpageViewRequestBridge } from '../lib/sessionpageViewRequestBridge'
 import { showChatOnPhone } from '@/session/renderer/app/screen-layout-actions'
 import { isOwnedAgentPeer, openOwnedAgentEntry, useOwnedAgentEntries } from '../lib/ownedAgentConversation'
 import { useHeldOrder, usePointerHold } from '../lib/heldOrder'
-import { isOneListProjectLine, ONE_LIST_AVATAR_PX, oneListAgentRows, oneListShows, placeProjectLines, sidebarPinnedRows, useAgentHomes, useOneListProjectLines, type OneListProjectLine } from '../lib/sidebarOneList'
+import { isOneListProjectLine, oneListAgentRows, oneListShows, placeProjectLines, sidebarPinnedRows, useAgentHomes, useOneListProjectLines, type OneListProjectLine } from '../lib/sidebarOneList'
 import { usePublishOneListAgentRows } from '../lib/innerSidebarBridge'
 import { mobileListDiagnostics } from '@/mobile/mobileListDiagnostics'
 import { readShellSlots } from '../lib/shellSlots'
@@ -41,30 +32,22 @@ import { installOneListNeighbour, oneListProjectSlotKey, readOneListEnds, type O
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
-import { useLongPress } from '../hooks/useLongPress'
-import { useRowContextMenu } from '../hooks/useRowContextMenu'
 import { useAgentDisplayStatuses } from '../hooks/useAgentDisplayStatus'
 import { useShellTabIs } from '../lib/shellTab'
 import { useShownAgentStatus, type ShownAgentStatus } from './chat/useAgentsOnCloudComputer'
-import { AgentHostStaleBadge } from './AgentHostStaleBadge'
-import { chatActivityAt, chatDisplayName, isChatListed, isRoomChat } from '@gugu/core/shared/ui/chatModels'
-import { platform } from '../platform'
+import { chatActivityAt, chatDisplayName, isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { visibleConversationRows } from '@gugu/core/shared/ui/chatModels'
 import type { AgentDisplayStatus, ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { rendererLogger } from '../lib/log'
 import { nextChatId } from './chat-list-keyboard-nav'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
-import { useUnavailableProjects } from '@/lib/projectRecovery'
-import { ProjectRecoverySubtitle } from './projects/ProjectRecoverySubtitle'
+import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
+import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
+import { chatIsAgent } from './chat/chatList/chatListRowModel'
+
 
 const chatListLog = rendererLogger('chat/list')
-
-// @@@chat-list-agent-status (#437) - an agent chat is glanceable in the list when its presence shows
-function chatIsAgent(chat: ChatItem, identity?: { type: 'human' | 'agent' }): boolean {
-  return identity?.type === 'agent'
-}
 
 // 一行头像上的状态点只属于 agent 行:就是那张 agent 表里那个 agent 的态。群和话题的头像不画状态点 ——
 // 头像右上角在群上只说未读(红数字 / 小灰点),群里在跑几个由右下角那枚数说(PhoneProjectChatAvatar)。
@@ -168,266 +151,6 @@ const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: '
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
 const NO_RESULTS_STYLE: React.CSSProperties = { padding: '40px 16px', textAlign: 'center', color: 'var(--muted-fg)', fontSize: 'var(--font-body)' }
 const PLUS_MENU_CONTENT_STYLE: React.CSSProperties = { minWidth: 160 }
-const PLUS_MENU_ITEM_STYLE_DESKTOP: React.CSSProperties = { minHeight: 'var(--control-h-lg)', fontSize: 'var(--font-body)' }
-const PLUS_MENU_ITEM_STYLE_TOUCH: React.CSSProperties = { minHeight: 'var(--control-h-touch)', fontSize: 'var(--font-title)' }
-const ADD_FRIEND_BODY_STYLE: React.CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1, overflow: 'hidden' }
-const ADD_FRIEND_HEADER_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'center', padding: '14px 16px 10px', borderBottom: '1px solid var(--border-color)' }
-const ADD_FRIEND_TITLE_STYLE: React.CSSProperties = { flex: 1, fontSize: 'var(--font-title)', lineHeight: 'var(--lh-title)', fontWeight: 600, color: 'var(--text-primary)' } // #7333 弹层标题 16/24
-
-
-// ── Chat row ───────────────────────────────────────────────────────────────────
-
-/** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
-export interface ChatRowActions {
-  /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
-  activate: (chat: ChatItem, beside?: boolean) => void
-  /** A double-click: an agent of mine opens in a window of its own (its task's 在新窗口打开); other rows have no window. */
-  openInWindow: (chat: ChatItem) => void
-  pin: (chat: ChatItem) => void
-  /** #2548 取消固定到左侧栏: the pinned session of an agent pinned to the one list. */
-  unpinFromSidebar: (sessionId: string) => void
-  setNotificationLevel: (chatId: string, level: NotificationLevel) => void
-  remove: (chatId: string) => Promise<PersonalConversationHiding | undefined>
-  focus: (chatId: string) => void
-  keyDown: (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => void
-}
-
-interface ChatRowProps {
-  chat: ChatItem
-  /** 这一行叫到你的数(chatLineCalls,话题并进来源行);其余新消息是头像右上的小灰点(chatLineNews)。 */
-  unreadCount: number
-  /** #2548 the desktop one list's layout: the bigger avatar, no time. */
-  oneList?: boolean
-  agentStatus?: AgentDisplayStatus
-  isActive: boolean
-  draft?: string
-  // @@@1787 移动触控放大(对齐 ContactsPanel.ContactRow 的 mobile 规格)
-  mobile?: boolean
-  tabIndex: number
-  actions: ChatRowActions
-  /** 侧栏那一份:这一行是拼在一屏的某一组的框的哪一段(只有一行、或没有话题子行时框画在这一行上)。 */
-  joinPos?: SidebarJoin['pos']
-  joinOnScreen?: boolean
-  /** #2548 this agent is pinned to the one list (固定到左侧栏): where it lives, said before its preview. */
-  pinnedHome?: string
-  /** …and the pinned session, which its menu unpins. */
-  pinnedSessionId?: string
-}
-
-// @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
-// 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId }: ChatRowProps) {
-  const { t } = useTranslation('messaging')
-  const { identitiesById } = useChatStore('identitiesById')
-  const menu = useRowContextMenu()
-  const longPress = useLongPress(at => { if (mobile) menu.openMenu(at) })
-  const peerIdentity = identitiesById[chat.peer_user_id ?? '']
-  const isAgentChat = chatIsAgent(chat, peerIdentity)
-  // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
-  // 写 kind === 'group' 的后果:话题落进私聊分支 → peer_user_id 为 null → resolveOrLoud 在正式包
-  // 返回空串 ⇒ 会话列表里话题是**一行没有名字的空行**,还每渲染一次刷一条 console.error。
-  const isRoom = isRoomChat(chat.kind)
-  const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
-  const displayName = chatDisplayName(chat, peerName)
-  const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = chatPreviewText(chat)
-  const newsDot = chatLineNews(chat, unreadCount)
-  const unavailable = useUnavailableProjects(!mobile)?.find(project => project.chatId === chat.id)
-
-  return (
-    <>
-      <ListRow
-        data-chat-id={chat.id}
-        data-chat-row={chat.id}
-        data-unavailable-project={unavailable?.id}
-        data-join={joinPos}
-        data-join-on={joinOnScreen || undefined}
-        data-unread-message-id={chat.first_unread?.message_id ?? undefined}
-        selected={isActive}
-        pinned={chat.is_pinned}
-        emphasis={unreadCount > 0 || newsDot}
-        mobile={mobile}
-        role="option"
-        aria-selected={isActive}
-        tabIndex={tabIndex}
-        onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
-        onDoubleClick={() => actions.openInWindow(chat)}
-        onFocus={() => actions.focus(chat.id)}
-        onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
-        onContextMenu={menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
-        {...(mobile ? longPress : {})}
-        leading={
-          // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
-          // top-right dot was consolidated into it (#793 follow-up).
-          <AvatarUnread calls={unreadCount} news={newsDot}><Avatar
-            name={shownName}
-            avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
-            seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile ? 48 : oneList ? ONE_LIST_AVATAR_PX : 'sm'}
-            isAgent={isAgentChat}
-            agentStatus={agentStatus}
-            variant={isRoom ? 'group' : 'default'}
-          /></AvatarUnread>
-        }
-        title={
-          <>
-            {isAgentChat && chat.peer_user_id && <AgentHostStaleBadge agentUserId={chat.peer_user_id} size={13} />}
-            {shownName}
-          </>
-        }
-        // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
-        meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
-        subtitle={
-          unavailable ? <ProjectRecoverySubtitle project={unavailable} /> : draft ? (
-            <>
-              {pinnedHome !== undefined && `${pinnedHome} · `}
-              <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
-              {' '}{draft}
-            </>
-          ) : pinnedHome !== undefined ? [pinnedHome, preview].filter(Boolean).join(' · ') : preview
-        }
-        // owner 10-28:agent 行不再标它在哪台机器上(「本机」/ 设备名);机器只在悬停卡与对话标题栏里说。未读在头像右上(AvatarUnread)。
-        trailing={chat.is_muted ? (
-          <span className="gg-chat-row-muted" aria-label={t('chatList.muted')} title={t('chatList.muted')} style={{ color: 'var(--text-tertiary)' }}>
-            <BellOff size={13} strokeWidth={1.8} aria-hidden="true" />
-          </span>
-        ) : undefined}
-      />
-
-      {/* Context menu — portalled to body */}
-      {menu.menuPos && (
-        <ChatRowContextMenu
-          x={menu.menuPos.x}
-          y={menu.menuPos.y}
-          chat={chat}
-          onClose={menu.closeMenu}
-          onPin={() => actions.pin(chat)}
-          onUnpinFromSidebar={pinnedSessionId === undefined ? undefined : () => actions.unpinFromSidebar(pinnedSessionId)}
-          onSetNotificationLevel={(level) => actions.setNotificationLevel(chat.id, level)}
-          onHide={() => actions.remove(chat.id)}
-        />
-      )}
-    </>
-  )
-})
-
-// ── AddFriendModal ─────────────────────────────────────────────────────────────
-
-// @@@add-friend-unify 弹窗只是一层壳：搜索加人的实现复用 AddFriendSearch，与通讯录「添加联系人」
-// 路由同一条链路（同一搜索框 / 结果行 / 附言发送流）。此前这里自写了一套搜索 UI + 结果行，与
-// NewFriendsPanel 的搜索态重复；unify 后统一走 AddFriendSearch，并因此获得附言 dialog（原弹窗是即发）。
-function AddFriendContent({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation('messaging')
-  return (
-      <div style={ADD_FRIEND_BODY_STYLE}>
-        {/* Header */}
-        <div style={ADD_FRIEND_HEADER_STYLE}>
-          <span style={ADD_FRIEND_TITLE_STYLE}>{t('chatList.addContact')}</span>
-          <IconButton aria-label={t('common.close')} size="sm" onClick={onClose}>
-            <X />
-          </IconButton>
-        </div>
-
-        <AddFriendSearch autoFocus onBack={onClose} />
-      </div>
-  )
-}
-
-// ── PlusMenu ───────────────────────────────────────────────────────────────────
-// The shared social actions are always present. A task-host capability may contribute New task;
-// targets without the task renderer omit the action instead of advertising a dead destination.
-
-interface PlusMenuItemsProps {
-  onSessionCreate?: () => void
-  onGroupChat: () => void
-  onAddFriend: () => void
-  onScan?: () => void
-  /** Phone More contains social/project actions; the separate pen owns Agent creation. */
-  mobile?: boolean
-}
-
-function PlusMenuItems({ onSessionCreate, onGroupChat, onAddFriend, onScan, mobile = false }: PlusMenuItemsProps) {
-  const { t } = useTranslation('messaging')
-  const phoneItems = mobile ? [
-    { testid: 'plus-menu-create-group', icon: <Users size={15} />, label: t('chatList.createGroupMobile'), onClick: onGroupChat },
-    { testid: 'plus-menu-add-friend', icon: <UserRound size={15} />, label: t('chatList.addContact'), onClick: onAddFriend },
-  ] : null
-  // design line 592: 新建群聊 (contacts icon) + 添加联系人 (add-person icon)
-  const items = [
-    ...(phoneItems ?? [
-    ...(onSessionCreate
-      ? [{
-          testid: AUTOMATION_TEST_IDS.mobileSessionCreateAction,
-          icon: <Zap size={15} />,
-          label: t('chatList.createTask'),
-          onClick: onSessionCreate,
-        }]
-      : []),
-    {
-      testid: 'plus-menu-create-group',
-      // design: contacts SVG from line 592 (#pm-newgroup)
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24">
-          <g fill="none" stroke="currentColor" strokeWidth="1.5">
-            <circle cx="9" cy="6" r="4"/>
-            <path strokeLinecap="round" d="M15 9a3 3 0 1 0 0-6"/>
-            <ellipse cx="9" cy="17" rx="7" ry="4"/>
-            <path strokeLinecap="round" d="M18 14c1.754.385 3 1.359 3 2.5c0 1.03-1.014 1.923-2.5 2.37"/>
-          </g>
-        </svg>
-      ),
-      label: t('chatList.createGroup'),
-      onClick: onGroupChat,
-    },
-    {
-      testid: 'plus-menu-add-friend',
-      // design: add-person SVG from line 592 (#pm-addcontact)
-      icon: (
-        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24">
-          <g fill="none" stroke="currentColor" strokeWidth="1.5">
-            <circle cx="12" cy="6" r="4"/>
-            <circle cx="17" cy="18" r="4"/>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M17 16.667v2.666M15.667 18h2.666"/>
-            <path d="M14 20.834c-.634.108-1.305.166-2 .166c-3.866 0-7-1.79-7-4s3.134-4 7-4c1.713 0 3.283.352 4.5.936"/>
-          </g>
-        </svg>
-      ),
-      label: t('chatList.addContact'),
-      onClick: onAddFriend,
-    },
-    ]),
-    // @@@scan-frame-icon (#537) — gated on barcodeScan capability; not in design dropdown but kept for native-scan devices
-    ...(onScan && platform.capabilities.barcodeScan
-      ? [{
-          testid: 'plus-menu-scan',
-          icon: (
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
-              <path d="M2.5 6V4A1.5 1.5 0 0 1 4 2.5H6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M13.5 10v2A1.5 1.5 0 0 1 12 13.5H10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          ),
-          label: t('chatList.scan'),
-          onClick: onScan,
-        }]
-      : []),
-  ]
-
-  return (
-    <>
-      {items.map((item) => (
-        <MenuItem
-          key={item.label}
-          data-testid={item.testid}
-          onClick={item.onClick}
-          icon={item.icon}
-          style={mobile ? PLUS_MENU_ITEM_STYLE_TOUCH : PLUS_MENU_ITEM_STYLE_DESKTOP}
-        >
-          {item.label}
-        </MenuItem>
-      ))}
-    </>
-  )
-}
 
 // ── Panel ──────────────────────────────────────────────────────────────────────
 

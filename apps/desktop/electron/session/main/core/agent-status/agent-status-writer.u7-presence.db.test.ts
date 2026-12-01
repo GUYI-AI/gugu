@@ -103,7 +103,7 @@ describe('U7 boot presence reconciliation through the real SQLite writer and def
     fixture = await openFixture('empty'); mocks.db = fixture.db;
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
     files = new Map(); dead = new Set(); stopDelivery = undefined;
-    vi.clearAllMocks(); agentStatusWriter.initialize();
+    vi.clearAllMocks(); agentStatusWriter.initialize(agentHookService);
   });
   afterEach(async () => {
     stopDelivery?.(); setSessionMessageRouter(null);

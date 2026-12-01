@@ -23,7 +23,7 @@ import './room-composer-catalog'
 import './phone-room-composer.css'
 import { phoneMenuBar } from '../composer/phone-menu-bar'
 
-export type PhoneRoomComposerControlsProps = {
+type PhoneRoomComposerControlsProps = {
   chatId: string
   topics: readonly TopicSummary[]
   topicsReady: boolean

@@ -33,10 +33,8 @@ import type {
   SessionPromptReceipt,
   StopReason,
   ToolCallItem,
-  ToolNode,
   TranscriptTurn,
   TranscriptTurnOutcome,
-  TranscriptTurnTrigger,
 } from '@gugu/session-core/acp';
 import {
   providerRejectedMissingSession,
@@ -47,9 +45,7 @@ import {
   createToolCallItem,
   makeToolId,
   permissionWaitKind,
-  withoutSessionContext,
   runningBackgroundCommands,
-  SESSION_PLAN_ID,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
@@ -80,6 +76,12 @@ import { acceptPromptMessage, cancelledPromptResult, settleAcceptedRequests, typ
 import { PromptEchoes } from './prompt-echoes';
 import { prepareNativePrompt, type NativePromptPreparation } from './prompt-preparation';
 import { replyItems } from '@gugu/session-core/session-record/reply-process';
+import { machineOutcome, outcomeFromStopReason, outlivesTurn } from './cell-turn-outcome';
+import { findToolCall, isEmptyPayload, type FillSource, type ToolUpdateEvent } from './cell-tool-fill';
+import { withoutReplayedContext } from './cell-replay-context';
+import { isOwnerOrigin, promptTrigger } from './cell-prompt-trigger';
+import { isInvalidToken, isUnsupportedSessionClose } from './cell-provider-errors';
+import { REVERT_POINT_TIMEOUT_MS, revertAvailable, withTimeout } from './cell-revert-point';
 
 export interface AcpChatHistory {
   committed: TranscriptTurn[];
@@ -2798,143 +2800,8 @@ export class SessionCell {
   }
 }
 
-function isUnsupportedSessionClose(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const candidate = error as { code?: unknown; message?: unknown };
-  if (candidate.code === -32601) return true;
-  const message = typeof candidate.message === 'string' ? candidate.message : String(error);
-  return /method not found/i.test(message) && /session\/close/.test(message);
-}
-
-function isInvalidToken(error: { message?: string; cause?: { message?: string } }): boolean {
-  return /\binvalid token\b/i.test(`${error.message ?? ''} ${error.cause?.message ?? ''}`);
-}
-
-type ToolUpdateEvent = Extract<NormalizedEvent, { kind: 'tool_update' }>;
-/** 补流里那一行的来源:请求解码出的那条更新，或待批请求里的那一行。 */
-type FillSource = Pick<ToolCallItem, 'toolCallId' | 'rawInput' | 'outputText' | 'toolName'> & { contentBlocks?: ToolUpdateEvent['contentBlocks'] };
-
-/** 流里那一行的 rawInput 没有内容:缺席、空串,或空对象(qwen 的准备帧就是 `{}`)。 */
-function isEmptyPayload(value: string | undefined): boolean {
-  const text = value?.trim() ?? '';
-  return text === '' || text === '{}';
-}
-
-function findToolCall(
-  items: Array<ToolNode | { kind: string; id: string }>,
-  id: string,
-  toolCallId: string
-): ToolCallItem | undefined {
-  for (const item of items) {
-    if (item.kind.endsWith('-tool-call') && 'toolCallId' in item) {
-      if (item.id === id || item.toolCallId === toolCallId) return item as ToolCallItem;
-      const found = findToolCall((item as ToolCallItem).children ?? [], id, toolCallId);
-      if (found) return found;
-    } else if (item.kind === 'tool-group' && 'children' in item) {
-      const found = findToolCall(item.children as ToolNode[], id, toolCallId);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-function machineOutcome(
-  outcome: TranscriptTurnOutcome
-): { kind: 'stopped'; stopReason: StopReason } | { kind: 'errored' } {
-  if (outcome.kind === 'error') return { kind: 'errored' };
-  if (outcome.kind === 'cancelled') return { kind: 'stopped', stopReason: 'cancelled' };
-  return { kind: 'stopped', stopReason: toStopReason(outcome.reason) };
-}
-
 /** dev 已有的接纳看门狗:communication 的原生 receipt 这么久不来 ⇒ 传输层 cancel,以 prompt_admission_timeout 失败。 */
 const PROMPT_ADMISSION_TIMEOUT_MS = 60_000;
 
 /** 「一个字都没回就正常结束」时,等 stderr 那行失败说明的最长时间。 */
 const STDERR_FAILURE_GRACE_MS = 300;
-function revertAvailable(revert: SessionCellDeps['revert'], agentVersion: string | undefined): boolean {
-  return !!revert && (revert.available?.(agentVersion) ?? true);
-}
-
-/** A harness that does not name a turn's revert point in this long leaves that turn without one. */
-const REVERT_POINT_TIMEOUT_MS = 5_000;
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms); });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
-}
-
-/**
- * 「主人亲手发的」只有一种:会话页输入框打的(`manual`)。插不插队、这一轮算不算主人开的、`trigger` 记不记 owner
- * 三处都只认这一个判断。`typed` / 缺省是别处原样送进来的正文(开场委派、会话直发),不是主人打的字。
- */
-function isOwnerOrigin(origin: QueuedPrompt['origin']): boolean {
-  return origin === 'manual';
-}
-
-/**
- * 一句 prompt 开的一轮是被什么起的(`TranscriptTurn.trigger`)。主人亲手发的(`isOwnerOrigin`)= owner;
- * 投递按信封认:`route="scheduled"` = 到点的定时任务,其余 = delivery,带上信封里的 `chat=`(几条并成一轮时是多个)。
- * `typed` / 缺省(不带信封、原样送进来的正文)也算 delivery,没有 chatIds。
- * 只读信封头这一层属性,❌ 解析正文;信封的唯一属主在 core,这里不另造第二份格式。
- */
-function promptTrigger(prompt: { origin?: QueuedPrompt['origin']; text: string }): TranscriptTurnTrigger {
-  if (isOwnerOrigin(prompt.origin)) return { kind: 'owner' };
-  if (prompt.origin !== 'communication') return { kind: 'delivery' };
-  const heads = prompt.text.match(/<gugu_delivery\s[^>]*>/g) ?? [];
-  if (heads.length > 0 && heads.every((head) => /\sroute="scheduled"/.test(head))) return { kind: 'schedule' };
-  const chatIds = [...new Set(heads.flatMap((head) => {
-    const chat = /\schat="([^"]+)"/.exec(head)?.[1];
-    return chat ? [chat] : [];
-  }))];
-  return { kind: 'delivery', ...(chatIds.length ? { chatIds } : {}) };
-}
-
-/**
- * Replayed history without the session context Gugu sent in front of a prompt (`@@@replay-is-history`): an agent
- * replays it as the person's words, as one message of its own (Antigravity ACP 1.2.1) or joined with theirs.
- */
-function withoutReplayedContext(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
-  return turns.map((turn) => {
-    let changed = false;
-    const items = turn.items.flatMap((item) => {
-      if (item.kind !== 'message' || item.role !== 'user') return [item];
-      const text = withoutSessionContext(item.text);
-      if (text === item.text) return [item];
-      changed = true;
-      return text ? [{ ...item, text, content: [{ type: 'text' as const, text }] }] : [];
-    });
-    return changed ? { ...turn, items } : turn;
-  });
-}
-
-function outcomeFromStopReason(stopReason: StopReason): TranscriptTurnOutcome {
-  if (stopReason === 'cancelled') return { kind: 'cancelled', reason: stopReason };
-  return { kind: 'done', reason: stopReason };
-}
-
-function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
-  switch (reason) {
-    case 'interrupted_for_message':
-      return 'cancelled';
-    case 'cancelled':
-    case 'end_turn':
-    case 'max_tokens':
-    case 'max_turn_requests':
-    case 'refusal':
-      return reason;
-    default:
-      return 'end_turn';
-  }
-}
-
-export { SESSION_PLAN_ID };
-
-/**
- * 这个子智能体能不能比派它的那一轮活得久:后台的,和有自己会话的(结局由它自己的 `subagent_update` /
- * `subagent_state_update` 报 —— ACP v2 的父回合在自己的结果处就结束,子智能体照跑)。
- * 一轮结束不替它们收尾,它们在跑时会话是 park。
- */
-function outlivesTurn(agent: { background?: boolean; subagentSessionId?: string }): boolean {
-  return agent.background === true || agent.subagentSessionId !== undefined;
-}

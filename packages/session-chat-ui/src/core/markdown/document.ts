@@ -24,6 +24,11 @@ export type HtmlBlock = {
   pendingStrong?: boolean;
   /** Headings read as body text (reasoning rows). */
   flat?: boolean;
+  /**
+   * Width kept free at the end of the last line (a bubble's reply mark sits there), or a line of its own when the block
+   * does not end in text. Measured and painted alike (`applyTailRoom`).
+   */
+  tailRoom?: number;
 };
 
 /**

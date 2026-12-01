@@ -17,6 +17,7 @@ vi.mock('@gugu/session-plugins/agents', () => ({
   resolveSessionpageSessionIntegration: () => ({ identity: 'addressable', messageTransport: 'router' }),
 }));
 vi.mock('@main/core/projects/utils', () => ({ resolveSession: () => null }));
+vi.mock('@main/core/projects/resolve-session', () => ({ resolveSession: () => null }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('./session-life', () => ({ sessionLife: () => ({ enqueue: mocks.enqueue }) }));

@@ -8,12 +8,12 @@ import { EXTENSIONS_DIR_NAME } from './extensions-root';
  * 首启默认组在这台电脑上的那份记录(@shared/extensions/first-run.ts 说了每种状态是什么):userData 里的一个小文件。
  * 装是 first-run-apps.ts 的事,这里只管「是不是新 profile」和读写。
  */
-export const FIRST_RUN_RECORD_FILE = 'first-run-apps.json';
+const FIRST_RUN_RECORD_FILE = 'first-run-apps.json';
 
 const fileOf = (userData: string) => path.join(userData, FIRST_RUN_RECORD_FILE);
 
 /** Call before noteFirstRunProfile writes this launch's record. */
-export function hasPriorProfile(userData: string): boolean {
+function hasPriorProfile(userData: string): boolean {
   return fs.existsSync(fileOf(userData)) || fs.existsSync(path.join(userData, EXTENSIONS_DIR_NAME));
 }
 

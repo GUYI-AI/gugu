@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { mcpToggleDirective } from '@gugu/session-core/mcp';
 import { assertSessionMcpStdioEnv, sessionMcpAuthorization } from '../../helpers/session-mcp';
+import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 import { codexNotifyConfigValue, isLegacyCodexTrustFile, stripLegacyCodexNotify } from './hooks';
 import { CODEX_PLATFORM_PROVIDER_ID, codexPlatformProviderConfigArgs } from './platform-provider-args';
 import { codexPlatformModelFacts, GUGU_PLATFORM_MODELS_ENV } from './platform-models';
@@ -18,12 +19,12 @@ import { CODEX_AUTONOMY_BY_MODE, CODEX_PERMISSION_MODES, type CodexPermissionMod
  */
 export const GUGU_CODEX_MCP_CONFIG_ENV = 'GUGU_CODEX_MCP_CONFIG';
 /** ACP bridge input for the native Codex reasoning-summary config. */
-export const GUGU_CODEX_REASONING_SUMMARY_ENV = 'GUGU_CODEX_REASONING_SUMMARY';
-export const GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED_ENV = 'GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED';
+const GUGU_CODEX_REASONING_SUMMARY_ENV = 'GUGU_CODEX_REASONING_SUMMARY';
+const GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED_ENV = 'GUGU_CODEX_REASONING_SUMMARIES_SUPPORTED';
 /** ACP bridge input: the tool namespaces codex hands the model directly (JSON string array), see codexDirectNamespaces. */
-export const GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV = 'GUGU_CODEX_DIRECT_TOOL_NAMESPACES';
+const GUGU_CODEX_DIRECT_TOOL_NAMESPACES_ENV = 'GUGU_CODEX_DIRECT_TOOL_NAMESPACES';
 /** ACP bridge input: the skill roots it registers with `skills/extraRoots/set` (JSON string array), see extensionSkillRoot. */
-export const GUGU_CODEX_SKILL_ROOTS_ENV = 'GUGU_CODEX_SKILL_ROOTS';
+const GUGU_CODEX_SKILL_ROOTS_ENV = 'GUGU_CODEX_SKILL_ROOTS';
 
 /**
  * #6387 Skills installed Apps bring, as one skill root gugu owns: `<extension>-<skill>` links to where the App keeps each
@@ -93,7 +94,7 @@ export const CODEX_ACP_MINIMUM_VERSION = '0.136.0' as const;
  * (gpu 实测:0.155.0「continuing from this point in a new conversation」+ 新 thread;0.156.0「Conversation
  * reverted」+ 同一 thread id)。一条路:更早的 codex 让用户升级,❌ 不为它留「rewind 分叉」的认领。
  */
-export const CODEX_TUI_ADOPT_MINIMUM_VERSION = '0.156.0' as const;
+const CODEX_TUI_ADOPT_MINIMUM_VERSION = '0.156.0' as const;
 import {
   type CapabilityPackage,
   extensionSkillFolderName,
@@ -106,11 +107,10 @@ import {
   type SessionMaterialization,
   type SessionMaterializationContext,
   type SessionMcpServer,
-  type SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
-export const CODEX_GUGU_PACKAGE_ID = 'gugu-product-codex';
-export const CODEX_GUGU_PLUGIN_ID = 'gugu-product';
-export const CODEX_GUGU_PACKAGE_VERSION = '1.0.0';
+const CODEX_GUGU_PACKAGE_ID = 'gugu-product-codex';
+const CODEX_GUGU_PLUGIN_ID = 'gugu-product';
+const CODEX_GUGU_PACKAGE_VERSION = '1.0.0';
 
 const pluginManifest = {
   name: CODEX_GUGU_PLUGIN_ID,
@@ -159,7 +159,7 @@ export const CODEX_GUGU_CAPABILITY_PACKAGE: CapabilityPackage = {
   ],
 };
 
-export const CODEX_NATIVE_HOME = {
+const CODEX_NATIVE_HOME = {
   envVar: 'CODEX_HOME',
   userPath: '.codex',
   evidence: 'openai/codex codex-rs find_codex_home:CODEX_HOME,否则 ~/.codex',
@@ -570,14 +570,6 @@ function mcpSuffix(name: string): string {
  */
 function mcpConfigKey(name: string): string {
   return name.replace(/[^A-Za-z0-9_]/g, '_');
-}
-
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function deliveredPromptBlocks(blocks: SessionPromptBlocks): (keyof SessionPromptBlocks)[] {
-  return (['platform', 'identity'] as const).filter((key) => Boolean(blocks[key]));
 }
 
 function tomlString(value: string): string {

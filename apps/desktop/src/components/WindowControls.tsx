@@ -26,7 +26,7 @@ import { useChatStoreReader } from '../store/chatContext'
 
 export type DesktopWindowBridge = NonNullable<Window['desktopWindow']>
 
-export interface WindowChromeState {
+interface WindowChromeState {
   dw: DesktopWindowBridge | undefined
   maximized: boolean
   labels: WindowChromeLabels
@@ -123,7 +123,7 @@ function WindowControlButtons({ chrome, height }: { chrome: WindowChromeState & 
   )
 }
 
-export interface WindowControlsProps {
+interface WindowControlsProps {
   activeTab: SidebarTab
   activeChatId: string | null
   sessionHostAvailable: boolean

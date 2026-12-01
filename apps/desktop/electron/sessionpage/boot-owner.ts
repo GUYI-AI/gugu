@@ -19,7 +19,7 @@ const ASK_CHUNK_MS = 20_000
 
 export type BootOwnerAnswer = { decided?: boolean; userId?: string | null } | null
 
-export type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
+type BootOwnerAsk = (waitMs: number) => Promise<BootOwnerAnswer>
 
 /**
  * 在 `budgetMs` 内拿一个**定了的**归属答案。

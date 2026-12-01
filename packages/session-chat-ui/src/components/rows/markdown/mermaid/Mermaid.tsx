@@ -21,7 +21,7 @@ import { Show, createEffect, createSignal, onCleanup } from 'solid-js';
 import { mermaidCanvas, mermaidError, mermaidPlaceholder, mermaidWrapper } from './mermaid.css';
 import { useChatTranslator } from '@session-chat/localization';
 
-export type MermaidProps = {
+type MermaidProps = {
   block: MermaidLaidOut;
   rawBlock: MermaidBlock;
 };

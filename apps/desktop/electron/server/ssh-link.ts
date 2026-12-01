@@ -32,7 +32,7 @@ import {
   LINK_READY_MARK,
   parseDataFrame,
   parseJson,
-} from '../session/main/core/pty/attach/attach-protocol'
+} from '../foundation/server/attach-protocol'
 import { SERVER_UPDATE_CONTROL_RPCS, serverProtocolTooOld } from '@gugu/core/cloud/serverMachineHealth'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
 import type { SshLinkFailure } from '../../shared/ssh-link'

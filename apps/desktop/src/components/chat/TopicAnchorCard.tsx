@@ -58,7 +58,7 @@ const TOPIC_ANCHOR_DETAIL_STYLE: React.CSSProperties = {
   ...TOPIC_ANCHOR_META_STYLE, flexBasis: 0, flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis',
 }
 
-export type TopicAnchorCardProps = {
+type TopicAnchorCardProps = {
   topics: TopicSummary[]
   /** 来源消息是不是自己发的 —— 决定锚点贴左还是贴右(它是那条气泡的附件)。 */
   isMine: boolean

@@ -27,7 +27,7 @@ export type SessionRuntimeCompatibilityErrorCode =
   | 'runtime-entry-unresolved';
 
 /** 探针到底做了什么、得到了什么 —— 版本读不出来时,答案只能从这里来。 */
-export interface RuntimeVersionProbeRecord {
+interface RuntimeVersionProbeRecord {
   /** 真正被执行的那个可执行文件(绝对路径)。 */
   executable: string;
   /** 传给它的参数,通常是 `--version`。 */
@@ -64,7 +64,7 @@ function describeProbe(probe: RuntimeVersionProbeRecord | null): string {
 }
 
 /** 单行化 + 截断,避免把整屏输出塞进一条错误消息。 */
-export function summarizeProbeOutput(output: string, limit = 200): string {
+function summarizeProbeOutput(output: string, limit = 200): string {
   const flat = output.replace(/\s+/g, ' ').trim();
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }
@@ -270,10 +270,14 @@ function rememberVersionReading(context: IExecutionContext, key: string, reading
 }
 
 /**
- * Would session start accept this harness version on every surface the descriptor declares? The same per-requirement
- * check session start applies (`runtimeSatisfied`), over each harness requirement; interpreter requirements
+ * Is this harness version new enough for every surface the descriptor declares? The floor / range half of the check
+ * session start applies (`runtimeSatisfied`), over each harness requirement; interpreter requirements
  * (`runtime: 'node'`) read node, not the harness, so they are not this version's to meet. Nothing declared ⇒ true, as
  * session start lets it through. null when the version is not readable semver.
+ *
+ * A surface that does not support the version yet (`unsupportedFrom`, e.g. OpenCode 2.x on the terminal leg) does not
+ * make it false: false means "too old, an update helps" (first run then installs Gugu's own copy), and no update
+ * helps a version that is too new. That surface still refuses it at session start, with its own message.
  */
 export function harnessVersionSupported(
   descriptor: Pick<SessionBundleDescriptor, 'runtimeCompatibility'> | undefined,
@@ -281,7 +285,8 @@ export function harnessVersionSupported(
 ): boolean | null {
   if (!version || !semver.valid(version)) return null;
   return Object.values(descriptor?.runtimeCompatibility ?? {}).flat()
-    .every((requirement) => requirement.runtime === 'node' || runtimeSatisfied(version, requirement));
+    .every((requirement) => requirement.runtime === 'node'
+      || runtimeSatisfied(version, requirement.kind === 'semver-supported-floor' ? { ...requirement, unsupportedFrom: undefined } : requirement));
 }
 
 /** 装新版 / 改了选择 ⇒ 之前判定兼容的版本全部作废(WeakMap 没有 clear,换一张新的)。 */

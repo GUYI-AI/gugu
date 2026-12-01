@@ -6,6 +6,7 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
 } from '@gugu/session-core/agents/plugins';
+import { definedEnv, dropMcpCredentialEnv } from '../../helpers/session-bundle-env';
 
 /**
  * Continue CLI 源码取证的锚点(取证 2026-08-24)。
@@ -13,7 +14,7 @@ import type {
  * 钉 sha 而不是 `main`:上游改一次键位或改一次记忆文件清单,`main` 上的行号与内容就变了,
  * 而这份声明是往用户 pty 里写字节的依据 —— 复核不到原始那一版就等于没取证。
  */
-export const CONTINUE_CLI_SOURCE_SHA = '5522c6f44ca0ac3528b37244818fbfa39b5af470';
+const CONTINUE_CLI_SOURCE_SHA = '5522c6f44ca0ac3528b37244818fbfa39b5af470';
 
 const VERSION = '1.5.47';
 const unsupportedMcp: Degradation = {
@@ -93,15 +94,8 @@ export function materializeContinueSessionBundle(
   if (!continueSessionBundleDescriptor.surfaces.includes(ctx.surface as never)) {
     throw new Error(`Continue session adapter does not support surface '${ctx.surface}'`);
   }
-  const env = Object.fromEntries(
-    Object.entries(bundle.env).filter((entry): entry is [string, string] => entry[1] !== undefined)
-  );
-  for (const server of bundle.mcpServers) {
-    if (server.transport !== 'stdio' && server.authorizationEnv) delete env[server.authorizationEnv];
-    if (server.transport === 'stdio') {
-      for (const ref of Object.values(server.env ?? {})) delete env[ref];
-    }
-  }
+  const env = definedEnv(bundle.env);
+  dropMcpCredentialEnv(env, bundle.mcpServers);
   const loaded = { status: 'loaded' as const };
   return {
     argsAppend: [],

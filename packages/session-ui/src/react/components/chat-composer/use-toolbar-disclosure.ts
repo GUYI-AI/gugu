@@ -45,7 +45,7 @@ import { flushSync } from 'react-dom'
  * 变宽时(宽度停下后)回到 0 重新往上爬 —— 变宽了要能爬回来,否则只会越缩越小回不去;变窄时从当前档接着爬。
  * 全程在 `useLayoutEffect` 里做,浏览器绘制前就定档,看不到中间态。
  */
-export const TOOLBAR_DISCLOSURE_MAX_LEVEL = 6
+const TOOLBAR_DISCLOSURE_MAX_LEVEL = 6
 
 /** 「编程 | 通用」那一档(档 3):塞进工具栏的分段控件从这一档起收成下拉。 */
 const SEGMENTED_COLLAPSE_LEVEL = 3
@@ -116,7 +116,7 @@ function isOverflowing(el: HTMLElement): boolean {
   return false
 }
 
-export interface ToolbarDisclosure {
+interface ToolbarDisclosure {
   /** 0 = 全文字;1 = agent 收成图标;2 = 权限也收成图标;3 =「编程 | 通用」收成下拉;4 = 用量读数让位;5 = 锁着的 agent 让位;6 = 模型只剩厂商图形。 */
   level: number
   /** 挂到底排那个 flex 行上。 */

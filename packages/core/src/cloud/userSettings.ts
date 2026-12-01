@@ -48,7 +48,7 @@ export interface SettingsTableClient {
 
 const SETTINGS_COLUMNS = 'scope, config, updated_at'
 
-export function normalizeSettingsRow(value: unknown): GuguSettingsRow | null {
+function normalizeSettingsRow(value: unknown): GuguSettingsRow | null {
   if (!value || typeof value !== 'object') return null
   const row = value as { scope?: unknown; config?: unknown; updated_at?: unknown }
   if (typeof row.scope !== 'string' || typeof row.updated_at !== 'string') {
@@ -117,30 +117,4 @@ export function updateUserSettingsKey(
   edit: (value: unknown) => unknown,
 ): Promise<GuguSettingsRow> {
   return updateUserSettingsConfig(client, userId, scope, (config) => ({ ...config, [key]: edit(config[key]) }))
-}
-
-/** Legacy whole-config replacement. Preference edits must use updateUserSettingsKey instead. */
-export async function writeUserSettingsConfig(
-  client: SettingsTableClient,
-  userId: string,
-  scope: GuguSettingsScope,
-  config: Record<string, unknown>
-): Promise<GuguSettingsRow> {
-  const { data, error } = await client
-    .from('user_settings')
-    .upsert(
-      dbPayload({
-        user_id: userId,
-        scope,
-        config,
-        updated_at: new Date().toISOString()
-      }),
-      { onConflict: 'user_id,scope' }
-    )
-    .select(SETTINGS_COLUMNS)
-    .single()
-  if (error) throw new Error(error.message)
-  const row = normalizeSettingsRow(data)
-  if (!row) throw new Error('user_settings upsert returned no row')
-  return row
 }

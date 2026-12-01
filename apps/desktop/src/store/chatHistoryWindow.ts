@@ -2,7 +2,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
 import { INITIAL_PAGE, MAX_WINDOW, MESSAGE_WINDOW, OLDER_PAGE, maxMainlineSeq } from './chatMessageWindow'
 
-export const HISTORY_START_INDEX = 100000
+const HISTORY_START_INDEX = 100000
 type Direction = 'older' | 'newer' | 'latest'
 export type HistoryWindow = {
   chatId: string | null
@@ -21,7 +21,7 @@ export type HistoryWindow = {
 export type FetchHistoryPage = (chatId: string, direction: Direction, cursor: number, limit: number) => Promise<MessageItem[]>
 
 /** Keep a retained message at the same absolute virtual index in either direction. */
-export function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
+function movedWindowIndex(previous: readonly Pick<MessageItem, 'id'>[], next: readonly Pick<MessageItem, 'id'>[], index: number): number {
   const oldIndices = new Map(previous.map((message, position) => [message.id, position]))
   for (let position = 0; position < next.length; position += 1) {
     const oldPosition = oldIndices.get(next[position]!.id)

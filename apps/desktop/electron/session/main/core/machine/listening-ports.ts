@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SessionpageListeningPort, SessionpageWorkspacePortsResult } from '@gugu/session-core/session-record/contract';
 
-export const MAX_FD_LINKS = 20_000;
+const MAX_FD_LINKS = 20_000;
 
 type Socket = { port: number; inode: string };
 

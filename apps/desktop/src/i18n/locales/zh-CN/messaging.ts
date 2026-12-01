@@ -1,3 +1,5 @@
+import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
@@ -1047,7 +1049,7 @@ export default {
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
     "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
-    "widgetUnavailable": { "missing": "尚未安装应用。", "disabled": "应用已关闭。", "view": "此应用视图不可用。", "platform": "此设备无法运行此应用。" }
+    "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "上传已中断，请重新选择文件。",

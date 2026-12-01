@@ -126,7 +126,7 @@ export interface SessionpageTurnReceipt {
 
 export type SessionpageInjectionTiming = 'next-tool-call' | 'idle-only'
 
-export interface SessionpageInjectionCapability {
+interface SessionpageInjectionCapability {
   readonly providerId: string
   readonly surface: SessionpageSessionSurface
   readonly timing: SessionpageInjectionTiming
@@ -140,7 +140,7 @@ export interface SessionpageInjectionCapability {
  * (spec session-injection 的加家判据)。未知 provider/surface 由 registry exact lookup
  * fail loud;**声明缺席 = 未判定 → 最保守的 `idle-only`**,❌ 不从"有 ACP 入口"推断升档。
  */
-export function sessionInjectionCapabilityFor(
+function sessionInjectionCapabilityFor(
   providerId: string,
   surface: SessionpageSessionSurface,
 ): SessionpageInjectionCapability {
@@ -152,7 +152,7 @@ export function sessionInjectionCapabilityFor(
  * (还没建立,或已被注销),这时**一个字节都不能投**:spec session-injection 的「唯一注入权威,conversation 键控」要求
  * 注入必须走这条会话自己声明的控制通道,而这里连「是哪条通道」都不知道 —— 猜一个属主投出去正是它禁的那种回落(#5416)。
  */
-export async function sessionInjectionCapabilityForSession(
+async function sessionInjectionCapabilityForSession(
   target: SessionpageDeliveryTarget,
   deliveryKey: string,
 ): Promise<SessionpageInjectionCapability | null> {
@@ -164,7 +164,7 @@ type InboxUnitMessage = { id: string; text: string; kind?: 'ordinary' | 'session
 
 /** 暂时性的叫不醒:第 n 次失败后隔 min(首档 × 2^(n-1), 上限) 才再真起一次。 */
 export const WAKE_RETRY_FIRST_MS = 30_000
-export const WAKE_RETRY_MAX_MS = 30 * 60_000
+const WAKE_RETRY_MAX_MS = 30 * 60_000
 
 export class SessionpageLocalDeliveryRouter {
   private readonly wakeFlights = new Map<string, Promise<'reopened' | 'already-running'>>()

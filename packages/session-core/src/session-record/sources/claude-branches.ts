@@ -15,7 +15,7 @@ import type { RecordNode } from './record-tree';
  * attachment lines hung under it and the synthetic answer Claude Code gives it (`No response requested.`) make no entries.
  */
 /** claude-agent-acp's `REVERT_MARK` (1.7.1); a test compares it with the installed bridge. */
-export const CLAUDE_REVERT_MARK = '(The conversation was stepped back to this point. The turns after it were removed.)';
+const CLAUDE_REVERT_MARK = '(The conversation was stepped back to this point. The turns after it were removed.)';
 
 /**
  * The record's tree node (null: not on the main chain) and whether it is a revert's own line, which makes no entries.

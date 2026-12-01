@@ -77,13 +77,13 @@ export type SpawnSsh = (
   },
 ) => Promise<SshRunResult>
 
-export type MachineForGrant = { hostname: string; platform: string; arch: string; user: string }
+type MachineForGrant = { hostname: string; platform: string; arch: string; user: string }
 export type MintGrant = (
   machine: MachineForGrant,
 ) => Promise<{ deviceCode: string } | { error: 'notSignedIn' | 'grantFailed'; detail?: string }>
 
 /** 本机下载(那台机器上不了网时)。`onProgress` 报真实字节。 */
-export type DesktopDownload = (options: {
+type DesktopDownload = (options: {
   manifestUrl: string
   /** #6264 要的是指定的那一版:manifestUrl 取不到 / 不是这一版时再看它(通道清单),还不是就算失败。 */
   fallbackManifestUrl?: string
@@ -124,7 +124,7 @@ export type SshInstallDeps = {
   now?: boolean
 }
 
-export const DEFAULT_TIMEOUTS = {
+const DEFAULT_TIMEOUTS = {
   /** 第一次连接 + 看一眼系统,总时长(不算等人回答的时间)。 */
   connect: CONNECT_TIMEOUT_MS,
   /** 下载 / 上传 / 安装:这么久没有任何输出就算卡死(进度每秒一行,正常不会这么安静)。 */

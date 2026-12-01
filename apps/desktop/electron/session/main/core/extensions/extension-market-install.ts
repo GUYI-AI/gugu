@@ -56,7 +56,7 @@ interface MarketInstallSummary {
   version: string;
 }
 
-export type MarketInstallOutcome =
+type MarketInstallOutcome =
   | (MarketInstallSummary & {
       installed: true;
       outcome: 'confirmed';

@@ -4,7 +4,7 @@ import { consoleLogger } from '@gugu/session-core/lib';
 import { createSignal, onCleanup } from 'solid-js';
 import { useCommands } from '../contexts/CommandsContext';
 
-export type ClipboardState = {
+type ClipboardState = {
   copied: () => boolean;
   copy: (text: string) => void;
 };

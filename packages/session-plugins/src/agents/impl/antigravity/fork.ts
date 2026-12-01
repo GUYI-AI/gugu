@@ -36,7 +36,7 @@ function geminiHome(ctx: StoreContext): string {
 }
 
 /** 聊天面板腿(`agy_acp_server`)的存档目录。 */
-export function antigravityConversationsDir(ctx: StoreContext): string {
+function antigravityConversationsDir(ctx: StoreContext): string {
   return join(geminiHome(ctx), 'antigravity-acp', 'conversations');
 }
 
@@ -44,7 +44,7 @@ export function antigravityConversationsDir(ctx: StoreContext): string {
  * 终端腿(`agy`)的存档目录 —— 同一个托管根下的**另一个**目录,库的形状与聊天面板腿那份相同
  * (`trajectory_meta` / `steps` / `trajectory_metadata_blob` …,agy 1.2.9 实测),没有 `.meta`。
  */
-export function antigravityCliConversationsDir(ctx: StoreContext): string {
+function antigravityCliConversationsDir(ctx: StoreContext): string {
   return join(geminiHome(ctx), 'antigravity-cli', 'conversations');
 }
 
@@ -99,7 +99,7 @@ async function forkAntigravityStore(dir: string, sourceId: string, newId: string
 }
 
 /** 把库里每一处(TEXT 与 BLOB)出现的旧 id 等长换成新 id,返回替换次数。 */
-export function rewriteProviderSessionId(dbPath: string, oldId: string, newId: string): number {
+function rewriteProviderSessionId(dbPath: string, oldId: string, newId: string): number {
   const db = new DatabaseSync(dbPath);
   const oldBytes = Buffer.from(oldId);
   const newBytes = Buffer.from(newId);

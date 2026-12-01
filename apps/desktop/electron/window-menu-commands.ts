@@ -11,7 +11,7 @@ import { fileZoomScript, isFileZoomCommand, type FileZoomCommand } from '../src/
  */
 
 /** 与 Electron 应用菜单 zoomIn / zoomOut role 同一步长;实际大小 = 0 级(主窗口 zoomFactor 1.0)。 */
-export const WINDOW_ZOOM_STEP = 0.5
+const WINDOW_ZOOM_STEP = 0.5
 
 export type WindowMenuCommandTarget = {
   contents: Pick<WebContents, 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll' | 'getType' | 'getZoomLevel' | 'setZoomLevel' | 'executeJavaScript'>

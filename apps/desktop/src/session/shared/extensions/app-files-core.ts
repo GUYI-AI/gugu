@@ -2,6 +2,7 @@ import { readDocumentText, ChatFolderReadError } from './chat-folder-text';
 import { FILE_KEEPS, type FileKeep } from '@gugu/core/shared/fileStorage';
 import { AttachmentsError, configuredEndpoint, placeAttachment, withUploadedAttachment } from '@gugu/core/cloud/attachmentsApi';
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import type { PostgrestSingleResponse } from '@supabase/supabase-js';
 import { coreLogger } from '@gugu/core/log';
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels';
 import { FILE_CHUNK_BYTES, FileReadRevokedError, MissingFileObjectError, fileBlob, isFileIntegrityError, isFileAccessRefusal, type FileHandle, type FileRevision, type ResolvedFile } from '@gugu/core/shared/fileResolver';
@@ -11,6 +12,7 @@ import { isRenderableImage, mimeTypeFromName } from '@gugu/core/shared/imageMime
 import { opensAsStoredText, workspaceFileText, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs';
 import type { ErrorDetail, ExtensionChat, ExtensionChatFolder } from './bridge-protocol';
 import type { Grant, PageSync } from './file-sync-core';
+import { createReadSnapshots, type ReadSnapshot } from './app-files-snapshots';
 import {
   folderWorkspace,
   APP_FILE_MAX_BYTES,
@@ -253,7 +255,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export function sourceMessageIdsOf(value: unknown): string[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && UUID.test(id))) {
+  if (!Array.isArray(value) || !value.every((id: unknown) => typeof id === 'string' && UUID.test(id))) {
     throw new AppFileError('invalid', "sourceMessageIds takes message ids, as an entry's sourceMessageIds gives them");
   }
   return [...new Set(value as string[])];
@@ -412,7 +414,7 @@ export function rosterMoved(members: readonly { id: string }[] | null, changes: 
  * person in it, or in the line a topic grew out of (gugu-supabase 20261016231621) — and nobody else has any.
  */
 async function membersOfChat(token: string, chatId: string, platform: Pick<FilesPlatform, 'identities' | 'faces'>, asUser: string | null): Promise<ChatMember[]> {
-  const { data, error, status } = await chatClient(token).rpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: asUser });
+  const { data, error, status }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('list_member_ids', { p_chat_id: chatId, p_as_user_id: asUser });
   if (error) throw dbFailure({ error, status });
   const ids = ((data as { user_id: string }[] | null) ?? []).map((row) => row.user_id);
   if (ids.length === 0) return [];
@@ -551,7 +553,7 @@ async function storedOnOf(token: string, rows: readonly ItemRow[], identities: I
   for (const row of local) asked.set(keyOf(row), row);
   const holders = new Map<string, { host_device_id: string; host_account_id: string; host_label?: string | null; host_online?: boolean }>();
   await Promise.all([...asked].map(async ([key, row]) => {
-    const { data, error } = await chatClient(token).rpc('file_resolve_as', { p_ref: { item_id: row.id }, p_as: actor });
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('file_resolve_as', { p_ref: { item_id: row.id }, p_as: actor });
     if (error) throw new AppFileError(codeOf(error), error.message);
     const resolved = data as { status?: string; source?: string; host_device_id?: unknown; host_account_id?: unknown; host_label?: string | null; host_online?: boolean } | null;
     if (resolved?.source !== 'local' || typeof resolved.host_device_id !== 'string' || typeof resolved.host_account_id !== 'string') return;
@@ -746,7 +748,7 @@ async function clashOf(token: string, row: ItemRow, picked: string, actor: strin
   // The files are in by now: a clash the database could not say (the row deleted before it was asked, the network) is no
   // clash — said in the host's log, and the upload stands.
   try {
-    const { data, error } = await chatClient(token).rpc('workspace_clash_as', { p_item_id: row.id, p_as_user_id: actor, p_picked: picked });
+    const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('workspace_clash_as', { p_item_id: row.id, p_as_user_id: actor, p_picked: picked });
     if (error) throw new Error(error.message);
     return typeof data === 'string' ? data : null;
   } catch (error) {
@@ -757,7 +759,7 @@ async function clashOf(token: string, row: ItemRow, picked: string, actor: strin
 
 /** A topic names its source's resources. Read as the actor, even when its owner is not in that chat. */
 export async function resourceChatIdOf(token: string, chatId: string, actor: string): Promise<string> {
-  const { data, error } = await chatClient(token).rpc('chat_facts', { p_chat_id: chatId, p_as_user_id: actor });
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('chat_facts', { p_chat_id: chatId, p_as_user_id: actor });
   if (error) throw new AppFileError('failed', error.message);
   const row = (Array.isArray(data) ? data[0] : data) as { id: string; kind: string; source_chat_id: string | null } | null;
   if (!row) throw new AppFileError('not-found', 'This chat could not be read');
@@ -829,7 +831,7 @@ async function folderIdFor(token: string, chatId: string, folder: string | undef
  * membership decides, and what they make is their own — the door the agent's own tools take too.
  */
 async function agentRows(token: string, name: string, args: Record<string, unknown>): Promise<ItemRow[]> {
-  const { data, error } = await chatClient(token).rpc(name, args);
+  const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc(name, args);
   // Its doors say not-a-member and not-found in one sentence each, on purpose (a chat it is not in is not there); the
   // folder's (子文件夹, gugu-supabase 20261016012659) say their code in hint — deleting what someone else made among them.
   if (error) throw new AppFileError(codeOf(error), error.message);
@@ -850,51 +852,8 @@ async function versionPointers(token: string, row: ItemRow, actor: string): Prom
 
 
 export function createAppFiles(platform: FilesPlatform) {
-  // @@@read-snapshot - one read of a file version per page (and program call, which owns its cancellable reads): the page
-  // that made it owns it, and it goes with the page — gone, closed or revoked (taken out of the group: read-contract §2.5).
-  // A page is not torn down by leaving its chat for another (App pages stay resident), so nothing waits for a next page.
-  type ReadSnapshot = { pageId: number; extensionId: string; itemId: string; needs: Grant['needs']; actor: string | null; leases: number; active: number; file?: Promise<FileHandle>; timer?: ReturnType<typeof setTimeout> };
-  const snapshots = new Map<string, ReadSnapshot>();
-  const snapshotKey = (surface: FileSurface, itemId: string, version: number) => JSON.stringify([surface.pageId, surface.extensionId, surface.asAgent ?? null, surface.callId ?? null, itemId, version]);
+  const { snapshots, snapshotKey, disposeSnapshot, touch, snapshot, releasePage } = createReadSnapshots(platform);
   const staleVersion = () => new AppFileError('stale-version', 'This version of the file is no longer available.');
-  const disposeSnapshot = (key: string, entry: ReadSnapshot): Promise<void> => {
-    clearTimeout(entry.timer);
-    const file = entry.file;
-    entry.file = undefined;
-    if (entry.leases === 0 && snapshots.get(key) === entry) snapshots.delete(key);
-    return file?.then(handle => handle.dispose()).catch(error => platform.warn('File read snapshot could not be released', { error: String(error) })) ?? Promise.resolve();
-  };
-  const touch = (key: string, entry: ReadSnapshot): void => {
-    clearTimeout(entry.timer);
-    if (entry.active) return;
-    entry.timer = setTimeout(() => disposeSnapshot(key, entry), 5 * 60_000);
-    entry.timer.unref?.();
-  };
-  const snapshot = (surface: FileSurface, itemId: string, version: number): ReadSnapshot => {
-    surface.signal?.throwIfAborted();
-    const key = snapshotKey(surface, itemId, version);
-    let entry = snapshots.get(key);
-    if (!entry) {
-      // This registers the existing port's navigation/destruction lifecycle, not another byte transport.
-      platform.sync.pageFor(surface.pageId, surface.extensionId);
-      entry = { pageId: surface.pageId, extensionId: surface.extensionId, itemId, needs: null, actor: surface.asAgent ?? null, leases: 0, active: 0 };
-      snapshots.set(key, entry);
-      // A program call's reads end with the call; the key carries the call, so this entry is the call's own.
-      const held = entry;
-      surface.signal?.addEventListener('abort', () => { held.leases = 0; void disposeSnapshot(key, held); }, { once: true });
-    }
-    entry.needs = itemId === surface.itemId ? null : has(surface.extensionId, 'files:read') ? 'files:read' : 'files:write';
-    touch(key, entry);
-    return entry;
-  };
-  const releasePage = (pageId: number, docNames?: (grant: Grant) => boolean): void => {
-    for (const [key, entry] of snapshots) {
-      if (entry.pageId !== pageId) continue;
-      if (docNames && !docNames({ docName: '', itemId: entry.itemId, access: 'ro', needs: entry.needs, ...(entry.actor ? { asAgent: entry.actor } : {}) })) continue;
-      entry.leases = 0;
-      disposeSnapshot(key, entry);
-    }
-  };
   platform.sync.onPageRelease?.(releasePage);
 
   async function localRevision(itemId: string) {
@@ -1415,13 +1374,13 @@ export function createAppFiles(platform: FilesPlatform) {
       if (args.how !== 'temporary' && args.how !== 'permanent') throw new AppFileError('invalid', "files.keep(files, how): how is 'temporary' or 'permanent'");
       if (!Array.isArray(args.refs) || args.refs.length === 0) throw new AppFileError('invalid', 'files.keep(files, how): give one file or more');
       const { token, userId } = await platform.account();
-      const rows = await Promise.all(args.refs.map(async (ref) => (await resolve(surface, { token, userId }, ref)).row));
+      const rows = await Promise.all(args.refs.map(async (ref: ChatFileRef) => (await resolve(surface, { token, userId }, ref)).row));
       const folder = rows.find((row) => row.kind === 'folder');
       if (folder) throw notAFile(folder);
       // One call per 500 (the door's most); a refusal is the whole call's — the caller hands only its own uploads.
       let changed = 0;
       for (let at = 0; at < rows.length; at += 500) {
-        const { data, error } = await chatClient(token).rpc('file_storage_mark_as', {
+        const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('file_storage_mark_as', {
           p_refs: rows.slice(at, at + 500).map((row) => ({ item_id: row.id })), p_action: args.how, p_as: surface.asAgent ?? userId,
         });
         if (error) throw new AppFileError(codeOf(error), error.message);
@@ -1490,7 +1449,7 @@ export function createAppFiles(platform: FilesPlatform) {
     async versions(surface: FileSurface, args: { ref: ChatFileRef }): Promise<AppFileVersion[]> {
       const { token, userId } = await platform.account();
       const row = await readable(surface, { token, userId }, args.ref, 'opening');
-      const { data, error } = await chatClient(token).rpc('workspace_versions_as', { p_item_id: row.id, p_as_user_id: surface.asAgent ?? userId });
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('workspace_versions_as', { p_item_id: row.id, p_as_user_id: surface.asAgent ?? userId });
       if (error) throw new AppFileError('failed', `${row.filename}: its versions could not be read: ${error.message}`);
       const kept = (data as { n: number; made_by: string | null; made_at: string; size_bytes: number | null; availability?: AppFileEntry['availability']; expired_at?: string | null }[] | null) ?? [];
       const ids = [...new Set(kept.flatMap((version) => (version.made_by ? [version.made_by] : [])))];
@@ -1514,7 +1473,7 @@ export function createAppFiles(platform: FilesPlatform) {
       if (local) return { n: args.n, bytes: await bytesOf(local.file), contentType: local.file.revision.content_type };
       const { token, userId } = await platform.account();
       const row = await readable(surface, { token, userId }, args.ref, 'opening');
-      const { data, error } = await chatClient(token).rpc('workspace_version_as', { p_item_id: row.id, p_as_user_id: surface.asAgent ?? userId, p_n: args.n });
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('workspace_version_as', { p_item_id: row.id, p_as_user_id: surface.asAgent ?? userId, p_n: args.n });
       if (error) throw new AppFileError(codeOf(error), `${row.filename}: ${error.message}`);
       const version = ((Array.isArray(data) ? data[0] : data) ?? null) as { n: number; pointer: string | null; inline_text: string | null; content_type: string } | null;
       if (!version) throw new AppFileError('not-found', `${row.filename} has no version ${args.n}`);
@@ -1798,7 +1757,7 @@ export function createAppFiles(platform: FilesPlatform) {
     async chats(as: { asAgent?: string | null } = {}): Promise<AppChat[]> {
       const { token, userId } = await platform.account();
       const reader = as.asAgent ?? userId;
-      const { data, error } = await chatClient(token).rpc('list_my_chats_as', { p_as_user_id: reader });
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatClient(token).rpc('list_my_chats_as', { p_as_user_id: reader });
       if (error) throw new AppFileError('failed', error.message);
       type Row = { chat_id: string; kind: string; name: string | null; last_message_at: string | null };
       const rows = ((data as Row[] | null) ?? []).filter((row): row is Row & { kind: AppChat['kind'] } => ['group', 'topic', 'dm'].includes(row.kind));

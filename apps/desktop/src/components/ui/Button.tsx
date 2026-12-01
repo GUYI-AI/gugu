@@ -87,7 +87,7 @@ const buttonVariants = cva(
 export type ButtonVariant = NonNullable<VariantProps<typeof buttonVariants>['variant']>
 export type ButtonSize = NonNullable<VariantProps<typeof buttonVariants>['size']>
 
-export interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'style' | 'children'> {
+interface ButtonProps extends Omit<ButtonPrimitive.Props, 'className' | 'style' | 'children'> {
   children: ReactNode
   className?: string
   style?: CSSProperties

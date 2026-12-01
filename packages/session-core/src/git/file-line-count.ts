@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 
-export type FileLineCountResult = {
+type FileLineCountResult = {
   lines: number;
   truncated: boolean;
   totalSize: number;

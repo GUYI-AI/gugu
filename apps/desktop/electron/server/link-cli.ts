@@ -35,7 +35,7 @@ import {
   parseJson,
   ptyAttachSocketPath,
   type AttachError,
-} from '../session/main/core/pty/attach/attach-protocol'
+} from '../foundation/server/attach-protocol'
 import { describeConnectError, accountRequestError } from './account-call'
 import { readServerAccount, writeServerConnectVia, type ServerAccount } from './server-layout'
 

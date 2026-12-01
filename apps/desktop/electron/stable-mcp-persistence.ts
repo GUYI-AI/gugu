@@ -7,7 +7,7 @@
  */
 import { join } from 'node:path'
 import type { GuguMcpHostPersistence, PersistedGuguMcpGrant } from './gugu-mcp-host'
-import { EndpointPorts, PersistedRecords, type EndpointLog } from './session/main/lib/stable-endpoint'
+import { EndpointPorts, PersistedRecords, type EndpointLog } from './sessionpage/host-api/main-utilities'
 
 /** sessionpageSurfaceKey(`taskpage:<会话>`)的反函数;集成那台的 key 是 `taskpage:<会话>:<集成>`,同样认。 */
 export function sessionpageSessionOfGrantKey(key: string): string | null {

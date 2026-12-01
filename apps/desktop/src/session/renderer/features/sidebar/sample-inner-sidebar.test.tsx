@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../../../../../tests/support/versionedSettingsTestDouble');
   return { identityDb: versionedSettingsClient(io) };
 });
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }));
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: io.toast }));
 vi.mock('@renderer/localization/use-session-messages', () => ({
   useSessionMessages: () => ({
@@ -48,6 +48,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     idleExpandedProjectIds: new Set<string>(),
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('@renderer/app/screen-layout', () => ({
   screenLayout: {
     get focusedBlockId() { return state.live.screen.focusedBlockId; },

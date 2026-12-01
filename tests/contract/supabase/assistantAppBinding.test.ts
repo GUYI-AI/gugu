@@ -1,7 +1,7 @@
 /** The assistant client reads an ordinary account-bound agent from the installed community RPC. */
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/assistantProvision'
+import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import { withContractDatabase } from './database'
 
 describe('assistant App binding client/database contract', () => {

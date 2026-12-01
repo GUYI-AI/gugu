@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { FileExclusionPredicate } from '@gugu/session-core/files';
 
-export const SEARCH_INDEX_EXCLUDED_PATH_SEGMENTS = [
+const SEARCH_INDEX_EXCLUDED_PATH_SEGMENTS = [
   '.git',
   '.svn',
   '.hg',
@@ -54,7 +54,7 @@ export function createSearchIndexExclusion(rootPath: string): FileExclusionPredi
   return (absPath) => isSearchIndexExcludedInsideRoot(rootPath, absPath);
 }
 
-export function isSearchIndexExcludedInsideRoot(rootPath: string, absPath: string): boolean {
+function isSearchIndexExcludedInsideRoot(rootPath: string, absPath: string): boolean {
   const relativeToRoot = path.relative(rootPath, absPath);
   if (
     !relativeToRoot ||

@@ -27,7 +27,6 @@ import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { TopicAnchorCard } from './TopicAnchorCard'
 import { shouldShowTimeDivider } from './messageRowTime'
-import { TaskExchangeBubble } from '../assistant/TaskExchangeBubble'
 import { visibleReplyQuoteIds } from './replyQuoteVisibility'
 import { MESSAGE_SEEN_THRESHOLDS, messageSeen } from './messageSeen'
 import { useStructurallyShared } from '@/hooks/useStructurallyShared'
@@ -103,7 +102,6 @@ export interface MessageListRowProps {
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
   isGroupChat: boolean
-  threeParty: boolean | undefined
   memberProfiles: Record<string, MemberProfileCardModel>
   onReaction: (messageId: string, emoji: string) => void
   // @@@1345 已读圆环是父层「谁已读/谁未读」名单的 Trigger(稳定 handle，避免 reader 列表作对象 prop 破 memo)。
@@ -135,7 +133,7 @@ export interface MessageListRowProps {
 // @@@2186 — 主时间线 rows 只有消息行。#1671 后 in-list 运行态改由 composer 上方浮动条统一显示，曾经的
 // agentActivity 行渲染恒为 null——一个零高的 virtuoso 行，agent 运行期间每次行测量都对它报一条
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
-export type ChatListRowItem = { type: 'message'; message: MessageItem } | { type: 'task-exchange'; message: MessageItem; recipientUserId: string }
+export type ChatListRowItem = { type: 'message'; message: MessageItem }
 
 const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
   <div
@@ -181,8 +179,6 @@ const OPTIONAL_HANDLERS: readonly OptionalHandler[] = ['onShowMessage', 'onOpenT
 /** What one row draws. Every field is a primitive or a reference that only changes when this row's message changes. */
 type RowView = {
   msg: MessageItem
-  /** Set for a task-exchange row: whom the exchange was for. */
-  taskRecipient: string | undefined
   album: readonly MessageItem[] | undefined
   showReplyQuote: boolean
   showTimeDivider: boolean
@@ -201,7 +197,6 @@ type RowView = {
 type ListShared = {
   mobile: boolean
   isGroupChat: boolean
-  threeParty: boolean | undefined
   selectMode: boolean
   bubbleMemberProfiles: Record<string, MemberProfileCardModel>
   readReceiptHandle: ReadReceiptHandle | undefined
@@ -229,15 +224,14 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
     const showTimeDivider = shouldShowTimeDivider(props.messages, index)
-    const prevMsg = prevRow?.type === 'message' ? prevRow.message : null
+    const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
-      taskRecipient: row.type === 'task-exchange' ? row.recipientUserId : undefined,
       album,
       showReplyQuote: quoteIds.has(msg.id),
       showTimeDivider,
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
-      groupedWithNext: nextRow?.type === 'message' && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
+      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
       undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
       readReceiptRead: readReceipt?.read,
@@ -274,7 +268,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
     forward: () => handlers.onForward(album),
     delete: () => { for (const member of album) handlers.onDelete(member.id) },
   }, [album, handlers])
-  const reported = !view || view.taskRecipient !== undefined || shared.readOnly ? null : (whole?.newest ?? view.msg)
+  const reported = !view || shared.readOnly ? null : (whole?.newest ?? view.msg)
 
   useEffect(() => {
     const node = anchorRef.current?.closest<HTMLElement>('[data-msg-id]')
@@ -327,7 +321,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
       onForward={whole?.forward ?? handlers.onForward}
       onDelete={whole?.delete ?? handlers.onDelete}
       isAgent={memberProfile?.type === 'agent'}
-      isGroup={isGroupChat || shared.threeParty}
+      isGroup={isGroupChat}
       // 场所型会话里的 agent 消息保留发送者头像
       memberProfile={memberProfile}
       memberProfileOpener={shared.memberProfileOpener}
@@ -355,7 +349,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows }: { id: stri
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {view.taskRecipient !== undefined ? <TaskExchangeBubble message={msg} recipientUserId={view.taskRecipient} mobile={shared.mobile} onOpenFile={handlers.onOpenFile} /> : !selectMode && view.agentFloodNotice ? (
+      {!selectMode && view.agentFloodNotice ? (
         <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
       ) : !selectMode && notice?.kind === 'member-joined' ? (
         <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
@@ -486,7 +480,7 @@ export function MessageList({
   const quoteIds = useMemo(() => visibleReplyQuoteIds(rowProps.messages), [rowProps.messages])
   const [rowStore] = useState(() => createSelectStore<ListView>({ rows: new Map(), shared: null as unknown as ListShared }))
   const shared = useShallowShared<ListShared>({
-    mobile: rowProps.mobile, isGroupChat: rowProps.isGroupChat, threeParty: rowProps.threeParty, selectMode: rowProps.selectMode,
+    mobile: rowProps.mobile, isGroupChat: rowProps.isGroupChat, selectMode: rowProps.selectMode,
     bubbleMemberProfiles, readReceiptHandle: rowProps.readReceiptHandle, memberProfileOpener: rowProps.memberProfileOpener, handlers, readOnly,
   })
   const listView = useMemo<ListView>(() => ({

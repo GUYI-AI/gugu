@@ -10,7 +10,7 @@
  */
 
 /** 留 1 万格余量:库的计数口径(比如带样式的空格子)与这里数 `<c>` 不保证逐个相同。 */
-export const XLSX_PREVIEW_MAX_CELLS = 240_000
+const XLSX_PREVIEW_MAX_CELLS = 240_000
 
 // 生成器有的会给元素带命名空间前缀(`<x:row>`、`<x:c>`),一并认。`<c` 后面必须紧跟空白、`>` 或 `/`,
 // 否则 `<cols>`、`<cfRule>` 这类也会被当成格子。
@@ -19,7 +19,7 @@ const SHEET_DATA_OPEN = /<(?:[A-Za-z_][\w.-]*:)?sheetData[\s>/]/
 const SHEET_DATA_CLOSE = /<\/(?:[A-Za-z_][\w.-]*:)?sheetData>/
 const DIMENSION = /<(?:[A-Za-z_][\w.-]*:)?dimension\b[^>]*\/>/
 
-export interface SheetTruncation {
+interface SheetTruncation {
   xml: string
   truncated: boolean
   /** 保留下来的行数(只在 truncated 时有意义)。 */

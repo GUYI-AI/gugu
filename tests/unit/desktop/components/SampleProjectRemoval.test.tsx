@@ -11,10 +11,15 @@ vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../support/versionedSettingsTestDouble')
   return { identityDb: versionedSettingsClient(io) }
 })
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { currentViewId: 'home' } }, sidebarStore: { sidebarProjects: [{ id: 'actual-project' }] },
 }))
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state')
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} }
+})
 vi.mock('@renderer/app/screen-layout', () => ({ screenLayout: { focusedBlockId: null, blocks: new Map() } }))
 vi.mock('@renderer/app/screen-layout-actions', () => ({ isScreenView: () => false, showOnScreen: vi.fn(), showBesideOnScreen: vi.fn() }))
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key, locale: 'en-US' }) }))

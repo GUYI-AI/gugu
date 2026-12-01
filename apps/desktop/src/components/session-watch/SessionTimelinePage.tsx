@@ -52,6 +52,7 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { hostedInputIds } from './local-queued-inputs'
 import { canResumePhoneInput, phoneInputQueueIntent } from './phone-input-queue'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
+import { registerSessionTimelinePage } from './sessionTimelinePageRegistry'
 
 /**
  * owner 10-16 The App tabs a session offers on the phone: installed, switched on, opening no file — the session page's 「+」
@@ -78,7 +79,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   initialAppKind,
   innerSidebarEntry,
   local = false,
-  appPanel = false,
   onBack,
 }: {
   device: Device
@@ -88,13 +88,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   draft?: { text: string }
   initialAppKind?: string
   innerSidebarEntry?: string
-  /** The session is on this computer (desktop assistant task pane): read it over IPC, also without a network. */
+  /** The session is on this computer: read it over IPC, also without a network. */
   local?: boolean
-  /**
-   * owner 11-12 Over an App's panel (AssistantTaskChatWindow): the panel's top row and the assistant chat's composer. The
-   * view switcher is not offered there — the panel is the task's conversation, nothing else.
-   */
-  appPanel?: boolean
   onBack: () => void
 }) {
   const { t } = useTranslation('main')
@@ -244,8 +239,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </div>
   ) : null
 
-  const centeredHeader = mobile && !appPanel && appKind === null
-  const appNavigation = !phoneHost && !appPanel ? {
+  const centeredHeader = mobile && appKind === null
+  const appNavigation = !phoneHost ? {
     appKind,
     onConversation: () => setAppKind(null),
     apps: apps.state === 'value' ? [browserApp, ...apps.value] : [browserApp],
@@ -292,7 +287,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       testId="agent-watch-timeline-page"
       actions={headerActions}
       bodyFill
-      panelLayer={appPanel}
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
@@ -305,8 +299,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_TASK_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile && !appPanel}
-          composerControls={mobile && !appPanel ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} nativeSkills={phoneHost ? <PhoneTaskSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          permissionsInWork={mobile}
+          composerControls={mobile ? (modelControl, model, skillDraft) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} skillDraft={skillDraft} nativeSkills={phoneHost ? <PhoneTaskSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -315,7 +309,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           sessionId={session.conversationId}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering} appPanel={appPanel}
+          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           queueReady={queueReady}
           machineLabel={machineLabel(device)}
@@ -355,3 +349,5 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     </PhoneLiveWindowConversation>
   )
 })
+// PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
+registerSessionTimelinePage(SessionTimelinePage)

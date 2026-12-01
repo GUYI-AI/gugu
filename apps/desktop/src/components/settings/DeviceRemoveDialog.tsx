@@ -14,7 +14,7 @@ import { Sheet } from '../ui/Sheet'
 const body = 'text-[length:var(--font-body)] leading-[1.5]'
 
 /** Show which agents are bound to the device before removing it. */
-export function BoundAgentsConfirm({
+function BoundAgentsConfirm({
   state,
   onCascadeChange,
   removesVersion = false,

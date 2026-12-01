@@ -32,7 +32,7 @@ const validateProviderSessionId = (id: string) => id.startsWith('ses');
  */
 export const OPENCODE_VERSION_LINE = /^(?:opencode\s+)?v?\d+\.\d+\.\d+\s*$/;
 import { opencodeFamilyListedTitle } from '../../helpers/opencode-family-title';
-import { opencodeFamilyCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
+import { opencodeCatalogProbeOverlay } from '../../helpers/opencode-family-catalog-probe';
 import { opencodeScopedMcpAdapter } from './mcp-scopes';
 import { icon } from './icon';
 import { opencodeSubscription } from './subscription';
@@ -155,6 +155,10 @@ export const plugin = definePlugin(
           // 别的机器上同一条(anomalyco/opencode#8274:VPS 上 TUI 的 /connect 回跳 localhost 失败,`auth login` 能完成)。
           args: ['auth', 'login', '-p', 'opencode'],
           headlessArgs: ['auth', 'login', '-p', 'opencode'],
+          // OpenCode 2.x(`@opencode/cli`):`-p` 没了(`Unrecognized flag: -p`),`auth login [<target>]` 停在一个
+          // 方向键菜单上(2.4.3,gpu2 2026-12-01)。登录窗口里登不了 ⇒ 说清楚，让人在自己的终端里登。
+          unsupportedFrom: '2.0.0',
+          manualArgs: ['auth', 'login'],
           description: 'Open the OpenCode CLI sign-in flow in a terminal.',
         },
         {
@@ -260,7 +264,7 @@ export const provider = registerPluginBehavior(plugin, {
   },
   acp: {
     sessionTitleFromList: opencodeFamilyListedTitle,
-    catalogProbeOverlay: opencodeFamilyCatalogProbeOverlay,
+    catalogProbeOverlay: opencodeCatalogProbeOverlay,
     async resolveForkSource({ sourceProviderSessionId, sourceSession, sourceConnection, host }) {
       const endpoint = sourceSession.providerSessionEndpoint?.replace(/\/$/, '')
       if (endpoint) {
@@ -364,10 +368,6 @@ export {
   OPENCODE_PLUGIN_CONTENT,
 } from './plugin-file';
 export {
-  materializeOpencodeSessionBundle,
   OPENCODE_GUGU_CAPABILITY_PACKAGE,
   OPENCODE_GUGU_EVENT_MODULE_PATH,
-  OPENCODE_GUGU_PACKAGE_ID,
-  OPENCODE_GUGU_PACKAGE_VERSION,
-  opencodeSessionBundleDescriptor,
 } from './session-bundle';

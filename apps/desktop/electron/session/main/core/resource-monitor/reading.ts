@@ -13,7 +13,7 @@ export async function currentReading(): Promise<PublicResourceReading> {
   return publicResourceReading(await sampleOnDemand());
 }
 
-export const HISTORY_MAX_SPAN_MS = 24 * 60 * 60 * 1000;
+const HISTORY_MAX_SPAN_MS = 24 * 60 * 60 * 1000;
 export async function historyReading(since: number, until: number): Promise<{ points: PublicResourcePoint[]; count: number; note?: string }> {
   await sampleOnDemand();
   const from = Math.max(since, until - HISTORY_MAX_SPAN_MS);
@@ -30,3 +30,6 @@ export async function historyReading(since: number, until: number): Promise<{ po
 export function captureReading(seconds: number): Promise<ResourceCapture> {
   return captureStretch(seconds);
 }
+
+/** The three readings together, as a device's perf.* actions read them (main hands this to its device actions). */
+export const resourceReadings = { snapshot: currentReading, history: historyReading, capture: captureReading };

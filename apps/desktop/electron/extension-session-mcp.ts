@@ -1,11 +1,13 @@
 import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { readSkillFolders } from './session/main/core/agents/skill-folders'
+import { readExtensionSkills } from './sessionpage/host-api/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
-import type { ExtensionProgram } from './session/main/core/extensions/extension-programs'
-import { resolvesInside } from './session/main/core/extensions/path-containment'
+import type { ExtensionProgram } from './sessionpage/host-api/extensions'
+import { resolvesInside } from '@shared/extensions/path-containment'
 import { hostProgramLine, isConfinedToolProgram, programName, type ExtensionManifest } from '@shared/extensions/manifest'
+
+export { extensionServerName, readExtensionSkills } from './sessionpage/host-api/skill-folders'
 
 /**
  * What installed extensions give every agent session: their own MCP programs (and skills,
@@ -59,21 +61,6 @@ export interface ExtensionSessionMcp {
   apps: ExtensionAgentApp[]
   /** Which extension each program in `servers` came from, by the name the session knows it under. */
   origins: { name: string; extensionId: string }[]
-}
-
-/**
- * The skills in one extension's skills folder, read by the one skills-folder reader (`readSkillFolders`). Nothing here
- * throws: app_install, app_check and every session opening call it, and none of them may fail over an App's skills.
- * Each problem is said with its App.
- */
-export function readExtensionSkills(extensionId: string, skillsDir: string, onProblem: (message: string) => void): ExtensionSkill[] {
-  return readSkillFolders(skillsDir, (message) => onProblem(`extension ${extensionId}: ${message}`))
-    .map((skill) => ({ extensionId, ...skill }))
-}
-
-/** The name an agent sees the server under — its tools read `mcp__<name>__<tool>`. */
-export function extensionServerName(extensionId: string, serverName: string): string {
-  return serverName === extensionId ? extensionId : `${extensionId}-${serverName}`
 }
 
 export function extensionAgentPrograms(

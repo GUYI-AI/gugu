@@ -1,3 +1,5 @@
+import { enUSDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "The result of this step is unconfirmed. Retrying is not available.",
@@ -578,37 +580,7 @@ export default {
         "os_permission": "System permission missing",
         "unsupported": "Not supported"
       },
-      "group": {
-        "sms": "SMS",
-        "recordings": "Recordings",
-        "photos": "Photos",
-        "calendar": "Calendar",
-        "reminders": "Reminders",
-        "contacts": "Contacts",
-        "notes": "Notes",
-        "mail": "Mail",
-        "messages": "Messages",
-        "files_desktop": "Desktop",
-        "files_documents": "Documents",
-        "files_downloads": "Downloads",
-        "files_other": "Other files",
-        "files": "Files",
-        "screen": "Screen",
-        "clipboard": "Clipboard",
-        "location": "Location",
-        "device": "Device",
-        "system": "System",
-        "shell": "Terminal & automation",
-        "notification": "Notifications",
-        "url": "Open links",
-        "shortcuts": "Shortcuts",
-        "notifications": "Notifications",
-        "alarm": "Alarms",
-        "dnd": "Do Not Disturb",
-        "timer": "Timer",
-        "health": "Health",
-        "perf": "Performance readings"
-      },
+      "group": enUSDeviceActionGroups,
       "groupDesc": {
         "calendar": "Used to view and manage calendars and events on this computer.",
         "reminders": "Used to view and manage reminders on this computer.",
@@ -633,6 +605,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "Upgrading Gugu in the cloud did not finish. Try again.",
       "open": "Set up your Gugu",
       "opening": "Opening…",
       "assistant": "Gugu",
@@ -899,22 +872,9 @@ export default {
     "cascadeConfirm_other": "I understand these {{count}} agents will be permanently deleted",
     "checkingAgents": "Checking agents…",
     "copied": "Address copied",
-    "assistantPage": {
-      "title": "Devices",
-      "presence": {
-        "awake": "Online"
-      },
-      "allDay": "Available 24 hours",
-      "allDayHint": "Receives messages all day and can be called at any time",
-      "notAllDay": "Not always available",
-      "notAllDayHint": "Callable only while Gugu is running on the phone (including in the background); not after it is closed",
-      "granted": "Authorized: {{list}}",
+    "actionsPage": {
       "noneGranted": "Nothing authorized yet",
-      "readFailed": "Failed to read tool list",
-      "notCallable": "Cannot be called yet",
-      "reading": "Reading…",
-      "phoneTitle": "This phone",
-      "empty": "No devices yet."
+      "reading": "Reading…"
     },
     "connectors": {
       "back": "Connectors",

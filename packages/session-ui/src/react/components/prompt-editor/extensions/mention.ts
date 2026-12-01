@@ -19,13 +19,13 @@ import { Mention as TipTapMention } from '@tiptap/extension-mention';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import type { SuggestionOptions } from '@tiptap/suggestion';
 import { MentionPill } from '../mention-pill';
-import { serializeMentionLabel } from '../serialize';
+import { serializeMentionLabel, type MentionAttrs } from '../serialize';
 import type { MentionItem } from '../types';
 
 export function buildMentionExtension(
-  // Omit the Selected generic (defaults to TipTap's internal type) so our richer
-  // MentionItem attrs don't conflict with TipTap's narrower built-in MentionNodeAttrs type.
-  suggestion: Partial<SuggestionOptions<MentionItem>>
+  // Selected = MentionItem: `command` gets the picked item. TipTap's configure() expects its narrower
+  // built-in MentionNodeAttrs there, so the spread below widens to the default SuggestionOptions.
+  suggestion: Partial<SuggestionOptions<MentionItem, MentionItem>>
 ) {
   return TipTapMention.extend({
     name: 'mention',
@@ -56,25 +56,25 @@ export function buildMentionExtension(
     // Backspace removes the whole pill (❌ TipTap's default turns it back into a bare「@」).
     deleteTriggerWithBackspace: true,
     renderText({ node }) {
-      const label = (node.attrs.label as string | null) ?? (node.attrs.id as string | null) ?? '';
-      const name = node.attrs.name as string | null;
-      return serializeMentionLabel(label, node.attrs.kind as string | null, name);
+      const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
+      const name = (node.attrs as MentionAttrs).name;
+      return serializeMentionLabel(label, (node.attrs as MentionAttrs).kind, name);
     },
     renderHTML({ node }) {
-      const label = (node.attrs.label as string | null) ?? (node.attrs.id as string | null) ?? '';
-      const name = node.attrs.name as string | null;
+      const label = (node.attrs as MentionAttrs).label ?? (node.attrs as MentionAttrs).id ?? '';
+      const name = (node.attrs as MentionAttrs).name;
       return [
         'span',
         {
           'data-type': 'mention',
-          'data-id': node.attrs.id as string,
-          'data-label': node.attrs.label as string,
-          'data-name': (node.attrs.name as string | null) ?? '',
-          'data-kind': node.attrs.kind as string,
-          'data-title': (node.attrs.title as string | null) ?? '',
+          'data-id': (node.attrs as MentionAttrs).id,
+          'data-label': (node.attrs as MentionAttrs).label,
+          'data-name': (node.attrs as MentionAttrs).name ?? '',
+          'data-kind': (node.attrs as MentionAttrs).kind,
+          'data-title': (node.attrs as MentionAttrs).title ?? '',
           class: 'mention-chip',
         },
-        serializeMentionLabel(label, node.attrs.kind as string | null, name),
+        serializeMentionLabel(label, (node.attrs as MentionAttrs).kind, name),
       ];
     },
     // Widen to the default SuggestionOptions to bypass the MentionNodeAttrs constraint;

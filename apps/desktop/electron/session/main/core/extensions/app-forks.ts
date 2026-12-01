@@ -49,7 +49,7 @@ function checkedSource(source: MarketCodeSource): void {
 }
 
 /** The receipt lives in .git, outside the bundle. Merely copying an App with the same id is never a fork install. */
-export async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root: string }) | null> {
+async function forkOfDirectory(sourceDir: string): Promise<(ForkRecord & { root: string }) | null> {
   const sources = path.resolve(appSourcesRoot());
   const relative = path.relative(sources, path.resolve(sourceDir));
   if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || relative === '..') return null;

@@ -43,7 +43,7 @@ function trailingTogglePrefix(text: string): string {
   return '\x1b[?2026'.startsWith(tail) || '\x1b[?25'.startsWith(tail) ? tail : '';
 }
 
-export class PtySessionRegistry {
+class PtySessionRegistry {
   private ptyMap: Map<string, Pty> = new Map();
   private ptyInputSubscriptions: Map<string, () => void> = new Map();
   /** 每条会话的屏幕;`preserveBufferOnExit` 的会话退出后留着,供之后才打开的视图看到最后的样子。 */

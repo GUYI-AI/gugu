@@ -109,7 +109,7 @@ function platformInjectionFault(detail: string, providerId: string): Error {
   return new Error(guguCatalogReasonCode('service-unavailable'))
 }
 
-export interface SessionpagePlatformHooksDeps {
+interface SessionpagePlatformHooksDeps {
   /**
    * 这台宿主当下的登录态取数口。
    *
@@ -200,6 +200,13 @@ export interface SessionpagePlatformHooks {
   } | null
   /** Reconcile wall-clock expiry after the host wakes from sleep/freeze. */
   onHostResume(): Promise<void>
+}
+
+/** The composer's catalog with the session's own saved selection (`sessionPlatformModel`): the catalog IPC channel and `catalog` below. */
+export function sessionpageSelectionCatalog(
+  input: Omit<Parameters<typeof sessionpagePlatformCatalog>[0], 'sessionSelectionResolver'>,
+): ReturnType<typeof sessionpagePlatformCatalog> {
+  return sessionpagePlatformCatalog({ ...input, sessionSelectionResolver: sessionPlatformModel })
 }
 
 export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDeps): SessionpagePlatformHooks {
@@ -338,10 +345,9 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
   return {
     acpPlatformModel,
 
-    catalog: (input) => sessionpagePlatformCatalog({
+    catalog: (input) => sessionpageSelectionCatalog({
       ...input,
       authProvider: authProvider(),
-      sessionSelectionResolver: sessionPlatformModel,
       env,
     }),
 

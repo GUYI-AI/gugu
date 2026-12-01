@@ -2,7 +2,7 @@ import type { AgentStatusView } from '../agentStatus'
 import { chatAttention, chatDisplayName } from './chatModels'
 import type { ChatItem, MessageItem } from '../types/chat'
 
-export type ChatNotificationPayload = {
+type ChatNotificationPayload = {
   title: string
   body: string
   chatId: string
@@ -22,12 +22,12 @@ export type MessageArrival = {
 }
 
 /** 一次可能要叫人的变化:会话列表里的一行,或一条 agent 会话的状态读数。 */
-export type NotificationChange =
+type NotificationChange =
   | { kind: 'chat'; previous: ChatItem | undefined; next: ChatItem }
   | { kind: 'message'; chat: ChatItem; message: MessageArrival; accountId: string }
   | { kind: 'agent'; previous: AgentStatusView | null; next: AgentStatusView | null }
 
-export type NotificationContext = {
+type NotificationContext = {
   /** 这一路通知在设置里开着。 */
   enabled: boolean
   /** 人此刻正看着它:再弹就是同一件事说两遍。 */
@@ -58,7 +58,7 @@ export function shouldNotify(change: NotificationChange, context: NotificationCo
   return count > 0 && count > (change.previous ? chatAttention(change.previous).askingYou : 0)
 }
 
-export function asksYou(reading: AgentStatusView | null): reading is AgentStatusView {
+function asksYou(reading: AgentStatusView | null): reading is AgentStatusView {
   return reading?.status === 'needs_user'
 }
 

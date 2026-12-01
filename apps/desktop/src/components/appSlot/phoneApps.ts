@@ -36,9 +36,10 @@ import type { AppsAutoUpdated } from '../../session/shared/extensions/marketEven
 import { installAsks } from '../../session/shared/extensions/upgrade'
 import { firstRunRecordSchema, type FirstRunRecord } from '../../session/shared/extensions/first-run'
 import { phoneMarket } from './phoneMarket'
-import feeds from '../../../electron/updateFeeds.json'
 
 declare const __APP_VERSION__: string
+/** The market's base URL, baked from electron/updateFeeds.json (`market`) by vite.config.mts and vitest.config.ts. */
+declare const __GUGU_MARKET_URL__: string
 
 const log = rendererLogger('app-slot/phone-apps')
 
@@ -83,7 +84,7 @@ interface AppStorePlugin {
 const appStore = registerPlugin<AppStorePlugin>('GuguAppStore')
 
 /** What the phone tells of an App installed here (`phoneApps.installRecord`). */
-export interface PhoneInstallRecord {
+interface PhoneInstallRecord {
   origin: 'attachment' | 'market'
   marketSource: MarketCodeSource | null
   manifestDigest: string
@@ -102,7 +103,7 @@ interface InstalledRecord {
   publisher: Publisher
   /**
    * Where in the market its code was, as the market recorded it when this version was installed from there (none: from a
-   * chat, or installed before it was kept). What the assistant's place trusts (assistant-entry.ts), as the desktop's record.
+   * chat, or installed before it was kept). Kept as the desktop's record.
    */
   marketSource?: MarketCodeSource
   sha256: string
@@ -494,7 +495,7 @@ function installedHere(id: string): InstalledApp | undefined {
   return record ? { manifest: record.manifest, origin: record.origin ?? 'attachment', publisher: record.publisher, revokedPermissions: [] } : undefined
 }
 
-export type PhoneInstallOutcome = {
+type PhoneInstallOutcome = {
   installed: boolean
   outcome: 'confirmed' | 'declined' | 'dismissed' | 'timeout' | 'held'
   id: string
@@ -614,7 +615,7 @@ async function installAttachment(args: AttachmentPackage & { unasked?: boolean; 
 }
 
 /** What a market install answers, as main's installExtensionFromMarket does (an `ask` for `return`). */
-export type PhoneMarketOutcome =
+type PhoneMarketOutcome =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
   | { installed: false; outcome: 'declined' | 'dismissed' | 'timeout'; id: string; name: string; version: string }
@@ -642,7 +643,7 @@ const market = phoneMarket(
     },
   },
   (error) => log.warn({ error: error instanceof Error ? error.message : String(error) }, 'App market index not refreshed; the one in hand stays'),
-  (relativePath) => new URL(relativePath, feeds.market).href,
+  (relativePath) => new URL(relativePath, __GUGU_MARKET_URL__).href,
 )
 
 /** Packages read for an ask handed back (`return`), kept until the person's yes installs them (`given`): never fetched twice. */
@@ -1042,7 +1043,7 @@ export const phoneApps = {
   marketUpdates,
   /**
    * The record of an App installed here (null: not installed, or shipped): where it came from, where in the market its code
-   * was, and the digest of its manifest — what the assistant's place and the binding on this phone check (phoneAppBindings).
+   * was, and the digest of its manifest.
    */
   installRecord: (id: string): PhoneInstallRecord | null => {
     const record = index.installed[id]

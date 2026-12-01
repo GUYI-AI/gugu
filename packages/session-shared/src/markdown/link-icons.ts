@@ -37,7 +37,7 @@
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
 import type { Element, ElementContent, Root } from 'hast';
 
-export const LINK_ICON_CLASS = 'gg-md-link-icon';
+const LINK_ICON_CLASS = 'gg-md-link-icon';
 
 const PRIVATE_SUFFIXES = ['.alt', '.corp', '.example', '.home', '.internal', '.intranet', '.invalid', '.lan', '.local', '.localdomain', '.localhost', '.onion', '.private', '.test', '.home.arpa', '.ts.net'];
 
@@ -49,7 +49,7 @@ function hostName(host: string): string {
 }
 
 /** The site icon to ask for, or null when the host is not a public name (no request leaves for it). */
-export function faviconUrlForHost(host: string): string | null {
+function faviconUrlForHost(host: string): string | null {
   const name = hostName(host);
   if (!name.includes('.') || /^[\d.]+$/.test(name) || name.includes(':') || name.startsWith('[')) return null;
   if (PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix))) return null;

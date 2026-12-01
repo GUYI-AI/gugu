@@ -57,7 +57,7 @@ describe('#6180 状态输出按写入顺序播出,取消重置也在其中', () 
       )
       .run();
     await agentHookService.initialize();
-    agentStatusWriter.initialize();
+    agentStatusWriter.initialize(agentHookService);
   });
 
   afterEach(() => {

@@ -15,7 +15,7 @@ export type ServerLoginRequest = {
   requesterIp: string | null
 }
 
-export type ServerLoginDecision = { state: ServerLoginState; refusal: MachineLimitRefusal | null }
+type ServerLoginDecision = { state: ServerLoginState; refusal: MachineLimitRefusal | null }
 
 type Invoked = { data: unknown; error: Error | null }
 

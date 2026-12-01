@@ -8,7 +8,7 @@ import { plugin } from './index';
  * 样例是 `<bin>/opencode --version` 的原样输出(2026-12-01 gpu2 上 npm 真装实测):
  * - `opencode-ai` 1.19.6:`1.19.6`
  * - `@opencode/cli` 2.4.3(OpenCode v2,从 2.0.0 起就是这个格式;2.0.0 实测 `opencode v2.0.0`):`opencode v2.4.3`
- * v2 读得出版本,但咕咕还不支持它(见 session-bundle.ts 的 OPENCODE_V2_UNSUPPORTED):在版本闸就拦下。
+ * v2 的聊天(ACP)腿放行;终端腿还不支持(见 session-bundle.ts 的 OPENCODE_V2_TERMINAL_UNSUPPORTED),在版本闸就拦下。
  */
 function contextPrinting(stdout: string): IExecutionContext {
   return {
@@ -43,21 +43,21 @@ describe('opencode --version', () => {
   it.each([
     ['@opencode/cli 2.4.3', 'opencode v2.4.3\n', '2.4.3'],
     ['@opencode/cli 2.0.0', 'opencode v2.0.0\n', '2.0.0'],
-  ])('%s: refused before any session starts, saying what to install', async (_label, stdout, version) => {
-    const refused = probe(stdout);
-    await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: version });
-    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*npm uninstall -g @opencode\/cli.*npm install -g opencode-ai/);
+  ])('%s: the chat (ACP) leg starts it', async (_label, stdout, version) => {
+    await expect(probe(stdout)).resolves.toMatchObject({ harnessVersion: version });
   });
 
-  it('the terminal leg refuses v2 the same way', async () => {
-    await expect(resolveSessionRuntimeCompatible({
+  it('the terminal leg refuses v2, pointing to the chat mode', async () => {
+    const refused = resolveSessionRuntimeCompatible({
       providerId: 'opencode',
       surface: 'tui',
       descriptor: plugin.capabilities.sessionBundle,
       executable: '/usr/local/bin/opencode',
       versionLine: plugin.capabilities.hostDependency.versionLine,
       executionContext: contextPrinting('opencode v2.4.3\n'),
-    })).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
+    });
+    await expect(refused).rejects.toMatchObject({ code: 'runtime-version-unsupported', installedVersion: '2.4.3' });
+    await expect(refused).rejects.toThrow(/does not support harness runtime 2\.0\.0 or newer; found .*Use the chat mode/);
   });
 
   it('a readable version below the floor is still refused', async () => {
@@ -70,5 +70,11 @@ describe('opencode --version', () => {
   it('two version lines: does not guess which one is opencode', async () => {
     // 包装器也打一行同样的版本行:两行都像 ⇒ 不挑,版本读作未知(闸照常放行,见 session-runtime-compatibility)。
     await expect(probe('opencode v2.4.3\nopencode v1.17.0\n')).resolves.toMatchObject({ harnessVersion: null });
+  });
+
+  it('its terminal sign-in says it does not run on 2.x, and what to run instead', () => {
+    const auth = plugin.capabilities.auth;
+    const login = auth.kind === 'supported' ? auth.methods.find((method) => method.kind === 'cli-login') : undefined;
+    expect(login).toMatchObject({ unsupportedFrom: '2.0.0', manualArgs: ['auth', 'login'] });
   });
 });

@@ -32,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -41,6 +41,7 @@ import {
 } from '@shared/core/automations/session-schedule';
 import { assertValidCronTrigger } from '@shared/core/automations/validation';
 import { assertTimeZone, MIN_ONE_TIME_LEAD_MS } from './schedule-time';
+import { parseRunError } from './utils';
 import { taskName } from '@main/core/sessions/task-name';
 
 /**
@@ -60,7 +61,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;
@@ -165,26 +166,6 @@ function mapAutomationRows(rows: AutomationRow[]): Automation[] {
   });
 }
 
-function parseRunError(raw: string | null | undefined): RunError | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (
-      parsed !== null &&
-      typeof parsed === 'object' &&
-      'step' in parsed &&
-      'code' in parsed &&
-      typeof (parsed as RunError).step === 'string' &&
-      typeof (parsed as RunError).code === 'string'
-    ) {
-      return parsed as RunError;
-    }
-  } catch {
-    // fall through
-  }
-  return null;
-}
-
 function parseSnapshotTriggerConfig(raw: string, runId: string): TriggerConfig {
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -243,18 +224,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -880,7 +850,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;

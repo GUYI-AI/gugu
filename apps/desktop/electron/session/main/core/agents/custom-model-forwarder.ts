@@ -1,7 +1,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { modelProtocolSchema, type ModelProtocol } from '@gugu/session-core/models/custom-model';
-import { proxyPlatformCredentialRequest } from '../../../../sessionpage/platform-credential-proxy';
+import { proxyPlatformCredentialRequest } from '../../../../foundation/platform-credential/platform-credential-proxy';
 import { reviewDivert } from './review-routes';
 
 /** `priority`: the session asked for Fast on a model and protocol that carry it. */

@@ -64,7 +64,7 @@ vi.mock('@main/core/sessions/runtime-fork-ownership', () => ({ recordRuntimeFork
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({ localAgentForSession: async () => h.parentAgent }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: () => (h.registered ? { path: '/repo' } : null), persistedWorkspacePath: () => '/repo' }));
 vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => ['s', 'first', 'queued', 'next'].map(id => ({ id, runtime: 'acp', providerId: h.provider, projectId: 'p', workspaceId: 'w', providerSessionId: null })) }));
-vi.mock('@main/embedded-boot', () => ({ acpStartInputFor: (row: { id: string; providerId: string; projectId: string }, _workspace: string, cwd: string) => ({ sessionId: row.id, providerId: row.providerId, projectId: row.projectId, cwd }) }));
+vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: (row: { id: string; providerId: string; projectId: string }, _workspace: string, cwd: string) => ({ sessionId: row.id, providerId: row.providerId, projectId: row.projectId, cwd }) }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {} }));
 vi.mock('./runtime-process/resume-history', () => ({ resumeHistoryFacts: vi.fn() }));
 vi.mock('../sessions/session-pending', () => ({ lifeStore: { pending: () => h.pending, unaccepted: () => [] } }));

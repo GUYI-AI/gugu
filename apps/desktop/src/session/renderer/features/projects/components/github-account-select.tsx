@@ -1,8 +1,7 @@
-import { Github } from '@/lib/icons'
 import { Badge } from '@renderer/lib/ui/badge';
 import type { SessionMessageKey } from '@renderer/localization/messages';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import type { GitHubAccountSummary, GitHubCredentialSource } from '@shared/github';
+import type { GitHubCredentialSource } from '@shared/github';
 
 // "GitHub CLI" and "OAuth" are proper nouns shown verbatim in both locales; the
 // two descriptive sources are translated.
@@ -15,25 +14,6 @@ const GITHUB_SOURCE_KEYS: Partial<Record<GitHubCredentialSource, SessionMessageK
   device_flow: 'projects.github.sourceDeviceFlow',
   secure_storage: 'projects.github.sourceSavedToken',
 };
-
-export function GitHubAccountSelectLabel({ account }: { account: GitHubAccountSummary }) {
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-      {account.avatarUrl ? (
-        <img
-          src={account.avatarUrl}
-          alt={account.login}
-          className="h-4 w-4 shrink-0 rounded-full"
-        />
-      ) : (
-        <Github className="text-foreground-muted h-4 w-4 shrink-0" />
-      )}
-      <span className="min-w-0 truncate">@{account.login}</span>
-      <span className="text-foreground-muted shrink-0 text-xs">{account.host}</span>
-      {account.isDefault ? <GitHubDefaultAccountBadge /> : null}
-    </div>
-  );
-}
 
 export function GitHubDefaultAccountBadge() {
   const { translate } = useSessionMessages();

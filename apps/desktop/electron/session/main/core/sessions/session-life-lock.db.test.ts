@@ -15,7 +15,7 @@ import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined, nativePath: '' }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('Missing fixture'); return mocks.db; } }));
-vi.mock('../session-timeline/service', () => ({
+vi.mock('../session-timeline/session-rows', () => ({
   readSessionRow: () => fixture.sqlite.prepare('SELECT provider, provider_session_id AS providerSessionId, runtime FROM sessions WHERE id = ?').get('s'),
   locateRow: (row: { providerSessionId: string }) => ({ supported: true, locator: { harness: 'codex', providerSessionId: row.providerSessionId, roots: [] } }),
 }));

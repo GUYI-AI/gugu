@@ -16,7 +16,8 @@ import {
   type DeviceRpcHandlers,
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
-import { encodeDataFrame } from '../session/main/core/pty/attach/attach-protocol'
+import { encodeDataFrame } from '../foundation/server/attach-protocol'
+import type { StreamVersion } from '../projectFileSsh'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 
 // 终端的输入(桌面 → 机器:`{t:'invoke', channel:'pty.sendInput'}`)与输出(机器 → 桌面:`{t:'event', channel:'pty:data.<id>'}`)。
@@ -67,8 +68,6 @@ type DeviceLinkSession = { handle(message: unknown): void; dispose(): void }
 export const STREAM_FIRST_WINDOW_BYTES = 1024 * 1024
 const STREAM_MIN_WINDOW_BYTES = 256 * 1024
 const STREAM_MAX_WINDOW_BYTES = 32 * 1024 * 1024
-
-type StreamVersion = { size: number; etag: string }
 
 type DeviceLinkStream = (payload: unknown, context: {
   userId: string

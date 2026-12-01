@@ -16,7 +16,7 @@ function isVisibleWithinSurface(row: HTMLElement, surface: HTMLElement): boolean
     && rowRect.right > surfaceRect.left && rowRect.left < surfaceRect.right
 }
 
-export function findVisibleUnreadMessageRow(
+function findVisibleUnreadMessageRow(
   surface: HTMLElement | null,
   messageId: string,
 ): HTMLElement | null {

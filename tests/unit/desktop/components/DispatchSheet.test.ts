@@ -57,7 +57,7 @@ vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
 }))
 
 const { DispatchSheet } = await import('../../../../apps/desktop/src/components/chat/DispatchSheet')
-const { pickDispatchTarget } = await import('../../../../apps/desktop/src/components/chat/dispatchAsk')
+const { pickDispatchTarget } = await import('@/lib/dispatchAsk')
 const ask = (over: Record<string, unknown>) => pickDispatchTarget({ draft: true, offers: ['chat', 'my-agent'], text: 'cite', pills: [], chat: null, preselect: null, visible: false, ...over } as never)
 
 let container: HTMLDivElement

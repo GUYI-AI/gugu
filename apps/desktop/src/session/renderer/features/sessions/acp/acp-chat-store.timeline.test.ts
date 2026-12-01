@@ -11,6 +11,8 @@ import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-ho
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: () => {} }));
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 // A prompt carries the receipt of what was sent, in the runtime's copy and the record's alike (`host-prompts.ts`): two
 // copies of a turn share it, whatever ids each gives the turn. Here the words stand for what was sent.

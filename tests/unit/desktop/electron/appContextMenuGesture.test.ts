@@ -17,7 +17,7 @@ vi.mock('electron', () => ({
   webContents: { fromId: () => page },
   BrowserWindow: { fromWebContents: () => ({}) },
 }))
-vi.mock('../../../../apps/desktop/electron/content-context-menu', () => ({
+vi.mock('../../../../apps/desktop/electron/session/main/core/context-menu/content-context-menu', () => ({
   showContentContextMenu: (entries: typeof menu.entries, _at: unknown, onClose: () => void) => {
     menu.entries = entries
     menu.dismiss = onClose

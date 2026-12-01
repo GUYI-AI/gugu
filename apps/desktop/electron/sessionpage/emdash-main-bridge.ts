@@ -5,12 +5,19 @@
 // `gugu-bundle-emdash-taskpage` esbuild plugin (vite.config.mts) has a stable entry point to bundle
 // → dist-electron/taskpage/emdash-main-bridge.cjs. The host (gugu main.ts) requires that .cjs and calls
 // the ONE entry + bridges IPC — it never reaches into the session backend's DB / pty / services individually.
+import { wireProvidedTools } from './provided-tools-wiring'
+// 资源库 → MCP: the host's gugu / connected-apps tool listers, handed in when this module loads, before any boot.
+wireProvidedTools()
 export { injectEmdashPromptDetached } from '../session/main/core/acp/inject-prompt'
 export { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 export { recordConfirmedDeviceSleep } from '../session/main/core/activity/collector'
 export { commitOwnerNotification } from '../session/main/core/sessions/owner-notifications'
-export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from '../session/main/core/sessions/password-beta-delivery'
+export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult } from './password-beta-delivery'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers } from '../password-vault/beta-host'
+import { passwordVaultForHost } from '../password-vault/beta-host'
+import { bindHostPasswordVault } from '../session/main/core/password-vault/host-password-vault'
+// The session backend reaches the host's vault through this port; bound when this module loads, before installPasswordBetaHost.
+bindHostPasswordVault(passwordVaultForHost)
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverTaskPrivateLogin } from '../session/main/core/extensions/task-page-host'
@@ -20,8 +27,8 @@ export { sessionModelName } from '../session/main/core/sessions/session-model-na
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
-export { createDesktopAccountClosureHost } from '../session/main/core/desktop-account-closure'
-export { createDesktopAccountClosureV2Host } from '../session/main/core/desktop-account-closure-v2'
+export { createDesktopAccountClosureHost } from './desktop-account-closure'
+export { createDesktopAccountClosureV2Host } from './desktop-account-closure-v2'
 // Session ids written as a prefix are matched against this machine's session list (main.ts localAddressRows).
 export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
 // session_message's reply_to_message_id written short is matched against the deliveries the caller was given.
@@ -34,7 +41,7 @@ export {
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
   setSessionAdmissionPreparation,
-  assistantPanelLocal,
+  connectionLocal,
   readCurrentActivityInput,
   disposeEmdashModule,
   emdashRpcRouter,

@@ -6,7 +6,7 @@ import { publicQuestionCard } from '../session/main/core/sessions/agent-question
 type Auth = { userId: string; accessToken: string };
 type Record = { sessionId: string; item: Settlement };
 
-export function publicQuestionResult(item: Settlement): QuestionCardResult | null {
+function publicQuestionResult(item: Settlement): QuestionCardResult | null {
   if (item.state === 'cancelled') return { state: 'withdrawn' };
   if (item.state !== 'resolved') return null;
   if (item.optionId === 'discuss') return { state: 'discuss' };

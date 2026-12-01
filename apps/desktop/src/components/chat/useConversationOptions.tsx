@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SessionOptionDimension } from '@gugu/session-core/session-record/contract'
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
-import { conversationOptionClient } from '../assistant/assistantTimelineClient'
+import { conversationOptionClient } from '@/components/session-watch/sessionTimelineClient'
 import { sessionModelView } from '@/components/session-watch/session-model-menu'
 import { localizeEffortOptions } from '@renderer/features/sessions/session-config/effort-options'
 import { localizePermissionModeOptions, selectedPermissionModeId } from '@renderer/features/sessions/acp/permission-mode-options'
@@ -20,7 +20,7 @@ import { useAgent } from '@renderer/lib/stores/use-agents'
 
 const log = rendererLogger('chat/conversation-options')
 
-export type ConversationTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean; /** false while that machine is away: nothing to ask; asked again once it is back. */ reachable?: boolean }
+type ConversationTarget = { deviceId: string; sessionId: string; local: boolean; phoneHost?: boolean; /** false while that machine is away: nothing to ask; asked again once it is back. */ reachable?: boolean }
 
 /** A conversation's model / effort / permission options as its host answers; no push, read on every open (`fresh: 0`). */
 const conversationOptions = replica({

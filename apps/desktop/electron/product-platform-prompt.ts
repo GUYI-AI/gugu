@@ -43,7 +43,7 @@ export const GUGU_PLATFORM_PROMPT_TOKEN_BUDGET = 2000
 //   恒真的只有「打印的到不了聊天、也到不了别的会话」，❌ 写成绝对的「never reaches it」。
 // - active 收的是人发的不点名消息：agent 发的不点名消息谁也不唤醒（gugu-supabase 20260930134600_…6860.sql 的 message_wakes_agent）。
 
-export const GUGU_ACKNOWLEDGEMENT = '- Acknowledge briefly when you take something on, then come back with the result.'
+const GUGU_ACKNOWLEDGEMENT = '- Acknowledge briefly when you take something on, then come back with the result.'
 
 /** 主人私聊怎么回:在会话里回(私聊页就是这条会话)。 */
 export const GUGU_OWNER_DM_TRANSPORT = "- Your owner's private chat with you shows this session: answer it in your printed output. Use `message_send` there only to notify them — a decision you need, or a result they must not miss."
@@ -52,9 +52,9 @@ export const GUGU_OWNER_DM_TRANSPORT = "- Your owner's private chat with you sho
 const TERMINAL_OWNER_DM_TRANSPORT = "- Your owner reads this terminal: answer them in your printed output, results and files included (give a file's path). `message_send` to your owner is refused here."
 
 /** The lines that differ between a panel and a terminal session: the owner-DM transport line and the acknowledgement line. */
-export type GuguPlatformBlockSlots = { ownerDmTransport: string; acknowledgement: string }
+type GuguPlatformBlockSlots = { ownerDmTransport: string; acknowledgement: string }
 
-export function guguPlatformBlock(slots: GuguPlatformBlockSlots): string {
+function guguPlatformBlock(slots: GuguPlatformBlockSlots): string {
   return `<gugu_platform>
 You are participating in Gugu, on top of your host agent harness. The harness still governs how you
 work; this block says where you are and who you are talking to.

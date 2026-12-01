@@ -21,7 +21,7 @@ export const ANTIGRAVITY_OAUTH_PERSONAL = 'oauth-personal';
 export const ANTIGRAVITY_HOME_ENV = 'GEMINI_HOME';
 /** home 相对:`~/.gemini/antigravity-acp/…`。与 agy CLI 的 `~/.gemini/antigravity-cli/` 不是同一处。 */
 const ACP_DIR = '.gemini/antigravity-acp';
-export const ANTIGRAVITY_ACP_SETTINGS_PATH = `${ACP_DIR}/settings.json`;
+const ANTIGRAVITY_ACP_SETTINGS_PATH = `${ACP_DIR}/settings.json`;
 const TOKEN_FILE: Record<'oauth-personal' | 'oauth-business', string> = {
   'oauth-personal': `${ACP_DIR}/acp_token.json`,
   'oauth-business': `${ACP_DIR}/acp_business_token.json`,
@@ -47,7 +47,7 @@ const AUTH_TYPES = new Set(['oauth-personal', 'oauth-business', 'gemini-api-key'
 const SECURITY = '/usr/bin/security';
 const KEYCHAIN_ARGS = ['find-generic-password', '-s', 'gemini', '-a', 'antigravity-acp'];
 const KEYCHAIN_ITEM_NOT_FOUND = 44;
-export const FORCE_FILE_STORAGE_ENV = 'AGY_ACP_FORCE_FILE_STORAGE';
+const FORCE_FILE_STORAGE_ENV = 'AGY_ACP_FORCE_FILE_STORAGE';
 
 export async function antigravityAuthStatus(
   ctx: AgentAuthContext,

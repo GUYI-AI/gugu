@@ -2,7 +2,7 @@ import { AGENT_SESSION_ACTIONS, type AgentSessionActionName } from '@gugu/sessio
 import { createRPCController } from '@shared/lib/ipc/rpc';
 
 /** 怎么答 `agentSession.<动作>`(形状、调用方、执行)由宿主主进程接上,与 `setOtherMachines` 同一个做法。 */
-export type AgentSessionHost = (name: AgentSessionActionName, caller: unknown, action: unknown) => Promise<unknown>;
+type AgentSessionHost = (name: AgentSessionActionName, caller: unknown, action: unknown) => Promise<unknown>;
 
 let host: AgentSessionHost | null = null;
 

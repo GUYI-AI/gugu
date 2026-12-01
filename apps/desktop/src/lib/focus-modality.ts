@@ -15,14 +15,14 @@
  */
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'OS', 'CapsLock', 'Fn', 'FnLock', 'Hyper', 'Super', 'Symbol'])
 
-export const POINTER_FOCUS_ATTRIBUTE = 'data-pointer-focus'
+const POINTER_FOCUS_ATTRIBUTE = 'data-pointer-focus'
 
 /** 这次按键算不算键盘导航:修饰键本身、按着 Ctrl / ⌘ / Alt 的组合都不算;Shift+Tab 算。 */
-export function isNavigationKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
+function isNavigationKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
   return !MODIFIER_KEYS.has(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey
 }
 
-export function installFocusModality(doc: Document): void {
+function installFocusModality(doc: Document): void {
   let pointer = false
   const mark = (target: EventTarget | null, on: boolean) => {
     // <body> holds focus when nothing does: it has no focus style, so it never carries the mark.

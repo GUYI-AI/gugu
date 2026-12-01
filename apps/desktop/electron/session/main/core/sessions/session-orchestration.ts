@@ -6,14 +6,14 @@ import { taskName, taskNameFor } from './task-name';
 import { sessionHostLocale } from '@main/core/host-locale';
 import { cancelExtensionSessionCalls } from '@main/core/extensions/extension-program-access';
 import { SessionArchivedError } from '@gugu/core/shared/sessionArchival';
-import { withSessionAttachments, type SessionAttachmentRef } from '@gugu/core/cloud/sessionAttachments';
-import { isActivityAction, runActivityAction, type ActivityAction } from '../activity/actions';
+import { withSessionAttachments } from '@gugu/core/cloud/sessionAttachments';
+import { isActivityAction, runActivityAction } from '../activity/actions';
 import { tabHygiene, type TabHygieneResult } from './tab-hygiene';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
-import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type SessionPaneTabsResult } from '@gugu/session-core/session-record/contract';
+import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY } from '@gugu/session-core/session-record/contract';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
-import { isProjectAgentAction, runProjectAgentAction, type ProjectAgentAction } from '../projects/project-agent-actions';
+import { isProjectAgentAction, runProjectAgentAction } from '../projects/project-agent-actions';
 import { machineLocalProjectOf, machineLocalProjectsOf, machineOutwardProjectIds } from '../projects/project-public-id';
 import { getProjectById } from '../projects/operations/getProjects';
 import { randomUUID } from 'node:crypto';
@@ -21,13 +21,10 @@ import { sessionDirectMessageId } from './session-direct-identity';
 import { parseGuguLink } from '@gugu/core/shared/ui/guguLink';
 import type { SessionSummary } from '@gugu/session-core/acp';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
-import type { MessagePreviewEntry, MessagePreviewProjection } from '@gugu/session-core/session-record/message-preview';
 import { readSessionPreview } from '@main/core/session-timeline/preview-rpc';
 import {
   parseAgentStatus,
   parseAgentStatusDetail,
-  type AgentStatus,
-  type AgentStatusDetail,
 } from '@gugu/core/shared/agentStatus';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
 import { resolveSession, resolveWorkspace } from '@main/core/projects/utils';
@@ -84,7 +81,6 @@ import {
   buildSessionDirectEnvelope,
   SESSION_MESSAGE_REPLY_TO,
   SESSION_MESSAGE_THEN,
-  type SessionMessageThen,
   formatDeliveryTimestamp,
 } from '@gugu/core/local/agent/deliveryEnvelope';
 import {
@@ -113,7 +109,6 @@ import { attachAgentToSession, type InternalSessionRelations } from './attach-ag
 import { archiveSession } from './archiveSession';
 import { recordSessionOutput } from './session-outputs';
 import { sessionPlatformModel, sessionPlatformModels } from './platform-model-selection';
-import type { AgentScheduleAction } from '../automations/agent-schedules';
 import { sessionModelFromDecision, type SessionModel } from './session-model-fact';
 import {
   recordDeliveredSessionDirectMessage,
@@ -131,6 +126,26 @@ import {
   type RemotePaneRoute,
 } from '../session-timeline/remote-pane';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from './unattended-session-autonomy';
+import { requestPaneOpen } from './session-pane-open';
+import type {
+  DeliveryEnvelope,
+  EnvelopeSender,
+  SessionAction,
+  SessionCallerContext,
+  SessionPreview,
+  SessionRow,
+  SessionSnapshot,
+  SessionStopReason,
+} from './orchestration/types';
+
+export { revealExtensionTabInSession } from './session-pane-open';
+export type {
+  SessionAction,
+  SessionCallerContext,
+  SessionMessageRoute,
+  SessionSnapshot,
+  SessionStopReason,
+} from './orchestration/types';
 
 /**
  * #4320 —— spawn/唤醒链路的分段账本。
@@ -147,121 +162,10 @@ import { UNATTENDED_SESSION_PERMISSION_MODE } from './unattended-session-autonom
 const SPAWN_ACTION_BUDGET_MS = 3_000;
 const SPAWN_STARTUP_BUDGET_MS = 30_000;
 
-export type SessionCallerContext = {
-  sessionId: string;
-  projectId: string;
-  workspaceId: string;
-};
-
-export type SessionAction =
-  | { action: 'list_harnesses' }
-  | { action: 'list_models'; harness?: string; transport?: SessionRuntime; force?: boolean }
-  | {
-      action: 'spawn';
-      prompt: string;
-      source_link?: string;
-      title?: string;
-      /** The `project` parameter, decoded at the host boundary: a project id (its project group chat id), or a folder on this machine. */
-      project_id?: string;
-      project_path?: string;
-      parent_session_id?: string | null;
-      transport?: SessionRuntime;
-      /** Canonical plugin id returned by session_list_harnesses. */
-      harness?: string;
-      /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
-      model?: string;
-      thinking?: string;
-      /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row). */
-      chat_id?: string;
-    }
-  | { action: 'ask_user'; questions: Array<{ question: string; header?: string; options: Array<{ label: string; description?: string }>; multi_select?: boolean }>; source_link?: string }
-  | { action: 'children'; session_id?: string; metadata_only?: boolean }
-  | { action: 'get_many'; session_ids: string[] }
-  | {
-      action: 'message';
-      delivery_id?: string; delivery_at?: string; // Host-owned durable retry identity; not a model tool argument.
-      attachments?: SessionAttachmentRef[];
-      /** Internal account-outbox receipt; one destination only. Never generated again during retry. */
-      client_message_id?: string;
-      client_message_at?: string;
-      /** Bare conversation ids, already decoded from `session:` typed entries at the host boundary. */
-      session_ids: string[];
-      text: string;
-      source_link?: string;
-      /**
-       * Absent: into the current turn where the harness can take it. `queue`: after this turn, as the next one.
-       * `defer`: not now — sent the ordinary way the moment the target next starts working (at once if it already is).
-       */
-      delivery?: 'queue' | 'defer';
-      /** With `queue` / `defer`: a still-waiting message of the same key from the same sender is replaced. */
-      key?: string;
-      /** The sender's own word on what it does after this message — shown on the envelope, never acted on. */
-      then?: SessionMessageThen;
-      /** `msg:<uuid>` of a delivery the sender is answering — shown on the envelope, not looked up. */
-      reply_to_message_id?: string;
-    }
-  /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
-  | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
-  | { action: 'open_in_tab'; url: string; intent: 'preview' | 'pinned' }
-  | { action: 'open_in_tab'; app_tab: string; intent: 'preview' | 'pinned' }
-  | { action: 'list_tabs' }
-  | { action: 'close_tab'; tab_id: string }
-  | { action: 'get'; session_id?: string }
-  | { action: 'stop'; session_id: string }
-  | { action: 'archive'; session_id: string; with_children?: boolean; remove_social_identity?: boolean }
-  /** `parent_session_id` null = 不挂在谁下面(根会话)。两个 id 都已在宿主边界解成裸 id。 */
-  | { action: 'set_parent'; session_id: string; parent_session_id: string | null }
-  /** #7221 schedule_*:建只给自己;看与取消可指名主人的另一条会话(agent-schedules.ts)。 */
-  | AgentScheduleAction
-  | ProjectAgentAction
-  | ActivityAction;
-
 // `SessionModel` 与它的取值规则搬去了 `./session-model-fact` —— 那一格的合同里有一条
 // 「平台模型必须报出两个**不同**的字符串」,而它在 e2e 那侧的变异下跑不到(主断言先红)。
 // 单独成模块只为让它可判据:那边不依赖 Electron,几毫秒就能把四种取值全判一遍。
 export type { SessionModel } from './session-model-fact';
-
-export type SessionSnapshot = {
-  session_id: string;
-  source_links?: readonly string[];
-  spawned_by_session_id: string | null;
-  /** 派它的会话在另一台机器上时,那台机器。 */
-  spawned_by_device_id?: string;
-  parent_session_id: string | null;
-  /** 父级的远端祖先暂时够不着,与 session_set_parent 同一条回执。 */
-  not_reached?: string[];
-  /** The project's id (its project group chat id); null for a session in no project group. */
-  project_id: string | null;
-  /** 跨机省略 project 时,说明实际落点及推导或回落原因。 */
-  project_note?: string;
-  title: string;
-  provider_id: string;
-  /** Panel (acp) or terminal (pty). Reported explicitly so a caller never has to infer the shape from
-   *  whether `runtime` happens to be null — an ACP session missing from the runtime looks the same. */
-  transport: SessionRuntime;
-  /**
-   * core 词表的基础态(spec agent-status-vocabulary:idle / working / needs_user / error),`null` = 这条会话还没有状态源;
-   * 运行时这一轴压在上面:还在起动是 `starting`,ACP 报 lost 是 `error`。已归档压过一切,是 `archived`。
-   */
-  status: AgentStatus | 'starting' | 'archived' | 'offline' | null;
-  /** #4366 派 agent 的一方不必再做第二次发现步骤就能说出 child 跑在哪个模型上。见 `SessionModel`。 */
-  model: SessionModel;
-  /** 附属态(spec agent-status-vocabulary):在跑是一轮在飞还是只剩后台,在等你是等批准 / 回答 / 计划 / 对话框。 */
-  detail: AgentStatusDetail | null;
-  /** 会话页侧栏里置顶了没有(本机任务库 `sessions.is_pinned`,侧栏读的同一列)。 */
-  pinned: boolean;
-  /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */
-  last_active_at: string | null;
-  /** ACP live summary. Always null for a pty session, which has no ACP session to summarize. */
-  runtime: SessionSummary | null;
-  message_route?: SessionMessageRoute;
-  /** 近况(session_get 带;session_children 由工具层对返回的那一页逐行走 get):见 `sessionPreview`。 */
-  preview?: SessionPreview;
-};
-
-type SessionPreview =
-  | (Omit<MessagePreviewProjection, 'entries'> & { entries: Array<Omit<MessagePreviewEntry, 'id'>> })
-  | { error: { code: string; message: string } };
 
 /**
  * 一条会话的近况:与 working 栏悬浮卡同一份投影(MessagePreview,#6357),`ended` 是最后一轮怎么收的。
@@ -273,25 +177,6 @@ async function sessionPreview(sessionId: string): Promise<SessionPreview> {
   const { entries, ...rest } = read.value;
   return { ...rest, entries: entries.map(({ id: _id, ...entry }) => entry) };
 }
-
-/**
- * spawn 回执里那句「跟这条新 child 的对话该落在哪」——机器可读，交到 caller 手上的时刻**正是**它
- * 决定怎么跟 child 说话的那一刻。
- *
- * 它此前只有一种形状（`session_message`，字面量类型：结构上说不出别的话），于是不管这条会话有没有
- * 项目群，回执都把往来钉死在一条不进任何 chat 的点对点管道上——而 child 信封的 arrival 又按同一条
- * 通道回信，父子全部对话就此从群里消失（#4566：owner 真机四个 child 全部私发 parent，群里 exact 0）。
- * 会话自己的 `<gugu_project_context>` 早就说了默认走项目群，但那是散文、这是字段，字段赢。
- *
- * 所以这里有两种形状，由一个事实分派：**这条会话有没有项目群**。
- */
-export type SessionMessageRoute =
-  /** 有群：对话属于那个群，child 用它自己的 typed session 地址点名。 */
-  | { tool: 'message_send'; chat_id: string; to_user_ids: [string] }
-  /** 无群（task-home / 无项目）：没有可见的落点，点对点仍是唯一去处。 */
-  | { tool: 'session_message'; to: [string] };
-
-type SessionRow = typeof sessions.$inferSelect;
 
 /** The row's transport. `type` is nullable in the schema; pre-ACP rows are pty, same as everywhere else. */
 function transportOf(row: SessionRow): SessionRuntime {
@@ -383,9 +268,6 @@ function resolveSessionRow(rows: SessionRow[], sessionId: string): SessionRow {
   return row;
 }
 
-/** 信封 `from` 那两格:发信会话的地址与名字。本机发起方从行上读,别的机器上的发起方由请求带来。 */
-type EnvelopeSender = { sessionId: string; title: string | null };
-
 async function localEnvelopeSender(caller: SessionRow): Promise<EnvelopeSender> {
   return { sessionId: caller.id, title: taskName(caller) };
 }
@@ -433,9 +315,6 @@ function sessionDirectEnvelope(
     inReplyTo: said.reply_to_message_id,
   });
 }
-
-/** 这一句投递的字节(由 message id 与原话):发信方的信封。会话发的是上面那个;App 发的由 App 那一侧给。 */
-type DeliveryEnvelope = (messageId: string, text: string) => string;
 
 function snapshot(
   row: SessionRow,
@@ -495,9 +374,6 @@ function sessionStatus(row: SessionRow): SessionSnapshot['status'] {
   if (row.config?.spawnStartupState === 'starting') return 'starting';
   return parseAgentStatus(row.agentStatus);
 }
-
-/** Why a session stops: a person, the idle reclaimer, or a restart for new configuration (no stop barrier). */
-export type SessionStopReason = 'user-stop' | 'idle-reap' | 'version-switch';
 
 async function stopSessionTransport(target: SessionRow, reason: SessionStopReason = 'user-stop'): Promise<void> {
   if (transportOf(target) === 'acp') {
@@ -1390,12 +1266,6 @@ function normalizeOpenInTabUrl(rawUrl: string): string {
 }
 
 /**
- * The open and tab-management acknowledgements share their live pane metadata.
- * (`EventDefinition` itself is not exported from the shared events module.)
- */
-type PaneOpenAckChannel = typeof sessionOpenFileInPaneResultChannel | typeof sessionManageTabsResultChannel;
-
-/**
  * The caller's own session and its mounted workspace, or a loud reason there is none.
  *
  * Every `open_in_tab` target needs this same answer — even the two that never touch the
@@ -1439,47 +1309,6 @@ export function setRemoteTaskViewers(viewers: RemoteTaskViewers | null): void {
 type OpenInTabIntent = 'preview' | 'pinned';
 /** 没人看着、已攒下:tab 下次有人打开这条会话时出现。 */
 type QueuedOpen = { opened: false; queued: true; intent: OpenInTabIntent; note: string };
-
-/**
- * Ask the resident task renderer to open something and wait for it to say whether it did.
- *
- * ❌ 不能把「事件已发出」当成功 —— 这条纪律三个目标共用，所以样板也共用一份：第三个目标
- * 进来时才发现它已经被抄了两遍，再抄第三遍就是让同一条纪律有三处可以各自失效。
- */
-async function requestPaneOpen(
-  ackChannel: PaneOpenAckChannel,
-  what: string,
-  emit: (requestId: string) => void,
-  signal?: AbortSignal,
-  timeoutMs: number | null = 10_000,
-): Promise<SessionPaneTabsResult & { openedWith?: string | null; browserId?: string; created?: boolean }> {
-  const requestId = randomUUID();
-  return await new Promise<SessionPaneTabsResult & { openedWith?: string | null; browserId?: string; created?: boolean }>((resolve, reject) => {
-    let dispose = () => {};
-    const finish = (complete: () => void) => {
-      if (timer) clearTimeout(timer);
-      dispose();
-      signal?.removeEventListener('abort', abort);
-      complete();
-    };
-    const abort = () => finish(() => reject(signal?.reason));
-    dispose = events.on(ackChannel, (result) => {
-      if (result.requestId !== requestId) return;
-      finish(() =>
-        result.success
-          ? resolve({ ...result })
-          : reject(new Error(result.error || `renderer could not open the ${what}`)),
-      );
-    });
-    const timer = timeoutMs === null ? null : setTimeout(
-      () => finish(() => reject(new Error(`timed out waiting for the session pane to open the ${what}`))),
-      timeoutMs,
-    );
-    timer?.unref?.();
-    signal?.addEventListener('abort', abort, { once: true });
-    emit(requestId);
-  });
-}
 
 async function openFileInTab(
   context: SessionCallerContext,
@@ -1785,31 +1614,6 @@ export async function openTaskPagesOfApp(
     if (failed.length === opened.length) throw failed[0]!.reason;
   }
   return kinds;
-}
-
-/**
- * #6387 Bring an extension tab on screen because the person asked from outside the task
- * page — they clicked the extension's banner or a `gugu://ext/…` link. Navigates to the
- * task and reuses a tab of that kind already open there; resolves once the renderer
- * says the tab is showing, so a caller can hand the tab what the click was about.
- */
-export async function revealExtensionTabInSession(target: {
-  projectId: string;
-  sessionId: string;
-  tabKind: string;
-  tabId?: string;
-}): Promise<void> {
-  await requestPaneOpen(sessionOpenExtensionInPaneResultChannel, 'App tab', (requestId) => {
-    events.emit(sessionOpenExtensionInPaneChannel, {
-      requestId,
-      projectId: target.projectId,
-      sessionId: target.sessionId,
-      tabKind: target.tabKind,
-      intent: 'pinned',
-      reveal: true,
-      ...(target.tabId ? { tabId: target.tabId } : {}),
-    });
-  });
 }
 
 /** Per-recipient verdict for the unified `session_message` — the graph-addressed (`session:`) leg. */

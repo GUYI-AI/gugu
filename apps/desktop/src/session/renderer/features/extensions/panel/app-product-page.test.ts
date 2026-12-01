@@ -12,6 +12,8 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: {} }, rpcOn: (id: strin
 let hosts = 0;
 
 const { AppProductPage } = await import('./app-product-page');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 const listingOf = (listing: { about: Record<string, string>; screenshots: string[] } | Error | null) => ({
   marketListing: vi.fn(async () => {

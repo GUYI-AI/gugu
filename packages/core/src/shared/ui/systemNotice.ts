@@ -67,7 +67,7 @@ export function visibleDeliveryMessages<T extends MessageItem>(messages: readonl
 
 type WaitLine = Pick<MessageItem, 'id' | 'seq' | 'is_mine' | 'retracted_at' | 'thread_root_id' | 'content_type' | 'sender_user_id' | 'client_message_id' | 'readers' | 'delivery_blocks'>
 /** undelivered: no running instance holds the agent, so waiting alone will not bring it. */
-export type DeliveryWait = 'undelivered'
+type DeliveryWait = 'undelivered'
 export type HeldMessage = { wait: DeliveryWait; undeliveredTo: readonly string[] }
 type Waiting = { message: WaitLine; agentId: string; rowSeq: number; wait: DeliveryWait }
 

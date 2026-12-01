@@ -6,7 +6,7 @@ import { clearViewState, readPanelEntries, readViewState, writeViewState, type V
 // 排队的附件是 File,存不进去,只在内存里跟着会话切换走(#1872),重载后不在。
 const log = rendererLogger('chat/draft-storage')
 
-export type StoredDraftMention = { userId: string; displayName: string }
+type StoredDraftMention = { userId: string; displayName: string }
 type Entry = { text: string; mentions: StoredDraftMention[] }
 const draftOf = (accountId: string, chatId: string): ViewPanel => ({ conversation: chatId, panel: 'draft', account: accountId })
 

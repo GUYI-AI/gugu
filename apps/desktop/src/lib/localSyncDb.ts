@@ -1,6 +1,6 @@
 import { displayIdentityFromRow } from './displayIdentity'
 import { createIndexedDbHandle, requestResult, transactionDone, type IndexedDbHandle } from './indexedDbHandle'
-import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionRuntime'
+import { ACCOUNT_REVISION_CURSOR_KEY } from './accountRevisionCursor'
 import { rendererLogger } from './log'
 
 const cacheLog = rendererLogger('im/local-cache')

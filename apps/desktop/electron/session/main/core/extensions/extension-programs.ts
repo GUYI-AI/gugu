@@ -16,7 +16,7 @@ import { recordLiveWindowActivity } from './live-window-activity';
 import { confinedLaunch, CONFINE_HOSTS_ENV, type ProgramConfinement } from '@shared/extensions/program-confinement';
 import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { getSupabaseUrl } from '@gugu/core/cloud/config';
-import { firstSentence } from '../../../../mcp/first-sentence';
+import { firstSentence } from '../../../../foundation/first-sentence';
 import {
   attachProgramSurface,
   handedChatsAs,

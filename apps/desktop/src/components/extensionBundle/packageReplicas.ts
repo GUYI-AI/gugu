@@ -10,7 +10,7 @@ import type { ExtensionBundleSummary } from './summarizeExtensionBundle'
 // ── how far a package's bytes have come (④, transient, account-owned) ────────────────────────────────────────────────
 
 /** A key absent = its read reported nothing yet (not "none read"). */
-export type PackageProgress = Readonly<Record<string, { done: number; total: number }>>
+type PackageProgress = Readonly<Record<string, { done: number; total: number }>>
 
 /** Byte progress of package reads in flight (owner 11-08). Account-owned: cleared on sign-out and account switch. */
 export const packageProgress = createSelectStore<PackageProgress>({}, { scope: 'account' })

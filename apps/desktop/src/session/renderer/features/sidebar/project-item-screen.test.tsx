@@ -31,6 +31,18 @@ vi.mock('@renderer/lib/stores/app-state', async (original) => {
   const sidebarStore = new Proxy(real.sidebarStore, { get: (target, key) => key === 'sidebarProjects' && chats.rows ? chats.rows : Reflect.get(target, key, target) });
   return { ...real, sidebarStore };
 });
+// Modules app-state's construction loads read the singleton through app-state-ref. The stand-in above loads the real
+// app-state, which binds the real ref, so read that with the same sidebarProjects override (importing app-state here
+// would re-enter the stand-in's factory while it is still loading).
+vi.mock('@renderer/lib/stores/app-state-ref', async (original) => {
+  const real = await original<typeof import('@renderer/lib/stores/app-state-ref')>();
+  let sidebarStore: typeof real.sidebarStore | undefined;
+  return {
+    ...real,
+    get appState() { return real.appState; },
+    get sidebarStore() { return (sidebarStore ??= new Proxy(real.sidebarStore, { get: (target, key) => key === 'sidebarProjects' && chats.rows ? chats.rows : Reflect.get(target, key, target) })); },
+  };
+});
 vi.mock('@/lib/sidebarChatsBridge', async (original) => ({ ...(await original<object>()), useSidebarChatSignals: () => chats.signals }));
 vi.mock('@renderer/features/chats/open-chat', async (original) => ({ ...(await original<object>()), openChatOnScreen: chats.openChat }));
 

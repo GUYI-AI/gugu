@@ -1,21 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
-import { log } from '@main/lib/logger'
+import { log } from '../sessionpage/host-api/password-vault'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { passwordGrantLevel, type PasswordApproval, type PasswordExtraValue, type PasswordItem } from '@gugu/core/shared/passwordBetaProtocol'
 import type { GuguMcpContext } from '../acp-engine-utils'
 import { passwordNativeMcpIdentity } from '../mcp/password-native-identity'
 import type { createBetaPasswordAccess } from '../permissions/password-beta-access'
-import { browserWebContentsRegistry as browsers } from '../session/main/core/browser/browser-webcontents-registry'
-import { credentialBindingMatches } from '../session/main/core/browser/credential-binding'
-import { createCredentialExecution } from '../session/main/core/browser/credential-execution'
-import { AgentPageFill, type AgentPageReview } from '../session/main/core/browser/vault-agent-page-fill'
-import type { CredentialUseBinding } from '../session/main/core/browser/credential-use-contract'
-import type { UseOutcomeContext, PostUseAuditResult } from '../session/main/core/browser/credential-settlement-contract'
+import { browserWebContentsRegistry as browsers } from '../sessionpage/host-api/password-vault'
+import { credentialBindingMatches } from './credential/credential-binding'
+import { createCredentialExecution } from './credential/credential-execution'
+import { AgentPageFill, type AgentPageReview } from './credential/vault-agent-page-fill'
+import type { CredentialUseBinding } from './credential/credential-use-contract'
+import type { UseOutcomeContext, PostUseAuditResult } from './credential/credential-settlement-contract'
 import type { LocalPasswordVault } from './service'
 import type { VaultBrowserSink, VaultFillPlan, VaultFillValue } from './contracts'
 import { openPasswordRequest } from './beta-messages'
-import { credentialWebsiteOrigin } from '../session/main/core/browser/credential-website'
+import { credentialWebsiteOrigin } from '../foundation/credential-website'
 import { invalid, resolveFill, type FillInvalid, type FillRequest, type FillSource } from './fill-plan'
 export type { FillEntry, FillInvalid, FillRequest } from './fill-plan'
 
@@ -24,7 +24,7 @@ const keyOf = (value: VaultFillValue, index: number) => value.kind === 'account'
 const unavailable = () => new Error('password_login_unavailable')
 type Execution = ReturnType<typeof createCredentialExecution>
 /** 「记住」 after a fill: waiting for the login to go through, kept, or dropped (it did not). */
-export type FillKeep = 'waiting' | 'kept' | 'dropped'
+type FillKeep = 'waiting' | 'kept' | 'dropped'
 type Attempt = { binding: CredentialUseBinding; execution: Execution; running?: Promise<void>; view: PasswordApproval; result: string; plan: VaultFillPlan
   /** The Agent's own tab, its inputs (CSS selectors, in the order of the values) and what the review found there. */
   contents: WebContents; page: AgentPageFill; fills: string[]; review: AgentPageReview
@@ -46,7 +46,7 @@ const LOGIN_WATCH_MS = 5 * 60_000
 /** A page without a password input this many checks in a row (one a second): the login went through. */
 const LOGIN_SETTLED_CHECKS = 2
 
-export interface BetaLoginHost {
+interface BetaLoginHost {
   ownerId: string; deviceId: string; signal: AbortSignal
   access: ReturnType<typeof createBetaPasswordAccess>
   assertCurrent(): void

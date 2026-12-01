@@ -14,8 +14,8 @@ export type HeldFileSshLinks = Pick<SharedSshLinks, 'tap' | 'send' | 'open'> & {
 }
 
 /** How many times a read starts over from where it got (the link dropped, or nothing came for STREAM_STALL_MS). */
-export const STREAM_ATTEMPTS = 6
-export const STREAM_STALL_MS = 30_000
+const STREAM_ATTEMPTS = 6
+const STREAM_STALL_MS = 30_000
 /** No bytes for this long: the reader is told the line is stuck (and told again it moves when the next piece lands). */
 export const STALL_NOTICE_MS = 3_000
 /** The reader's window: about this long at its measured rate (the server keeps no more than it on the line). */
@@ -97,16 +97,16 @@ export async function openProjectFileStream(revision: FileRevision, line: Stream
   return openLinkStream(line, PROJECT_FILE_STREAM, (offset, stream, etag) => ({ ref, offset, stream, ...(etag ? { etag } : {}) }), { size: revision.size_bytes }, progress)
 }
 
-export type StreamLine = { links: HeldFileSshLinks; deviceId: string; accountId: string; signal?: AbortSignal }
+type StreamLine = { links: HeldFileSshLinks; deviceId: string; accountId: string; signal?: AbortSignal }
 export type StreamVersion = { size: number; etag: string }
-export type LinkStream = FileBytes & { etag: string }
+type LinkStream = FileBytes & { etag: string }
 
 /**
  * What a server from before the stream head answers a stream request that names no version (its streamers required an etag):
  * read from that answer, not from the version number the link reports, so the read fails on what the machine said.
  */
 const OLD_SERVER_REFUSAL = /^Invalid (working copy |file )?stream request$/
-export function serverOutdated(): Error {
+function serverOutdated(): Error {
   return Object.assign(new Error('Gugu on this machine is too old to stream its files: update it, then open the file again'), { code: 'server_outdated' })
 }
 

@@ -13,7 +13,7 @@ import { partitionContactsByDevice, type ContactsDeviceSection } from '../contac
 // 没打过交道的按建的时刻,再按 id):不分父子、不置顶、不折叠。
 // 来源 = 最近(7 天内,人和 Agent 混排)、人(首字母序)、每台设备(那台上的 Agent);人多时靠来源与搜索,❌ 一条竖列翻到底。
 
-export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
+const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 export interface PickerEntry {
   contact: ContactUser
@@ -29,7 +29,7 @@ export type PickerSource =
   | { key: 'people'; kind: 'people'; entries: PickerEntry[] }
   | { key: string; kind: 'device'; section: ContactsDeviceSection; entries: PickerEntry[] }
 
-export interface PickerModel {
+interface PickerModel {
   people: PickerEntry[]
   agents: PickerEntry[]
   sources: PickerSource[]
@@ -45,7 +45,7 @@ type AgentTask = { title: string; project: string | null; lastAt: number }
  * 每个 Agent 在跨设备任务目录里的那条任务。桌面的目录只同步别的机器(useRemoteHostsBridge 滤掉本机),
  * 本机读它自己随心跳发布的摘要(deviceSessionsOf 没读到此刻的就是这一份)—— 同一种摘要行,最近动过的在前,有条数上限;上限外的更旧,本来就排在后面。
  */
-export function agentTasks(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>): Map<string, AgentTask> {
+function agentTasks(devices: readonly Device[], live: Readonly<Record<string, DeviceSessions>>): Map<string, AgentTask> {
   const tasks = new Map<string, AgentTask>()
   for (const device of devices) {
     const { projects, sessions } = deviceSessionsOf(device, live)

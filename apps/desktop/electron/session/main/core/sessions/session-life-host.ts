@@ -5,7 +5,7 @@ import type { PendingRow } from './session-life-adapter';
  * What only the gugu host can do for a pending row's cloud sources: mark them read once the agent accepted the row,
  * and tell the sources once that it could not. Registered by the host at boot, like the MCP injector.
  */
-export interface SessionLifeSourceHost {
+interface SessionLifeSourceHost {
   markRead(row: PendingRow): Promise<void>;
   reportFailure(rows: readonly PendingRow[], cause: SerializedError): Promise<void>;
   /** The agent accepted the row (its sources are read) and the turn it ran for it failed. */

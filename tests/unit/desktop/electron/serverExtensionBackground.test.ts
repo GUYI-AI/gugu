@@ -7,14 +7,14 @@ const { launch, closeFirst, releaseFirst, gone } = vi.hoisted(() => {
 });
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp/server-background-test' } }));
 vi.mock('node:module', () => ({ createRequire: () => Object.assign(() => ({ chromium: { launchPersistentContext: launch } }), { resolve: () => '/runtime/mcp' }) }));
-vi.mock('../../../../apps/desktop/electron/server/app-browser', () => ({ findAppBrowser: () => '/chrome' }));
+vi.mock('../../../../apps/desktop/electron/foundation/server/app-browser', () => ({ findAppBrowser: () => '/chrome' }));
 vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/extension-protocol', () => ({ setupExtensionProtocol: () => {} }));
 vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/extensions-root', () => ({ extensionsService: () => ({ grantedHosts: () => [] }) }));
 vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/extension-bridge', () => ({ answerCall: vi.fn(), stopPageWatches: vi.fn() }));
 vi.mock('../../../../apps/desktop/electron/session/main/core/extensions/file-sync', () => ({ fileSync: { attachPort: vi.fn(), pageGone: gone } }));
 vi.mock('../../../../apps/desktop/electron/session/main/lib/logger', () => ({ log: { info: vi.fn(), error: vi.fn() } }));
 
-import { serverExtensionBackground } from '../../../../apps/desktop/electron/server/extension-background';
+import { serverExtensionBackground } from '../../../../apps/desktop/electron/session/main/core/extensions/server-extension-background';
 import { APP_FRAME_MARKER } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol';
 import { answerCall } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-bridge';
 

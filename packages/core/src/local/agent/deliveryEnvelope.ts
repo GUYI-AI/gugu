@@ -26,7 +26,7 @@ import { describeReactions } from '../../shared/ui/reactionCatalog'
  * 来路 = 回程。取值直接标记这条渠道要用的回程工具，agent 不必再做一次映射。
  *
  */
-export type DeliveryRouteKind = GuguRoutedKind
+type DeliveryRouteKind = GuguRoutedKind
 
 /**
  * 经咕咕送达的渠道（#4562 收敛：local-direct 并入 session-direct）：它们都有一个咕咕发信人、一条稳定来源消息。
@@ -39,7 +39,7 @@ export type DeliveryRouteKind = GuguRoutedKind
  * `app`：一个 App 里的事(云端叫醒 agent,内容由 App 自己的程序给,`appInbox.ts`):回程是这个 App 的工具,怎么调由 App 写在 `arrival` 里,
  * ❌ 进任何聊天。
  */
-export type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'app'
+type GuguRoutedKind = 'chat' | 'session-direct' | 'extension' | 'system' | 'scheduled' | 'app'
 
 /** 每条渠道**真实存在**的回程工具名（#4191 原子工具面）；扩展、咕咕系统、到点的已安排那几条没有。 */
 const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system' | 'scheduled' | 'app'>, string> = {
@@ -108,7 +108,7 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
 const SESSION_FILES_ARRIVAL = 'Its files are references: message_download_file {source_attachment_id} saves one on this computer.'
 
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
-export type DeliveryMode = 'notice' | 'task'
+type DeliveryMode = 'notice' | 'task'
 
 /**
  * 一条投递进入 agent prompt 前的全部现场事实。

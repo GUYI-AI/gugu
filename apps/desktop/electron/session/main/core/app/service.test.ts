@@ -43,7 +43,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-vi.mock('../../../../content-context-menu', () => ({ showContentContextMenu: mocks.showMenu }));
+vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: mocks.showMenu }));
 
 vi.mock('@main/app/window', () => ({
   getMainWindow: vi.fn(),

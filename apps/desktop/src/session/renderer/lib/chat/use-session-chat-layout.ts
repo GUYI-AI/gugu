@@ -8,7 +8,7 @@ import { useMediaQuery } from '@renderer/lib/hooks/use-media-query';
  * pill reads as「mine」instead of a full-width block. assistant-ui 的双栏
  * thread uses `minmax(72px, 1fr)` for the same purpose.
  */
-export const SESSION_CHAT_BASE_USER_GUTTER_PX = 72;
+const SESSION_CHAT_BASE_USER_GUTTER_PX = 72;
 
 /**
  * Below this viewport width the gutter is dropped (owner 2026-09-03: 视口窄于
@@ -16,7 +16,7 @@ export const SESSION_CHAT_BASE_USER_GUTTER_PX = 72;
  * rule on the session page, not a shell-mode branch; the number matches the IM
  * side's narrow-shell breakpoint so both trees agree on what「窄」means.
  */
-export const SESSION_CHAT_NARROW_VIEWPORT_MAX_PX = 720;
+const SESSION_CHAT_NARROW_VIEWPORT_MAX_PX = 720;
 
 /**
  * 偏好还没读回来时按哪一档渲染（#4981 D10）。
@@ -29,9 +29,9 @@ export const SESSION_CHAT_NARROW_VIEWPORT_MAX_PX = 720;
  *
  * ⇒ 这个常量必须与 registry 出厂默认相等；❌ 只改 registry 那一侧。
  */
-export const DEFAULT_CHAT_VIEW: ChatLayout['preset'] = 'double';
+const DEFAULT_CHAT_VIEW: ChatLayout['preset'] = 'double';
 
-export function resolveSessionChatLayout(
+function resolveSessionChatLayout(
   preset: ChatLayout['preset'] | undefined,
   narrowViewport: boolean
 ): ChatLayout {

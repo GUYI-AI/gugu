@@ -3,7 +3,7 @@ import { loopbackRequest } from '@gugu/core/local/loopback'
 import { windowsSystemProgram } from '@gugu/core/local/childProcess'
 import net from 'node:net'
 import type { ChildProcess } from 'node:child_process'
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,7 @@ import {
   type WindowsShimReader,
 } from '@gugu/session-core/exec'
 import { onErrorEvent } from '@gugu/session-shared'
+import { ensurePrivateSocketDir } from '../session/main/utils/private-socket-dir'
 import { createLogger } from '../lib/logger'
 
 function codexTransportLogger() {
@@ -26,31 +27,6 @@ function codexTransportLogger() {
 export type CodexAppServerEndpoint =
   | { kind: 'unix'; address: string; socketPath: string }
   | { kind: 'websocket'; address: string; host: string; port: number }
-
-type PrivateDirFs = {
-  mkdirSync: typeof mkdirSync
-  lstatSync: typeof lstatSync
-  chmodSync: typeof chmodSync
-}
-
-/**
- * codex app-server 对套接字父目录有硬要求:属于本用户(或 root),且组和其他人不可写 —— 否则直接以
- * 「socket parent must be owned by the user or root and prevent other users from replacing socket entries」退出。
- * 所以:① 目录按用户分(`gugu-cx-<uid>`:/tmp 是整机共用的,一个固定名字会被先来的那个用户占住);
- * ② 以 0700 建,已存在的(旧版本按 0002 umask 建成 0775)收回 0700;③ 是软链或属于别人就不用它。
- */
-export function ensurePrivateSocketDir(dir: string, io: PrivateDirFs = { mkdirSync, lstatSync, chmodSync }): boolean {
-  try {
-    io.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const stat = io.lstatSync(dir)
-    if (stat.isSymbolicLink() || !stat.isDirectory()) return false
-    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) return false
-    if ((stat.mode & 0o777) !== 0o700) io.chmodSync(dir, 0o700)
-    return true
-  } catch {
-    return false
-  }
-}
 
 export function codexSocketDir(base: string = tmpdir()): string {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null
@@ -265,7 +241,7 @@ export function waitForCodexAppServerEndpoint(
   })
 }
 
-export interface CodexAppServerSpawn {
+interface CodexAppServerSpawn {
   command: string
   args: string[]
   windowsVerbatimArguments?: boolean
@@ -283,7 +259,7 @@ export interface CodexAppServerSpawn {
  * ⇒ 壳能换成真程序的一律不经 cmd(咕咕托管的 codex 启动器就是一行 `"%~dp0…\codex.exe" %*`);
  *   换不出来又超长的,当场说清楚,❌ 交给 cmd 换一句乱码。
  */
-export const CMD_COMMAND_LINE_LIMIT = 8191
+const CMD_COMMAND_LINE_LIMIT = 8191
 
 /** Resolve a Windows launcher into an argv-only child_process spawn. */
 export function resolveCodexAppServerSpawn(

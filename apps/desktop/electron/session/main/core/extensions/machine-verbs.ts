@@ -11,7 +11,7 @@ import type { HandedFile } from '@main/core/extensions/working-copy-files';
  * `answerAppCall` for a page on another of the person's machines — whose call is then this machine's, made for that session.
  */
 /** Who the call is from: the session of the page, or the agent working it (owner 10-14), as its own tool call would be. */
-export type MachineCallFrom = { sessionId?: string } | { agent: string; agentSession?: string };
+type MachineCallFrom = { sessionId?: string } | { agent: string; agentSession?: string };
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const invalid = (message: string) => Object.assign(new Error(message), { code: 'invalid' });

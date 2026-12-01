@@ -8,12 +8,13 @@ import { join } from 'node:path';
 import { spawnOwnedChild } from '@gugu/session-core/exec';
 import { AcpProbeRpcClient } from '@gugu/session-core/acp/node';
 import type { AgentAuthContext } from '@gugu/session-core/agents/plugins';
+import { log } from '@gugu/session-shared/logger';
 
 const TIMEOUT_MS = 15_000;
 const CACHE_FILE = '.gugu-cli-tier.json';
 const requests = new Map<string, Promise<AgyAcpTier>>();
 class SignedOutError extends Error {}
-export type AgyAcpTier = { kind: 'tier'; name: string; asOf?: number } | { kind: 'not-signed-in' } | null;
+type AgyAcpTier = { kind: 'tier'; name: string; asOf?: number } | { kind: 'not-signed-in' } | null;
 type TierContext = Pick<AgentAuthContext, 'cli' | 'env' | 'exec'>;
 
 /** Keep only the vendor's display name, never account or token metadata. */
@@ -150,7 +151,9 @@ async function queryTier(ctx: AgentAuthContext): Promise<AgyAcpTier> {
     return error instanceof SignedOutError ? { kind: 'not-signed-in' } : null;
   } finally {
     clearTimeout(timer);
+    // A tree that will not stop is its own fact; the tier was already read (same as the model catalog probe).
     try { await owned?.stop({ graceMs: 500 }); }
+    catch (error) { log.error('Antigravity tier probe process tree did not stop (reading kept)', { pid: owned?.child.pid, error }); }
     finally { await rm(scratch, { recursive: true, force: true }); }
   }
 }

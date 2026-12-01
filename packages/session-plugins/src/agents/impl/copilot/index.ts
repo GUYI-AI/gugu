@@ -221,10 +221,3 @@ export const provider = registerPluginBehavior(plugin, {
   mcp: copilotMcpAdapter(),
   trust: buildCopilotTrustBehavior(),
 });
-
-export {
-  COPILOT_ACP_SOURCE,
-  COPILOT_ACP_VERSION,
-  copilotSessionBundleDescriptor,
-  materializeCopilotSessionBundle,
-} from './session-bundle';

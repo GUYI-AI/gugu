@@ -45,7 +45,7 @@ function snapshot(value: PhoneTaskSkillsSnapshot, sessionId: string): PhoneTaskS
   return value
 }
 
-export async function readPhoneTaskSkills(deviceId: string, sessionId: string): Promise<PhoneTaskSkillsSnapshot> {
+async function readPhoneTaskSkills(deviceId: string, sessionId: string): Promise<PhoneTaskSkillsSnapshot> {
   return snapshot(await invokePhoneHost<PhoneTaskSkillsSnapshot>(deviceId, 'sessionTimeline.phoneSkillsGet', [{ conversationId: sessionId }]), sessionId)
 }
 

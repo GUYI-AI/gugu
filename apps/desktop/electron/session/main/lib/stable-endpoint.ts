@@ -48,7 +48,7 @@ export class PrivateJsonFile<T> {
   }
 }
 
-export const ENDPOINTS_FILE = 'endpoints.json';
+const ENDPOINTS_FILE = 'endpoints.json';
 
 type EndpointRecord = { ports?: Record<string, number> };
 
@@ -98,7 +98,7 @@ export function agentEndpointServer(listener: http.RequestListener): http.Server
   return server;
 }
 
-export type ListenStableOptions = {
+type ListenStableOptions = {
   name: string;
   ports: EndpointPorts | null;
   log: EndpointLog;

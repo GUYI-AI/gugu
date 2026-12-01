@@ -26,8 +26,8 @@ import { chatOnScreen } from '../../../../apps/desktop/src/lib/onScreenChat'
 import { askChat, takeChatAsk } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { sheetStack } from '../../../../apps/desktop/src/components/ui/sheetStack'
-import { installAssistantShellBridge, publishAssistantShell } from '../../../../apps/desktop/src/lib/assistantShellBridge'
-import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/assistantEntry'
+import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
+import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/retiredAssistant'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouTasks'
@@ -926,16 +926,8 @@ describe('MainLayout', () => {
     expect(harness.container.querySelector('nav')).not.toBeNull()
     expect(pages.filter((page) => !page.hasAttribute('inert')).map((page) => page.dataset.mobileTabPage)).toEqual(['chats'])
   })
-  it('opens the phone Marketplace connectors for the legacy assistant event', async () => {
-    platformMock.kind = 'capacitor'
-    platformMock.capabilities.sessionHost = false
-    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
-    await act(async () => { window.dispatchEvent(new Event(UI_EVENTS.openAssistantConnectors)) })
-    expect(layerOpen('mobile-settings-layer')).toBe(true)
-    expect(harness.container.querySelector('[data-testid="mock-settings-panel"][data-section="connectors"]')).not.toBeNull()
-  })
   // Owner 11-12「设置里面不应该有咕咕设置吧?」: on a computer an old route to its 资料 / 连接应用 never opens Settings (it goes to
-  // the App: assistantEntry.test.ts `openAssistantPageInApp`); any other section still does.
+  // its chat: retiredAssistant.test.ts `openRetiredAssistantPage`); any other section still does.
   it('a desktop Settings route to the assistant\'s pages opens no Settings; another section does', async () => {
     platformMock.kind = 'web'
     platformMock.capabilities.sessionHost = false
@@ -1268,13 +1260,12 @@ it('rejects file navigation when the task bridge is absent, and toasts a failed 
 })
 
 describe('MainLayout: personal assistant destinations', () => {
-  const shell = { cloudAvailable: false, canHostHere: true, cloud: null, loadError: null,
-    assistant: { id: 'personal-agent', display_name: '咕咕', avatar: null, created_at: null },
-    assistantState: 'found' as const, ownerName: 'User', chatId: 'personal-dm', home: null,
-    setup: null, member: false, preparing: false }
+  const shell = { ownerId: null, ownerName: 'User', ownerAvatar: null,
+    retiredAssistant: { id: 'personal-agent', display_name: '咕咕', avatar: null },
+    retiredAssistantState: 'found' as const, retiredAssistantChatId: 'personal-dm' }
 
-  beforeEach(() => { installAssistantShellBridge(); publishAssistantShell(shell) })
-  afterEach(() => { publishAssistantShell({ ...shell, assistant: null, assistantState: 'none', chatId: null }) })
+  beforeEach(() => { installShellIdentityBridge(); publishShellIdentity(shell) })
+  afterEach(() => { publishShellIdentity({ ...shell, retiredAssistant: null, retiredAssistantState: 'none', retiredAssistantChatId: null }) })
 
   // The assistant is retired: every route into its chat is that chat as any chat, with the requested action kept: file, draft,
   // notification, chat link (verify-pass1 D10).
@@ -1292,7 +1283,7 @@ describe('MainLayout: personal assistant destinations', () => {
       try {
         await renderMainLayoutWithToast()
         await act(async () => {
-          publishAssistantShell({ ...shell, ownerId: 'user-1', chatId: PERSONAL_DM })
+          publishShellIdentity({ ...shell, ownerId: 'user-1', retiredAssistantChatId: PERSONAL_DM })
         })
         await act(async () => {
           if (name === 'resource-file' && 'itemId' in detail) await openLinkTarget({ kind: 'file', itemId: detail.itemId })
@@ -1314,7 +1305,7 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   chatStoreMock.activeChatId = 'other-chat'
   chatStoreMock.chats = [{ id: parent, kind: 'group' }, { id: target, kind: dm ? 'dm' : kind, source_chat_id: kind === 'topic' ? parent : null, peer_user_id: dm ? 'agent' : null }] as never
   if (kind === 'owned') taskRoute.contacts = [{ id: 'agent', type: 'agent', owner_user_id: 'user-1' }]
-  if (kind === 'assistant') { installAssistantShellBridge(); publishAssistantShell({ assistant: { id: 'agent' }, chatId: target } as never) }
+  if (kind === 'assistant') { installShellIdentityBridge(); publishShellIdentity({ retiredAssistant: { id: 'agent' }, retiredAssistantState: 'found', retiredAssistantChatId: target } as never) }
   await renderMainLayoutWithToast()
   await act(async () => { window.dispatchEvent(new CustomEvent(APP_COMPOSE_EVENT, { detail: {
     chatId: target, text: '① Check this', images: [{ name: 'edited.png', type: 'image/png', bytes: new ArrayBuffer(3) }],
@@ -1324,7 +1315,7 @@ it.each(['group', 'topic', 'owned', 'assistant'] as const)('places an annotated 
   else expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
   expect(chatStoreMock.writeDraft).toHaveBeenCalledWith(target, kind === 'owned' ? '① Check this' : { at: 'end', text: '① Check this' })
   expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png', type: 'image/png' }) })])
-  if (kind === 'assistant') await act(async () => publishAssistantShell({ assistant: null, chatId: null } as never))
+  if (kind === 'assistant') await act(async () => publishShellIdentity({ retiredAssistant: null, retiredAssistantChatId: null } as never))
 })
 
 // #1925 A `{ binding }` draft reaches main's `draftInChat` as a draft into the bound chat: drawn beside the App's page, that

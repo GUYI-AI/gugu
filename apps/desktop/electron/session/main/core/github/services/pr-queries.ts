@@ -1,4 +1,4 @@
-export const PR_SUMMARY_FRAGMENT = `
+const PR_SUMMARY_FRAGMENT = `
   fragment PrSummaryFields on PullRequest {
     number
     title

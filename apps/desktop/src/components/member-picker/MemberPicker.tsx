@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
-import { useDisplayDevices } from '@/hooks/useAssistantHomeLabel'
+import { useDisplayDevices } from '@/hooks/useCloudComputerName'
 import { useLiveDeviceSessions,usePhoneTaskDirectory } from '@/session/shared/remote-sessions/session-directory'
 import { useAgentDisplayStatus } from '../../hooks/useAgentDisplayStatus'
 import { useMobileShell } from '../../hooks/useMobileShell'
@@ -48,7 +48,7 @@ type PickerSelection = {
   onConfirm: (ids: string[]) => Promise<readonly string[] | void> | void
 }
 
-export type MemberPickerProps = PickerSelection & {
+type MemberPickerProps = PickerSelection & {
   title: string
   confirmLabel: (count: number) => string
   onClose: () => void

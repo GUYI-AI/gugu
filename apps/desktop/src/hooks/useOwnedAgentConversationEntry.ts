@@ -1,5 +1,5 @@
 import { hostOwnedAgentResources, resumeOwnedAgentResources, suspendOwnedAgentResources } from '@/lib/ownedAgentResources'
-import { useMyAssistant } from '@/lib/myAssistant'
+import { useRetiredAssistant } from '@/lib/retiredAssistant'
 import type { NativeComposerDraft } from '@/lib/nativeComposerHandoff'
 import { appendToDraft, useChatStoreReader } from '@/store/chatContext'
 import { composeTaskDraft } from '@/lib/composeDraft'
@@ -40,7 +40,7 @@ export function useOwnedAgentConversationEntry(input: {
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
   // entry must not depend on the network-only contact relationship refresh.
-  const mine = useMyAssistant()
+  const mine = useRetiredAssistant()
   const assistantId = mine.state === 'value' ? mine.value.agentId : null
   const current = useRef({ ...input, readChats, assistantId })
   current.current = { ...input, readChats, assistantId }

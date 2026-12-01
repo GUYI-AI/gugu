@@ -25,7 +25,7 @@ import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { hookLinkIconFallback } from '@gugu/session-shared/markdown/dialect';
 import { createEffect, createMemo, on, onCleanup, untrack } from 'solid-js';
 import { render } from 'solid-js/web';
-import { applyBodyType, htmlBlockClass, measureHtml } from './layout';
+import { applyBodyType, applyTailRoom, htmlBlockClass, measureHtml } from './layout';
 
 const KIND_ICONS = { issue: MentionIssueIcon, symbol: MentionSymbolIcon } as const;
 type MentionKind = 'file' | 'issue' | 'symbol' | 'custom';
@@ -131,6 +131,7 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
   // The block stays mounted across re-measures of the same source block (domFromContentOnly): a width change only
   // moves and resizes its frame. What is painted follows the html (a collapsed block's is empty) and the theme's type.
   createEffect(() => applyBodyType(root, theme()));
+  createEffect(() => applyTailRoom(root, props.node.layout.raw));
   // A memo, so a re-measure that hands over the same html notifies nothing.
   const html = createMemo(() => props.node.layout.html);
   createEffect(

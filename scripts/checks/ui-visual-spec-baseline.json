@@ -1,8 +1,8 @@
 {
   "halfStepSpacingUtilities": {
-    "sessionRenderer": 148,
+    "sessionRenderer": 147,
     "mainRenderer": 26,
-    "assistantUi": 24
+    "assistantUi": 23
   },
   "mainRendererGeometryDebt": {
     "inlineFontSizeLiterals": 6,
@@ -19,7 +19,7 @@
   },
   "offLadderFontSizeLiterals": {
     "mainRenderer": 0,
-    "sessionRenderer": 4,
+    "sessionRenderer": 3,
     "sessionUi": 0,
     "sessionChatUi": 0,
     "assistantUi": 0

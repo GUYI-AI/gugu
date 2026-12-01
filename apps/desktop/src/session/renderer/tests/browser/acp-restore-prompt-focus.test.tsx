@@ -30,6 +30,8 @@ Object.defineProperty(window, 'electronAPI', {
   },
 })
 const { AcpChatStore } = await import('@renderer/features/sessions/acp/acp-chat-store')
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state')
 const { AcpChatPanel } = await import('@renderer/features/sessions/acp/acp-chat-panel')
 let root: Root | null = null
 let host: HTMLDivElement | null = null

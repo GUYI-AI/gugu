@@ -14,7 +14,7 @@
 import { isCodexRefreshTokenRevoked, type TranscriptTurn } from '@gugu/session-core/acp';
 import { toSerializedError } from '@gugu/session-shared';
 
-export type AuthExpiryEffect = { kind: 'mark' | 'clear'; providerId: string } | null;
+type AuthExpiryEffect = { kind: 'mark' | 'clear'; providerId: string } | null;
 
 export function authExpiryEffect(event: {
   providerId?: string;

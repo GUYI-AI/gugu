@@ -26,7 +26,7 @@ export interface AvatarProps {
   imageMatteColor?: string
 }
 
-const SIZE_MAP = { xs: 18, sm: 32, md: 40, lg: 64 } as const
+export const AVATAR_PX = { xs: 18, sm: 32, md: 40, lg: 64 } as const
 // @@@avatar-status-corner - an agent's one status mark, in the avatar's bottom-right corner (AgentContactStatusMark).
 // The running glyph sits on a small see-through round backing so it covers little of the face; the solid marks
 // (needs you, error, offline — AgentMarkGlyph) are opaque shapes and have no backing.
@@ -70,7 +70,7 @@ export function Avatar({
     setTrackedUrl(url)
     setImgFailed(false)
   }
-  const px = typeof size === 'number' ? size : SIZE_MAP[size]
+  const px = typeof size === 'number' ? size : AVATAR_PX[size]
   // Every identity uses the same circular picture, matte and unavailable state.
   const radius = '50%'
 

@@ -15,6 +15,9 @@ import { requestSettingsFocus } from '@/components/settings/settings-focus';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], selection: null as AutoReviewModel, catalog: [] as PlatformCatalogModel[],
   writes: [] as { key: string; value: unknown }[], failSave: false, holdModels: null as Promise<void> | null }));

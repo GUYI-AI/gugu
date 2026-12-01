@@ -8,7 +8,7 @@ import { afterPaint } from '../../lib/afterPaint'
 
 const log = rendererLogger('conversation-scroll')
 
-export type ConversationViewportPosition =
+type ConversationViewportPosition =
   | { atBottom: true }
   | { atBottom: false; messageId: string; offset: number }
 
@@ -28,20 +28,20 @@ const positions = {
   delete: (positionKey: string) => clearViewState(readingOf(positionKey)),
 }
 
-export interface ViewportRowGeometry {
+interface ViewportRowGeometry {
   id: string
   top: number
   bottom: number
 }
 
-export function isConversationViewportAtBottom(
+function isConversationViewportAtBottom(
   viewport: { scrollHeight: number; scrollTop: number; clientHeight: number },
   threshold: number,
 ): boolean {
   return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= threshold
 }
 
-export function selectConversationViewportAnchor(
+function selectConversationViewportAnchor(
   viewport: { top: number; bottom: number },
   rows: ReadonlyArray<ViewportRowGeometry>,
 ): { messageId: string; offset: number } | null {
@@ -49,7 +49,7 @@ export function selectConversationViewportAnchor(
   return row ? { messageId: row.id, offset: row.top - viewport.top } : null
 }
 
-export function resolveConversationRestoreLocation(
+function resolveConversationRestoreLocation(
   position: ConversationViewportPosition,
   messageIds: ReadonlyArray<string>,
 ): { index: number; offset: number } | null {

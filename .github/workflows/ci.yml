@@ -19,9 +19,14 @@ env:
   # Match pnpm-lock.yaml; update the version and digest together when Playwright changes.
   PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.59.1-noble@sha256:b0ab6f3cb99aa7803adbc14d9027ec1785fc6e433b97e134e0f8fe61683b6b53
 jobs:
-  # Docs-only PRs skip tests and packaging; mixed/source PRs retain every test.
-  # ci-spec-coverage accepts only this exact tests output guard, not arbitrary test conditions.
-  # Manual diagnostic runs always build everything.
+  # Docs-only PRs skip tests and packaging. Other PRs run Source checks and the unit shards; builds
+  # and every other test job run only when `full` is true: on workflow_dispatch, and on PRs that
+  # change CI, the toolchain, dependencies, native code, repository scripts, test configuration or the
+  # e2e specs.
+  # ci-spec-coverage accepts only these exact tests/full output guards, not arbitrary test conditions.
+  # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
+  # the helper in the Mac build job.
+  # Manual diagnostic runs always build and test everything.
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04
@@ -32,6 +37,8 @@ jobs:
       desktop-linux: ${{ steps.classify.outputs.desktop-linux }}
       tests: ${{ steps.classify.outputs.tests }}
       android: ${{ steps.classify.outputs.android }}
+      full: ${{ steps.classify.outputs.full }}
+      native: ${{ steps.classify.outputs.native }}
     steps:
       # A pull_request run checks out the merge commit; its first parent is the base branch tip,
       # so HEAD^1..HEAD is exactly what the PR changes.
@@ -51,6 +58,8 @@ jobs:
           desktop_linux=true
           android=true
           tests=true
+          full=true
+          native=true
           # Preserve the approved exact same-repository integration full-validation window.
           if [ "$EVENT_NAME" = pull_request ] && {
             [ "$GITHUB_REPOSITORY" != GUYI-AI/gugu ] ||
@@ -62,6 +71,8 @@ jobs:
             desktop_linux=false
             android=false
             tests=false
+            full=false
+            native=false
             changed=$(git diff --name-only HEAD^1 HEAD)
             # An empty/unavailable change list must never silently exempt a source PR.
             test -n "$changed"
@@ -72,6 +83,12 @@ jobs:
               esac
               tests=true
               build=true
+              # CI, toolchain, dependency, native-code, script and test-configuration changes run every job.
+              case "$file" in
+                .github/*|.node-version|.npmrc|package.json|*/package.json|*/package-lock.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|apps/desktop/native/*|scripts/*|tests/unit/scripts/*|vitest.config.ts|playwright.config.mts|tests/e2e/*)
+                  full=true
+                  ;;
+              esac
               # Mobile-only inputs still build the web renderer and Android, but no desktop app.
               case "$file" in
                 apps/mobile/*|capacitor.config.ts|scripts/build/android-gradle-build.sh|scripts/build/phone-web-dir.mts)
@@ -86,12 +103,24 @@ jobs:
                   android=true
                   ;;
               esac
+              # The Swift mac helper and the script that compiles it also compile the helper in the Mac build.
               case "$file" in
+                apps/desktop/native/mac-helper/*|scripts/build/build-mac-native.mjs)
+                  desktop_mac=true
+                  native=true
+                  ;;
                 apps/desktop/native/*|apps/desktop/session-tooling/node-deps/*)
                   desktop_mac=true
                   ;;
               esac
             done <<< "$changed"
+            # Other source PRs build nothing; packaging is checked on workflow_dispatch.
+            if [ "$full" != true ]; then
+              build=false
+              desktop_mac=false
+              desktop_linux=false
+              android=false
+            fi
           fi
           {
             echo "build=$build"
@@ -99,8 +128,10 @@ jobs:
             echo "desktop-linux=$desktop_linux"
             echo "android=$android"
             echo "tests=$tests"
+            echo "full=$full"
+            echo "native=$native"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full native=$native"
   policy:
     name: Source checks
     runs-on: ubuntu-24.04
@@ -148,7 +179,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin b97314c509105b6b16bf2e3d98e738200f6103b5
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin f97750b20dfad4d2503bfc0e896cdd16a7e344db
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 1d2825340664d2bee0f0e5526a4ff47226a69987
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -231,9 +262,10 @@ jobs:
   desktop-build-mac:
     name: Desktop app build (macos-15)
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@f97750b20dfad4d2503bfc0e896cdd16a7e344db
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-build.yml@1d2825340664d2bee0f0e5526a4ff47226a69987
     with:
       build-required: ${{ needs.changes.outputs.desktop-mac }}
+      native-required: ${{ needs.changes.outputs.native }}
   android-build:
     name: Android debug build
     needs: changes
@@ -293,11 +325,11 @@ jobs:
     needs: changes
     uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@b97314c509105b6b16bf2e3d98e738200f6103b5
     with:
-      tests-required: ${{ needs.changes.outputs.tests }}
+      tests-required: ${{ needs.changes.outputs.full }}
   projection-media:
     name: Projection native media
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -328,7 +360,7 @@ jobs:
           go build -race -o "$RUNNER_TEMP/projection-media" ./cmd/projection-media
           export GUGU_TEST_MEDIA_HELPER="$RUNNER_TEMP/projection-media"
           test -x "$GUGU_TEST_CHROMIUM"
-          # One pass each: every PR runs this job again, so repeating identical inputs inside one run adds no coverage.
+          # One pass each: repeating identical inputs inside one run adds no coverage.
           go test -race -tags 'browser helper' -count=1 -timeout=5m ./...
           go vet -tags 'browser helper' ./...
           export GUGU_PROJECTION_FFMPEG
@@ -337,7 +369,7 @@ jobs:
   session-browser:
     name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     # On GitHub-hosted macOS (macos-14 and macos-15 alike) a full session-browser run turns animation,
     # IME and tab-density cases red that pass there in isolation, on Linux runners and on local Macs;
     # until that host difference is understood this project runs on Linux (87/87 green there).
@@ -407,25 +439,25 @@ jobs:
       # The vite dev server serving the renderer needs the same heap headroom as the build.
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: actions/checkout@v4
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: ./.github/actions/setup-community
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         name: Bind run-owned web resources
         run: echo "GUGU_E2E_RUN_ID=community-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_ENV"
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         uses: ./.github/actions/setup-playwright
         with:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
-      - if: needs.changes.outputs.tests == 'true'
+      - if: needs.changes.outputs.full == 'true'
         name: Run automatically discovered CI web specs
         run: pnpm exec playwright test --project=${{ matrix.playwright_project }} ${{ matrix.shard_arg }} --workers=1
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
-      - if: ${{ always() && needs.changes.outputs.tests == 'true' }}
+      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
         name: Verify local Playwright artifacts exist
         run: test -d playwright-report && test -d test-results
-      - if: ${{ always() && needs.changes.outputs.tests == 'true' }}
+      - if: ${{ always() && needs.changes.outputs.full == 'true' }}
         name: Upload Playwright report and test artifacts
         uses: actions/upload-artifact@v4
         continue-on-error: true
@@ -439,7 +471,7 @@ jobs:
   supabase-contract:
     name: Client and community database contracts
     needs: changes
-    if: needs.changes.outputs.tests == 'true'
+    if: needs.changes.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -503,8 +535,19 @@ jobs:
           test "${{ needs.policy.result }}" = success
           case "${{ needs.changes.outputs.tests }}" in
             true)
-              if [ "${{ needs.unit.result }}" != "success" ] ||
-                 [ "${{ needs.session-db.result }}" != "success" ] ||
+              if [ "${{ needs.unit.result }}" != "success" ]; then
+                exit 1
+              fi
+              ;;
+            false)
+              # Only a successful classifier may exempt docs-only test payloads.
+              case "${{ needs.unit.result }}" in success|skipped) ;; *) exit 1 ;; esac
+              ;;
+            *) exit 1 ;;
+          esac
+          case "${{ needs.changes.outputs.full }}" in
+            true)
+              if [ "${{ needs.session-db.result }}" != "success" ] ||
                  [ "${{ needs.session-browser.result }}" != "success" ] ||
                  [ "${{ needs.projection-media.result }}" != "success" ] ||
                  [ "${{ needs.web-smoke.result }}" != "success" ] || \
@@ -513,8 +556,8 @@ jobs:
               fi
               ;;
             false)
-              for result in "${{ needs.unit.result }}" "${{ needs.session-db.result }}" "${{ needs.session-browser.result }}" "${{ needs.projection-media.result }}" "${{ needs.web-smoke.result }}" "${{ needs.supabase-contract.result }}"; do
-                # Only a successful classifier may exempt docs-only test payloads.
+              for result in "${{ needs.session-db.result }}" "${{ needs.session-browser.result }}" "${{ needs.projection-media.result }}" "${{ needs.web-smoke.result }}" "${{ needs.supabase-contract.result }}"; do
+                # Only a successful classifier may leave these to workflow_dispatch and CI/toolchain PRs.
                 case "$result" in success|skipped) ;; *) exit 1 ;; esac
               done
               ;;

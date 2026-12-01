@@ -14,7 +14,7 @@ export interface ThreadMessageRow {
   seq?: number
 }
 
-export interface ThreadBootstrapOptions {
+interface ThreadBootstrapOptions {
   // 本 agent 的 gugu_user_id —— 历史里自己说过的话标注成「你」，避免 agent 误以为是别人。
   selfAgentUserId: string
   // 可选：把 sender_user_id 解析成可读名（咕咕号/昵称）。缺省直接用 id。

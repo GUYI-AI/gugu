@@ -19,7 +19,7 @@ import { selectionConversationOf } from '@shared/extensions/file-selection';
 import { fileChangesChannel } from '@shared/core/fs/fsEvents';
 import { workspaceBackend, workspaceEvents, workspaceRpc } from '../workspace-backend/workspace-backend';
 import { watchWorkspaceDirectory } from '../workspace-backend/watch-directory';
-import { parentOf } from '@/components/remoteFolderPath';
+import { parentOf } from '@/lib/remoteFolderPath';
 import { readWorkspaceFileBytes, type BegunRead } from '../workspace-backend/read-workspace-bytes';
 import { openPathWithFailureToast } from '../stores/open-file-in-file-editor';
 import { fileBaseName } from '../stores/workspace-path';

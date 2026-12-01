@@ -1,3 +1,5 @@
+import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "这一步的结果尚未确认，暂不能重试。",
@@ -578,37 +580,7 @@ export default {
         "os_permission": "系统未授权",
         "unsupported": "该设备不支持"
       },
-      "group": {
-        "sms": "短信",
-        "recordings": "录音",
-        "photos": "相册",
-        "calendar": "日历",
-        "reminders": "提醒事项",
-        "contacts": "通讯录",
-        "notes": "备忘录",
-        "mail": "邮件",
-        "messages": "信息",
-        "files_desktop": "桌面",
-        "files_documents": "文稿",
-        "files_downloads": "下载",
-        "files_other": "其他文件",
-        "files": "文件",
-        "screen": "屏幕",
-        "clipboard": "剪贴板",
-        "location": "位置",
-        "device": "设备",
-        "system": "系统",
-        "shell": "终端与自动化",
-        "notification": "通知",
-        "url": "打开链接",
-        "shortcuts": "快捷指令",
-        "notifications": "通知",
-        "alarm": "闹钟",
-        "dnd": "勿扰",
-        "timer": "计时器",
-        "health": "健康",
-        "perf": "性能读数"
-      },
+      "group": zhCNDeviceActionGroups,
       "groupDesc": {
         "calendar": "用来查看和管理这台电脑上的日历与事件。",
         "reminders": "用来查看和管理这台电脑上的提醒事项。",
@@ -633,6 +605,7 @@ export default {
       }
     },
     "cloud": {
+      "upgradeIncomplete": "云端咕咕升级未完成，请重试",
       "open": "开通你的咕咕",
       "opening": "正在开通…",
       "assistant": "你的咕咕",
@@ -899,22 +872,9 @@ export default {
     "cascadeConfirm_other": "我已了解这 {{count}} 个 Agent 会被永久删除",
     "checkingAgents": "正在检查 Agent…",
     "copied": "已复制地址",
-    "assistantPage": {
-      "title": "设备",
-      "presence": {
-        "awake": "在线"
-      },
-      "allDay": "24 小时可用",
-      "allDayHint": "全天接收消息，可随时调用",
-      "notAllDay": "非全天可用",
-      "notAllDayHint": "仅在手机上的咕咕运行时（含后台）可调用，关闭后无法调用",
-      "granted": "已授权：{{list}}",
+    "actionsPage": {
       "noneGranted": "尚未授权",
-      "readFailed": "工具清单读取失败",
-      "notCallable": "暂不可调用",
-      "reading": "正在读取…",
-      "phoneTitle": "这台手机",
-      "empty": "暂无设备。"
+      "reading": "正在读取…"
     },
     "connectors": {
       "back": "连接应用",

@@ -25,7 +25,7 @@ export function readsWholeChat(kind: ChatKind): boolean {
 }
 
 /** 一行会话的未读读数。三个字段语义不同,❌ 强求相等,❌ 在别处另算(owner 10-28、10-30)。 */
-export type ChatAttention = {
+type ChatAttention = {
   /** 这一行自己有没有未读(first_unread 不空)。 */
   news: boolean
   /** 叫到你的:群与话题只算叫到你的,私聊每一条都算;免打扰照算(桌面一个列表的红数字,#2548)。 */
@@ -35,7 +35,7 @@ export type ChatAttention = {
 }
 
 /** Personal list visibility. Hidden rows remain addressable in the full chat directory. */
-export type ConversationVisibility = Pick<ChatItem,
+type ConversationVisibility = Pick<ChatItem,
   'conversation_cleared_at' | 'conversation_hidden_at' | 'source_conversation_hidden_at' |
   'conversation_visibility_revision' | 'source_conversation_visibility_revision'>
 

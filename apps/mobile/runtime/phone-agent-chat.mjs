@@ -1,4 +1,4 @@
-import { windowResult, matchesAgentStatus } from '../../desktop/electron/mcp/list-window.mjs'
+import { windowResult, matchesAgentStatus } from '../../../packages/core/src/shared/listWindow.mjs'
 import { effectiveGroupRules, groupRulesLedgerFor, groupRulesVersion } from '../../../packages/core/src/local/agent/groupRulesDelivery.ts'
 import { uuid } from './phone-agent-store.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
@@ -9,7 +9,7 @@ const bare = (value, kind) => typeof value === 'string' ? value.replace(new RegE
 const limited = (value, fallback = 20) => { if (value === undefined) return fallback; if (!Number.isInteger(value) || value < 1 || value > 100) throw new Error('limit must be between 1 and 100'); return value }
 const listProperties = { name: { type: 'string' }, rows: { type: 'string' } }
 
-export function encodePhoneChatRows(value, messageRows = false) {
+function encodePhoneChatRows(value, messageRows = false) {
   if (Array.isArray(value)) return value.map((item) => encodePhoneChatRows(item, messageRows))
   if (!value || typeof value !== 'object') return value
   const out = {}

@@ -11,7 +11,7 @@ import type { LibraryGithubRpc } from '@/session/renderer/features/library/libra
 import type { LibraryHost } from '@/session/renderer/features/library/library-host'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { createConnectionAuthorization, type ConnectionAuthorizationIntent } from './connection-authorization'
-import './connection-copy'
+import '@/lib/connection-copy'
 import { connectionActionNoticeScope,isQuietConnectionActionFailure,reportConnectionActionFailure } from './connection-action-notice'
 import { assertConnectionApplicationAvailable } from './connection-action-guard'
 import { connectionClientForRoute,type ConnectionRoute } from '@gugu/core/cloud/connectionRouting'
@@ -92,7 +92,7 @@ export function ownerConnectionActions(base: LibraryHost, host: LibraryHost,devi
     if (!deviceId) throw new ConnectionError('device-required','CONNECTION_DEVICE_REQUIRED')
     cancel(provider)
     const generation = generations.get(provider)
-    await host.prepareAssistantAction?.()
+    await host.prepareConnectionAction?.()
     await assertApplicationAvailable(provider)
     if (!base.integrations.ownerAuthorizationBegin || !base.integrations.ownerAccounts || !base.integrations.ownerAuthorizationComplete)
       throw new ConnectionError('unsupported-device','CONNECTION_DEVICE_UNSUPPORTED')

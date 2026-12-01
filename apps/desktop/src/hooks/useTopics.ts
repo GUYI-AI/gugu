@@ -19,7 +19,7 @@ import { subscribeTopicLineChanges } from '../lib/topicLineChanges'
 const topicsLog = rendererLogger('chat/topics')
 
 
-export interface UseTopicsOfChatResult {
+interface UseTopicsOfChatResult {
   /** null until read (`loading`). */
   topics: TopicSummary[] | null
   /** 锚点卡按来源消息分组:一条来源消息可能长出多条话题,所以值是数组而非单条。null = 还没读到(哪条消息下都不画锚点卡)。 */

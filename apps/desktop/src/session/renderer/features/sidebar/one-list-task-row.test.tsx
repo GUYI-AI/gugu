@@ -17,6 +17,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: state.navigation },
   sidebarStore: { placement: { nodeById: state.nodeById } },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: state.open }));
 vi.mock('@renderer/app/screen-layout-actions', () => ({ openInWindow: state.window }));
 vi.mock('@/components/session-watch/StatusGlyph', () => ({

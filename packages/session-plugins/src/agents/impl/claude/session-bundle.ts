@@ -17,7 +17,6 @@ import type {
   SessionMaterialization,
   SessionMaterializationContext,
   SessionMcpServer,
-  SessionPromptBlocks,
 } from '@gugu/session-core/agents/plugins';
 import { extensionSkillFolderName } from '@gugu/session-core/agents/plugins';
 import { stripManagedJsonHooks } from '@gugu/session-core/agents/plugins/helpers';
@@ -27,16 +26,17 @@ import {
   assertSessionMcpStdioEnv,
   sessionMcpAuthorization,
 } from '../../helpers/session-mcp';
+import { deliveredPromptBlocks, renderPromptBlocks } from '../../helpers/session-prompt-blocks';
 
-export const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
-export const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
+const CLAUDE_GUGU_PACKAGE_ID = 'gugu-product';
+const CLAUDE_GUGU_PACKAGE_VERSION = '1.0.0';
 /**
  * 资源库 → MCP 带上的那几台(用户自己的 server,经咕咕送)单独装进这个插件,❌ 装进 `gugu-product`。
  * 工具名于是是 `mcp__plugin_mcp-library_<server>__<tool>`,和用户自己装的插件同形;装在咕咕品牌的插件里时,
  * GLM-5.3 在 Claude 终端腿上每次都把 `gugu-product_` 那一段「纠正」掉,调不到(10-18 mac1 抓包)。
  * 名字取中性的一个;用户自己装了一个同名插件的话,两份会在 Claude 里撞 —— 实测前没见过,记在这里。
  */
-export const CLAUDE_LIBRARY_PLUGIN_ID = 'mcp-library';
+const CLAUDE_LIBRARY_PLUGIN_ID = 'mcp-library';
 
 /** 这一台在 Claude 里装在哪个插件里(工具名的前缀跟着它)。 */
 const pluginIdOf = (server: SessionMcpServer): string => (server.library ? CLAUDE_LIBRARY_PLUGIN_ID : CLAUDE_GUGU_PACKAGE_ID);
@@ -385,14 +385,6 @@ export const claudeSessionBundleDescriptor = {
   },
 } satisfies SessionBundleDescriptor;
 
-function renderPromptBlocks(blocks: SessionPromptBlocks): string {
-  return (blocks.platform ?? '') + (blocks.identity ?? '');
-}
-
-function deliveredPromptBlocks(blocks: SessionPromptBlocks): (keyof SessionPromptBlocks)[] {
-  return (['platform', 'identity'] as const).filter((key) => Boolean(blocks[key]));
-}
-
 /**
  * 终端腿的系统提示载体 —— 正文落盘,argv 上**只有一条路径**。
  *
@@ -606,7 +598,7 @@ function materializeMcpEnv(bundle: SessionCapabilityBundle, env: Record<string, 
  * 调用方没给 `GUGU_HOME`(只有不经宿主的单测会这样)就不给这个变量 —— 桥接那一侧的语义是
  * 「不记跨进程」,与没有这个补丁时一样,不是换一个猜法。
  */
-export const CLAUDE_ACP_BRIDGE_STATE_DIR_ENV = 'CLAUDE_AGENT_ACP_STATE_DIR';
+const CLAUDE_ACP_BRIDGE_STATE_DIR_ENV = 'CLAUDE_AGENT_ACP_STATE_DIR';
 
 function claudeAcpBridgeStateEnv(bundle: SessionCapabilityBundle): Record<string, string> {
   const guguHome = bundle.env.GUGU_HOME?.trim();

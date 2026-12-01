@@ -24,7 +24,7 @@ type SessionRuntime = {
   spawnInFlight?: SpawnInFlight;
 };
 
-export type ExitDecision =
+type ExitDecision =
   | { kind: 'stale' }
   | { kind: 'stopped' }
   | { kind: 'failed' }

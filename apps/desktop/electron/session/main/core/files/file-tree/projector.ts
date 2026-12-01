@@ -26,7 +26,7 @@ type ProjectionSubscription = {
   version: number;
 };
 
-export type FileTreeProjectionPush = {
+type FileTreeProjectionPush = {
   subscriptionId: string;
   version: number;
   scopes: FileTreeProjectionScope[];

@@ -45,9 +45,9 @@ import {
 } from './sessionpage-project-groups'
 
 /** 并进来之前这个 agent 在名册里钉着哪个群(没有群 = '')。撤销靠它把 agent 钉回去,项目也回到那个群。 */
-export const GROUP_BEFORE_BIND_CACHE_KEY = 'sessionpage_group_chat_before_bind'
+const GROUP_BEFORE_BIND_CACHE_KEY = 'sessionpage_group_chat_before_bind'
 
-export interface SessionpageProjectGroupHostDeps {
+interface SessionpageProjectGroupHostDeps {
   getAuth: () => Promise<{ accessToken: string; userId: string } | null>
   env?: NodeJS.ProcessEnv
 }
