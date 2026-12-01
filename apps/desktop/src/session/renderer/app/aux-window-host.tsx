@@ -3,7 +3,6 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { ArrowLeft } from '@/lib/icons';
 import { readRendererPlatform } from '@/lib/window-chrome';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
@@ -17,7 +16,6 @@ import { messageForUser } from '@/lib/userFacingError';
 import { useAppPageTab } from '@renderer/features/extensions/extension-tab-provider';
 import { Unknown } from '@/components/ui/Unknown';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { sessionView } from '@renderer/features/sessions/view';
 import { WindowTabPane, WindowTabPaneContent } from '@renderer/features/sessions/view/window-tab-pane';
 import { readChatSummary } from '@/lib/chatSummariesBridge';
@@ -28,20 +26,19 @@ import { installGuestPress } from '@/lib/guest-press';
 import { ShellTitlebarDragRegion } from '@renderer/lib/components/titlebar/shell-titlebar';
 import { rpc } from '@renderer/lib/ipc';
 import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { log } from '@renderer/utils/logger';
 import { setAuxLayer } from './aux-layers';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { AUX_WINDOW_TRAFFIC_LIGHTS_PX, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
-import { putBackFromWindow, windowClosed, windowFocused } from './screen-layout-actions';
+import { windowClosed, windowFocused } from './screen-layout-actions';
 
 /**
  * 单独成窗的那几扇窗(spec session-page「一屏几块」,照 VS Code 的浮动编辑器窗口):同一个渲染进程开一扇同源空白窗,
  * 把那块的界面直接画进去 —— 数据、会话、终端都是同一份,只是画在另一扇窗里。挂在会话页的根上(和 App 的页同层),
  * 不在 Workspace 里:那棵树会因为对话页「新建 Agent」整棵换掉,窗里的东西不该跟着没了。
  *
- * 搬进窗、放回来各重建一次界面:终端接回同一个进程、记录不丢;浏览器页签、App 的页会重新载入(网页换了窗口必然如此)。
+ * 搬进窗、关窗回来各重建一次界面:终端接回同一个进程、记录不丢;浏览器页签、App 的页会重新载入(网页换了窗口必然如此)。
  */
 export const AuxWindowHost = observer(function AuxWindowHost() {
   return (
@@ -218,42 +215,17 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
   );
 });
 
-/** 窗里那枚「放回咕咕」:回到主窗这屏(照原型窗口标题栏上那颗)。 */
-export function PutBackButton({ windowId }: { windowId: string }) {
-  const { translate } = useSessionMessages();
-  const label = translate('screen.putBack');
-  return (
-    <button
-      type="button"
-      title={label}
-      data-put-back=""
-      className="flex h-6 items-center gap-1 rounded-md px-2 text-xs text-foreground-muted hover:bg-row-hover hover:text-foreground"
-      onClick={() => putBackFromWindow(windowId)}
-    >
-      <ArrowLeft className="size-3.5" />
-      {label}
-    </button>
-  );
-}
-
 /** mac 上窗的页签条左端让开红绿灯;别的平台标题栏是系统自己那一行,页签条不用让。 */
 export const auxLeadingReserve = (): number => (readRendererPlatform() === 'mac' ? AUX_WINDOW_TRAFFIC_LIGHTS_PX : 0);
 
-/** 窗里的 App:顶上一条页签条(只有它一枚,右端「放回咕咕」),下面是它的页。 */
+/** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {
   const { contribution, label, tooltip, unknown, failed, retry } = useAppPageTab(extensionSurfaceStore.said(null, `window:${windowId}`), tabKind);
   const focused = auxWindows.focusedWindowId === windowId;
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background text-foreground" data-aux-window={windowId}>
       <ShellTitlebarDragRegion />
-      <TabStripShell
-        leadingReservePx={auxLeadingReserve()}
-        actionsSlot={
-          <TabBarActionRow>
-            <PutBackButton windowId={windowId} />
-          </TabBarActionRow>
-        }
-      >
+      <TabStripShell leadingReservePx={auxLeadingReserve()}>
         <TabSlot data-app-window-tab={tabKind}>
           <TabChip
             isActive
@@ -280,7 +252,7 @@ const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowI
 
 /**
  * App 在窗里的那张页。主窗那层的页摆不到另一扇窗里(它按主窗里一格的位置浮在上面),网页也不能挪窗不重载 ——
- * 所以窗里另开一张,主窗那张(此刻没有谁要它)收掉:同一时刻仍只有一张在跑。放回去时这张关掉,主窗那层再开一张。
+ * 所以窗里另开一张,主窗那张(此刻没有谁要它)收掉:同一时刻仍只有一张在跑。关窗时这张关掉,主窗那层再开一张。
  */
 function AuxExtensionSurface({ windowId, tabKind, extensionId }: { windowId: string; tabKind: string; extensionId: string }) {
   const [surface, setSurface] = useState<{ partition: string; entryUrl: string } | null>(null);

@@ -9,7 +9,7 @@ import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { directoryDevices, directoryRows, liveDeviceSessions } from '@/session/shared/remote-sessions/session-directory'
 import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
 import { desktopIpc } from '@/platform/desktopIpc'
-import { installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt } from '@/lib/ownedAgentConversation'
+import { installOwnedAgentEntry, isOwnedAgent, ownedAgentConversation, type OwnedAgentOpenReceipt, type OwnedAgentPlace } from '@/lib/ownedAgentConversation'
 import { parseSessionpageAgentContext } from '@/lib/sessionpageAgentProjection'
 import { openTarget, type SenderFile } from '@/lib/guguLinks'
 import { notify } from '@/lib/notices'
@@ -35,7 +35,7 @@ async function openFileInTask(target: Awaited<ReturnType<typeof ownedAgentConver
 /** Ownership is checked before looking up a private timeline. An async open cannot cross an account switch. */
 export function useOwnedAgentConversationEntry(input: {
   ownerId: string; chats: () => readonly ChatItem[]; contacts: () => readonly ContactUser[]; mobile: boolean; onOpen: () => void
-}): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, beside?: boolean) => boolean {
+}): (chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace) => boolean {
   // Read at open time: subscribing here re-rendered the whole shell on every draft write and identity update.
   const readChats = useChatStoreReader()
   // The account IM repository already retains canonical ownership. Cold offline
@@ -47,8 +47,9 @@ export function useOwnedAgentConversationEntry(input: {
   const generation = useRef(0)
   const cancelGroupRequest = useRef<GroupParticipantRequest | undefined>(undefined)
   useEffect(() => () => { ++generation.current; cancelGroupRequest.current?.() }, [input.ownerId])
-  // `beside`: a Ctrl/Cmd-click on its link: the agent's task opens beside what the screen view shows (the session's beside path).
-  const open = useCallback((chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, beside = false) => {
+  // `place`: a Ctrl/Cmd-click opens the agent's task beside what the screen view shows (the session's beside path); a
+  // double-click on its row opens it in a window of its own (the session row's 在新窗口打开, openInWindow).
+  const open = useCallback((chatId: string | undefined, peerId?: string, draft?: string | NativeComposerDraft, sourceChatId?: string, purpose?: 'resource', receipt?: OwnedAgentOpenReceipt, file?: SenderFile, place?: OwnedAgentPlace) => {
     const state = current.current
     const asked = ++generation.current
     cancelGroupRequest.current?.()
@@ -76,8 +77,8 @@ export function useOwnedAgentConversationEntry(input: {
       // The phone task is a pushed layer. Keep its IM opener selected underneath
       // so Back returns there instead of exposing an empty agent DM.
       if (!sourceChatId && !state.mobile) {
-        if (chatId && !beside) store.setActiveChatId(chatId)
-        state.onOpen()
+        if (chatId && !place) store.setActiveChatId(chatId)
+        if (place !== 'window') state.onOpen()
       }
       let groupParticipantRequestId: string | undefined
       if (sourceChatId && !state.mobile) {
@@ -88,7 +89,12 @@ export function useOwnedAgentConversationEntry(input: {
         groupParticipantRequestId = cancelGroupRequest.current.requestId
       }
       const requestArgs: [] | [string] = groupParticipantRequestId ? [groupParticipantRequestId] : []
-      if (text || carried.length) {
+      if (place === 'window') {
+        const [{ machineCodec }, { openInWindow }] = await Promise.all([import('@renderer/lib/machine-routing'), import('@renderer/app/screen-layout-actions')])
+        openInWindow(target.kind === 'local'
+          ? { kind: 'session', projectId: target.projectId, sessionId: target.sessionId }
+          : { kind: 'session', projectId: machineCodec(target.deviceId).inbound(target.session.projectId), sessionId: target.session.conversationId })
+      } else if (text || carried.length) {
         const row = target.kind === 'remote' ? target : { session: { conversationId: target.sessionId, projectId: target.projectId } as import('@gugu/session-core/session-record/contract').SessionpageSessionSummary }
         await composeTaskDraft(row, text, state.mobile, carried.map(one => one.file), ...requestArgs)
         if (chatId && asked === generation.current && current.current.ownerId === state.ownerId) {
@@ -102,7 +108,7 @@ export function useOwnedAgentConversationEntry(input: {
       } else {
         await openTarget({ ...(target.kind === 'local'
           ? { kind: 'session', sessionId: target.sessionId, projectId: target.projectId }
-          : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }), ...(beside ? { beside: true } : {}) }, ...requestArgs)
+          : { kind: 'session', sessionId: target.session.conversationId, projectId: target.session.projectId, deviceId: target.deviceId }), ...(place === 'beside' ? { beside: true } : {}) }, ...requestArgs)
         if (file) await openFileInTask(target, file, !!sourceChatId)
       }
       if (!state.mobile && asked === generation.current && current.current.ownerId === state.ownerId) {

@@ -11,12 +11,14 @@ const state = vi.hoisted(() => ({
   nodeById: new Map([['pty-1', { item: { title: 'Fix the build', time: Date.parse('2026-11-10T09:00:00Z'), presentation: { tone: 'running' } } }]]),
   navigation: { currentViewId: 'session', viewParamsStore: { session: { projectId: 'workspace', sessionId: 'pty-1' } } as Record<string, unknown> },
   open: vi.fn(),
+  window: vi.fn(),
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: state.navigation },
   sidebarStore: { placement: { nodeById: state.nodeById } },
 }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: state.open }));
+vi.mock('@renderer/app/screen-layout-actions', () => ({ openInWindow: state.window }));
 vi.mock('@/components/session-watch/StatusGlyph', () => ({
   SessionAvatar: ({ sessionId, presentation }: { sessionId: string; presentation: { tone: string } | null }) => (
     <span data-avatar={sessionId} data-tone={presentation?.tone} />
@@ -29,6 +31,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   state.open.mockClear();
+  state.window.mockClear();
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -55,6 +58,18 @@ it('a click opens the task; a ⌘ click opens it the same way (the one list does
   await act(async () => row.click());
   await act(async () => { row.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })); });
   expect(state.open.mock.calls).toEqual([['workspace', 'pty-1'], ['workspace', 'pty-1']]);
+});
+
+it('a double-click opens the task in a window of its own (its menu\'s 在新窗口打开); the two clicks before it opened it as usual', async () => {
+  await act(async () => root.render(<OneListTaskRow projectId="workspace" sessionId="pty-1" />));
+  const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
+  await act(async () => {
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
+  });
+  expect(state.open.mock.calls).toEqual([['workspace', 'pty-1'], ['workspace', 'pty-1']]);
+  expect(state.window.mock.calls).toEqual([[{ kind: 'session', projectId: 'workspace', sessionId: 'pty-1' }]]);
 });
 
 it('draws nothing once the sidebar no longer holds the session', async () => {

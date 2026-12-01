@@ -9,7 +9,7 @@ export type ScreenBlockPlace = {
   blockId: string | null;
   focused: boolean;
   multi: boolean;
-  /** 在单独的窗里:那扇窗的 id(页签条就是标题栏,右端是「放回咕咕」)。 */
+  /** 在单独的窗里:那扇窗的 id(页签条就是标题栏;回主窗 = 关掉这扇窗)。 */
   windowId?: string;
 };
 
