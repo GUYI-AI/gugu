@@ -69,6 +69,7 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
 export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
+import { extensionSurfaceBindings as bindings } from './extension-surface-bindings';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**
@@ -93,7 +94,6 @@ type BindingChange = { previousWorkspace: string | null };
 /** The session a surface works in: its workspace's, when that is a session's working copy. */
 const sessionOfBinding = (binding: Pick<SurfaceBinding, 'workspace'>): string | null => workspaceSession(binding);
 const bindingChanges = new Map<number, BindingChange>();
-const bindings = new Map<number, SurfaceBinding>();
 /** The agent a page is worked as (a bare uuid; the operator names it `user:<uuid>`), or null when the person works it. */
 const agentOf = (binding: Pick<SurfaceBinding, 'operator'>): string | null => binding.operator.kind === 'agent' ? binding.operator.id.replace(/^user:/, '') : null;
 function closeNativePageResources(pageId: number): void {
@@ -1080,18 +1080,6 @@ export function updateExtensionSurfaceLayout(
 
 function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
   return metrics;
-}
-
-/** Native embedding uses only the host's live binding and host-measured surface bounds. */
-export function extensionPagePresentation(caller: BridgeCaller) {
-  const binding = bindings.get(caller.pageId);
-  const contents = webContents.fromId(caller.pageId);
-  if (caller.kind !== 'page' || !binding || caller.binding !== binding || !contents || contents.isDestroyed()
-    || binding.extensionId !== caller.extensionId || !workspaceSession(binding) || binding.embedderId === null
-    || !Number.isFinite(binding.metrics.x) || !Number.isFinite(binding.metrics.y)) throw new Error('The App has no current native task surface');
-  const embedder = webContents.fromId(binding.embedderId);
-  if (!embedder || embedder.isDestroyed()) throw new Error('The App host window closed');
-  return { embedder, metrics: binding.metrics, scale: contents.getZoomFactor() / embedder.getZoomFactor() };
 }
 
 /** Only the owning native container updates its own App document. */
