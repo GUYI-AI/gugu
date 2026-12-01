@@ -1,5 +1,5 @@
 import { useLocale } from '@/i18n'
-import type { ConnectionMetadataStore } from '../connections/connection-metadata'
+import type { ConnectionMetadataStore } from '@/lib/connection-metadata'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
 import { useAssistantIntegrationDetail } from './assistant-panel-reads'
 

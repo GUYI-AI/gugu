@@ -1,5 +1,5 @@
 import { observable, runInAction } from 'mobx';
-import { joinPath } from '@/components/remoteFolderPath';
+import { joinPath } from '@/lib/remoteFolderPath';
 import type { SampleProjectState } from '@/lib/sampleProject';
 
 /**

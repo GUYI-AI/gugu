@@ -1,8 +1,8 @@
-import { connectionMetadataCollection, type ConnectionMetadataStore } from './connection-metadata'
+import { connectionMetadataCollection, type ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { builtinConnectionCatalog } from './builtin-connection-catalog'
 import { connectionMetadataView } from './connection-metadata-view'
 import { parseAssistantPanelIntegrations } from '../assistant/assistant-panel-integrations'
-import type { ConnectionMetadataSnapshot } from './connection-metadata'
+import type { ConnectionMetadataSnapshot } from '@/lib/connection-metadata'
 
 export const CONNECTIONS_CHANGED = 'gugu:connections-changed'
 

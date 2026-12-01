@@ -1,6 +1,6 @@
 import { notify } from '@/lib/notices'
 import { i18n } from '@/i18n'
-import '@/components/connections/connection-copy'
+import '@/lib/connection-copy'
 import { platform } from '@/platform';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';

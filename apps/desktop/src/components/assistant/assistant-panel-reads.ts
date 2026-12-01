@@ -2,7 +2,7 @@ import { isAssistantPanelReadRetryable, withAssistantPanelReadDeadline } from '@
 import { replica, useReplica, type Reading } from '@/lib/replica'
 import { assistantPanelBodies } from '@/lib/assistantPanelBodies'
 import type { IntegrationMetadata } from '@/session/renderer/features/integrations/integrations-provider'
-import { connectionMetadataKey, type ConnectionMetadataStore } from '../connections/connection-metadata'
+import { connectionMetadataKey, type ConnectionMetadataStore } from '@/lib/connection-metadata'
 import { CONNECTIONS_CHANGED, peekOwnerConnectionMetadata, readOwnerConnectionMetadata } from '../connections/owner-connection-metadata'
 import { peekAssistantPanelIntegration, peekAssistantPanelIntegrations, readAssistantPanelIntegration, readAssistantPanelIntegrations } from './assistant-panel-integrations'
 import { onAssistantPanelChanged } from './assistant-panel-replica'
