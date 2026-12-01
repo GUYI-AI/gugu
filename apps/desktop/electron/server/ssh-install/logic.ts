@@ -250,17 +250,23 @@ export function isSafeSshOptionList(options: readonly unknown[]): boolean {
     const value = options[i + 1]
     if (typeof value !== 'string' || CONTROL_RE.test(value) || !value) return false
     i += 1
-    if (flag === '-i') {
-      if (value.startsWith('-')) return false
-    } else if (flag === '-J') {
-      if (!JUMP_RE.test(value)) return false
-    } else if (flag === '-o') {
-      const key = value.match(/^([A-Za-z]+)=/)?.[1]
-      const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
-      if (!known || known !== key || key === 'Port' || key === 'User') return false
-    } else {
-      return false
-    }
+    if (!isSafeSshOptionValue(flag, value)) return false
+  }
+  return true
+}
+
+/** isSafeSshOptionList 的一对:`-i` / `-J` / `-o` 后面的值收不收;别的选项一律不收。 */
+function isSafeSshOptionValue(flag: string, value: string): boolean {
+  if (flag === '-i') {
+    if (value.startsWith('-')) return false
+  } else if (flag === '-J') {
+    if (!JUMP_RE.test(value)) return false
+  } else if (flag === '-o') {
+    const key = value.match(/^([A-Za-z]+)=/)?.[1]
+    const known = key ? SAFE_OPTION_KEYS.get(key.toLowerCase()) : undefined
+    if (!known || known !== key || key === 'Port' || key === 'User') return false
+  } else {
+    return false
   }
   return true
 }
