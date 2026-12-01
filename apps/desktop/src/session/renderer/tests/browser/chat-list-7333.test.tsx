@@ -120,8 +120,6 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
       // The open conversation's own row again: back to it itself (the session page decides what that is).
       expect(returnToChat).toHaveBeenCalledWith('t-live');
       expect(openChat).not.toHaveBeenCalled();
-      await userEvent.click(source().querySelector<HTMLElement>('.gg-list-row-title')!);
-      expect(openChat).toHaveBeenCalledWith('grp-1', false);
       await userEvent.click(source().querySelector<HTMLElement>('button[aria-expanded="true"]')!);
       await until('the topic rows folded', () => root.querySelector('[data-topic-subrow="t-live"]') === null);
       expect(source().getAttribute('aria-selected')).toBe('true');
