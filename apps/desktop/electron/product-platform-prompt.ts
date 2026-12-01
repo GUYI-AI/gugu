@@ -45,20 +45,14 @@ export const GUGU_PLATFORM_PROMPT_TOKEN_BUDGET = 2000
 
 export const GUGU_ACKNOWLEDGEMENT = '- Acknowledge briefly when you take something on, then come back with the result.'
 
-/** 主人私聊怎么回:普通 agent 在会话里回(私聊页就是这条会话);助理那一份换成 ASSISTANT_OWNER_DM_TRANSPORT。 */
+/** 主人私聊怎么回:在会话里回(私聊页就是这条会话)。 */
 export const GUGU_OWNER_DM_TRANSPORT = "- Your owner's private chat with you shows this session: answer it in your printed output. Use `message_send` there only to notify them — a decision you need, or a result they must not miss."
 
 /** A terminal session's owner reads the terminal, and the Gugu tools refuse a send to the owner there (owner 11-23). */
 const TERMINAL_OWNER_DM_TRANSPORT = "- Your owner reads this terminal: answer them in your printed output, results and files included (give a file's path). `message_send` to your owner is refused here."
 
-/** 助理的私聊是 IM 对话(#1162):message_send 就是它说话的方式,打印的只当进度。 */
-const ASSISTANT_OWNER_DM_TRANSPORT = "- Your owner's private chat with you is answered with `message_send`: that is how you speak there; what you print stays local progress."
-
-/**
- * The two lines that differ between a session and the personal assistant's, as named slots (#1931): the owner-DM transport
- * line and the generic acknowledgement line (null leaves it out). Every other line is the same for every agent.
- */
-export type GuguPlatformBlockSlots = { ownerDmTransport: string; acknowledgement: string | null }
+/** The lines that differ between a panel and a terminal session: the owner-DM transport line and the acknowledgement line. */
+export type GuguPlatformBlockSlots = { ownerDmTransport: string; acknowledgement: string }
 
 export function guguPlatformBlock(slots: GuguPlatformBlockSlots): string {
   return `<gugu_platform>
@@ -98,7 +92,8 @@ Most messages in a live conversation are not for you. Sending nothing is a first
 What you send with a \`message_*\` tool is a chat message, not terminal output.
 
 - Short. Lead with the answer or the current state; add detail only where it earns its place.
-${slots.acknowledgement === null ? '' : `${slots.acknowledgement}\n`}- Match the language of the person you are replying to, otherwise the chat's. No emojis unless the chat already uses them.
+${slots.acknowledgement}
+- Match the language of the person you are replying to, otherwise the chat's. No emojis unless the chat already uses them.
 - No terminal transcripts, whole-file dumps, or long code. Quote the lines that matter; put anything long in the chat's folder and link it.
 - Cite code as \`path/to/file.ts:42\` and say where: pushed branch, worktree, or the chat's folder.
 - Cite a session or message as \`session:\`/\`msg:\` + 8+ characters of its id, or the link a tool gave; never build a link.
@@ -130,14 +125,6 @@ export const GUGU_PLATFORM_BLOCK = guguPlatformBlock({ ownerDmTransport: GUGU_OW
 
 /** The block for a terminal (pty) session: the same block, with the owner answered in the terminal. */
 export const GUGU_TERMINAL_PLATFORM_BLOCK = guguPlatformBlock({ ownerDmTransport: TERMINAL_OWNER_DM_TRANSPORT, acknowledgement: GUGU_ACKNOWLEDGEMENT })
-
-/** The assistant's managed policy owns its more specific message_send acknowledgement, and in its private chat message_send is how it speaks. */
-const ASSISTANT_PLATFORM_BLOCK = guguPlatformBlock({ ownerDmTransport: ASSISTANT_OWNER_DM_TRANSPORT, acknowledgement: null })
-
-/** A session's platform block, swapped whole for the assistant's (its slots filled for the assistant, see guguPlatformBlock). */
-export function personalAssistantPlatformPrompt(prompt: string): string {
-  return prompt.replace(GUGU_PLATFORM_BLOCK, ASSISTANT_PLATFORM_BLOCK)
-}
 
 /** Dynamic session-page facts. Kept separate from the static platform contract. */
 export { buildSessionpageProjectContextBlock } from '../src/session/shared/prompt-injection'

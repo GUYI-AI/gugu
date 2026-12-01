@@ -533,6 +533,16 @@ export function setSessionIntegrationSkillBridge(bridge: (() => Promise<Extensio
   sessionIntegrationSkillBridge = bridge
 }
 
+/**
+ * #1800 资源库 → 技能:这条会话那一家会多拿到的用户技能(开着的、它自己还没有同名的),与 App、CLI 的技能同一条路进会话。
+ * 宿主注册;读不出来只让它们缺席、在日志里说出来,❌ 把会话拖死。`selectionFrom` 同 `libraryFrom`。
+ */
+let sessionLibrarySkillBridge: ((sessionId: string) => Promise<ExtensionSkill[]>) | null = null
+
+export function setSessionLibrarySkillBridge(bridge: ((sessionId: string) => Promise<ExtensionSkill[]>) | null): void {
+  sessionLibrarySkillBridge = bridge
+}
+
 /** Host-owned search; availability is read after the platform injector has finished. */
 let sessionWebSearchBridge: ((sessionId: string) => import('./mcp/gugu-web-search-tool').SessionWebSearch) | null = null
 
@@ -562,6 +572,12 @@ export async function buildSessionBundle(
     ? await sessionExtensionBridge({ grantKey: deps.socialBridgeDeps.grantKey, subjectId: deps.agentUserId, ...(agentId ? { agentId } : {}), ...(deps.extensionTools ? { extensionTools: deps.extensionTools } : {}) })
     : { servers: [], skills: [], apps: [], origins: [] }
   const integrationSkills = sessionIntegrationSkillBridge ? await sessionIntegrationSkillBridge() : []
+  const librarySkills = sessionLibrarySkillBridge && agentId
+    ? await sessionLibrarySkillBridge(deps.libraryFrom ?? agentId).catch((error: unknown) => {
+      createLogger('capability-bundle').warn({ error: (error as Error).message }, 'library skills left out of the session')
+      return []
+    })
+    : []
   const bootstrap = buildSessionBootstrapBundle(await withSessionContextThreshold(deps))
   const taken = [...bootstrap.mcpServers, ...socialBridge, ...integrations, ...extensions.servers]
   // 密钥(env 值、Authorization)与用户自己的那批同一种转换:换成 GUGU_SESSION_MCP_ENV_* 引用,值随 env 走。
@@ -578,7 +594,7 @@ export async function buildSessionBundle(
   return {
     ...bootstrap,
     env: { ...bootstrap.env, ...library.env },
-    extensionSkills: [...extensions.skills, ...integrationSkills],
+    extensionSkills: [...extensions.skills, ...integrationSkills, ...librarySkills],
     extensionApps: extensions.apps,
     guguToolsOff: await guguToolsOff(),
     extensionServerOrigins: extensions.origins,
@@ -1226,7 +1242,7 @@ export function guguAppsBlock(apps: readonly ExtensionAgentApp[], skills: readon
   }
   if (skills.length > 0) {
     const lines = skills.map(skillLine)
-    parts.push(['Skills from Apps installed in Gugu. When a task matches one, read its SKILL.md first and follow it.', ...lines].join('\n'))
+    parts.push(["Skills in Gugu (from installed Apps and the person's skill library). When a task matches one, read its SKILL.md first and follow it.", ...lines].join('\n'))
   }
   if (!off.includes('apps')) parts.push(GUGU_APPS_SEARCH_LINE)
   if (parts.length === 0) return ''

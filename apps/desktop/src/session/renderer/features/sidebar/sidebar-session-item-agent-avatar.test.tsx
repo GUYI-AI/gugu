@@ -18,7 +18,6 @@ vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
 }));
 vi.mock('@/lib/avatarIdentity', () => ({
   useAvatarIdentity: (id: string) => (id ? { id, type: 'agent', display_name: '定价页搭建', avatar: null, created_at: null } : null),
-  useIsAssistantAvatar: () => false,
 }));
 vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/components/chat/useAgentsOnCloudComputer', () => ({ useShownAgentStatus: () => ({ presentation: () => state.presentation }) }));

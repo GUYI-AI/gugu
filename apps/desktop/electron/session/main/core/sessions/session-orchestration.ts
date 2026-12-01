@@ -1313,7 +1313,7 @@ async function spawnModelSelection(
 async function newSessionModel(provider: AgentProviderId, transport: SessionRuntime): Promise<string | undefined> {
   const [{ createModels }, { defaultCreateModel }] = await Promise.all([
     import('../session-timeline/create-session'),
-    import('../../../../../src/lib/createModelDefault'),
+    import('../../../../../shared/create-model-default'),
   ]);
   const models = await createModels({ harness: provider, sessionView: transport === 'pty' ? 'code' : 'general' });
   return (models.ok ? defaultCreateModel(models.value) : null) ?? undefined;

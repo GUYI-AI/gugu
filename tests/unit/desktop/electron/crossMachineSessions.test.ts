@@ -18,8 +18,6 @@ import {
   type CrossMachineDeps,
 } from '../../../../apps/desktop/electron/cross-machine-sessions'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '../../../../packages/core/src/cloud/deviceRpcRequester'
-import { createDeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
-import { assistantStartupIndex } from '../../../../apps/desktop/electron/sessionpage/assistant-startup-index'
 import { registerRPCRouter } from '../../../../apps/desktop/src/session/shared/lib/ipc/rpc'
 import { agentSessionController, setAgentSessionHost } from '../../../../apps/desktop/electron/session/main/core/sessions/agent-session-controller'
 
@@ -146,27 +144,6 @@ describe('reaching another machine', () => {
     old.is_online = true
     await xm.call('old', CALLER, { action: 'get', session_id: 'old-task' })
     expect(actions(call)).toEqual([['old', 'get']])
-  })
-
-  it('does not reintroduce an orphan in the assistant startup index union of session and native discovery', async () => {
-    const rows = [device('dev-a', 'this box', true),
-      { ...device('old', 'old configuration', false), machine_id: 'hardware' },
-      { ...device('new', 'online configuration', true), machine_id: 'hardware' }]
-    const { xm } = makeCrossMachine(undefined, { listDevices: async () => rows })
-    const native = createDeviceActionCaller({
-      listDevices: async () => rows.map(row => ({ device_id: row.device_id, machine_id: row.machine_id, label: row.label,
-        platform: row.platform, online: row.is_online, last_seen_at: row.last_seen_at, this_machine: row.device_id === 'dev-a' })),
-      rpc: async () => ({ result: null }),
-    })
-    const index = await assistantStartupIndex({ accountId: async () => 'owner', run: async action => {
-      if (action.action === 'devices') return xm.listDeviceRows()
-      if (action.action === 'device_actions') return { devices: await native.describe() }
-      if (action.action === 'project_list') return []
-      throw new Error(`Unexpected action ${action.action}`)
-    } })
-    const records = index.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
-    expect(records.flatMap(record => record.device_id ? [record.device_id] : [])).toEqual(['device:dev-a', 'device:new'])
-    expect(index).not.toContain('device:old')
   })
 
   it('advertises a phone task runtime even without native file actions', async () => {

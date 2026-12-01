@@ -1,5 +1,5 @@
-import { isAccountClosureV2ErrorCode } from './accountClosureV2'
-import type { AccountClosureV2ErrorCode, AccountClosureV2Confirmation, AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from './accountClosureV2'
+import { isAccountClosureV2ErrorCode } from '../../shared/account-closure-v2'
+import type { AccountClosureV2ErrorCode, AccountClosureV2Confirmation, AccountClosureV2Native, AccountClosureV2Policy, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
 
 export type AccountClosureV2PolicyRead = { status: 'unread' } | { status: 'known'; value: AccountClosureV2Policy } | { status: 'failed'; code: string }
 export interface AccountClosureV2FlowState {

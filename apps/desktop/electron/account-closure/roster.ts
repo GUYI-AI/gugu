@@ -1,6 +1,6 @@
 import { removeAgents } from '@gugu/core/local/state/agents'
 import { agentOwnerUserId } from '@gugu/core/local/state/agentOwner'
-import type { AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureScope } from '../../shared/account-closure'
 import { scopeOf } from './receipts'
 
 /** Internal local-data step, after the native service has checked its captured

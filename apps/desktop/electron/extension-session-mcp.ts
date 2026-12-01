@@ -1,6 +1,6 @@
-import { existsSync, readdirSync, readFileSync, type Dirent } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import { parse as parseYaml } from 'yaml'
+import { readSkillFolders } from './session/main/core/agents/skill-folders'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { AcpMcpServer } from './acp-engine-utils'
 import type { ExtensionProgram } from './session/main/core/extensions/extension-programs'
@@ -61,56 +61,14 @@ export interface ExtensionSessionMcp {
   origins: { name: string; extensionId: string }[]
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/
-
 /**
- * A frontmatter field read as YAML: a skill's description is often a folded block (`description: >-` and the lines
- * under it), and line by line it read as the two characters `>-` (抽卡台's skill, #6387 A/B 10-10).
- */
-function frontmatterField(front: Record<string, unknown>, key: string): string | undefined {
-  const value = front[key]
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined
-}
-
-/**
- * The skills in one extension's skills folder: every `<folder>/SKILL.md`, with the `name` and
- * `description` from its frontmatter — the two things an agent reads before deciding to open
- * the rest. A skill without a description fails loudly: listed without one, it is a title
- * nobody can judge.
- *
- * Each skill is read on its own: one that cannot be read is left out and said, with its App and
- * its SKILL.md, and its siblings are kept (skill 注入核查 10-14: a frontmatter YAML could not
- * parse, the whole App's skills went with it — the good one too — and the log named no App).
- * A skills folder that cannot be read (missing, or a file: `"skills": "SKILL.md"`) is said the
- * same way, once for the App. Nothing here throws: app_install, app_check and every session
- * opening call it, and none of them may fail over an App's skills.
+ * The skills in one extension's skills folder, read by the one skills-folder reader (`readSkillFolders`). Nothing here
+ * throws: app_install, app_check and every session opening call it, and none of them may fail over an App's skills.
+ * Each problem is said with its App.
  */
 export function readExtensionSkills(extensionId: string, skillsDir: string, onProblem: (message: string) => void): ExtensionSkill[] {
-  const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).trimEnd()
-  let entries: Dirent[]
-  try {
-    entries = readdirSync(skillsDir, { withFileTypes: true })
-  } catch (error) {
-    onProblem(`extension ${extensionId}: skills folder cannot be read (${skillsDir}): ${said(error)}`)
-    return []
-  }
-  const skills: ExtensionSkill[] = []
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue
-    const dir = join(skillsDir, entry.name)
-    const file = join(dir, 'SKILL.md')
-    if (!existsSync(file)) continue
-    try {
-      const parsed: unknown = parseYaml(FRONTMATTER.exec(readFileSync(file, 'utf8'))?.[1] ?? '')
-      const front = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
-      const description = frontmatterField(front, 'description')
-      if (!description) throw new Error('its frontmatter has no description')
-      skills.push({ extensionId, name: frontmatterField(front, 'name') ?? entry.name, description, dir })
-    } catch (error) {
-      onProblem(`extension ${extensionId}: skill ${entry.name} left out of the session (${file}): ${said(error)}`)
-    }
-  }
-  return skills
+  return readSkillFolders(skillsDir, (message) => onProblem(`extension ${extensionId}: ${message}`))
+    .map((skill) => ({ extensionId, ...skill }))
 }
 
 /** The name an agent sees the server under — its tools read `mcp__<name>__<tool>`. */

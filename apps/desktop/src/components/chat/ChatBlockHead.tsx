@@ -37,7 +37,6 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
           isAgent={isAgent}
           variant={room ? 'group' : 'default'}
           size={16}
-          still
         /></span>
         <span className="min-w-0 truncate">{name}</span>
       </Popover.Trigger>

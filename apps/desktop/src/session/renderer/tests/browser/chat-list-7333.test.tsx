@@ -107,7 +107,8 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
   // topic rows are folded away (nothing else on screen says where the open conversation lives).
   it('sidebar: a topic row opens the topic itself; the open topic lights its row, and its source row once the topics fold', async () => {
     const openChat = vi.fn();
-    installSessionViewRequestBridge(window, { openChat });
+    const returnToChat = vi.fn();
+    installSessionViewRequestBridge(window, { openChat, returnToChat });
     try {
       publishSidebarChatView({ focusedChatId: 't-live', groups: [] });
       const root = await renderList('t-live', vi.fn(), false, null, 'sidebar');
@@ -116,7 +117,9 @@ describe('the IM chat list in the master\'s roles (#7333)', () => {
       expect(root.querySelector('[data-topic-subrow="t-live"]')?.getAttribute('aria-selected')).toBe('true');
       expect(source().getAttribute('aria-selected')).toBe('false');
       await userEvent.click(root.querySelector<HTMLElement>('[data-topic-subrow="t-live"]')!);
-      expect(openChat).toHaveBeenCalledWith('t-live', false);
+      // The open conversation's own row again: back to it itself (the session page decides what that is).
+      expect(returnToChat).toHaveBeenCalledWith('t-live');
+      expect(openChat).not.toHaveBeenCalled();
       await userEvent.click(source().querySelector<HTMLElement>('button[aria-expanded="true"]')!);
       await until('the topic rows folded', () => root.querySelector('[data-topic-subrow="t-live"]') === null);
       expect(source().getAttribute('aria-selected')).toBe('true');

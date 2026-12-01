@@ -24,7 +24,7 @@ import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
 import { frpcConfig, killStaleFrpc, startFrpc, type FrpcRunner } from './frpc-runner'
 import { buildEnsureMasterArgs, buildMuxControlArgs, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
-import type { TunnelProblem, TunnelState } from '../../src/lib/tunnelMachines'
+import type { TunnelProblem, TunnelState } from '../../shared/tunnel-machines'
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 

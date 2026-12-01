@@ -15,7 +15,7 @@ import {
   type InnerSidebarTopicsView,
 } from '@/lib/innerSidebarBridge';
 import { readShellSlots } from '@/lib/shellSlots';
-import { navigateToGroupRoot } from '@renderer/app/screen-layout-actions';
+import { navigateToGroupRoot, showGroupOnScreen } from '@renderer/app/screen-layout-actions';
 import { blockReturnDropTarget } from '@renderer/app/block-grip';
 import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { Button } from '@renderer/lib/ui/button';
@@ -195,7 +195,7 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
     setComposerVerb(chatId, 'task', '', { name, joinable: true, inGroup: true });
-    navigateToGroupRoot(chatId);
+    showGroupOnScreen(chatId);
   };
   // #2600 项目群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
   const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;

@@ -1,4 +1,4 @@
-import type { AccountClosureErrorCode, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureScope } from '../../../../shared/account-closure'
 import type { AccountClosureJournal } from './accountClosureLocalCleanup'
 
 export type AccountClosureMetadataStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
