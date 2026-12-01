@@ -143,12 +143,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const listed = sidebarStore.remoteSession(projectId, sessionId);
   const machine = machineRegistry.machineOf(projectId);
   const notificationCount = useConversationSessionSummary(sessionId, machine, (summary) => summary?.nativeOwnerNotificationUnreadCount ?? 0);
-  // 红点 = 主人在会话页亲手问的那一轮、agent 答完了、主人还没看(宿主的回复已读账本 nativeUnreadKeys:只记主人发起的轮,
-  // 一轮提交才记;手机、左栏「标为已读」读同一本)。进会话、回复露出来就写成已读(useNativeConversationRead)。
-  // 给主人的通知也记在这本账里(带 notifyOwner,数在 nativeOwnerNotificationUnreadCount 里):它 ❌ 挂点,照旧只加粗
-  // (owner 11-05,下面 doneUnread),所以未读条数要多过通知条数才算。
-  const repliesUnread = useConversationSessionSummary(sessionId, machine,
-    (summary) => (summary?.nativeUnreadKeys?.length ?? 0) > (summary?.nativeOwnerNotificationUnreadCount ?? 0));
   // 它给自己排的定时,一台机器一个来源:本机的问本机(automation:* 事件驱动);别的机器上的(挂没挂着都一样)读那台机器
   // 推来的会话目录里那一格 —— 与置顶、未读同一条腿,❌ 再为挂着的那几条各开一条跨网问答。
   const localSchedules = useSessionSchedules(null, sessionId, machine === null);
@@ -365,7 +359,6 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
       lastInteractedAt={row.lastInteractedAt}
       schedule={row.schedule ?? null}
       doneUnread={doneUnread}
-      replyUnread={repliesUnread}
       isActive={isActive}
       isCursor={isCursor}
       isPendingArchive={isPendingArchive}
@@ -377,6 +370,8 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
         // ⚠️ 因此这里**不能**再 `onMouseDown preventDefault` —— 它原本只为「点这一行不抢焦点」
         // 而设,但拦掉 mousedown 的默认动作同时也拦掉了浏览器发起原生拖拽(headless Chromium
         // 实测:拦了就连 dragstart 都不发)。行内那枚标题按钮同理,见 allowNativeDrag。
+        // 双击 = 单独成窗(右键「在新窗口打开」那一项):前两下单击已经照常打开了它,openInWindow 把它从这屏拿走。
+        onDoubleClick: menuRun['open-window'],
         draggable: true,
         onDragStart: (e) => {
           // 拖起来就不是在看这张卡了。

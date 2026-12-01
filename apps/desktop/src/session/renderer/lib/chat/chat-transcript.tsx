@@ -248,7 +248,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     style: { height: '100%', ...props.style },
     className: props.className,
   }), tooltips.map((entry, index) => createPortal(entry.onOpenOriginal ? createElement(ConversationSourcePopover,
-    { text: entry.text, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
+    { text: entry.text, head: entry.head, label: entry.originalLabel ?? entry.text, onOpenOriginal: entry.onOpenOriginal }) : createElement(Hint, { label: entry.text, side: 'top', children:
     createElement('span', { style: { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', width: '100%' } }, entry.text),
   }), entry.root, String(index))), inputFailures.map(entry => createPortal(createElement(FailedSendStatus, {
     reason: entry.error,

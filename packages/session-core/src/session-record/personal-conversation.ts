@@ -5,6 +5,11 @@ import type { PreviewActivity, PreviewActivitySources } from './preview-activity
 
 export type PersonalConversationPreview = { text: string; at: number } & PreviewActivity;
 
+// @@@no-turn-ownership 🔴 严禁提出、使用「轮的归属」这个概念（owner 12-01）。
+// 「这一轮是谁发起的 / 谁的轮」没有可靠来源：群里 @、通知、转发、主人插话都会落进同一轮。拿它来判断
+// 未读、红点、预览、提醒，用户就会看到消不掉的标记（#4307 已被 owner 亲手 revert，#4332）。
+// 产品规则只能按「消息」本身来定（这条消息是谁发的、看没看过），❌ 按「轮」定。下面已有的按轮分类是历史债，
+// ❌ 在它上面再加任何新用途；要改它，只能往删掉的方向改。
 /** Owner steering can open a personal segment inside a delivery-started turn. */
 export function personalConversationMessages(turn: TranscriptTurn): TranscriptMessage[] {
   const legacyPersonal = turn.trigger ? turn.trigger.kind === 'owner' : turn.initiator === 'user';

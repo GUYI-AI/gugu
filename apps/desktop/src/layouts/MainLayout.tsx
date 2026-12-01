@@ -247,7 +247,7 @@ function InnerLayout({
   const focusComposerForUserEntry = useComposerFocusForUserEntry(mobile)
   const openOwnedAgent = useOwnedAgentConversationEntry({ ownerId: user.id, chats: () => readChats().chats, contacts: () => readContacts().contacts, mobile, onOpen: () => { if (!mobile) setActiveTab('tasks') } })
   const openChatBlock = useCallback((chatId: string, focus?: ComposerFocusReason, peerId?: string, draft?: string, sourceChatId?: string, purpose?: 'resource', within = false, beside = false): string | null => {
-    if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, beside)) return 'tasks'
+    if (openOwnedAgent(chatId, peerId, draft, sourceChatId, purpose, undefined, undefined, beside ? 'beside' : undefined)) return 'tasks'
     if (!chatsAreBlocks) return null
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error(t('shell.errors.taskBridgeUnavailable'))

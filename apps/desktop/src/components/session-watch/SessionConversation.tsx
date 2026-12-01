@@ -249,6 +249,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     }
     const attempt = failure.notice.begin()
     if (!checkBeforeSend(attempt)) return
+    const quote = quotes.quote.take()
     let cancelWait!: () => void
     const cancelled = new Promise<false>(resolve => { cancelWait = () => resolve(false) })
     const submission = { attachments: new Set(attachmentsRef.current.map(file => file.id)), waiting: uploads.unsettled(), cancelWait }
@@ -265,8 +266,9 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
       try {
         // A later reader gesture supersedes this local send, including while its commit waits.
         view.current?.setScrollMode({ kind: 'tail' })
-        await currentSendTarget().onSend(text, files, annotations)
+        await currentSendTarget().onSend(quotes.quote.prompt(text, quote), files, annotations)
         if (getRendererSession()?.user.id !== ownerId) return
+        quotes.quote.sent(quote)
         if (attempt.succeeded() && submissionFailures.current.get(scope) === failure) submissionFailures.current.delete(scope)
         annotationDraft.submitted(annotated)
         composerDraft.committed(value)
@@ -381,6 +383,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, agentName, 
     {phoneHost ? <PhoneTaskDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+    {quotes.composer.preview}
     <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
       permissionModeOptions={workOwnsPermissions ? null : options.props.permissionModeOptions}
       renderPhoneHeader={composerControls ? modelControl => composerControls(modelControl, {

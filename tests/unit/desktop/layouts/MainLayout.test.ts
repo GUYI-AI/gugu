@@ -1537,6 +1537,27 @@ describe('MainLayout: agent sender-name entry', () => {
   })
 })
 
+// A double-click on an agent's row: its task opens in a window of its own (the session row's 在新窗口打开), ❌ in front.
+it('opens an owned agent\'s task in a window of its own when asked for one', async () => {
+  const { openOwnedAgentEntry } = await import('../../../../apps/desktop/src/lib/ownedAgentConversation')
+  const { auxWindows } = await import('../../../../apps/desktop/src/session/renderer/app/aux-windows')
+  taskRoute.contacts = [{ id: 'window-agent', type: 'agent', owner_user_id: 'user-1' }]
+  chatStoreMock.chats = [{ id: 'window-dm', kind: 'dm', peer_user_id: 'window-agent' }] as never
+  Object.defineProperty(window, 'electronAPI', { configurable: true, value: {
+    invoke: vi.fn(async () => ({ projectId: 'native-project', sessionId: 'native-session', view: 'general', platformRecovery: null, projectionError: null })),
+    eventOn: () => () => {},
+  } })
+  openNativeConversation.mockClear()
+  await renderMainLayoutWithToast()
+  try {
+    await act(async () => { expect(openOwnedAgentEntry('window-dm', 'window-agent', undefined, undefined, undefined, 'window')).toBe(true) })
+    await vi.waitFor(() => expect(auxWindows.windowOfSession('native-session')?.content).toEqual({ kind: 'session', projectId: 'native-project', sessionId: 'native-session' }))
+    expect(openNativeConversation).not.toHaveBeenCalled()
+  } finally {
+    for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id)
+  }
+})
+
 it('does not create private conversations or refresh their timestamps when owned agents appear at startup', async () => {
   taskRoute.contacts = [
     { id: 'unused-owned-agent', type: 'agent', owner_user_id: 'user-1' },

@@ -5,6 +5,7 @@ import type { useConversationQueue } from '@/components/chat/useConversationQueu
 import { useSessionMessageQuotes } from '@renderer/features/sessions/acp/use-session-message-quotes'
 import { useSessionPromptEditor } from '@renderer/features/sessions/acp/use-session-prompt-editor'
 import { useSessionSourceMessage } from '@renderer/features/sessions/acp/use-session-source-message'
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, type SessionQuoteDraft } from '@renderer/features/sessions/acp/session-quote-draft'
 import { toast } from '@renderer/lib/hooks/use-toast'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { AgentWatchTimeline } from './agent-watch-store'
@@ -47,6 +48,12 @@ export function usePhoneSessionQuotes(input: {
   [menus.onMessageTextMount, menus.restorePrompt, source.reveal, source.flashMessageId])
   return {
     composer,
+    /** The quote card's quote at the moment a send starts, and its prompt; `sent` clears the card unless a newer quote replaced it. */
+    quote: useMemo(() => ({
+      take: () => getSessionQuote(owner),
+      prompt: (text: string, quote: SessionQuoteDraft | null) => quotedSessionPrompt(text, quote),
+      sent: (quote: SessionQuoteDraft | null) => consumeSessionQuote(owner, quote),
+    }), [owner]),
     loadOlder: () => owner.canLoadOlderHistory ? source.loadOlder() : Promise.resolve([]),
     commands,
   }

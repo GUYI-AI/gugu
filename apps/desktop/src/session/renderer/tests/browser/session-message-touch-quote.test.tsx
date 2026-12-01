@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { createChatContext, createChatState, createChatView, buildChatTheme, DEFAULT_CONFIG } from '@gugu/session-chat-ui';
 import type { AcpChatStore } from '../../features/sessions/acp/acp-chat-store';
 import { useSessionMessageQuotes } from '../../features/sessions/acp/use-session-message-quotes';
+import { getSessionQuote } from '../../features/sessions/acp/session-quote-draft';
 import { finishRendererContentMenu, RENDERER_CONTENT_MENU_OPEN, RENDERER_MESSAGE_MENU_OPEN } from '@/lib/contentContextMenu';
 import type { RendererContentContextMenu, RendererMessageMenu } from '@/lib/contentContextMenu';
 import { FORWARD_PIECES_OPEN } from '@/components/chat/forwardToChats';
@@ -73,8 +74,10 @@ it('lifts the bubble into the chat\'s message menu from phone bubble padding: co
     expect(menu.onForkTask).toBeUndefined();
     menu.onForward?.();
     expect(forwards).toEqual([[{ kind: 'text', sender: null, text: 'Original message words' }]]);
+    // Quoted as the chat quotes: a card with its source, never `> ` lines in the typed words.
     menu.onQuoteToComposer?.();
-    expect(store.setDraftText).toHaveBeenCalledWith('> Original message words\n\n');
+    expect(store.setDraftText).not.toHaveBeenCalled();
+    expect(getSessionQuote(store)).toMatchObject({ source: { kind: 'session', sessionId: 'task-a', itemId: 'source' }, text: 'Original message words' });
   } finally {
     window.removeEventListener(RENDERER_MESSAGE_MENU_OPEN, capture);
     window.removeEventListener(FORWARD_PIECES_OPEN, forward);
