@@ -10,9 +10,9 @@ import { askForCapability } from './device-actions/capability-ask'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { createLogger } from './lib/logger'
 import { linkProjectDevice } from './sessionpage/host-api/projects'
-import { rememberPublicQuestionCard, type EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
+import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
-import { withQuestionCard } from './sessionpage/question-card'
+import { withSessionQuestionCard } from './sessionpage/question-card-store'
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { resolveSessionpageSenderBinding } from './sessionpage/session-addressing'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
@@ -108,8 +108,7 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     // gugu-dev#181 ⑨ 问自群里的那一句,问题卡也进那个群(question-card.ts)。
     if (record.action === 'ask_user') {
       const asked = await emdash.runSessionAction(context, record as SessionAction, signal)
-      return withQuestionCard({ auth, caller: await remoteCaller(auth, context), projectId: context.projectId, asked, questions: record.questions,
-        onPosting: (questionId,card) => rememberPublicQuestionCard(context.sessionId,questionId,card) })
+      return withSessionQuestionCard(context.sessionId, { auth, caller: await remoteCaller(auth, context), projectId: context.projectId, asked, questions: record.questions })
     }
     // #7199 第二步:列我的设备与它们的动作 / 调某台设备的某个动作(`device` 是目标,❌ 当成「在那台机器上做」转发)。
     if (record.action === 'device_actions') {

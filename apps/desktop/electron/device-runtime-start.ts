@@ -17,7 +17,7 @@ import { createDesktopDeviceCommandWakeSubscription } from './device-command-wak
 import { createDesktopOwnedAgentChangesSubscription } from './owned-agent-changes'
 import { createDesktopDeviceRpcSubscription } from './device-rpc-responder'
 import { deviceRpcAskerLimitsFromEnv } from './device-rpc-askers'
-import { connectedCliSkills, integrationCredentialStore } from './sessionpage/host-api/session-state'
+import { storedCliSkills } from './sessionpage/host-api/session-state'
 import { refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
 import { settleResidualPlatformModelAccess } from './model-access'
 import { platformRelaySessionsRestored } from './sessionpage/sessionpage-platform-model'
@@ -99,8 +99,7 @@ export function startDeviceRuntime(deps: DeviceRuntimeStartDeps): void {
   setSessionWebSearchBridge(platformWebSearchForSession)
   // #7210 连上的官方命令行带的 skills,同一个收口:会话要能开,读不出来只让它们缺席、在日志里说出来。
   setSessionIntegrationSkillBridge(() =>
-    connectedCliSkills(
-      (integrationId) => integrationCredentialStore.isConfigured(integrationId),
+    storedCliSkills(
       (message) => integrationMcpLogger.warn({ message }, 'integration skill left out of the session'),
     ).catch((error: unknown) => {
       integrationMcpLogger.warn({ error: (error as Error).message }, 'integration skills skipped for this session')

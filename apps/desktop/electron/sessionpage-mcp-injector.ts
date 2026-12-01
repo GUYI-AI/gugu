@@ -10,7 +10,6 @@ import { resolveSessionPermissionMode } from '@gugu/session-core/acp'
 import {
   mcpService,
   type EmdashSessionStartInfo,
-  type SessionPromptDelivery,
 } from './sessionpage/host-api/session-state'
 import type { hostedMcpToolsListedGate } from './sessionpage/mcp-ready-gate'
 import { sessionBundleModelFor } from './sessionpage/sessionpage-platform-model'
@@ -40,6 +39,8 @@ import { sessionpageSurfaceKey } from './sessionpage/session-surface'
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 /** The injector `setEmdashMcpInjector` takes: the arrow's parameters are typed from it, as when it was written inline. */
 type SessionpageMcpInjector = NonNullable<Parameters<EmdashBridgeModule['setEmdashMcpInjector']>[0]>
+// The prompt carrier the injector hands back, read off the bridge's own parameters (no second copy to drift).
+type SessionPromptDelivery = NonNullable<Awaited<ReturnType<SessionpageMcpInjector>>['sessionPrompt']>
 
 /** What the injector reads from main.ts. */
 export interface SessionpageMcpInjectorDeps {

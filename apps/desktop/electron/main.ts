@@ -130,11 +130,6 @@ import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
-  type MessagePreviewHostDeps,
-  type PendingRow as SessionLifePendingRow,
-  allAgentQuestionRecords,
-  markPublicQuestionCardSynced,
-  onAgentQuestionRecordsChanged,
   sessionEvents,
   applyGeneratedTitle,
   sessionTitleIsFallback,
@@ -213,8 +208,9 @@ import { fetchThreadMessagesViaRest } from '@gugu/core/cloud/threadMessagesRest'
 import type { GuguIdentity } from '@gugu/core/local/agent/deliveryEnvelope'
 import './unified-session-message' // load order only: used by ./session-message-routing
 import './sessionpage/task-card-first-turn' // load order only: used by ./sessionpage-pty-start
-import './sessionpage/question-card' // load order only: used by ./local-session-actions
-import { createQuestionCardSync } from './sessionpage/question-card-sync'
+import './sessionpage/question-card' // load order only: used by ./sessionpage/question-card-store
+import './sessionpage/question-card-sync' // load order only: used by ./sessionpage/question-card-store
+import { startQuestionCardSync } from './sessionpage/question-card-store'
 import {
   emdashAgentRegistry,
   type LocalSessionPeer,
@@ -723,8 +719,8 @@ let humanAuthRevision = 0
 function desktopAuthProvider(): RuntimeAuthProvider { return mainAccount.provider() }
 bindElectronSupabaseAuth(async (forceRefresh) =>
   (await desktopAuthProvider().getAuth({ forceRefresh }))?.accessToken ?? null)
-const questionCardSync = createQuestionCardSync({
-  auth: () => desktopAuthProvider().getAuth(), records: allAgentQuestionRecords,
+const questionCardSync = startQuestionCardSync({
+  auth: () => desktopAuthProvider().getAuth(),
   publish: async (auth,messageId,result) => {
     const { data,error } = await makeChatClient(auth.accessToken).rpc('settle_agent_question_card', {
       p_message_id: messageId,p_state: result.state,p_answers: 'answers' in result ? result.answers : null,
@@ -732,10 +728,8 @@ const questionCardSync = createQuestionCardSync({
     if (error) throw new Error(`Question card update failed: ${error.message}`);
     return data;
   },
-  committed: record => markPublicQuestionCardSynced(record.sessionId,record.item.itemId),
   failed: error => createLogger('question-card/sync').warn({ error: String(error) },'Question card result is waiting to synchronize'),
 })
-onAgentQuestionRecordsChanged(() => { void questionCardSync.wake() })
 onElectronCloudAnswer(questionCardSync.cloudAnswered)
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
@@ -1421,7 +1415,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
 
 function messagePreviewHostDeps({ openTopicPublisher }: {
   openTopicPublisher: OpenTopicPublisher
-}): Omit<MessagePreviewHostDeps, 'now' | 'idleMs'> {
+}): MessagePreviewHostDeps {
   const previewLog = createLogger('sessionpage/message-preview')
   return {
     // agent → 会话与「打开会话页」同一映射。
@@ -2195,6 +2189,8 @@ const { GUGU_LINK_SCHEME, openedLinks, flushPendingGuguLinks } = installDeepLink
 // The bundled session-page bridge owns its database, workers, and task runtime lifecycle. Its type is the module itself
 // (B2, 10-17): a hand-written shape beside it drifted, and the compiler checks the real exports at every call.
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
+// Shapes this file hands the bridge, read off the bridge's own parameters (same reason: no second copy to drift).
+type MessagePreviewHostDeps = NonNullable<NonNullable<Parameters<EmdashBridgeModule['createSessionpageSessionDeviceRpcHandlers']>[0]>['preview']>
 let sessionpageLocalSessionSource: HostLocalSessionSource | null = null
 
 async function localSessionPeers(
@@ -2363,6 +2359,8 @@ function inboxDepsFor(auth: { accessToken: string; userId: string }, trigger: st
  * session-life's pending inbox batches settle their cloud rows here, through the reader's own settle and disclosure:
  * marked read once the agent accepted the batch, told in their chats once it could not be delivered.
  */
+/** The part of a session-life pending row this reads: its inbox sources, each with the agent it was for. */
+type SessionLifePendingRow = { readonly sources: readonly (AgentInboxSource & { readonly agentUserId: string })[] }
 async function settleSessionLifeSources(rows: readonly SessionLifePendingRow[], settle: (agentUserId: string, sources: AgentInboxSource[], deps: AgentInboxReaderDeps) => Promise<void>): Promise<void> {
   if (!rows.some(row => row.sources.length)) return
   const auth = await authProvider?.getAuth()

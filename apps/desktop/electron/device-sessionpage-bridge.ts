@@ -4,14 +4,14 @@
 import { provisionSessionpageAgentOneTrip, type RuntimeAuthProvider } from '@gugu/core'
 import type { AppInboxPort } from '@gugu/core/local/agent/appInbox'
 import { egress } from '@gugu/core/shared/egress'
-import { providerSessionIdForSession } from './sessionpage/host-api/session-state'
 import { createLogger } from './lib/logger'
-import { createSessionpageDeliveryBridge, type SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
+import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
+import { createDeviceDeliveryBridge } from './sessionpage/device-delivery-bridge'
 import { provisionSessionpageAgentForSession, sessionpageAgentSessionForStart } from './sessionpage/emdash-agent-provisioning'
 import { isPersonalAssistantAgent, isRetiredAssistant } from './sessionpage/assistant-agent-role'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
-type DeliveryBridgeOptions = NonNullable<Parameters<typeof createSessionpageDeliveryBridge>[1]>
+type DeliveryBridgeOptions = Parameters<typeof createDeviceDeliveryBridge>[1]
 
 export interface DeviceSessionpageBridgeDeps {
   getSessionpageLocalDelivery: () => SessionpageLocalDeliveryRouter
@@ -30,11 +30,10 @@ export interface DeviceSessionpageBridgeDeps {
 export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) {
   const { getSessionpageLocalDelivery, stopSessionpageAgent, retireSessionpageAgent, ensureSessionpageSessionReady,
     applyAgentModelSelectionOnDevice, desktopAuthProvider, loadEmdashBridge } = deps
-  const bridge = createSessionpageDeliveryBridge(getSessionpageLocalDelivery(), {
+  const bridge = createDeviceDeliveryBridge(getSessionpageLocalDelivery(), {
     stopAgent: stopSessionpageAgent,
     retireAgent: retireSessionpageAgent,
     ensureSessionReady: ensureSessionpageSessionReady,
-    providerSessionIdForSession,
     // A failed read delivers as before; the database refuses the assistant's replies either way.
     runtimeRetired: async (agentUserId) => {
       const auth = await desktopAuthProvider().getAuth()
