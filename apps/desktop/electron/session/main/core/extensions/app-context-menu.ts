@@ -1,7 +1,7 @@
 import { BrowserWindow, clipboard, webContents } from 'electron';
 import { showContentContextMenu } from '../../../../content-context-menu';
 import { captureEditableContext } from '../../../../editable-context-menu';
-import { hostCopy } from '../../../../host-locale-store';
+import { hostCopy } from '../../../../foundation/host-locale-store';
 import { APP_FILE_MENU_METHOD, appFileMenuItems, appMenuEntries, type AppFileMenu, type appContextMenuOf } from '@shared/extensions/app-context-menu';
 import type { FileReference } from '@shared/extensions/file-selection';
 import type { AnnotationConversation } from '@shared/browser-annotation';
