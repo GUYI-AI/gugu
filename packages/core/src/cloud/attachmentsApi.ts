@@ -308,59 +308,8 @@ async function retryUploadRequest<T extends { status: number }>(upload: () => Pr
 async function uploadAttachmentParts(endpoint: AttachmentsEndpoint, key: string, plan: { part_bytes: number; count: number },
   file: { bytes: Uint8Array | Blob; name: string; contentType: string }, attempts: PartAttempts, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal) {
   const blob = file.bytes instanceof Blob ? file.bytes : new Blob([file.bytes as BlobPart], { type: file.contentType })
-  const partSize = (n: number) => n < plan.count ? plan.part_bytes : blob.size - (plan.count - 1) * plan.part_bytes
   for (let joins = 0; ; joins++) {
-    const done = new Set<number>(), sending = new Map<number, number>(), running = new Set<Promise<void>>()
-    const ready: SignedPart[] = []
-    // `fruitless`: the last answer signed nothing new, so asking again waits until a part finishes (never a busy loop).
-    let report: number[] = [], signing: Promise<void> | undefined, failure: unknown, fruitless = false
-    const progress = () => onProgress?.({ loaded: [...done].reduce((sum, n) => sum + partSize(n), 0) + [...sending.values()].reduce((a, b) => a + b, 0), total: blob.size })
-    const sign = () => signing ??= (async () => {
-      const told = report
-      report = []
-      try {
-        const answer = await call(endpoint, 'upload-parts', { staging_key: key, done: told }, signal) as { done: number[]; todo: SignedPart[] }
-        for (const n of answer.done) done.add(n)
-        const fresh = answer.todo.filter(part => !done.has(part.n) && !sending.has(part.n) && !ready.some(held => held.n === part.n))
-        ready.push(...fresh)
-        fruitless = !fresh.length
-      } catch (error) { report.unshift(...told); failure ??= error } finally { signing = undefined }
-    })()
-    const send = (part: SignedPart) => {
-      const budget = attempts.get(part.n) ?? { used: 0, resigned: false }
-      attempts.set(part.n, budget)
-      sending.set(part.n, 0)
-      const start = (part.n - 1) * plan.part_bytes
-      const sent = (async () => {
-        if (budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 409, 'upload_incomplete', `Storage retry limit reached for part ${part.n}`)
-        const { status, said } = await retryUploadRequest(() => putPart(endpoint, part, blob.slice(start, start + part.bytes), loaded => { sending.set(part.n, loaded); progress() }, signal), budget, signal)
-        if (status === 403) {
-          // Not stored, not sending, not held: the next answer signs it again.
-          if (budget.resigned || budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 403, 'failed', `Storage refused a fresh part signature for part ${part.n}`)
-          budget.resigned = true
-          return
-        }
-        if (status !== 200) throw new AttachmentsError('upload', status, 'failed', `storing part ${part.n} of ${part.bytes} bytes failed: HTTP ${status}${said ? ` (${said})` : ''}`)
-        done.add(part.n)
-        report.push(part.n)
-      })().catch(error => { failure ??= error }).finally(() => { sending.delete(part.n); running.delete(sent); progress() })
-      running.add(sent)
-    }
-    for (;;) {
-      if (!failure) while (running.size < PART_CONCURRENCY && ready.length) send(ready.shift()!)
-      const unsigned = plan.count - done.size - sending.size - ready.length
-      const allSent = !unsigned && !ready.length && !running.size
-      if (!failure && (unsigned > 0 && ready.length < PART_CONCURRENCY && (!fruitless || report.length) || allSent && report.length)) void sign()
-      const pending = [...running, ...(signing ? [signing] : [])]
-      if (!pending.length) break
-      await Promise.race(pending)
-    }
-    if (failure) {
-      // The parts that did go up are reported before giving up, so a later attempt does not send them again. That
-      // report failing too changes nothing: the original failure is the one said.
-      if (report.length) await call(endpoint, 'upload-parts', { staging_key: key, done: report }, signal).catch(() => undefined)
-      throw failure
-    }
+    await uploadPartRound(endpoint, key, plan, blob, attempts, onProgress, signal)
     try {
       await call(endpoint, 'upload-complete', { staging_key: key }, signal)
       return
@@ -369,6 +318,107 @@ async function uploadAttachmentParts(endpoint: AttachmentsEndpoint, key: string,
       if (!(error instanceof AttachmentsError) || error.code !== 'upload_incomplete' || joins >= 2) throw error
     }
   }
+}
+
+type UploadPartRound = {
+  done: Set<number>
+  sending: Map<number, number>
+  running: Set<Promise<void>>
+  ready: SignedPart[]
+  report: number[]
+  signing?: Promise<void>
+  failure?: unknown
+  // The last answer signed nothing new, so asking again waits until a part finishes.
+  fruitless: boolean
+}
+
+async function uploadPartRound(
+  endpoint: AttachmentsEndpoint, key: string, plan: { part_bytes: number; count: number },
+  blob: Blob, attempts: PartAttempts, onProgress?: (progress: AttachmentByteProgress) => void, signal?: AbortSignal,
+): Promise<void> {
+  const round: UploadPartRound = {
+    done: new Set(), sending: new Map(), running: new Set(), ready: [], report: [], fruitless: false,
+  }
+  const { done, sending, running, ready } = round
+  const partSize = (n: number) => n < plan.count ? plan.part_bytes : blob.size - (plan.count - 1) * plan.part_bytes
+  const progress = () => onProgress?.({
+    loaded: [...done].reduce((sum, n) => sum + partSize(n), 0) + [...sending.values()].reduce((a, b) => a + b, 0),
+    total: blob.size,
+  })
+  for (;;) {
+    if (!round.failure) while (running.size < PART_CONCURRENCY && ready.length) {
+      startScheduledPart(endpoint, ready.shift()!, plan.part_bytes, blob, attempts, round, progress, signal)
+    }
+    if (shouldSignUploadParts(round, plan.count)) void signUploadPartRound(endpoint, key, round, signal)
+    const pending = [...running, ...(round.signing ? [round.signing] : [])]
+    if (!pending.length) break
+    await Promise.race(pending)
+  }
+  if (round.failure) {
+    // Report committed parts before giving up. Keep the original failure when the report also fails.
+    if (round.report.length) await call(endpoint, 'upload-parts', { staging_key: key, done: round.report }, signal).catch(() => undefined)
+    throw round.failure
+  }
+}
+
+function shouldSignUploadParts(round: UploadPartRound, count: number): boolean {
+  const { done, sending, running, ready, failure, fruitless, report } = round
+  const unsigned = count - done.size - sending.size - ready.length
+  const allSent = !unsigned && !ready.length && !running.size
+  return Boolean(!failure && (unsigned > 0 && ready.length < PART_CONCURRENCY && (!fruitless || report.length) || allSent && report.length))
+}
+
+function signUploadPartRound(endpoint: AttachmentsEndpoint, key: string, round: UploadPartRound, signal?: AbortSignal): Promise<void> {
+  return round.signing ??= (async () => {
+    const told = round.report
+    round.report = []
+    try {
+      const answer = await call(endpoint, 'upload-parts', { staging_key: key, done: told }, signal) as { done: number[]; todo: SignedPart[] }
+      for (const n of answer.done) round.done.add(n)
+      const fresh = answer.todo.filter(part => !round.done.has(part.n) && !round.sending.has(part.n) && !round.ready.some(held => held.n === part.n))
+      round.ready.push(...fresh)
+      round.fruitless = !fresh.length
+    } catch (error) {
+      round.report.unshift(...told)
+      round.failure ??= error
+    } finally {
+      round.signing = undefined
+    }
+  })()
+}
+
+function startScheduledPart(
+  endpoint: AttachmentsEndpoint, part: SignedPart, partBytes: number, blob: Blob, attempts: PartAttempts,
+  round: UploadPartRound, progress: () => void, signal?: AbortSignal,
+): void {
+  const budget = attempts.get(part.n) ?? { used: 0, resigned: false }
+  attempts.set(part.n, budget)
+  round.sending.set(part.n, 0)
+  const start = (part.n - 1) * partBytes
+  const sent = putScheduledPart(endpoint, part, blob, start, budget, round, progress, signal)
+    .catch(error => { round.failure ??= error })
+    .finally(() => { round.sending.delete(part.n); round.running.delete(sent); progress() })
+  round.running.add(sent)
+}
+
+async function putScheduledPart(
+  endpoint: AttachmentsEndpoint, part: SignedPart, blob: Blob, start: number,
+  budget: { used: number; resigned: boolean }, round: UploadPartRound, progress: () => void, signal?: AbortSignal,
+): Promise<void> {
+  if (budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 409, 'upload_incomplete', `Storage retry limit reached for part ${part.n}`)
+  const { status, said } = await retryUploadRequest(() => putPart(endpoint, part, blob.slice(start, start + part.bytes), loaded => {
+    round.sending.set(part.n, loaded)
+    progress()
+  }, signal), budget, signal)
+  if (status === 403) {
+    // Not stored, not sending, not held: the next answer signs it again.
+    if (budget.resigned || budget.used >= MAX_STORAGE_ATTEMPTS) throw new AttachmentsError('upload', 403, 'failed', `Storage refused a fresh part signature for part ${part.n}`)
+    budget.resigned = true
+    return
+  }
+  if (status !== 200) throw new AttachmentsError('upload', status, 'failed', `storing part ${part.n} of ${part.bytes} bytes failed: HTTP ${status}${said ? ` (${said})` : ''}`)
+  round.done.add(part.n)
+  round.report.push(part.n)
 }
 
 async function putPart(endpoint: AttachmentsEndpoint, part: SignedPart, body: Blob, onLoaded: (loaded: number) => void, signal?: AbortSignal) {
