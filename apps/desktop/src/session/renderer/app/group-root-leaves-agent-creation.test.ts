@@ -5,6 +5,7 @@ import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
+import { returnToChatOnScreen } from '@renderer/features/chats/open-chat';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 
@@ -32,5 +33,12 @@ describe('the group itself is its timeline', () => {
     setComposerVerb('g1', 'task', '', creating);
     showGroupOnScreen('g1');
     expect(readComposerVerb('g1')).toBe('task');
+  });
+
+  it("clicking the open group's own row again is the same way back: creation is left", () => {
+    showGroupOnScreen('g1');
+    setComposerVerb('g1', 'task', '', creating);
+    returnToChatOnScreen('g1');
+    expect(readComposerVerb('g1')).toBeNull();
   });
 });
