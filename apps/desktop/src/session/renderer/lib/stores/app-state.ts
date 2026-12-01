@@ -16,7 +16,9 @@ class AppState {
 
   constructor() {
     this.snapshots = snapshotRegistry;
-    this.projects = new ProjectManagerStore();
+    // Navigation is created further down: the store reads it through this getter only when an event or a call
+    // arrives, by which time appState is built.
+    this.projects = new ProjectManagerStore(() => this.navigation);
     // #6264 别的机器上的项目与本机项目在同一张项目表里(按 Zed,机器是项目的属性),侧栏只读这一张。
     this.sidebar = new SidebarStore(this.projects);
     // 账号上的项目认本地项目:读这一张项目表,别的机器上的项目在哪台、连没连着照侧栏注入的机器读数(remoteHostsStore.start)。
@@ -26,7 +28,7 @@ class AppState {
       connected: (deviceId) => this.sidebar.machines?.connected?.(deviceId) === true,
     });
     this.history = new NavigationHistoryStore();
-    this.navigation = new NavigationStore();
+    this.navigation = new NavigationStore(this.history);
     this.resourceMonitor = new ResourceMonitorStore();
     snapshotRegistry.register('navigation', () => this.navigation.snapshot);
     // Save each manual disclosure change immediately, including before a refresh or restart.
