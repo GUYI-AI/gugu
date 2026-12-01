@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { usePinchZoom, type PinchPoint } from '@/hooks/usePinchZoom';
 import { ContainedImage } from '@renderer/lib/ui/contained-image';
 import { useFileZoom, zoomForCommand } from '@/components/preview/file-content-zoom';
@@ -23,6 +23,19 @@ type ZoomAnchor = { clientX: number; clientY: number; fractionX: number; fractio
 
 /** 与外层 `p-4` 一致:算「适合窗格」时要扣掉这圈留白。 */
 const VIEWPORT_PADDING_PX = 16;
+
+function restoreZoomAnchor(
+  viewportRef: RefObject<HTMLDivElement | null>, anchorRef: RefObject<ZoomAnchor | null>,
+): void {
+  const viewport = viewportRef.current;
+  const image = viewport?.querySelector('img');
+  const anchor = anchorRef.current;
+  if (!viewport || !image || !anchor) return;
+  anchorRef.current = null;
+  const rect = image.getBoundingClientRect();
+  viewport.scrollLeft += anchorScrollDelta(rect.left, rect.width, anchor.fractionX, anchor.clientX);
+  viewport.scrollTop += anchorScrollDelta(rect.top, rect.height, anchor.fractionY, anchor.clientY);
+}
 
 /**
  * Renders raster image files (png, jpg, gif, webp, ico, bmp).
@@ -91,16 +104,7 @@ export function ImageRenderer({ file, onError }: ImageRendererProps) {
   });
 
   // 比例一变,量一次图片新画在哪,把图片上同一点滚回指针下。
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const image = viewport?.querySelector('img');
-    const anchor = anchorRef.current;
-    if (!viewport || !image || !anchor) return;
-    anchorRef.current = null;
-    const rect = image.getBoundingClientRect();
-    viewport.scrollLeft += anchorScrollDelta(rect.left, rect.width, anchor.fractionX, anchor.clientX);
-    viewport.scrollTop += anchorScrollDelta(rect.top, rect.height, anchor.fractionY, anchor.clientY);
-  }, [scale]);
+  useLayoutEffect(() => restoreZoomAnchor(viewportRef, anchorRef), [scale]);
 
   const onDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     const viewport = viewportRef.current;

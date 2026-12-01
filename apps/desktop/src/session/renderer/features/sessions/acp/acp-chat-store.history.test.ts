@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { HistoryCursor } from '@gugu/session-core/acp/client';
 import { collectBackgroundCommandRoster } from '@gugu/session-chat-ui';
+import { WireError } from '@gugu/session-wire';
 import { host, installAcpChatStoreHost, replica } from './acp-chat-store.test-host';
 
 
@@ -91,7 +92,7 @@ type Internals = {
   _olderCursor: number | null | undefined;
   _historyGeneration: number;
   _openHistory: (generation: number) => Promise<void>;
-  _refreshHistory: () => Promise<void>;
+  _refreshHistory: (options?: { preserveLiveTurn?: boolean }) => Promise<void>;
   _runBootstrap: (options: { attachOnly: boolean }) => Promise<void>;
   _resetHistoryState: () => void;
   loadOlderHistory: () => Promise<TranscriptTurn[]>;
@@ -582,4 +583,40 @@ describe('#5381 评审 #4:重挂会话时清掉上一次的历史状态', () => 
     expect(internals._olderHistoryTurns).toEqual([]);
     expect(internals._olderCursor).toBeUndefined();
   });
+});
+
+it('resumes reconciliation after a lost link and preserves the live turn', async () => {
+  const { store, internals } = sideChat();
+  const runtime = fakeRuntime(1);
+  runtime.append(turn('finished', 1));
+  const live = turn('still-running', 2);
+  const connected = Promise.withResolvers<number>();
+  const whenConnected = vi.fn((_signal: AbortSignal) => connected.promise);
+  const getHistory = vi.fn(runtime.session.getHistory).mockRejectedValueOnce(
+    new WireError('DISCONNECTED', 'Wire transport disconnected'),
+  );
+  internals.session = {
+    ...runtime.session,
+    activeTurn: { current: () => live },
+    getHistory,
+    whenConnected,
+  };
+  store.chatState.transcript.activeTurn.set(live);
+
+  try {
+    await internals._refreshHistory({ preserveLiveTurn: true });
+    expect(store.reconcileAwaitingLink).toBe(true);
+    expect(whenConnected).toHaveBeenCalledTimes(1);
+    expect(getHistory).toHaveBeenCalledTimes(1);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+
+    connected.resolve(1);
+    await vi.waitFor(() => expect(committedIds(store)).toEqual(['r0', 'finished']));
+    expect(store.reconcileAwaitingLink).toBe(false);
+    expect(getHistory).toHaveBeenCalledTimes(2);
+    expect(store.chatState.transcript.state.activeTurnSnapshot?.id).toBe(live.id);
+  } finally {
+    connected.resolve(1);
+    store.dispose();
+  }
 });
