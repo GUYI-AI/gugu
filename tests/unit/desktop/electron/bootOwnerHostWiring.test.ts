@@ -15,10 +15,16 @@ function setup() {
   const start = source.indexOf('    const bootOwnerWithin =')
   const end = source.indexOf('    const sessionMessageRouter =', start)
   if (start < 0 || end < 0) throw new Error('Missing boot owner wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nbootOwnerWithin`, {
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/boot-owner.ts', import.meta.url), 'utf8')
+  const factoryStart = helper.indexOf('export function createBootOwnerReader(')
+  if (factoryStart < 0) throw new Error('Missing boot owner factory')
+  const config = {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  })
-  const read = runInNewContext(outputText, globals) as (budget: number) => Promise<OwnerAnswer>
+  }
+  const factoryJs = ts.transpileModule(helper.slice(factoryStart), config).outputText
+  const createBootOwnerReader = runInNewContext(`${factoryJs}\nexports.createBootOwnerReader`, { exports: {}, resolveBootOwner })
+  const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nbootOwnerWithin`, config)
+  const read = runInNewContext(outputText, Object.assign(globals, { createBootOwnerReader })) as (budget: number) => Promise<OwnerAnswer>
   return { ...globals, read, signedInUserId, startServer: () => { server = true } }
 }
 

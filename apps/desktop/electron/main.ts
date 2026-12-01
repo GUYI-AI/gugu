@@ -187,7 +187,7 @@ import './sessionpage/sessionpage-delivery-owner-registry' // load order only: u
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
 import { createSessionMcpStartupHooks } from './sessionpage/mcp-ready-gate'
-import { resolveBootOwner, type BootOwnerAnswer } from './sessionpage/boot-owner'
+import { createBootOwnerReader } from './sessionpage/boot-owner'
 import './sessionpage/sessionpage-agent-reaper' // load order only: used by ./sessionpage-platform-recovery-host
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import {
@@ -1463,17 +1463,7 @@ app.whenReady().then(async () => {
   if (emdash) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
-    // #5025 取归属只走 resolveBootOwner:它问的是一个能区分「还不知道」和「没登录」的问题。
-    // ❌ 别改回 race(getAuth(), 计时器):开机这一刻 authProvider 往往还没建好,那句会立刻得到 null,
-    // 于是预算写 3s 还是 60s 都一样 —— 它压根没问过任何人(理由与实测数字见 boot-owner.ts)。
-    const bootOwnerWithin = (ms: number): Promise<string | null> =>
-      resolveBootOwner(
-        (waitMs) =>
-          serverAuth
-            ? Promise.resolve<BootOwnerAnswer>({ decided: true, userId: serverAuth.signedInUserId() })
-            : (invokeRendererAuth('getSessionOwner', { waitMs }) as Promise<BootOwnerAnswer>),
-        ms,
-      )
+    const bootOwnerWithin = createBootOwnerReader(() => serverAuth, invokeRendererAuth)
     const sessionMessageRouter = createSessionMessageRouter({
       sessionpagePlatformRecovery: () => sessionpagePlatformRecovery,
       localDelivery,
