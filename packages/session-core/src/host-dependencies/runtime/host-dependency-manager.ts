@@ -286,6 +286,16 @@ export type HostDependencyManagerOptions = {
   readManagedVersion?: (path: string) => Promise<string | null>;
 };
 
+function knownMethodOption(
+  descriptor: DependencyDescriptor,
+  platform: Platform,
+  effectiveMethod: InstallMethod,
+  registry: string | undefined,
+): InstallOption | undefined {
+  return pickInstallOption(descriptor, platform, effectiveMethod, registry)
+    ?? descriptor.installCommands?.[platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+}
+
 /**
  * Portable dependency manager for a single host.
  * Responsible only for probing installed versions and running install/update/uninstall
@@ -1058,8 +1068,7 @@ export class HostDependencyManager<Ctx extends IExecutionContext = IExecutionCon
     | { kind: 'none' } {
     if (effectiveMethod != null) {
       // Known method: route to the matching PM option
-      const opt = pickInstallOption(descriptor, this.platform, effectiveMethod, registry)
-        ?? descriptor.installCommands?.[this.platform]?.find((option) => option.replaces?.includes(effectiveMethod) && (registry === undefined || option.registry === registry));
+      const opt = knownMethodOption(descriptor, this.platform, effectiveMethod, registry);
       if (opt) {
         if (operation === 'uninstall' && opt.uninstallCommand) {
           return { kind: 'package-manager', command: opt.uninstallCommand, option: opt };
