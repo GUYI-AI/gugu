@@ -71,4 +71,10 @@ describe('opencode --version', () => {
     // 包装器也打一行同样的版本行:两行都像 ⇒ 不挑,版本读作未知(闸照常放行,见 session-runtime-compatibility)。
     await expect(probe('opencode v2.4.3\nopencode v1.17.0\n')).resolves.toMatchObject({ harnessVersion: null });
   });
+
+  it('its terminal sign-in says it does not run on 2.x, and what to run instead', () => {
+    const auth = plugin.capabilities.auth;
+    const login = auth.kind === 'supported' ? auth.methods.find((method) => method.kind === 'cli-login') : undefined;
+    expect(login).toMatchObject({ unsupportedFrom: '2.0.0', manualArgs: ['auth', 'login'] });
+  });
 });

@@ -155,6 +155,10 @@ export const plugin = definePlugin(
           // 别的机器上同一条(anomalyco/opencode#8274:VPS 上 TUI 的 /connect 回跳 localhost 失败,`auth login` 能完成)。
           args: ['auth', 'login', '-p', 'opencode'],
           headlessArgs: ['auth', 'login', '-p', 'opencode'],
+          // OpenCode 2.x(`@opencode/cli`):`-p` 没了(`Unrecognized flag: -p`),`auth login [<target>]` 停在一个
+          // 方向键菜单上(2.4.3,gpu2 2026-12-01)。登录窗口里登不了 ⇒ 说清楚，让人在自己的终端里登。
+          unsupportedFrom: '2.0.0',
+          manualArgs: ['auth', 'login'],
           description: 'Open the OpenCode CLI sign-in flow in a terminal.',
         },
         {
