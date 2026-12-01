@@ -79,8 +79,9 @@ function decode(entry: TreeNode): RecordEntry[] {
   const out: RecordEntry[] = [];
 
   if (message.role === 'user') {
+    // The entry id is pi's own id for the message: pi-acp answers the prompt with it (`userMessageId`).
     blocksOf(message.content).forEach((block, index) => {
-      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, key(0)) });
+      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, entry.id) });
     });
     return out;
   }

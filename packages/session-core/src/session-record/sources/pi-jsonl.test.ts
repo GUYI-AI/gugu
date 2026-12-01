@@ -34,3 +34,20 @@ describe('a pi record with a compaction', () => {
       compactionId: 'c1', status: 'completed', preTokens: 120_000, summary: 'The parser keeps two call sites.' })]);
   });
 });
+
+it('a person\'s message in a pi record is named by its entry id, the id pi-acp answers the prompt with', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pi-jsonl-'));
+  const path = join(root, 'session.jsonl');
+  const line = (entry: object) => JSON.stringify(entry) + '\n';
+  const at = '2026-11-30T06:00:00.000Z';
+  await writeFile(path, line({ type: 'session', version: 3, id: 'pi-session', cwd: root, timestamp: at })
+    + line({ type: 'message', id: 'e1a2b3c4', parentId: null, timestamp: at, message: { role: 'user', content: 'hello' } })
+    + line({ type: 'message', id: 'f5d6e7a8', parentId: 'e1a2b3c4', timestamp: at,
+      message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }], stopReason: 'stop' } }));
+  const timeline = await createSessionTimeline(createPiJsonlSource({ harness: 'pi', providerSessionId: path, roots: [root] }), { sessionId: 'pi-session' });
+  try {
+    await timeline.catchUp();
+    const user = timeline.getSnapshot({}).turns[0]!.items.find(item => item.kind === 'message' && item.role === 'user');
+    expect(user?.id).toMatch(/:message:e1a2b3c4$/);
+  } finally { timeline.dispose(); await rm(root, { recursive: true, force: true }); }
+});
