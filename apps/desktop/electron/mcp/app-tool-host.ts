@@ -13,15 +13,13 @@ import type { GuguMcpContext } from '../acp-engine-utils'
 import { extensionAttachmentOf, extensionCheckScopeOf, widgetCheckScopeOf, groupDataFileOf, sendExtensionCardOf } from './gugu-im-server.mjs'
 import { appCheckTargetError } from '../../src/session/shared/extensions/app-tool-args'
 import { isExtensionCheckAvailable } from './gugu-extension-tool'
-import { INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
+import { FOLDER_PACKAGE_MAX_BYTES, INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { claimTakes } from '../../src/session/shared/extensions/file-openers'
-import { FOLDER_PACKAGE_MAX_BYTES } from '../sessionpage/host-api/app-tool-host'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
 import { EXTENSION_TOOL_DEFS } from './gugu-extension-tool'
-import type { HumanToolKind } from '../sessionpage/host-api/app-tool-host'
-import { runHumanTool, humanToolPending } from '../sessionpage/host-api/app-tool-host'
+import { runHumanToolAction } from '../sessionpage/host-api/app-tool-host'
 
 /**
  * 一次 app_* 调用在宿主这一侧走完:`device` 指另一台机器就整趟交给那一台;否则先读卡片 / 判 chat 与 item,
@@ -39,7 +37,7 @@ export async function runAppAction(
   const sessionId = context.grantKey ? sessionpageSessionOfGrantKey(context.grantKey) : null
   const name = EXTENSION_TOOL_DEFS.find(def => def.action === (action as { action?: string }).action)?.name
   if (!sessionId || !name) return perform(signal)
-  return runHumanTool<unknown>(sessionId, name as HumanToolKind, signal, perform, humanToolPending)
+  return runHumanToolAction(sessionId, name as `app_${string}`, signal, perform)
 }
 
 /** The original local/remote workflow continues after its caller receives pending. */
