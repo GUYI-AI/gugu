@@ -128,9 +128,6 @@ import { createCloudTaskNameAdopter } from './sessionpage/cloud-task-names'
 import './device-rpc-responder' // load order only: used by ./device-runtime-start
 import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
-  sessionEvents,
-  applyGeneratedTitle,
-  sessionTitleIsFallback,
   appSettingsService,
   connectedSessionIntegrations,
   providerAccountRegistry,
@@ -232,7 +229,6 @@ import {
 import { removeRetiredCodexCapabilityRuns } from './sessionpage/codex-app-server-transport'
 import { releaseAgentLocalFootprint } from './sessionpage/agent-local-footprint'
 import {
-  awaitSessionpageCloudIdentity,
   onSessionpageAgentProvisioned,
   cacheString,
   SESSION_CACHE_KEY,
@@ -297,7 +293,7 @@ import { sessionpagePlatformGate } from './sessionpage/sessionpage-platform-cata
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
-import { createSessionTitleNamer } from './session-title-namer'
+import { installSessionTitleNaming } from './sessionpage/session-title-naming'
 import { registerClipboardNotificationIpcHandlers, registerDialogIpcHandlers, registerSessionpagePlatformIpcHandlers } from './sessionpage-platform-ipc'
 import './sessionpage/sessionpage-platform-search' // load order only: used by ./device-runtime-start
 import {
@@ -2576,24 +2572,7 @@ function sendSessionpageIdentityEvent<T extends object>(event: EventDefinition<T
   mainWindow?.webContents.send(event.name, payload)
   emdashBridge?.broadcastDeviceSessionHostEvent(event.name, payload)
 }
-// #7337 咕咕给新会话起名:建会话时记下,这条会话拿到 agent 身份(签票要挂在它名下)时以它的名义找设置里的模型要一个短名。
-// 自动名先到先得:harness 先起了名 / 人先改了名,落库那一刻就不收(applyGeneratedTitle)。
-const sessionTitleNamer = createSessionTitleNamer({
-  authProvider: () => desktopAuthProvider(),
-  awaitAgentIdentity: awaitSessionpageCloudIdentity,
-  titleSettings: async () => {
-    const sessions = await appSettingsService.get('sessions')
-    return { model: sessions.titleModel, instructions: sessions.titleInstructions }
-  },
-  titleState: sessionTitleIsFallback,
-  applyTitle: applyGeneratedTitle,
-})
-sessionEvents.on('session:created', (session) => sessionTitleNamer.sessionCreated(session))
-onSessionpageAgentProvisioned((event) => {
-  void sessionTitleNamer.agentProvisioned(event.sessionId, event.agentUserId).catch((error: unknown) => {
-    createLogger('session-title-namer').error({ sessionId: event.sessionId, err: error }, 'session title: namer crashed')
-  })
-})
+installSessionTitleNaming(desktopAuthProvider)
 
 onSessionpageAgentProvisioned((event) => {
   sendSessionpageIdentityEvent(sessionpageAgentProvisionedEvent, {

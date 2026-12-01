@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import type { createSessionTitleNamer } from '../../../../apps/desktop/electron/session-title-namer'
+import type { installSessionTitleNaming } from '../../../../apps/desktop/electron/sessionpage/session-title-naming'
 
 type Namer = ReturnType<typeof createSessionTitleNamer>
 
@@ -22,28 +23,27 @@ function installForTest() {
   const error = vi.fn()
   const createLogger = vi.fn(() => ({ error }))
 
-  const path = new URL('../../../../apps/desktop/electron/main.ts', import.meta.url)
-  const source = readFileSync(path, 'utf8')
-  const start = source.indexOf('const sessionTitleNamer = createSessionTitleNamer(')
-  const firstListener = source.indexOf('\nonSessionpageAgentProvisioned(', start)
-  const end = source.indexOf('\nonSessionpageAgentProvisioned(', firstListener + 1)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(firstListener).toBeGreaterThan(start)
-  expect(end).toBeGreaterThan(firstListener)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const path = new URL('../../../../apps/desktop/electron/sessionpage/session-title-naming.ts', import.meta.url)
+  const { outputText } = ts.transpileModule(readFileSync(path, 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const imports: Record<string, unknown> = {
+    '../session-title-namer': { createSessionTitleNamer: createNamer },
+    './emdash-agent-provisioning': { awaitSessionpageCloudIdentity: awaitIdentity, onSessionpageAgentProvisioned: onProvisioned },
+    './host-api/session-state': {
+      appSettingsService: { get: getSettings },
+      sessionTitleIsFallback: titleState,
+      applyGeneratedTitle: applyTitle,
+      sessionEvents: { on: onCreated },
+    },
+    '../lib/logger': { createLogger },
+  }
+  const exports = {} as { installSessionTitleNaming: typeof installSessionTitleNaming }
   runInNewContext(outputText, {
-    createSessionTitleNamer: createNamer,
-    desktopAuthProvider: authProvider,
-    awaitSessionpageCloudIdentity: awaitIdentity,
-    appSettingsService: { get: getSettings },
-    sessionTitleIsFallback: titleState,
-    applyGeneratedTitle: applyTitle,
-    sessionEvents: { on: onCreated },
-    onSessionpageAgentProvisioned: onProvisioned,
-    createLogger,
+    exports,
+    require: (id: string) => imports[id],
   })
+  exports.installSessionTitleNaming(authProvider)
 
   return { namer, createNamer, authProvider, awaitIdentity, getSettings, titleState, applyTitle, onCreated, onProvisioned, createLogger, error }
 }
