@@ -39,7 +39,7 @@ import { readExtensionSkills } from '../../../../extension-session-mcp';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
 import { removeUninstalledLeftovers } from '@main/core/extensions/extension-session-snapshot';
 import { extensionPrograms, extensionProgramStatus, retireExtensionPrograms, revokeExtensionPrograms, toolVisibleTo } from '@main/core/extensions/extension-programs';
-import { firstSentence } from '../../../../mcp/first-sentence';
+import { firstSentence } from '../../../../foundation/first-sentence';
 import {
   extensionOpened,
   forgetQuit,
