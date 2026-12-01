@@ -1187,6 +1187,62 @@ describe('session orchestration', () => {
       expect(childRows()).toEqual([]);
     });
 
+    it('rejects a blank remote prompt before resolving its project', async () => {
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'spawn', prompt: '   ', project_path: '/other',
+      })).rejects.toThrow('prompt is required');
+      expect(mocks.resolveProjectWorkspace).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+    });
+
+    it('asks for a harness when the remote caller has neither a harness nor a configured default', async () => {
+      project2Root();
+      await expect(runRemoteSessionAction({ ...remoteCaller, harness: null }, {
+        action: 'spawn', prompt: 'inspect', project_id: 'group-2',
+      })).rejects.toThrow('the calling session has no harness to inherit; pass harness from session_list_harnesses with device');
+      expect(childRows()).toEqual([]);
+      expectNothingStarted();
+    });
+
+    it('uses the explicit remote harness and native model ahead of the configured harness and inherited model', async () => {
+      project2Root();
+      const result = await runRemoteSessionAction({
+        ...remoteCaller, childHarness: 'no-such-harness', platformModel: 'platform:missing-model',
+      }, {
+        action: 'spawn', prompt: 'inspect', harness: ' claude ', model: 'native-model', project_id: 'group-2',
+      }) as { session_id: string };
+      expect(fixture.sqlite.prepare('SELECT provider FROM sessions WHERE id = ?').get(result.session_id))
+        .toEqual({ provider: 'claude' });
+      expect(configOf(result.session_id)).toMatchObject({ model: 'native-model' });
+      await expect(sessionPlatformModel(result.session_id)).resolves.toBeNull();
+    });
+
+    it('names an explicitly requested unsupported harness without attributing it to the caller defaults', async () => {
+      project2Root();
+      await expect(runRemoteSessionAction({ ...remoteCaller, childHarness: 'claude' }, {
+        action: 'spawn', prompt: 'inspect', harness: 'no-such-harness', project_id: 'group-2',
+      })).rejects.toThrow("harness 'no-such-harness' is not offered on this machine");
+      expect(childRows()).toEqual([]);
+    });
+
+    it('stops a remote spawn cancelled during destination placement before probing the harness', async () => {
+      project2Root();
+      const controller = new AbortController();
+      const reason = new Error('remote placement cancelled');
+      mocks.assertLocalHarnessLaunchable.mockClear();
+      mocks.resolveProjectWorkspace.mockImplementationOnce(async () => {
+        controller.abort(reason);
+        return { ok: true, value: { projectId: 'project-2', repositoryWorkspaceId: 'workspace-p2' } };
+      });
+
+      await expect(runRemoteSessionAction(remoteCaller, {
+        action: 'spawn', prompt: 'inspect', project_id: 'group-2',
+      }, controller.signal)).rejects.toBe(reason);
+      expect(mocks.assertLocalHarnessLaunchable).not.toHaveBeenCalled();
+      expect(childRows()).toEqual([]);
+      expectNothingStarted();
+    });
+
     it('checks an inherited harness against what this machine offers', async () => {
       project2Root();
       await expect(runRemoteSessionAction({ ...remoteCaller, harness: 'no-such-harness' }, {
@@ -1550,6 +1606,50 @@ describe('session orchestration', () => {
     expect(mocks.lifeStart).not.toHaveBeenCalled();
     // one channel only: the same delegation must not also sit in the outbox and be delivered twice
     expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank local prompt before reading its project group', async () => {
+    await expect(runSessionAction(context, { action: 'spawn', prompt: '   ' })).rejects.toThrow('prompt is required');
+    expect(mocks.sessionpageProjectGroupForSession).not.toHaveBeenCalled();
+    expect(childRows()).toEqual([]);
+  });
+
+  it('rejects a stale caller workspace before reading its project group', async () => {
+    await expect(runSessionAction({ ...context, workspaceId: 'workspace-2' }, {
+      action: 'spawn', prompt: 'inspect',
+    })).rejects.toThrow('current session workspace is not ready');
+    expect(mocks.sessionpageProjectGroupForSession).not.toHaveBeenCalled();
+    expect(childRows()).toEqual([]);
+  });
+
+  it('records a local child born in a named chat as a task seat', async () => {
+    const child = await runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }) as { session_id: string };
+    await expect(sessionBirthGroup(child.session_id)).resolves.toEqual({ chatId: 'chat-7', asTask: true });
+    expect(admittedTurns(child.session_id)).toHaveLength(1);
+  });
+
+  it('reports a caller project group read failure before creating a child', async () => {
+    const failure = new Error('could not read caller project group');
+    mocks.sessionpageProjectGroupForSession.mockRejectedValueOnce(failure);
+
+    await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect' })).rejects.toBe(failure);
+    expect(childRows()).toEqual([]);
+    expectNothingStarted();
+  });
+
+  it('stops a local spawn cancelled during the project group read before creating a child', async () => {
+    const controller = new AbortController();
+    const reason = new Error('local project group read cancelled');
+    mocks.sessionpageProjectGroupForSession.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      return { kind: 'group', projectId: 'project-1', groupChatId: 'group-chat-1' };
+    });
+
+    await expect(runSessionAction(context, {
+      action: 'spawn', prompt: 'inspect',
+    }, controller.signal)).rejects.toBe(reason);
+    expect(childRows()).toEqual([]);
+    expectNothingStarted();
   });
 
   // #4566 —— owner 真机 0/4:四个 child 全部私发 parent,项目群里一条没有。回执里这一格正好落在
