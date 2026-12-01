@@ -47,6 +47,7 @@ const hooks = vi.hoisted(() => ({
   clipboard: vi.fn(),
   send: vi.fn<typeof dispatchForApp>(),
   members: vi.fn(),
+  resourceChatOf: vi.fn<() => Promise<string>>(),
   pick: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
@@ -118,7 +119,7 @@ vi.mock('./extensions-root', () => ({
 }));
 vi.mock('./app-files', async (load) => ({
   ...await load<typeof import('./app-files')>(),
-  resourceChatOf: async () => CHAT,
+  resourceChatOf: hooks.resourceChatOf,
   surfaceChatOf: async () => ({ id: CHAT, name: 'Notes', kind: 'group' }),
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
@@ -184,7 +185,7 @@ vi.mock('./app-programs-elsewhere', async (load) => ({
 }));
 
 const {
-  answerCall, bindExtensionSurface, checkReadingsOf, registerExtensionBridge,
+  answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge,
   setExtensionBridgeHost, unbindExtensionSurface,
 } = await import('./extension-bridge');
 
@@ -216,6 +217,7 @@ beforeEach(() => {
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
+  hooks.resourceChatOf.mockResolvedValue(CHAT);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
@@ -231,6 +233,80 @@ afterEach(() => {
   for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE]) unbindExtensionSurface(id);
   setExtensionBridgeHost(null);
   contents.clear();
+});
+
+describe('binding an App surface', () => {
+  it('records the session workspace, handed file, and measured defaults', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    const viewState = { selected: 'index' };
+    const navigation = { canBack: false, canForward: true };
+    await bind(PAGE, { workspace, filePath: 'docs/index.md', itemId: 'the-file', snapshot: 0, viewState, navigation });
+
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({
+      extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
+      conversation: null, resourceChat: null, itemId: 'the-file', snapshot: 0,
+      pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
+      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 }, themeMode: null,
+    });
+  });
+
+  it('preserves a surface across generic rebinds and accepts new display data', async () => {
+    const original = { id: 'toolbox', decorative: true, data: { caption: 'First' } };
+    await bind(PAGE, { surface: original });
+    await bind(PAGE);
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual(original);
+
+    const data = { caption: 'Updated' };
+    await bind(PAGE, { surface: { id: original.id, data } });
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ ...original, data });
+    expect(contents.get(PAGE)?.on).toHaveBeenCalledTimes(1);
+    expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a widget binding when the host refreshes its view state', async () => {
+    const widget = { messageId: 'widget-message', data: { count: 3 }, senderId: null };
+    await bind(PAGE, { widget });
+    await bind(PAGE, { widget, viewState: { expanded: true } });
+
+    const binding = extensionSurfaceBindingForTests(PAGE);
+    expect(binding?.widget).toEqual(widget);
+    expect(binding?.widget).not.toBe(widget);
+    expect(binding?.viewState).toEqual({ expanded: true });
+  });
+
+  it('keeps the previous native surface when a rebind changes its identity', async () => {
+    await bind(PAGE, { surface: { id: 'toolbox', decorative: true } });
+
+    await expect(bind(PAGE, { surface: { id: 'inspector', decorative: true } }))
+      .rejects.toThrow('A native surface cannot change its identity or input mode');
+    await expect(bind(PAGE, { surface: { id: 'toolbox', decorative: false } }))
+      .rejects.toThrow('A native surface cannot change its identity or input mode');
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ id: 'toolbox', decorative: true });
+  });
+
+  it('restores the old workspace when the new resource container cannot be read', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace });
+    hooks.resourceChatOf.mockRejectedValueOnce(new Error('Could not read the resource container'));
+
+    await expect(bind(PAGE, { conversation: TOPIC })).rejects.toThrow('Could not read the resource container');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, conversation: null, resourceChat: null });
+  });
+
+  it('keeps the latest rebind when an earlier resource lookup finishes later', async () => {
+    await bind(PAGE, { workspace: sessionWorkspace(SESSION) });
+    const pending = Promise.withResolvers<string>();
+    hooks.resourceChatOf.mockReturnValueOnce(pending.promise);
+    const earlier = bind(PAGE, { conversation: TOPIC });
+    try {
+      await vi.waitFor(() => expect(hooks.resourceChatOf).toHaveBeenCalledWith(TOPIC, { asAgent: null }));
+      await bind(PAGE, { conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+    } finally {
+      pending.resolve(CHAT);
+      await expect(earlier).rejects.toThrow('That surface binding changed');
+    }
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+  });
 });
 
 describe('dispatch at the App host boundary', () => {
