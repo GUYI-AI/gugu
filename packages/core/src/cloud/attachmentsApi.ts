@@ -178,12 +178,11 @@ async function uploadThen<T>(endpoint: AttachmentsEndpoint, file: { bytes: Uint8
       plan = await storeManagedAttachment(endpoint, upload, file, scope, {
         signal: options?.signal, onProgress: options?.onProgress,
         onPlan: next => { given = next; options?.onPlan?.(next) },
-        allowExisting: attempt => attempt > 1 || retried.size > 0 || options?.retry === true && upload.requestId === scope.request_id,
+        allowExisting: attempt => mayReuseUpload(attempt, retried, options, upload, scope),
         objectMissing: () => retried.has('upload_missing'),
       })
     } catch (error) {
-      const used = error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used'
-      if (!used || !given?.staging_key || !isDirectKey(given.staging_key) || !given.staging_key.endsWith(`/${upload.requestId}`)) throw error
+      if (!ownsUsedUploadPermit(error, given, upload.requestId)) throw error
       plan = given
     }
     if (!plan?.staging_key) throw new AttachmentsError('upload', 502, 'invalid', 'upload plan has no staging key')
@@ -199,6 +198,20 @@ async function uploadThen<T>(endpoint: AttachmentsEndpoint, file: { bytes: Uint8
       else { upload.requestId = crypto.randomUUID(); upload.plan = undefined }
     }
   }
+}
+
+function mayReuseUpload(
+  attempt: number, retried: ReadonlySet<string>, options: UploadOptions | undefined,
+  upload: DeclaredUploadState, scope: { request_id?: string },
+): boolean {
+  return attempt > 1 || retried.size > 0 || options?.retry === true && upload.requestId === scope.request_id
+}
+
+function ownsUsedUploadPermit(
+  error: unknown, given: AttachmentUploadPlan | undefined, requestId: string,
+): given is AttachmentUploadPlan {
+  const used = error instanceof AttachmentsError && error.route === 'upload' && error.status === 409 && error.code === 'upload_used'
+  return Boolean(used && given?.staging_key && isDirectKey(given.staging_key) && given.staging_key.endsWith(`/${requestId}`))
 }
 
 /** `use` on a `stored` key whose bytes another permit is still writing waits for them (waitForOtherUpload). */
