@@ -1485,7 +1485,7 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
           images: [{ bytes: new ArrayBuffer(3), type: 'image/png', name: 'new.png' }],
         } }))
       })
-      expect(draftValues.get(chatId)).toBe(`Keep this. @[Evidence](${link})`)
+      expect(draftValues.get(chatId)).toBe(`Keep this. \n@[Evidence](${link})`)
       expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledExactlyOnceWith(chatId, [
         existing, expect.objectContaining({ kind: 'image', file: expect.objectContaining({ name: 'new.png', size: 3 }) }),
       ])
