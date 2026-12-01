@@ -50,8 +50,8 @@ beforeEach(async () => {
   writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, undefined);
   sidebarFolds.clear();
   publishChatSummaries([
-    { id: 'group', kind: 'group', name: '产品讨论群', unread_count: 0, member_user_ids: [] },
-    { id: 'dm', kind: 'dm', unread_count: 0 },
+    { id: 'group', kind: 'group', name: '产品讨论群', member_user_ids: [] },
+    { id: 'dm', kind: 'dm' },
   ]);
   document.documentElement.dataset.platform = 'mac';
   document.documentElement.dataset.theme = 'light';

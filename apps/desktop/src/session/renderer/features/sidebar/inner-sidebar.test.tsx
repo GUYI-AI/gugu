@@ -591,7 +591,7 @@ describe('inner sidebar', () => {
 });
 
 describe('each block folds its own column (@@@block-fold)', () => {
-  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning', unread_count: 0 }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', unread_count: 0 }] as const;
+  const TOPICS = [{ id: 'group', kind: 'group', name: 'Planning' }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes' }] as const;
   const Blocks = ({ blocks }: { blocks: ReadonlyArray<[string, string]> }) => (
     <>{blocks.map(([id, chatId]) => <div key={id} data-test-block={id}><BlockHomeColumn blockId={id} content={{ kind: 'chat', chatId }} anchor={{}}>{null}</BlockHomeColumn></div>)}</>
   );
@@ -636,7 +636,7 @@ describe('each block folds its own column (@@@block-fold)', () => {
   });
 
   it('a new group block starts as the last group block was left; blocks already there keep theirs', async () => {
-    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop', unread_count: 0 }]);
+    publishChatSummaries([...TOPICS, { id: 'shop-chat', kind: 'group', name: 'Shop' }]);
     await drawBlocks([['b-group', 'group']]);
     await press('b-group', '[data-inner-head-fold]');
     await drawBlocks([['b-group', 'group'], ['b-shop', 'shop-chat'], ['b-topic', 'topic']]);
