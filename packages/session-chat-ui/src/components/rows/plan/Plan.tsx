@@ -36,7 +36,7 @@ function priorityOpacity(priority: PlanEntryPriority): string {
 
 // ── PlanList ──────────────────────────────────────────────────────────────────
 
-export type PlanListProps = {
+type PlanListProps = {
   entries: PlanEntryLaid[];
 };
 

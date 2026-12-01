@@ -101,6 +101,6 @@ export function attachStripHeight(attachments: readonly ChatAttachment[] | undef
 }
 
 /** 缺席 = 图片(历史生产者只送图,见 `ChatAttachment.kind`);评论画成一条文件行。 */
-export function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
+function attachmentRowItem(attachment: ChatAttachment): FileRowItem {
   return attachment.kind === 'file' || attachment.kind === 'annotation' ? { kind: 'file' } : { kind: 'image', size: attachment.imageDimensions };
 }

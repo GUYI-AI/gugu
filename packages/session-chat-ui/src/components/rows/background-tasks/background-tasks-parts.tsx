@@ -57,7 +57,7 @@ function nameWidth(ctx: MeasureCtx, controls: number): number {
   return Math.min(600, ctx.width) - 52 - controls;
 }
 
-export function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
+function backgroundTaskNameLayout(name: string, ctx: MeasureCtx, controls = 0) {
   return readableLabel(name, ctx, nameWidth(ctx, controls), 14, 20);
 }
 
@@ -82,7 +82,7 @@ function wrapByLine(text: string, wrapLine: (line: string) => { text: string; li
  *
  * 量和画读同一份:Render 直接把这里排好换行的字贴上去,❌ 让浏览器自己再排一遍。
  */
-export function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
+function backgroundCommandLayout(entry: BackgroundCommandEntry, ctx: MeasureCtx, controls = 0) {
   const width = nameWidth(ctx, controls);
   // CRLF 的 \r 量的时候不算一个字、画的时候 pre-wrap 下另算 ⇒ 一进来就收成 \n。
   const name = entry.name.replace(/\r\n?/g, '\n');

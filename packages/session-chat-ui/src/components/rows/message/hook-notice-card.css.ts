@@ -5,7 +5,7 @@ import { createVariableThemeContract } from '@session-chat/styles/variable-theme
 
 // ── Runtime geometry contract（每个实例由 HookNoticeCard 写入）─────────────────
 
-export type HookNoticeStyleVars = {
+type HookNoticeStyleVars = {
   height: number;
   padY: number;
   padX: number;

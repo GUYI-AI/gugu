@@ -153,7 +153,7 @@ export function text(blocks: Block[], opts?: BlockStackOpts): Box {
 
 // ── Chrome wrapper ────────────────────────────────────────────────────────────
 
-export type ChromeOpts = {
+type ChromeOpts = {
   /** Horizontal padding (px) added on each side inside the chrome border. */
   padX?: number;
   /** Vertical padding (px) added at top and bottom inside the chrome border. */
@@ -217,7 +217,7 @@ export function chrome(opts: ChromeOpts, child: Box): Box {
 
 // ── Clamp wrapper ─────────────────────────────────────────────────────────────
 
-export type ClampOpts = {
+type ClampOpts = {
   /**
    * Reactive accessor: when true, the content is shown full-height (up to
    * the absolute cap). Corresponds to the "inverted collapse" semantics used

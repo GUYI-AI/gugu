@@ -33,13 +33,13 @@ import { conversationRoot, conversationHeader, conversationHeadBreak, conversati
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
-export function conversationContext(ctx: MeasureCtx, item?: ChatMessage): MeasureCtx {
+function conversationContext(ctx: MeasureCtx, item?: ChatMessage): MeasureCtx {
   return { ...ctx,
     ...(item ? { expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null } : {}),
     theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
 }
 
-export function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
+function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
   // A person's message folds sooner than a reply: about five lines (owner 2026-11-07, 「折叠的 threshold 压小一点」).
   const [chars, lines, cap] = item.role === 'user' ? [200, 5, USER_PREVIEW_MAX_H] : [700, 10, CONVERSATION_PREVIEW_MAX_H];
   const long = !item.conversationFull && (item.text.length > chars || item.text.split('\n').length > lines);
@@ -69,7 +69,7 @@ function messageQuote(item: ChatMessage): NonNullable<ChatMessage['conversationR
   return messageReplyReference(item) ?? null;
 }
 
-export function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
+function conversationSenderName(item: ChatMessage, ctx: MeasureCtx): string {
   const self = ctx.selfIdentity ?? null, t = rowTranslator(ctx);
   if (item.role === 'assistant') return ctx.commands?.conversationAgentName?.() ?? 'Agent';
   const sender = item.guguDelivery?.segments[0]?.facts;
