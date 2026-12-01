@@ -615,6 +615,14 @@ export type AgentHomeDirectorySnapshot = {
   issues: AgentHomeImportIssue[];
 };
 
+const resourceRelativePath = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
+
+function snapshotFileMetadata(items: readonly Item[]): AgentHomeDirectorySnapshot['files'] {
+  return items.map(({ path, hash, mode, linkTarget }) => ({
+    path: resourceRelativePath(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
+  }));
+}
+
 /**
  * An already selected resource directory, using the same whole-tree reader/writer as home migration.
  * No home marker is read or written. Callers own source selection, admission and atomic publication.
@@ -650,8 +658,7 @@ export async function snapshotAgentHomeDirectory(
       }
     } : undefined,
   });
-  const local = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
-  const directories = collected.directories.map(({ path, mode }) => ({ path: local(path), mode }));
+  const directories = collected.directories.map(({ path, mode }) => ({ path: resourceRelativePath(path), mode }));
   if (options.destination) {
     // Include empty directories and restore their modes only after all file writes have finished.
     for (const directory of directories) {
@@ -673,9 +680,7 @@ export async function snapshotAgentHomeDirectory(
   }
   options.signal?.throwIfAborted();
   return {
-    files: collected.items.map(({ path, hash, mode, linkTarget }) => ({
-      path: local(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
-    })),
+    files: snapshotFileMetadata(collected.items),
     directories,
     issues: collected.issues,
   };
