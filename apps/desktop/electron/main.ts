@@ -20,7 +20,7 @@ import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
 import './tab-history-swipe' // load order only: used by ./main-window
 import './server/usage-sync' // load order only: used by ./server/desktop-server-boot
-import { createSelfGuguNumber } from './self-gugu-number'
+import { createSelfGuguNumber, lookupOwnGuguNumber } from './self-gugu-number'
 import { readStateFile, writeStateFile } from './app-state'
 import { noteExitReason } from './lib/exit-reason'
 import { registerFileViewerMenus } from './file-viewer-context-menu'
@@ -621,16 +621,9 @@ const {
   refreshApplicationMenu,
 })
 
-// App 页的 `operator.guguNumber`:登录账号自己的咕咕号,按信封同一张身份表查,一个账号查一次。
 const selfGuguNumber = createSelfGuguNumber({
   userId: accountId,
-  lookup: async (userId) => {
-    const auth = await readAuth()
-    if (auth?.userId !== userId) throw new Error('the account changed while its 咕咕号 was looked up')
-    const identity = (await resolveGuguIdsForInbox([userId], auth.accessToken)).get(userId)
-    if (!identity) throw new Error(`no identity row for ${userId}`)
-    return identity.guguNumber
-  },
+  lookup: userId => lookupOwnGuguNumber(userId, readAuth, resolveGuguIdsForInbox),
   changed: tellHostPresentationChanged,
   failed: (error) => createLogger('extensions/self').error({ error: String(error) }, 'Looking up the account\'s own 咕咕号 failed'),
 })

@@ -26,7 +26,12 @@ function setup() {
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/self-gugu-number.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const lookupOwnGuguNumber = runInNewContext(`${helperJs}\nexports.lookupOwnGuguNumber`, { exports: {} })
+  runInNewContext(outputText, { ...globals, lookupOwnGuguNumber })
   return { ...globals, error, deps: createSelfGuguNumber.mock.calls[0][0] }
 }
 
