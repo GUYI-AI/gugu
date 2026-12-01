@@ -1,0 +1,115 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const fixtures = fileURLToPath(new URL('./fixtures/one-logger/', import.meta.url))
+const files = ['gugu-main', 'gugu-task']
+let profile: string
+
+beforeEach(() => {
+  profile = mkdtempSync(join(tmpdir(), 'one-logger-'))
+})
+
+afterEach(() => {
+  rmSync(profile, { recursive: true, force: true })
+})
+
+function run(fixture: string, mode?: string) {
+  const env = { ...process.env }
+  delete env.GUGU_LOG_DIR
+  delete env.GUGU_SESSION_LOG_FILE
+  delete env.EMDASH_LOG_FILE
+  const result = spawnSync(process.execPath, ['--import', 'tsx', join(fixtures, fixture), ...(mode ? [mode] : [])], {
+    encoding: 'utf8',
+    env: {
+      ...env,
+      GUGU_HOME: join(profile, 'home'),
+      GUGU_USER_DATA_DIR: profile,
+      GUGU_TASK_HOST_USER_DATA: profile,
+      LOGGER_FIXTURE_TMP: profile,
+      GUGU_LOG_STDOUT: '0',
+      GUGU_LOG_LEVEL: 'debug',
+      GUGU_SESSION_LOG_LEVEL: 'debug',
+    },
+    timeout: 20_000,
+  })
+  expect(result.error).toBeUndefined()
+  return result
+}
+
+function read(...path: string[]): string {
+  return readFileSync(join(profile, 'logs', ...path), 'utf8')
+}
+
+describe('main-process log files', () => {
+  it('matches the existing file formats with the agreed redaction changes', () => {
+    const result = run('emit-golden.mts')
+    expect(result.status, result.stderr).toBe(0)
+    const output = result.stdout.slice(result.stdout.indexOf('=== gugu-main.log\n'))
+    const expected = files.map((file) => (
+      `=== ${file}.log\n${readFileSync(join(fixtures, 'after', `${file}.ndjson`), 'utf8')}`
+    )).join('')
+    expect(output).toBe(expected)
+  })
+
+  it('keeps early logs, adopts legacy backups, follows owners, and rotates both file types', () => {
+    const result = run('write-logs.mts', 'account')
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(join(profile, 'before-user-data'))).toBe(false)
+    expect(read('gugu-main.log')).toContain('early main')
+    expect(read('gugu-main.log')).toContain('anonymous main')
+    expect(read('gugu-main.log')).toContain('"to":')
+    expect(read('users', 'owner-a', 'gugu-main.log')).toContain('account main')
+    expect(read('users', 'owner-a', 'gugu-main.log')).toContain('"from":')
+    expect(read('gugu-task.log')).toContain('"msg":"legacy"')
+    expect(read('gugu-task.log.1')).toContain('"msg":"legacy backup"')
+    expect(read('gugu-task.log')).toContain('early task')
+    expect(read('gugu-task.log')).toContain('anonymous task')
+    expect(read('gugu-task.log')).toContain('Bearer\\n«token»')
+    expect(read('gugu-task.log')).toContain('"to":')
+    const oldTask = read('users', 'owner-a', 'gugu-task.log.external')
+    expect(oldTask).toContain('account task')
+    expect(oldTask).toContain('"from":')
+    expect(oldTask).not.toContain('task after external rotation')
+    expect(read('users', 'owner-a', 'gugu-task.log')).toContain('task after external rotation')
+    const rotation = join(profile, 'logs', 'users', 'rotation')
+    for (const file of files) {
+      const kept = readdirSync(rotation).filter((entry) => entry.startsWith(file))
+      expect(kept.sort()).toEqual(['', '.1', '.2', '.3', '.4', '.5'].map((suffix) => `${file}.log${suffix}`))
+      expect(read('users', 'rotation', `${file}.log`)).toContain('"index":6')
+    }
+    expect(statSync(join(rotation, 'gugu-main.log.1')).size).toBeLessThanOrEqual(1024)
+    expect(statSync(join(rotation, 'gugu-task.log.1')).size).toBe(5 * 1024 * 1024 - 8)
+  })
+
+  it('writes only the task file in the headless host and retains the root buffer limit', () => {
+    const result = run('write-logs.mts', 'headless')
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toContain('262144')
+    expect(readdirSync(join(profile, 'logs'))).toEqual(['gugu-task.log'])
+    expect(read('gugu-task.log')).toContain('windowless task')
+  })
+
+  it.each([
+    ['exit', 0, null],
+    ['handled-crash', 1, null],
+    ['uncaught', 1, null],
+    ...(process.platform === 'win32' ? [] : [
+      ['handled-term', 143, null],
+      ['term', null, 'SIGTERM'],
+      ['kill', null, 'SIGKILL'],
+    ] as const),
+  ] as const)('writes every attached line before %s', (mode, status, signal) => {
+    const result = run('write-logs.mts', mode)
+    expect(result.status, result.stderr).toBe(status)
+    expect(result.signal).toBe(signal)
+    for (const file of files) {
+      const lines = read(`${file}.log`).trimEnd().split('\n')
+      expect(lines).toHaveLength(32)
+      expect(lines[31]).toContain('"index":31')
+    }
+  })
+})
