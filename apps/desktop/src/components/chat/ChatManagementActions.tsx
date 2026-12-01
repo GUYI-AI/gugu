@@ -102,7 +102,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
     setSettingNotificationLevel(true)
     setActionError(null)
     onSetNotificationLevel(level)
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.notificationFailed', { reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id, level }, 'set notification level failed')
@@ -113,7 +113,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
     setPinning(true)
     setActionError(null)
     onTogglePinned(next)
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.pinFailed', { reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id, pinned: next }, 'pin chat failed')
@@ -126,7 +126,7 @@ export function ChatManagementActions({ activeChat, onClose, onClearMessages, on
         setConfirmClear(false)
         onClose()
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         const message = String((err as Error)?.message ?? err)
         setActionError(t('chatArea.management.actionFailed', { action: t('chatArea.management.clearHistory'), reason: message }))
         managementLog.error({ error: err, chatId: activeChat.id }, 'clear messages failed')

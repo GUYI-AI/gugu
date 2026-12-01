@@ -51,7 +51,7 @@ export function AgentShareHost() {
     // 这个会话根本没有绑定 agent(还没 provision 完 / 非会话页 provider):点了也要有反应并说清原因,
     // ❌ 让入口点下去毫无动静(owner 实机反馈「分享按钮点击没反应」)。
     const handleUnavailable = (event: Event) => {
-      const reason = (event as CustomEvent).detail
+      const reason = (event as CustomEvent<unknown>).detail
       toast(typeof reason === 'string' && reason ? reason : t('shell.toast.shareUnavailable'), 'info')
     }
     window.addEventListener(UI_EVENTS.sessionpageShareAgent, handleSessionpageShareAgent)
