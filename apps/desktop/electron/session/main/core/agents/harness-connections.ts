@@ -289,7 +289,7 @@ function reconcileNativeCodex(nativeEnv?: Record<string, string | undefined>): P
     stateRoot: join(app.getPath('userData'), 'harness-connections', 'codex'), vaultRoot: paths.vaultRoot,
     rows: () => registry.listAccounts(namespace('codex')),
     commit: value => registry.commitCodexNativeReference(value),
-    beforeMove: async () => { const { prepareSubscriptionMigration } = await import('../sessions/subscription-switch'); await prepareSubscriptionMigration('codex'); },
+    beforeMove: async () => { const { prepareSubscriptionMigration } = await import('../sessions/subscription-migration'); await prepareSubscriptionMigration('codex'); },
     });
   })();
   nativeReconciliation = work;
@@ -483,7 +483,7 @@ export async function migrateOwnedHarnessAccounts(providerId: Provider, env: Rec
   const finish = async (restore: () => Promise<RestoredTerminal>, activate: () => Promise<unknown>, copy: (vaultIdentity?: string) => Promise<'oauth' | 'api-key' | false | undefined>) => {
     let result: RestoredTerminal = { relogin: null, terminalNeedsSignIn: false };
     try {
-      const { prepareSubscriptionMigration } = await import('../sessions/subscription-switch');
+      const { prepareSubscriptionMigration } = await import('../sessions/subscription-migration');
       await prepareSubscriptionMigration(providerId);
       result = await restore();
       if (owned && result.relogin !== selected) {
