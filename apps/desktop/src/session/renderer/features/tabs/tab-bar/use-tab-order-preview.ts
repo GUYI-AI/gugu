@@ -1,11 +1,14 @@
-import { useDndMonitor } from '@dnd-kit/core';
+import { useDndMonitor, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { PaneStore } from '../pane-store';
 import { stripTabNodes, tabDragPoint } from './tab-motion';
 
+type TabDragData = { tabReorderTarget?: string };
+type TabDragEvent<Event> = Event & { active: { data: { current: TabDragData | undefined } } };
+
 /** Local, reversible drag layout. The same pane rule computes both the preview and the eventual drop. */
 export function useTabOrderPreview(pane: PaneStore, scrollerRef: RefObject<HTMLDivElement | null>) {
-  const drag = useRef<{ from: number; centers: number[]; order: string[]; shown: string; data: { tabReorderTarget?: string } | undefined } | null>(null);
+  const drag = useRef<{ from: number; centers: number[]; order: string[]; shown: string; data: TabDragData | undefined } | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   // A drop can arrive before a pending preview render: expose only the committed destination.
   useLayoutEffect(() => {
@@ -16,7 +19,7 @@ export function useTabOrderPreview(pane: PaneStore, scrollerRef: RefObject<HTMLD
   }, [target]);
   const reset = () => { drag.current = null; setTarget(null); };
   useDndMonitor({
-    onDragStart(event) {
+    onDragStart(event: TabDragEvent<DragStartEvent>) {
       const id = String(event.active.id), from = pane.tabOrder.indexOf(id);
       const scroller = scrollerRef.current;
       if (from === -1 || !scroller) return;
@@ -29,7 +32,7 @@ export function useTabOrderPreview(pane: PaneStore, scrollerRef: RefObject<HTMLD
       });
       drag.current = { from, centers, order: [...pane.tabOrder], shown: id, data: event.active.data.current };
     },
-    onDragMove(event) {
+    onDragMove(event: TabDragEvent<DragMoveEvent>) {
       const current = drag.current, scroller = scrollerRef.current;
       const at = tabDragPoint(event);
       if (!current || !scroller || !event.active.data.current || !at) return;

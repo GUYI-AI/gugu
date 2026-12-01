@@ -23,7 +23,7 @@ export function toolOutputText(text: string | undefined): string | undefined {
 export function hasRecordedAnswers(output: string | null | undefined): boolean {
   if (output == null) return false;
   try {
-    const answers = JSON.parse(output)?.answers;
+    const answers: unknown = JSON.parse(output)?.answers;
     return answers !== null && typeof answers === 'object' && !Array.isArray(answers) && Object.keys(answers).length > 0;
   } catch {
     return false;

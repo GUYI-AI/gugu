@@ -1,7 +1,7 @@
 export type ActiveSection =
   // The assistant's own pages (资料 = who it is and its state; connectors = the apps connected to it): not in Settings
   // (owner 11-12「设置里面不应该有咕咕设置」). The keys stay for its own settings page's inner sections and for old routes:
-  // the retired assistant's chat opens as any chat (`isAssistantSettingsSection`, lib/assistantEntry.ts).
+  // the retired assistant's chat opens as any chat (`isAssistantSettingsSection`, lib/retiredAssistant.ts).
   | 'assistant'
   // Also the user's own connected apps in phone Settings.
   | 'connectors'

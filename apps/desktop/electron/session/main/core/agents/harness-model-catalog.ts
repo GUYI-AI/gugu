@@ -66,7 +66,7 @@ import { resolveInputsHash } from './harness-model-catalog-identity';
 import { isFresh, persistableEntries, type CachedCatalog, type CatalogStore } from './harness-model-catalog-cache-policy';
 import { AcpProbeClient } from './harness-model-catalog-probe-client';
 import { mergeTrustedSessionMeta } from '../acp/runtime-process/session-meta';
-import { createLogger } from '../../../../lib/logger';
+import { createLogger } from '../../../../foundation/lib/logger';
 
 const log = createLogger('harness-model-catalog');
 

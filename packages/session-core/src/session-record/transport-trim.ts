@@ -151,10 +151,12 @@ function pageFacts(turns: readonly TranscriptTurn[]): PageFacts {
   return { agents, ended };
 }
 
+type EnumerableFields<Value> = { [Key in keyof Value]: Value[Key] };
+
 /** A call with nothing but what orders, counts and times it. `row`: it is drawn when its fold opens, so it is marked. */
-function stubOf(node: ToolNode, limit: number, row: boolean, facts?: PageFacts): ToolNode {
+function stubOf(node: EnumerableFields<ToolNode>, limit: number, row: boolean, facts?: PageFacts): ToolNode {
   const stub: Record<string, unknown> = { title: '' };
-  for (const [field, value] of Object.entries(node)) {
+  for (const [field, value] of Object.entries<unknown>(node)) {
     if (STUB_STRINGS.has(field) || typeof value === 'number' || typeof value === 'boolean') stub[field] = value;
   }
   if (row) stub.held = true;
@@ -205,85 +207,87 @@ function isToolNode(item: TranscriptItem): item is ToolNode {
   return item.kind !== 'message' && item.kind !== 'thinking';
 }
 
-/** @returns 裁过的那一份，或者原对象（一个字都没超时）。 */
-function trimToolNode(given: ToolNode, limit: number, lean: LeanPage = false, facts?: PageFacts): ToolNode {
-  const folded = lean === 'folded';
-  const node = folded && facts ? foldedSend(given, facts) ?? given : given;
-  const source = node as unknown as Record<string, unknown>;
-  let dropped = 0;
-  let patch: Record<string, unknown> | null = node === given ? null : {};
-  const held = lean !== false && outputUnshown(node, folded);
-  const line = held && stepLineOnly(node);
-  // A sub-agent's own call: never a row, read by the roster of running sub-agents.
-  const rostered = held && !line && node.kind !== 'background-command-done-tool-call'
-    && !('backgroundTaskId' in node && node.backgroundTaskId);
-  // A call that failed is a step line too. Its segment stays out of any exchange (the view reads `status`, which a
-  // stub keeps), and its reason is read when the line is drawn.
-  const failed = folded && node.status === 'error' && plainCall(node, true) && stepLineOnly(node);
-  if (folded && (line || failed || (rostered && facts?.ended.has((node as { parentToolCallId?: string }).parentToolCallId ?? '')))) return stubOf(node, limit, line || failed, facts);
-  const withheld: string[] = [];
+type ToolTrim = { dropped: number; patch: Record<string, unknown> | null; withheld: string[] };
+
+function withholdStepLineFields(node: ToolNode, source: Record<string, unknown>, trim: ToolTrim): void {
+  if (typeof source.rawInput === 'string' && source.rawInput.length > 0) {
+    trim.withheld.push('rawInput');
+    trim.dropped += source.rawInput.length;
+    const summary = detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
+    trim.patch = summary === undefined ? {} : { inputSummary: summary };
+  }
+  if (Array.isArray(source.locations) && source.locations.length > 0) { trim.withheld.push('locations'); trim.patch ??= {}; }
+  if (typeof source.title === 'string' && source.title.length > HELD_TITLE_CHARS) {
+    trim.patch = { ...trim.patch, title: source.title.slice(0, HELD_TITLE_CHARS) };
+    trim.dropped += source.title.length - HELD_TITLE_CHARS;
+  }
+}
+
+function withholdToolFields(
+  node: ToolNode, source: Record<string, unknown>, trim: ToolTrim, folded: boolean, rostered: boolean, line: boolean,
+): void {
   if (folded && rostered) {
-    for (const field of ROSTER_UNREAD_FIELDS) if (source[field] !== undefined) withheld.push(field);
+    for (const field of ROSTER_UNREAD_FIELDS) if (source[field] !== undefined) trim.withheld.push(field);
     const summary = typeof source.rawInput === 'string' && detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-    if (summary !== undefined) patch = { inputSummary: summary };
-    else if (withheld.length) patch = {};
+    if (summary !== undefined) trim.patch = { inputSummary: summary };
+    else if (trim.withheld.length) trim.patch = {};
   } else if (folded && node.kind === 'patch-tool-call' && node.status === 'done' && typeof source.rawInput === 'string' && source.rawInput.length > 0) {
     // Its diff blocks carry the change; the raw input is the same text again.
-    withheld.push('rawInput');
+    trim.withheld.push('rawInput');
     const summary = detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-    patch = summary === undefined ? {} : { inputSummary: summary };
+    trim.patch = summary === undefined ? {} : { inputSummary: summary };
   } else if (line) {
-    if (typeof source.rawInput === 'string' && source.rawInput.length > 0) {
-      withheld.push('rawInput');
-      dropped += source.rawInput.length;
-      const summary = detailFromRawInput(node, source) ? deriveToolInputSummary(source.rawInput) : undefined;
-      patch = summary === undefined ? {} : { inputSummary: summary };
-    }
-    if (Array.isArray(source.locations) && source.locations.length > 0) { withheld.push('locations'); patch ??= {}; }
-    if (typeof source.title === 'string' && source.title.length > HELD_TITLE_CHARS) {
-      patch = { ...patch, title: source.title.slice(0, HELD_TITLE_CHARS) };
-      dropped += source.title.length - HELD_TITLE_CHARS;
-    }
+    withholdStepLineFields(node, source, trim);
   }
+}
 
+// A successful root send contains the conversation's message, just like a message item (a widget's data included).
+// Cutting its JSON makes the reply disappear on phones and remote desktops.
+function keepsSendInput(node: ToolNode): boolean {
+  return node.kind === 'mcp-tool-call' && node.status === 'done'
+    && !node.parentToolCallId && isGuguServer(node.server)
+    && (node.tool === 'message_send' || node.tool === 'session_message' || node.tool === 'widget_send'
+      || catalogCall(node.tool, node.rawInput)?.tool === 'widget_send');
+}
+
+function trimToolText(node: ToolNode, source: Record<string, unknown>, trim: ToolTrim, limit: number, held: boolean): void {
   for (const field of TRIMMED_FIELDS) {
-    // A successful root send contains the conversation's message, just like a message item (a widget's data included).
-    // Cutting its JSON makes the reply disappear on phones and remote desktops.
-    if (field === 'rawInput' && node.kind === 'mcp-tool-call' && node.status === 'done'
-      && !node.parentToolCallId && isGuguServer(node.server)
-      && (node.tool === 'message_send' || node.tool === 'session_message' || node.tool === 'widget_send'
-        || catalogCall(node.tool, node.rawInput)?.tool === 'widget_send')) continue;
-    if (withheld.includes(field)) continue;
+    if (field === 'rawInput' && keepsSendInput(node)) continue;
+    if (trim.withheld.includes(field)) continue;
     const value = source[field];
     const fits = held && HELD_FIELDS.has(field) ? Math.min(limit, HELD_PREVIEW_CHARS) : limit;
     if (typeof value !== 'string' || value.length <= fits) continue;
-    patch ??= {};
-    patch[field] = value.slice(0, fits);
-    dropped += value.length - fits;
+    trim.patch ??= {};
+    trim.patch[field] = value.slice(0, fits);
+    trim.dropped += value.length - fits;
   }
+}
 
+function trimToolContent(node: ToolNode, trim: ToolTrim, limit: number, lean: LeanPage, facts?: PageFacts): void {
   const images = node.kind === 'tool-group' ? undefined : node.images;
   if (images) {
-    patch ??= {};
-    patch.imageRefs = imageRefsOf(images);
+    trim.patch ??= {};
+    trim.patch.imageRefs = imageRefsOf(images);
   }
 
   // Text and picture blocks are already projected into the trimmed `outputText` / `imageRefs` above;
   // only the blocks a view reads from the entity itself (patches, terminal references) travel.
   const blocks = node.kind === 'tool-group' ? undefined : node.contentBlocks;
   if (blocks?.some((block) => !TRANSPORTED_BLOCKS.has(block.type))) {
-    patch ??= {};
-    patch.contentBlocks = blocks.filter((block) => TRANSPORTED_BLOCKS.has(block.type));
+    trim.patch ??= {};
+    trim.patch.contentBlocks = blocks.filter((block) => TRANSPORTED_BLOCKS.has(block.type));
   }
 
   // 工具组与嵌套调用都往下走：大输出常常挂在子调用上（一个 Bash 组里的某一条）。
   const children = node.children;
   const trimmedChildren = children ? trimToolNodes(children, limit, lean, facts) : children;
   if (trimmedChildren !== children) {
-    patch ??= {};
-    patch.children = trimmedChildren;
+    trim.patch ??= {};
+    trim.patch.children = trimmedChildren;
   }
+}
 
+function finishToolTrim(node: ToolNode, { patch, dropped, withheld }: ToolTrim, held: boolean): ToolNode {
   // A lean MCP line still carries only its summary/preview. Once that row is actually visible, the reader can
   // use the existing held-turn read to get this call's request/result; never put the raw input back in the page.
   if (held && node.kind === 'mcp-tool-call'
@@ -296,6 +300,36 @@ function trimToolNode(given: ToolNode, limit: number, lean: LeanPage = false, fa
   for (const field of withheld) delete next[field];
   delete next.images;
   return next as unknown as ToolNode;
+}
+
+function isRosteredTool(node: ToolNode, held: boolean, line: boolean): boolean {
+  // A sub-agent's own call: never a row, read by the roster of running sub-agents.
+  return held && !line && node.kind !== 'background-command-done-tool-call'
+    && !('backgroundTaskId' in node && node.backgroundTaskId);
+}
+
+function failedStepLine(node: ToolNode, folded: boolean): boolean {
+  // A call that failed is a step line too. Its segment stays out of any exchange (the view reads `status`, which a
+  // stub keeps), and its reason is read when the line is drawn.
+  return folded && node.status === 'error' && plainCall(node, true) && stepLineOnly(node);
+}
+
+/** @returns 裁过的那一份，或者原对象（一个字都没超时）。 */
+function trimToolNode(given: ToolNode, limit: number, lean: LeanPage = false, facts?: PageFacts): ToolNode {
+  const folded = lean === 'folded';
+  const node = folded && facts ? foldedSend(given, facts) ?? given : given;
+  const source = node as unknown as Record<string, unknown>;
+  const patch = node === given ? null : {};
+  const held = lean !== false && outputUnshown(node, folded);
+  const line = held && stepLineOnly(node);
+  const rostered = isRosteredTool(node, held, line);
+  const failed = failedStepLine(node, folded);
+  if (folded && (line || failed || (rostered && facts?.ended.has((node as { parentToolCallId?: string }).parentToolCallId ?? '')))) return stubOf(node, limit, line || failed, facts);
+  const trim: ToolTrim = { patch, dropped: 0, withheld: [] };
+  withholdToolFields(node, source, trim, folded, rostered, line);
+  trimToolText(node, source, trim, limit, held);
+  trimToolContent(node, trim, limit, lean, facts);
+  return finishToolTrim(node, trim, held);
 }
 
 function trimToolNodes(nodes: readonly ToolNode[], limit: number, lean: LeanPage = false, facts?: PageFacts): ToolNode[] {

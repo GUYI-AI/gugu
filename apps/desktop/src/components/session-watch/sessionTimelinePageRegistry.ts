@@ -3,7 +3,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 
 /** What PeekSessionTimeline hands the session page it draws. */
-type PeekedSessionPageProps = { device: Device; session: SessionpageSessionSummary; local?: boolean; appPanel?: boolean; onBack: () => void }
+type PeekedSessionPageProps = { device: Device; session: SessionpageSessionSummary; local?: boolean; onBack: () => void }
 
 /**
  * The session page (SessionTimelinePage), set by its own module when it is evaluated. PeekSessionTimeline reads it here

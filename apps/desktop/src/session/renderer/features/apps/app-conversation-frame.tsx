@@ -1,11 +1,11 @@
-import '@/i18n/registerAssistantCatalog';
-import '../assistant/assistant-today.css';
+import '@/i18n/registerAppsCatalog';
+import '@/session/renderer/features/apps/app-conversation.css';
 import { useCallback, useEffect, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
 import { readShellSlots } from '@/lib/shellSlots';
 import { appConversationSlotKey, readAppConversationSurfaceBridge } from '@/lib/appConversationSurfaceBridge';
-import { AssistantChatTop } from '@renderer/features/assistant/assistant-chat-top';
+import { AppChatTop } from './app-chat-top';
 import { rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { CONVERSATION_SURFACE_PANEL_INSET } from '@shared/extensions/unread-binding';
@@ -45,7 +45,7 @@ export function AppConversationFrame({ extensionId, tabKind }: {
   extensionId: string;
   tabKind: string;
 }) {
-  const { t } = useTranslation('assistant');
+  const { t } = useTranslation('apps');
   const bridge = readAppConversationSurfaceBridge();
   const chatId = useSyncExternalStore(
     (listener) => bridge?.subscribe(listener) ?? (() => undefined),
@@ -65,14 +65,14 @@ export function AppConversationFrame({ extensionId, tabKind }: {
   return (
     <div className="ta-app" data-panel={collapsed ? 'closed' : 'open'} data-testid="app-conversation-surface">
       <div className="ta-chat-col" data-testid="app-conversation-column">
-        <AssistantChatTop testIdPrefix="app-conversation" identity={null} chatId={chatId} onSettings={null} panelOpen={!collapsed} onExpand={() => setCollapsed(false)} />
+        <AppChatTop chatId={chatId} panelOpen={!collapsed} onExpand={() => setCollapsed(false)} />
         <div ref={column} className="ta-chat" data-app-conversation-slot={extensionId} />
       </div>
       {collapsed ? null : (
         <section className="ta-panel" data-testid="app-conversation-panel">
           <AppPagePlace tabKind={tabKind} />
           <div style={CORNER} data-testid="app-conversation-panel-corner">
-            <button type="button" className="ta-circle ta-panel-collapse" style={{ pointerEvents: 'auto' }} aria-label={t('panel.collapse')} title={t('panel.collapse')} onClick={() => setCollapsed(true)} data-testid="app-conversation-panel-collapse">
+            <button type="button" className="ta-circle ta-panel-collapse" style={{ pointerEvents: 'auto' }} aria-label={t('conversation.collapsePanel')} title={t('conversation.collapsePanel')} onClick={() => setCollapsed(true)} data-testid="app-conversation-panel-collapse">
               <PanelToggleIcon side="right" open />
             </button>
           </div>

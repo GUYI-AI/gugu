@@ -5,6 +5,7 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { projectManager } from '../../projects/project-manager';
 import { providerRepositoryService } from '../../repository/provider-repository-service';
 import { resolveWorkspace } from '../../projects/utils';
+import type { GitRepositoryService } from './service';
 
 export const gitRepositoryController = createRPCController({
   /**
@@ -84,7 +85,7 @@ export const gitRepositoryController = createRPCController({
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
 
-    let result;
+    let result: Awaited<ReturnType<GitRepositoryService['fetch']>>;
     if (workspaceId) {
       // A workspace without Git falls back to the project's fetch (an empty success when that has none either).
       const fetch = (await ws?.git())?.fetch;

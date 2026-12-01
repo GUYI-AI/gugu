@@ -88,7 +88,7 @@ export class LocalExecutionContext implements IExecutionContext {
       maxBuffer,
       signal: this._signal(opts.signal),
       ...launch.spawnOverrides,
-    }).catch((error) => {
+    }).catch((error: unknown) => {
       if (command === 'git' && isMissingGitExecutableError(error)) {
         throw missingGitExecutableError();
       }
@@ -122,7 +122,7 @@ export class LocalExecutionContext implements IExecutionContext {
       const onAbort = () => {
         if (settled) return;
         settled = true;
-        const reason = signal.reason ?? new DOMException('Aborted', 'AbortError');
+        const reason: unknown = signal.reason ?? new DOMException('Aborted', 'AbortError');
         owned.stop().then(() => reject(reason), reject);
       };
       signal.addEventListener('abort', onAbort, { once: true });

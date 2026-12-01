@@ -80,16 +80,7 @@ async function buildStatus(
     const filePath = entry.rename ?? entry.path
     const status = mapGitChangeStatus(code)
 
-    if (entry.x !== ' ' && entry.x !== '?') {
-      const stat = stagedNumstat.get(filePath)
-      staged.push({
-        path: toAbsolutePath(worktree, filePath),
-        status,
-        additions: stat?.additions ?? 0,
-        deletions: stat?.deletions ?? 0,
-        indexOid: entry.indexOid
-      })
-    }
+    appendStagedChange(staged, worktree, entry, filePath, status, stagedNumstat)
 
     const isUntracked = code === '??'
     const hasUnstaged = entry.y !== ' ' && entry.y !== '?'
@@ -117,6 +108,26 @@ async function buildStatus(
     unstaged,
     stagedAdded,
     stagedDeleted
+  }
+}
+
+function appendStagedChange(
+  staged: GitChange[],
+  worktree: string,
+  entry: FileStatus,
+  filePath: string,
+  status: GitChange['status'],
+  stagedNumstat: Numstat
+): void {
+  if (entry.x !== ' ' && entry.x !== '?') {
+    const stat = stagedNumstat.get(filePath)
+    staged.push({
+      path: toAbsolutePath(worktree, filePath),
+      status,
+      additions: stat?.additions ?? 0,
+      deletions: stat?.deletions ?? 0,
+      indexOid: entry.indexOid
+    })
   }
 }
 
