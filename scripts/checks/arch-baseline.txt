@@ -1,0 +1,369 @@
+# Wrong-layer imports and import cycles that exist today: lines may be removed, never added.
+# Rules and definitions: scripts/checks/arch-ratchet.mts. After a fix: node scripts/checks/arch-ratchet.mts prune
+cycle apps/desktop/electron/session/main/core/acp/controller.ts -> apps/desktop/electron/session/main/core/acp/runtime-process/host.ts
+cycle apps/desktop/electron/session/main/core/acp/runtime-process/host.ts -> apps/desktop/electron/session/main/core/sessions/never-run-session.ts
+cycle apps/desktop/electron/session/main/core/acp/session-summary-reader.ts -> apps/desktop/electron/session/main/core/acp/controller.ts
+cycle apps/desktop/electron/session/main/core/agent-hooks/agent-hook-service.ts -> apps/desktop/electron/session/main/core/sessions/fork-capture.ts
+cycle apps/desktop/electron/session/main/core/agent-status/agent-status-writer.ts -> apps/desktop/electron/session/main/core/agent-hooks/agent-hook-service.ts
+cycle apps/desktop/electron/session/main/core/asks/ask.ts -> apps/desktop/electron/session/main/core/session-timeline/service.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/live-feed.ts -> apps/desktop/electron/session/main/core/asks/ask.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/live-feed.ts -> apps/desktop/electron/session/main/core/session-timeline/live-permissions.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/live-options.ts -> apps/desktop/electron/session/main/core/acp/runtime-process/host.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/live-permissions.ts -> apps/desktop/electron/session/main/core/acp/runtime-process/host.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/asks/ask.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/session-timeline/live-feed.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/session-timeline/live-options.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/session-timeline/write-bridge.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/service.ts -> apps/desktop/electron/session/main/core/sessions/owner-notifications.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/subscriptions.ts -> apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/timeline-entries.ts -> apps/desktop/electron/session/main/core/session-timeline/live-feed.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/write-bridge.ts -> apps/desktop/electron/session/main/core/acp/runtime-process/host.ts
+cycle apps/desktop/electron/session/main/core/session-timeline/write-bridge.ts -> apps/desktop/electron/session/main/core/acp/session-summary-reader.ts
+cycle apps/desktop/electron/session/main/core/sessions/fork-capture.ts -> apps/desktop/electron/session/main/core/sessions/session-born.ts
+cycle apps/desktop/electron/session/main/core/sessions/never-run-session.ts -> apps/desktop/electron/session/main/core/session-timeline/service.ts
+cycle apps/desktop/electron/session/main/core/sessions/owner-notifications.ts -> apps/desktop/electron/session/main/core/sessions/session-activity-source.ts
+cycle apps/desktop/electron/session/main/core/sessions/session-activity-source.ts -> apps/desktop/electron/session/main/core/acp/controller.ts
+cycle apps/desktop/electron/session/main/core/sessions/session-born.ts -> apps/desktop/electron/session/main/core/agent-status/agent-status-writer.ts
+cycle apps/desktop/electron/sessionpage/agent-local-footprint.ts -> apps/desktop/electron/sessionpage/emdash-agent-provisioning.ts
+cycle apps/desktop/electron/sessionpage/emdash-agent-provisioning.ts -> apps/desktop/electron/sessionpage/agent-local-footprint.ts
+cycle apps/desktop/src/components/password/passwordModel.ts -> apps/desktop/src/lib/passwordBetaNotifications.ts
+cycle apps/desktop/src/lib/accountRevisionCoordinator.ts -> apps/desktop/src/lib/accountRevisionRuntime.ts
+cycle apps/desktop/src/lib/accountRevisionCoordinator.ts -> apps/desktop/src/lib/imRepository.ts
+cycle apps/desktop/src/lib/accountRevisionRuntime.ts -> apps/desktop/src/lib/imRepository.ts
+cycle apps/desktop/src/lib/accountRevisionRuntime.ts -> apps/desktop/src/lib/messageRevisionWrites.ts
+cycle apps/desktop/src/lib/imRepository.ts -> apps/desktop/src/lib/localSyncDb.ts
+cycle apps/desktop/src/lib/localSyncDb.ts -> apps/desktop/src/lib/accountRevisionRuntime.ts
+cycle apps/desktop/src/lib/messageRevisionWrites.ts -> apps/desktop/src/lib/accountRevisionCoordinator.ts
+cycle apps/desktop/src/lib/passwordBetaNotifications.ts -> apps/desktop/src/components/password/passwordModel.ts
+cycle apps/desktop/src/session/renderer/app/aux-window-host.tsx -> apps/desktop/src/session/renderer/features/sessions/view.tsx
+cycle apps/desktop/src/session/renderer/app/aux-window-host.tsx -> apps/desktop/src/session/renderer/features/sessions/view/window-tab-pane.tsx
+cycle apps/desktop/src/session/renderer/app/screen-layout-actions.ts -> apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts
+cycle apps/desktop/src/session/renderer/app/screen-layout-actions.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/app/screen-layout-actions.ts -> apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope.ts
+cycle apps/desktop/src/session/renderer/app/screen-layout-actions.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/app/sessions-on-screen.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/chats/open-chat.ts -> apps/desktop/src/session/renderer/app/screen-layout-actions.ts
+cycle apps/desktop/src/session/renderer/features/chats/open-chat.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/live-window/live-window-tab.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-manager.ts -> apps/desktop/src/session/renderer/app/screen-layout-actions.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-manager.ts -> apps/desktop/src/session/renderer/features/projects/stores/project.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-manager.ts -> apps/desktop/src/session/renderer/features/sessions/restore-session-projects.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-manager.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts -> apps/desktop/src/session/renderer/features/projects/stores/project.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/projects/stores/project.ts -> apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts
+cycle apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-agent-bindings.ts
+cycle apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-resource.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/close-session-tab-flow.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-resource.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/side-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-resource.ts
+cycle apps/desktop/src/session/renderer/features/sessions/acp/side-chat-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/archive-session-flow.ts -> apps/desktop/src/session/renderer/features/sessions/archived-toast-hint.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/archive-session-flow.ts -> apps/desktop/src/session/renderer/features/sessions/leave-session-view.ts
+cycle apps/desktop/src/session/renderer/features/sessions/archive-session-flow.ts -> apps/desktop/src/session/renderer/features/sessions/restore-session-flow.ts
+cycle apps/desktop/src/session/renderer/features/sessions/archive-session-flow.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/archived-toast-hint.tsx -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sessions/close-session-tab-flow.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/default-session-seeder.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/fork-task.ts -> apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts
+cycle apps/desktop/src/session/renderer/features/sessions/fork-task.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/fork-task.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/leave-session-view.ts -> apps/desktop/src/session/renderer/app/screen-layout-actions.ts
+cycle apps/desktop/src/session/renderer/features/sessions/leave-session-view.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sessions/machine-unavailable-label.ts -> apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/main-panel.tsx -> apps/desktop/src/session/renderer/features/sessions/view/session-main-column.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts -> apps/desktop/src/session/renderer/features/sessions/machine-unavailable-label.ts
+cycle apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts -> apps/desktop/src/session/renderer/features/sessions/session-pane-ready.ts
+cycle apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/page-sessions-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts
+cycle apps/desktop/src/session/renderer/features/sessions/page-sessions-store.ts -> apps/desktop/src/session/renderer/lib/pty/pty-session.ts
+cycle apps/desktop/src/session/renderer/features/sessions/restore-session-flow.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/restore-session-flow.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/restore-session-projects.ts -> apps/desktop/src/session/renderer/app/screen-layout-actions.ts
+cycle apps/desktop/src/session/renderer/features/sessions/restore-session-projects.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-pane-ready.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-pane-ready.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-item.tsx -> apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/close-session-tab-flow.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/session-tab-item.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/session-tab-resource.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-provider.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-pty-manager.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-registry.tsx -> apps/desktop/src/session/renderer/features/live-window/live-window-tab.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-registry.tsx -> apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-tab-provider.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-registry.tsx -> apps/desktop/src/session/renderer/features/sessions/acp/side-chat-tab-provider.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-registry.tsx -> apps/desktop/src/session/renderer/features/sessions/session-tab-provider.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/session-tab-resource.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/session-view-context.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts -> apps/desktop/src/session/renderer/features/sessions/session-pane-ready.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-pane-tabs.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/pr-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/project-sessions-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/terminal-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-agent-bindings.ts -> apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-pane-tabs.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-pty-manager.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-pty-manager.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts -> apps/desktop/src/session/renderer/features/sessions/page-sessions-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts -> apps/desktop/src/session/renderer/features/projects/stores/project.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts -> apps/desktop/src/session/renderer/features/sessions/stores/terminal-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/session-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/stores/terminal-registry.ts -> apps/desktop/src/session/renderer/features/sessions/terminals/terminal-manager.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/app/sessions-on-screen.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/default-session-seeder.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/machine-unavailable-label.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/session-tab-registry.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/pr-store.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/terminal-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/stores/workspace-view-model.tsx -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sessions/terminals/terminal-manager.ts -> apps/desktop/src/session/renderer/features/sessions/stores/open-file-in-file-editor.ts
+cycle apps/desktop/src/session/renderer/features/sessions/terminals/terminal-manager.ts -> apps/desktop/src/session/renderer/lib/pty/pty-session.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view.tsx -> apps/desktop/src/session/renderer/features/sessions/main-panel.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sessions/archive-session-flow.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sessions/fork-task.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sessions/session-view-context.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sidebar/row-pin.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-actions.tsx -> apps/desktop/src/session/renderer/lib/layout/navigation-actions.ts
+cycle apps/desktop/src/session/renderer/features/sessions/view/session-main-column.tsx -> apps/desktop/src/session/renderer/app/aux-window-host.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/view/window-tab-pane.tsx -> apps/desktop/src/session/renderer/app/aux-window-host.tsx
+cycle apps/desktop/src/session/renderer/features/sessions/view/window-tab-pane.tsx -> apps/desktop/src/session/renderer/features/sessions/main-panel.tsx
+cycle apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-agent-bindings.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/inner-sidebar-scope.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/row-pin.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-agent-bindings.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/row-pin.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts -> apps/desktop/src/session/renderer/features/chats/open-chat.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts -> apps/desktop/src/session/renderer/features/sessions/open-session-in-session.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts -> apps/desktop/src/session/renderer/features/sidebar/with-mounted-session.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-pin-actions.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-agent-bindings.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/sidebar-store.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/with-mounted-session.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-selectors.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/with-mounted-session.ts -> apps/desktop/src/session/renderer/features/remote-hosts/remote-hosts-store.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/with-mounted-session.ts -> apps/desktop/src/session/renderer/features/sessions/machine-unavailable-label.ts
+cycle apps/desktop/src/session/renderer/features/sidebar/with-mounted-session.ts -> apps/desktop/src/session/renderer/features/sessions/stores/session-registry.ts
+cycle apps/desktop/src/session/renderer/lib/layout/navigation-actions.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/lib/open-web-link.tsx -> apps/desktop/src/session/renderer/features/sessions/stores/session-selectors.ts
+cycle apps/desktop/src/session/renderer/lib/open-web-link.tsx -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/renderer/lib/pty/pty-session.ts -> apps/desktop/src/session/renderer/lib/pty/pty.ts
+cycle apps/desktop/src/session/renderer/lib/pty/pty.ts -> apps/desktop/src/session/renderer/lib/open-web-link.tsx
+cycle apps/desktop/src/session/renderer/lib/stores/app-state.ts -> apps/desktop/src/session/renderer/features/projects/stores/project-manager.ts
+cycle apps/desktop/src/session/renderer/lib/stores/app-state.ts -> apps/desktop/src/session/renderer/features/sidebar/sidebar-store.ts
+cycle apps/desktop/src/session/renderer/lib/stores/app-state.ts -> apps/desktop/src/session/renderer/lib/stores/navigation-store.ts
+cycle apps/desktop/src/session/renderer/lib/stores/navigation-store.ts -> apps/desktop/src/session/renderer/lib/stores/app-state.ts
+cycle apps/desktop/src/session/shared/extensions/file-openers.ts -> apps/desktop/src/session/shared/extensions/manifest.ts
+cycle apps/desktop/src/session/shared/extensions/manifest.ts -> apps/desktop/src/session/shared/extensions/file-openers.ts
+cycle packages/core/src/shared/egress.ts -> packages/core/src/shared/egress/runtime.ts
+cycle packages/core/src/shared/egress/runtime.ts -> packages/core/src/shared/egress.ts
+cycle packages/core/src/shared/fileCipher.ts -> packages/core/src/shared/fileResolver.ts
+cycle packages/core/src/shared/fileResolver.ts -> packages/core/src/shared/fileCipher.ts
+layer main-never-imports-renderer apps/desktop/electron/device-actions/runtime.ts -> apps/desktop/src/i18n/locales/en-US/settings.ts
+layer main-never-imports-renderer apps/desktop/electron/device-actions/runtime.ts -> apps/desktop/src/i18n/locales/zh-CN/settings.ts
+layer main-never-imports-renderer apps/desktop/electron/imagePreview.ts -> apps/desktop/src/lib/imagePreview.ts
+layer main-never-imports-renderer apps/desktop/electron/main.ts -> apps/desktop/src/lib/mainUiEvents.ts
+layer main-never-imports-renderer apps/desktop/electron/preload.ts -> apps/desktop/src/lib/mainUiEvents.ts
+layer main-never-imports-renderer apps/desktop/electron/preload.ts -> apps/desktop/src/lib/uiEvents.ts
+layer main-never-imports-renderer apps/desktop/electron/server/ssh-install/auto-upgrade.ts -> apps/desktop/src/lib/deviceRowModel.ts
+layer main-never-imports-renderer apps/desktop/electron/session/main/core/extensions/extension-check.ts -> apps/desktop/src/i18n/locales/en-US/messaging.ts
+layer main-never-imports-renderer apps/desktop/electron/session/main/core/extensions/extension-check.ts -> apps/desktop/src/i18n/locales/zh-CN/messaging.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-chat.mjs -> apps/desktop/electron/mcp/list-window.mjs
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-files.mjs -> apps/desktop/electron/phone-device-file.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-host.mjs -> apps/desktop/electron/remoteFileOpen.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-sessions.mjs -> apps/desktop/electron/cross-machine-sessions.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-sessions.mjs -> apps/desktop/electron/mcp/gugu-session-tool.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-sessions.mjs -> apps/desktop/electron/mcp/list-window.mjs
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-sessions.mjs -> apps/desktop/electron/mcp/sessionpage-tool-registrar.ts
+layer mobile-runtime-never-imports-electron apps/mobile/runtime/phone-agent-sessions.mjs -> apps/desktop/electron/unified-session-message.ts
+layer renderer-never-imports-main apps/desktop/src/components/appSlot/phoneApps.ts -> apps/desktop/electron/updateFeeds.json
+layer root-goes-through-sessionpage apps/desktop/electron/browser-user-agent-bootstrap.ts -> apps/desktop/electron/session/main/core/browser/browser-user-agent.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-gateway.ts -> apps/desktop/electron/session/main/core/extensions/extension-authoring.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-gateway.ts -> apps/desktop/electron/session/main/core/extensions/extension-program-access.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-gateway.ts -> apps/desktop/electron/session/main/core/extensions/extension-programs.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-gateway.ts -> apps/desktop/electron/session/main/core/extensions/market-catalog.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-session-mcp.ts -> apps/desktop/electron/session/main/core/agents/skill-folders.ts
+layer root-goes-through-sessionpage apps/desktop/electron/extension-session-mcp.ts -> apps/desktop/electron/session/main/core/extensions/path-containment.ts
+layer root-goes-through-sessionpage apps/desktop/electron/external-import/ipc.ts -> apps/desktop/electron/session/main/worker-manifest.ts
+layer root-goes-through-sessionpage apps/desktop/electron/external-import/store.ts -> apps/desktop/electron/session/main/db/physical-connection.ts
+layer root-goes-through-sessionpage apps/desktop/electron/gugu-mcp-host.ts -> apps/desktop/electron/session/main/lib/stable-endpoint.ts
+layer root-goes-through-sessionpage apps/desktop/electron/html-render-preview.ts -> apps/desktop/electron/session/main/core/extensions/extension-look-picture.ts
+layer root-goes-through-sessionpage apps/desktop/electron/lib/feedback-bundle.ts -> apps/desktop/electron/session/main/core/session-timeline/session-rows.ts
+layer root-goes-through-sessionpage apps/desktop/electron/lib/feedback-bundle.ts -> apps/desktop/electron/session/main/core/sessions/session-journal.ts
+layer root-goes-through-sessionpage apps/desktop/electron/lib/feedback-bundle.ts -> apps/desktop/electron/session/main/lib/file-logger.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/headless/shared-user-data.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/acp/emdash-platform-injector.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/agents/context-threshold.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/agents/conversion-routers.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/agents/custom-model-forwarder.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/agents/custom-models.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/agents/plugin-registry.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/browser/html-preview-annotation.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/dependencies/mise-process.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/account-token.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/app-files.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/app-runtime-dir.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/extension-notifications.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/file-sync.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/market-catalog-root.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/extensions/working-copy-files.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/files/machine-file-streams.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/files/preview-protocol.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/integrations/cli/cli-integrations.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/integrations/integration-credential-store-instance.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/integrations/platform-credentials-instance.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/integrations/session-integrations.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/mcp/services/McpService.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/projects/project-device-link.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/projects/utils.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/provider-accounts/provider-account-registry-instance.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/resource-monitor/capture.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/resource-monitor/footprint.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/resource-monitor/reading.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/sessions/agent-question-store.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/sessions/platform-model-selection.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/sessions/provider-session-id.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/sessions/renameSession.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/sessions/session-events.ts
+layer root-goes-through-sessionpage apps/desktop/electron/main.ts -> apps/desktop/electron/session/main/core/settings/settings-service.ts
+layer root-goes-through-sessionpage apps/desktop/electron/mcp/app-tool-host.ts -> apps/desktop/electron/session/main/core/asks/human-tool-wait.ts
+layer root-goes-through-sessionpage apps/desktop/electron/mcp/app-tool-host.ts -> apps/desktop/electron/session/main/core/extensions/received-packages.ts
+layer root-goes-through-sessionpage apps/desktop/electron/migrations/session-naming/index.ts -> apps/desktop/electron/session/main/core/sessions/fork-lineage.ts
+layer root-goes-through-sessionpage apps/desktop/electron/migrations/task-to-session/index.ts -> apps/desktop/electron/session/main/core/pty/tmux-session-name.ts
+layer root-goes-through-sessionpage apps/desktop/electron/page-navigation-bootstrap.ts -> apps/desktop/electron/session/main/core/browser/page-navigation-tracker.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-host.ts -> apps/desktop/electron/session/main/core/sessions/password-beta-presentation.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/core/browser/browser-webcontents-registry.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/core/browser/credential-binding.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/core/browser/credential-execution.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/core/browser/credential-website.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/core/browser/vault-agent-page-fill.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-login.ts -> apps/desktop/electron/session/main/lib/logger.ts
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-messages.ts -> apps/desktop/electron/session/main/core/asks/index.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/beta-messages.ts -> apps/desktop/electron/session/main/core/session-timeline/service.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/password-vault/browser-use.ts -> apps/desktop/electron/session/main/lib/logger.ts
+layer root-goes-through-sessionpage apps/desktop/electron/permissions/default-runtime.ts -> apps/desktop/electron/session/main/core/extensions/account-token.ts
+layer root-goes-through-sessionpage apps/desktop/electron/projectFileHost.ts -> apps/desktop/electron/session/main/core/files/workspace-transfer.ts
+layer root-goes-through-sessionpage apps/desktop/electron/projectFileImport.ts -> apps/desktop/electron/session/main/core/files/workspace-transfer.ts
+layer root-goes-through-sessionpage apps/desktop/electron/projectFilePublication.ts -> apps/desktop/electron/session/main/core/files/workspace-transfer.ts
+layer root-goes-through-sessionpage apps/desktop/electron/projectFilePublication.ts -> apps/desktop/electron/session/main/core/pty/persist-dropped-blob.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/account-call.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/agent-home-cli.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/device-link-host.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/core/extensions/extension-bridge.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/core/extensions/extension-network-policy.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/core/extensions/extension-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/core/extensions/extensions-root.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/core/extensions/file-sync.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/server/extension-background.ts -> apps/desktop/electron/session/main/lib/logger.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/link-cli.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/open-url-cli.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/resume-cli.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/server-electron-shim.ts -> apps/desktop/electron/session/headless/electron-shim.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/server-keeper.ts -> apps/desktop/electron/session/main/utils/shellEscape.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/server-private-login.ts -> apps/desktop/electron/session/main/core/browser/credential-website.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/ssh-install/logic.ts -> apps/desktop/electron/session/main/utils/shellEscape.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/ssh-key-install.ts -> apps/desktop/electron/session/main/utils/shellEscape.ts
+layer root-goes-through-sessionpage apps/desktop/electron/server/ssh-link.ts -> apps/desktop/electron/session/main/core/pty/attach/attach-protocol.ts
+layer root-goes-through-sessionpage apps/desktop/electron/session-host-entry.ts -> apps/desktop/electron/session/headless/electron-shim.ts
+layer root-goes-through-sessionpage apps/desktop/electron/session-host-entry.ts -> apps/desktop/electron/session/main/embedded-boot.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/session-host-entry.ts -> apps/desktop/electron/session/main/host-ws/server.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/session-host-entry.ts -> apps/desktop/electron/session/main/lib/logger.ts [lazy]
+layer root-goes-through-sessionpage apps/desktop/electron/shellPath.ts -> apps/desktop/electron/session/main/utils/childProcessEnv.ts
+layer root-goes-through-sessionpage apps/desktop/electron/shellPath.ts -> apps/desktop/electron/session/main/utils/windows-env.ts
+layer root-goes-through-sessionpage apps/desktop/electron/stable-mcp-persistence.ts -> apps/desktop/electron/session/main/lib/stable-endpoint.ts
+layer root-goes-through-sessionpage apps/desktop/electron/team-issue-intents.ts -> apps/desktop/electron/session/main/lib/proper-lockfile.ts
+layer session-is-self-contained apps/desktop/electron/session/main/app/window.ts -> apps/desktop/electron/ipc-bridge.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/acp/runtime-process/entry.ts -> apps/desktop/electron/egress/install-node.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/acp/runtime-process/host.ts -> apps/desktop/electron/mcp/gugu-mcp-name.mjs
+layer session-is-self-contained apps/desktop/electron/session/main/core/agent-config/runtime-process/entry.ts -> apps/desktop/electron/egress/install-node.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agent-hooks/presence-interrupt.ts -> apps/desktop/electron/server/process-alive.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge-deps.ts -> apps/desktop/electron/engine-downloader.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/acp-bridge/claude-bridge.ts -> apps/desktop/electron/lib/logger.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/agent-homes.ts -> apps/desktop/electron/error-summary-reporting-host.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/codex-native-history.ts -> apps/desktop/electron/error-summary-reporting-host.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/connection-endpoint-env.ts -> apps/desktop/electron/egress/harness-proxy.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/custom-model-forwarder.ts -> apps/desktop/electron/sessionpage/platform-credential-proxy.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/custom-model-run-context.ts -> apps/desktop/electron/sessionpage/session-settings-file.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-connections.ts -> apps/desktop/electron/error-summary-reporting-host.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog-wiring.ts -> apps/desktop/electron/lib/logger.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/agents/harness-model-catalog.ts -> apps/desktop/electron/lib/logger.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/app/service.ts -> apps/desktop/electron/content-context-menu.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/asks/human-tool-results.ts -> apps/desktop/electron/mcp/sessionpage-tool-result.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/browser/browser-page-views.ts -> apps/desktop/electron/devtools-lock.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/browser/browser-page-views.ts -> apps/desktop/electron/page-fullscreen.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/browser/browser-page-views.ts -> apps/desktop/electron/window-layers.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/browser/browser-webcontents-registry.ts -> apps/desktop/electron/content-context-menu.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/browser/browser-webcontents-registry.ts -> apps/desktop/electron/editable-context-menu.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/dependencies/install-source-transport.ts -> apps/desktop/electron/egress/installer.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/dependencies/mise-installer.ts -> apps/desktop/electron/egress/installer.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure-v2.ts -> apps/desktop/electron/account-closure/operation-record.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure-v2.ts -> apps/desktop/electron/account-closure/v2-http.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure-v2.ts -> apps/desktop/electron/account-closure/v2-service.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/foreign-runtimes.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/owner-directory.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/password-data.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/receipts.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/retained-items.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/roster.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/account-closure/service.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/desktop-account-closure.ts -> apps/desktop/electron/password-vault/beta-host.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/app-context-menu.ts -> apps/desktop/electron/content-context-menu.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/app-context-menu.ts -> apps/desktop/electron/editable-context-menu.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/app-context-menu.ts -> apps/desktop/electron/host-locale-store.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/app-credentials-instance.ts -> apps/desktop/electron/password-vault/beta-host.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/controller.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/controller.ts -> apps/desktop/electron/mcp/first-sentence.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-agent-actions.ts -> apps/desktop/electron/extension-agent-lines.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-agent-actions.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-background.ts -> apps/desktop/electron/server/extension-background.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-bridge.ts -> apps/desktop/electron/window-drawer.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-check.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-programs.ts -> apps/desktop/electron/mcp/first-sentence.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-protocol.ts -> apps/desktop/electron/lib/file-response.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/realtime-channel.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-send.ts -> apps/desktop/electron/supabase.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/extension-webview-security.ts -> apps/desktop/electron/page-fullscreen.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/market-catalog-root.ts -> apps/desktop/electron/updateFeeds.json
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/projection-device-host.ts -> apps/desktop/electron/projection-connection-proof.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/projection-device-host.ts -> apps/desktop/electron/projection-control-auth.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/task-page-host.ts -> apps/desktop/electron/server/app-browser.ts [lazy]
+layer session-is-self-contained apps/desktop/electron/session/main/core/extensions/task-page-host.ts -> apps/desktop/electron/server/server-task-browser.ts [lazy]
+layer session-is-self-contained apps/desktop/electron/session/main/core/github/accounts/github-token-vault-instance.ts -> apps/desktop/electron/password-vault/beta-host.ts [lazy]
+layer session-is-self-contained apps/desktop/electron/session/main/core/integrations/cli/cli-integrations.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/controller.ts -> apps/desktop/electron/acp-engine-utils.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/provided.ts -> apps/desktop/electron/acp-engine-utils.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/provided.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/provided.ts -> apps/desktop/electron/integration-mcp-bridge.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/provided.ts -> apps/desktop/electron/mcp/gugu-mcp-name.mjs
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp-library/service.ts -> apps/desktop/electron/mcp/gugu-mcp-name.mjs
+layer session-is-self-contained apps/desktop/electron/session/main/core/mcp/controller.ts -> apps/desktop/electron/mcp/gugu-mcp-name.mjs
+layer session-is-self-contained apps/desktop/electron/session/main/core/provider-accounts/provider-account-registry-instance.ts -> apps/desktop/electron/password-vault/beta-host.ts [lazy]
+layer session-is-self-contained apps/desktop/electron/session/main/core/pty/pty-env.ts -> apps/desktop/electron/egress/harness-proxy.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/resource-monitor/owned-processes.ts -> apps/desktop/electron/enginePidReap.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/session-import/cursor-worker.ts -> apps/desktop/electron/external-import/cursor.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/session-import/cursor-worker.ts -> apps/desktop/electron/external-import/store.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/sessions/password-beta-delivery.ts -> apps/desktop/electron/password-vault/beta-messages.ts
+layer session-is-self-contained apps/desktop/electron/session/main/core/skill-library/controller.ts -> apps/desktop/electron/extension-session-mcp.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/acp-engine-utils.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/egress/harness-proxy.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/lib/exit-reason.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/migrations/session-naming/index.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/migrations/task-to-session/index.ts
+layer session-is-self-contained apps/desktop/electron/session/main/embedded-boot.ts -> apps/desktop/electron/sessionpage/tmux-backend.ts
