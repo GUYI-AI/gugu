@@ -101,7 +101,8 @@ import {
 import type { AcpRuntimeDeps, AcpStartInput, SendPromptInput } from './types';
 import { ASSISTANT_IDLE_COMPACTION, CLAUDE_CACHE_LAST_REQUEST_MAX_AGE_MS, IdleCompaction, claudeCacheIdleCompaction, type IdleCompactionPolicy } from './idle-compaction';
 import { readPromptCache, resolveClaudeIdleCompaction } from './claude-idle-compaction';
-import type { HistoryPage, SessionRecord, SessionRecordBase, StartupNotice, StartupSettingDimension } from './session-manager-record';
+import type { HistoryPage, SessionRecord, StartupNotice, StartupSettingDimension } from './session-manager-record';
+import { closedSessionState, initialLastSynced, sameQueuedPrompts } from './session-state-shapes';
 import { ephemeralForkMeta, isRecord, mergeClaudeOptions, sessionOpenMeta, usesHostCredentials } from './start-input-meta';
 import { isAuthRequiredError, toProviderSerializedError } from './provider-start-errors';
 import { collectToolNodes, type RecentActionState } from './summary-recent-actions';
@@ -2991,42 +2992,6 @@ export class SessionManager implements InboundRouter {
   }
 }
 
-/** 这条会话在运行时里不存在(从没起过,或已被停掉 / 关掉)时的状态。 */
-function closedSessionState(): SessionState {
-  return {
-    lifecycle: 'closed',
-    activeTurnId: null,
-    pendingPermissions: [],
-    lastStopReason: null,
-    lastTurnOutcome: 'none',
-    queuedPrompts: [],
-    backgroundAgentCount: 0,
-    backgroundCommandCount: 0,
-    backgroundCommandTaskIds: [],
-    isGenerating: false,
-    canSubmit: false,
-    canCancel: false,
-    failure: null,
-  };
-}
-
-function sameQueuedPrompts(
-  previous: readonly QueuedPrompt[] | undefined,
-  next: readonly QueuedPrompt[],
-): boolean {
-  if (!previous || previous.length !== next.length) return false;
-  return previous.every((prompt, index) => {
-    const current = next[index];
-    return current
-      && prompt.id === current.id
-      && prompt.updatedAt === current.updatedAt
-      && prompt.text === current.text
-      && prompt.origin === current.origin
-      && prompt.queueEdit?.draftText === current.queueEdit?.draftText
-      && prompt.queueEdit?.originalDraftText === current.queueEdit?.originalDraftText;
-  });
-}
-
 const LATE_MODEL_DIMENSION_WAIT_MS = 30_000;
 
 type IAcpBehaviorDiscover = NonNullable<
@@ -3100,18 +3065,4 @@ function startFailureMessage(
   return abandoned
     ? `Start cancelled while ${where}, after ${waited}.`
     : `Start failed while ${where}, after ${waited}: ${reason}`;
-}
-
-/** 刚建好的活模型里各格的初值;「上一次推过什么」从这里起算。 */
-function initialLastSynced(cell: Pick<SessionCell, 'sessionState' | 'config' | 'usage'>): SessionRecordBase['lastSynced'] {
-  return {
-    sessionState: cell.sessionState,
-    config: cell.config,
-    usage: cell.usage,
-    plan: null,
-    agents: [],
-    activeTurn: null,
-    draft: null,
-    terminals: [],
-  };
 }
