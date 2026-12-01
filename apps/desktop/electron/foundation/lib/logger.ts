@@ -26,7 +26,11 @@ export interface LoggerOptions {
 // ── 脱敏 ────────────────────────────────────────────────────────────────
 // 字段名匹配到就整值打码;自由文本里的常见密钥形态也打码(它们常拼在 URL / 错误消息里)。
 // ⚠ 这张表是**允许有漏网的**:名字没命中就落明文。加字段前先想一遍新形态(cookie / 私钥 / 签名都曾不在表内)。
-const SECRET_KEY = /^(.*(token|secret|password|passwd|passphrase|authorization|credential|cookie|api[-_]?key|private[-_]?key|service[-_]?role|anon[-_]?key|signature).*)$/i
+const SECRET_KEY = /token|authorization|credential|cookie|api[-_]?key|service[-_]?role|anon[-_]?key|signature/i
+const ALWAYS_SECRET_KEY = /password|passwd|passphrase|secret|private[-_ ]?key/i
+const PIN_OR_OTP_TEXT = /pin|otp/i
+const PIN_OR_OTP_KEY = /(?:^|[^a-z0-9])(?:pin|otp)(?:tokens)?(?=$|[^a-z])/i
+const COUNT_KEY = /(?:tokens|Tokens|_count|Count)$/
 const SECRET_TEXT: Array<[RegExp, string]> = [
   // 私钥块放在最前是**防御性**的:它是这张表里唯一跨行的规则,先跑一遍就不必去想「后面某条
   // 单行规则会不会咬进块体、让收尾的 -----END----- 配不上」。
@@ -54,7 +58,9 @@ const SECRET_TEXT: Array<[RegExp, string]> = [
 
 // A serialized line without escapes can skip the structural pass when none of
 // the additional rules can match. Derive the check from the same rule table.
-const ROOT_RULE_INPUT = new RegExp([SECRET_KEY.source, ...SECRET_TEXT.map(([rule]) => rule.source)].join('|'), 'im')
+const ROOT_RULE_INPUT = new RegExp([
+  SECRET_KEY.source, ALWAYS_SECRET_KEY.source, PIN_OR_OTP_TEXT.source, ...SECRET_TEXT.map(([rule]) => rule.source),
+].join('|'), 'i')
 
 /**
  * 命令行数组里「上一个元素是取密钥的开关、下一个元素就是密钥」的形状。
@@ -99,13 +105,14 @@ function redactText(text: string): string {
   return outsideMarkers(rootSecretText(text), redactSecrets)
 }
 
-/** A key-name rule censors text and objects, preserving counts and flags. */
-function isSecretValue(value: unknown): boolean {
-  return typeof value === 'string' || (value !== null && typeof value === 'object')
-}
-
-function censorLegacyField(value: unknown): boolean {
-  return value === null || value === undefined || isSecretValue(value)
+function shouldRedactField(key: string, value: unknown): boolean {
+  if (ALWAYS_SECRET_KEY.test(key)) return true
+  if (PIN_OR_OTP_TEXT.test(key)) {
+    // Treat PIN and OTP as key components, including in devicePIN and otpCount.
+    const components = key.replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/g, '_')
+    if (PIN_OR_OTP_KEY.test(components)) return true
+  }
+  return SECRET_KEY.test(key) && !(typeof value === 'number' && COUNT_KEY.test(key))
 }
 
 /**
@@ -144,7 +151,7 @@ function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): u
     }
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = SECRET_KEY.test(k) && censorLegacyField(v) ? '«redacted»' : redactValue(v, seen, depth + 1)
+      out[k] = shouldRedactField(k, v) ? '«redacted»' : redactValue(v, seen, depth + 1)
     }
     return out
   } finally {
@@ -191,7 +198,7 @@ function redactTaskLine(raw: string): string {
     }
     if (value && typeof value === 'object') {
       return Object.fromEntries(Object.entries(value).map(([key, field]: [string, unknown]) => {
-        if (SECRET_KEY.test(key) && isSecretValue(field)
+        if (shouldRedactField(key, field)
           && !(typeof field === 'string' && WHOLE_MARKER.test(field))) {
           changed = true
           return [key, '«redacted»']
@@ -511,7 +518,6 @@ export function createTaskLogger(destination: DestinationStream): ReturnType<typ
     env: process.env,
     debugFlag: process.argv.includes('--debug-logs'),
     destination,
-    redactCensor: (value) => censorLegacyField(value) ? '[REDACTED]' : value,
   }))
   return taskLogger
 }

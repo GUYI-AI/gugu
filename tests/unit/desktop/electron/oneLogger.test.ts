@@ -61,6 +61,21 @@ describe('main-process log files', () => {
     expect(output).toBe(expected)
   })
 
+  it('redacts credential values of every type while preserving explicit numeric counts', () => {
+    const result = run('write-logs.mts', 'redaction')
+    expect(result.status, result.stderr).toBe(0)
+    const masked = expect.stringMatching(/^(?:«redacted»|\[REDACTED\])$/)
+    for (const file of files) {
+      expect(JSON.parse(read(`${file}.log`).trim())).toMatchObject({
+        password: masked, pin: masked, otp: masked, secret: masked,
+        inputTokens: 5000, output_tokens: 27, retry_count: 3, tokenCount: 7,
+        passwordTokens: masked, passwd_count: masked, passphraseCount: masked, secret_count: masked,
+        'private keyCount': masked, devicePINCount: masked, otp_count: masked, pintokens: masked,
+        accessTokens: masked, authTokens: masked, signatureValid: masked, mapping: 18,
+      })
+    }
+  })
+
   it('keeps early logs, adopts legacy backups, follows owners, and rotates both file types', () => {
     const result = run('write-logs.mts', 'account')
     expect(result.status, result.stderr).toBe(0)

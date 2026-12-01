@@ -76,6 +76,19 @@ if (mode === 'headless' || mode === 'account' || mode === 'before-user-data-exit
   const { log } = await import('../../../../../../apps/desktop/electron/session/main/lib/logger')
   main.initLogging({ dir: logsDir, stdout: false })
   const root = main.createLogger('fixture')
+  if (mode === 'redaction') {
+    const fields = {
+      password: 128731, pin: 3625, otp: 436982, secret: false,
+      inputTokens: 5000, output_tokens: 27, retry_count: 3, tokenCount: 7,
+      passwordTokens: 5, passwd_count: 6, passphraseCount: 7, secret_count: 8,
+      'private keyCount': 9, devicePINCount: 10, otp_count: 11, pintokens: 12,
+      accessTokens: ['fictional-access-token'], authTokens: 'fictional-auth-token',
+      signatureValid: true, mapping: 18,
+    }
+    root.info(fields, 'credential fields')
+    log.warn('credential fields', fields)
+    process.exit(0)
+  }
   if (mode === 'handled-crash') process.on('uncaughtException', () => process.exit(1))
   if (mode === 'handled-term') process.on('SIGTERM', () => process.exit(143))
   for (let index = 0; index < 32; index += 1) {

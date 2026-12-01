@@ -1,8 +1,8 @@
 {"level":30,"time":0,"pid":0,"scope":"golden","count":3,"ok":true,"msg":"plain line"}
-{"level":30,"time":0,"pid":0,"scope":"golden","inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":true,"usage":{"output_tokens":7},"msg":"token counts"}
+{"level":30,"time":0,"pid":0,"scope":"golden","inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":"«redacted»","usage":{"output_tokens":7},"msg":"token counts"}
 {"level":30,"time":0,"pid":0,"scope":"golden","githubToken":"«redacted»","apiKey":"«redacted»","password":"«redacted»","credentialSource":"«redacted»","signature":"«redacted»","msg":"string values under secret-ish names"}
 {"level":30,"time":0,"pid":0,"scope":"golden","credentials":"«redacted»","msg":"nested secret object"}
-{"level":30,"time":0,"pid":0,"scope":"golden","token":"«redacted»","nested":{"password":"«redacted»","depth":{"secret":"«redacted»"}},"accessToken":"«redacted»","apiKey":5,"msg":"exact session names"}
+{"level":30,"time":0,"pid":0,"scope":"golden","token":"«redacted»","nested":{"password":"«redacted»","depth":{"secret":"«redacted»"}},"accessToken":"«redacted»","apiKey":"«redacted»","msg":"exact session names"}
 {"level":30,"time":0,"pid":0,"scope":"golden","token":"«redacted»","refreshToken":"«redacted»","sessionId":"b6c1f0de-2b4a-4c8e-9a51-0d2f0c7e1a11","msg":"null and undefined under secret names"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"auth failed for https://user:«redacted»@git.example.com/repo.git with Bearer «token»"}
 {"level":30,"time":0,"pid":0,"scope":"golden","msg":"jwt «jwt» here"}

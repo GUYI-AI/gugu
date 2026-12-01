@@ -48,7 +48,7 @@ log.warn({ chatId }, '发送失败')
 
 ## 三条硬纪律
 
-1. **落盘前脱敏**。两份日志都打码密钥文本和命中密钥字段名的字符串及对象。保留数值与布尔字段，例如 `inputTokens`。`gugu-task.log` 还打码 IP、邮箱和用户目录等信息。
+1. **落盘前脱敏**。两份日志都打码密钥文本。命中密钥键名的字段会整值打码，数字计数只按 `*tokens`、`*Tokens`、`*_tokens`、`*_count` 和 `*Count` 放行，例如 `inputTokens`。包含密码、密钥、PIN 或 OTP 的键始终打码。`gugu-task.log` 还打码 IP、邮箱和用户目录等信息。
 2. **日志不许把 app 弄崩**。目录建不出来 → 退化成只打 stdout 并说明原因;循环引用 → `«circular»`;
    超深嵌套 → `«too-deep»`(否则在 pino 的 hook 里爆栈,而那处没有 try = 一条日志打挂调用方);
    写 stdout 用 `writeSync(1)`,❌ 不走 `process.stdout.write`(宿主/测试框架会替换它,在自定义流里回调它会死锁 —— 实测在 vitest 下整个用例挂住)。

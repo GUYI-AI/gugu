@@ -18,7 +18,6 @@ export type InitProcessLoggingOptions = {
   bindings?: LogFields;
   destination?: pinoLib.DestinationStream;
   debugFlag?: boolean;
-  redactCensor?: (value: unknown) => unknown;
 };
 
 export function initProcessLogging(options: InitProcessLoggingOptions): Logger {
@@ -33,7 +32,6 @@ export function initProcessLogging(options: InitProcessLoggingOptions): Logger {
       ...options.bindings,
     },
     destination: options.destination ?? parentStderrDestination(),
-    redactCensor: options.redactCensor,
   });
 
   installAsyncLogContext();

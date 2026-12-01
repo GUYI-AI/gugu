@@ -1,8 +1,8 @@
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"count":3,"ok":true,"msg":"plain line"}
-{"level":"warn","time":"T","proc":"gugu-session","pid":0,"inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":true,"usage":{"output_tokens":7},"msg":"token counts"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"inputTokens":1200,"maxTokens":4096,"tokenCount":5,"signatureValid":"«redacted»","usage":{"output_tokens":7},"msg":"token counts"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"githubToken":"«redacted»","apiKey":"[REDACTED]","password":"[REDACTED]","credentialSource":"«redacted»","signature":"«redacted»","msg":"string values under secret-ish names"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"credentials":"«redacted»","msg":"nested secret object"}
-{"level":"warn","time":"T","proc":"gugu-session","pid":0,"token":"[REDACTED]","nested":{"password":"[REDACTED]","depth":{"secret":"[REDACTED]"}},"accessToken":"[REDACTED]","apiKey":5,"msg":"exact session names"}
+{"level":"warn","time":"T","proc":"gugu-session","pid":0,"token":"[REDACTED]","nested":{"password":"[REDACTED]","depth":{"secret":"[REDACTED]"}},"accessToken":"[REDACTED]","apiKey":"[REDACTED]","msg":"exact session names"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"token":"[REDACTED]","sessionId":"b6c1f0de-2b4a-4c8e-9a51-0d2f0c7e1a11","msg":"null and undefined under secret names"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"auth failed for https://[REDACTED_CREDENTIALS]@git.example.com/repo.git with Bearer «token»"}
 {"level":"warn","time":"T","proc":"gugu-session","pid":0,"msg":"jwt [REDACTED_JWT] here"}
