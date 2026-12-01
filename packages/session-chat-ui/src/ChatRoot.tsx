@@ -80,7 +80,6 @@ import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
-import { sameScrollMode } from './state/scroll-mode';
 import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
 import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
 import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
@@ -1099,6 +1098,16 @@ export function ChatRoot(props: ChatRootProps) {
   // `expectedScrollTop` tracks the last value we wrote so readPhase can tell
   // a real user scroll (st !== expected) from an idle frame or our own write
   // (st === expected). Deterministic; replaces the old microtask-fragile counter.
+
+  // Structural equality for the anchor signal. Avoids JSON.stringify allocations
+  // on every setAnchor call (which happens on every user scroll tick).
+  const sameScrollMode = (a: ScrollMode, b: ScrollMode): boolean => {
+    if (a.kind !== b.kind) return false;
+    if (a.kind === 'anchor' && b.kind === 'anchor') {
+      return a.itemId === b.itemId && a.edge === b.edge && a.offset === b.offset;
+    }
+    return true; // both 'tail'
+  };
 
   // Seeded from the current model's persisted intent (may be default 'tail').
   const [anchor, setAnchorSignal] = createSignal<ScrollMode>(untrack(state).scroll.get(), {

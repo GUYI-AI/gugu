@@ -38,15 +38,3 @@ export const pinTopMode = (itemId: string): ScrollMode => ({
   edge: 'top',
   offset: 0,
 });
-
-/**
- * Structural equality for the anchor signal (ChatRoot's `equals`). Avoids JSON.stringify allocations
- * on every setAnchor call (which happens on every user scroll tick).
- */
-export const sameScrollMode = (a: ScrollMode, b: ScrollMode): boolean => {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'anchor' && b.kind === 'anchor') {
-    return a.itemId === b.itemId && a.edge === b.edge && a.offset === b.offset;
-  }
-  return true; // both 'tail'
-};
