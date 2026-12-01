@@ -2,9 +2,9 @@ import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { indexNativePrompts, indexPromptTurns, nativePromptDigest, sameHostPrompt, SESSION_CONTEXT_SENT, type HostPrompt, type PromptTurn, type SessionContextSent } from '@gugu/session-core/acp/native-prompt';
 import { db, type AppDb } from '@main/db/client';
 import { kv } from '@main/db/schema';
-import { eq } from 'drizzle-orm';
+import { eq, like } from 'drizzle-orm';
 
-type Tx = Pick<AppDb, 'select' | 'insert'>;
+type Tx = Pick<AppDb, 'select' | 'insert' | 'delete'>;
 const key = (sessionId: string, digest: string) => `native-prompt:${sessionId}:${digest}`;
 /** Receipts kept before files were kept with them hold the words alone. */
 const read = (value: string): HostPrompt | null => {
@@ -46,9 +46,27 @@ export function keepNativePromptReceipts(sessionId: string, turn: TranscriptTurn
     const id = contextKey(sessionId, sent.providerSessionId);
     tx.insert(kv).values({ key: id, value: sent.digest }).onConflictDoUpdate({ target: kv.key, set: { value: sent.digest } }).run();
   }
+  // A compaction the agent completed may have summarised away what it was sent: from here on it holds a new context.
+  // Its id names that context (`contextEpoch`), and nothing sent before counts as held.
+  const compacted = turn.items.filter(item => item.kind === 'compaction' && item.status === 'completed').at(-1);
+  if (compacted?.kind === 'compaction') {
+    const id = epochKey(sessionId);
+    tx.insert(kv).values({ key: id, value: compacted.compactionId }).onConflictDoUpdate({ target: kv.key, set: { value: compacted.compactionId } }).run();
+    tx.delete(kv).where(like(kv.key, `${contextKey(sessionId, '')}%`)).run();
+  }
+}
+
+/**
+ * The context an agent session is in since its last completed compaction: the compaction's id, or '' before any.
+ * Part of the key a delivery is recorded under (`deliveryContextKey`), so what one context was given is given again
+ * in the next.
+ */
+export function contextEpoch(sessionId: string): string {
+  return db.select({ value: kv.value }).from(kv).where(eq(kv.key, epochKey(sessionId))).get()?.value ?? '';
 }
 
 const contextKey = (sessionId: string, providerSessionId: string) => `session-context-sent:${sessionId}:${providerSessionId}`;
+const epochKey = (sessionId: string) => `context-epoch:${sessionId}`;
 const turnKey = (sessionId: string, digest: string) => `native-prompt-turn:${sessionId}:${digest}`;
 const nativeTurnKey = (sessionId: string, nativeId: string) => `native-prompt-turn-id:${sessionId}:${nativeId}`;
 

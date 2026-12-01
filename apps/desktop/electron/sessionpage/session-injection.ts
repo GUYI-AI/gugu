@@ -550,6 +550,8 @@ export function createSessionpageDeliveryBridge(
     agentStatus?: Pick<AgentStatusFeed, 'get' | 'subscribe'>
     /** #3641 会话此刻的 provider 原生 session id(换新上下文时它变);群规据此判断要不要重达。 */
     providerSessionIdForSession?: (sessionId: string) => Promise<string | null>
+    /** The session's last completed compaction (`contextEpoch`); '' before any. */
+    contextEpochForSession?: (sessionId: string) => string
     /** The session queue's frozen inbox sources (session-life's session_pending_source). */
     claimedSessionSources?: (sessionId: string, messageIds: readonly string[]) => ReadonlyMap<string, boolean>
     /** gugu-dev#1708 An agent whose runtime is not started here (the retired personal assistant): its unread stays unread. */
@@ -573,15 +575,17 @@ export function createSessionpageDeliveryBridge(
     deliveryTiming: (agentUserId) => localDelivery.deliveryTimingForAgent(agentUserId),
     sessionArchival: (agentUserId) => localDelivery.sessionArchivalForAgent(agentUserId),
     sessionMessageRefused: (agentUserId, messageId, createdAt, cloudRevision) => localDelivery.sessionMessageRefusedForAgent(agentUserId, messageId, createdAt, cloudRevision),
-    // #3641 上下文标识 = 会话 id + provider 原生 session id。provider 换了一条新 session(上下文清空)
-    // ⇒ 标识变 ⇒ 群规重达;同一条 session 的 resume 保留上下文,标识不变。
+    // #3641 上下文标识 = 会话 id + provider 原生 session id + 最近一次完成的压缩(`contextEpoch`)。provider 换了一条
+    // 新 session(上下文清空)、或 agent 压缩过上下文(早先送的可能被摘要掉)⇒ 标识变 ⇒ 群规重达;
+    // 同一条 session 的 resume 保留上下文,标识不变。
     ...(options.providerSessionIdForSession
       ? {
           deliveryContextKey: async (agentUserId: string): Promise<string | null> => {
             const sessionId = localDelivery.sessionIdForAgent(agentUserId)
             if (!sessionId) return null
             const providerSessionId = await options.providerSessionIdForSession!(sessionId)
-            return `${sessionId}:${providerSessionId ?? ''}`
+            const epoch = options.contextEpochForSession?.(sessionId) ?? ''
+            return `${sessionId}:${providerSessionId ?? ''}${epoch ? `:${epoch}` : ''}`
           },
         }
       : {}),

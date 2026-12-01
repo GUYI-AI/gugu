@@ -387,6 +387,7 @@ import {
 } from './sessionpage/sessionpage-platform-catalog'
 import { sessionPlatformModel } from './session/main/core/sessions/platform-model-selection'
 import { providerSessionIdForSession } from './session/main/core/sessions/provider-session-id'
+import { contextEpoch } from './session/main/core/sessions/native-prompt-receipts'
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../src/session/shared/core/agents/session-reload'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
 import { SESSIONPAGE_PLATFORM_RETRY_CHANNEL } from '../src/session/shared/core/agents/platform-model'
@@ -1033,6 +1034,7 @@ function createDeviceSessionpageBridge() {
     retireAgent: retireSessionpageAgent,
     ensureSessionReady: ensureSessionpageSessionReady,
     providerSessionIdForSession,
+    contextEpochForSession: contextEpoch,
     // A failed read delivers as before; the database refuses the assistant's replies either way.
     runtimeRetired: async (agentUserId) => {
       const auth = await desktopAuthProvider().getAuth()

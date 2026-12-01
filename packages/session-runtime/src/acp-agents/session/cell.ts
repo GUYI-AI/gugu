@@ -143,6 +143,13 @@ export class SessionCell {
    */
   private pendingSessionContext: string | null = null;
   /**
+   * Everything ③ holds for this session, sent or not: a compaction can summarise it away, so it goes again with the
+   * next turn (`rearmSessionContext`). `contextCompacted`: since then, the host's record of what this agent session
+   * holds (`deps.sessionContextSent`) no longer says what it still has.
+   */
+  private sessionContextAll: string | null = null;
+  private contextCompacted = false;
+  /**
    * #6387 扩展送来的「附带」—— 不叫醒 agent,随**下一轮真正发出去的那一句**一起进去,发完即清。
    * 按键存:同键新的替换旧的(Map 先删再设,顺序也跟着变新)。与上面那格不同,它**进转录**:
    * 用户要看得见 agent 收到了什么(behavior tab-extensions「来自「扩展名」」)。
@@ -228,6 +235,7 @@ export class SessionCell {
     this.supportsSteering = deps.supportsSteering === true;
     this.liveSettings = deps.liveSettings;
     this.pendingSessionContext = deps.sessionContext?.trim() || null;
+    this.sessionContextAll = this.pendingSessionContext;
     this.machine = new SessionMachine(deps.sessionId);
     this.transcript = new AcpTranscriptParser({ sessionId: deps.sessionId, newTurnReference: () => `source:${crypto.randomUUID()}` });
     this.rawLog = new RawAcpLog({
@@ -551,6 +559,14 @@ export class SessionCell {
     const next = text.trim();
     if (!next) return;
     this.pendingSessionContext = this.pendingSessionContext ? `${this.pendingSessionContext}\n\n${next}` : next;
+    this.sessionContextAll = this.sessionContextAll ? `${this.sessionContextAll}\n\n${next}` : next;
+  }
+
+  /** A compaction the agent completed may have summarised ③ away: the next turn carries all of it again. */
+  private rearmSessionContext(): void {
+    if (!this.sessionContextAll) return;
+    this.pendingSessionContext = this.sessionContextAll;
+    this.contextCompacted = true;
   }
 
   /** #6387 挂一段「附带」到下一轮;同键替换。见 `pendingTurnContext`。 */
@@ -634,6 +650,7 @@ export class SessionCell {
     }
     // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
     if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
+    if (!this.replayingHistory && event.kind === 'compaction' && event.status === 'completed') this.rearmSessionContext();
     if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
       const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
       if (!resolved) return;
@@ -2213,7 +2230,7 @@ export class SessionCell {
       const pendingContext = this.pendingSessionContext;
       this.pendingSessionContext = null;
       // This agent session already holds the same context: its last process was sent it (the host keeps that, not the replay).
-      const sessionContext = pendingContext && nativePromptDigest(pendingContext) !== this.deps.sessionContextSent ? pendingContext : null;
+      const sessionContext = pendingContext && (this.contextCompacted || nativePromptDigest(pendingContext) !== this.deps.sessionContextSent) ? pendingContext : null;
       const contextBlocks = sessionContext
         ? [{ type: 'text' as const, text: sessionContext }]
         : [];

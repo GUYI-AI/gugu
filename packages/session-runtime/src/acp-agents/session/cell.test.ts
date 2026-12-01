@@ -990,6 +990,32 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it('sends the context again after a compaction the agent completed, not after one replayed from history', async () => {
+    const context = '<gugu_platform>platform</gugu_platform>';
+    const carries = (agent: FakeAcpAgent, call: number) => JSON.stringify(agent.prompt.mock.calls[call]![0]).includes('>platform<');
+    // The agent session already holds this context (its last process sent it): no turn sends it until a compaction.
+    const agent = new FakeAcpAgent();
+    const { cell } = makeCell(agent, { sessionContext: context, sessionContextSent: nativePromptDigest(context) });
+    await cell.prompt({ text: 'first' });
+    expect(carries(agent, 0)).toBe(false);
+    cell.push({ kind: 'compaction', compactionId: 'compaction-1', status: 'in_progress' });
+    await cell.prompt({ text: 'second' });
+    expect(carries(agent, 1), 'a compaction still running is no reason to send it').toBe(false);
+    cell.push({ kind: 'compaction', compactionId: 'compaction-1', status: 'completed' });
+    await cell.prompt({ text: 'third' });
+    expect(carries(agent, 2), 'the completed compaction may have summarised it away').toBe(true);
+    await cell.prompt({ text: 'fourth' });
+    expect(carries(agent, 3), 'once is enough').toBe(false);
+    // Negative control: a compaction in replayed history is what the agent session already went through.
+    const replayed = new FakeAcpAgent();
+    const { cell: resumed } = makeCell(replayed, { sessionContext: context, sessionContextSent: nativePromptDigest(context) });
+    resumed.beginReplay();
+    resumed.push({ kind: 'compaction', compactionId: 'compaction-0', status: 'completed' });
+    resumed.endReplay();
+    await resumed.prompt({ text: 'next' });
+    expect(carries(replayed, 0)).toBe(false);
+  });
+
   // @@@replay-is-history
   describe('a replay is history, never a turn in progress', () => {
     const replayTurn = (cell: SessionCell, prompt: string, reply: string, messageId: string) => {

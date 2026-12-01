@@ -36,7 +36,7 @@
 export const GUGU_PLATFORM_PROMPT_TOKEN_BUDGET = 2000
 
 // 集体记忆对账（L11 复核 61，2026-10-06）改过的四句，各自的依据：
-// - 群规那句说「当前上下文」：送没送过按 agent × chat 记、换了一段 provider 上下文就重送（groupRulesDelivery.ts 的 contextKey）。
+// - 群规那句说「当前上下文」：送没送过按 agent × chat 记、换了一段 provider 上下文或 agent 压缩过上下文就重送（groupRulesDelivery.ts 的 contextKey）。
 //   ❌ 拿 conversation 指会话 —— owner 10-01：conversation 专指群和私聊，agent 由 session 驱动（owner-session-vs-conversation）。
 // - 「只记得这个会话里的」：会话 agent 一个会话收所有群和私聊，「记忆不跨 conversation」对它是假的；本块是 L1，必须对每种会话都真。
 // - 投递那一轮照 arrival 那句回：App 送来的那一轮 arrival 说「人读的就是你打印的」（deliveryEnvelope.ts arrivalHint，D-20 / D-21）。
