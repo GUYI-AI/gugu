@@ -170,9 +170,9 @@ function SampleText({ message, owner, onOpenFile }: { message: Extract<SampleMes
   };
   return (
     <div
-      className="msg-time-room"
+      className="gg-md-tail-room"
       onClickCapture={claimFileLink}
-      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--msg-time-room': `"${message.time}"` } as CSSProperties}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px', '--gg-md-tail-text': `"${message.time}"` } as CSSProperties}
     >
       <Markdown trust="chat" content={rendered.content ?? text} mentionMarker={rendered.mentionMarker} onAccent={mine} hardBreaks={mine} />
     </div>

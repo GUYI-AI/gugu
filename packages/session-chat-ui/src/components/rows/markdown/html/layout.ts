@@ -16,7 +16,6 @@ import '@gugu/session-shared/markdown.css';
 import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
-import './tail-room.css';
 
 export type HtmlMetrics = { height: number; width: number };
 
@@ -26,13 +25,15 @@ const proseLineCache = new Map<string, number>();
 let measureHost: HTMLElement | null = null;
 
 export function htmlBlockClass(block: HtmlBlock): string {
-  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md--tail-room' : ''}`;
+  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md-tail-room' : ''}`;
 }
 
-/** The room `tailRoom` keeps, on the element that is measured and the one that is painted alike. */
+/** The room `tailRoom` keeps (the shared @@@tail-room rule), on the element that is measured and the one painted alike. */
 export function applyTailRoom(el: HTMLElement, block: HtmlBlock): void {
-  if (block.tailRoom) el.style.setProperty('--gg-md-tail-room', `${block.tailRoom}px`);
-  else el.style.removeProperty('--gg-md-tail-room');
+  for (const name of ['--gg-md-tail-room', '--gg-md-tail-line']) {
+    if (block.tailRoom) el.style.setProperty(name, `${block.tailRoom}px`);
+    else el.style.removeProperty(name);
+  }
 }
 
 /**

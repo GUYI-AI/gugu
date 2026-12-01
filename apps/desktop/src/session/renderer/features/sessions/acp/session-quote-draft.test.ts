@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
-import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, setSessionQuote, subscribeSessionQuote, turnFileAttachment } from './session-quote-draft';
+import { consumeSessionQuote, getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuotes, setSessionQuote, turnFileAttachment } from './session-quote-draft';
 
 const first = { source: { kind: 'session' as const, sessionId: 'task', itemId: 'first' }, text: 'same words', sender: 'Agent' };
 describe('task quote admission', () => {
   it('serializes only the captured quote and does not clear a newer quote chosen during upload', () => {
     const store = {}, otherTask = {}, changed = vi.fn();
-    const unsubscribe = subscribeSessionQuote(store, changed);
+    const unsubscribe = sessionQuotes.subscribe(changed);
     setSessionQuote(store, first);
     const captured = getSessionQuote(store);
     const second = { ...first, source: { ...first.source, itemId: 'second' } };

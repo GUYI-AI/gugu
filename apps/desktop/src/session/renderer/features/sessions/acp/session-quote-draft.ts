@@ -3,6 +3,7 @@ import { inferAttachmentKind, resolveFileMimeType, type ParsedAttachment } from 
 import { groupFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { markdownLiteral, readMarkdownLiteral } from '@gugu/core/shared/markdownLiteral';
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
+import { createSelectStore, patch } from '@/lib/selectStore';
 
 /**
  * A task composer's quote: shown as the chat's quote card above the input, sent as the prompt's leading source block.
@@ -10,27 +11,11 @@ import type { TurnFileRef } from '@gugu/session-core/session-record/contract';
  * and the agent gets each as a link it can open.
  */
 export type SessionQuoteDraft = Readonly<{ source: MessageQuoteSource; text: string; sender: string; files?: readonly ParsedAttachment[] }>;
-type State = { quote: SessionQuoteDraft | null; listeners: Set<() => void> };
-const drafts = new WeakMap<object, State>();
-function stateOf(owner: object): State {
-  let state = drafts.get(owner);
-  if (!state) { state = { quote: null, listeners: new Set() }; drafts.set(owner, state); }
-  return state;
-}
-
-/** Keyed by the composer's store, so a portal-mounted editor and the timeline menu reach the same quote. */
-export function getSessionQuote(owner: object): SessionQuoteDraft | null { return stateOf(owner).quote; }
-export function subscribeSessionQuote(owner: object, listener: () => void): () => void {
-  const state = stateOf(owner);
-  state.listeners.add(listener);
-  return () => { state.listeners.delete(listener); };
-}
-export function setSessionQuote(owner: object, quote: SessionQuoteDraft | null): void {
-  const state = stateOf(owner);
-  if (state.quote === quote) return;
-  state.quote = quote;
-  state.listeners.forEach(listener => listener());
-}
+// Keyed by the composer's store, so a portal-mounted editor and the timeline menu reach the same quote; dropped on an
+// account change like any account-scoped value (`createSelectStore`, the one subscription primitive).
+export const sessionQuotes = createSelectStore<ReadonlyMap<object, SessionQuoteDraft>>(new Map(), { scope: 'account' });
+export const getSessionQuote = (owner: object): SessionQuoteDraft | null => sessionQuotes.get().get(owner) ?? null;
+export const setSessionQuote = (owner: object, quote: SessionQuoteDraft | null): void => patch(sessionQuotes, owner, quote ?? undefined);
 /** Finishing an older send must not erase a quote chosen while attachments were uploading. */
 export function consumeSessionQuote(owner: object, sent: SessionQuoteDraft | null): void {
   if (getSessionQuote(owner) === sent) setSessionQuote(owner, null);

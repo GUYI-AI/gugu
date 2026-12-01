@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
+import { useLayoutEffect, type MutableRefObject, type ReactNode } from 'react';
 import { InlineImageChip, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import { fileImageLinks } from '@gugu/session-core/acp/inline-file-images';
 import { renderMentionTokens } from '@renderer/lib/chat/render-mention-tokens';
@@ -7,7 +7,8 @@ import { useAttachmentObjectUrl } from '@/lib/attachmentBytes';
 import { MessageQuotePreview } from '@/components/chat/ChatComposerContextBands';
 
 import { sessionPromptBody } from './session-message-quote';
-import { getSessionQuote, quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, setSessionQuote, subscribeSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
+import { useSelect } from '@/lib/selectStore';
+import { quotedSessionPrompt, restoreSessionQuote, sessionQuoteOf, sessionQuotes, setSessionQuote, type SessionQuoteDraft } from './session-quote-draft';
 
 // A chat's card: a quoted file shows as its picture and its name, as a reply to a file does in a group.
 const previewOf = (quote: SessionQuoteDraft | null, onClear?: () => void) => quote
@@ -22,9 +23,7 @@ export function useSessionPromptEditor<Edit extends { text: string }>(store: {
   sessionId: string; draftText: string; chatState: { uri?: string | null }; queuedPromptEdit: Edit | null;
   setDraftText(text: string): void; changeQueuedPromptEdit(text: string): void; finishQueuedPromptEdit(text: string | null): unknown;
 }, editor: MutableRefObject<PromptEditorRef | null>) {
-  const subscribe = useCallback((listener: () => void) => subscribeSessionQuote(store, listener), [store]);
-  const snapshot = useCallback(() => getSessionQuote(store), [store]);
-  const quote = useSyncExternalStore(subscribe, snapshot, snapshot);
+  const quote = useSelect(sessionQuotes, quotes => quotes.get(store) ?? null);
   useLayoutEffect(() => {
     const text = restoreSessionQuote(store, store.draftText);
     if (text === store.draftText) return;

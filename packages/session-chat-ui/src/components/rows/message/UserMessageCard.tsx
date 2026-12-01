@@ -23,6 +23,7 @@ import {
   userAvailableWidth,
   userInnerWidth,
   userPillWidth,
+  replyMarkRoom,
 } from './metrics';
 import { isDoubleColumnLayout } from '@session-chat/core/layout/preset';
 import { srOnly } from './message.css';
@@ -30,7 +31,6 @@ import { useChatTranslator } from '@session-chat/localization';
 import { conversationDestinationLayout } from './conversation-destination';
 import { ConversationDestination } from './ConversationDestination';
 import { UserMessageActions } from './UserMessageActions';
-import { REPLY_MARK_SIZE, replyMarkBlocks } from './reply-mark-room';
 import { CONVERSATION_EXPAND_H, conversationBubbleKey, conversationCanCollapse, conversationTailLane } from './conversation-body';
 import { UserMessageEditor } from './UserMessageEditor';
 import { SentMessageBodies, sentBodiesLayout } from './SentMessageBodies';
@@ -116,9 +116,8 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     const ctx = mCtx(), messages = props.data.sentMessages;
     return ctx && messages?.length ? sentBodiesLayout(messages, ctx, innerWidth()) : null;
   });
-  /** The reply mark's room in the bubble (`replyMarkBlocks`): the same call the row's measure makes. */
-  const markRoom = (ctx: MeasureCtx) => replyMarkBlocks(parse(ctx), Boolean(props.bubbleReference) && ctx.replyMarkInBubble);
-  const markLine = () => (props.bubbleReference && mCtx()?.replyMarkInBubble ? REPLY_MARK_SIZE : 0);
+  /** The reply mark's room in the bubble: the same call the row's measure makes. */
+  const markRoom = (ctx: MeasureCtx) => replyMarkRoom(parse(ctx), ctx.replyMarkInBubble);
   const stack = createMemo<Measured<StackLayout> | null>(() => {
     const ctx = mCtx();
     if (!ctx || sent()) return null;
@@ -138,10 +137,10 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
     if (!ctx) return v.collapsedMaxH;
     const innerW = userInnerWidth(availableWidth(), v);
     const bodies = sent();
-    if (bodies) return bodies.height + markLine() + 2 * v.userCardPadY + 2 * v.cardBorder;
+    if (bodies) return bodies.height + replyMarkRoom([], ctx.replyMarkInBubble).extra + 2 * v.userCardPadY + 2 * v.cardBorder;
     const { blocks, extra } = markRoom(ctx);
     // 还在流、一个字没到:先占一行的气泡;收口了还没正文(只有附件)就没有气泡。
-    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + markLine() + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
+    if (blocks.length === 0) return props.data.streaming ? ctx.theme.fonts.body.lineHeight + extra + 2 * v.userCardPadY + 2 * v.cardBorder : 0;
     const innerCtx = { ...ctx, width: innerW };
     const s = layoutBlockStack(blocks, innerCtx, { isCollapsed: ctx.isCollapsed });
     return s.height + extra + 2 * v.userCardPadY + 2 * v.cardBorder;
@@ -267,7 +266,7 @@ export function UserMessageCard(props: { data: ChatMessage; ctx: RenderCtx; vars
         <div class={cardFadeOverlay} style={destination() ? { bottom: `${destination()!.height + vars().userCardPadY}px` } : undefined} />
       </Show>
       {/* The reply mark in the bubble's bottom-right corner, on the room its last line keeps (a chat bubble's place for it). */}
-      <Show when={markLine() > 0 && props.bubbleReference}>{reference =>
+      <Show when={props.bubbleReference}>{reference =>
         <span data-bubble-reply-mark style={{ position: 'absolute', right: `${vars().userCardPadX}px`, display: 'inline-flex',
           bottom: `${vars().userCardPadY + (destination()?.height ?? 0)}px`, height: `${mCtx()!.theme.fonts.body.lineHeight}px`, 'align-items': 'center' }}>
           {reference()()}
