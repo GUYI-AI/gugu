@@ -385,6 +385,16 @@ async function applyInitialEffort(
     : result.error.cause?.message
       ? result.error.cause
       : { name: result.error.cause?.name ?? result.error.type, message: result.error.message ?? result.error.type };
+  return confirmStartupFallbackEffort(deps, record, input, effort, cause);
+}
+
+async function confirmStartupFallbackEffort(
+  deps: StartupSettingsDeps,
+  record: SessionRecord,
+  input: AcpStartInput,
+  effort: string,
+  cause: SerializedError,
+): Promise<Result<StartupNotice | null, InvalidStateError | SetConfigFailedError>> {
   // Only a failed setting operation blocks the cell. A failure raised before it ran (no
   // live-setting channel declared, e.g. copilot) holds nothing: ACP has no way to set the level,
   // so it counts only if the spawn already carried it (copilot's `--effort`, #6218); otherwise
