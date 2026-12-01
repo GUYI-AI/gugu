@@ -9,6 +9,9 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import { AgentConnectionDetails } from '@renderer/features/settings/agents-page/AgentConnectionDetails'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@renderer/index.css'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const mocks = vi.hoisted(() => ({
   connections: [] as HarnessConnection[],

@@ -92,7 +92,7 @@ export const toolName = style({
 // 两处各写一份迟早会分叉,而「shell 命令和搜索查询看上去是同一类东西」正是这一轮的目的。
 export const toolSummary = style([summaryChip]);
 
-export const toolStatusIcon = style({
+const toolStatusIcon = style({
   marginLeft: 'auto',
   display: 'inline-flex',
   flexShrink: 0,

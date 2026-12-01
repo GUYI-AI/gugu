@@ -59,7 +59,7 @@ export type DraggedWorkspaceFile = {
 };
 
 /** True when this transfer is tagged as an in-app workspace-file drag. */
-export function hasDraggedWorkspaceFile(dataTransfer: DataTransfer): boolean {
+function hasDraggedWorkspaceFile(dataTransfer: DataTransfer): boolean {
   return dataTransfer.types.includes(WORKSPACE_FILE_DRAG_TYPE);
 }
 

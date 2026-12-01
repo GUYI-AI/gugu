@@ -29,7 +29,7 @@
 import { createContext, untrack, useContext } from 'solid-js';
 import type { Accessor } from 'solid-js';
 
-export type StreamAnimation = {
+type StreamAnimation = {
   /** blockId → count of characters that were already visible on the previous render. */
   frontier: Map<string, number>;
   /**

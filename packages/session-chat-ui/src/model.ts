@@ -210,7 +210,7 @@ export type SubagentPhase = 'spawning' | 'running' | 'completed' | 'failed';
  * ⚠️ 这里**没有内层折叠**:外面 `turn-process` 已经折过一层了(#4874/#4981),
  * 再套一层就要点两次才看得见人。上游同样没有折叠 —— 列表本身就是视觉主体。
  */
-export type ChatSubagentListItem = {
+type ChatSubagentListItem = {
   id: string;
   /** 派它去做什么 —— 卡上那行字。拿不到就退到通用词,❌ 不编。 */
   name: string;

@@ -4,8 +4,9 @@ import {
 } from '@renderer/features/sessions/page-sessions-store';
 import type { Session } from '@shared/core/sessions/sessions';
 import { observable, runInAction } from 'mobx';
+import { bindPageSessionsLookup } from './page-sessions-lookup';
 
-export class SessionRegistry {
+class SessionRegistry {
   private readonly entries = observable.map<string, PageSessionsStore>(undefined, { deep: false });
 
   acquire(sessionId: string, projectId: string, preloaded?: Session[]): PageSessionsStore {
@@ -44,3 +45,6 @@ export class SessionRegistry {
 }
 
 export const sessionRegistry = new SessionRegistry();
+
+// session-selectors reads this table through page-sessions-lookup.ts, so it need not import this module.
+bindPageSessionsLookup((sessionId) => sessionRegistry.get(sessionId));

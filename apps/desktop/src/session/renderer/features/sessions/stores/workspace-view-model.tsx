@@ -19,7 +19,7 @@ import { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff
 import { PreviewServerStore } from '@renderer/features/sessions/stores/preview-server-store';
 import { type SidebarTab } from '@renderer/features/sessions/types';
 import { sessionPageOnScreen } from '@renderer/app/sessions-on-screen';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { onMachineEvent } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';

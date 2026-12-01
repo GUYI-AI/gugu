@@ -14,7 +14,7 @@ export const SESSION_TITLE_DEFAULT_MODEL = 'glm-5.3-flash';
 /** 设置页「用模型给会话起名」的候选:这个账号此刻能在 Chat Completions 上用的平台模型(主进程问 model-access 目录)。 */
 export const SESSION_TITLE_MODELS_CHANNEL = 'session-title:models';
 
-export type SessionTitleModelOption = {
+type SessionTitleModelOption = {
   id: string;
   displayName: string;
   /** 这个账号的档位用不了(要开会员):列出来但不能选。 */
@@ -117,7 +117,7 @@ function boundedInput(firstUtterance: string): string {
  * - Qwen:`enable_thinking: false`。
  * 不认识的模型不加参数,按它自己的默认来。
  */
-export function thinkingOffParams(modelId: string): Record<string, unknown> {
+function thinkingOffParams(modelId: string): Record<string, unknown> {
   const id = modelId.toLowerCase();
   if (id.startsWith('glm') || id.startsWith('deepseek')) return { thinking: { type: 'disabled' } };
   if (id.startsWith('gpt-5')) return { reasoning_effort: 'none' };

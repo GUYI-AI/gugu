@@ -4,7 +4,7 @@ import type { JSX } from 'solid-js';
 import { overlay } from './preview-window.css';
 import { fadeOverlayBottom, fadeOverlayTop } from '@session-chat/styles/effects.css';
 
-export type PreviewWindowProps = {
+type PreviewWindowProps = {
   /** Outer container height (px). */
   height: number;
   /** Maximum scrollable area height (px). */

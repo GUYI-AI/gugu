@@ -66,7 +66,7 @@ interface GitModelEntry {
 }
 
 type ModelEntry = BufferModelEntry | DiskModelEntry | GitModelEntry;
-export type ModelType = 'buffer' | 'disk' | 'git';
+type ModelType = 'buffer' | 'disk' | 'git';
 export type ModelStatus = 'loading' | 'ready' | 'error' | 'too-large' | 'binary';
 
 /**

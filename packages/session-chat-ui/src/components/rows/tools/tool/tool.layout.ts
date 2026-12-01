@@ -91,7 +91,7 @@ export type ToolPayloadLine = {
   softWrapOffsets: number[];
 };
 
-export type ToolPayloadSection = {
+type ToolPayloadSection = {
   slot: ToolPayloadSlot;
   lines: ToolPayloadLine[];
   /** Visual lines the section would occupy uncapped. */
@@ -103,7 +103,7 @@ export type ToolPayloadSection = {
  * is measured against: the row width minus the pinned scrollbar gutter, which
  * is reserved in every state so the reservation is the same on every platform.
  */
-export function toolPayloadWidth(width: number): number {
+function toolPayloadWidth(width: number): number {
   return Math.max(1, width - MEASURED_SCROLLBAR_GUTTER_X);
 }
 
@@ -291,7 +291,7 @@ export type ToolPayloadGeometry = {
 };
 
 /** Line cap for the panel's sections. */
-export type ToolPayloadCaps = {
+type ToolPayloadCaps = {
   /** Cap for the sections the reader opened the row to see — all of them. */
   panelMaxLines: number;
 };

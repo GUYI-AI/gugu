@@ -12,7 +12,7 @@ export type InitialSessionDocument = NonNullable<NewSessionConfig['initialSessio
  * 这份类型就是「一次创建有哪几维」的唯一清单:展示(编程/通用)、权限档、模型(harness 自家或咕咕平台)、
  * 推理档、第一句话。加一维 = 在这里加一格,两个入口同时拿到;❌ 别在某一端单独加。
  */
-export type InitialSessionInput = {
+type InitialSessionInput = {
   /** 会话 id;不给就现生成。 */
   id?: string;
   provider: AgentProviderId;

@@ -13,7 +13,7 @@ export function makePtySessionId(projectId: string, scopeId: string, leafId: str
   return `${projectId}:${scopeId}:${leafId}`;
 }
 
-export interface ParsedPtySessionId {
+interface ParsedPtySessionId {
   projectId: string;
   scopeId: string;
   leafId: string;

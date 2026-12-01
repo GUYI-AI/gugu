@@ -55,26 +55,3 @@ export function launchedByAssistant(
   }
   return false;
 }
-
-/** 任务列表的分组:今天 / 昨天 / 近 7 天 / 更早(按本地日历日)。 */
-type DayBucket = 'today' | 'yesterday' | 'week' | 'earlier';
-
-function dayBucket(iso: string | null, now: Date): DayBucket {
-  if (!iso) return 'earlier';
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return 'earlier';
-  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((startOf(now) - startOf(at)) / 86_400_000);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 7) return 'week';
-  return 'earlier';
-}
-
-export function groupByDay<T>(items: readonly T[], timeOf: (item: T) => string | null, now: Date): { bucket: DayBucket; items: T[] }[] {
-  const order: DayBucket[] = ['today', 'yesterday', 'week', 'earlier'];
-  const sorted = [...items].sort((a, b) => (timeOf(b) ?? '').localeCompare(timeOf(a) ?? ''));
-  return order
-    .map((bucket) => ({ bucket, items: sorted.filter((item) => dayBucket(timeOf(item), now) === bucket) }))
-    .filter((group) => group.items.length > 0);
-}

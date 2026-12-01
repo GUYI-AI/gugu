@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
 
-export type ConfirmActionDialogArgs = {
+type ConfirmActionDialogArgs = {
   title: string;
   description: ReactNode;
   confirmLabel?: string;
@@ -42,7 +42,7 @@ export type ConfirmActionDialogArgs = {
  * 确认的结果。`dontAskAgain` 只在调用方给了 `dontAskAgainLabel` 时可能为 true;
  * `scopeChecked` 同理只在给了 `scopeLabel` 时可能为 true。
  */
-export type ConfirmActionResult = { dontAskAgain: boolean; scopeChecked: boolean; optionChecked: boolean };
+type ConfirmActionResult = { dontAskAgain: boolean; scopeChecked: boolean; optionChecked: boolean };
 
 type Props = BaseModalProps<ConfirmActionResult> & ConfirmActionDialogArgs;
 

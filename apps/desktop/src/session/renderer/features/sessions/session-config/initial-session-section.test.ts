@@ -165,6 +165,11 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { viewParamsStore: {} } },
   sidebarStore: {},
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => {
+  const actual = await import('@renderer/lib/stores/app-state');
+  return { appState: actual.appState, sidebarStore: actual.sidebarStore, bindAppState: () => {} };
+});
 
 vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getProjectManagerStore: vi.fn(() => ({ projects: new Map() })),

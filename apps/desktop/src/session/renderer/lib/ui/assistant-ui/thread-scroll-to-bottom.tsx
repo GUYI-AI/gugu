@@ -14,7 +14,7 @@ import { cn } from '@renderer/utils/utils';
 import { TooltipIconButton } from './tooltip-icon-button';
 import { composerBandClearance } from './thread-scroll-to-bottom.css';
 
-export type ThreadScrollToBottomProps = {
+type ThreadScrollToBottomProps = {
   /** 视口是否已在末尾。true ⇒ 按钮 disabled 且不可见。 */
   atBottom: boolean;
   onScrollToBottom: () => void;

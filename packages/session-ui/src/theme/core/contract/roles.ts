@@ -62,7 +62,7 @@ export type Polarity = 'light' | 'dark';
  * steps[0] is step 1 (background family), steps[11] is step 12 (text family).
  * contrast is the accessible text color for use on the solid (step 9) background.
  */
-export type Ramp = {
+type Ramp = {
   steps: readonly [
     string,
     string,
@@ -88,7 +88,7 @@ export type Ramp = {
 export type Scales = Record<ScaleName, Ramp>;
 
 /** Resolved surface elevation set. */
-export type SurfaceLevel = {
+type SurfaceLevel = {
   base: string;
   hover: string;
   selected: string;
@@ -150,7 +150,7 @@ export const SURFACE_STATUSES = [
  * Non-base elevation scopes that get per-level status surface variants.
  * The `base` scope is the default (unsuffixed) token, so it is excluded here.
  */
-export const STATUS_LEVEL_SCOPES = SURFACE_SCOPES.filter((s) => s !== 'base') as readonly Exclude<
+const STATUS_LEVEL_SCOPES = SURFACE_SCOPES.filter((s) => s !== 'base') as readonly Exclude<
   SurfaceScopeName,
   'base'
 >[];
@@ -163,7 +163,7 @@ export const STATUS_LEVEL_SCOPES = SURFACE_SCOPES.filter((s) => s !== 'base') as
  * specific vars (--surface-base, --surface-elevated, …) are theme-level and are
  * always resolved from the .em<id> class.
  */
-export const SURFACE_CASCADE_VARS = [
+const SURFACE_CASCADE_VARS = [
   'surface',
   'surface-hover',
   'surface-selected',

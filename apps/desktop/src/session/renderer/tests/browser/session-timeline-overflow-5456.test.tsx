@@ -20,6 +20,9 @@ import type { TimelineTurn } from '@renderer/features/sessions/view/session-time
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 /** owner 报这个 bug 时的窗口:1280×900,减掉 40px 顶栏 = 聊天栏这一列的高度。 */
 const COLUMN_HEIGHT = 860;

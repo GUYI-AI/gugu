@@ -8,6 +8,9 @@ import { PaneSizingContextProvider } from './pane-sizing-context';
 import type { FrontendPty } from './pty';
 import { usePty } from './use-pty';
 import { notifyPtyOutput } from '../session-output-observers';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const resize = vi.hoisted(() => vi.fn());
 const eventOn = vi.hoisted(() => vi.fn());

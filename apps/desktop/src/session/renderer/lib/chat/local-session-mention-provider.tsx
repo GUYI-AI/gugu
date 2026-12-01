@@ -17,7 +17,7 @@ type MentionCandidate = LocalSessionMention & { number: string; sessionId?: stri
 
 type MentionTool = Pick<LocalAgentCreationTool, 'icon'>;
 
-export type LocalSessionMentionOptions = {
+type LocalSessionMentionOptions = {
   excludeSessionId?: string;
   creationToolsByEngine?: ReadonlyMap<string, MentionTool> | null;
 };

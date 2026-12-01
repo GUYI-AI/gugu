@@ -38,6 +38,9 @@ vi.mock('../../../../apps/desktop/src/lib/appLinks', async () => {
 })
 
 import { ModelSection } from '../../../../apps/desktop/src/components/settings/ModelSection'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 const model = (id: string, displayName: string, extra: Partial<{ requiresMembership: boolean; hidden: boolean; enabled: boolean }> = {}) => ({
   id, displayName, protocols: ['anthropic-messages'], enabled: true, requiresMembership: false, hidden: false, ...extra,

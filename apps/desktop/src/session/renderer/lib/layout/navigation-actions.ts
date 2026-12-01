@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { ViewId, WrapParams } from '@renderer/app/view-registry';
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 
 export type NavArgs<TId extends ViewId> = keyof WrapParams<TId> extends never
   ? [viewId: TId]

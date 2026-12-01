@@ -26,7 +26,7 @@ export type SessionSchedule = {
 export const MISSED_RUN_CODES: readonly string[] = ['deadline_exceeded', 'previous_running'];
 const MISSED_CODES = new Set(MISSED_RUN_CODES);
 
-export type ScheduleAttention = 'failed' | 'missed';
+type ScheduleAttention = 'failed' | 'missed';
 
 /** 最近一次没送到要不要告诉人:失败,或上面那两种跳过。下一次送到了它自己就不再是最近一次。 */
 export function scheduleAttention(schedule: Pick<SessionSchedule, 'lastRun'>): ScheduleAttention | null {

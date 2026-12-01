@@ -12,7 +12,8 @@ import {
   type PullRequest,
   type PullRequestMergeOptions,
 } from '@shared/core/pull-requests/pull-requests';
-import { isRegistered, type SessionPageStore } from './session-store';
+import { isRegistered } from './session-page-guards';
+import type { SessionPageStore } from './session-store';
 import { workspaceEvents, workspaceRpc } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 
 type MergeResult = { success: true } | { success: false; error: string };
