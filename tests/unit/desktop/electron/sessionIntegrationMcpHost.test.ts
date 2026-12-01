@@ -18,23 +18,30 @@ function installForTest() {
   const auth = { userId: 'owner-1' }
   const requireRuntimeAuth = vi.fn(async () => auth)
   const logger = { info: vi.fn(), warn: vi.fn() }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let integrationMcpHost:')
-  const end = source.indexOf('let extensionGatewayHost:', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/session-integration-mcp-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  })
   const state: { authProvider: object | null } = { authProvider: {} }
-  const serversFor: (grant: string, subject: string) => Promise<typeof originalServer[]> = runInNewContext(`${outputText}\nintegrationMcpServersFor`, {
-    get authProvider() { return state.authProvider },
-    providerAccountRegistry: { onChanged: onProviderChanged },
-    platformCredentials: { onConnectionChanged },
-    connectedSessionIntegrations,
-    requireRuntimeAuth,
-    createIntegrationMcpHost,
-    stableMcpPersistence,
-    buildIntegrationBridge,
-    integrationMcpLogger: logger,
+  const imports: Record<string, unknown> = {
+    '@gugu/core': { requireRuntimeAuth },
+    '../integration-mcp-bridge': { createIntegrationMcpHost, buildIntegrationBridge },
+    './host-api/session-state': {
+      providerAccountRegistry: { onChanged: onProviderChanged },
+      platformCredentials: { onConnectionChanged },
+      connectedSessionIntegrations,
+    },
+  }
+  const exports = {} as { installSessionIntegrationMcp: (deps: {
+    getAuthProvider: () => object | null
+    persistence: typeof stableMcpPersistence
+    logger: typeof logger
+  }) => { serversFor: (grant: string, subject: string) => Promise<typeof originalServer[]> } }
+  runInNewContext(outputText, { exports, require: (id: string) => imports[id] })
+  const { serversFor } = exports.installSessionIntegrationMcp({
+    getAuthProvider: () => state.authProvider,
+    persistence: stableMcpPersistence,
+    logger,
   })
   return { serversFor, state, auth, host, persistence, entries, originalServer, connectedSessionIntegrations, createIntegrationMcpHost,
     onProviderChanged, onConnectionChanged, notifyToolsListChanged, buildIntegrationBridge, logger }

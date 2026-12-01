@@ -129,8 +129,6 @@ import './device-rpc-responder' // load order only: used by ./device-runtime-sta
 import type { OpenTopicPublisher } from './device-rpc-responder'
 import {
   appSettingsService,
-  connectedSessionIntegrations,
-  providerAccountRegistry,
   platformCredentials,
   listAgentCreationTools,
   type EmdashSessionStartInfo as EmdashStartInfo,
@@ -166,7 +164,6 @@ import {
   type DeviceCapabilities,
   type DeviceRuntimeHost,
   type RuntimeAuth,
-  requireRuntimeAuth,
   setCoreLoggerFactory
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -304,11 +301,7 @@ import './capability-bundle' // load order only: used by ./sessionpage-mcp-injec
 import './sessionpage/host-api/app-market' // load order only: used by ./sessionpage-boot-continuation
 import { createExtensionGatewayHost, inScopeOf, type ExtensionGatewayHost } from './extension-gateway'
 import './app-scope' // load order only: used by ./sessionpage-boot-continuation
-import {
-  buildIntegrationBridge,
-  createIntegrationMcpHost,
-  type IntegrationMcpHost,
-} from './integration-mcp-bridge'
+import { installSessionIntegrationMcp } from './sessionpage/session-integration-mcp-host'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
@@ -316,7 +309,6 @@ import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp
 import type { GuguMcpHostPersistence } from './gugu-mcp-host'
 import {
   createDesktopGuguMcpHost,
-  type AcpMcpServer,
   type BuildSocialBridgeDeps,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
@@ -753,45 +745,11 @@ function stableMcpPersistence(name: string): GuguMcpHostPersistence {
     },
   })
 }
-let integrationMcpHost: IntegrationMcpHost | null = null
-// No credentials in notifications: each request re-reads authenticated connections.
-providerAccountRegistry.onChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
-platformCredentials.onConnectionChanged(() => { void integrationMcpHost?.notifyToolsListChanged() })
-
-/**
- * 这条会话该带哪些**已连接集成**的 MCP server。
- *
- * 集成 ≠ MCP:十二家里只有走托管 MCP 授权的那几家能这样递(见 session-integrations)。
- * 递过去的地址是咕咕自己的转发口,❌ 不是对方的地址加用户令牌 —— 理由见 integration-mcp-bridge。
- *
- * 一家都没连也带常驻 server,以后连接时通知工具变化;取不到身份时不带:agent 少一台 server
- * 是能用的,起不来是不能用的。
- */
-async function integrationMcpServersFor(grantKey: string, subjectId: string): Promise<AcpMcpServer[]> {
-  if (!authProvider) return []
-  try {
-    const entries = await connectedSessionIntegrations()
-    // 一条会话到底带了哪几家,日志里要看得见 —— 「没带」和「带了但对方连不上」是两个不同的故障,
-    // 没有这一行就只剩 agent 那句「没有 Linear 工具」,指不到成因。
-    integrationMcpLogger.info(
-      { grantKey, integrations: entries.map((entry) => entry.integrationId) },
-      'integrations available to this session',
-    )
-    const { userId } = await requireRuntimeAuth(authProvider, 'gugu integration MCP bridge')
-    integrationMcpHost ??= createIntegrationMcpHost(stableMcpPersistence('integration-mcp'))
-    return await buildIntegrationBridge(integrationMcpHost, grantKey, userId, subjectId, async () => {
-      const auth = await requireRuntimeAuth(authProvider!, 'gugu integration MCP bridge')
-      if (auth.userId !== userId) throw new Error('This session belongs to a different signed-in account.')
-      return connectedSessionIntegrations()
-    })
-  } catch (error) {
-    integrationMcpLogger.warn(
-      { error: (error as Error).message },
-      'integration MCP bridge skipped for this session',
-    )
-    return []
-  }
-}
+const integrationMcp = installSessionIntegrationMcp({
+  getAuthProvider: () => authProvider,
+  persistence: () => stableMcpPersistence('integration-mcp'),
+  logger: integrationMcpLogger,
+})
 let extensionGatewayHost: ExtensionGatewayHost | null = null
 
 /** #6615 扩展网关:会话经它调 main 托管的扩展程序。 */
@@ -892,7 +850,7 @@ async function disposeSessionpageAgentFromRoster(agent: {
  * 第 19 条开户失败撤掉的身份,在那条会话下一次铸身份时(emdash-agent-provisioning)。
  */
 async function revokeAgentCards(agentUserId: string): Promise<void> {
-  await Promise.all([primaryGuguMcpHost, integrationMcpHost, extensionGatewayHost].map((host) => host?.revokeSubject(agentUserId)))
+  await Promise.all([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost].map((host) => host?.revokeSubject(agentUserId)))
 }
 
 /**
@@ -1453,7 +1411,7 @@ function startDeviceRuntimeWhenRendererReady(): void {
     primaryGuguMcpHost: () => primaryGuguMcpHost,
     setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
     stableMcpPersistence,
-    integrationMcpServersFor,
+    integrationMcpServersFor: integrationMcp.serversFor,
     integrationMcpLogger,
     loadEmdashBridge,
     deviceRuntimeHost: () => deviceRuntimeHost,
@@ -2680,8 +2638,7 @@ app.whenReady().then(async () => {
     void primaryGuguMcpHost.start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '咕咕 MCP 没能提前绑回端口'))
   }
   if (hasPersistedMcpGrants('integration-mcp')) {
-    integrationMcpHost ??= createIntegrationMcpHost(stableMcpPersistence('integration-mcp'))
-    void integrationMcpHost.start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '集成转发口没能提前绑回端口'))
+    void integrationMcp.ensureHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '集成转发口没能提前绑回端口'))
   }
   if (hasPersistedMcpGrants('extension-gateway')) {
     void getExtensionGatewayHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '扩展网关没能提前绑回端口'))
@@ -3188,7 +3145,7 @@ app.whenReady().then(async () => {
       info.forkFromProviderSessionId ?? info.providerSessionId ?? undefined
     /** 订阅要在起引擎进程之前(注入器返回之后才起),错不过那几次 `tools/list`;等与预算在开通道那一步。 */
     const sessionToolsListed = (servers: Parameters<typeof hostedMcpToolsListedGate>[1], sessionId: string): (() => Promise<void>) =>
-      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcpHost, extensionGatewayHost], servers, sessionId)
+      hostedMcpToolsListedGate([primaryGuguMcpHost, integrationMcp.currentHost(), extensionGatewayHost], servers, sessionId)
     emdash.setEmdashMcpInjector(createSessionpageMcpInjector({
       authProvider: () => authProvider,
       primaryGuguMcpHost: () => primaryGuguMcpHost,
