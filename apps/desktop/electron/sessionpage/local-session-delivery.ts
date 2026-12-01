@@ -46,7 +46,7 @@ export interface LocalSessionDeliveryBridge {
   replaceLiveWithOfflineForSession(sessionId: string): boolean
   unregisterSession(sessionId: string): void
   unregisterAgent(agentUserId: string, sessionId?: string): void
-  liveSessionIdByAgent(agentUserId: string): string | null
+  boundSessionIdByAgent(agentUserId: string): string | null
   deliveryKeyForSession(sessionId: string): string | null
   waitUntilReady?(sessionId: string): Promise<void>
   isSessionTurnInFlight?(sessionId: string): boolean
@@ -336,7 +336,7 @@ export const localSessionDeliveryTarget: SessionpageDeliveryTarget = {
   isSessionTurnInFlight: isLocalSessionTurnInFlight,
   // Local-session is a legacy PTY-backed target; its transport capability remains unclassified so the
   // common inbox reader does not infer a busy-turn tier from the owner registry alone.
-  liveSessionIdByAgent,
+  boundSessionIdByAgent,
   deliveryKeyForSession,
   sessionProviderSurface(sessionId) {
     const owner = listLocalSessionDeliveryOwners().find(
@@ -378,7 +378,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
     replaceLiveWithOfflineForSession: internalReplaceLiveWithOffline,
     unregisterSession: internalUnregisterSession,
     unregisterAgent: internalUnregisterAgent,
-    liveSessionIdByAgent,
+    boundSessionIdByAgent,
     deliveryKeyForSession,
     tryInjectSessionMessage: internalTryInjectSessionMessage,
     recordDeliveryFailure: recordLocalSessionDeliveryFailureForTest,
@@ -388,7 +388,7 @@ export function createLocalSessionDeliveryBridge(): LocalSessionDeliveryBridge {
   }
 }
 
-function liveSessionIdByAgent(agentUserId: string): string | null {
+function boundSessionIdByAgent(agentUserId: string): string | null {
   return bindingsByAgent.get(agentUserId)?.sessionId ?? offlineBindingsByAgent.get(agentUserId)?.sessionId ?? null
 }
 

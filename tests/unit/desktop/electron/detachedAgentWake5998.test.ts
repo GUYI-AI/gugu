@@ -41,7 +41,7 @@ describe('#5998 detached inbox wake', () => {
     const inputs: string[] = []
     let live = false
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => live && id === SESSION ? SESSION : null,
       sessionProviderSurface: () => live ? { providerId: 'codex', surface: 'tui' } : null,
       tryInjectSessionMessage: async (_id, message) => { inputs.push(message.text); return true },
@@ -156,7 +156,7 @@ describe('#5421 no wake loop for owners that go live on their own', () => {
     const wakeSession = vi.fn(async () => {})
     const onWakeComplete = vi.fn()
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? 'thread-1' : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
@@ -176,7 +176,7 @@ describe('#5421 no wake loop for owners that go live on their own', () => {
     const onWakeComplete = vi.fn()
     let running = true
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? 'thread-1' : null,
       sessionProviderSurface: () => ({ providerId: 'codex', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,
@@ -201,7 +201,7 @@ describe('#6546 session-direct to a cold target', () => {
     const order: string[] = []
     let live = false
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => live && id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => live && id === SESSION ? SESSION : null,
       sessionProviderSurface: () => live ? { providerId: 'codex', surface: 'tui' } : null,
       waitUntilReady: async (id) => {
@@ -255,7 +255,7 @@ describe('#6546 session-direct to a cold target', () => {
     // 引擎还在跑(接回的 tmux claude),注册也在,通道却不收:唤醒什么也起不了 ⇒ 不重开,带码报回发送方。
     const wakeSession = vi.fn(async () => {})
     const native: SessionpageDeliveryTarget = {
-      liveSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
+      boundSessionIdByAgent: (id) => id === AGENT ? SESSION : null,
       deliveryKeyForSession: (id) => id === SESSION ? SESSION : null,
       sessionProviderSurface: () => ({ providerId: 'claude', surface: 'tui' }),
       tryInjectSessionMessage: async () => false,

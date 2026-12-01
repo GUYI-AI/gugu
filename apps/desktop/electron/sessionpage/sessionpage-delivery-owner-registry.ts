@@ -62,13 +62,13 @@ function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
 /**
  * 这条 claim 的**原生控制通道**属主此刻是不是已经 live —— 本判断的唯一产地,交接与清场都只读它。
  *
- * `liveSessionIdByAgent` 报的是产品 conversation(@@@4629 那一格订下的口径),所以它正好是这把
+ * `boundSessionIdByAgent` 报的是产品 conversation(@@@4629 那一格订下的口径),所以它正好是这把
  * 钥匙的另一半:相等 ⇒ 认领这条 claim 的就是它自己。ACP 兼容 owner 与 local-session 离线
  * blocker 不算属主 —— 它们是等原生通道起来的占位,本来就该被交接掉。
  */
 function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
   return nativeDeliveryClaimants()
-    .some((target) => target.liveSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
+    .some((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
 
 // 内核角色在此登记;各 harness 的原生认领者(claude rendezvous / codex app-server / 未来新家)
@@ -178,7 +178,7 @@ export async function prepareSessionpageDeliveryOwner(
       && !target.releaseAgentClaim
       && target.unregisterAgent,
   )
-  const holder = asyncClaimants.find((target) => target.liveSessionIdByAgent(agentUserId) !== null) ?? null
+  const holder = asyncClaimants.find((target) => target.boundSessionIdByAgent(agentUserId) !== null) ?? null
   if (!holder) installCompatibilityOwner()
   await Promise.all(asyncClaimants.map((target) =>
     target.unregisterAgent!(agentUserId, target === holder ? installCompatibilityOwner : undefined),
@@ -260,7 +260,7 @@ async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDelivery
   // 也照清:它是占位,交接要交的就是它。
   const ownersOfThisClaim = new Set(
     nativeDeliveryClaimants()
-      .filter((target) => target.liveSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId),
+      .filter((target) => target.boundSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId),
   )
   const pending: Array<void | Promise<void>> = []
   for (const target of liveDeliveryClaimants()) {

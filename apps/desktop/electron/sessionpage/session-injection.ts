@@ -76,7 +76,7 @@ export interface SessionpageDeliveryTarget {
    */
   cancelTurn?(agentUserId: string): Promise<boolean>
   /** Mapped session-page conversation id for this gugu agent, or null → not a session-page agent. */
-  liveSessionIdByAgent(agentUserId: string): string | null
+  boundSessionIdByAgent(agentUserId: string): string | null
   /** Resolve a stable product conversation id without requiring social identity provisioning. */
   deliveryKeyForSession?(sessionId: string): string | null | Promise<string | null>
   /** Authoritative provider turn state for host recovery deferral. */
@@ -339,7 +339,7 @@ export class SessionpageLocalDeliveryRouter {
   }
 
   deliveryTargetFor(agentUserId: string): SessionpageDeliveryTarget | null {
-    const owners = this.targets.filter((target) => target.liveSessionIdByAgent(agentUserId) !== null)
+    const owners = this.targets.filter((target) => target.boundSessionIdByAgent(agentUserId) !== null)
     if (owners.length > 1) {
       throw new Error(
         `Session-page delivery owner cardinality violation for ${agentUserId}: expected at most one live owner, got ${owners.length}`,
@@ -350,7 +350,7 @@ export class SessionpageLocalDeliveryRouter {
 
   /**
    * #6927 这一批的时机档,按**注入时用的同一把钥匙**查:conversation → 它的属主报出的会话 id
-   * (`deliveryKeyForSession`,codex 是 threadId)→ `sessionProviderSurface`。`liveSessionIdByAgent`
+   * (`deliveryKeyForSession`,codex 是 threadId)→ `sessionProviderSurface`。`boundSessionIdByAgent`
    * 报的是产品 conversation,codex 的 `sessionProviderSurface` 按 threadId 键,拿前者直接去查在 codex 上恒为
    * null ⇒ 一批几条各投一次。
    */
@@ -373,7 +373,7 @@ export class SessionpageLocalDeliveryRouter {
    * 解析不出 conversation 就永远取不到它。基数超一照旧在 `deliveryTargetFor` 里 fail loud。
    */
   sessionIdForAgent(agentUserId: string): string | null {
-    return this.deliveryTargetFor(agentUserId)?.liveSessionIdByAgent(agentUserId) ?? null
+    return this.deliveryTargetFor(agentUserId)?.boundSessionIdByAgent(agentUserId) ?? null
   }
 
   async deliveryTargetForSession(
@@ -508,7 +508,7 @@ export class SessionpageLocalDeliveryRouter {
     }
     // agentUserId 只用来找到 conversation;字节只经 conversation 键控的属主(❌ 拿按 agent 找到的那个顶替)。没有 ⇒
     // 'not-live',消息留在收件箱等下一次触发(reader 对 'not-live' 不动游标并 wake)。
-    const sessionId = mappedOwner.liveSessionIdByAgent(agentUserId)
+    const sessionId = mappedOwner.boundSessionIdByAgent(agentUserId)
     if (!sessionId) return 'not-live'
     if (mappedOwner.enqueueInbox) {
       const completion = mappedOwner.enqueueInbox(sessionId, { text: message.text, agentUserId, sources: message.sources ?? [] })

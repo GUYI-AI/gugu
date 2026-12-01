@@ -64,7 +64,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-registry', (
   unregisterEmdashAgent: vi.fn(),
   emdashAgentRegistry: {
     deliveryTargetName: 'gugu-acp',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
     releaseAgentClaim: () => {},
     unregisterAgent: (_id: string, onReleased?: () => void) => { onReleased?.() },
   },
@@ -76,7 +76,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/local-session-delivery', 
   unregisterLocalSessionDeliveryForAgent: vi.fn(),
   localSessionDeliveryTarget: {
     deliveryTargetName: 'local-session-pty',
-    liveSessionIdByAgent: () => null,
+    boundSessionIdByAgent: () => null,
   },
 }))
 // 宿主替这一家算的运行上下文(#5702)。这里把它按住:真货会去解析「跑哪一份」并读设置栈,

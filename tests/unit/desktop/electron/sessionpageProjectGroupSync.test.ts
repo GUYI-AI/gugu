@@ -1120,7 +1120,7 @@ describe('spec ⑨ 删除侧:删除必同步,且只摘该摘的', () => {
     expect(agentsForOwner(roster, null).map((r) => r.gugu_user_id)).toEqual([b!.guguAgentUserId])
     expect(roster).toHaveLength(2)
     expect(res.archivedGroups, '项目还在 → 群不动').toBe(0)
-    expect(localSessionDeliveryTarget.liveSessionIdByAgent(a!.guguAgentUserId)).toBeNull()
+    expect(localSessionDeliveryTarget.boundSessionIdByAgent(a!.guguAgentUserId)).toBeNull()
   })
   it('reuses an active binding without resetting its status; restoring archive alone resets it to idle', async () => {
     const input = { sessionId: 'conv-status', providerId: 'codex', surface: 'tui' as const, cwd: '/w/a', projectId: 'proj-alpha' }
