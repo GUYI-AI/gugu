@@ -1,5 +1,4 @@
 import { registerPasswordBetaTools } from './mcp/password-beta-tools'
-import { ASSISTANT_BINDING_ARGS, ASSISTANT_BINDING_RPC, pickAssistant } from '@gugu/core/shared/assistantProvision'
 import { guguMcpToolScope } from './mcp/password-native-identity'
 import { registerGuguActivityTools } from './mcp/gugu-activity-tool'
 import type { ProjectFileMessage, ProjectFileNextVersion, SelectedProjectFile } from './projectFilePublication'
@@ -73,14 +72,6 @@ export interface AcpEngineRuntimeContext {
 async function getAuthenticatedIdentityClient(context: AcpEngineRuntimeContext) {
   const { accessToken } = await requireRuntimeAuth(context.authProvider, 'ACP identity client')
   return makeIdentityClient(accessToken)
-}
-
-/** The agent the owner's assistant App is bound to is the personal assistant; every other agent is a task agent. */
-export async function isPersonalAssistant(context: AcpEngineRuntimeContext, agentUserId: string): Promise<boolean> {
-  const client = await getAuthenticatedIdentityClient(context)
-  const { data, error } = await client.rpc(ASSISTANT_BINDING_RPC, ASSISTANT_BINDING_ARGS)
-  if (error) throw new Error(`Assistant context role could not be read: ${error.message}`)
-  return pickAssistant(data)?.agentId === agentUserId
 }
 
 // 身份 bootstrap — 新 ACP 会话(session/new,非 resume)的 session system block:agent 是谁 + 它的

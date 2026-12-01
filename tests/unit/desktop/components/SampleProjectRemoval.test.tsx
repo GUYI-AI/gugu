@@ -11,7 +11,7 @@ vi.mock('@/lib/supabase', async () => {
   const { versionedSettingsClient } = await import('../../../support/versionedSettingsTestDouble')
   return { identityDb: versionedSettingsClient(io) }
 })
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
+vi.mock('@/lib/shellIdentity', async (original) => ({ ...(await original<object>()), useShellIdentity: () => ({ ownerId: 'u', ownerName: 'Ana', ownerAvatar: null }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { currentViewId: 'home' } }, sidebarStore: { sidebarProjects: [{ id: 'actual-project' }] },
 }))

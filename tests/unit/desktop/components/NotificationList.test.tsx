@@ -11,7 +11,7 @@ import { ChatBottomDock } from '../../../../apps/desktop/src/components/chat/Cha
 import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar'
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { installShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
-import { installAssistantShellBridge, publishAssistantShell } from '../../../../apps/desktop/src/lib/assistantShellBridge'
+import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], mobile: false, readError: null as Error | null }))
@@ -34,15 +34,13 @@ vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...aw
 vi.mock('@/lib/agentPresenceMobx', () => ({ observedAgentPresence: (id: string) => ({ presentation: presentAgentStatus({ reading: state.sessions.find(session => session.agent?.userId === id)?.status as never ?? null }) }) }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { start: () => {} } }))
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => {} } }))
-vi.mock('@renderer/features/assistant/assistant-shell', () => ({ useAssistantShell: () => null }))
-vi.mock('@renderer/features/assistant/assistant-home-sessions', () => ({ localHomeSessions: { sessions: [] } }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({}) } })
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: vi.fn() }), useWorkspaceSlots: () => ({ currentView: 'home' }), isCurrentView: (current: string, view: string) => current === view }))
 vi.mock('@renderer/lib/layout/layout-provider', () => ({ useWorkspaceLayoutContext: () => ({ isLeftOpen: true, toggleLeft: vi.fn() }), useLeftRailLayout: () => false, useSidebarProgressFollow: () => ({ current: null }), sidebarRailTextOpacity: () => 1 }))
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { projects: { projects: new Map(), ensureMounted: vi.fn() }, navigation: { currentViewId: 'home', viewParamsStore: {} } },
-  sidebarStore: { sidebarProjects: [], joinedGroups: [], setAssistantAgentId: () => {}, setAgentNameOnHoverEnabled: () => {} },
+  sidebarStore: { sidebarProjects: [], joinedGroups: [], setRetiredAssistantId: () => {}, setAgentNameOnHoverEnabled: () => {} },
 }))
 vi.mock('@renderer/features/projects/stores/project-groups-store', () => ({ projectGroupsStore: {} }))
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, syncCursorFromPointer: () => {} } }))
@@ -226,9 +224,8 @@ it.each([false, true])('clicking a global item opens its exact host task (phone=
 // routes (to the App, or, when the App is not usable here, as any chat; chat link tests in MainLayout.test.ts) — and reads it.
 // Opened as a session it landed on the blank new-task page with its unread left on (verify-pass1 D10).
 it.each([false, true])('clicking the assistant\'s own row opens its chat and reads it, not the task view (phone=%s)', async mobile => {
-  installAssistantShellBridge()
-  publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: { id: 'agent-a', display_name: '咕咕', avatar: null, created_at: null },
-    assistantState: 'found', ownerName: 'U', ownerId: 'user-1', chatId: 'assistant-dm', home: null, setup: null, member: false, preparing: false })
+  installShellIdentityBridge()
+  publishShellIdentity({ ownerId: 'user-1', ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'agent-a', display_name: '咕咕', avatar: null }, retiredAssistantState: 'found', retiredAssistantChatId: 'assistant-dm' })
   try {
     await mount(mobile); await open()
     await act(async () => rows()[0].click())
@@ -241,13 +238,12 @@ it.each([false, true])('clicking the assistant\'s own row opens its chat and rea
     expect(markSeen).not.toHaveBeenCalled()
     // Its chat not known yet: the session link, as before — nothing is guessed.
     followLink.mockClear()
-    publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: { id: 'agent-a', display_name: '咕咕', avatar: null, created_at: null },
-      assistantState: 'loading', ownerName: 'U', ownerId: 'user-1', chatId: null, home: null, setup: null, member: false, preparing: false })
+    publishShellIdentity({ ownerId: 'user-1', ownerName: 'U', ownerAvatar: null, retiredAssistant: { id: 'agent-a', display_name: '咕咕', avatar: null }, retiredAssistantState: 'loading', retiredAssistantChatId: null })
     if (!mobile) await open()
     await act(async () => rows()[0].click())
     expect(followLink).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'agent-a', deviceId: 'server' })
   } finally {
-    publishAssistantShell({ cloudAvailable: false, canHostHere: true, cloud: null, loadError: null, assistant: null, assistantState: 'none', ownerName: null, ownerId: null, chatId: null, home: null, setup: null, member: false, preparing: false })
+    publishShellIdentity({ ownerId: null, ownerName: null, ownerAvatar: null, retiredAssistant: null, retiredAssistantState: 'none', retiredAssistantChatId: null })
   }
 })
 it('phone and desktop show the same notifications for the same tasks: old read failures listed but uncounted, no ⚡, nothing above Messages', async () => {

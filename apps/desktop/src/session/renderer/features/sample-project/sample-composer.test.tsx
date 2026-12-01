@@ -70,7 +70,7 @@ vi.mock('@/lib/sampleProject', () => ({
   },
   dismissSampleProject: async () => { await io.dismiss(); },
 }));
-vi.mock('@/lib/assistantShellBridge', () => ({ readAssistantShellBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
+vi.mock('@/lib/shellIdentity', () => ({ readShellIdentityBridge: () => ({ getSnapshot: () => ({ ownerId: io.signedIn }) }) }));
 vi.mock('@/lib/composerVerbBridge', () => ({ setComposerVerb: io.setComposerVerb }));
 // The chat list has loaded (the shell published it); the account projects above are drawn as rows.
 vi.mock('@/lib/sidebarChatsBridge', () => ({ readSidebarChatSignals: () => ({ listedGroups: new Set<string>() }), subscribeSidebarChatSignals: () => () => {} }));

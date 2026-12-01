@@ -1,4 +1,4 @@
-// #1925 An App's main page beside the conversation its binding is bound to (形制同 assistantShellBridge:window 上一个
+// #1925 An App's main page beside the conversation its binding is bound to (形制同 shellIdentity:window 上一个
 // 对象 + getSnapshot / subscribe)。两棵树:壳认定此刻能画哪条会话(登录的账号、装着的 App、`chat:surface` 授权、
 // 仍在那条会话里 —— components/appSlot/AppConversationSurfaceHost.tsx),会话页的 App 整页据此摆出那一框,在左边留一格
 // (lib/shellSlots.ts 的 `app-conversation:<App id>`),壳把原生会话 portal 进去。
