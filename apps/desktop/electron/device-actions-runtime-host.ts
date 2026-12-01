@@ -9,7 +9,7 @@ import { createScreenCapture } from './device-actions/screen-capture'
 import { createLogger } from './lib/logger'
 import { loadExtensionNotifications } from './sessionpage/host-api/app-host'
 import { rendererScaleImage } from './imagePreview'
-import { captureReading, currentReading, historyReading } from './sessionpage/host-api/resources'
+import { resourceReadings } from './sessionpage/host-api/resources'
 
 /** What the body reads and writes in main.ts. The cache let stays declared there, so its other readers see it as before. */
 export interface DeviceActionsRuntimeHostDeps {
@@ -50,11 +50,7 @@ export function buildDeviceActionsRuntime(deps: DeviceActionsRuntimeHostDeps): D
       },
       openExternal: (url) => shell.openExternal(url),
       trashItem: (target) => shell.trashItem(target),
-      perf: {
-        snapshot: () => currentReading(),
-        history: (since, until) => historyReading(since, until),
-        capture: (seconds) => captureReading(seconds),
-      },
+      perf: resourceReadings,
       shrinkImage: async (image, { maxEdge, quality }) => {
         const small = await rendererScaleImage(Buffer.from(image.data, 'base64'), image.mimeType, { fit: 'edge', max: maxEdge, type: 'image/jpeg', quality: quality / 100 })
         return { mimeType: small.type, data: Buffer.from(small.bytes).toString('base64'), width: small.width, height: small.height }
