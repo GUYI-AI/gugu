@@ -100,7 +100,7 @@ function autonomyViaAcpModes(): Degradation {
 }
 
 /** ZCode provider 表里咕咕那一家的 id;`ZCODE_PROVIDER` 把桥的模型菜单钉在它上面。 */
-export const ZCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
+const ZCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 
 /**
  * 平台会话交给桥的事实:一整份 ZCode 个人 provider 表(`ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT`),加上把模型菜单
@@ -135,7 +135,7 @@ export function zcodePlatformEnv(model: SessionModelCapability | null | undefine
  * 一份只有一家 provider 的 ZCode 个人 provider 表(`ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT`)+ 把菜单钉在它上面的
  * `ZCODE_PROVIDER`。平台会话(`zcodePlatformEnv`)与 API Key 连接(./api-key-connection.ts)同一个形状。
  */
-export function zcodeProviderTableEnv(input: {
+function zcodeProviderTableEnv(input: {
   providerId: string;
   apiKey: string;
   apiType: 'anthropic-messages' | 'openai-chat-completions' | 'openai-responses';

@@ -107,12 +107,12 @@ export type LibraryMcpProvided = { builtIn: string[]; guguToolsOff: GuguToolsOff
  * 咕咕自己每条会话都送的那几台的名字(`gugu`、浏览器那台)—— 资源库里不许叫这几个(单测钉着它们与宿主常量一致)。
  * App、集成的名字随装随变,加的时候判不全,由送进会话时的撞名检查兜(撞了就那一台留在外面,任务照常起)。
  */
-export const GUGU_RESERVED_MCP_NAMES = ['gugu', 'gugu-browser'] as const;
+const GUGU_RESERVED_MCP_NAMES = ['gugu', 'gugu-browser'] as const;
 
 /** 会话里判重的那个「派生 env 后缀」:名字只差标点的两台,送进会话时是同一个变量名。 */
 export const mcpEnvSuffix = (name: string): string => name.replace(/[^A-Za-z0-9_]/g, '_').toUpperCase();
 
-export type LibraryMcpConflict = { code: 'reserved-name' } | { code: 'same-env-suffix' | 'same-url'; with: string };
+type LibraryMcpConflict = { code: 'reserved-name' } | { code: 'same-env-suffix' | 'same-url'; with: string };
 
 /** 这一台和资源库里别的那几台(不含它自己)撞不撞;撞了,送进会话时就有一台会被留在外面。 */
 export function libraryMcpConflict(

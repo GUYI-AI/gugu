@@ -40,7 +40,7 @@ import { queueNativeInput, type NativePublicationContext } from './native-public
 import { nativePersonalInputContext } from './native-publication-host';
 import { isLifeSession } from './session-pending';
 
-export interface SendSessionMessageParams {
+interface SendSessionMessageParams {
   projectId: string;
   sessionId: string;
   clientMessageId: string;
@@ -60,7 +60,7 @@ export interface SendSessionMessageParams {
   beforeAdmission?: () => void;
 }
 
-export type SendSessionMessageResult = {
+type SendSessionMessageResult = {
   id: string;
   status: 'queued' | 'accepted' | 'outcome-unknown' | 'delivered';
 };

@@ -44,7 +44,7 @@ export type SessionRecordSourceOptions = {
   warn?: RecordSourceWarn;
 };
 
-export const DEFAULT_POLL_INTERVAL_MS = 500;
+const DEFAULT_POLL_INTERVAL_MS = 500;
 
 /** Longest a source's initial read may hold the event loop before it yields. */
 const READ_SLICE_MS = 20;
@@ -97,7 +97,7 @@ export function warnOf(options: SessionRecordSourceOptions | undefined): RecordS
  * 时间线会经 Realtime 广播到手机：一个循环引用或一个 undefined
  * 不是「显示得难看一点」，是那一帧整个发不出去。宁可在这里把不认识的东西变成 null。
  */
-export function toJsonValue(value: unknown): unknown {
+function toJsonValue(value: unknown): unknown {
   if (value === null) return null;
   switch (typeof value) {
     case 'string':
@@ -144,7 +144,7 @@ export function parseJson(text: string): Record<string, unknown> | null {
  * 一批 JSONL 行逐行解析成对象交给 `visit`。解析不出对象、或 `visit` 回 false(形状不对)的算坏行，
  * 这一批读完 warn 一次 —— 坏行不进时间线，也不静默:「解析器坏了」和「agent 没说话」要分得开。
  */
-export function forEachJsonLine(
+function forEachJsonLine(
   lines: string[],
   name: string,
   warn: RecordSourceWarn,

@@ -46,7 +46,7 @@ function explainImapError(account: MailAccount, error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-export async function withImap<T>(account: MailAccount, run: (client: ImapFlow) => Promise<T>): Promise<T> {
+async function withImap<T>(account: MailAccount, run: (client: ImapFlow) => Promise<T>): Promise<T> {
   const client = imapClient(account);
   // 连接断开时 imapflow 会发 error 事件;没人听就成了进程级的未捕获异常。这里只记下,调用本身会报错。
   client.on('error', () => {});
@@ -93,7 +93,7 @@ export async function verifyMailAccount(account: MailAccount): Promise<void> {
   }
 }
 
-export type MailFolder = { path: string; name: string; specialUse?: string };
+type MailFolder = { path: string; name: string; specialUse?: string };
 
 export async function listMailFolders(account: MailAccount): Promise<MailFolder[]> {
   return withImap(account, async (client) =>
@@ -112,7 +112,7 @@ function formatAddresses(list: MessageAddressObject[] | undefined): string {
     .join(', ');
 }
 
-export type MailSummary = {
+type MailSummary = {
   uid: number;
   folder: string;
   date?: string;
@@ -141,7 +141,7 @@ export type MailSearch = {
  * imapflow 按 UTC 的年月日写 SINCE / BEFORE(`toISOString().substring(0, 10)`):本地零点在东八区是前一天,
  * 查「10-15 以来」会多出 10-14 一整天。这里给 UTC 零点,写出去的就是人说的那一天。
  */
-export function parseDay(value: string, label: string): Date {
+function parseDay(value: string, label: string): Date {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(Number.NaN);
   if (Number.isNaN(date.getTime())) throw new Error(`${label} must be a date like 2026-10-15, got "${value}".`);
   return date;
@@ -191,7 +191,7 @@ export async function searchMail(account: MailAccount, search: MailSearch): Prom
   });
 }
 
-export type MailMessage = MailSummary & {
+type MailMessage = MailSummary & {
   cc: string;
   messageId?: string;
   text: string;

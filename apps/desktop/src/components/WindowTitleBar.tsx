@@ -34,7 +34,7 @@ function focusedElement(): HTMLElement | null {
   return element instanceof HTMLElement && element !== document.body ? element : null
 }
 
-export interface WindowTitleBarProps {
+interface WindowTitleBarProps {
   /** 窗口桥(preload 的 desktopWindow);只在它存在时才会画这一行。 */
   desktopWindow: DesktopWindowBridge
   /** 最小化 / 最大化 / 关闭 —— 由挂载入口 WindowControls 交进来(按钮实现与状态都住在那边)。 */

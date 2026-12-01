@@ -14,6 +14,9 @@ import { type FrameOptions } from '../../../../../../../tests/fixtures/composer-
 import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerSettingsCatalog'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 // External data sources only: the band components, portals and CSS stay real.
 vi.mock('@/lib/billing', async original => ({ ...(await original<object>()), useSpendingPower: () => ({ power: { spendable: 0.5 } }) }))

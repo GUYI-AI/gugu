@@ -22,7 +22,6 @@ import type { AgentRequestState } from './agentContactRequest'
 import { nameClampClass, profileCardStyles as styles } from './contactsPanelStyles'
 import { ProfileCardAction } from './ProfileCardAction'
 import { isImeComposing } from '@/lib/ime'
-export type { AgentRequestState } from './agentContactRequest'
 
 
 

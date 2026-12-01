@@ -1,11 +1,11 @@
 // 渲染层调 attachments 函数(core 的那一份客户端,packages/core/src/cloud/attachmentsApi.ts):这个构建的服务器,登录的人现在的令牌。
-import { commitAttachment, configuredEndpoint, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { commitAttachment, declareAttachment, drawImagePreviews, placeAttachment, withUploadedAttachment, type AttachmentsEndpoint, type CommitArgs, type DeclaredAttachment } from '@gugu/core/cloud/attachmentsApi'
+import { attachmentsEndpoint } from './attachmentServer'
 import { beginAttachmentUpload } from './attachmentUploads'
 import { imagePreview, imageSize } from './imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import type { TurnFileRef } from '@gugu/session-core/session-record/contract'
 import { isHeicLikeFile, mustCopyRatherThanReference } from '@renderer/lib/pty/terminal-image-paths'
-import { getRendererAccessToken } from './sessionPublication'
 import { rendererLogger } from './log'
 import { i18n } from '../i18n'
 import type { AttachmentUploadContext } from './taskAttachmentUpload'
@@ -16,13 +16,7 @@ import { prefetchTaskFiles, pushTaskFiles, pushTaskAttachment, taskAttachmentUse
 // Every image this renderer uploads or declares (the phone's and the web's composer, a task's attachment) offers this preview.
 drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
 
-// 令牌只读会话协调器已发布的那一份,和数据客户端(supabase.ts 的 accessToken)同一个来源:数据客户端没有自己的 auth 会话,
-// 在它身上 auth.getSession() 直接抛(「configured with the accessToken option」)。
-export async function attachmentsEndpoint(): Promise<AttachmentsEndpoint> {
-  const token = getRendererAccessToken()
-  if (!token) throw new Error('attachments: not signed in')
-  return configuredEndpoint(token)
-}
+export { attachmentsEndpoint }
 
 /**
  * Preparing does not publish a file. A cloud file is declared, not uploaded: its sha256 and size go into the message's
@@ -51,7 +45,7 @@ async function cloudChatAttachment(endpoint: AttachmentsEndpoint, file: File, sc
   } finally { signal?.removeEventListener('abort', drop) }
   // On desktop the native host knows where these bytes are (localAttachmentCopy asks it); elsewhere the renderer keeps them.
   if (!native) {
-    try { await (await import('./attachmentBytes')).keepSentAttachment(file, declared.sha256) }
+    try { await (await import('./attachmentLocalCopies')).keepSentAttachment(file, declared.sha256) }
     catch (error) { drop(); throw error }
   }
   if (signal?.aborted) { drop(); signal.throwIfAborted() }

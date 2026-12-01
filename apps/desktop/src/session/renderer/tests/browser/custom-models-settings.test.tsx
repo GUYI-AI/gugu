@@ -27,6 +27,9 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 import '@/lib/focus-modality';
 import { ToastContext } from '@/components/toastContext';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 const state = vi.hoisted(() => ({ rows: [] as CustomModelConnection[], saved: null as SaveCustomModel | null, reads: [] as unknown[], probe: null as CustomModelProtocolProbe | null, probes: [] as unknown[], testResult: null as ConnectionModelList | null, agents: [] as unknown[], saveError: null as string | null, toasts: [] as unknown[][] }));
 const catalog = vi.hoisted(() => ({ results: new Map<string, CustomModelEffortResult>() }));
 vi.mock('@renderer/lib/stores/use-agents', async (importOriginal) => ({

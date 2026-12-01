@@ -5,7 +5,7 @@ import type {
 
 // A complete active_members snapshot owns the effective member set. Drop absent members,
 // retain the previous order of survivors, and append newly visible identities.
-export function reconcileCollabMembers<T extends GroupMemberItem>(prev: T[], next: T[]): T[] {
+function reconcileCollabMembers<T extends GroupMemberItem>(prev: T[], next: T[]): T[] {
   if (prev.length === 0) return next
   const nextById = new Map(next.map((m) => [m.id, m]))
   const seen = new Set<string>()

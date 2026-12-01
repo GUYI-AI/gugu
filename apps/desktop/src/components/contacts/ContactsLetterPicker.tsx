@@ -17,7 +17,7 @@ export function ContactsAzIndex({ mobile, present, onPick }: { mobile: boolean; 
 }
 
 /** A touch-sized index replaces 27 tiny hit targets, without changing contact ordering. */
-export function ContactsLetterPicker({ present, onPick }: { present: Set<string>; onPick: (letter: string) => void }) {
+function ContactsLetterPicker({ present, onPick }: { present: Set<string>; onPick: (letter: string) => void }) {
   const { t } = useTranslation('contacts')
   const [open, setOpen] = useState(false)
   return (

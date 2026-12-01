@@ -364,10 +364,6 @@ export {
   OPENCODE_PLUGIN_CONTENT,
 } from './plugin-file';
 export {
-  materializeOpencodeSessionBundle,
   OPENCODE_GUGU_CAPABILITY_PACKAGE,
   OPENCODE_GUGU_EVENT_MODULE_PATH,
-  OPENCODE_GUGU_PACKAGE_ID,
-  OPENCODE_GUGU_PACKAGE_VERSION,
-  opencodeSessionBundleDescriptor,
 } from './session-bundle';

@@ -14,6 +14,9 @@ import '@/mobile/phone-look.css'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
 import '@/i18n/registerContactsCatalog'
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state'
 
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../../../../../tests/support/contactsChatServiceTestDouble'))

@@ -16,7 +16,7 @@ type ClassNameProp = { className?: string }
 // 位移方向跟着 `data-side` 走 —— 浮层从触发点那一侧长出来,而不是凭空在某处淡入;
 // 位移只有 4px,配合缩放到 0.96,是"有节制"那一档,不是弹跳。
 const tooltipPositioner = 'z-[var(--z-popover)] outline-none'
-export const tooltipMotion = [
+const tooltipMotion = [
   'origin-[var(--transform-origin)]',
   // @@@tw4-transform-split - Tailwind v4 把 transform 拆成了 translate/scale/rotate 三个**独立 CSS 属性**:
   // `scale-[0.96]` 编译出的是 `scale: .96`,不是 `transform: scale(.96)`。所以只写 `transform`
@@ -112,7 +112,7 @@ function Popup({
   )
 }
 
-export interface HintProps {
+interface HintProps {
   /** 说明文字。空字符串等于不要 tooltip —— 直接渲染 children,不装一个永远弹不出来的壳。 */
   label: string
   /** 被说明的控件(单个元素)。Base UI 把触发语义合并到它身上,不再多包一层盒子。 */

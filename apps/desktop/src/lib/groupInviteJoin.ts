@@ -8,34 +8,34 @@ import { rendererLogger } from './log'
 import { useChatStore } from '../store/chatContext'
 
 const groupInviteLog = rendererLogger('contacts/group-invite')
-export interface GroupInviteJoinGroup {
+interface GroupInviteJoinGroup {
   public_id: number
   join_mode: GroupJoinMode
   is_member: boolean
   join_request_status: 'pending' | 'accepted' | 'rejected' | null
   invite_link_enabled?: boolean
 }
-export type GroupInviteJoinUnavailableCode = 'already_joined' | 'pending' | 'invite_only' | 'invite_link_closed' | 'missing_token' | 'joining'
-export class GroupInviteJoinUnavailableError extends Error {
+type GroupInviteJoinUnavailableCode = 'already_joined' | 'pending' | 'invite_only' | 'invite_link_closed' | 'missing_token' | 'joining'
+class GroupInviteJoinUnavailableError extends Error {
   constructor(public readonly code: GroupInviteJoinUnavailableCode) {
     super(code)
     this.name = 'GroupInviteJoinUnavailableError'
   }
 }
-export class GroupInviteJoinError extends Error {
+class GroupInviteJoinError extends Error {
   constructor(message: string, public readonly originalError: unknown) {
     super(message)
     this.name = 'GroupInviteJoinError'
   }
 }
-export interface GroupInviteJoinState {
+interface GroupInviteJoinState {
   joining: boolean
   joinError: string | null
   join: (group: GroupInviteJoinGroup, joinToken: string | null | undefined) => Promise<PublicGroupJoinResult>
   reset: () => void
 }
 const unavailableErrorKeys: Record<GroupInviteJoinUnavailableCode, string> = { already_joined: 'groupInvite.joined', pending: 'groupInvite.pendingApproval', invite_only: 'groupInvite.inviteOnlyError', invite_link_closed: 'groupInvite.inviteLinkClosedError', missing_token: 'groupInvite.invalidLink', joining: 'groupInvite.joining' }
-export async function joinGroupByInvite(group: GroupInviteJoinGroup, rawJoinToken: string | null | undefined): Promise<PublicGroupJoinResult> {
+async function joinGroupByInvite(group: GroupInviteJoinGroup, rawJoinToken: string | null | undefined): Promise<PublicGroupJoinResult> {
   const joinToken = rawJoinToken?.trim()
   if (group.is_member) throw new GroupInviteJoinUnavailableError('already_joined')
   if (group.join_request_status === 'pending') throw new GroupInviteJoinUnavailableError('pending')

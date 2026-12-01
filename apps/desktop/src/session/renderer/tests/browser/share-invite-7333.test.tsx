@@ -14,6 +14,8 @@ vi.mock('@/lib/agentShare', async (original) => ({ ...(await original<object>())
 
 const { GroupInviteCard } = await import('@/components/groups/GroupInviteCard');
 const { GroupInviteRow, GroupJoinConfirmDialog, GroupInviteJoinModal } = await import('@/components/contacts/GroupInvite');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 const { ShareAgentModal } = await import('@/components/contacts/ShareAgentModal');
 const { shareAgentWithFriends } = await import('@/lib/agentShare');
 const { chatService } = await import('@/lib/chat');

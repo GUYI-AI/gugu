@@ -23,6 +23,8 @@ const { BubbleTime } = await import('@/components/chat/MessageBubbleChrome');
 const { MemberListPanel } = await import('@/components/chat/MemberListPanel');
 const { ChatHeaderActions } = await import('@/components/chat/ChatHeaderActions');
 const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 const { MemberPicker } = await import('@/components/member-picker/MemberPicker');
 
 let harness: ReturnType<typeof createReactHarness>;

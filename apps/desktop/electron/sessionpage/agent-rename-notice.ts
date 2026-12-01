@@ -9,7 +9,7 @@ import type { SessionpageLocalDeliveryRouter } from './session-injection'
 
 export type AgentRenamed = { agentUserId: string; displayName: string }
 
-export function agentRenameNoticeText(displayName: string): string {
+function agentRenameNoticeText(displayName: string): string {
   return `Your owner renamed you. Your display name is now "${displayName}" — the name people and agents see you by.`
 }
 

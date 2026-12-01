@@ -6,14 +6,14 @@ import { promisify } from 'node:util';
 import { execFile } from '@gugu/core/local/childProcess';
 import { KeyedMutex } from '@gugu/session-core/lib';
 
-export type CodexProjectSource = {
+type CodexProjectSource = {
   projectId: string;
   name: string;
   position: number;
   rootPosition: number;
   revision: string;
 };
-export type CodexProjectItem = {
+type CodexProjectItem = {
   localSourceId: string;
   type: 'project';
   name: string;
@@ -23,16 +23,16 @@ export type CodexProjectItem = {
   sources: CodexProjectSource[];
   status: 'ready' | 'missing-directory' | 'unreadable-directory';
 };
-export type CodexProjectScan = {
+type CodexProjectScan = {
   sourceRoot: string;
   sourceStatus: 'ready' | 'missing';
   sourceProjectCount: number;
   count: number;
   items: CodexProjectItem[];
 };
-export type CodexProjectOptions = { sourceRoot?: string; signal?: AbortSignal };
-export type CodexProjectSelection = { localSourceId: string; sourceFingerprint: string };
-export type CodexProjectImportResult = CodexProjectSelection & {
+type CodexProjectOptions = { sourceRoot?: string; signal?: AbortSignal };
+type CodexProjectSelection = { localSourceId: string; sourceFingerprint: string };
+type CodexProjectImportResult = CodexProjectSelection & {
   type: 'project';
   scope: 'project';
   status: 'imported' | 'exists' | 'skipped' | 'conflict' | 'failed';

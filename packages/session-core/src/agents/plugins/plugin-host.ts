@@ -68,7 +68,7 @@ export type ResolvedAuthProvider = {
  * 某一个**程序**的登录面(#6335):方法 + 行为。`program` 缺席 = 主程序(顶层 `methods` / `checkStatus`);
  * 给了就是那个伴随程序自己声明的那一份(`auth.programs[program]` / `behavior.auth.programs[program]`)。
  */
-export type ResolvedProgramAuth = {
+type ResolvedProgramAuth = {
   methods: AgentAuthMethod[];
   behavior: IAgentProgramAuthBehavior | undefined;
 };

@@ -23,6 +23,8 @@ vi.mock('@renderer/lib/stores/app-state', () => ({
     },
   },
 }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 
 const images = vi.hoisted(() => ({ readImage: vi.fn() }));
 vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', () => ({

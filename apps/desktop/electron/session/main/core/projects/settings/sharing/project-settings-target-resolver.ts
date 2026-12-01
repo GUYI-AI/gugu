@@ -21,7 +21,7 @@ function stripTarget(target: ProjectSettingsWriteTargetOption): ProjectSettingsW
   return { type: 'workspace', workspaceId: target.workspaceId };
 }
 
-export function stripResolvedTarget(
+function stripResolvedTarget(
   target: ProjectSettingsResolvedTarget
 ): ProjectSettingsWriteTargetOption {
   const { configPath: _configPath, fileSystem: _fileSystem, ...option } = target;

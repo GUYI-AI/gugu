@@ -1,4 +1,4 @@
-import { appState } from '@renderer/lib/stores/app-state';
+import { appState } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 /** Where the link sits in the sentence; never part of a translation. */

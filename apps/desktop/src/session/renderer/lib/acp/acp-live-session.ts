@@ -25,7 +25,7 @@ import { createImmutableMobxStore } from '@gugu/session-wire/util/mobx';
 import { z } from 'zod';
 import { getAcpRuntimeClient, type AcpRuntimeRpcClient } from './runtime-client';
 
-export interface LiveValueSource<T> {
+interface LiveValueSource<T> {
   getSnapshot(): T;
   subscribe(cb: () => void): Unsubscribe;
 }

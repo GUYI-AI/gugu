@@ -16,7 +16,7 @@ export interface GroupInviteCardGroup {
   description?: string | null
   creator_name?: string | null
 }
-export type GroupInviteCardState =
+type GroupInviteCardState =
   | 'joinable'
   | 'joined'
   | 'pending'
@@ -24,7 +24,7 @@ export type GroupInviteCardState =
   | 'invite_link_closed'
   | 'failed'
   | 'link_required'
-export interface GroupInviteCardProps {
+interface GroupInviteCardProps {
   group: GroupInviteCardGroup
   density?: 'inline' | 'list'
   inviteLinkEnabled?: boolean

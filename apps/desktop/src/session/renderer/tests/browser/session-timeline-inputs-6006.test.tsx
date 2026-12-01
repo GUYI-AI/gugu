@@ -10,6 +10,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 import { installIdentityDirectoryBridge, publishIdentityDirectory } from '@/lib/identityDirectoryBridge';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import type { DisplayIdentity } from '@/lib/displayIdentity';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const harness = vi.hoisted(() => ({
   store: undefined as { chatState: ChatState; messageCount: number; scrollToItem: (id: string) => void } | undefined,

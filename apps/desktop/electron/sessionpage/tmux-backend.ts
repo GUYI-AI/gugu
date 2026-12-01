@@ -33,7 +33,7 @@ const execFileAsync = promisify(execFile)
 const log = () => createLogger('sessionpage/tmux-backend')
 
 export const BACKEND_SESSION_PREFIX = 'gugubk-'
-export type TmuxBackendKind = 'codex-app-server' | 'opencode-serve' | 'droid-daemon'
+type TmuxBackendKind = 'codex-app-server' | 'opencode-serve' | 'droid-daemon'
 const KIND_OPTION = '@gugu-backend-kind'
 const ENDPOINT_OPTION = '@gugu-backend-endpoint'
 const LOG_OPTION = '@gugu-backend-log'
@@ -153,7 +153,7 @@ export class TmuxBackend {
   }
 }
 
-export type TmuxBackendLaunch = {
+type TmuxBackendLaunch = {
   name: string
   kind: TmuxBackendKind
   /** 新宿主接回时连的地址(unix://… / ws://… / http://…),记在会话的用户选项上。 */

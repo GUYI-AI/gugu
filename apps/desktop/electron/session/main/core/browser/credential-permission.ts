@@ -4,7 +4,7 @@ import type { PasswordPermissionCheck, PasswordPermissionGuard, PasswordPermissi
 import { copyCredentialBinding, credentialBindingMatches } from './credential-binding';
 import type { CredentialUseBinding } from './credential-use-contract';
 
-export interface CredentialPermissionChecks {
+interface CredentialPermissionChecks {
   readonly signal: AbortSignal;
   revalidate(check: PasswordPermissionCheck): Promise<void>;
   assertCurrent(binding: CredentialUseBinding | PasswordPermissionTarget): void;

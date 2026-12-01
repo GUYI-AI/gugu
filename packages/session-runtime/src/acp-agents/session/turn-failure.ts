@@ -17,7 +17,7 @@ import { redactSecrets } from '@gugu/session-shared/logger';
  * (适配器拒收)。两者除了都是"prompt 被拒"之外没有共同形状 —— 谁想从字符串里认出
  * 「这是进程死了」,就得开始猜。而在**进程退出**那个回调上,"进程死了"是已知的,不用猜。
  */
-export type TurnFailureFact =
+type TurnFailureFact =
   /** `session/prompt` 这一整轮被拒(上游网关回错、适配器拒收、连接在飞行中断)。 */
   | {
       at: 'prompt';
@@ -63,7 +63,7 @@ export type TurnFailureFact =
  * ⇒ **能不能改口由分类器一处决定**,与「谁产出 reason/detail 只有一处」是同一条纪律;
  *   ❌ 不在结算点上按时序推断。
  */
-export type ClassifiedTurnFailure = {
+type ClassifiedTurnFailure = {
   outcome: TranscriptTurnOutcome;
   provisional: boolean;
 };

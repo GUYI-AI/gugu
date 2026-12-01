@@ -1,5 +1,5 @@
 import type { ConnectionReceipt,ConnectionBatchReceipt,NativeConnectionAuthorization,NativeConnectionAuthorizationBatch } from '@gugu/core/cloud/connections'
-export type OwnerConnectionControl = {
+type OwnerConnectionControl = {
   prepare(expectedEpoch?: string): Promise<void>
   hold(providerId: string,operationId: string,expectedEpoch?: string): Promise<void>
   release(providerId: string,operationId: string): Promise<void>

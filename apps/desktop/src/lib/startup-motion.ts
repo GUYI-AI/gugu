@@ -2,13 +2,13 @@ import { isAnimationWindowVisible, subscribeAnimationWindowVisibility } from '@g
 import motionDocument from './startup-motion.html?raw'
 import { mountStartupSlogan } from './startup-slogan'
 
-export type StartupMotionOptions = {
+type StartupMotionOptions = {
   initialPhase?: 'assemble' | 'settled'
   hold?: boolean
   attemptId?: string
   palette?: { background: string; foregroundRgb: string }
 }
-export type StartupMotionHandle = {
+type StartupMotionHandle = {
   frame: HTMLIFrameElement
   frameReady: Promise<void>
   reveal(): void

@@ -2,7 +2,7 @@ import { dataClient } from './supabase'
 import { ensureRealtimeAuth, onRealtimeAuthPushed } from './realtimeSessionManager'
 
 export type ManagedRealtimeChannel = ReturnType<typeof dataClient.channel>
-export type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
+type ManagedRealtimeChannelFactory = () => ManagedRealtimeChannel
 
 type RealtimeChannelStatus =
   | 'authenticating'
@@ -13,7 +13,7 @@ type RealtimeChannelStatus =
   | 'error'
   | 'closed'
 
-export type RealtimeChannelRegistryEntry = {
+type RealtimeChannelRegistryEntry = {
   id: string
   label: string
   status: RealtimeChannelStatus
@@ -27,7 +27,7 @@ export type RealtimeChannelRegistryEntry = {
   lastBroadcastPayloadJsonByEvent: Record<string, string>
 }
 
-export type SubscribeAuthenticatedRealtimeChannelOptions = {
+type SubscribeAuthenticatedRealtimeChannelOptions = {
   shouldSubscribe?: () => boolean
   onSubscribed?: () => void
   onStatus?: (status: string, error?: Error) => void
@@ -40,7 +40,7 @@ export type PrivateUserEventBusHandle = {
   listenerId: number
 }
 
-export type PrivateUserEventBusOptions = {
+type PrivateUserEventBusOptions = {
   onSubscribed?: () => void
 }
 

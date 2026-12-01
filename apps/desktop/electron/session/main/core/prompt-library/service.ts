@@ -41,7 +41,7 @@ async function account(): Promise<{ client: VersionedSettingsTableClient; userId
 const promptLibraryKV = new KV<PromptLibraryKV>('prompt-library');
 const warn = (message: string) => log.warn(message);
 
-export class PromptLibraryService implements IInitializable {
+class PromptLibraryService implements IInitializable {
   private seedPromise: Promise<void> | null = null;
 
   private async readPrompts(): Promise<PromptLibraryPrompt[]> {

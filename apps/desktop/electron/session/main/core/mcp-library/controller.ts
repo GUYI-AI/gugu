@@ -1,6 +1,6 @@
 import type { GuguToolsOff } from '@shared/gugu-tool-groups';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import { applyGuguToolsOff } from '../../../../acp-engine-utils';
+import { applyGuguToolsOff } from './gugu-tools-off';
 import type { LibraryMcpCheck, LibraryMcpHarnessServer, LibraryMcpProvided, LibraryMcpServer } from '@shared/mcp-library';
 import { libraryMcpProvided, libraryMcpProvidedTools } from './provided';
 import { mcpLibraryService } from './service';

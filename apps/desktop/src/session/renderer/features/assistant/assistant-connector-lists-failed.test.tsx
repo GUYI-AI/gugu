@@ -17,6 +17,8 @@ vi.mock('@renderer/features/integrations/integrations-provider', () => ({
 vi.mock('@renderer/features/library/library-host', async (original) => ({ ...await original<object>(), useLibraryHost: () => ({ remote: null }) }));
 
 const { ConnectorLists } = await import('./assistant-home-integrations');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 it('says the connected list could not be read, and retries it', async () => {
   const host = document.createElement('div');

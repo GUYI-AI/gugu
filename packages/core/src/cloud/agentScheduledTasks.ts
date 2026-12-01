@@ -27,12 +27,12 @@ export interface AgentScheduledTaskRow {
 // ── 纯逻辑 ──────────────────────────────────────────────────────────────────────
 
 /** 下次触发 = 基准时刻 + interval。返回 ISO 串。 */
-export function computeNextRunAt(intervalSeconds: number, fromMs: number): string {
+function computeNextRunAt(intervalSeconds: number, fromMs: number): string {
   return new Date(fromMs + intervalSeconds * 1000).toISOString()
 }
 
 /** 到期 = 已启用 + 有 next_run_at + next_run_at <= now。无 next_run_at（未排期）视为不到期。 */
-export function isTaskDue(
+function isTaskDue(
   task: Pick<AgentScheduledTaskRow, 'enabled' | 'next_run_at'>,
   nowMs: number,
 ): boolean {
@@ -42,7 +42,7 @@ export function isTaskDue(
   return Number.isFinite(t) && t <= nowMs
 }
 
-export function selectDueTasks(tasks: readonly AgentScheduledTaskRow[], nowMs: number): AgentScheduledTaskRow[] {
+function selectDueTasks(tasks: readonly AgentScheduledTaskRow[], nowMs: number): AgentScheduledTaskRow[] {
   return tasks.filter((task) => isTaskDue(task, nowMs))
 }
 
@@ -70,7 +70,7 @@ export interface AgentScheduledTaskGateway {
   ): Promise<boolean>
 }
 
-export interface RunDueScheduledTasksOptions {
+interface RunDueScheduledTasksOptions {
   ownerUserId: string
   nowMs: number
   /** 合成 message_id（任务无真实触发消息）；handleAgentDeliverDeviceCommand 仅用它做 read-mark/seq 解析，
@@ -78,7 +78,7 @@ export interface RunDueScheduledTasksOptions {
   newMessageId: () => string
 }
 
-export interface RunDueScheduledTasksResult {
+interface RunDueScheduledTasksResult {
   fired: string[]
   skipped: { taskId: string; reason: 'mark_failed' | 'agent_offline' | 'enqueue_failed' | 'claimed_elsewhere' }[]
   /**

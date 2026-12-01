@@ -6,7 +6,7 @@ import type { IWatchService, WatchHandle } from '../api';
 import { nativeWatchBackend } from './native-backend';
 import { createWatchService } from './watch-service';
 
-export type CreateFsWatchControllerOptions = {
+type CreateFsWatchControllerOptions = {
   scope: Scope;
   onError?: (context: string, error: unknown) => void;
   service?: IWatchService;

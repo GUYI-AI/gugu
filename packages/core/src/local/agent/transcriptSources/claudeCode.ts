@@ -53,9 +53,9 @@ export type ClaudeRecordItem =
   | { kind: 'compaction'; id: string; trigger: 'manual' | 'automatic'; preTokens?: number; postTokens?: number; durationMs?: number }
 
 /** 这一行把这一轮收在哪。`aborted` = 用户按 Esc / 宿主发 cancel 打断;`error` = claude 自己记下的 API 报错(额度、4xx/5xx)。 */
-export type ClaudeRecordEnd = 'end_turn' | 'max_tokens' | 'refusal' | 'error' | 'aborted'
+type ClaudeRecordEnd = 'end_turn' | 'max_tokens' | 'refusal' | 'error' | 'aborted'
 
-export interface ClaudeRecord {
+interface ClaudeRecord {
   /** 子 agent 旁支：它有自己的记录文件，不是用户那条会话。旁支行其余字段一律不读。 */
   sidechain: boolean
   providerSessionId?: string

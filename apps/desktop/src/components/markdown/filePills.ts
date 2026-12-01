@@ -34,13 +34,13 @@ function mark(parent: Root | Element): void {
  * A pill as its message holds it: copied out of a bubble, it pastes back as a pill (and reads as one anywhere else). A
  * bubble's href is percent-encoded by the renderer: read, then written again the one way gugu writes the link.
  */
-export function filePillToken(label: string, href: string): string {
+function filePillToken(label: string, href: string): string {
   const link = parseGroupFileLink(href)
   return filePillText({ label, link: link ? groupFileLink(link.itemId, link) : href })
 }
 
 /** A compose's file reference: its words and its group file link. */
-export interface FilePill {
+interface FilePill {
   label: string
   link: string
 }

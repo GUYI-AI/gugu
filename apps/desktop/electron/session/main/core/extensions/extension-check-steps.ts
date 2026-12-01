@@ -111,7 +111,7 @@ function candidatesOf(tree: AXTree, nodes: AXNode[]): string[] {
   return nodes.length > MAX_CANDIDATES ? [...named, `… and ${nodes.length - MAX_CANDIDATES} more`] : named;
 }
 
-export type Located = { node: AXNode } | { error: string; candidates: string[]; matched: number };
+type Located = { node: AXNode } | { error: string; candidates: string[]; matched: number };
 
 /** The one node a target names (inside the one its `within` names), or why not exactly one, with the candidates. */
 export function locate(tree: AXTree, target: ExtensionStepTarget): Located {

@@ -7,7 +7,7 @@ import { menuSurfaceClassName } from '../ui/Menu'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
 
 /** One row of the card: the icon, its words, what sits at its end. */
-export interface ConversationCardRow {
+interface ConversationCardRow {
   icon: ReactNode
   label: string
   end?: ReactNode

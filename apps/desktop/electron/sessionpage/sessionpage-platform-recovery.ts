@@ -1,9 +1,9 @@
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import type { SessionCredentialLifecycle, SessionpageSessionSurface } from '@gugu/session-core/agents/plugins'
 
-export type SessionpagePlatformRecoveryStatus = 'live' | 'expired' | 'reopening' | 'failed'
+type SessionpagePlatformRecoveryStatus = 'live' | 'expired' | 'reopening' | 'failed'
 
-export type SessionpagePlatformRecoveryState = {
+type SessionpagePlatformRecoveryState = {
   status: SessionpagePlatformRecoveryStatus
   error?: string
   observation?: PlatformCredentialRuntimeObservation
@@ -36,11 +36,11 @@ export type SessionpagePlatformRecoveryTarget = {
   credentialGeneration?: string
 }
 
-export type SessionpageSessionReadyResult =
+type SessionpageSessionReadyResult =
   | { status: 'ready' }
   | { status: 'failed'; error: string }
 
-export interface SessionpagePlatformRecoveryDeps {
+interface SessionpagePlatformRecoveryDeps {
   bootTasks?: SessionBootTasks
   isExpired(sessionId: string): boolean
   resolveTarget(sessionId: string): SessionpagePlatformRecoveryTarget | null | Promise<SessionpagePlatformRecoveryTarget | null>

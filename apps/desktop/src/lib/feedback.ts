@@ -11,7 +11,7 @@ import type { FeedbackContext } from '../../shared/feedback-attachments'
 export const FEEDBACK_CONTENT_MAX = 2000
 export const FEEDBACK_SCREENSHOT_MAX_COUNT = 4
 // 反馈截图的产品上限与私有存储限制一致。
-export const FEEDBACK_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024
+const FEEDBACK_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024
 
 export type FeedbackValidationCode =
   | 'content-required'
@@ -37,7 +37,7 @@ export function validateFeedbackScreenshot(
 }
 
 // 草稿保持在本机，只有明确提交时才上传到私有存储。
-export async function uploadFeedbackScreenshot(file: File, userId: string): Promise<{ path: string }> {
+async function uploadFeedbackScreenshot(file: File, userId: string): Promise<{ path: string }> {
   const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '_') || 'screenshot'
   const path = `${userId}/${crypto.randomUUID()}-${safeName}`
   const { error } = await dataClient.storage.from(FEEDBACK_SCREENSHOT_BUCKET)
@@ -46,7 +46,7 @@ export async function uploadFeedbackScreenshot(file: File, userId: string): Prom
   return { path }
 }
 
-export async function cleanupFeedbackScreenshot(path: string): Promise<void> {
+async function cleanupFeedbackScreenshot(path: string): Promise<void> {
   const { error } = await dataClient.storage.from(FEEDBACK_SCREENSHOT_BUCKET).remove([path])
   if (error) console.warn('[feedback] failed to clean up orphaned screenshot:', path, error.message)
 }

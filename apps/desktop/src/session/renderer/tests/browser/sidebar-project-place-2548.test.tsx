@@ -27,6 +27,8 @@ vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await origin
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
+await import('@renderer/lib/stores/app-state');
 
 /** The task page's side, as sidebar-one-list draws it: a row in each place the chat list left. */
 installShellSlots();

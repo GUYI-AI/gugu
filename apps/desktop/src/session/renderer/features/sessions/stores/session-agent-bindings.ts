@@ -4,7 +4,7 @@ import {
   isSessionShellUnsupported,
   onSessionpageIdentityEvent,
 } from '@renderer/lib/shell-port';
-import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { remoteDirectoryPeers } from './remote-directory-peers';
 import { subscribeDeviceSessions } from '@/session/shared/remote-sessions/session-directory';
 import { readIdentityDirectoryBridge, type IdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { agentNamesFromPeers, type SessionShellAgentName } from '@shared/lib/ipc/shell-port';
@@ -33,7 +33,7 @@ interface SessionAgentBindingsSource {
 
 const shellSource: SessionAgentBindingsSource = {
   readAll: () => findSessionShellPort()?.agentNames() ?? null,
-  readRemote: () => agentNamesFromPeers(remoteHostsStore.directoryPeers().peers),
+  readRemote: () => agentNamesFromPeers(remoteDirectoryPeers()),
   onRemoteChange: subscribeDeviceSessions,
   onIdentityEvent: onSessionpageIdentityEvent,
   directory: () => readIdentityDirectoryBridge(),

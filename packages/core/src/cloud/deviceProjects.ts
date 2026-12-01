@@ -35,7 +35,7 @@ export interface DeviceProjectsTableClient {
 }
 
 /** What the account made of a publish: whether its copy changed, and the local projects whose group it refused. */
-export type DeviceProjectsPublished = { changed: boolean; rejected: string[] }
+type DeviceProjectsPublished = { changed: boolean; rejected: string[] }
 
 /** 这台机器的项目整份记到账号上(没列进来的那台机器上的项目从账号上删掉)。 */
 export async function publishDeviceProjects(

@@ -9,5 +9,5 @@ export const ROW_BODY_ATTR = 'data-row-body'
  * and skip it with the row. MessageRow hosts the track (drawn only while the row's avatar asks for one); StickyGroupAvatar
  * portals the avatar onto it and places it.
  */
-export type AvatarTrackHost = { track: HTMLDivElement | null; want: (wanted: boolean) => void }
+type AvatarTrackHost = { track: HTMLDivElement | null; want: (wanted: boolean) => void }
 export const AvatarTrackContext = createContext<AvatarTrackHost | null>(null)

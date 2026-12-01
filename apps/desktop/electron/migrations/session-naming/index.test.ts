@@ -6,7 +6,7 @@ import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import { initializeDatabase } from '@main/db/initialize'
 import type { LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { backupBeforeSessionNaming, DONE_FILE, PREVIOUS_BACKUP_FILE, runSessionNamingOnce, SUMMARY_FILE } from './index'
+import { backupBeforeSessionNaming, DONE_FILE, PREVIOUS_BACKUP_FILE, runSessionNamingOnce, SUMMARY_FILE } from '../../session/main/migrations/session-naming/index'
 
 /**
  * 名字层段 2:库里存着的 JSON 与库外文件里的旧键名、旧值改成新的。种子按 0033 之前的版本写下的形状写进

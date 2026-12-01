@@ -10,7 +10,7 @@
 import type { DirectTerminalCommand } from './ssh-connect';
 
 /** 经 SSH 直连那台机器去干什么:把这台电脑的 localPort 转到那台机器的 remotePort(工作区的「浏览器」打开 localhost 时)。 */
-export type DirectSshPurpose = { kind: 'forward'; localPort: number; remotePort: number };
+type DirectSshPurpose = { kind: 'forward'; localPort: number; remotePort: number };
 
 export type DirectTerminalTarget = { deviceId: string; sessionId: string; purpose?: DirectSshPurpose };
 

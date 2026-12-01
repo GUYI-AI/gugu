@@ -48,7 +48,7 @@ export interface AcpConnectionEntry extends AcpConnectionContext {
 
 export type PooledAcpProcess = AcpConnectionEntry;
 
-export interface CreateAcpConnectionSourceDeps {
+interface CreateAcpConnectionSourceDeps {
   host: AcpConnectionProcessHost;
   agentHost: AgentPluginHost;
   logger: Logger;

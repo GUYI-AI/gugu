@@ -12,9 +12,9 @@ import type { SessionFailure } from './session-failure';
 
 export type { SessionFailure } from './session-failure';
 
-type UnregisteredSessionPhase = 'creating' | 'create-error';
+export type UnregisteredSessionPhase = 'creating' | 'create-error';
 
-type UnprovisionedSessionPhase = 'provision' | 'provision-error' | 'idle';
+export type UnprovisionedSessionPhase = 'provision' | 'provision-error' | 'idle';
 
 /**
  * 一条会话在会话页里的那一份:它的挂载状态(还在建 / 没挂工作区 / 挂好了)和右侧工作台的视图模型。
@@ -163,42 +163,13 @@ export class SessionPageStore {
 
 }
 
-type UnregisteredSession = SessionPageStore & {
-  state: 'unregistered';
-  phase: UnregisteredSessionPhase;
-  failure: SessionFailure | undefined;
-};
-
-type UnprovisionedSession = SessionPageStore & {
-  state: 'unprovisioned';
-  phase: UnprovisionedSessionPhase;
-  failure: SessionFailure | undefined;
-};
-
-export function isUnregistered(t: SessionPageStore): t is UnregisteredSession {
-  return t.state === 'unregistered';
-}
-
-export function isRegistered(
-  t: SessionPageStore
-): t is SessionPageStore & { state: 'unprovisioned' | 'provisioned' } {
-  return t.state !== 'unregistered';
-}
-
-export function isUnprovisioned(t: SessionPageStore): t is UnprovisionedSession {
-  return t.state === 'unprovisioned';
-}
-
-export function isProvisioned(
-  t: SessionPageStore
-): t is SessionPageStore & { state: 'provisioned'; workspaceId: string } {
-  return t.state === 'provisioned';
-}
-
-/** The session record when registered (unprovisioned or provisioned); `undefined` when unregistered. */
-export function registeredSessionData(store: SessionPageStore): Session | undefined {
-  return isRegistered(store) ? store.data : undefined;
-}
+export {
+  isUnregistered,
+  isRegistered,
+  isUnprovisioned,
+  isProvisioned,
+  registeredSessionData,
+} from './session-page-guards';
 
 export function createUnregisteredSession(data: Session): SessionPageStore {
   return new SessionPageStore(data, 'unregistered', 'creating');

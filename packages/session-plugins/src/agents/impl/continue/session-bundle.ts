@@ -13,7 +13,7 @@ import type {
  * 钉 sha 而不是 `main`:上游改一次键位或改一次记忆文件清单,`main` 上的行号与内容就变了,
  * 而这份声明是往用户 pty 里写字节的依据 —— 复核不到原始那一版就等于没取证。
  */
-export const CONTINUE_CLI_SOURCE_SHA = '5522c6f44ca0ac3528b37244818fbfa39b5af470';
+const CONTINUE_CLI_SOURCE_SHA = '5522c6f44ca0ac3528b37244818fbfa39b5af470';
 
 const VERSION = '1.5.47';
 const unsupportedMcp: Degradation = {

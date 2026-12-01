@@ -80,7 +80,7 @@ export type InstallSourceVersions = Record<string, InstallSourceVersion>;
 
 export type AgentUpdateStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
-export type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
+type AgentUninstallStrategy = { kind: 'package-manager' } | { kind: 'none' };
 
 export type AgentHostDependencyInfo = {
   updates: { kind: 'supported'; update: AgentUpdateStrategy } | { kind: 'none' };
@@ -100,7 +100,7 @@ export type AgentModelOption = {
   defaultEffortId?: string;
 };
 
-export type AgentEffortOption = {
+type AgentEffortOption = {
   name: string;
   description?: string;
 };
@@ -173,7 +173,7 @@ export function agentSupportsAcp(capabilities: AgentCapabilities | undefined | n
 }
 
 /** Subscription forms manage accounts; custom addresses and models live in Settings > Models. */
-export type AgentAccountForm = { accounts: boolean; vendorKey: boolean };
+type AgentAccountForm = { accounts: boolean; vendorKey: boolean };
 
 export function agentAccountForm(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): AgentAccountForm | null {
   const auth = agent?.capabilities.auth;
@@ -181,7 +181,7 @@ export function agentAccountForm(agent: Pick<AgentPayload, 'id' | 'capabilities'
   return agentSupportsConnectionManagement(agent) ? { accounts: true, vendorKey: false } : null;
 }
 
-export function agentSupportsConnectionManagement(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): boolean {
+function agentSupportsConnectionManagement(agent: Pick<AgentPayload, 'id' | 'capabilities'> | undefined | null): boolean {
   const auth = normalizeAgentAuthCapabilities(agent?.id, agent?.capabilities.auth);
   return auth?.kind === 'supported' && auth.connections?.kind === 'managed';
 }

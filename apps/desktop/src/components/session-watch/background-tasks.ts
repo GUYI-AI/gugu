@@ -1,4 +1,3 @@
-import { metadataSeparator } from '@/i18n/format'
 import { useMemo } from 'react'
 import {
   collectBackgroundCommandRoster,
@@ -9,16 +8,15 @@ import {
 } from '@gugu/session-chat-ui/background-rosters'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { isSubagentDismissed } from '@renderer/features/sessions/view/subagent-dismissals'
-import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { fetchBackgroundTasks } from './sessionpage-rpc'
 import { replica, useReplica } from '@/lib/replica'
 import { assistantTimelineClient } from '@/components/assistant/assistantTimelineClient'
 
 /** 名单还在时多久再问一次那台机器「哪些命令还活着」:命令跑完、进程没了都不会往时间线里写一行。 */
-export const BACKGROUND_TASKS_POLL_MS = 5000
+const BACKGROUND_TASKS_POLL_MS = 5000
 
-export type PhoneBackgroundTasks = {
+type PhoneBackgroundTasks = {
   commands: BackgroundCommandEntry[]
   subagents: SubagentRosterEntry[]
   /** 那台电脑接得住停止(新版主机);老版本 = false,单子上不画停止键。 */
@@ -30,7 +28,7 @@ export type PhoneBackgroundTasks = {
  * 读的是手机手里这份时间线。时间线里最后一轮还开着时,它就是那一轮(桌面的 activeTurn)。
  * 命令名单再过一道运行时的筛子(#6582):旧轮里的命令可能随上一个进程没了,终态永远不会来。
  */
-export function backgroundTaskRosters(
+function backgroundTaskRosters(
   sessionId: string,
   turns: readonly TranscriptTurn[],
   runningCommandTaskIds: readonly string[] | null,
@@ -51,7 +49,7 @@ export function backgroundTaskRosters(
 }
 
 /** Which of a session's background tasks its machine still runs. No push: polled while a candidate may be running. */
-export const sessionBackgroundTasks = replica({
+const sessionBackgroundTasks = replica({
   name: 'sessionBackgroundTasks',
   scope: 'account',
   read: async (_owner: string, deviceId: string, sessionId: string, local: boolean): Promise<{ runningCommandTaskIds: string[] | null }> => {
@@ -87,12 +85,4 @@ export function usePhoneBackgroundTasks(
     const commands = ids === null ? candidates.commands : candidates.commands.filter((entry) => ids.includes(entry.taskId))
     return { commands, subagents: candidates.subagents, canStop: true }
   }, [asking, candidates, reading])
-}
-
-/** 「后台 · 2 条命令 · 1 个子智能体」:与桌面那一行同一组文案键。 */
-export function backgroundTasksLabel(commandCount: number, agentCount: number): string {
-  const parts: string[] = []
-  if (commandCount > 0) parts.push(translateSessionMessage(commandCount === 1 ? 'transcript.backgroundTasks.commandsOne' : 'transcript.backgroundTasks.commands', { count: commandCount }))
-  if (agentCount > 0) parts.push(translateSessionMessage(agentCount === 1 ? 'transcript.backgroundTasks.subagentsOne' : 'transcript.backgroundTasks.subagents', { count: agentCount }))
-  return translateSessionMessage('transcript.backgroundTasks.label', { parts: parts.join(metadataSeparator()) })
 }

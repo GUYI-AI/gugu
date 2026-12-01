@@ -3,8 +3,6 @@ import type { ExtensionTemplate } from '@shared/extensions/templates';
 import type { ExtensionCapability, ExtensionTabContribution } from '@shared/extensions/manifest';
 import type { AppPlatform } from '@shared/extensions/app-platforms';
 
-export { EXTENSION_TEMPLATES, type ExtensionTemplate } from '@shared/extensions/templates';
-
 /**
  * Ready-made starts for `app_create { template }` (friction F11, 09-29): an agent building a chat App (a vote)
  * wrote the same page every time — open the file, watch it, show errors, offline and gone — and took minutes over it.

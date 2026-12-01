@@ -6,6 +6,9 @@ import { taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-
 import { navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
 import { returnToChatOnScreen } from '@renderer/features/chats/open-chat';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('@/lib/replica', async (original) => ({ ...(await original<typeof import('@/lib/replica')>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 

@@ -34,7 +34,7 @@ export const contactGroups = replica({
   read: (owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner),
 })
 
-export type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invitations: GroupInvitation[] }
+type ContactRequests = { received: FriendRequest[]; sent: FriendRequest[]; invitations: GroupInvitation[] }
 
 /** Friend requests both ways and group invitations: the 「新的请求」 inbox but for join requests. */
 export const contactRequests = replica({

@@ -17,7 +17,7 @@ export interface ComboboxSelectOption {
   label: string;
 }
 
-export interface ComboboxAction {
+interface ComboboxAction {
   id: string;
   label: string;
   icon?: ReactNode;

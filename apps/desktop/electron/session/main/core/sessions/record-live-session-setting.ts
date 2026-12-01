@@ -22,7 +22,7 @@ import { customModelRefFromOption } from '@gugu/session-core/models/custom-model
  * - 模型不在这里:它有计费路那一半要一起写,归 `recordLiveModelSwitch`(#6182)。
  * - `effort`:原样存。
  */
-export type LiveSessionSetting =
+type LiveSessionSetting =
   | { dimension: 'permission'; modeId: string }
   | { dimension: 'effort'; value: string }
   | { dimension: 'fast'; value: boolean };

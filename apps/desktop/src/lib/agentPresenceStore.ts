@@ -182,7 +182,7 @@ export async function refreshObservedAgentPresenceFromRevision(payloads: readonl
  * 它刚进了我在的群(审批过后才进群的 agent,卡上早已画着它)。服务端说「看不到」只是**那一刻**的事实,❌ 当成这个 agent
  * 的终态一直留着;但这条修订连每一次读水位都发,所以只重问上次没问到的(gugu-dev#181 80e)。
  */
-export async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
+async function recheckUnseenAgentPresence(memberIds: readonly string[]): Promise<void> {
   await Promise.all([...new Set(memberIds)].map(async (id) => {
     const entry = entries.get(id)
     if (!entry || !entry.state.error) return
@@ -652,7 +652,7 @@ function applyPayload(
   if (changed) notify(entry)
 }
 
-export function shouldApplyAgentPresencePayload(
+function shouldApplyAgentPresencePayload(
   current: AgentPresencePayload | null,
   incoming: AgentPresencePayload,
 ): boolean {

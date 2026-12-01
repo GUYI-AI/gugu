@@ -26,7 +26,7 @@ export type ConfiguredRemotes = {
   pushRemote: GitRemote;
 };
 
-export const HEAD_MODE: DiffMode = { kind: 'head' };
+const HEAD_MODE: DiffMode = { kind: 'head' };
 export const HEAD_REF = HEAD_MODE;
 export const STAGED_REF: DiffMode = { kind: 'staged' };
 

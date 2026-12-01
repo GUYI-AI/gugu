@@ -23,7 +23,7 @@ export function isLegacyAntigravityConversation(root: string, id: string): boole
   return CONVERSATION_ID.test(id) && hasConversationDatabase(join(root, 'antigravity-acp', 'conversations', `${id}.db`));
 }
 
-export function antigravityStore(env: Readonly<Record<string, string>>, id: string): 'antigravity-acp' | 'antigravity-cli' {
+function antigravityStore(env: Readonly<Record<string, string>>, id: string): 'antigravity-acp' | 'antigravity-cli' {
   if (!CONVERSATION_ID.test(id)) {
     throw new Error('Antigravity stored conversation has an invalid id');
   }

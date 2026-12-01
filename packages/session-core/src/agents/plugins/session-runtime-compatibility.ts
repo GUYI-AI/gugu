@@ -27,7 +27,7 @@ export type SessionRuntimeCompatibilityErrorCode =
   | 'runtime-entry-unresolved';
 
 /** 探针到底做了什么、得到了什么 —— 版本读不出来时,答案只能从这里来。 */
-export interface RuntimeVersionProbeRecord {
+interface RuntimeVersionProbeRecord {
   /** 真正被执行的那个可执行文件(绝对路径)。 */
   executable: string;
   /** 传给它的参数,通常是 `--version`。 */
@@ -64,7 +64,7 @@ function describeProbe(probe: RuntimeVersionProbeRecord | null): string {
 }
 
 /** 单行化 + 截断,避免把整屏输出塞进一条错误消息。 */
-export function summarizeProbeOutput(output: string, limit = 200): string {
+function summarizeProbeOutput(output: string, limit = 200): string {
   const flat = output.replace(/\s+/g, ' ').trim();
   return flat.length > limit ? `${flat.slice(0, limit)}…` : flat;
 }

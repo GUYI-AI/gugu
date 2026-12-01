@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
  * 18px 高药丸、caption 字号、可截断(flex: 0 1 auto)——放在名字旁边时先于名字被截断。
  * 中性附属文字默认透明;计数与有语义的状态保留填充。tone 只表达含义,不拿它当装饰色。
  */
-export interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
+interface ChipProps extends HTMLAttributes<HTMLSpanElement> {
   /** dot 没有字。 */
   children?: ReactNode
   tone?: 'default' | 'accent' | 'danger' | 'ok' | 'warn'

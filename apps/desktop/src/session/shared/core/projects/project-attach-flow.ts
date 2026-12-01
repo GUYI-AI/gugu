@@ -8,13 +8,13 @@ import { sameFolder } from './folder-path';
  *   · 都不是 ⇒ 在那台机器上把文件夹认成项目,绑到这个项目的群上。
  * 「那台机器上它是什么」问那台机器(它的库才是真的),❌ 拿这边侧栏认得的项目清单猜 —— 清单里没有挂上的文件夹。
  */
-export type AttachPlan =
+type AttachPlan =
   | { kind: 'member'; memberId: string }
   | { kind: 'merge'; projectId: string; name: string }
   | { kind: 'taken'; projectName: string }
   | { kind: 'link' };
 
-export type FolderOnMachine = { existingProject?: { id: string; path: string; name: string } };
+type FolderOnMachine = { existingProject?: { id: string; path: string; name: string } };
 
 export async function planAttach(input: {
   /** 选的机器;null = 这台电脑。 */
@@ -49,7 +49,7 @@ export type LinkFolderDeps = {
   sessionCountOf: (projectId: string) => number | Promise<number>;
 };
 
-export type LinkFolderResult =
+type LinkFolderResult =
   | { ok: true; projectId: string; undo: () => Promise<boolean> }
   | { ok: false; error: unknown };
 

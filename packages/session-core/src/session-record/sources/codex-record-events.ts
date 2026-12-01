@@ -6,7 +6,7 @@ import type { WatchEvent } from '../../services/fs-watch/api';
 import type { SessionRecordLocator } from '../contract';
 
 type Handle = { ready(): Promise<void>; dispose(): Promise<void> };
-export type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
+type RecordDirectoryWatch = (path: string, changed: (events?: readonly WatchEvent[]) => void, failed: (error: unknown) => void) => Handle;
 const watchDirectory: RecordDirectoryWatch = (path, changed, failed) =>
   new DirectoryWatch(path, changed, () => changed(), (_context, error) => failed(error), false);
 

@@ -2,7 +2,7 @@ import type { LifeView } from '@shared/core/sessions/session-life';
 import type { AcpLiveConnection } from './acp-live-connection';
 
 type Disposable = { dispose(): void };
-export type AttachmentPorts<T extends Disposable> = {
+type AttachmentPorts<T extends Disposable> = {
   connection: Pick<AcpLiveConnection, 'connected' | 'generation' | 'whenConnected' | 'onDisconnect'>;
   readLife(): Promise<LifeView>;
   onLife(listener: (view: LifeView) => void): () => void;

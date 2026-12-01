@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 
 // @@@app-links - shared deploy-time download links. QR codes and share links point at the official site instead (qrPayload.ts @@@short-qr).
-export const GUGU_ANDROID_DOWNLOAD_URL =
+const GUGU_ANDROID_DOWNLOAD_URL =
   'https://download.gugu.nextmind.space/releases/android/latest/gugu-android.apk'
 
 /**

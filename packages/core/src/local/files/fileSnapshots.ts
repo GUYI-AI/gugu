@@ -455,7 +455,7 @@ async function verifiedCopy(directory: string, sha256: string): Promise<string |
   return null
 }
 /** A verified original already held by this device; partial or changed files cannot resume an upload. */
-export async function storedCopy(guguHome: string, sha256: string): Promise<Blob | null> {
+async function storedCopy(guguHome: string, sha256: string): Promise<Blob | null> {
   const path = await verifiedCopy(fileStoreDirectory(guguHome), sha256)
   return path ? openAsBlob(path) : null
 }
@@ -572,7 +572,7 @@ export function createFileCache(directory: string, maxBytes = FILE_CACHE_BYTES) 
  * else it is kept, and an upload still owing those bytes fails, saying so (`FileOriginChangedError`).
  */
 const originOf = (guguHome: string, sha256: string) => join(guguHome, 'file-origins', sha256)
-export class FileOriginChangedError extends Error {
+class FileOriginChangedError extends Error {
   readonly code = 'original_changed'
   constructor(readonly path: string) { super(`The original file changed or was removed before its upload finished: ${path}`) }
 }

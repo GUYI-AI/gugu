@@ -5,7 +5,7 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { useSyncExternalStore } from 'react'
 
-export type ComposerVerb = 'task'
+type ComposerVerb = 'task'
 
 const KEY = '__GUGU_COMPOSER_VERBS__'
 const EVENT = 'gugu:composer-verb'
@@ -21,7 +21,7 @@ function verbs(): Map<string, ComposerVerb> {
 }
 
 /** 选词的那个对话是什么:群名,以及派出去的 agent 进不进得了它(群 = 进;和人的私聊 = 进不去)。会话页那一侧不知道这些。 */
-export interface ComposerVerbChat {
+interface ComposerVerbChat {
   name: string
   joinable: boolean
   /** #2599 a group or one of its topics: an agent created here lives in that group, so the project field starts empty. */

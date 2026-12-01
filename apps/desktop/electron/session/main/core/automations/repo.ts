@@ -32,7 +32,7 @@ import type {
   TriggerConfig,
 } from '@shared/core/automations/config';
 import { storedAutomationSessionConfig } from '@shared/core/automations/config';
-import { getLocalTimeZone } from '@shared/core/automations/timezone';
+import { LAUNCH_TIME_ZONE } from '@shared/core/automations/timezone';
 import {
   compareSessionSchedules,
   MISSED_RUN_CODES,
@@ -60,7 +60,7 @@ function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[]
   return runs;
 }
 
-const DEFAULT_TZ = getLocalTimeZone();
+const DEFAULT_TZ = LAUNCH_TIME_ZONE;
 
 export function assertValidAutomationInput(input: {
   triggerConfig: TriggerConfig;
@@ -243,18 +243,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -880,7 +869,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;

@@ -92,7 +92,7 @@ export async function loadStopCommands(
   return commands;
 }
 
-export function parseDecision(stdout: string): string | null {
+function parseDecision(stdout: string): string | null {
   try {
     const parsed = JSON.parse(stdout.trim()) as { decision?: unknown; reason?: unknown };
     if (parsed.decision === 'continue' && typeof parsed.reason === 'string' && parsed.reason.trim()) {

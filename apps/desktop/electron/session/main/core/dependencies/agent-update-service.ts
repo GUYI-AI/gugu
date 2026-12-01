@@ -41,7 +41,7 @@ function parseVersion(version: string | null): semver.SemVer | null {
  * The machine an install would land on, in npm's own `os`-`cpu` vocabulary — which is what
  * platform package names are built from (`…-darwin-arm64`, `…-linux-x64`).
  */
-export type InstallTarget = { platform: string; arch: string };
+type InstallTarget = { platform: string; arch: string };
 
 function isNewerVersion(installed: string, latest: string): boolean {
   const a = semver.coerce(installed);

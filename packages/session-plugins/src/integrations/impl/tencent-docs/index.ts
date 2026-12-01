@@ -9,7 +9,7 @@ import { icon } from './icon';
  * 授权流程先读那个头,才拿得到它要的权限范围(见 mcp-oauth-flow 的 probeProtectedResource)。
  * 另有一条「个人令牌」路线,❌ 不走:浏览器授权就够了,不让用户填 key。
  */
-export const TENCENT_DOCS_MCP_URL = 'https://docs.qq.com/openapi/mcp';
+const TENCENT_DOCS_MCP_URL = 'https://docs.qq.com/openapi/mcp';
 
 const plugin = defineIntegrationPlugin(
   {

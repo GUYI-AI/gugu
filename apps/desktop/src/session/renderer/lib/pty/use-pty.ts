@@ -55,7 +55,7 @@ function createContextMenuRequestId(): string {
     : `${Date.now()}-${Math.random()}`;
 }
 
-export interface UsePtyOptions {
+interface UsePtyOptions {
   /** Deterministic PTY session ID: makePtySessionId(projectId, scopeId, leafId). */
   ptySessionId: string;
   /** Pre-connected FrontendPty instance owned by the entity's PtySession store. */

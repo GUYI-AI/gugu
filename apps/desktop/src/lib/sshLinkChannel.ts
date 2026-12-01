@@ -63,7 +63,7 @@ export function isSshMachine(deviceId: string): boolean {
 }
 
 /** The list as it is right now, for a one-moment routing decision outside rendering (surfaces read `useSshMachineIds`). */
-export function currentSshMachineIds(): ReadonlySet<string> {
+function currentSshMachineIds(): ReadonlySet<string> {
   const reading = sshMachineAddresses.peek()
   return reading.state === 'value' ? sshMachineIdsOf(reading.value) : NO_MACHINES
 }
@@ -142,7 +142,7 @@ export function canOpenTunnels(): boolean {
 }
 
 /** 这台机器此刻经远程隧道连通着(设备连接走它)。Not read yet = not known linked: the call goes the cloud way. */
-export function isTunnelLinked(deviceId: string): boolean {
+function isTunnelLinked(deviceId: string): boolean {
   const state = tunnelsNow()
   return state !== null && state.ready.includes(deviceId)
 }

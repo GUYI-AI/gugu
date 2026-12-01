@@ -10,7 +10,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { batch } from 'solid-js'
 import { queryClient } from '@/lib/replica'
 
-export type SessionBackgroundTasks = Parameters<ChatState['session']['setBackgroundTasks']>[0]
+type SessionBackgroundTasks = Parameters<ChatState['session']['setBackgroundTasks']>[0]
 
 const NO_BACKGROUND_TASKS: SessionBackgroundTasks = { commands: [], subagents: [] }
 

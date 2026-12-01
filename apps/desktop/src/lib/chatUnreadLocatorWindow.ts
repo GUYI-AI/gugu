@@ -63,7 +63,7 @@ export function commitUnreadLocatorWindow(input: {
  * 与它的回复。thread 视图是一个扁平数组、并且 locator 打开这条路**不经过 openThread**（那里才有
  * `setThreadMessages([])` 的清空），所以跨 root 的保留会把上一个话题的回复混进新话题里。
  */
-export function belongsToUnreadStream(
+function belongsToUnreadStream(
   locator: Pick<ChatUnreadLocator, 'stream_kind' | 'thread_root_id'>,
   message: MessageItem,
 ): boolean {

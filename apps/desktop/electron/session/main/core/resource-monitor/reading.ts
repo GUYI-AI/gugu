@@ -13,7 +13,7 @@ export async function currentReading(): Promise<PublicResourceReading> {
   return publicResourceReading(await sampleOnDemand());
 }
 
-export const HISTORY_MAX_SPAN_MS = 24 * 60 * 60 * 1000;
+const HISTORY_MAX_SPAN_MS = 24 * 60 * 60 * 1000;
 export async function historyReading(since: number, until: number): Promise<{ points: PublicResourcePoint[]; count: number; note?: string }> {
   await sampleOnDemand();
   const from = Math.max(since, until - HISTORY_MAX_SPAN_MS);

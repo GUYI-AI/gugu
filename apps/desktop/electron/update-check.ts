@@ -3,12 +3,12 @@
 // returns that same stamped state instead of inventing a second result (#1342).
 
 /** First automatic check after launch, then every half hour. */
-export const AUTO_UPDATE_INITIAL_DELAY_MS = 10 * 1000
-export const AUTO_UPDATE_INTERVAL_MS = 30 * 60 * 1000
+const AUTO_UPDATE_INITIAL_DELAY_MS = 10 * 1000
+const AUTO_UPDATE_INTERVAL_MS = 30 * 60 * 1000
 
-export type UpdatePolicy<Disabled> = { enabled: true } | ({ enabled: false } & Disabled)
+type UpdatePolicy<Disabled> = { enabled: true } | ({ enabled: false } & Disabled)
 
-export interface UpdateCheckHost<State, Disabled> {
+interface UpdateCheckHost<State, Disabled> {
   /** Whether this build may check at all; when it may not, the check answers with the blocked state. */
   policy: () => UpdatePolicy<Disabled>
   /** Logs why a check was blocked and publishes the blocked state. */

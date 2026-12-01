@@ -17,7 +17,7 @@ import type { DiffRow } from './diff-lines';
 import { diffBodyVisible } from './diff-visibility';
 import * as css from './diff.css';
 
-export type DiffHeaderProps = { item: ChatDiff; section?: PatchLayout; headerH: number; hasBody: boolean };
+type DiffHeaderProps = { item: ChatDiff; section?: PatchLayout; headerH: number; hasBody: boolean };
 export function DiffHeader(props: DiffHeaderProps) {
   const commands = useCommands();
   const translate = useChatTranslator();
@@ -42,7 +42,7 @@ export function DiffHeader(props: DiffHeaderProps) {
   </div>;
 }
 
-export type DiffLinesProps = {
+type DiffLinesProps = {
   running?: boolean;
   layout: Pick<PatchLayout, 'previewRows' | 'lang' | 'truncated'>;
   codeLineHeight: () => number;
@@ -85,7 +85,7 @@ export function DiffLines(props: DiffLinesProps) {
   </div></div>;
 }
 
-export type DiffProps = { item: ChatDiff; layout: DiffLayout; codeLineHeight: () => number; headerH: number };
+type DiffProps = { item: ChatDiff; layout: DiffLayout; codeLineHeight: () => number; headerH: number };
 /** The same patch presentation serves live, settled and direct contract mounts. */
 export function Diff(props: DiffProps) {
   return <Show when={props.layout.sections.length} fallback={<DiffHeader item={props.item} headerH={props.headerH} hasBody={false} />}>

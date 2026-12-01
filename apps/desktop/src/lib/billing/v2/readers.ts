@@ -28,7 +28,7 @@ export interface QuotaWindowsV2 {
   endsAt: string
 }
 
-export interface CreditUsageDayV2 {
+interface CreditUsageDayV2 {
   day: string
   model: string | null
   credits: CreditDecimal
@@ -37,7 +37,7 @@ export interface CreditUsageDayV2 {
   requests: number
 }
 
-export interface OrderV2 {
+interface OrderV2 {
   tradeNumber: string
   kind: string
   planId: string | null

@@ -28,7 +28,7 @@ export type AttachmentInstall = AttachmentPackage & {
   consent?: HandedConsent;
 };
 
-export type AttachmentInstallDependencies = InstallDependencies;
+type AttachmentInstallDependencies = InstallDependencies;
 
 /**
  * #6646 Installs an extension package sent in chat. Main downloads and fingerprints the bytes itself — what the

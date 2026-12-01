@@ -9,9 +9,9 @@ import type {
   SessionViewRequestBridge,
 } from '@/session/renderer/features/sessions/stores/session-view-requests'
 
-export type SessionpageViewRequestBridge = SessionViewRequestBridge
+type SessionpageViewRequestBridge = SessionViewRequestBridge
 
-export const SESSIONPAGE_VIEW_REQUEST_BRIDGE_KEY =
+const SESSIONPAGE_VIEW_REQUEST_BRIDGE_KEY =
   '__GUGU_SESSIONPAGE_VIEW_REQUESTS__' satisfies typeof SESSION_VIEW_REQUEST_BRIDGE_KEY
 
 /** 桥不在 = 任务 bundle 还没跑到入口接线(或不是 Electron)。桥在但形状不对 = 两边构建漂开了,照旧 throw。 */

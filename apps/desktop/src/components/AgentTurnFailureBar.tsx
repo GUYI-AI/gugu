@@ -47,7 +47,7 @@ export function AgentConversationNoticeSlot({
   )
 }
 
-export function AgentTurnFailureSlot({ chatId, threadRootId, profiles }: AgentTurnFailureSlotProps) {
+function AgentTurnFailureSlot({ chatId, threadRootId, profiles }: AgentTurnFailureSlotProps) {
   return chatId ? <AgentFailureNotice scope={{ chatId, threadRootId }} profiles={profiles} /> : null
 }
 
@@ -109,7 +109,7 @@ function AgentFailureNotice({ scope, profiles }: { scope: StoredFailureScope; pr
 
 // #7685 额度/模型类失败 = agent 的状态，不是一条通知：和运行条同一排、同一种 token 形状（头像 + 名 + 状态词），
 // 不流光；点状态去切模型，关闭沿用同一命令版本的 dismissal。下一次投递成功，它也会自然消失。
-export function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenModel, onDismiss }: {
+function AgentQuotaStatus({ agentId, displayName: name, avatar, state, onOpenModel, onDismiss }: {
   agentId: string
   displayName: string
   avatar: string | null

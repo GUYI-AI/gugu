@@ -26,7 +26,7 @@ export const SERVER_UPDATE_STATE_FILE = 'server-update.json'
 /** #6264 升级看门狗把「新版本没站稳、已退回」写在这里(apps/desktop/electron/server/server-upgrade-guard.ts)。 */
 export const SERVER_ROLLBACK_FILE = 'server-rollback.json'
 /** 退回这件事报多久:一周内还值得让人知道一声,再久就是旧闻。 */
-export const SERVER_ROLLBACK_REPORT_MS = 7 * 24 * 60 * 60 * 1000
+const SERVER_ROLLBACK_REPORT_MS = 7 * 24 * 60 * 60 * 1000
 /**
  * #6264 守护进程每 30 秒写一次自己的版本与起始时刻(server-upgrade-guard.ts 的 writeSupervisorHealth)。
  * 账号进程钉在和桌面匹配的那一版上,自己的版本说明不了守护进程跑的是哪一版 —— 要知道就读这一份。
@@ -34,21 +34,21 @@ export const SERVER_ROLLBACK_REPORT_MS = 7 * 24 * 60 * 60 * 1000
 export const SUPERVISOR_HEALTH_FILE = 'supervisor-health.json'
 
 /** 「下载中」最多这么久不更新就当它已经不在下载了(守护进程可能半路没了)。 */
-export const SERVER_UPDATE_DOWNLOADING_STALE_MS = 2 * 60 * 60 * 1000
+const SERVER_UPDATE_DOWNLOADING_STALE_MS = 2 * 60 * 60 * 1000
 /** 「就绪、等空闲」每 30 秒续写一次;超过这么久没续写 = 守护进程已不在等,不再报。 */
-export const SERVER_UPDATE_READY_STALE_MS = 10 * 60 * 1000
+const SERVER_UPDATE_READY_STALE_MS = 10 * 60 * 1000
 /** #6264「更新没成功」守护进程每分钟续写;同样超过这么久没续写 = 它已不在,不再报。 */
-export const SERVER_UPDATE_FAILED_STALE_MS = SERVER_UPDATE_READY_STALE_MS
+const SERVER_UPDATE_FAILED_STALE_MS = SERVER_UPDATE_READY_STALE_MS
 
 /** darwin 内核主版本 → macOS 版本号。20→11(Big Sur)… 24→15;25 起苹果把版本号跳到 26(Tahoe)。 */
-export function macosVersionFromDarwin(release: string): string | null {
+function macosVersionFromDarwin(release: string): string | null {
   const major = Number(release.split('.')[0])
   if (!Number.isInteger(major) || major < 20) return null
   return String(major >= 25 ? major + 1 : major - 9)
 }
 
 /** /etc/os-release 里的 PRETTY_NAME(`Ubuntu 22.04.5 LTS`);没有就退回 NAME + VERSION_ID。 */
-export function linuxNameFromOsRelease(text: string): string | null {
+function linuxNameFromOsRelease(text: string): string | null {
   const fields = new Map<string, string>()
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^([A-Z_]+)=(.*)$/)
@@ -130,7 +130,7 @@ export function parseServerRollback(text: string, nowMs: number, supervisorVersi
 }
 
 /** 数据目录所在的盘还剩多少(给非 root 用户用的那部分)。读不到 ⇒ null。 */
-export function readDiskSpace(dir: string, statfs: (dir: string) => { bavail: number | bigint; blocks: number | bigint; bsize: number | bigint }): DeviceServerDisk | null {
+function readDiskSpace(dir: string, statfs: (dir: string) => { bavail: number | bigint; blocks: number | bigint; bsize: number | bigint }): DeviceServerDisk | null {
   try {
     const stats = statfs(dir)
     const bsize = Number(stats.bsize)
@@ -143,7 +143,7 @@ export function readDiskSpace(dir: string, statfs: (dir: string) => { bavail: nu
   }
 }
 
-export type DeviceHostInfoDeps = {
+type DeviceHostInfoDeps = {
   platform?: () => string
   release?: () => string
   arch?: () => string
@@ -245,9 +245,4 @@ export function resolveDeviceHostInfo(env: NodeJS.ProcessEnv = process.env, deps
     if (activeAt) info.tunnel_active_at = activeAt
   }
   return info
-}
-
-/** 测试用:清掉系统名缓存。 */
-export function resetDeviceHostInfoCacheForTest(): void {
-  cachedOsName = null
 }

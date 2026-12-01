@@ -19,7 +19,7 @@ import {
  */
 
 /** A version fetched from the market, checked: its bytes, and what its row says about it. */
-export interface MarketPackage {
+interface MarketPackage {
   bytes: Uint8Array
   version: string
   sha256: string
@@ -29,7 +29,7 @@ export interface MarketPackage {
   release?: { release: SignedRelease; proof: MarketReleaseProof }
 }
 
-export interface PhoneMarket {
+interface PhoneMarket {
   /** Catalog preview for this phone or for a desktop install target. */
   entries(fresh?: boolean, platform?: AppPlatform): Promise<CloudMarketEntry[]>
   /** This published version's product page text and screenshot URLs (the desktop's `listing`). */

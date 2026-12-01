@@ -1,6 +1,6 @@
 import { log } from './logger';
 
-export type RetryOptions = {
+type RetryOptions = {
   /** Maximum number of attempts (default: 3). */
   maxAttempts?: number;
   /** Initial delay in ms before the first retry (default: 1000). */

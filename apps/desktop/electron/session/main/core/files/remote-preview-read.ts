@@ -13,9 +13,9 @@ import { readOneVersion } from '@shared/extensions/working-copy-upload';
 
 export type RemoteChunk = { size: number; etag: string | null; data: string };
 
-export type ReadRemoteChunk = (request: { path: string; offset: number; length: number }) => Promise<RemoteChunk>;
+type ReadRemoteChunk = (request: { path: string; offset: number; length: number }) => Promise<RemoteChunk>;
 
-export type RemotePreviewBytes =
+type RemotePreviewBytes =
   | { ok: true; bytes: Uint8Array }
   | { ok: false; reason: 'too_large' | 'changing' | 'unreadable'; code?: string };
 

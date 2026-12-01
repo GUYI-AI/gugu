@@ -1,10 +1,10 @@
 import { i18n } from '@/i18n'
 
-export const AGENT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
+const AGENT_AVATAR_MAX_BYTES = 5 * 1024 * 1024
 
 export const AGENT_AVATAR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 
-export type AgentAvatarFileLike = {
+type AgentAvatarFileLike = {
   type: string
   size: number
   name?: string
@@ -31,7 +31,7 @@ export function validateAgentAvatarFile(file: AgentAvatarFileLike): string | nul
   return code ? i18n.t(keys[code], { ns: 'agents' }) : null
 }
 
-export function agentAvatarExtension(mimeType: string): string {
+function agentAvatarExtension(mimeType: string): string {
   switch (mimeType) {
     case 'image/jpeg': return 'jpg'
     case 'image/gif': return 'gif'

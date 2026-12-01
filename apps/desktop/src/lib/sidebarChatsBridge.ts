@@ -13,7 +13,7 @@ import type { JoinedGroup } from './sidebarJoinedGroups'
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
 
-export type SidebarChatSignals = {
+type SidebarChatSignals = {
   /** 「对话」那边(人、用户群和它们的话题)的未读总数,免打扰的不算。 */
   readonly chatsUnread: number
   /** 每个项目群叫到你的未读:群主线(含回复串)全算,从它开出来的话题只算叫到你的;免打扰的不算;没有的群不在里面。 */
@@ -24,9 +24,9 @@ export type SidebarChatSignals = {
   readonly listedGroups: ReadonlySet<string> | null
 }
 
-export type SidebarCallingTopic = { readonly chatId: string; readonly name: string }
+type SidebarCallingTopic = { readonly chatId: string; readonly name: string }
 
-export type SidebarChatView = {
+type SidebarChatView = {
   readonly focusedChatId: string | null
   /** 拼在一屏的几组(这屏那一组和收起来的那些):「对话」里同一组的几行并在一处。 */
   readonly groups: readonly JoinedGroup[]
@@ -235,7 +235,7 @@ export function openOneListNeighbour(): boolean {
  * the one list's order, the one ⌘↑/⌘↓ and ⌘1–9 walk; each row opens and lights itself as its click does.
  */
 export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
-export type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
+type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
 const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
 const NO_ENDS: OneListEnds = { head: [], tail: [] }
 

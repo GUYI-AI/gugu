@@ -3,12 +3,11 @@ import { i18n } from '../i18n'
 import { retryableAttachmentError as retryableAttachmentFailure, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { xhrAttachmentUpload } from './attachmentUploadTransport'
 import { AttachmentDeadlineError, linkedAttachmentSignal, runAttachmentStage, type AttachmentStageOperation } from '@gugu/core/cloud/attachmentDeadline'
-export { linkedAttachmentSignal } from '@gugu/core/cloud/attachmentDeadline'
 
-export const ATTACHMENT_SEND_DEADLINES = { prepare: 120_000, commit: 20_000, readback: 5_000 }
-export type AttachmentSendStage = keyof typeof ATTACHMENT_SEND_DEADLINES
+const ATTACHMENT_SEND_DEADLINES = { prepare: 120_000, commit: 20_000, readback: 5_000 }
+type AttachmentSendStage = keyof typeof ATTACHMENT_SEND_DEADLINES
 const log = rendererLogger('chat/attachments')
-export class AttachmentStageTimeout extends AttachmentDeadlineError {
+class AttachmentStageTimeout extends AttachmentDeadlineError {
   constructor(readonly stage: AttachmentSendStage) { super(stage, i18n.t('composer.attachmentSendTimedOut', { ns: 'messaging' })) }
 }
 

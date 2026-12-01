@@ -48,7 +48,7 @@ export interface ParsedAttachment {
 }
 
 /** 消息行上指向字节的列(messages_view 的 file_item_id / file_version / file_blob_id)和消息自己的 id。 */
-export interface MessageFileRef {
+interface MessageFileRef {
   id?: string | null
   file_item_id?: string | null
   file_version?: number | null
@@ -74,11 +74,6 @@ const URL_PREFIX = '[URL] '
 const SIZE_PREFIX = '[Size] '
 const KIND_PREFIX = '[Kind] '
 const CAPTION_MARKER = '[Caption]'
-
-export function formatLegacyAttachmentContent(fileName: string, mimeType: string, textContent: string): string {
-  const header = `${HEADER_PREFIX}${fileName}${mimeType ? ` (${mimeType})` : ''}`
-  return textContent ? `${header}\n${textContent}` : header
-}
 
 /** The body of a new attachment message, as the server writes it (`chat.attachment_envelope`): a task turn's attachment reads the same. */
 export function attachmentEnvelope(fileName: string, sizeBytes: number, mimeType: string, caption?: string): string {

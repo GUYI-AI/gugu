@@ -15,7 +15,7 @@ function searchText(text: string): string | null {
   return readDeliveryEnvelope(text)?.body ?? text;
 }
 
-export type IndexState = { stamp: string | null; retry_at: number | null };
+type IndexState = { stamp: string | null; retry_at: number | null };
 export type TurnRow = { turn_id: string; started_at: number | null; ended_at: number | null; initiator: string | null; outcome_kind: string | null; outcome_message: string | null };
 
 export function readIndexState(sqlite: Database.Database, sessionId: string): IndexState | undefined {

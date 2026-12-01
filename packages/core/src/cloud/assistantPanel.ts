@@ -1,7 +1,7 @@
 /** Durable assistant App state. No device connection or wake action belongs here. */
 export type AssistantPanelDomain = 'tasks' | 'schedules' | 'memory' | 'personality' | 'integrations'
   | 'voice-notes' | 'capabilities' | 'device-notes' | 'files' | 'skills'
-export type AssistantPanelOperation = 'save' | 'remove' | 'enable' | 'disable' | 'prepared' | 'error'
+type AssistantPanelOperation = 'save' | 'remove' | 'enable' | 'disable' | 'prepared' | 'error'
 export type AssistantPanelItem = {
   assistant_user_id: string; owner_user_id: string; domain: AssistantPanelDomain; resource_key: string
   device_id: string | null; revision: string; data: Record<string, unknown>
@@ -20,7 +20,7 @@ export type AssistantPanelCommit = {
   deviceId?: string | null; runtimeInstanceId?: string | null
 }
 export type AssistantPanelReceipt = { operationId: string; revision: string; status: 'pending' | 'failed' | 'applied' | 'superseded'; terminal?: boolean }
-export type AssistantPanelTransport = (name: string, args: Record<string, unknown>) => Promise<{
+type AssistantPanelTransport = (name: string, args: Record<string, unknown>) => Promise<{
   data: unknown; error: { message: string; code?: string } | null; status?: number
 }>
 
@@ -59,7 +59,7 @@ export function parseAssistantPanelSnapshot(value: unknown, ownerId: string, ass
   return value as AssistantPanelSnapshot
 }
 
-export function assistantPanelItem(snapshot: AssistantPanelSnapshot, domain: AssistantPanelDomain, key: string): AssistantPanelItem | undefined {
+function assistantPanelItem(snapshot: AssistantPanelSnapshot, domain: AssistantPanelDomain, key: string): AssistantPanelItem | undefined {
   return snapshot.items.find(item => item.domain === domain && item.resource_key === key && !item.deleted_at)
 }
 

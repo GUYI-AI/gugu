@@ -19,12 +19,12 @@ export const projectSettingsSchema = z.object({
   tmuxByDefault: z.boolean(),
 });
 
-export const localProjectSettingsSchema = z.object({
+const localProjectSettingsSchema = z.object({
   defaultProjectsDirectory: z.string(),
   writeAgentConfigToGitIgnore: z.boolean(),
 });
 
-export const notificationSettingsSchema = z.object({
+const notificationSettingsSchema = z.object({
   enabled: z.boolean(),
   sound: z.boolean(),
 });
@@ -49,7 +49,7 @@ export const sessionSettingsSchema = z.object({
   titleInstructions: z.string().max(SESSION_TITLE_INSTRUCTIONS_MAX),
 });
 
-export const terminalSettingsSchema = z.object({
+const terminalSettingsSchema = z.object({
   /**
    * 设置 → 通用里的「终端」开关:终端的入口与界面给不给人看,新会话走编程(开)还是通用(关)。
    * `null` = 还没定 —— 启动时按老用户迁移规则算一次写回(terminal-visibility.ts),之后只由人来改。
@@ -64,7 +64,7 @@ export const terminalSettingsSchema = z.object({
 });
 
 /** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
-export const devicePreferencesSchema = z.object({
+const devicePreferencesSchema = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   locale: z.enum(['system', 'zh-CN', 'en-US']),
   sidebarTint: z.boolean(),
@@ -87,7 +87,7 @@ export const devicePreferencesSchema = z.object({
  * 红字)。owner 2026-09-17 真机实遇后拍板:「如果用户刚下载下来,什么 agent 都没装过,那自然就是
  * 一个 agent 都没选」。选中哪一个由 `provider-selection.ts` 按「本机真的有什么」现算。
  */
-export const defaultAgentSchema = z
+const defaultAgentSchema = z
   .custom<AgentProviderId>(isValidProviderId)
   .nullable()
   .optional()
@@ -122,7 +122,7 @@ export const newSessionMemorySchema = z
   })
   .default({ lastPicked: null, lastStarted: null, sessionView: DEFAULT_SESSION_VIEW });
 
-export const keyboardSettingsSchema = z
+const keyboardSettingsSchema = z
   .optional(
     z.object(
       Object.fromEntries(
@@ -144,7 +144,7 @@ export const providerCustomConfigEntrySchema = z.object({
 
 export const providerConfigDefaults: Record<string, unknown> = {};
 
-export const interfaceSettingsSchema = z.object({
+const interfaceSettingsSchema = z.object({
   autoRightSidebarBehavior: z.boolean(),
   /**
    * 这里曾经还有三格:`showLeftSidebarLineChanges` / `showLeftSidebarPrStatus` /
@@ -215,14 +215,14 @@ export const changesViewModeSchema = z.object({
   pr: z.enum(['flat', 'tree']),
 });
 
-export const browserPreviewSettingsSchema = z.object({ enabled: z.boolean() });
+const browserPreviewSettingsSchema = z.object({ enabled: z.boolean() });
 
-export const browserProfileIdSchema = z
+const browserProfileIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
   .refine((value) => value !== BROWSER_ISOLATED_PROFILE_ID);
 
-export const browserSettingsSchema = z
+const browserSettingsSchema = z
   .object({
     defaultProfileId: z.union([browserProfileIdSchema, z.literal(BROWSER_ISOLATED_PROFILE_ID)]),
     relaxCorsForLocalhost: z.boolean(),
@@ -249,9 +249,9 @@ export const browserSettingsSchema = z
  * `pageCounters`: read the main window's style/layout counters through its debugger while monitoring (on by default;
  * no measurable cost on macOS, 11-07).
  */
-export const resourceMonitorSettingsSchema = z.object({ enabled: z.boolean(), pageCounters: z.boolean() });
+const resourceMonitorSettingsSchema = z.object({ enabled: z.boolean(), pageCounters: z.boolean() });
 
-export const openInSettingsSchema = z.object({
+const openInSettingsSchema = z.object({
   default: openInAppIdSchema,
   hidden: z.array(openInAppIdSchema),
 });

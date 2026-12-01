@@ -1,10 +1,10 @@
 import type { SessionConfig } from './session-config';
 import type { SessionMessage } from './sessions';
 
-export type EnqueueMessageStatus = 'queued' | 'accepted' | 'outcome-unknown';
+type EnqueueMessageStatus = 'queued' | 'accepted' | 'outcome-unknown';
 
-export const MAX_SESSION_OUTBOX_MESSAGES = 256;
-export const MAX_SESSION_OUTBOX_TEXT_BYTES = 1024 * 1024;
+const MAX_SESSION_OUTBOX_MESSAGES = 256;
+const MAX_SESSION_OUTBOX_TEXT_BYTES = 1024 * 1024;
 
 function textBytes(messages: readonly { text: string }[]): number {
   const encoder = new TextEncoder();

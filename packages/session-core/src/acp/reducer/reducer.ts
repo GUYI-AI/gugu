@@ -57,7 +57,7 @@ export interface ParserState {
   replaying: boolean;
 }
 
-export type ReducerInput =
+type ReducerInput =
   | { kind: 'user_boundary'; at: number }
   /**
    * `turnKey` (a record's events): a turn this event opens is `${sessionId}:${turnKey}`, the record line's own identity
@@ -91,7 +91,7 @@ export type ReducerInput =
    */
   | { kind: 'turn_outcome_superseded'; at: number; outcome: TranscriptTurnOutcome };
 
-export interface ReducerDeps {
+interface ReducerDeps {
   sessionId: string;
   newTurnReference?: () => string;
   /**
@@ -175,7 +175,7 @@ function openTurn(
  * Finalize and commit the active turn to history.
  * No-op when there is no active turn.
  */
-export function closeActive(
+function closeActive(
   t: TranscriptSlice,
   at: number,
   outcome?: TranscriptTurnOutcome,
@@ -197,7 +197,7 @@ export function closeActive(
  * Uses the CURRENT active turn's id — not a tentative next-turn id — so the
  * lookup matches the items already stored in the turn.
  */
-export function isNewUserMessage(
+function isNewUserMessage(
   active: TranscriptTurn | null,
   event: Extract<NormalizedEvent, { kind: 'message' }>,
   segment: SegmentState

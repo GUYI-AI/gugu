@@ -12,7 +12,7 @@ export type GitHubHostProbeError =
   | { type: 'host_unreachable'; host: string; reason: string }
   | { type: 'host_error'; host: string; reason: string };
 
-export type HostProbeResult = Result<{ host: string }, GitHubHostProbeError>;
+type HostProbeResult = Result<{ host: string }, GitHubHostProbeError>;
 
 type CacheEntry = {
   result: HostProbeResult;

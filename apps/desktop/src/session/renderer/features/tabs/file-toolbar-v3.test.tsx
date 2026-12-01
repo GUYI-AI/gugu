@@ -6,6 +6,9 @@ import { PaneContext } from '@renderer/features/tabs/pane-context';
 import { PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { createTabProvider, createTabRegistry } from '@renderer/features/tabs/core/tab-provider-registry';
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel';
+// project-selectors / open-web-link read the store through app-state-ref, which app-state binds when it loads;
+// this test loaded app-state only through them, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 vi.mock('react-i18next', async (original) => ({ ...await original<typeof import('react-i18next')>(), useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));

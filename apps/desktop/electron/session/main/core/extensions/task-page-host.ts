@@ -87,7 +87,7 @@ export async function serverTaskPrivateLogin(sessionId: string, input: Parameter
 async function accountTaskBrowser(): Promise<ServerTaskBrowser> {
   if (!serverBrowser) {
     const { createServerTaskBrowser } = await import('../../../../server/server-task-browser');
-    const { findAppBrowser } = await import('../../../../server/app-browser');
+    const { findAppBrowser } = await import('../../../../foundation/server/app-browser');
     serverBrowser ??= createServerTaskBrowser({ binary: () => findAppBrowser(process.env), log,
       profile: path.join(app.getPath('userData'), 'TaskBrowser') });
   }

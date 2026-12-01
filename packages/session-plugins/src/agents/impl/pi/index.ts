@@ -287,13 +287,4 @@ export const provider = registerPluginBehavior(plugin, {
   trust: buildPiTrustBehavior(),
 });
 
-export {
-  materializePiSessionBundle,
-  PI_GUGU_CAPABILITY_PACKAGE,
-  PI_GUGU_EVENT_MODULE_PATH,
-  PI_GUGU_PACKAGE_ID,
-  PI_GUGU_PACKAGE_VERSION,
-  piSessionBundleDescriptor,
-} from './session-bundle';
-
-export { PI_TRUST_ARGS, buildPiTrustBehavior } from './trust';
+export { PI_GUGU_CAPABILITY_PACKAGE } from './session-bundle';

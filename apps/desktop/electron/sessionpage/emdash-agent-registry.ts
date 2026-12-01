@@ -16,7 +16,7 @@ import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatMo
 import type { AgentStatusView } from '@gugu/core/shared/agentStatus'
 import { DisclosedFailure, type AgentInboxSource } from '@gugu/core/local/agent/agentInboxReader'
 
-export interface SessionpageDeliveryReceipt {
+interface SessionpageDeliveryReceipt {
   turnId: string
   completion: Promise<void>
   queued?: boolean
@@ -24,7 +24,7 @@ export interface SessionpageDeliveryReceipt {
 
 
 /** The session-backend module-boundary surface this registry needs (injected by main.ts from the loaded .cjs). */
-export interface EmdashDeliveryBridge {
+interface EmdashDeliveryBridge {
   /** The host's session lifecycle owner: its one queue entry. */
   sessionLife(): {
     enqueue(input: { sessionId: string; text: string; kind: 'inbox-batch'; sources: readonly (AgentInboxSource & { agentUserId: string })[] }): { seq: number; state: 'queued' | 'dispatching' | 'accepted' | 'failed' | 'unknown' }

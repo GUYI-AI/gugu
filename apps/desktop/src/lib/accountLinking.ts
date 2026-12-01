@@ -1,6 +1,6 @@
 import type { User, UserIdentity } from '@supabase/supabase-js'
 
-export const ACCOUNT_REVERIFICATION_MS = 10 * 60_000
+const ACCOUNT_REVERIFICATION_MS = 10 * 60_000
 export type LoginMethodChange = 'google-linked' | 'google-unlinked'
 export type LoginMethodNotice = { id: string; kind: LoginMethodChange; at: string }
 export const LOGIN_METHOD_NOTICE_KEY = 'gugu_login_method_change'
@@ -32,7 +32,7 @@ export function loginMethodNotice(user: User): LoginMethodNotice | null {
     && ['google-linked', 'google-unlinked'].includes(notice.kind ?? '') ? notice as LoginMethodNotice : null
 }
 
-export interface AccountLinkingDeps {
+interface AccountLinkingDeps {
   currentUserId(): string | null
   getUser(): Promise<User>
   requestEmailOtp(email: string): Promise<void>

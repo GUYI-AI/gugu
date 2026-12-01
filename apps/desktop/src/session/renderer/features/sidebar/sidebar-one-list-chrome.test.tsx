@@ -94,6 +94,8 @@ vi.mock('@renderer/lib/layout/layout-provider', async () => {
 // The task page's own back (the back button, Mod+[, the window's ←).
 vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: state.back }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { get canGoBack() { return state.canGoBack; } } } }));
+// Modules app-state's construction loads read the singleton through app-state-ref: route it to the stand-in above.
+vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await import('@renderer/lib/stores/app-state')).appState, bindAppState: () => {} }));
 // jsdom has no IntersectionObserver: the head counts as on screen whenever the bubble asks.
 vi.mock('@/components/chat/useConversationVisibility', async () => {
   const { useRef } = await import('react');

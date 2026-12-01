@@ -35,7 +35,7 @@ export function readUnavailableProjects(): Promise<UnavailableProject[]> {
 type RefusalType = ProjectRecoveryError['type'] | 'state-changed'
 
 /** A refusal the person can act on; its type picks the catalog line, its message stays the diagnostic. */
-export class ProjectRecoveryRefusal extends Error {
+class ProjectRecoveryRefusal extends Error {
   constructor(readonly type: RefusalType, message: string) { super(message) }
 }
 

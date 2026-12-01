@@ -8,7 +8,7 @@ type Poll = { deviceId: string; sessionId: string; cursor: RecordCursor | null; 
 const POLL_MS = 800
 
 /** Phone timelines use the shared reducer and cursor contract over the existing native/RPC calls. */
-export function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelineClient {
+function createPhoneTimelineClient(invoke = invokePhoneHost): SessionpageTimelineClient {
   const polls = new Map<string, Poll>()
   const events = new Map<string, (result: TimelineAfterResult) => void>()
   const errors = new Map<string, (error: unknown) => void>()

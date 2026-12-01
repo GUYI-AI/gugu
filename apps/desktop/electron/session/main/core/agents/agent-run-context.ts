@@ -196,7 +196,7 @@ async function readProviderSettings(
   return providerOverrideSettings.getItem(providerId);
 }
 
-export function parseExtraArgs(value: string | undefined): string[] {
+function parseExtraArgs(value: string | undefined): string[] {
   if (!value?.trim()) return [];
   return value.trim().split(/\s+/);
 }

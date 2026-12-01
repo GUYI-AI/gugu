@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DeviceRpcAskerContext, DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponder';
 import { createProjectionHostIdentity } from '../../../../projection-host-identity';
-import { projectionControlSigner } from '../../../../projection-control-auth';
+import { projectionControlSigner } from '../../../../foundation/projection-control-auth';
 import { createProjectionDeviceHost } from './projection-device-host';
 import { ExtensionProjections } from './extension-projections';
 import { ProjectionMediaAccess } from './projection-media-access';

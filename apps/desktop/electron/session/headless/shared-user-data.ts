@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 /** 指针文件。`~/.gugu` 是咕咕既有的本机状态目录(runtime-sessions / agents.json 都在这儿)。 */
-export function sharedUserDataPointerPath(): string {
+function sharedUserDataPointerPath(): string {
   return path.join(os.homedir(), '.gugu', 'desktop-user-data-path')
 }
 

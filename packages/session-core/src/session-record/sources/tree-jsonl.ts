@@ -12,7 +12,7 @@ import type { SessionRecordSourceOptions } from './shared';
  */
 export type TreeNode = { id: string; parentId: string | null; raw: Record<string, unknown> };
 
-export type TreeJsonlFormat = {
+type TreeJsonlFormat = {
   /** 写进告警里的那一家的名字。 */
   name: string;
   toNode(raw: Record<string, unknown>): TreeNode | null;

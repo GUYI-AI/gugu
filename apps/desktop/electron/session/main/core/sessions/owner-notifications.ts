@@ -14,7 +14,7 @@ import { nativePublicationContext } from './native-publication-host';
 import { prepareNativePublicationTurn } from './native-publication-turn';
 import { appendJournalTurn, journalTurns } from './session-journal';
 
-export type OwnerNotificationInput = {
+type OwnerNotificationInput = {
   request_id: string; agent_user_id: string; text: string;
   file?: { path: string; name: string; mime_type: string };
 };

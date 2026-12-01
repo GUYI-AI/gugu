@@ -13,7 +13,7 @@ import { RECOVERY_SIGNER, parseSnapshot, snapshotText, verifyLog, writeEntry, ty
  * Local writes publish here first (inside the vault's queue), so publish never waits for refresh; refresh applies pulled
  * items through the vault's own queue.
  */
-export type SyncCode = 'STALE' | 'NOT_MEMBER' | 'STATE' | 'OFFLINE' | 'INVALID'
+type SyncCode = 'STALE' | 'NOT_MEMBER' | 'STATE' | 'OFFLINE' | 'INVALID'
 export class SyncError extends Error { constructor(readonly code: SyncCode) { super(code); this.name = 'SyncError' } }
 export type SyncRpc = (name: string, args: Record<string, unknown>) => Promise<unknown>
 /** The local vault as the engine sees it; both calls run in the vault's queue under the trusted person context. */
@@ -21,10 +21,10 @@ export interface SyncVault {
   syncExport(): Promise<(SyncValue & { id: string })[]>
   syncApply(changes: { id: string; value?: SyncValue }[]): Promise<void>
 }
-export interface SyncDevice { deviceId: string; label: string; platform: string; current: boolean }
+interface SyncDevice { deviceId: string; label: string; platform: string; current: boolean }
 /** new: nobody opened it yet · elsewhere: opened on another device (or before this app restarted) · waiting: our nonce is
  * posted, the device has not revealed yet · compare: both screens show `code` · mismatch: the device broke its commitment. */
-export interface SyncRequest extends SyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
+interface SyncRequest extends SyncDevice { stage: 'new' | 'elsewhere' | 'waiting' | 'compare' | 'mismatch'; code?: string }
 export type SyncView =
   | { state: 'off' }
   /** recovery: a recovery code exists, so this device can join with it instead of another device's approval. */

@@ -27,7 +27,7 @@ export type OfflineLocalSessionBinding = {
   providerId: string
 }
 
-export type LocalSessionInjectionAudit = {
+type LocalSessionInjectionAudit = {
   sessionId: string
   providerId: string
   messageId: string
@@ -321,7 +321,7 @@ function recordLocalSessionInjectionAuditForTest(entry: LocalSessionInjectionAud
 }
 
 /** Snapshot of local-session ownership for host routing and built-run audits. */
-export function listLocalSessionDeliveryOwners(): Array<{
+function listLocalSessionDeliveryOwners(): Array<{
   agentUserId: string
   sessionId: string
   providerId: string

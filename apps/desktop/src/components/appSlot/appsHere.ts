@@ -23,7 +23,7 @@ const log = rendererLogger('app-slot/apps-here')
 type Answer<T> = { success: boolean; data?: T; error?: string }
 
 /** An install from a card, as either side answers it (`installAttachment`). */
-export type AppInstallAnswer =
+type AppInstallAnswer =
   /** E-05: what is here did not come from a chat — said to the person (`refusedLine`). */
   | AttachmentInstallRefused
   | { installed: boolean; outcome: string; id: string; name: string; version: string; updatedFrom?: string }
@@ -31,14 +31,14 @@ export type AppInstallAnswer =
   | { installed: false; outcome: 'held' }
 
 /** An install from the market, as either side answers it (main's installExtensionFromMarket, the phone's own). */
-export type AppMarketAnswer =
+type AppMarketAnswer =
   | { installed: true; outcome: 'confirmed'; id: string; name: string; version: string; updatedFrom?: string }
   /** `consent: return`: what it would ask, handed back (`asks` false: nothing to agree to — installed at once with `given`). */
   | { installed: false; outcome: 'ask'; id: string; name: string; version: string; ask: InstallConsentAsk; asks: boolean }
   | { installed: false; outcome: Exclude<ExtensionInstallConsentOutcome, 'confirmed'>; id: string; name: string; version: string }
 
 /** Which market App to install, and who asks the person (installExtensionFromMarket's `consent`). */
-export interface AppMarketInstall {
+interface AppMarketInstall {
   ref: { extensionId: string; version?: string }
   chatId?: string
   consent?: HandedConsent
@@ -50,7 +50,7 @@ export interface AppMarketInstall {
  * group's panel ask here, never which platform they are on; what is installed they read from the `installedExtensions`
  * replica under `HERE_HOST`, which both fill. None on the web, where Apps do not run.
  */
-export interface AppsHere {
+interface AppsHere {
   /** Whether this device can use the App at all — by what it can do (app-redesign §5): the desktop every App, the phone `phoneRuns`. */
   runs(manifest: ExtensionManifest): boolean
   /**

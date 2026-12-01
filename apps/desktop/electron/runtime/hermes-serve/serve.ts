@@ -22,7 +22,7 @@ export type AcpMcpServer = {
   env?: { name?: string; value?: string }[];
 };
 
-export type PlatformRelay = { baseUrl: string; apiKey: string };
+type PlatformRelay = { baseUrl: string; apiKey: string };
 
 /** Secret values never enter the overlay file: it names `${GUGU_HERMES_SECRET_<n>}`, the value rides serve's env. */
 export function managedOverlay(servers: readonly AcpMcpServer[], platform: PlatformRelay | null): { config: Json; env: Record<string, string> } {
