@@ -116,6 +116,8 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   initialAccount?: 'claude' | 'codex' | 'antigravity'; initialRoute?: Omit<CustomModelRoute, 'id'>; onClose: () => void;
 }) {
   const { translate, locale } = useSessionMessages();
+  // A new connection offers the models its address lists to check, as managing a saved one does (gugu-dev#1969).
+  const catalog = manageCatalog || !connection;
   const initialPreset = group === 'custom' ? undefined : providerPresets.find(preset => preset.group === group);
   const accountPreset = initialAccount === 'antigravity' ? 'antigravity-subscription' : initialAccount === 'codex' ? 'chatgpt-subscription' : 'claude-subscription';
   const [presetId, setPresetId] = useState(connection ? connection.preset ?? CUSTOM_PROVIDER : group === 'coding-plan' ? accountPreset : initialPreset?.id ?? CUSTOM_PROVIDER);
@@ -180,7 +182,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const keySource = typedKey ? { apiKey: typedKey } : connection?.keySaved ? { connectionId: connection.id } : null;
   // The check asks about the model named here, once the person has named one (gugu-dev#1617).
   // Managing a whole connection, the check asks about its first model, as editing that model does.
-  const namedModel = manageCatalog ? connection?.models[0]?.id ?? '' : modelName.trim();
+  const namedModel = catalog ? connection?.models[0]?.id ?? '' : modelName.trim();
   const source: ConnectionModelSource | null = !keySource || !normalized ? null
     : address ? { ...keySource, baseUrl: address, ...(namedModel ? { modelId: namedModel } : {}) } : { ...keySource, endpoints: normalized };
   const list = useConnectionModelList(machine, source);
@@ -223,7 +225,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   }, ...current]);
   const model = modelName.trim();
 
-  // The connection's models as the person sets them here; nothing is saved until Save (manageCatalog only).
+  // The connection's models as the person sets them here; nothing is saved until Save (catalog only).
   const [enabledModels, setEnabledModels] = useState(() => connection?.models.map(({ id }) => id) ?? []);
   const [modelEdits, setModelEdits] = useState<Map<string, CustomModelEntry>>(() => new Map());
   const [limitDrafts, setLimitDrafts] = useState<Partial<Record<LimitKey, string>>>({});
@@ -231,7 +233,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const catalogChanged = modelEdits.size > 0 || enabledModels.length !== connection?.models.length ||
     Boolean(connection?.models.some(({ id }) => !enabledModels.includes(id)));
   const catalogModelId = enabledModels[0] ?? connection?.models[0]?.id;
-  const checkedModel = manageCatalog ? catalogModelId : model;
+  const checkedModel = catalog ? catalogModelId : model;
 
   // The levels models.dev knows for the named model are checked for the person, once per name, until they check their own.
   const [lookupId, setLookupId] = useState(model);
@@ -327,7 +329,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const save = async () => {
     setFailure('');
     if (!normalized) { setFailure(addressProblem); return; }
-    if (!manageCatalog && !model) { setFailure(translate('subscriptions.connections.modelsRequired')); return; }
+    if (!catalog && !model) { setFailure(translate('subscriptions.connections.modelsRequired')); return; }
     setBusy('save');
     try {
       const client = await within(getAgentConfigRuntimeClient(machine), SAVE_ANSWER_MS);
@@ -360,7 +362,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       const savedRoutes = (advanced.customProtocol ? routes : []).map((route) => customModelRouteSchema.parse({
         ...route,
         baseUrl: route.baseUrl?.trim() || undefined,
-        modelId: !manageCatalog && route.modelId === editedModel?.id ? model : route.modelId,
+        modelId: !catalog && route.modelId === editedModel?.id ? model : route.modelId,
       }));
       if (savedRoutes.some(({ outgoing, baseUrl }) => !baseUrl && !saved.some(endpoint => endpoint.protocol === outgoing))) {
         throw new Error(translate('customModels.routeAddressRequired'));
@@ -383,7 +385,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       // The edited model keeps its place; the connection's other models are saved as they are.
       const models = (connection?.models ?? []).flatMap(item => item.id === editedModel?.id ? [entry] : item.id === model ? [] : [stored(item)]);
       // Managing the connection: the models on, in the order chosen, and the rest kept off with their settings.
-      if (manageCatalog && Object.values(limitDrafts).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
+      if (catalog && Object.values(limitDrafts).some(text => parseTokenLimit(text) === null)) throw new Error(translate('customModels.limitInvalid'));
       // A model whose settings were changed here is checked as one model's form checks them; the rest are kept as saved.
       const catalogStored = (id: string) => {
         const item = stored(catalogEntries.get(id) ?? { id });
@@ -394,19 +396,19 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       };
       const catalogModels = enabledModels.map(catalogStored);
       const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
-      if (manageCatalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
+      if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
       const saving = client.saveCustomModel({
         ...(connection ? { id: connection.id } : {}),
         name: connection?.name || preset?.name || new URL(saved[0]!.baseUrl).host,
         preset: preset?.id ?? null, endpoints: saved,
-        ...(manageCatalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
+        ...(catalog && connection ? { apiUrl: address ?? customModelApiUrl(connection) } : {}),
         routes: savedRoutes,
         harnessProtocols: connection?.harnessProtocols,
         ...(unverified === undefined ? {} : { unverified }),
         ...(unverifiedReason ? { unverifiedReason } : {}),
         ...(typedKey ? { apiKey: typedKey } : {}),
-        models: manageCatalog ? catalogModels : editedModel ? models : [entry, ...models],
-        ...(manageCatalog ? { disabledModels: catalogDisabled } : {}),
+        models: catalog ? catalogModels : editedModel ? models : [entry, ...models],
+        ...(catalog ? { disabledModels: catalogDisabled } : {}),
       });
       const result = await within(saving, SAVE_ANSWER_MS);
       if (result === LATE) {
@@ -489,7 +491,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           <Select value={route.modelId ?? ''} onValueChange={(value) => updateRoute(route.id, { modelId: value || undefined })}>
             <SelectTrigger className="w-full" data-testid={`custom-model-route-model-${index}`}><SelectValue>{route.modelId ?? translate('customModels.allModels')}</SelectValue></SelectTrigger>
             <SelectContent><SelectItem value="">{translate('customModels.allModels')}</SelectItem>
-              {(manageCatalog ? [...new Set([...enabledModels, ...(route.modelId ? [route.modelId] : [])])] : [...new Set([...(model ? [model] : []), ...(connection?.models ?? []).map(({ id }) => id).filter(id => id !== editedModel?.id)])])
+              {(catalog ? [...new Set([...enabledModels, ...(route.modelId ? [route.modelId] : [])])] : [...new Set([...(model ? [model] : []), ...(connection?.models ?? []).map(({ id }) => id).filter(id => id !== editedModel?.id)])])
                 .map(id => <SelectItem key={id} value={id}>{id}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -562,13 +564,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
             {test.kind === 'failed' && <p className="subscription-error" role="alert" data-testid="custom-model-test-result">{test.message}</p>}
             {test.kind === 'idle' && keyProblem && <p className="subscription-error" role="alert" data-testid="custom-model-key-problem">{keyProblem}</p>}
           </div>
-          {manageCatalog ? <CustomModelCatalog list={reading} enabled={enabledModels} entries={catalogEntries} onChange={setEnabledModels}
+          {catalog ? <CustomModelCatalog list={reading} enabled={enabledModels} entries={catalogEntries} onChange={setEnabledModels}
             allowManual={reading.kind === 'failed' || reading.kind === 'unlisted'} /> : <label className="gg-model-field gg-model-field-spaced"><span className="gg-model-field-label">{translate('customModels.modelName')}</span>
             <ModelNameField list={reading} from={listFrom} value={modelName} placeholder={translate('customModels.modelNamePlaceholder')} onChange={(name) => { setModelName(name); setTest({ kind: 'idle' }); }} />
           </label>}
           <div className="gg-model-advanced" data-testid="custom-model-advanced">
             <span className="gg-model-field-label">{translate('customModels.advancedConfig')}</span>
-            {manageCatalog ? enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
+            {catalog ? enabledModels.length > 0 ? <div className="gg-model-advanced-fields">
               <CatalogModelFields entries={enabledModels.map(id => catalogEntries.get(id))} protocolControl={<>{protocolRow}{routesFieldset}</>} fastSupported={fastSupported}
                 limitDrafts={limitDrafts} onLimitDraft={(key, text) => setLimitDrafts(current => ({ ...current, [key]: text }))}
                 onChange={patch => setModelEdits(current => {
@@ -625,7 +627,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         {/* Beside the button that was pressed: a long form (thinking levels, context lengths) puts its bottom out of view. */}
         {failure && <p className="subscription-error gg-model-dialog-failure" role="alert" data-testid="custom-model-save-failure">{failure}</p>}
         <Button type="button" variant="outline" disabled={!!busy} onClick={onClose}>{translate('common.cancel')}</Button>
-        <Button type="submit" form={formId} data-testid="custom-model-save" disabled={!!busy || (manageCatalog && !catalogChanged && !typedKey &&
+        <Button type="submit" form={formId} data-testid="custom-model-save" disabled={!!busy || (catalog && !catalogChanged && !typedKey &&
           endpoints === connection?.endpoints && routes === (connection?.routes ?? routes) && advanced.customProtocol === Boolean(connection?.routes?.length))}>{translate(busy === 'save' ? 'subscriptions.connections.saving' : 'common.save')}</Button>
       </div>}
     </DialogContent>
