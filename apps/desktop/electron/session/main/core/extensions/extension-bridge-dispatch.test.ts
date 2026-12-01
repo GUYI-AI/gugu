@@ -48,6 +48,7 @@ function makeContents(id: number, extensionId: string, embedderId?: number) {
     getURL: vi.fn(() => 'gugu://test-page'),
     isDestroyed: vi.fn(() => false),
     isFocused: vi.fn(() => true),
+    focus: vi.fn(),
     once: vi.fn(),
     on: vi.fn(),
     send: vi.fn(),
@@ -542,6 +543,46 @@ describe('workspace details in App context', () => {
       ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project', root: workspaceRoot } },
     });
     expect(hooks.localRootOf).toHaveBeenCalledWith({ workspace });
+  });
+});
+
+describe('measuring an App surface', () => {
+  it('publishes a changed clip once and ignores a repeat of the same measurement', async () => {
+    await bind(PAGE);
+    const page = contents.get(PAGE)!;
+    const clip = { x: 4, y: 5, width: 600, height: 420 };
+    const metrics = { visible: true, width: 640, height: 480, x: 0, y: 0, clip };
+
+    updateExtensionSurfaceLayout(PAGE, metrics);
+    expect(page.send).toHaveBeenCalledOnce();
+    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: { ...clip } });
+    expect(page.send).toHaveBeenCalledOnce();
+
+    const clipped = { ...clip, width: 580 };
+    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: clipped });
+    expect(page.send).toHaveBeenCalledTimes(2);
+    expect(page.send).toHaveBeenLastCalledWith(expect.any(String),
+      expect.objectContaining({ type: 'context', context: expect.objectContaining({ layout: expect.objectContaining({ clip: clipped }) }) }));
+  });
+
+  it('returns keyboard focus to the drawing window when its focused page is hidden', async () => {
+    const window = makeContents(WINDOW, '');
+    contents.set(WINDOW, window);
+    await bind(PAGE);
+
+    updateExtensionSurfaceLayout(PAGE, { visible: false, width: 640, height: 480, occluded: true });
+
+    expect(window.focus).toHaveBeenCalledOnce();
+    const context = await call(PAGE, 'getContext');
+    if (!context.ok) throw new Error(context.message);
+    expect(context.value).toMatchObject({ layout: { visible: false, width: 640, height: 480 } });
+    expect(context.value).not.toHaveProperty('layout.occluded');
+  });
+
+  it('has no page to update before the host binds it', () => {
+    updateExtensionSurfaceLayout(PAGE, { visible: true, width: 640, height: 480 });
+    expect(extensionSurfaceBindingForTests(PAGE)).toBeUndefined();
+    expect(contents.get(PAGE)?.send).not.toHaveBeenCalled();
   });
 });
 
