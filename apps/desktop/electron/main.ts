@@ -179,14 +179,13 @@ import './server/server-names' // load order only: used by ./ssh-machines-host
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
 import {
   noteTunnelActivity,
-  onTunnelRelayChange,
-  REMOTE_TUNNEL_OPEN,
-  resolveRelayEndpoint,
   SERVER_LOGIN_ACTION,
   TUNNEL_OPEN_RPC_TYPE,
 } from '@gugu/core/cloud/remoteTunnel'
-import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
-import { findFrpc, frpcCandidates } from './server/frpc-runner'
+import './server/tunnel-endpoint' // load order only: used by ./server-tunnel-host
+import type { TunnelEndpoint } from './server/tunnel-endpoint'
+import './server/frpc-runner' // load order only: used by ./server-tunnel-host
+import { ensureServerTunnelEndpointStarted, runServerTunnelEndpointStart } from './server-tunnel-host'
 import './server/tunnel-machines' // load order only: used by ./ssh-machines-host
 import type { TunnelMachines } from './server/tunnel-machines'
 import '../shared/tunnel-machines' // load order only: used by ./ssh-machines-host
@@ -1566,13 +1565,9 @@ function createPrimaryDeviceRpcHandlers(io?: { openTopicPublisher: OpenTopicPubl
  */
 let tunnelEndpoint: TunnelEndpoint | null = null
 let tunnelEndpointProblem = '远程隧道还在启动'
-/** 起隧道这件事:还在起 / 起好了 / 起不了(不是缺设备 id)都不再起;只有「还没有设备 id」那一种留给下一次。 */
-let tunnelEndpointStart: Promise<void> | null = null
-let tunnelEndpointSettled = false
 
 function ensureServerTunnelEndpoint(): void {
-  if (!SERVER_MODE || tunnelEndpointSettled || tunnelEndpointStart) return
-  tunnelEndpointStart = startServerTunnelEndpoint().finally(() => { tunnelEndpointStart = null })
+  ensureServerTunnelEndpointStarted({ SERVER_MODE, startServerTunnelEndpoint })
 }
 
 function tunnelRpcHandlers(): DeviceRpcHandlers {
@@ -1585,59 +1580,14 @@ function tunnelRpcHandlers(): DeviceRpcHandlers {
   }
 }
 
-async function startServerTunnelEndpoint(): Promise<void> {
-  const log = createLogger('server/tunnel')
-  // 认出设备 id 之前什么都不开(❌ 先开 ssh 监听、再发现没有 id 而丢下一个开着的端口)。
-  const deviceId = await localDeviceId()
-  if (!deviceId) {
-    tunnelEndpointProblem = '远程隧道起不来:这台机器还没有设备 id(连上咕咕云后会自己起)'
-    log.warn({}, tunnelEndpointProblem)
-    return
-  }
-  tunnelEndpointSettled = true
-  if (!REMOTE_TUNNEL_OPEN) return
-  const relay = resolveRelayEndpoint(process.env)
-  if (!relay) {
-    tunnelEndpointProblem = '这个版本的咕咕 server 没有配远程隧道的中转'
-    log.warn({}, tunnelEndpointProblem)
-    return
-  }
-  const frpcBinary = findFrpc(frpcCandidates({
-    env: process.env,
-    platform: process.platform,
-    arch: process.arch,
-    isPackaged: app.isPackaged,
-    resourcesPath: process.resourcesPath,
-    appPath: app.getAppPath(),
-  }))
-  if (!frpcBinary) {
-    tunnelEndpointProblem = '咕咕 server 的安装包里缺 frpc'
-    log.error({}, tunnelEndpointProblem)
-    return
-  }
-  const accountUserId = process.env.GUGU_SERVER_ACCOUNT
-  if (!accountUserId) {
-    tunnelEndpointProblem = '账号进程不知道自己是谁(GUGU_SERVER_ACCOUNT)'
-    log.error({}, tunnelEndpointProblem)
-    return
-  }
-  try {
-    tunnelEndpoint = await startTunnelEndpoint({
-      dataDir: app.getPath('userData'),
-      accountUserId,
-      deviceId: async () => deviceId,
-      relay,
-      frpcBinary,
-      log: { info: (message, fields) => log.info(fields ?? {}, message), warn: (message, fields) => log.warn(fields ?? {}, message) },
-    })
-    // 中转通 / 断:当场跑一轮心跳,别的电脑据 capabilities.tunnel_relay 决定开不开终端那条路(❌ 等下一个 30 秒)。
-    onTunnelRelayChange(() => {
-      void deviceRuntimeHost?.tickOnce().catch((error: unknown) => log.warn({ err: String(error) }, 'heartbeat after tunnel relay change failed'))
-    })
-  } catch (error) {
-    tunnelEndpointProblem = `远程隧道起不来:${(error as Error).message}`
-    log.error({ err: error }, tunnelEndpointProblem)
-  }
+function startServerTunnelEndpoint(): Promise<void> {
+  return runServerTunnelEndpointStart({
+    localDeviceId: () => localDeviceId(),
+    deviceRuntimeHost: () => deviceRuntimeHost,
+    setTunnelEndpoint: (endpoint) => { tunnelEndpoint = endpoint },
+    tunnelEndpointProblem: () => tunnelEndpointProblem,
+    setTunnelEndpointProblem: (problem) => { tunnelEndpointProblem = problem },
+  })
 }
 
 /**
