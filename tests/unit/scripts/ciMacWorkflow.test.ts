@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
 import { deriveCheckProfiles } from '../../../scripts/ci/check-verdict.mts'
+import { FULL_RUN_PATTERNS, fullRunDue } from '../../../scripts/ci/docs-filter-contract.mts'
 
 const ci = YAML.parse(readFileSync('.github/workflows/ci.yml', 'utf8'))
 const devLinuxSource = readFileSync('.github/workflows/ci-dev-linux.yml', 'utf8')
@@ -38,51 +39,82 @@ function classify(files: string[], env: Record<string, string> = {}) {
   }
 }
 
+const noBuilds = { build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'false' }
+const allBuilds = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true' }
+
 describe('PR macOS path classification', () => {
   it.each([
     '.github/workflows/ci.yml', '.github/actions/setup-community/action.yml',
     '.node-version', '.npmrc', 'package.json', 'packages/core/package.json',
     'apps/desktop/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/native.patch',
-  ])('%s requires every platform build', file => {
-    expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true', tests: 'true' })
+  ])('%s requires every platform build and every test job', file => {
+    expect(classify([file])).toEqual({ ...allBuilds, tests: 'true', full: 'true' })
   })
 
-  it.each(['apps/desktop/native/addon.cc', 'apps/desktop/session-tooling/node-deps/package-lock.json'])(
-    '%s requires Mac without adding Android', file => {
-      expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true' })
+  it.each([
+    'apps/desktop/session-tooling/node-deps/package-lock.json', 'apps/desktop/native/mac-helper/Sources/GuguMacHelper/main.swift',
+    'apps/desktop/native/projection-media/encoder.go', 'apps/desktop/native/projection-media/node/host.mjs',
+  ])('%s is a full run that requires Mac without adding Android', file => {
+    expect(classify([file]))
+      .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true' })
+  })
+
+  it.each([
+    'scripts/ci/check-verdict.mts', 'scripts/test-infra/vitest-browser-shards.mjs', 'scripts/checks/example.mjs',
+    'scripts/build-provenance.mjs', 'tests/unit/scripts/ciMacWorkflow.test.ts', '.github/workflows/ci-dev-linux.yml',
+    'vitest.config.ts', 'playwright.config.mts', 'tests/e2e/ci/local/next.spec.ts',
+  ])('%s is a full run that still builds Linux/web without requiring PR Mac', file => {
+    expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true' })
+  })
+
+  it.each(['scripts/build/android-gradle-build.sh', 'scripts/build/phone-web-dir.mts'])(
+    '%s is a full run that preserves Android without requiring Mac', file => {
+      expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'true', tests: 'true', full: 'true' })
     },
   )
 
   it.each([
-    'apps/desktop/src/App.tsx', 'scripts/build-provenance.mjs', 'scripts/ci/check-verdict.mts',
-    'vite.config.mts', 'electron-builder.cjs', 'build-resources/icon.icns',
-    '.github/workflows/ci-dev-linux.yml',
-  ])('%s still builds Linux/web without requiring PR Mac', file => {
-    expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'false', tests: 'true' })
+    'apps/desktop/src/App.tsx', 'apps/desktop/nativeBridge.ts', 'vite.config.mts', 'electron-builder.cjs',
+    'build-resources/icon.icns', 'apps/mobile/src/main.ts', 'capacitor.config.ts', 'tests/unit/desktop/example.test.ts',
+  ])('%s runs the unit shards and builds nothing on a pull request', file => {
+    expect(classify([file])).toEqual({ ...noBuilds, tests: 'true', full: 'false' })
   })
 
-  it.each(['apps/mobile/src/main.ts', 'capacitor.config.ts', 'scripts/build/android-gradle-build.sh', 'scripts/build/phone-web-dir.mts'])(
-    '%s preserves Android without requiring Mac', file => {
-      expect(classify([file])).toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'true', tests: 'true' })
-    },
-  )
+  it('keeps the per-file build rules on a full run', () => {
+    expect(classify(['apps/mobile/src/main.ts', 'scripts/ci/check-verdict.mts']))
+      .toEqual({ build: 'true', 'desktop-mac': 'false', 'desktop-linux': 'true', android: 'true', tests: 'true', full: 'true' })
+    expect(classify(['apps/desktop/native/projection-media/flv.go', 'tests/e2e/ci/local/next.spec.ts']))
+      .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'false', tests: 'true', full: 'true' })
+  })
 
   it('preserves documentation skips and combines mixed file lists', () => {
     expect(classify(['README.md', 'docs/guide.txt', '.github/actions/README.md']))
-      .toEqual({ build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'false', tests: 'false' })
-    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/addon.cc', 'apps/mobile/src/main.ts']))
-      .toEqual({ build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true', tests: 'true' })
+      .toEqual({ ...noBuilds, tests: 'false', full: 'false' })
+    expect(classify(['apps/desktop/src/App.tsx', 'apps/mobile/src/main.ts', '.github/README.md', 'apps/desktop/native/README.md']))
+      .toEqual({ ...noBuilds, tests: 'true', full: 'false' })
+    expect(classify(['apps/desktop/src/App.tsx', 'apps/desktop/native/projection-media/flv.go', 'apps/mobile/src/main.ts']))
+      .toEqual({ ...allBuilds, tests: 'true', full: 'true' })
+  })
+
+  it('agrees with fullRunDue, which the spec-coverage checker uses, on every path', () => {
+    for (const file of [
+      ...FULL_RUN_PATTERNS.map(pattern => pattern.replaceAll('*', 'a/b')), 'README.md', 'docs/package.json',
+      '.github/README.md', 'apps/desktop/src/App.tsx', 'apps/vitest.config.ts', 'apps/scripts/example.mjs',
+      'tests/integration/next.test.ts', 'tests/unit/desktop/example.test.ts', 'xpackage.json',
+    ]) {
+      expect(classify([file]).full, file).toBe(String(fullRunDue([file])))
+    }
   })
 
   it('preserves the exact integration bypass and manual full build', () => {
-    const full = { build: 'true', 'desktop-mac': 'true', 'desktop-linux': 'true', android: 'true', tests: 'true' }
+    const full = { ...allBuilds, tests: 'true', full: 'true' }
     expect(classify(['README.md'], { PR_HEAD_REF: 'integration/beta-20261103' })).toEqual(full)
     expect(classify([], { EVENT_NAME: 'workflow_dispatch' })).toEqual(full)
     expect(classify(['README.md'], {
       PR_HEAD_REF: 'integration/beta-20261103', PR_HEAD_REPOSITORY: 'contributor/gugu',
-    })).toEqual({ build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'false', tests: 'false' })
+    })).toEqual({ ...noBuilds, tests: 'false', full: 'false' })
     expect(classify(['README.md'], { PR_HEAD_REF: 'Integration/beta-20261103' }))
-      .toEqual({ build: 'false', 'desktop-mac': 'false', 'desktop-linux': 'false', android: 'false', tests: 'false' })
+      .toEqual({ ...noBuilds, tests: 'false', full: 'false' })
   })
 })
 
