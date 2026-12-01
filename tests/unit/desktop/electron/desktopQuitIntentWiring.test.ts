@@ -17,8 +17,15 @@ function setup() {
   const end = source.indexOf('\n}', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop quit intent wiring')
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-owned-shutdown.ts', import.meta.url), 'utf8')
+  const helperStart = helper.indexOf('export function holdSessionStartsForDesktopQuit(')
+  if (helperStart < 0) throw new Error('Missing desktop quit session hold')
+  const helperJs = ts.transpileModule(helper.slice(helperStart), config).outputText
+  const holdSessionStartsForDesktopQuit = runInNewContext(`${helperJs}\nexports.holdSessionStartsForDesktopQuit`, {
+    exports: {}, createLogger,
+  })
   const { outputText } = ts.transpileModule(`${source.slice(start, end + 2)}\nnoteQuitIntent`, config)
-  const noteQuitIntent = runInNewContext(outputText, globals) as () => void
+  const noteQuitIntent = runInNewContext(outputText, Object.assign(globals, { holdSessionStartsForDesktopQuit })) as () => void
   return { noteQuitIntent, globals, createLogger, holdSessionStarts, logger }
 }
 

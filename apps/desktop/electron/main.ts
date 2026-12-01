@@ -314,7 +314,7 @@ import { createDeviceHeartbeatHost } from './device-heartbeat-host'
 import '@gugu/core/cloud/deviceProjectsPublisher' // load order only: used by ./sessionpage-boot-continuation
 import type { DeviceProjectsPublisher } from '@gugu/core/cloud/deviceProjectsPublisher'
 import { createRuntimeBeforeQuitHandler, type ShutdownPhaseEvent } from './runtime-quit'
-import { runDesktopOwnedShutdown } from './desktop-owned-shutdown'
+import { holdSessionStartsForDesktopQuit, runDesktopOwnedShutdown } from './desktop-owned-shutdown'
 import './projection-device-runtime' // load order only: used by ./desktop-projection-host
 import './projection-device-transport' // load order only: used by ./desktop-projection-host
 import './update-quit' // load order only: used by ./update-host
@@ -554,18 +554,9 @@ let sessionpageAgentRehydration: Promise<void> = new Promise<void>((resolve, rej
 })
 void sessionpageAgentRehydration.catch(() => undefined)
 let isQuitting = false
-/**
- * #3884 退出意图一立(按下安装更新、退出),会话就不再起新引擎:停机随后就关咕咕 MCP 端口和运行时,这时起的引擎握手撞上
- * 关掉的端口,重启后那条会话显示「无法启动」(11-26 升级时两条定时任务的会话就是这样)。正在起的转成等下一个宿主登录再起,
- * 排着的输入原样留给它。
- */
 function noteQuitIntent(): void {
   isQuitting = true
-  try {
-    emdashBridge?.beginSessionLifeHostQuit()
-  } catch (error) {
-    createLogger('shutdown').warn({ err: error }, 'session starts could not be held for the quit')
-  }
+  holdSessionStartsForDesktopQuit(() => emdashBridge)
 }
 
 function getSessionpageLocalDelivery(): SessionpageLocalDeliveryRouter {
