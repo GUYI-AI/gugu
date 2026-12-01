@@ -429,6 +429,28 @@ function warnModelCatalogShape(what, response) {
   process.stderr.write(`gugu codex-acp: ${what}; keys=[${keys}]\n`)
 }
 
+function visibleCatalogModel(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const id = String(raw.id ?? raw.model ?? '').trim()
+  if (!isUserFacingModelId(id)) return null
+  if (!id) return null
+  // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
+  if (raw.hidden === true) return null
+  const efforts = Array.isArray(raw.supportedReasoningEfforts)
+    ? raw.supportedReasoningEfforts
+        .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
+        .filter(Boolean)
+    : []
+  return {
+    id,
+    name: String(raw.displayName ?? id).trim() || id,
+    ...(raw.description ? { description: String(raw.description) } : {}),
+    efforts,
+    defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
+    serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
+  }
+}
+
 /**
  * 读这台 codex 真正能用的模型目录。
  *
@@ -447,25 +469,8 @@ async function loadModelCatalog(timeoutMs = 45_000) {
       timeoutMs
     )
     for (const raw of modelsFromResponse(response)) {
-      if (!raw || typeof raw !== 'object') continue
-      const id = String(raw.id ?? raw.model ?? '').trim()
-      if (!isUserFacingModelId(id)) continue
-      if (!id) continue
-      // `hidden` 的条目 codex 自己不给用户挑,我们也不放进下拉。
-      if (raw.hidden === true) continue
-      const efforts = Array.isArray(raw.supportedReasoningEfforts)
-        ? raw.supportedReasoningEfforts
-            .map((e) => String(e?.reasoningEffort ?? e ?? '').trim())
-            .filter(Boolean)
-        : []
-      models.push({
-        id,
-        name: String(raw.displayName ?? id).trim() || id,
-        ...(raw.description ? { description: String(raw.description) } : {}),
-        efforts,
-        defaultEffort: String(raw.defaultReasoningEffort ?? '').trim() || null,
-        serviceTiers: Array.isArray(raw.serviceTiers) ? raw.serviceTiers : [],
-      })
+      const model = visibleCatalogModel(raw)
+      if (model) models.push(model)
     }
     cursor = String(response?.nextCursor ?? response?.next_cursor ?? '').trim() || null
     safety += 1
@@ -1144,44 +1149,50 @@ function viewedImage(path) {
   }
 }
 
+function imageViewTool(item) {
+  // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
+  // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
+  const raw = String(item.path ?? '')
+  const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
+  const image = viewedImage(path)
+  return {
+    title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
+    ...(image ? { content: [{ type: 'content', content: image }] } : {}),
+  }
+}
+
+function commandExecutionTool(item, terminalId) {
+  const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
+  return {
+    title: item.command || 'Command', kind: 'execute', rawInput: input,
+    content: [{ type: 'terminal', terminalId: String(terminalId) }],
+    ...(durationMs != null ? { _meta: { durationMs } } : {}),
+  }
+}
+
+function mcpToolRow(item) {
+  // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
+  // replay and the rollout record (codexMcpCall).
+  const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
+  return {
+    name,
+    title: name,
+    kind: 'other',
+    rawInput,
+    rawOutput,
+    ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
+  }
+}
+
 function itemTool(item, terminalId = item?.id) {
   const type = String(item?.type ?? '')
-  if (type === 'imageView') {
-    // Code mode's `tools.view_image(…)` inside `exec` reaches the app-server only as this item: the `exec` call itself
-    // has none. The same row Claude's Read of a picture makes — a read of that file, with the picture as its content.
-    const raw = String(item.path ?? '')
-    const path = raw.startsWith('file:') ? fileURLToPath(raw) : raw
-    const image = viewedImage(path)
-    return {
-      title: 'View image', kind: 'read', rawInput: { path }, locations: [{ path }],
-      ...(image ? { content: [{ type: 'content', content: image }] } : {}),
-    }
-  }
-  if (type === 'commandExecution') {
-    const { type: _type, id: _id, status: _status, aggregatedOutput: _output, exitCode: _exit, durationMs, ...input } = item
-    return {
-      title: item.command || 'Command', kind: 'execute', rawInput: input,
-      content: [{ type: 'terminal', terminalId: String(terminalId) }],
-      ...(durationMs != null ? { _meta: { durationMs } } : {}),
-    }
-  }
+  if (type === 'imageView') return imageViewTool(item)
+  if (type === 'commandExecution') return commandExecutionTool(item, terminalId)
   if (type === 'fileChange') {
     const content = codexFilePatches(item)
     return { title: 'Edit files', kind: 'edit', ...(content.length ? { content } : {}) }
   }
-  if (type === 'mcpToolCall') {
-    // The shared tool row only offers disclosure when it receives a payload. The same mapping serves live updates, history
-    // replay and the rollout record (codexMcpCall).
-    const { name, rawInput, rawOutput, blocks } = codexMcpCall(item)
-    return {
-      name,
-      title: name,
-      kind: 'other',
-      rawInput,
-      rawOutput,
-      ...(blocks.length ? { content: blocks.map((block) => ({ type: 'content', content: block })) } : {}),
-    }
-  }
+  if (type === 'mcpToolCall') return mcpToolRow(item)
   if (type === 'dynamicToolCall') {
     return {
       title: item.tool || 'Tool',
@@ -1757,19 +1768,21 @@ function settleCycle(turn) {
   cycle.resolveCompletion()
 }
 
+function interruptedTurnOutcome(keyRefusal, _meta) {
+  if (!keyRefusal) return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
+  const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
+    ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
+  return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
+    data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
+}
+
 function turnOutcome(turn) {
   const status = String(turn?.status ?? 'completed')
   const _meta = historyCanRevert ? { guguRevert: { before: String(turn.id) } } : undefined
   // The bridge stopped this turn because the address refused the key (#3939): it failed, nobody cancelled it.
   const keyRefusal = activeCycle?.turnId === String(turn?.id ?? '') ? activeCycle.keyRefusal : undefined
-  if (status === 'interrupted' && keyRefusal) {
-    // A retry notice's `message` is Codex's own "Reconnecting... 1/5"; the refusal itself is in `additionalDetails`.
-    const said = typeof keyRefusal.additionalDetails === 'string' && keyRefusal.additionalDetails.trim()
-      ? keyRefusal.additionalDetails : String(keyRefusal.message ?? 'local Codex turn failed')
-    return { stopReason: 'error', ...(_meta ? { _meta } : {}), error: { code: -32603, message: said,
-      data: withCodexHttpStatus({ message: said, codexErrorInfo: keyRefusal.codexErrorInfo }) } }
-  }
-  if (status === 'interrupted') return { stopReason: 'cancelled', ...(_meta ? { _meta } : {}) }
+  if (status === 'interrupted') return interruptedTurnOutcome(keyRefusal, _meta)
   // A turn ends as Codex says it did. Whether its reply was delivered is the delivery's fact (the message_send row
   // shows its own failure), never the turn's outcome (turn-identity contract C6).
   if (status === 'completed') return { stopReason: 'end_turn', ...(_meta ? { _meta } : {}) }
