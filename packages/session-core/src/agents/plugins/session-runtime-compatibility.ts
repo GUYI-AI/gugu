@@ -306,8 +306,7 @@ function probeEnvPath(input: { env?: Record<string, string> }): string | null {
   return input.env?.PATH ?? null;
 }
 
-/** Probe only a descriptor-declared surface and return the runtime used to launch it. */
-export async function resolveSessionRuntimeCompatible(input: {
+type SessionRuntimeInput = {
   providerId: string;
   surface: HarnessSessionSurface;
   descriptor: SessionBundleDescriptor;
@@ -341,7 +340,10 @@ export async function resolveSessionRuntimeCompatible(input: {
    * 启动被它的属主放弃(停止 / 删除)时,由这个信号收掉仍在跑的探针。
    */
   signal?: AbortSignal;
-}): Promise<SessionRuntimeResolution> {
+};
+
+/** Probe only a descriptor-declared surface and return the runtime used to launch it. */
+export async function resolveSessionRuntimeCompatible(input: SessionRuntimeInput): Promise<SessionRuntimeResolution> {
   assertSessionSurfaceDeclared(input);
   const requirement = input.descriptor.runtimeCompatibility?.[input.surface];
   if (Array.isArray(requirement)) {
@@ -355,71 +357,17 @@ export async function resolveSessionRuntimeCompatible(input: {
     }
     return result;
   }
-  const measuredRequirement = requiredExactRuntimeCompatibility(input.descriptor, input.surface);
-  if (!requirement) {
-    if (measuredRequirement) {
-      throw new SessionRuntimeCompatibilityError({
-        code: 'runtime-compatibility-missing',
-        providerId: input.providerId,
-        surface: input.surface,
-        installedVersion: null,
-      });
-    }
-    return { executable: input.executable, harnessVersion: null };
-  }
-  if (measuredRequirement && !matchesRuntimeCompatibility(requirement, measuredRequirement)) {
-    throw new SessionRuntimeCompatibilityError({
-      code: 'runtime-version-unsupported', providerId: input.providerId, surface: input.surface,
-      installedVersion: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
-      supportedFloor: measuredRequirement.supportedFloor,
-      runtime: requirement.runtime,
-    });
-  }
+  if (!checkRuntimeRequirement(input, requirement)) return { executable: input.executable, harnessVersion: null };
 
-  // 经 node 起的家,交给 node 的必须是 JS 入口(#6390):Windows 上托管入口是 `.cmd` 壳,POSIX 上是咕咕自己的
-  // sh 启动器,`node <壳>` 都是第一行就 SyntaxError。沿壳读出真入口,读不出就在这里响亮失败。
-  // 只在本机执行上下文做:SSH 宿主的平台与文件系统都不是这一边的。
-  const platform = input.platform ?? process.platform;
-  const readsShim = requirement.runtime === 'node' && input.executionContext.supportsLocalSpawn;
-  // Both managed launchers can pin the Node they were installed with. Probe the same interpreter that the launcher uses.
-  const launcher = readsShim && platform === 'win32'
-    ? input.windowsShimReader
-      ? resolveWindowsNodeScriptLaunch(input.executable, { platform, reader: input.windowsShimReader })
-      : null
-    : readsShim && input.windowsShimReader
-      ? resolvePosixNodeScriptEntry(input.executable, input.windowsShimReader)
-      : undefined;
-  const executable = launcher === undefined ? input.executable : launcher?.entry;
-  if (!executable) {
-    throw new SessionRuntimeCompatibilityError({
-      code: 'runtime-entry-unresolved', providerId: input.providerId, surface: input.surface,
-      installedVersion: null,
-      runtime: requirement.runtime,
-      executable: input.executable,
-    });
-  }
-
-  const launcherNode = launcher?.node;
-  const pinnedNode = launcherNode && !/^node(?:\.exe)?$/i.test(launcherNode) ? launcherNode : undefined;
+  const { platform, executable, launcherNode, pinnedNode } = resolveRuntimeLauncher(input, requirement);
   const runtimeExecutable = requirement.runtime === 'node'
     ? input.runtimeExecutable ?? pinnedNode ?? await resolveCommandPath(
       launcherNode ?? 'node', input.executionContext, platform === 'win32' ? 'windows' : undefined, input.env
     )
     : input.executable;
-  if (!runtimeExecutable) {
-    throw new SessionRuntimeCompatibilityError({
-      code: requirement.runtime === 'node' ? 'runtime-node-not-found' : 'runtime-version-probe-failed',
-      providerId: input.providerId, surface: input.surface,
-      installedVersion: null,
-      supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
-      supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
-      runtime: requirement.runtime,
-    });
-  }
+  checkRuntimeExecutable(runtimeExecutable, input, requirement);
 
-  const probeExecutable = requirement.runtime === 'node' ? runtimeExecutable : input.executable;
-  const stamp = input.fileStamp?.(probeExecutable) ?? null;
-  const probeKey = `${runtimeExecutable} ${requirement.versionArgs.join(' ')}${stamp ? ` @${stamp}` : ''}`;
+  const { probeExecutable, stamp, probeKey } = versionProbeIdentity(input, requirement, runtimeExecutable);
   const cached = cachedVersionReading(input.executionContext, probeKey);
   if (cached) return versionGate(cached, requirement, input, executable, runtimeExecutable);
 
@@ -461,33 +409,132 @@ export async function resolveSessionRuntimeCompatible(input: {
     );
     output = `${result.stdout}\n${result.stderr}`.trim();
   } catch (cause) {
-    const failed = cause as { code?: unknown; spawnErrorCode?: unknown; stdout?: unknown; stderr?: unknown };
-    const printed = [failed.stderr, failed.stdout]
-      .map((part) => (typeof part === 'string' ? part : '')).join('\n');
-    // 被启动属主放弃 ≠ 这份二进制有问题:如实说「取消时 `--version` 已经跑了多久还没退出」,
-    // ❌ 说成「found unknown, update it」(那会把用户支去升级一个没毛病的东西)。
-    const cancelled = input.signal?.aborted === true;
+    throw versionProbeFailure(cause, input, requirement, probeExecutable, probeArgs, probeStartedAt);
+  }
+
+  return finishVersionProbe(input, requirement, { executable, runtimeExecutable, probeExecutable, probeArgs, probeKey, stamp }, output);
+}
+
+function checkRuntimeRequirement(input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility | undefined): requirement is SessionRuntimeCompatibility {
+  const measuredRequirement = requiredExactRuntimeCompatibility(input.descriptor, input.surface);
+  if (!requirement) {
+    if (measuredRequirement) {
+      throw new SessionRuntimeCompatibilityError({
+        code: 'runtime-compatibility-missing',
+        providerId: input.providerId,
+        surface: input.surface,
+        installedVersion: null,
+      });
+    }
+    return false;
+  }
+  if (measuredRequirement && !matchesRuntimeCompatibility(requirement, measuredRequirement)) {
     throw new SessionRuntimeCompatibilityError({
-      code: cancelled ? 'runtime-version-probe-cancelled' : 'runtime-version-probe-failed',
+      code: 'runtime-version-unsupported', providerId: input.providerId, surface: input.surface,
+      installedVersion: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
+      supportedFloor: measuredRequirement.supportedFloor,
+      runtime: requirement.runtime,
+    });
+  }
+  return true;
+}
+
+function resolveRuntimeLauncher(input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility) {
+  // 经 node 起的家,交给 node 的必须是 JS 入口(#6390):Windows 上托管入口是 `.cmd` 壳,POSIX 上是咕咕自己的
+  // sh 启动器,`node <壳>` 都是第一行就 SyntaxError。沿壳读出真入口,读不出就在这里响亮失败。
+  // 只在本机执行上下文做:SSH 宿主的平台与文件系统都不是这一边的。
+  const platform = input.platform ?? process.platform;
+  const readsShim = requirement.runtime === 'node' && input.executionContext.supportsLocalSpawn;
+  // Both managed launchers can pin the Node they were installed with. Probe the same interpreter that the launcher uses.
+  const launcher = readsShim && platform === 'win32'
+    ? input.windowsShimReader
+      ? resolveWindowsNodeScriptLaunch(input.executable, { platform, reader: input.windowsShimReader })
+      : null
+    : readsShim && input.windowsShimReader
+      ? resolvePosixNodeScriptEntry(input.executable, input.windowsShimReader)
+      : undefined;
+  const executable = launcher === undefined ? input.executable : launcher?.entry;
+  if (!executable) {
+    throw new SessionRuntimeCompatibilityError({
+      code: 'runtime-entry-unresolved', providerId: input.providerId, surface: input.surface,
+      installedVersion: null,
+      runtime: requirement.runtime,
+      executable: input.executable,
+    });
+  }
+
+  const launcherNode = launcher?.node;
+  const pinnedNode = launcherNode && !/^node(?:\.exe)?$/i.test(launcherNode) ? launcherNode : undefined;
+  return { platform, executable, launcherNode, pinnedNode };
+}
+
+function checkRuntimeExecutable(
+  runtimeExecutable: string | null | undefined, input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility,
+): asserts runtimeExecutable is string {
+  if (!runtimeExecutable) {
+    throw new SessionRuntimeCompatibilityError({
+      code: requirement.runtime === 'node' ? 'runtime-node-not-found' : 'runtime-version-probe-failed',
       providerId: input.providerId, surface: input.surface,
       installedVersion: null,
       supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
       supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
       runtime: requirement.runtime,
-      probe: {
-        executable: probeExecutable,
-        args: probeArgs,
-        output: printed.trim() ? summarizeProbeOutput(printed) : null,
-        failure: cancelled
-          ? `still running after ${((Date.now() - probeStartedAt) / 1000).toFixed(1)}s when the start was cancelled`
-          : cause instanceof Error ? cause.message.split('\n')[0] : String(cause),
-        errno: systemErrorName(failed),
-        pathEnv: probeEnvPath(input),
-      },
-      cause,
     });
   }
+}
 
+function versionProbeIdentity(input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility, runtimeExecutable: string) {
+  const probeExecutable = requirement.runtime === 'node' ? runtimeExecutable : input.executable;
+  const stamp = input.fileStamp?.(probeExecutable) ?? null;
+  const probeKey = `${runtimeExecutable} ${requirement.versionArgs.join(' ')}${stamp ? ` @${stamp}` : ''}`;
+  return { probeExecutable, stamp, probeKey };
+}
+
+function versionProbeFailure(
+  cause: unknown, input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility,
+  probeExecutable: string, probeArgs: string[], probeStartedAt: number,
+): SessionRuntimeCompatibilityError {
+  const failed = cause as { code?: unknown; spawnErrorCode?: unknown; stdout?: unknown; stderr?: unknown };
+  const printed = [failed.stderr, failed.stdout]
+    .map((part) => (typeof part === 'string' ? part : '')).join('\n');
+  // 被启动属主放弃 ≠ 这份二进制有问题:如实说「取消时 `--version` 已经跑了多久还没退出」,
+  // ❌ 说成「found unknown, update it」(那会把用户支去升级一个没毛病的东西)。
+  const cancelled = input.signal?.aborted === true;
+  return new SessionRuntimeCompatibilityError({
+    code: cancelled ? 'runtime-version-probe-cancelled' : 'runtime-version-probe-failed',
+    providerId: input.providerId, surface: input.surface,
+    installedVersion: null,
+    supportedFloor: requirement.kind === 'semver-supported-floor' ? requirement.supportedFloor : null,
+    supportedRanges: requirement.kind === 'semver-supported-ranges' ? requirement.supportedRanges : null,
+    runtime: requirement.runtime,
+    probe: {
+      executable: probeExecutable,
+      args: probeArgs,
+      output: printed.trim() ? summarizeProbeOutput(printed) : null,
+      failure: cancelled
+        ? `still running after ${((Date.now() - probeStartedAt) / 1000).toFixed(1)}s when the start was cancelled`
+        : cause instanceof Error ? cause.message.split('\n')[0] : String(cause),
+      errno: systemErrorName(failed),
+      pathEnv: probeEnvPath(input),
+    },
+    cause,
+  });
+}
+
+type VersionProbeTarget = {
+  executable: string;
+  runtimeExecutable: string;
+  probeExecutable: string;
+  probeArgs: string[];
+  probeKey: string;
+  stamp: string | null;
+};
+
+function finishVersionProbe(
+  input: SessionRuntimeInput, requirement: SessionRuntimeCompatibility,
+  { executable, runtimeExecutable, probeExecutable, probeArgs, probeKey, stamp }: VersionProbeTarget,
+  output: string,
+): SessionRuntimeResolution {
   const probe: RuntimeVersionProbeRecord = {
     executable: probeExecutable,
     args: probeArgs,

@@ -233,6 +233,32 @@ async function applyInitialModel(
   });
 }
 
+function ownRecordedModelTarget(
+  record: SessionRecord,
+  input: AcpStartInput,
+): { kind: 'assert'; requested: string; wireValue: string } | { kind: 'already-running' } | null {
+  if (!input.model) return null;
+  // #2507 API Key connections name their model in the spawn environment. Whether the process then runs it is the
+  // provider's to report: agy acp 1.5.12 lists the gateway's whole catalog and defaults to its first entry. So the
+  // live model option decides — the option whose id or name is the connection's model is asserted by the
+  // provider's own id (agy uses placeholder ids), or is already running. No such option = the provider spells ids
+  // its own way (qwen `$runtime|openai|<name>(openai)`) and the environment is all there is: setting the bare name
+  // would only be refused and raise a false "model unavailable".
+  const customModel = input.runContext?.customModel;
+  if (customModel?.model === input.model) {
+    const options = record.cell.config.modelOptions;
+    // A resumed session can report the previous provider with the same display name.
+    const wireValue = customModel.runtimeOption
+      ?? options?.available.find((option) => option.id === input.model || option.name === input.model)?.id;
+    if (!wireValue) return null;
+    if (options?.selected === wireValue) return { kind: 'already-running' };
+    return { kind: 'assert', requested: input.model, wireValue };
+  }
+  // The setup request may already have carried it (`initialConfigMeta`): nothing to send then.
+  if (record.cell.config.modelOptions?.selected === input.model) return { kind: 'already-running' };
+  return { kind: 'assert', requested: input.model, wireValue: input.model };
+}
+
 /**
  * 会话记录要这条会话跑的那个模型,以及**这一次**要不要、用什么值去断言它。见 `applyInitialModel` 抬头。
  *
@@ -256,28 +282,7 @@ function recordedModelTarget(
     });
   }
   // 自己的模型:只有这一步把它落进会话 —— 新会话与续接一律断言(spawn 不带它)。
-  if (!platformModel) {
-    if (!input.model) return null;
-    // #2507 API Key connections name their model in the spawn environment. Whether the process then runs it is the
-    // provider's to report: agy acp 1.5.12 lists the gateway's whole catalog and defaults to its first entry. So the
-    // live model option decides — the option whose id or name is the connection's model is asserted by the
-    // provider's own id (agy uses placeholder ids), or is already running. No such option = the provider spells ids
-    // its own way (qwen `$runtime|openai|<name>(openai)`) and the environment is all there is: setting the bare name
-    // would only be refused and raise a false "model unavailable".
-    const customModel = input.runContext?.customModel;
-    if (customModel?.model === input.model) {
-      const options = record.cell.config.modelOptions;
-      // A resumed session can report the previous provider with the same display name.
-      const wireValue = customModel.runtimeOption
-        ?? options?.available.find((option) => option.id === input.model || option.name === input.model)?.id;
-      if (!wireValue) return null;
-      if (options?.selected === wireValue) return { kind: 'already-running' };
-      return { kind: 'assert', requested: input.model, wireValue };
-    }
-    // The setup request may already have carried it (`initialConfigMeta`): nothing to send then.
-    if (record.cell.config.modelOptions?.selected === input.model) return { kind: 'already-running' };
-    return { kind: 'assert', requested: input.model, wireValue: input.model };
-  }
+  if (!platformModel) return ownRecordedModelTarget(record, input);
   // 平台模型:spawn 的注入已经带着它,只有续接一条带会话记忆的 provider 会话时才可能被顶掉。
   if (origin === 'new-session') return null;
   const declared = deps.agentHost.get(input.providerId)?.capabilities.acp.liveSettings?.model;

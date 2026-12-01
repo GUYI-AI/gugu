@@ -151,10 +151,12 @@ function pageFacts(turns: readonly TranscriptTurn[]): PageFacts {
   return { agents, ended };
 }
 
+type EnumerableFields<Value> = { [Key in keyof Value]: Value[Key] };
+
 /** A call with nothing but what orders, counts and times it. `row`: it is drawn when its fold opens, so it is marked. */
-function stubOf(node: ToolNode, limit: number, row: boolean, facts?: PageFacts): ToolNode {
+function stubOf(node: EnumerableFields<ToolNode>, limit: number, row: boolean, facts?: PageFacts): ToolNode {
   const stub: Record<string, unknown> = { title: '' };
-  for (const [field, value] of Object.entries(node)) {
+  for (const [field, value] of Object.entries<unknown>(node)) {
     if (STUB_STRINGS.has(field) || typeof value === 'number' || typeof value === 'boolean') stub[field] = value;
   }
   if (row) stub.held = true;

@@ -23,14 +23,18 @@ export function initialConfigMeta(deps: SetupRequestDeps, input: AcpStartInput, 
   if (modeId && live?.permission?.channel === 'acp-config-option' && live.permission.configId) {
     entries.push({ configId: live.permission.configId, value: modeId });
   }
-  const custom = input.runContext?.customModel;
-  const model = !input.platformModel && input.model
-    ? (custom?.model === input.model ? custom.runtimeOption : input.model)
-    : undefined;
+  const model = initialConfigModel(input);
   if (model && live?.model?.channel === 'acp-config-option' && live.model.configId) {
     entries.push({ configId: live.model.configId, value: model });
   }
   return entries.length > 0 ? { [INITIAL_CONFIG_OPTIONS_META]: entries } : undefined;
+}
+
+function initialConfigModel(input: AcpStartInput): string | undefined {
+  const custom = input.runContext?.customModel;
+  return !input.platformModel && input.model
+    ? (custom?.model === input.model ? custom.runtimeOption : input.model)
+    : undefined;
 }
 
 /** 与启动这一家时同一份 env(含托管配置根的 env),插件按它找自己的目录与存档。 */

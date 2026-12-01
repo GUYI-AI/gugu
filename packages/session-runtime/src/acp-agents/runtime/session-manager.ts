@@ -209,20 +209,7 @@ export class SessionManager implements InboundRouter {
     const operation = (invalidation
       ? invalidation.then(() => this.startUncoordinated(startInput))
       : this.startUncoordinated(startInput)
-    ).then((result) => {
-      if (result.success) {
-        if (lostRecord) this.disposeLostRecord(lostRecord);
-      } else if (lostRecord) {
-        // A failed reconnect must remain an actionable lost state, with its original cause and
-        // transcript still available for the next explicit attempt.
-        this.restoreLostRecord(lostRecord);
-      } else {
-        // 等这次启动的人拿到的,与摘要里写的是同一句「卡在哪一步、等了多久」。
-        const message = this.settleFailedStart(startInput, result.error);
-        if (message !== null) return { ...result, error: { ...result.error, message } };
-      }
-      return result;
-    }, (error: unknown) => {
+    ).then((result) => this.settleStartResult(startInput, lostRecord, result), (error: unknown) => {
       if (lostRecord) this.restoreLostRecord(lostRecord);
       else this.settleFailedStart(startInput, acpErr.initializeFailed(toSerializedError(error)).error);
       throw error;
@@ -239,6 +226,25 @@ export class SessionManager implements InboundRouter {
     };
     void operation.then(clear, clear);
     return operation;
+  }
+
+  private settleStartResult(
+    input: AcpStartInput,
+    lostRecord: Extract<SessionRecord, { phase: 'lost' }> | undefined,
+    result: Result<{ providerSessionId: string }, AcpStartSessionError>,
+  ): Result<{ providerSessionId: string }, AcpStartSessionError> {
+    if (result.success) {
+      if (lostRecord) this.disposeLostRecord(lostRecord);
+    } else if (lostRecord) {
+      // A failed reconnect must remain an actionable lost state, with its original cause and
+      // transcript still available for the next explicit attempt.
+      this.restoreLostRecord(lostRecord);
+    } else {
+      // 等这次启动的人拿到的,与摘要里写的是同一句「卡在哪一步、等了多久」。
+      const message = this.settleFailedStart(input, result.error);
+      if (message !== null) return { ...result, error: { ...result.error, message } };
+    }
+    return result;
   }
 
   /**
@@ -2043,23 +2049,14 @@ export class SessionManager implements InboundRouter {
       lifecycle: state.lifecycle,
       ...(this.cells.get(input.sessionId)?.closing ? { closing: true } : {}),
       isGenerating: state.isGenerating,
-      retrying: cell?.sessionState.retrying ?? null,
-      lastStopReason: cell?.sessionState.lastStopReason ?? null,
-      lastTurnOutcome: cell?.sessionState.lastTurnOutcome ?? 'none',
-      lastTurnError: cell?.lastTurnError ?? null,
+      ...this.turnOutcomeForSummary(cell),
       pendingPermissionCount: state.pendingPermissionCount ?? state.pendingPermissions?.length ?? 0,
       // 起动 / 起不来的占位摘要没有 cell、也就没有任何待决请求(`pendingPermissionCount: 0`)。
       pendingPermissionWaits: pendingPermissionWaits(state.pendingPermissions ?? []),
       backgroundAgentCount: state.backgroundAgentCount,
       backgroundCommandCount: state.backgroundCommandCount,
       queuedPromptCount: state.queuedPromptCount ?? state.queuedPrompts?.length ?? 0,
-      contextTokens: cell?.usage?.contextUsed ?? null,
-      contextSize: cell?.usage?.contextSize ?? null,
-      contextModelId: cell?.usageModelId ?? null,
-      modelId: cell?.config.modelOptions?.selected ?? null,
-      rateLimit: cell?.usage?.rateLimit ?? null,
-      title: cell?.transcript.title ?? null,
-      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath } : {}),
+      ...this.cellDetailsForSummary(cell),
       recentActions: recent.actions,
       lastActionAt: recent.lastActionAt,
       failure: cell?.sessionState.failure ?? state.failure ?? null,
@@ -2072,6 +2069,27 @@ export class SessionManager implements InboundRouter {
     this.sessionsList.states.list.produce((draft) => {
       draft[input.sessionId] = summary;
     });
+  }
+
+  private turnOutcomeForSummary(cell: SessionCell | null): Pick<SessionSummary, 'retrying' | 'lastStopReason' | 'lastTurnOutcome' | 'lastTurnError'> {
+    return {
+      retrying: cell?.sessionState.retrying ?? null,
+      lastStopReason: cell?.sessionState.lastStopReason ?? null,
+      lastTurnOutcome: cell?.sessionState.lastTurnOutcome ?? 'none',
+      lastTurnError: cell?.lastTurnError ?? null,
+    };
+  }
+
+  private cellDetailsForSummary(cell: SessionCell | null) {
+    return {
+      contextTokens: cell?.usage?.contextUsed ?? null,
+      contextSize: cell?.usage?.contextSize ?? null,
+      contextModelId: cell?.usageModelId ?? null,
+      modelId: cell?.config.modelOptions?.selected ?? null,
+      rateLimit: cell?.usage?.rateLimit ?? null,
+      title: cell?.transcript.title ?? null,
+      ...(cell?.transcriptPath ? { transcriptPath: cell.transcriptPath } : {}),
+    };
   }
 
   private recentActionsForSummary(

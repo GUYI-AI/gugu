@@ -89,6 +89,7 @@ export interface AcpChatHistory {
 }
 
 type ConfigDimension = 'model' | 'effort' | 'fast';
+type IdleAgentState = Extract<NormalizedEvent, { kind: 'agent_state'; state: 'idle' }>;
 type EndWorkOptions = { dequeueQueuedPrompt?: boolean; foreground?: TranscriptTurn['foreground']; result?: PromptResult };
 
 export class SessionCell {
@@ -604,46 +605,20 @@ export class SessionCell {
       return;
     }
     if (event.kind === 'prompt_result') {
-      this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
-      const request = this.requests.get(event.requestId);
-      if (event.error && request) this.promptEchoes.settle(request, event.error);
-      if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
-      const dequeueAfterFailure = this.dequeueAfterFailure;
-      if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
-      if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
-        // A refused token needs the next foreground/token boundary, not another immediate steer.
-        const { queueTiming: _timing, ...retry } = request.prompt;
-        const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
-        if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
-      }
-      if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
-        && this.machine.phase.kind === 'ready') {
-        const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
-        this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
-      }
-      if (event.error && request && !request.dispatched) {
-        request.completion.resolve(this.failedPrompt(event.error, event.requestId));
-        this.requests.delete(event.requestId);
-        if (dequeueAfterFailure) this.releaseDispatch();
-      }
+      this.pushPromptResult(event);
       return;
     }
+    this.pushTranscriptEvent(event, submitted);
+  }
+
+  private pushTranscriptEvent(event: NormalizedEvent, submitted: boolean): void {
     if (this.replayingHistory && !this.foldingReplay) {
       this.replayedEvents.push(event);
       return;
     }
-    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
-    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
-    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
-      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
-      if (!resolved) return;
-      event = resolved;
-      // Multiple inserted user messages can belong to the same foreground cycle.
-      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
-    }
+    const prepared = this.prepareTranscriptEvent(event, submitted);
+    if (!prepared) return;
+    event = prepared;
     if (
       this.deps.sessionModes === 'none'
       && (event.kind === 'modes_state' || event.kind === 'mode_selected')
@@ -651,25 +626,8 @@ export class SessionCell {
       return;
     }
 
-    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return;
-    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
-      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
-        sessionId: this.sessionId,
-        providerId: this.deps.providerId,
-        refusal: this.credentialRefusal,
-        text: event.text,
-      });
-      return;
-    }
-    this.trackSubagentSession(event);
-    if (!this.replayingHistory && event.kind === 'tool_call') {
-      this.pendingNativeSteers = this.pendingNativeSteers.filter(
-        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
-      );
-    }
-    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
-      this.turnHadAgentOutput = true;
-    }
+    if (this.ignoreProviderFailureText(event)) return;
+    this.updateTranscriptActivity(event);
 
     // 不自报状态的家:请求已答复之后到的内容只能是上一段的尾巴(#6191)。自报的家开工会先报 running。
     const updatesExistingEntity = this.transcript.hasEntity(event);
@@ -686,6 +644,81 @@ export class SessionCell {
       return;
     }
 
+    this.commitTranscriptEvent(event);
+  }
+
+  private pushPromptResult(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>): void {
+    this.applyReceiptMetadata(event.requestId, event._meta, event.userMessageId);
+    const request = this.requests.get(event.requestId);
+    if (event.error && request) this.promptEchoes.settle(request, event.error);
+    if (this.promptEchoes.admissionClosed) this.dequeueAfterFailure = false;
+    const dequeueAfterFailure = this.dequeueAfterFailure;
+    if (event.error) this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, requestId: event.requestId, cause: event.error });
+    this.requeueTokenBoundaryPrompt(event, request);
+    if (event.error && request && !request.steered && request.cycle === this.activeTurnCompletion
+      && this.machine.phase.kind === 'ready') {
+      const classified = classifyTurnFailure({ at: 'prompt', cause: event.error,
+        hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+        credentialRefusal: this.credentialRefusal });
+      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
+      this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
+    }
+    if (event.error && request && !request.dispatched) {
+      request.completion.resolve(this.failedPrompt(event.error, event.requestId));
+      this.requests.delete(event.requestId);
+      if (dequeueAfterFailure) this.releaseDispatch();
+    }
+  }
+
+  private requeueTokenBoundaryPrompt(event: Extract<NormalizedEvent, { kind: 'prompt_result' }>, request: PromptRequest | undefined): void {
+    if (request?.prompt.origin === 'communication' && event.error && isInvalidToken(event.error)) {
+      // A refused token needs the next foreground/token boundary, not another immediate steer.
+      const { queueTiming: _timing, ...retry } = request.prompt;
+      const queued = this.dispatch({ type: 'QueuePrompt', prompt: retry, retainIdentity: true });
+      if (queued.success && !request.steered) this.requeuedAfterTokenBoundary = true;
+    }
+  }
+
+  private prepareTranscriptEvent(event: NormalizedEvent, submitted: boolean): NormalizedEvent | null {
+    // #3005 A compaction inside our own idle `/compact` cycle is not the person's `/compact`: say it ran while they were away.
+    if (!this.replayingHistory && this.compacting && event.kind === 'compaction') event = { ...event, trigger: 'idle' };
+    if (!this.replayingHistory && event.kind === 'message' && event.role === 'user') {
+      const resolved = submitted ? event : this.promptEchoes.receive(event, this.transcript, !!this.transcript.activeTurn && !!this.activeTurnCompletion);
+      if (!resolved) return null;
+      event = resolved;
+      // Multiple inserted user messages can belong to the same foreground cycle.
+      if (this.transcript.activeTurn && this.activeTurnCompletion) event = { ...event, steering: true };
+    }
+    return event;
+  }
+
+  private ignoreProviderFailureText(event: NormalizedEvent): boolean {
+    if (!this.replayingHistory && this.takeProviderFailureMessage(event)) return true;
+    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
+      this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
+        sessionId: this.sessionId,
+        providerId: this.deps.providerId,
+        refusal: this.credentialRefusal,
+        text: event.text,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  private updateTranscriptActivity(event: NormalizedEvent): void {
+    this.trackSubagentSession(event);
+    if (!this.replayingHistory && event.kind === 'tool_call') {
+      this.pendingNativeSteers = this.pendingNativeSteers.filter(
+        (entry) => entry.toolsAtAdmission.has(event.toolCallId)
+      );
+    }
+    if (event.kind === 'message' ? event.role === 'assistant' : this.isTranscriptEvent(event)) {
+      this.turnHadAgentOutput = true;
+    }
+  }
+
+  private commitTranscriptEvent(event: NormalizedEvent): void {
     // 什么都没在跑时,开着的轮只可能是懒开的(后台命令「跑完了」那一行):notice 归进去,一起落定。
     // 没有请求在飞也是事实:自报状态的家发出一句到它报 running 之间,别把那一组提前收口。
     const nothingRunning = this.machine.phase.kind === 'ready' && this.activeTurnCompletion === null;
@@ -1621,37 +1654,14 @@ export class SessionCell {
       }
       return;
     }
+    this.onAgentIdle(event);
+  }
+
+  private onAgentIdle(event: IdleAgentState): void {
     const cycle = this.activeTurnCompletion;
     const finish = (point: AcpRevertPoint | null = null) => {
       if (this.activeTurnCompletion !== cycle) return;
-      // A turn that made no point of its own may report the newest one, which an earlier message already carries.
-      if (point && point.before !== this.transcript.lastRevertAnchor()) {
-        this.transcript.setActiveRevertAnchor(point.before, point.files === true);
-        // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
-        // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
-        const prompts = this.deps.revert?.pointIsPrompt
-          ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
-        if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
-      }
-      this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
-        stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
-      if (event.error || event.stopReason === 'error') {
-        // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
-        // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
-        const requeued = this.requeuedAfterTokenBoundary;
-        const classified = classifyTurnFailure({ at: 'prompt',
-          cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
-          hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-          credentialRefusal: this.credentialRefusal });
-        if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
-        if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
-          ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
-      } else {
-        const reason = event.stopReason;
-        this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
-          || reason === 'max_tokens' || reason === 'max_turn_requests'
-          ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
-      }
+      this.settleAgentIdle(event, point);
     };
     // The turn settles once its revert point is known, so the point lands on this turn's own user message.
     // A lookup that fails or does not answer in time only means this turn has no revert entry.
@@ -1672,6 +1682,41 @@ export class SessionCell {
       && !this.turnHadAgentOutput && !this.providerTurnFailure && !this.providerStderrFailure) {
       void new Promise(resolve => setTimeout(resolve, STDERR_FAILURE_GRACE_MS)).then(settle);
     } else settle();
+  }
+
+  private settleAgentIdle(event: IdleAgentState, point: AcpRevertPoint | null): void {
+    // A turn that made no point of its own may report the newest one, which an earlier message already carries.
+    if (point && point.before !== this.transcript.lastRevertAnchor()) {
+      this.transcript.setActiveRevertAnchor(point.before, point.files === true);
+      // A point that is the id of the prompt that opened the turn (`pointIsPrompt`) names that message, learned only
+      // now: the commit that follows keeps it with the turn's receipts. A turn holding several prompts cannot tell whose.
+      const prompts = this.deps.revert?.pointIsPrompt
+        ? this.transcript.activeTurn?.items.filter(item => item.kind === 'message' && item.role === 'user') ?? [] : [];
+      if (prompts.length === 1) this.transcript.setNativeMessageId(prompts[0]!.id, point.before);
+    }
+    this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId,
+      stopReason: event.stopReason, ...(event.error ? { error: toSerializedError(Object.assign(new Error(event.error.message), event.error)) } : {}) });
+    if (event.error || event.stopReason === 'error') {
+      this.settleFailedAgentIdle(event);
+    } else {
+      const reason = event.stopReason;
+      this.endWork(reason === 'end_turn' || reason === 'cancelled' || reason === 'refusal'
+        || reason === 'max_tokens' || reason === 'max_turn_requests'
+        ? this.settledOutcome(reason) : { kind: 'done', reason: 'cycle_end' }, { foreground: event });
+    }
+  }
+
+  private settleFailedAgentIdle(event: IdleAgentState): void {
+    // A delivery the provider refused at its token boundary is kept for the next turn (`requeuedAfterTokenBoundary`):
+    // that is the delivery's fact, handed to whoever sent it. The turn still ended as it ended (turn-identity C6).
+    const requeued = this.requeuedAfterTokenBoundary;
+    const classified = classifyTurnFailure({ at: 'prompt',
+      cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
+      hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
+      credentialRefusal: this.credentialRefusal });
+    if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
+    if (this.endWork(classified.outcome, { foreground: event, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
+      ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
   }
 
   private applyReceiptMetadata(requestId: string, meta: SessionPromptReceipt['_meta'], nativeMessageId?: string): void {
@@ -1833,48 +1878,15 @@ export class SessionCell {
             if (effect.cancelled) this.permissions.cancel(effect.requestId);
             break;
           case 'closed':
-            this.deps.callbacks?.onClosed?.(effect.exitCode);
-            break;
           case 'agentEvent':
-            this.deps.callbacks?.onAgentEvent?.(effect.phase);
+            this.notifyLifecycleEffect(effect);
             break;
           case 'settleAgents':
             this.settleRunningAgents(effect.scope, effect.status);
             break;
-          case 'sendPrompt': {
-            const outgoing = this.composeQueuedBatch(effect.sources);
-            void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
-              // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
-              // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
-              // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
-              // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
-              // 不是有读数的路径 —— 它红不了,别把它当判据。
-              if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
-                // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
-                // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
-                // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
-                // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
-                // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
-                // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
-                this.deps.logger.error(
-                  'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
-                  {
-                    sessionId: this.sessionId,
-                    promptIds: effect.sources.map((prompt) => prompt.id),
-                    error: result.success
-                      ? new Error('queued send was re-queued instead of starting a turn')
-                      : result.error,
-                  }
-                );
-              } else if (result.data.requeuedAfterTokenBoundary) {
-                this.deps.logger.warn(
-                  'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
-                  { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
-                );
-              }
-            });
+          case 'sendPrompt':
+            this.sendQueuedPromptEffect(effect);
             break;
-          }
           case 'promptSteered':
             // 标记性 effect:发送由发起这次 dispatch 的 sendPromptInternal 同步接手(与 started 判定
             // 同型),这里不做事 —— 在这儿再发一次就是双投。
@@ -1890,6 +1902,45 @@ export class SessionCell {
       this.interpretingEffects = false;
     }
     if (stateChanged) this.deps.callbacks?.onSessionStateChanged?.();
+  }
+
+  private notifyLifecycleEffect(effect: Extract<Effect, { type: 'closed' | 'agentEvent' }>): void {
+    if (effect.type === 'closed') this.deps.callbacks?.onClosed?.(effect.exitCode);
+    else this.deps.callbacks?.onAgentEvent?.(effect.phase);
+  }
+
+  private sendQueuedPromptEffect(effect: Extract<Effect, { type: 'sendPrompt' }>): void {
+    const outgoing = this.composeQueuedBatch(effect.sources);
+    void this.sendQueuedPromptAfterSettings(outgoing).then((result) => {
+      // 出队发送必须**真的开轮**。`queued: true` 说明 decide 又把它排了回去 —— 而排回去的
+      // 是**合并后的那一段**、只带队首一个 id:N 条各自可编辑的条目会静默塌成一条,另外
+      // 那几个 id 凭空消失。所以它与 provider 拒绝走同一条路:按 sources 原样放回队首。
+      // ⚠️ 当前宿主回调下构造不出这个时序(没有可触发的重入点),这一格是防静默丢失的闸,
+      // 不是有读数的路径 —— 它红不了,别把它当判据。
+      if (!result.success || (result.data.queued && !result.data.requeuedAfterTokenBoundary)) {
+        // 失败**不回队列**(#4660)。可见性已经有了,不需要队列兼职当错误显示器:
+        // 这一批的正文在**发出去之前**就作为 user 消息进了 transcript(见 sendPromptInternal),
+        // 而失败会把那一轮结算成 `{kind:'error', reason:'prompt_failed'}` ⇒ 用户看得见
+        // 「这条发过、失败了」。旧做法再把它塞回队列,反而让同一批同时显示成「待发」——
+        // 那是**假的待发**,而且没有任何事件会再来抽干它(滞留)。
+        // ⚠️ 发送方(另一个 agent)侧的可见性仍然缺,那是 #4493 的另一半,不在本次范围内。
+        this.deps.logger.error(
+          'SessionCell: queued prompt send failed; not re-queued (turn settles as errored)',
+          {
+            sessionId: this.sessionId,
+            promptIds: effect.sources.map((prompt) => prompt.id),
+            error: result.success
+              ? new Error('queued send was re-queued instead of starting a turn')
+              : result.error,
+          }
+        );
+      } else if (result.data.requeuedAfterTokenBoundary) {
+        this.deps.logger.warn(
+          'SessionCell: queued communication prompt hit provider token boundary; retained for the next turn',
+          { sessionId: this.sessionId, promptIds: effect.sources.map((prompt) => prompt.id) },
+        );
+      }
+    });
   }
 
   /**

@@ -19,46 +19,64 @@ import type { SessionPatch } from '../acp/session-protocol';
  */
 type EditOp = { op: 'keep' | 'insert' | 'delete'; aIdx: number; bIdx: number };
 
+type Snake = { x: number; y: number; u: number; v: number; d: number };
+type DiffFrontiers = { forward: Int32Array; backward: Int32Array };
+type SnakeSearch = DiffFrontiers & {
+  a: string[]; b: string[];
+  aLo: number; aHi: number; bLo: number; bHi: number;
+  n: number; m: number; delta: number; odd: boolean; off: number;
+};
+
+function searchForward({ a, b, aLo, bLo, n, m, delta, odd, off, forward, backward }: SnakeSearch, d: number): Snake | undefined {
+  for (let k = -d; k <= d; k += 2) {
+    let x = k === -d || (k !== d && forward[off + k - 1]! < forward[off + k + 1]!) ? forward[off + k + 1]! : forward[off + k - 1]! + 1;
+    let y = x - k;
+    const x0 = x;
+    const y0 = y;
+    while (x < n && y < m && a[aLo + x] === b[bLo + y]) { x++; y++; }
+    forward[off + k] = x;
+    const c = delta - k;
+    if (odd && c >= -(d - 1) && c <= d - 1 && x + backward[off + c]! >= n) return { x: x0, y: y0, u: x, v: y, d: 2 * d - 1 };
+  }
+  return undefined;
+}
+
+function searchBackward({ a, b, aHi, bHi, n, m, delta, odd, off, forward, backward }: SnakeSearch, d: number): Snake | undefined {
+  for (let c = -d; c <= d; c += 2) {
+    let x = c === -d || (c !== d && backward[off + c - 1]! < backward[off + c + 1]!) ? backward[off + c + 1]! : backward[off + c - 1]! + 1;
+    let y = x - c;
+    const x0 = x;
+    const y0 = y;
+    while (x < n && y < m && a[aHi - 1 - x] === b[bHi - 1 - y]) { x++; y++; }
+    backward[off + c] = x;
+    const k = delta - c;
+    if (!odd && k >= -d && k <= d && x + forward[off + k]! >= n) return { x: n - x, y: m - y, u: n - x0, v: m - y0, d: 2 * d };
+  }
+  return undefined;
+}
+
+// The furthest-reaching paths from both corners meet on one snake of a shortest script.
+// The caller splits there and solves each side the same way.
+function middleSnake(a: string[], b: string[], { forward, backward }: DiffFrontiers, aLo: number, aHi: number, bLo: number, bHi: number): Snake {
+  const n = aHi - aLo;
+  const m = bHi - bLo;
+  const delta = n - m;
+  const odd = (delta & 1) !== 0;
+  const off = n + m + 1;
+  forward[off + 1] = 0;
+  backward[off + 1] = 0;
+  const search: SnakeSearch = { a, b, aLo, aHi, bLo, bHi, n, m, delta, odd, off, forward, backward };
+  for (let d = 0; d <= Math.ceil((n + m) / 2); d++) {
+    const meeting = searchForward(search, d) ?? searchBackward(search, d);
+    if (meeting) return meeting;
+  }
+  throw new Error('myersDiff: paths never met');
+}
+
 function myersDiff(a: string[], b: string[]): EditOp[] {
   const ops: EditOp[] = [];
   const size = 2 * (a.length + b.length) + 4;
-  const forward = new Int32Array(size);
-  const backward = new Int32Array(size);
-
-  // The furthest-reaching paths from both corners meet on one snake of a
-  // shortest script; split there and solve each side the same way.
-  const middleSnake = (aLo: number, aHi: number, bLo: number, bHi: number) => {
-    const n = aHi - aLo;
-    const m = bHi - bLo;
-    const delta = n - m;
-    const odd = (delta & 1) !== 0;
-    const off = n + m + 1;
-    forward[off + 1] = 0;
-    backward[off + 1] = 0;
-    for (let d = 0; d <= Math.ceil((n + m) / 2); d++) {
-      for (let k = -d; k <= d; k += 2) {
-        let x = k === -d || (k !== d && forward[off + k - 1]! < forward[off + k + 1]!) ? forward[off + k + 1]! : forward[off + k - 1]! + 1;
-        let y = x - k;
-        const x0 = x;
-        const y0 = y;
-        while (x < n && y < m && a[aLo + x] === b[bLo + y]) { x++; y++; }
-        forward[off + k] = x;
-        const c = delta - k;
-        if (odd && c >= -(d - 1) && c <= d - 1 && x + backward[off + c]! >= n) return { x: x0, y: y0, u: x, v: y, d: 2 * d - 1 };
-      }
-      for (let c = -d; c <= d; c += 2) {
-        let x = c === -d || (c !== d && backward[off + c - 1]! < backward[off + c + 1]!) ? backward[off + c + 1]! : backward[off + c - 1]! + 1;
-        let y = x - c;
-        const x0 = x;
-        const y0 = y;
-        while (x < n && y < m && a[aHi - 1 - x] === b[bHi - 1 - y]) { x++; y++; }
-        backward[off + c] = x;
-        const k = delta - c;
-        if (!odd && k >= -d && k <= d && x + forward[off + k]! >= n) return { x: n - x, y: m - y, u: n - x0, v: m - y0, d: 2 * d };
-      }
-    }
-    throw new Error('myersDiff: paths never met');
-  };
+  const frontiers = { forward: new Int32Array(size), backward: new Int32Array(size) };
 
   const solve = (aLo: number, aHi: number, bLo: number, bHi: number): void => {
     // Equal ends are kept as they are; after trimming them, one side empty
@@ -75,7 +93,7 @@ function myersDiff(a: string[], b: string[]): EditOp[] {
     if (aMid === aEnd) for (let j = bMid; j < bEnd; j++) ops.push({ op: 'insert', aIdx: aMid, bIdx: j });
     else if (bMid === bEnd) for (let i = aMid; i < aEnd; i++) ops.push({ op: 'delete', aIdx: i, bIdx: bMid });
     else {
-      const snake = middleSnake(aMid, aEnd, bMid, bEnd);
+      const snake = middleSnake(a, b, frontiers, aMid, aEnd, bMid, bEnd);
       solve(aMid, aMid + snake.x, bMid, bMid + snake.y);
       for (let i = snake.x; i < snake.u; i++) ops.push({ op: 'keep', aIdx: aMid + i, bIdx: bMid + snake.y + (i - snake.x) });
       solve(aMid + snake.u, aEnd, bMid + snake.v, bEnd);
