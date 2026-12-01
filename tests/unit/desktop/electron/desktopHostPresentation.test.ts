@@ -23,8 +23,8 @@ function setup() {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const {\n  publishSessionHostLocale, applyHostLocale')
-  const end = source.indexOf('// App 页的 `operator.guguNumber`', start)
-  if (start < 0 || end < 0) throw new Error('Missing desktop presentation wiring')
+  const end = source.indexOf('\n})', start) + '\n})'.length
+  if (start < 0 || end < start) throw new Error('Missing desktop presentation wiring')
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-host-presentation.ts', import.meta.url), 'utf8')
   const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
   const { outputText: helperJs } = ts.transpileModule(helper, { compilerOptions })

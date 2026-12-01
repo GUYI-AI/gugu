@@ -26,7 +26,7 @@ function setup() {
   if (start < 0 || end < 0) throw new Error('Missing account resume inbox wiring')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nresumeAccountMessaging`, config)
   const hooks = runInNewContext(outputText, { ...globals, createAccountResumeHandler }) as { pullUnread: () => Promise<void> }
-  return { ...globals, ...hooks, getAuth }
+  return { pullUnread: hooks.pullUnread, getAuth, agentsWithInbox, kickInboxForAgent }
 }
 
 describe('desktop account resume inbox', () => {

@@ -6,7 +6,7 @@ export async function lookupOwnGuguNumber(
   userId: string,
   readAuth: RuntimeAuthProvider['getAuth'],
   resolveIdentity: typeof resolveGuguIds,
-): Promise<number> {
+): Promise<number | null> {
   const auth = await readAuth()
   if (auth?.userId !== userId) throw new Error('the account changed while its 咕咕号 was looked up')
   const identity = (await resolveIdentity([userId], auth.accessToken)).get(userId)
