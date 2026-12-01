@@ -245,7 +245,7 @@ export const MessageBubble = memo(function MessageBubble({
   const profile = memberProfile && memberProfileOpener ? { handle: memberProfileOpener.handle, payload: { member: memberProfile, preferredSide: msg.is_mine ? 'left' as const : 'right' as const } } : null
 
   if (msg.content_type === 'system') return <SystemMessageNotice message={msg} senderName={avatarName} onOpenTopic={onOpenTopicAnchor} />
-  const showSender = isGroup && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
+  const showSender = (isGroup || !!msg.via_webhook) && !msg.is_mine && !groupedWithPrev && !card && !!avatarName
   // 时间在气泡右下角:正文是文字 ⇒ 和最后一行同一行;引用回复、附件、小组件 ⇒ 单独占最后一行。任务卡自己的行尾写着时间。
   const showTime = !hideTime && !card
   const timeInline = isRetracted || (msg.content_type === 'text' && !parseQuotedContent(msg.content ?? '')?.replyText)
@@ -323,7 +323,7 @@ export const MessageBubble = memo(function MessageBubble({
 
         {/* @@@2017 元指示行 — 定向兜底徽标(仅旧数据:路由有、正文缺 @) + 转发指示;抽到 MessageMetaRow。 */}
         <MessageMetaRow
-          replyProcessMessageId={msg.is_mine ? undefined : msg.id} targetingLabels={mentionRender.fallbackLabels} activitySource={msg.is_mine ? { chatId: msg.chat_id, messageId: msg.id } : undefined}
+          targetingLabels={mentionRender.fallbackLabels} activitySource={msg.is_mine ? { chatId: msg.chat_id, messageId: msg.id } : undefined}
           sentByAgent={msg.sent_by_agent} agentSender={msg.is_mine ? msg.agent_sender : null} forwardedFromMessageId={msg.forwarded_from_message_id ?? null} viaApp={msg.via_app ?? null} viaAppSender={msg.is_mine ? null : avatarName}
         />
         {/* 气泡 + 表情回应这一块。工具条不再锚在这里:这一层是整列宽(70%/78%),锚在它的边上,

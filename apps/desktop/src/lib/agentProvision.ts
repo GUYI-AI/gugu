@@ -74,43 +74,6 @@ export async function startProvisionOperation(
   return op
 }
 
-/**
- * #7199 建个人助理那一次:比普通新建多带两样(gugu-supabase 20261015165000_agent_create_child_harness_first_task_7199.sql)——
- * 它开子 agent 不指定 harness 时用哪个(child_harness)、建好后系统交给它的第一件事(first_task,与首条消息互斥)。
- * 单开一个函数、❌ 并进 startProvisionOperation:那两个参数只有装了这条迁移的库才认,普通「新建 agent」不能因此在没装的库上整条失败。
- * 云上那一位由管家带同样两样建(管家 policy.assistantStartArgs),文案同出 @gugu/core/shared/assistantPolicy。
- */
-export async function startAssistantProvisionOperation(
-  operationId: string,
-  deviceId: string,
-  blueprint: AgentProvisionBlueprint,
-  choice: AgentCreateChoice,
-  assistant: AssistantStartExtras,
-): Promise<AgentProvisionOperation> {
-  const { data, error } = await identityDb.rpc('start_agent_provision_operation', {
-    p_operation_id: operationId,
-    p_device_id: deviceId,
-    p_blueprint: blueprint,
-    p_memory_content: null,
-    p_initial_message: null,
-    p_model: choice.model ?? null,
-    p_effort: choice.effort ?? null,
-    p_permission_mode: choice.permissionMode ?? null,
-    p_child_harness: assistant.childHarness,
-    p_first_task: assistant.firstTask,
-  })
-  if (error) throw new Error(error.message)
-  const op = firstRow<AgentProvisionOperation>(data)
-  if (!op) throw new Error('start_agent_provision_operation returned no operation')
-  return op
-}
-
-/** 建个人助理时多带的那两样(见 startAssistantProvisionOperation)。 */
-export interface AssistantStartExtras {
-  childHarness: string
-  firstTask: string
-}
-
 // Provision-owned IDEMPOTENT history import (wraps the non-idempotent base importer server-side). Returns the
 // durable thread root; same payload replays to the same root, a divergent payload fails loud. Must land before
 // complete when the member declared history_import_required.
@@ -263,18 +226,6 @@ export async function listOperationMembers(operationId: string): Promise<AgentPr
   return (data ?? []) as AgentProvision[]
 }
 
-// The database allows one open adoption per agent (agent_provisions_adopt_inflight_uidx), so at most one row matches.
-export async function findOpenAdoption(agentUserId: string): Promise<AgentProvision | null> {
-  const { data, error } = await identityDb
-    .from('agent_provisions')
-    .select('*')
-    .eq('existing_agent_user_id', agentUserId)
-    .not('phase', 'in', '(completed,cancelled)')
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  return (data as AgentProvision | null) ?? null
-}
-
 // Rediscovery after a crash/reload: owner's non-terminal operations (RLS-scoped). 'failed' is included
 // because a failed member is resumable via explicit same-agent retry.
 const RESUMABLE_OPERATION_PHASES: AgentProvisionOperationPhase[] = [
@@ -320,8 +271,6 @@ async function defaultWaitForCommandTerminal(commandId: string, timeoutMs?: numb
 }
 
 export interface ProvisionRuntimeDeps {
-  /** #7199 建的是个人助理:start 多带 child_harness / first_task(startAssistantProvisionOperation)。 */
-  assistant?: AssistantStartExtras
   // Injectable for tests; defaults to the real polling waiter over chatService.
   waitForCommandTerminal?: (commandId: string, timeoutMs?: number) => Promise<CommandTerminal>
   commandTimeoutMs?: number
@@ -787,35 +736,6 @@ export function buildTeamBlueprint(input: {
   }
 }
 
-/**
- * 团队意图的**精确语义指纹** —— 用来回答「重进的这次预览，与某条已存 durable 记录是不是同一个团队意图」。
- *
- * ❌ 生成 id 不是身份:operation id / provision_id / member_key(=预览侧 tempId) / group_chat_id 每次都新铸,
- * 拿它们比必然认不出;服务端派生的 memory_content_hash 也不属于客户端意图。
- * ✅ 精确比:team_name / group_prompt / concurrency_limit,以及每个成员的**完整语义元组**
- * (display_name / agent_type / special_focus / inherit_memory / history_import_required / memory_sources /
- * listen_mode / project_path / avatar)。成员按**顺序无关**比较(序列化后排序 = 多重集合)。
- *
- * 任何语义分歧都必须走首建:接回旧 operation 等于拿旧意图冒充新意图 —— 用户换了引擎/改了 persona/改了章程/
- * 加减了成员却被静默套用旧配置,是本节点「冲突 payload 一律 fail loud」纪律直接禁止的。
- */
-export function teamBlueprintIntentFingerprint(bp: TeamAgentProvisionBlueprint): string {
-  const members = bp.members
-    .map((m) => JSON.stringify([
-      m.display_name,
-      m.agent_type,
-      m.special_focus ?? null,
-      m.inherit_memory,
-      m.history_import_required,
-      m.memory_sources ? [...m.memory_sources].sort() : null,
-      m.listen_mode ?? null,
-      m.project_path ?? null,
-      m.avatar ?? null,
-    ]))
-    .sort()
-  return JSON.stringify([bp.team_name, bp.group_prompt, bp.concurrency_limit, members])
-}
-
 export function newProvisionId(): string {
   return crypto.randomUUID()
 }
@@ -1037,15 +957,13 @@ async function driveSingleProvision(
   // start is idempotent on the same id + blueprint: a replay (response-loss / resume) returns the EXISTING
   // operation, never a second one. Raw memory (if any) rides p_memory_content, validated against the blueprint.
   const choice = record.createChoice ?? { model: deps.model, effort: deps.effort, permissionMode: deps.permissionMode }
-  const operation = deps.assistant
-    ? await startAssistantProvisionOperation(record.operationId, record.deviceId, record.blueprint, choice, deps.assistant)
-    : await startProvisionOperation(
-        record.operationId,
-        record.deviceId,
-        record.blueprint,
-        runtime.memoryContentMap,
-        choice,
-      )
+  const operation = await startProvisionOperation(
+    record.operationId,
+    record.deviceId,
+    record.blueprint,
+    runtime.memoryContentMap,
+    choice,
+  )
   deps.onOperationAcknowledged?.(record)
   // #2260 round-6 — SNAPSHOT-FIRST eight-state routing. claim_provision_slots is the ONLY capacity authority, and
   // the stable governed-removed (cancel-only) state must be caught BEFORE any capacity RPC — so the durable row is

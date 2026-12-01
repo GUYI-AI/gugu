@@ -273,6 +273,8 @@ export const agentInstallProgressSchema = z.object({
   etaSeconds: z.number().nonnegative().optional(),
   /** 命令起来到现在多久。 */
   elapsedMs: z.number().nonnegative(),
+  /** The installer gave up on the first download source and is now on the next one. */
+  sourceSwitched: z.boolean().optional(),
   /**
    * 一次点击要装几个程序时(#6335:Antigravity 两条腿是两个程序),这一条读数属于第几个。
    * 字节数与比例都只说**当前这个程序** —— 两个程序的分母不会同时知道,❌ 不拼一个合计百分比。

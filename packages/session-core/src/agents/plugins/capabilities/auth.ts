@@ -1,6 +1,7 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
 import type { PluginFs } from '../../runtime/fs';
+import { subscriptionPlanReadingSchema, type SubscriptionPlanReading } from './subscription';
 
 const cliLoginMethodSchema = z.object({
   kind: z.literal('cli-login'),
@@ -107,6 +108,11 @@ export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
     credentialKind: z.enum(['subscription', 'api-key']).optional(),
     /** Proven origin only; absent when the CLI cannot distinguish it. */
     credentialSource: z.enum(['environment', 'config-file']).optional(),
+    /**
+     * Who pays and which plan, when the same sign-in check already says it (Claude's `auth status`). The plan
+     * reader takes it from here instead of running the CLI a second time (gugu-dev#1874).
+     */
+    plan: subscriptionPlanReadingSchema.optional(),
   }),
   z.object({
     kind: z.literal('unauthenticated'),
@@ -124,7 +130,7 @@ export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
 ]);
 
 export type AgentAuthStatus =
-  | { kind: 'authenticated'; account?: string; credentialKind?: 'subscription' | 'api-key'; credentialSource?: 'environment' | 'config-file' }
+  | { kind: 'authenticated'; account?: string; credentialKind?: 'subscription' | 'api-key'; credentialSource?: 'environment' | 'config-file'; plan?: SubscriptionPlanReading }
   | { kind: 'unauthenticated'; message?: string; reason?: 'expired' }
   | { kind: 'unknown'; message?: string };
 

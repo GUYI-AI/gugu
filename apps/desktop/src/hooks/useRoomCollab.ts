@@ -76,12 +76,17 @@ export type RoomCollabError = 'not-participant' | 'failed' | null
  * last read failed, and the authority revision that its member and collab events bump. `openNonce`: a reopen of the same
  * room (mobile) reads again.
  */
-export function useRoomCollab(chatId: string | null, chatKind: RoomKind, sourceChatId: string | null = null, openNonce = 0) {
+export function useRoomCollab(chatId: string | null, chatKind: RoomKind, sourceChatId: string | null = null, openNonce = 0, refreshRelated?: () => unknown) {
   const { user } = useAuth()
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
   const reading = useReplica(groupRoster, chatId ? [chatId, chatKind] : null)
-  const reload = useCallback(() => chatId ? groupRoster.refresh(chatId) : Promise.resolve(), [chatId])
-  useEffect(() => { if (chatId && openNonce) void groupRoster.refresh(chatId) }, [chatId, openNonce])
+  const reload = useCallback(() => {
+    if (!chatId) return Promise.resolve()
+    // Related room projections share this one coalesced event subscription.
+    refreshRelated?.()
+    return groupRoster.refresh(chatId)
+  }, [chatId, refreshRelated])
+  useEffect(() => { if (chatId && openNonce) void reload() }, [chatId, openNonce, reload])
   const authorityRevision = useRoomAuthorityRevision({ chatId, sourceChatId, isRoom: !!chatId, userId: user?.id ?? null, loadGroupCollab: reload, subscribeAccountRevision })
   const failure = reading.state === 'error' ? reading.error : reading.state === 'value' ? reading.error : null
   const error: RoomCollabError = !failure ? null : failure instanceof GroupCollabEmptyError && chatKind === 'topic' ? 'not-participant' : 'failed'

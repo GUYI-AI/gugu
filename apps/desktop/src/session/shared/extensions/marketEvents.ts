@@ -49,3 +49,20 @@ export const firstRunArrivingChannel = defineEvent<FirstRunState>('extensions.fi
 export const extensionProgramNotifiedChannel = defineEvent<{ extensionId: string; server: string; method: string; params?: unknown }>(
   'extensions.program.notified'
 );
+
+/** One App's version change by auto-update: from the installed one to the market's. */
+export interface AppAutoUpdate {
+  id: string;
+  from: string;
+  version: string;
+}
+
+/**
+ * 主进程 → 渲染层:一趟自动更新(auto-update-apps.ts)换上了哪些 App(`updated`),哪些新版要新权限、停在旧版等人确认(`asks`)。
+ * 窗口各画成一条通知(owner 11-30「走一条消息通知在 notification 里面」),一趟换上几个也只一条。
+ */
+export interface AppsAutoUpdated {
+  updated: AppAutoUpdate[];
+  asks: AppAutoUpdate[];
+}
+export const appsAutoUpdatedChannel = defineEvent<AppsAutoUpdated>('extensions.auto-update');

@@ -13,9 +13,7 @@ import { AssistantTaskChatWindow } from './AssistantTaskChatWindow'
 import {AssistantWorkTaskWindow} from './AssistantWorkTaskWindow'
 import { readRequiredDisplayIdentities } from '../../lib/identityReadAdapter'
 import { rendererLogger } from '../../lib/log'
-import { assistantAppUsable, openAssistantTaskInApp } from '../../lib/assistantEntry'
 import { followLink } from '../../lib/guguLinks'
-import { resolveAssistantWorkTarget } from '../../lib/assistantWorkTarget'
 
 const log = rendererLogger('assistant/task-chat-open')
 
@@ -43,26 +41,9 @@ export function AssistantTaskChatOpener({ visible, desktop = false }: { visible:
       const request = (event as CustomEvent<AssistantTaskChat>).detail
       if (!user || pending === `${request.taskAgentId}:${request.workId ?? "legacy"}`) return
       const current = ++generation
-      // Entry switch: the assistant's page is its App. The task's conversation opens over the App's panel (its host layer),
-      // the same window the built-in panel drew; a task named without its work id is found in the assistant's work first.
+      // On a computer a task the assistant started is an ordinary task, opened as any session is.
       if (desktop) {
-        // The App not usable here (switched off, going in, failing): the task is an ordinary task, opened as any session is.
-        if (!assistantAppUsable()) {
-          followLink({ kind: 'session', sessionId: request.task.sessionId, deviceId: request.task.deviceId })
-          return
-        }
-        const ownerId = user.id
-        const work = request.workId ? Promise.resolve(request as AssistantTaskChat & { workId: string })
-          : resolveAssistantWorkTarget(request.assistantId, { ...(request.taskAgentId ? { agentId: request.taskAgentId } : { sessionId: request.task.sessionId }) })
-            .then((found) => (found?.workId ? found as AssistantTaskChat & { workId: string } : null))
-        void work.then((found) => {
-          if (!alive || current !== generation) return
-          if (!found) throw new Error('That task is not in the assistant\'s work')
-          if (!openAssistantTaskInApp(ownerId, found)) throw new Error('The assistant App is not usable here now')
-        }).catch((error: unknown) => {
-          log.error({ error, taskAgentId: request.taskAgentId }, 'task chat not opened in the assistant App')
-          if (alive && current === generation) toast(t('tasks.chatUnavailable'), 'error', messageForUser(error))
-        })
+        followLink({ kind: 'session', sessionId: request.task.sessionId, deviceId: request.task.deviceId })
         return
       }
       if(request.workId){

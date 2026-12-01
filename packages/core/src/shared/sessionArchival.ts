@@ -15,6 +15,8 @@ export interface SessionArchivalState {
   sessionId: string
   archivedAt: string | null
   revision: number
+  /** Host projection of the durable outbox, sampled before fetching cloud rows. */
+  cloudRevision?: number
   intervals: SessionArchiveInterval[]
   removedIdentity?: RemovedSessionIdentity | null
 }
@@ -37,17 +39,20 @@ export function archiveTimestamp(value: string): number {
   return timestamp
 }
 
-export function sessionArchiveRefusesMessage(state: SessionArchivalState | null, createdAt?: string): boolean {
+export function sessionArchiveRefusesMessage(state: SessionArchivalState | null, createdAt?: string, cloudRevision?: number): boolean {
   if (!state) return false
   if (state.archivedAt !== null) return true
-  if (state.intervals.length === 0) return false
+  if (cloudRevision === state.revision || state.intervals.length === 0) return false
   // No timestamp while historical intervals exist is unknown, not permission.
   if (!createdAt) throw new Error('Message timestamp is required for session archival admission')
   const timestamp = archiveTimestamp(createdAt)
-  return state.intervals.some((interval) => {
+  const refused = state.intervals.some((interval) => {
     const start = archiveTimestamp(interval.archivedAt)
     const end = interval.restoredAt === null ? Infinity : archiveTimestamp(interval.restoredAt)
     if (end < start) throw new Error('Session archival clock moved backwards')
     return timestamp >= start && timestamp < end
   })
+  // A scan that predates synchronization must retry against the database before making a permanent refusal.
+  if (refused && cloudRevision !== undefined) throw new Error('Session archival changed before cloud inbox delivery')
+  return refused
 }

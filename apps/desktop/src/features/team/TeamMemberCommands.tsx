@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Field } from '@/components/ui/Field'
 import { DropdownMenu, MenuItem } from '@/components/ui/Menu'
 import { useTeamApi } from './context'
+import { TeamApiError } from './errors'
 import { teamErrorCopy } from './copy'
 import { TeamDialog } from './TeamPrimitives'
 import { useTeamCommandKey } from './operations'
@@ -27,6 +28,29 @@ export function TeamEmailDialog({ member, onClose, onSaved }: { member: TeamMemb
     <p>{member.name}</p>{sent ? <p role="status">{t('emailVerificationSent')}</p> : <>
       <Field.Root><Field.Label>{t('newEmail')}</Field.Label><Field.Input type="email" autoComplete="off" value={email} disabled={busy} onChange={event => setEmail(event.target.value)} /></Field.Root>
       <p className="gg-team-muted">{t('memberMustConfirmEmail')}</p></>}
+    {error && <p role="alert" className="gg-team-error">{error}</p>}
+  </TeamDialog>
+}
+
+/** Withdraws an invited seat after a confirmation, like disabling a member: its link stops working and the address is free. */
+export function TeamRevokeInvitationDialog({ member, onClose, onSaved }: { member: TeamMember; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { t } = useTranslation('team'), api = useTeamApi(), key = useTeamCommandKey()
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [done, setDone] = useState(false), [joined, setJoined] = useState(false)
+  async function revoke() {
+    const command = { member_id: member.id, expected_revision: member.revision }
+    setBusy(true); setError('')
+    try { await api.revokeInvitation(member.id, member.revision, key(command)); setDone(true); await onSaved() }
+    // An invitation accepted meanwhile is a member now, not a broken invitation.
+    catch (cause) {
+      if (cause instanceof TeamApiError && cause.code === 'invitation_used') { setJoined(true); await onSaved() }
+      else setError(teamErrorCopy(cause, t))
+    }
+    finally { setBusy(false) }
+  }
+  return <TeamDialog title={t('revokeInvitation')} onClose={() => { if (!busy) onClose() }} actions={done || joined ? <Button onClick={onClose}>{t('close')}</Button>
+    : <><Button disabled={busy} onClick={onClose}>{t('cancel')}</Button><Button variant="primary" disabled={busy} onClick={() => { void revoke() }}>{t('revokeInvitation')}</Button></>}>
+    {/* Once answered, only the answer: joined is a result like revoked, not a failure. */}
+    {done || joined ? <p role="status">{t(done ? 'invitationRevoked' : 'revokeInvitationJoined')}</p> : <p>{t('revokeInvitationHint', { email: member.email })}</p>}
     {error && <p role="alert" className="gg-team-error">{error}</p>}
   </TeamDialog>
 }

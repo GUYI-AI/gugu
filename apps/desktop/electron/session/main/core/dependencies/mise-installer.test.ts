@@ -427,13 +427,27 @@ describe('application-owned mise lifecycle', () => {
       const files = () => path.join(home, 'agents/mise/cache/npm/aube/store/v1/files');
       /** 别家早先装进 store 的一个文件。 */
       const earlier = () => path.join(files(), 'ab', 'earlier-package-file');
-      const silentFetch = (each: 'land' | 'nothing' | 'rewrite-earlier') => {
+      const silentFetch = (each: 'land' | 'nothing' | 'rewrite-earlier' | 'drop-then-land' | 'mise-counts') => {
         const run = mocks.run.getMockImplementation()!;
         mocks.run.mockImplementation(async (command, args, options) => {
           if (args[0] === 'install') {
             const blob = path.join(files(), '.aube-stream-test');
+            // mise unpacks node, then deletes the 3 MB download: the meter's total falls, and the store's growth
+            // (64 KB per 5 s) stays below that old high for the rest of the install.
+            const archive = path.join(home, 'agents/mise/data/downloads/node/node.zip');
+            if (each === 'drop-then-land') {
+              await mkdir(path.dirname(archive), { recursive: true });
+              await writeFile(archive, Buffer.alloc(3 * 1024 * 1024));
+            }
+            if (each === 'mise-counts') options.onOutput?.('node@24.21.0  installing  2.0s');
             for (let step = 0; step < 36; step += 1) {
               if (each === 'land') await appendFile(blob, Buffer.alloc(64 * 1024));
+              if (each === 'drop-then-land') {
+                if (step === 1) await rm(archive);
+                if (step > 1) await appendFile(blob, Buffer.alloc(64 * 1024));
+              }
+              // Nothing lands where the meter looks; only mise's own package count moves (it reads as an earlier phase).
+              if (each === 'mise-counts') options.onOutput?.(`npm:@vendor/js-agent@1.0.0  fetching  ${step * 5}.0s  ${step * 10}/669 pkgs · ${step}.0 MiB`);
               if (each === 'rewrite-earlier') await writeFile(earlier(), Buffer.alloc(64 * 1024));
               const sampled = new Promise<void>((resolve) => { sampleCompleted = resolve; });
               await vi.advanceTimersByTimeAsync(5_000);
@@ -472,6 +486,16 @@ describe('application-owned mise lifecycle', () => {
         silentFetch('nothing');
         expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } }))
           .toMatchObject({ success: false, error: { type: 'stalled', stage: 'download' } });
+      });
+
+      it('删掉下载包、读数下降之后 store 继续涨:有动静就不算卡住', async () => {
+        silentFetch('drop-then-land');
+        expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).toMatchObject({ success: true });
+      });
+
+      it('mise 自己报的包数在涨(阶段读成更早的一段):不算卡住', async () => {
+        silentFetch('mise-counts');
+        expect(await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).toMatchObject({ success: true });
       });
 
       it('store 里早先就有的文件被反复改写(大小不变):最多涨一次,照样判卡住', async () => {

@@ -260,6 +260,52 @@ describe('Windows installer registrations', () => {
   });
 });
 
+describe('programKind node-script: a same-named native program on PATH is not the CLI', () => {
+  const known = '/opt/Example/resources/cli.cjs';
+  const dependency: DependencyDescriptor = {
+    id: 'example',
+    name: 'Example',
+    category: 'agent',
+    commands: ['example'],
+    skipVersionProbe: true,
+    programKind: 'node-script',
+    knownPaths: { linux: [known] },
+  };
+  const files: Record<string, { real: string; head: string }> = {
+    '/usr/bin/example': { real: '/opt/Example/example', head: '\u007fELF\u0002\u0001\u0001' },
+    '/home/u/.local/bin/example': { real: '/home/u/.local/lib/node_modules/example-cli/bin/example', head: '#!/usr/bin/env node\n' },
+  };
+
+  it.each([
+    { path: ['/usr/bin/example'], expected: known },
+    { path: ['/usr/bin/example', '/home/u/.local/bin/example'], expected: '/home/u/.local/bin/example' },
+    { path: ['/home/u/.local/bin/example', '/usr/bin/example'], expected: '/home/u/.local/bin/example' },
+    { path: [], expected: known },
+  ])('PATH $path → $expected, in both the status and installation list', async ({ path, expected }) => {
+    const ctx = makeCtx(async (command: string, args: string[]) => {
+      if (command === 'which' && args[0] === '-a' && args[1] === 'example') {
+        if (!path.length) throw new Error('not found');
+        return { stdout: path.join('\n') + '\n', stderr: '' };
+      }
+      if (command === 'which' && args[0] === known) return { stdout: known + '\n', stderr: '' };
+      if (command === 'realpath') return { stdout: (files[args[0]!]?.real ?? args[0]) + '\n', stderr: '' };
+      if (command === 'head') {
+        const entry = Object.values(files).find((file) => file.real === args.at(-1));
+        if (entry) return { stdout: entry.head, stderr: '' };
+      }
+      throw new Error('unexpected ' + command + ' ' + args.join(' '));
+    });
+    const manager = new HostDependencyManager(ctx, { platform: 'linux', dependencies: [dependency], installMethodDetector: unknownDetector });
+
+    const state = await manager.probe('example', { waitForInstallations: true });
+
+    expect(state).toMatchObject({ path: expected, status: 'available' });
+    const active = manager.getHostDependency('example')?.installations.find((installation) => installation.isActive);
+    expect(active?.pathEntry).toBe(expected);
+    expect(manager.getHostDependency('example')?.installations.map((installation) => installation.pathEntry)).not.toContain('/usr/bin/example');
+  });
+});
+
 /**
  * A detector stub that returns npm confirmed provenance.
  * Used for tests verifying npm-confirmed manageable installs.
@@ -589,8 +635,8 @@ describe('HostDependencyManager install', () => {
         version: null,
       }),
     );
-    // Primary path-resolution which must happen synchronously.
-    expect(ctx.exec).toHaveBeenCalledWith('which', ['path-only-agent'], { timeout: 5000, env: undefined });
+    // Primary path resolution: every PATH hit, so discovery can skip one that is not the program.
+    expect(ctx.exec).toHaveBeenCalledWith('which', ['-a', 'path-only-agent'], { timeout: 5000, env: undefined });
     // The binary itself must never be executed during dependency probing.
     expect(ctx.exec).not.toHaveBeenCalledWith('/bin/path-only-agent', expect.anything(), expect.anything());
   });

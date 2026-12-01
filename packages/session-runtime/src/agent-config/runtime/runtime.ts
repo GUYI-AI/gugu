@@ -161,7 +161,7 @@ export class AgentConfigRuntime {
     runContext: AgentRunContext
   ): Promise<Result<SubscriptionPlanReading, AgentConfigAuthError>> {
     if (!this.deps.agentHost.get(providerId)) return err({ type: 'unknown-provider', providerId });
-    const result = await this.deps.agentHost.readSubscription(providerId, runContext);
+    const result = await this.deps.agentHost.readSubscription(providerId, runContext, await this.signIn(providerId, runContext));
     if (!result.success) {
       this.deps.logger.warn('AgentConfigRuntime: readSubscription failed', { providerId, error: result.error });
       return ok({ payer: 'unknown', message: hostErrorMessage(result.error) });
@@ -200,7 +200,8 @@ export class AgentConfigRuntime {
     const pendingKey = `${usageKey}\u0000${revision}`;
     let request = this.usageRequests.get(pendingKey);
     if (!request) {
-      request = this.deps.agentHost.readSubscriptionUsage(providerId, runContext).catch((error: unknown) =>
+      request = this.signIn(providerId, runContext).then((signIn) =>
+        this.deps.agentHost.readSubscriptionUsage(providerId, runContext, signIn)).catch((error: unknown) =>
         err({ type: 'invalid-state' as const, message: hostErrorMessage(error) }));
       this.usageRequests.set(pendingKey, request);
     }
@@ -223,6 +224,15 @@ export class AgentConfigRuntime {
     if (reading.kind === 'windows') this.usageFetchedAt.set(usageKey, Date.now());
     else this.usageFetchedAt.delete(usageKey);
     return ok(mark(reading));
+  }
+
+  /**
+   * 套餐 / 用量要的登录读数:只从 AgentAuthManager 拿(与账号那一行、模型目录同一份读数,gugu-dev#1874)。
+   * 按这份运行上下文自己的连接问 —— ❌ 不给连接(那表示「当前选中的」)会把被读的连接记成当前的。
+   */
+  private async signIn(providerId: string, runContext: AgentRunContext): Promise<AgentAuthStatus> {
+    const result = await this.auth.refreshAuthStatus(providerId, runContext, undefined, runContext.connectionId ?? 'native');
+    return result.success ? result.data : { kind: 'unknown' };
   }
 
   private readonly lastUsage = new Map<string, SubscriptionUsageReading>();

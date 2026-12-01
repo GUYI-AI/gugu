@@ -136,18 +136,37 @@ const rereads = new Map<string, number>()
 /** Entries whose last read failed (its failure already logged). */
 const failing = new Set<string>()
 
-const readFromKey = async ({ queryKey }: QueryFunctionContext) => {
+/** The read whose `read` function is running its first synchronous part now, and whether it asked for its signal. */
+let starting: { context: QueryFunctionContext; asked: boolean } | null = null
+
+/**
+ * The abort signal of the read that is starting: aborted when no surface shows the entry any more (a search typed on).
+ * For a `read` that can stop its request; call it before the first `await`. A read that never asks is never aborted.
+ */
+export function readSignal(): AbortSignal {
+  if (!starting) throw new Error('readSignal() belongs to the synchronous start of a replica read')
+  starting.asked = true
+  return starting.context.signal
+}
+
+const readFromKey = async (context: QueryFunctionContext) => {
+  const { queryKey } = context
   const [name, owner, ...args] = queryKey as [string, string, ...unknown[]]
   const definition = definitions.get(name)
   if (!definition) throw new Error(`No replica named ${name}`)
   const hash = hashKey(queryKey)
   const before = writes.get(hash) ?? 0
   const overtaken = () => (writes.get(hash) ?? 0) !== before && queryClient.getQueryData(queryKey) !== undefined
+  const start = starting = { context, asked: false }
   try {
-    const value = await definition.read(owner, ...args)
+    let read: Promise<unknown>
+    try { read = definition.read(owner, ...args) } finally { starting = null }
+    const value = await read
     failing.delete(hash)
     if (!overtaken()) return value
   } catch (error) {
+    // A read stopped because nobody shows its entry any more did not fail.
+    if (start.asked && context.signal.aborted) throw error
     // A failed read is logged here with its model, once until the entry reads again (a poll failing every 750 ms says it
     // once): ❌ a catch that logs and rethrows in each reader.
     if (!failing.has(hash)) replicaLog.warn({ model: name, args, error: String(error) }, `${name}: read failed`)
@@ -342,7 +361,9 @@ const DEVICE = 'device'
 
 const accountListeners = new Set<() => void>()
 type AccountState = { id: string | null; live: boolean }
-let account: AccountState = { id: readLastAccount(), live: false }
+/** The account remembered before this renderer received a sign-in event. */
+export const startupAccountId = readLastAccount()
+let account: AccountState = { id: startupAccountId, live: false }
 
 function readLastAccount(): string | null {
   try { return localStorage.getItem(LAST_ACCOUNT_KEY) } catch { return null }
@@ -379,9 +400,11 @@ function forgetAccount(id: string): void {
 }
 
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-export function followRendererSession(event: string, userId: string | null): void {
+let identityGeneration: string | null = null
+export function followRendererSession(event: string, userId: string | null, generation?: string): void {
   if (userId) {
-    if (account.id && account.id !== userId) forgetAccount(account.id)
+    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
+    identityGeneration = generation ?? identityGeneration
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
@@ -389,6 +412,7 @@ export function followRendererSession(event: string, userId: string | null): voi
     return
   }
   if (event === 'SIGNED_OUT') {
+    identityGeneration = null
     if (account.id) forgetAccount(account.id)
     setAccount({ id: null, live: false })
     return
@@ -396,7 +420,8 @@ export function followRendererSession(event: string, userId: string | null): voi
   setAccount({ id: account.id, live: false })
 }
 
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
+  session ? String(session.user.app_metadata?.gugu_identity_generation ?? 0) : undefined))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)

@@ -3,13 +3,12 @@ import { useTranslation } from 'react-i18next'
 import type { CSSProperties, ReactNode } from 'react'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import type { ChatItem, GroupCollabSnapshot, NotificationLevel } from '@gugu/core/shared/types/chat'
-import { GroupFolderRow, GroupMemberCount, GroupMembersRow } from './GroupInfoRows'
-import { GroupNameRow } from './GroupNameRow'
+import { GroupFolderRow, GroupMembersRow } from './GroupInfoRows'
+import { GroupFolderHeader } from './GroupFolderHeader'
 import { GroupDetailsMain } from './GroupDetailsMain'
 import { Button } from '../ui/Button'
 import { useUnifiedMembers } from './useUnifiedMembers'
 import { chatService } from '../../lib/chat'
-import { GroupAvatarControl } from './GroupAvatarEditor'
 import { ChatManagementActions } from './ChatManagementActions'
 import { GroupManagePages } from './GroupManagePages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
@@ -29,9 +28,6 @@ import {
 
 // @@@6418 群聊设置 = 一个页面栈(useSettingsPages):成员、公告、群管理、规则、描述各是一页。
 
-const profileRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }
-const profileTextStyle: CSSProperties = { flex: 1, minWidth: 0 }
-const memberCountStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--muted-fg)', marginTop: 3 }
 const confirmStyle: CSSProperties = { marginTop: 20 }
 const confirmTextStyle: CSSProperties = { fontSize: 'var(--font-body)', color: 'var(--text-secondary)', margin: '0 0 8px' }
 const confirmActionsStyle: CSSProperties = { display: 'flex', gap: 8 }
@@ -188,14 +184,9 @@ export function GroupMembersSection({
       <>
         <SettingsPageHead title={t('header.groupInfoAndSettings')} onClose={onClose} mobile />
         <div style={bodyStyle}>
-          <div style={profileRowStyle}>
-            <GroupAvatarControl chatId={chatId} name={groupName ?? t('group.settings.groupFallback')} settings={settings} size={52}
-              square setAvatarUrl={setAvatarUrl} onError={setActionError} />
-            <div style={profileTextStyle}>
-              <GroupNameRow chat={chat} name={groupName} canEdit={viewerIsManager && Boolean(settings)} onCommit={handleRename} />
-              <GroupMemberCount total={totalMembers} style={memberCountStyle} />
-            </div>
-          </div>
+          <GroupFolderHeader chat={chat} name={groupName} settings={settings} agents={snapshot ? snapshot.agents.length : null}
+            memberIds={unifiedMembers.map((member) => member.id)} setAvatarUrl={setAvatarUrl}
+            onAvatarError={setActionError} onRename={handleRename} onClose={onClose} />
 
           <GroupMembersRow chatId={chatId} settings={settings} memberIds={unifiedMembers.map((member) => member.id)} total={totalMembers} onOpen={() => push('members')} />
           <GroupFolderRow chatId={chatId} />

@@ -13,6 +13,7 @@ import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { innerSidebarChat } from './inner-sidebar-anchor';
 import { OneListRow } from './project-row-parts';
 import { openSidebarSession } from './sidebar-session-item';
+import { setPinnedToSidebar } from './sidebar-pin-actions';
 import { withMountedSession } from './with-mounted-session';
 
 /**
@@ -22,27 +23,31 @@ import { withMountedSession } from './with-mounted-session';
  * Right click = the session menu (session/shared/session-menu.ts, entry 'one-list-task'): the same
  * rename / archive / copy id, through the same flows, as the task's sidebar row.
  */
-export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+/**
+ * Lit when it is the open session, unless the inner column is attached to a group / project: then that row alone is lit
+ * (left-sidebar's focusedChatId), even when this task was opened from the column. Read where it is drawn and walked (⌘↑/⌘↓).
+ */
+export function oneListTaskLit(sessionId: string): boolean {
+  const { currentViewId, viewParamsStore } = appState.navigation;
+  return currentViewId === 'session' && (viewParamsStore.session as { sessionId?: string } | undefined)?.sessionId === sessionId && innerSidebarChat.get() === null;
+}
+
+export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sessionId, agentId }: { projectId: string; sessionId: string; agentId?: string }) {
   const entry = sidebarStore.placement.nodeById.get(sessionId)?.item;
   const name = useShownAgentName({ name: entry?.title ?? '', createdAt: entry?.createdAt });
   const menu = useRowContextMenu();
   if (!entry) return null;
-  const { currentViewId, viewParamsStore } = appState.navigation;
-  // Lit when it is the open session, unless the inner column is attached to a group / project: then that row alone is lit
-  // (left-sidebar's focusedChatId), even when this task was opened from the column.
-  const open =
-    currentViewId === 'session' &&
-    (viewParamsStore.session as { sessionId?: string } | undefined)?.sessionId === sessionId &&
-    innerSidebarChat.get() === null;
+  const open = oneListTaskLit(sessionId);
   const run: Partial<Record<SessionMenuAction, () => void>> = {
     rename: () => commandRegistry.dispatch('session.rename', { projectId, sessionId }),
     archive: () => withMountedSession(projectId, sessionId, () => requestArchiveSession({ projectId, sessionId })),
     'copy-id': () => void copySessionId(sessionId),
+    ...(agentId ? { 'sidebar-pin': () => setPinnedToSidebar(projectId, sessionId, false) } : {}),
   };
   return (
     <div onContextMenu={menu.onContextMenu}>
       <OneListRow
-        leading={<SessionAvatar sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
+        leading={<SessionAvatar agentId={agentId} sessionId={sessionId} presentation={entry.presentation ?? null} size={ONE_LIST_AVATAR_PX} />}
         name={name}
         preview=""
         selected={open}
@@ -52,7 +57,7 @@ export const OneListTaskRow = observer(function OneListTaskRow({ projectId, sess
       {menu.menuPos ? (
         <Menu x={menu.menuPos.x} y={menu.menuPos.y} onClose={menu.closeMenu}>
           <MenuTableItems
-            items={sessionMenu('one-list-task', { pinned: entry.isPinned, sidebarPin: null }, new Set(Object.keys(run) as SessionMenuAction[]))}
+            items={sessionMenu('one-list-task', { pinned: entry.isPinned, sidebarPin: agentId ? 'unpin' : null }, new Set(Object.keys(run) as SessionMenuAction[]))}
             onAction={(id) => { menu.closeMenu(); run[id]!(); }}
             testIdPrefix="one-list-task-menu"
           />

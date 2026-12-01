@@ -23,6 +23,9 @@ export type DevicePreferences = {
   chatSound: boolean
   meetingReminder: boolean
   confirmBeforeCancelAndSend: boolean
+  composerListeningHint: boolean
+  composerMentionHint: boolean
+  composerListeningIntroSeen: boolean
 }
 
 /** @@@1424 the factory theme is light; language follows the system; the tint is off; badge, notifications and reminder on. */
@@ -35,6 +38,9 @@ export const DEVICE_PREFERENCES_FACTORY: DevicePreferences = {
   chatSound: true,
   meetingReminder: true,
   confirmBeforeCancelAndSend: true,
+  composerListeningHint: true,
+  composerMentionHint: true,
+  composerListeningIntroSeen: false,
 }
 
 type StoredRule = {
@@ -92,6 +98,21 @@ export const STORED_PREFERENCES = {
     key: 'gugu.voiceNotes.meetingReminder',
     read: (raw) => ({ meetingReminder: raw !== 'off' }),
     write: (p) => (p.meetingReminder ? 'on' : 'off'),
+  },
+  composerListeningHint: {
+    key: 'gugu.composer.listening-hint',
+    read: (raw) => ({ composerListeningHint: raw !== 'false' }),
+    write: (p) => String(p.composerListeningHint),
+  },
+  composerMentionHint: {
+    key: 'gugu.composer.mention-hint',
+    read: (raw) => ({ composerMentionHint: raw !== 'false' }),
+    write: (p) => String(p.composerMentionHint),
+  },
+  composerListeningIntroSeen: {
+    key: 'gugu.composer.listening-intro-seen',
+    read: (raw) => ({ composerListeningIntroSeen: raw === 'true' }),
+    write: (p) => String(p.composerListeningIntroSeen),
   },
   confirmBeforeCancelAndSend: {
     key: 'gugu.confirm-before-cancel-and-send',

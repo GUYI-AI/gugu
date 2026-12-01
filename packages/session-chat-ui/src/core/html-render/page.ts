@@ -96,7 +96,7 @@ export function readHtmlRenderContentHeight(data: unknown): number | undefined {
 }
 
 /**
- * The http(s) link a page in `frame` asks the host to open, read on the host as the message arrives. Honoured only
+ * The http(s) or Gugu (`gugu-chat://`, `gugu-file://`…) link a page in `frame` asks the host to open, read on the host as the message arrives. Honoured only
  * while the reader is acting in that frame: the window holds a live user activation and the frame has focus (a click
  * or key in the frame gives both). The page's own script posting the message unprompted carries no activation, and a
  * click elsewhere in the app leaves the focus outside the frame.
@@ -107,7 +107,7 @@ export function readHtmlRenderLinkRequest(data: unknown, frame: HTMLIFrameElemen
   const { jsonrpc, method, params } = data as Record<string, unknown>
   if (jsonrpc !== '2.0' || method !== OPEN_LINK_METHOD || typeof params !== 'object' || params === null) return undefined
   const { url } = params as Record<string, unknown>
-  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : undefined
+  return typeof url === 'string' && /^(https?|gugu(-[a-z0-9-]+)?):\/\//i.test(url) ? url : undefined
 }
 
 const BASE_CSS =
@@ -156,8 +156,10 @@ export function htmlRenderRootCss(palette: Record<string, string>, fonts: { sans
 /** The page's own height, as a script expression: what the bootstrap reports, and what html_preview measures. */
 export const HTML_RENDER_HEIGHT_EXPRESSION = 'Math.ceil(document.documentElement.scrollHeight>document.documentElement.clientHeight?document.documentElement.scrollHeight:document.documentElement.getBoundingClientRect().height)'
 
-// Reports the page's height whenever it changes, and hands http(s) link clicks to the host (the frame cannot navigate).
-const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h;document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^https?:$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h)return;h=v;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);})();`
+// Reports the page's height whenever it changes, and hands http(s) and Gugu link clicks to the host (the frame cannot navigate).
+// An in-page `#id` is this page's own fragment navigation (`:target`, `hashchange`): a srcdoc page resolves a bare `#id`
+// against the host's address, so the default click would load that into the frame instead.
+const BOOTSTRAP_SCRIPT = `(function(){if(window.parent===window)return;var n=0,h;document.addEventListener("click",function(e){var l=e.isTrusted?e.composedPath().find(function(t){return t&&t.matches&&t.matches("a[href]");}):null,u;if(!l)return;if(l.getAttribute("href").charAt(0)==="#"){e.preventDefault();location.replace(location.href.split("#")[0]+l.getAttribute("href"));return;}try{u=new URL(l.getAttribute("href"),document.baseURI);}catch(x){return;}if(!/^(https?|gugu(-[a-z0-9-]+)?):$/.test(u.protocol))return;e.preventDefault();window.parent.postMessage({jsonrpc:"2.0",id:"gg-link-"+(++n),method:${JSON.stringify(OPEN_LINK_METHOD)},params:{url:u.href}},"*");},true);var z=function(){var v=${HTML_RENDER_HEIGHT_EXPRESSION};if(v===h)return;h=v;window.parent.postMessage({jsonrpc:"2.0",method:${JSON.stringify(SIZE_CHANGED_METHOD)},params:{height:v}},"*");};var o=window.ResizeObserver?new ResizeObserver(z):null;if(o)o.observe(document.documentElement);document.addEventListener("DOMContentLoaded",function(){if(o&&document.body)o.observe(document.body);z();});window.addEventListener("load",z);})();`
 
 function bootstrapMarkup(scan: string, rootCss: string): string {
   return [

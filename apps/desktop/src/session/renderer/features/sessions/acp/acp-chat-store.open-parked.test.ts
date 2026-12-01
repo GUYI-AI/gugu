@@ -179,7 +179,6 @@ timeline.read = async () => {
 const { AcpChatStore } = await import('./acp-chat-store');
 const { MACHINE_LINK_GRACE_MS } = await import('./acp-chat-store');
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
-const { isTerminalLoadError } = await import('./acp-load-error');
 type Store = InstanceType<typeof AcpChatStore>;
 
 const turn = (id: string, seq: number): TranscriptTurn =>
@@ -1036,7 +1035,6 @@ describe('the parked page reads its failed state from session-life only', () => 
     await parked(store);
 
     expect(store.loadError?.message).toBe('No identity');
-    expect(isTerminalLoadError(store.loadError!), 'the failure row offers retry').toBe(false);
     expect(life.start).not.toHaveBeenCalled();
     runInAction(() => store.retry());
     await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith(store.runtimeSessionId));

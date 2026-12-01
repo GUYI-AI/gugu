@@ -18,6 +18,8 @@
 import { egress } from '@gugu/core/shared/egress'
 import { REMOTE_TUNNEL_OPEN, SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import os from 'node:os'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
 import {
   MACHINE_LIMIT_ERROR,
@@ -34,6 +36,7 @@ import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession } from './server-auth'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
+import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
 import { EXIT_CONFIG } from './server-exit'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
 import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
@@ -144,8 +147,8 @@ export async function runServerLogin(out: Out = defaultOut, args: readonly strin
   }
   const nameAt = args.indexOf('--name')
   const name = nameAt >= 0 ? args[nameAt + 1]?.trim() || null : null
-  if (nameAt >= 0 && (!name || name === '--grant-stdin' || name === '--name')) {
-    out('请在 --name 后填写设备名。')
+  if (nameAt >= 0 && (!name || name.startsWith('--'))) {
+    out('请在 --name 后填写设备名。以 -- 开头的参数用于命令选项。')
     return 2
   }
   if (args.includes('--grant-stdin')) {
@@ -213,13 +216,21 @@ async function pollUntilDone(
       // 知道是谁之后才把数据目录指到这个账号自己的目录,再落登录态(替身的 userData 第一次读到就缓存住)。
       prepareAccountLogin(serverHome(), userId)
       applyAccountEnv(userId)
+      rmSync(join(serverHome(), UNINSTALL_ARCHIVE_RECEIPT), { force: true })
+      rmSync(join(serverHome(), UNINSTALL_ARCHIVE_PENDING), { force: true })
       writeAccountMeta(userId, email)
       // Save the name before publishing the session: a waiting server can start its heartbeat as soon as the session appears.
       writeServerConnectVia(accountDataDir(), fromGrant ? 'ssh' : 'tunnel', { name })
       if (!fromGrant && name) {
+        let deviceId: string
         try {
-          // Resolving the id can reserve a row with the hostname. Use the owner-scoped rename RPC so heartbeats keep the explicit name.
-          const deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+          deviceId = await deviceIdForAccount(userId, tokens.accessToken)
+        } catch (error) {
+          out(`无法登记设备：${error instanceof Error ? error.message : String(error)}。请重新执行 gugu-server login。`)
+          return 1
+        }
+        try {
+          // Use the owner-scoped rename RPC so heartbeats keep the explicit name.
           const client = createGuguSupabaseClient({ schema: 'identity', headers: { Authorization: `Bearer ${tokens.accessToken}` } })
           await renameDevice(client as unknown as DeviceRpcClient, deviceId, name)
         } catch (error) {

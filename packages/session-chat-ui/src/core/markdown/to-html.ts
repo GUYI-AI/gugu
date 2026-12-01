@@ -277,7 +277,7 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
   // The dialect turned a leading `---` block into a yaml code node; a fenced ```yaml on line 1 starts with fences, not `---`.
   const frontmatter = !!options.frontmatter && /^---\r?\n/.test(source.text) && tree.children[0]?.type === 'code';
   const hast = toHast(tree, { allowDangerousHtml: options.trust === 'document' }) as HastRoot;
-  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
+  const after = [...(options.sourceLines ? [rehypeSourceLines(source.lineOf, source.text)] : []), rehypeChips([], true), rehypeDocumentBlocks(frontmatter)];
   const rehype = unified().use(markdownRehypePlugins(options, after)).freeze();
   return toHtml(rehype.runSync(hast as never) as unknown as HastRoot);
 }
@@ -288,22 +288,45 @@ export function documentToHtml(text: string, options: MarkdownDialectOptions & {
  * block's lines. After the sanitizer, which keeps each node's position; read back through the rewrites (`lineOf`: a
  * one-line `$$…$$` is set as three). Display math says them on a `div` around its `pre`: KaTeX, after this, replaces the
  * `pre` whole.
+ *
+ * A selection's lines come from finer marks, `data-file-source-start` / `-end` (the contract of the desktop's own file
+ * preview): each run of the source's text is a `span` saying its first and last line, and a code block's `code` the lines
+ * of its body (not its fences). The page's own text between blocks (the newlines HTML puts around a loose list item's
+ * paragraphs, a code block's language) has none, so it is never counted as a line of the file.
  */
-function rehypeSourceLines(lineOf: (line: number) => number) {
+function rehypeSourceLines(lineOf: (line: number) => number, source: string) {
+  const lines = source.split(/\r?\n/);
   const isMath = (node: Element) =>
     node.tagName === 'pre' && node.children.some((c) => c.type === 'element' && (c.properties.className as string[] | undefined)?.includes('language-math'));
-  const stamp = (nodes: ElementContent[] | HastRoot['children'], top: boolean) => {
+  const sourceMarks = (first: number, last: number) => ({ dataFileSourceStart: lineOf(first), dataFileSourceEnd: lineOf(last) });
+  const stamp = (nodes: ElementContent[] | HastRoot['children'], top: boolean, inPre: boolean) => {
     nodes.forEach((node, i) => {
+      if (node.type === 'text') {
+        // Blank text says nothing (and a span between raw HTML's table rows would be moved out of the table).
+        if (node.position && node.value.trim()) nodes[i] = element('span', sourceMarks(node.position.start.line, node.position.end.line), [node]);
+        return;
+      }
       if (node.type !== 'element') return;
       if (node.position && (top || node.tagName === 'li' || node.tagName === 'tr')) {
         const dataLine = `${lineOf(node.position.start.line)}-${lineOf(node.position.end.line)}`;
-        if (isMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine }, children: [node] };
+        if (isMath(node)) nodes[i] = { type: 'element', tagName: 'div', properties: { dataLine, ...sourceMarks(node.position.start.line, node.position.end.line) }, children: [node] };
         else node.properties = { ...node.properties, dataLine };
       }
-      stamp(node.children, false);
+      // Code and math renderers consume their raw text: their element says the lines, their text stays as it is.
+      if (node.tagName === 'code' && node.position) {
+        const { start, end } = node.position;
+        const fence = inPre ? /^(`{3,}|~{3,})/.exec(lines[start.line - 1]?.slice(start.column - 1) ?? '')?.[1] : undefined;
+        const closed = !!fence && end.line > start.line && (lines[end.line - 1]?.trim().startsWith(fence) ?? false);
+        const marks = sourceMarks(start.line + (fence ? 1 : 0), Math.max(start.line + (fence ? 1 : 0), end.line - (closed ? 1 : 0)));
+        // KaTeX replaces an inline formula's `code` whole: its lines go on a span around it.
+        if (!inPre && (node.properties.className as string[] | undefined)?.includes('language-math')) nodes[i] = element('span', marks, [node]);
+        else node.properties = { ...node.properties, ...marks };
+        return;
+      }
+      stamp(node.children, false, node.tagName === 'pre');
     });
   };
-  return () => (tree: HastRoot) => stamp(tree.children, true);
+  return () => (tree: HastRoot) => stamp(tree.children, true, false);
 }
 
 const element = (tagName: string, properties: Element['properties'], children: ElementContent[] = []): Element => ({ type: 'element', tagName, properties, children });
@@ -341,7 +364,9 @@ function rehypeDocumentBlocks(frontmatter: boolean) {
       const line = dataLine === undefined ? {} : { dataLine };
       const pairs = frontmatter && index === first && lang === 'yaml' ? propertiesOf(textOf(code)) : null;
       if (pairs) {
-        return element('dl', { className: ['gg-md-props'], ...line }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
+        const { dataFileSourceStart, dataFileSourceEnd } = code.properties;
+        const marks = dataFileSourceStart === undefined ? {} : { dataFileSourceStart, dataFileSourceEnd };
+        return element('dl', { className: ['gg-md-props'], ...line, ...marks }, pairs.flatMap(([key, value]) => [element('dt', {}, [{ type: 'text', value: key }]), element('dd', {}, [{ type: 'text', value }])]));
       }
       const head = element('div', { className: ['gg-md-code-head'] }, [
         element('span', {}, lang ? [{ type: 'text', value: lang }] : []),

@@ -71,4 +71,16 @@ describe('app presence', () => {
     vi.advanceTimersByTime(500)
     expect(app.sent).toEqual([false])
   })
+
+  it('another listener hears the same changes until it stops', () => {
+    const app = host('darwin', false)
+    const heard: boolean[] = []
+    const stop = app.presence.subscribe((present) => { heard.push(present) })
+    app.emit('did-become-active')
+    app.emit('did-resign-active')
+    stop()
+    app.emit('did-become-active')
+    expect(heard).toEqual([true, false])
+    expect(app.sent).toEqual([true, false, true])
+  })
 })

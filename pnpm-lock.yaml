@@ -21,7 +21,7 @@ patchedDependencies:
     hash: aa1f938b5a7800e5368b491620f8c6505b5d330b61b36a770442c21051b38ded
     path: patches/@xterm__headless@6.0.0.patch
   app-builder-lib@26.15.3:
-    hash: 9f415853b12a3f5cc40824c17cfc222d7a0bd67dd2b16637137c246fbcbcc4ed
+    hash: 17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca
     path: patches/app-builder-lib@26.15.3.patch
   photoswipe@5.4.4:
     hash: 2d2464a973952f25f77b7fe3061585f9cea4f5f08acdb419a7b3040c9c59fe42
@@ -38,8 +38,8 @@ importers:
   .:
     dependencies:
       '@agentclientprotocol/claude-agent-acp':
-        specifier: npm:@gugu-acp/claude-agent-acp@1.7.1
-        version: '@gugu-acp/claude-agent-acp@1.7.1(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))'
+        specifier: npm:@gugu-acp/claude-agent-acp@1.7.3
+        version: '@gugu-acp/claude-agent-acp@1.7.3(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))'
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
         version: 1.9.0(zod@4.4.3)
@@ -71,8 +71,8 @@ importers:
         specifier: 6.12.3
         version: 6.12.3
       '@gugu-acp/compat':
-        specifier: 1.0.18
-        version: 1.0.18
+        specifier: 1.0.22
+        version: 1.0.22
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(zod@4.4.3)
@@ -206,21 +206,12 @@ importers:
       '@dnd-kit/core':
         specifier: ^6.3.1
         version: 6.3.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      '@dnd-kit/sortable':
-        specifier: ^10.0.0
-        version: 10.0.0(@dnd-kit/core@6.3.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)
-      '@dnd-kit/utilities':
-        specifier: ^3.2.2
-        version: 3.2.2(react@19.2.7)
       '@electron/notarize':
         specifier: ^2.5.0
         version: 2.5.0
       '@electron/rebuild':
         specifier: ^4.0.4
         version: 4.2.0
-      '@fontsource-variable/inter':
-        specifier: ^5.2.8
-        version: 5.3.0
       '@fontsource-variable/jetbrains-mono':
         specifier: 5.2.8
         version: 5.2.8
@@ -771,9 +762,6 @@ importers:
       '@chenglou/pretext':
         specifier: ^0.0.8
         version: 0.0.8
-      '@fontsource-variable/inter':
-        specifier: ^5.2.8
-        version: 5.3.0
       '@fontsource-variable/jetbrains-mono':
         specifier: 5.2.8
         version: 5.2.8
@@ -852,6 +840,9 @@ importers:
       '@gugu/session-wire':
         specifier: workspace:*
         version: link:../session-wire
+      '@noble/hashes':
+        specifier: 2.2.0
+        version: 2.2.0
       '@parcel/watcher':
         specifier: ^2.5.6
         version: 2.5.6
@@ -887,8 +878,8 @@ importers:
   packages/session-plugins:
     dependencies:
       '@agentclientprotocol/claude-agent-acp':
-        specifier: npm:@gugu-acp/claude-agent-acp@1.7.1
-        version: '@gugu-acp/claude-agent-acp@1.7.1(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))'
+        specifier: npm:@gugu-acp/claude-agent-acp@1.7.3
+        version: '@gugu-acp/claude-agent-acp@1.7.3(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))'
       '@agentclientprotocol/sdk':
         specifier: 1.9.0
         version: 1.9.0(zod@4.4.3)
@@ -1974,12 +1965,6 @@ packages:
       react: '>=16.8.0'
       react-dom: '>=16.8.0'
 
-  '@dnd-kit/sortable@10.0.0':
-    resolution: {integrity: sha512-+xqhmIIzvAYMGfBYYnbKuNicfSsk4RksY2XdmJhT+HAC01nix6fHCztU68jooFiMUB01Ky3F0FyOvhG/BZrWkg==}
-    peerDependencies:
-      '@dnd-kit/core': ^6.3.0
-      react: '>=16.8.0'
-
   '@dnd-kit/utilities@3.2.2':
     resolution: {integrity: sha512-+MKAJEOfaBe5SmV6t34p80MMKhjvUz0vRrvVJbPT0WElzaOJ/1xs+D+KDv+tD/NE5ujfrChEcshd4fLn0wpiqg==}
     peerDependencies:
@@ -2897,9 +2882,6 @@ packages:
   '@floating-ui/utils@0.2.11':
     resolution: {integrity: sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==}
 
-  '@fontsource-variable/inter@5.3.0':
-    resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
-
   '@fontsource-variable/jetbrains-mono@5.2.8':
     resolution: {integrity: sha512-WBA9elru6Jdp5df2mES55wuOO0WIrn3kpXnI4+W2ek5u3ZgLS9XS4gmIlcQhiZOWEKl95meYdvK7xI+ETLCq/Q==}
 
@@ -2929,13 +2911,13 @@ packages:
     peerDependencies:
       graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
 
-  '@gugu-acp/claude-agent-acp@1.7.1':
-    resolution: {integrity: sha512-E3FWQTRYXCcOgDoMbzZKDUVbpCaanSPLYPA2uXukKf520nNbrBncLfJVlvalA3VTVpGmkxpqPmaL+ejgDBBGbA==}
+  '@gugu-acp/claude-agent-acp@1.7.3':
+    resolution: {integrity: sha512-xcpaJj8X9hc1ln8qdOArIwwKg17rcobTSGiVxJzhwMVW/qtfOFhQ3LR2nKFYG1EXu60KjTVSu+90wGHUDBY3vg==}
     engines: {node: '>=22'}
     hasBin: true
 
-  '@gugu-acp/compat@1.0.18':
-    resolution: {integrity: sha512-oGoDJgTy5IHKjkrZirW2FJ6SS02l6APPhbRlSi2EAj5/rYewQkVFFwhAyiU0TqXgpGV5zbjttgINFVdi7t5A+g==}
+  '@gugu-acp/compat@1.0.22':
+    resolution: {integrity: sha512-T4pYKRGUw4WuCLpTQJzhdKji1iOt26yuKMOPTIQfgUr6fmacJ050tQwblGQOtltE42hpDtKIe5F9xYVdEuZTjA==}
 
   '@gugu-acp/files-core@0.1.0':
     resolution: {integrity: sha512-5V7KGpdhYospds8VLq50zNrppfkqFGg5xl20jEx4KwtsHC7MPcWVDzJwDZg8xOmQm9xb6eGQJnx2vzfJ0T/ScQ==}
@@ -13371,13 +13353,6 @@ snapshots:
       react-dom: 19.2.7(react@19.2.7)
       tslib: 2.8.1
 
-  '@dnd-kit/sortable@10.0.0(@dnd-kit/core@6.3.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react@19.2.7)':
-    dependencies:
-      '@dnd-kit/core': 6.3.1(react-dom@19.2.7(react@19.2.7))(react@19.2.7)
-      '@dnd-kit/utilities': 3.2.2(react@19.2.7)
-      react: 19.2.7
-      tslib: 2.8.1
-
   '@dnd-kit/utilities@3.2.2(react@19.2.7)':
     dependencies:
       react: 19.2.7
@@ -14123,8 +14098,6 @@ snapshots:
 
   '@floating-ui/utils@0.2.11': {}
 
-  '@fontsource-variable/inter@5.3.0': {}
-
   '@fontsource-variable/jetbrains-mono@5.2.8': {}
 
   '@gitbeaker/core@43.8.0':
@@ -14166,7 +14139,7 @@ snapshots:
     dependencies:
       graphql: 16.8.2
 
-  '@gugu-acp/claude-agent-acp@1.7.1(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))':
+  '@gugu-acp/claude-agent-acp@1.7.3(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))':
     dependencies:
       '@agentclientprotocol/sdk': 2.4.0(zod@4.6.7)
       '@anthropic-ai/claude-agent-sdk': 0.3.318(@anthropic-ai/sdk@0.129.0(zod@4.4.3))(@modelcontextprotocol/sdk@1.29.0(zod@4.4.3))(zod@4.6.7)
@@ -14177,7 +14150,7 @@ snapshots:
       - '@modelcontextprotocol/sdk'
       - '@modelcontextprotocol/server'
 
-  '@gugu-acp/compat@1.0.18': {}
+  '@gugu-acp/compat@1.0.22': {}
 
   '@gugu-acp/files-core@0.1.0(yjs@13.6.33)':
     dependencies:
@@ -18030,7 +18003,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  app-builder-lib@26.15.3(patch_hash=9f415853b12a3f5cc40824c17cfc222d7a0bd67dd2b16637137c246fbcbcc4ed)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3):
+  app-builder-lib@26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3):
     dependencies:
       '@electron/asar': 3.4.1
       '@electron/fuses': 1.8.0
@@ -18963,7 +18936,7 @@ snapshots:
 
   dmg-builder@26.15.3(electron-builder-squirrel-windows@24.13.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=9f415853b12a3f5cc40824c17cfc222d7a0bd67dd2b16637137c246fbcbcc4ed)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
+      app-builder-lib: 26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
       builder-util: 26.15.3
       fs-extra: 10.1.0
       js-yaml: 4.1.1
@@ -19069,7 +19042,7 @@ snapshots:
 
   electron-builder@26.15.3(electron-builder-squirrel-windows@24.13.3):
     dependencies:
-      app-builder-lib: 26.15.3(patch_hash=9f415853b12a3f5cc40824c17cfc222d7a0bd67dd2b16637137c246fbcbcc4ed)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
+      app-builder-lib: 26.15.3(patch_hash=17decba8399624ec033e64538d86c9017e0f378f1dafabdb15e034c5f9fc1eca)(dmg-builder@26.15.3)(electron-builder-squirrel-windows@24.13.3)
       builder-util: 26.15.3
       builder-util-runtime: 9.7.0
       chalk: 4.1.2
@@ -23898,7 +23871,7 @@ snapshots:
       '@jest/transform': 30.4.1
       '@jest/types': 30.4.1
       babel-jest: 30.4.1(@babel/core@7.29.0)
-      esbuild: 0.25.12
+      esbuild: 0.28.1
       jest-util: 30.4.1
 
   ts-pattern@5.9.0: {}

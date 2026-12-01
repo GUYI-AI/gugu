@@ -153,6 +153,15 @@ export function GeneralSection({ onOpenPermissions }: { onOpenPermissions: () =>
         />} />
       </SettingsGroup>}
 
+      <SettingsGroup title={t('settings.general.composerHints')}>
+        <SettingsRow title={t('settings.general.composerListeningHint')} description={t('settings.general.composerListeningHintDescription')}
+          control={<Toggle ariaLabel={t('settings.general.composerListeningHint')} checked={devicePreferences.composerListeningHint}
+            onChange={composerListeningHint => writeDevicePreferences({ composerListeningHint })} />} />
+        <SettingsRow title={t('settings.general.composerMentionHint')} description={t('settings.general.composerMentionHintDescription')}
+          control={<Toggle ariaLabel={t('settings.general.composerMentionHint')} checked={devicePreferences.composerMentionHint}
+            onChange={composerMentionHint => writeDevicePreferences({ composerMentionHint })} />} />
+      </SettingsGroup>
+
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
       {(platform.kind !== 'capacitor' || platform.capabilities.notifications) && <SettingsGroup

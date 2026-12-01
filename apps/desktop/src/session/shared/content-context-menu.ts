@@ -7,7 +7,7 @@ export const CONTENT_CONTEXT_MENU_ACTION = 'content-context-menu:action';
 export type ContentMenuItem =
   | { type: 'separator' }
   | {
-    type?: 'item'; id: string; label: string; enabled?: boolean; hotkey?: Hotkey; icon?: 'quote' | 'file'; items?: ContentMenuItem[];
+    type?: 'item'; id: string; label: string; enabled?: boolean; hotkey?: Hotkey; icon?: 'quote' | 'file' | 'comment' | 'copy'; items?: ContentMenuItem[];
     /** One of a choice; the chosen one is marked. */
     checked?: boolean;
     /** Removes or undoes something; drawn in the danger color. */
@@ -73,7 +73,7 @@ function inPlace(item: ContentMenuItem): ContentMenuItem {
 /**
  * @@@content-menu-layout - How the host lays out a content menu, an App's included (API 62): by the one rule every object
  * menu follows (menu-table.ts @@@menu-order, `menuLayout`). Rows that say `fold` go under 更多 (`more`), the destructive
- * last; a menu of at most SHORT_MENU rows stays flat, destructive last. A menu with no `fold` row is drawn as given.
+ * last, however short the menu. A menu with no `fold` row is drawn as given.
  * Renderers draw `more` as a MenuFold (in place when it holds one row; flat on a phone, as every host menu).
  */
 export function contentMenuLayout(items: readonly ContentMenuItem[]): { top: ContentMenuItem[]; more: Row[] } {

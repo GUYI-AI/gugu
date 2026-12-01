@@ -1,6 +1,6 @@
 /**
  * @@@inner-fold-motion — what moves inside the inner column through its fold, painted by the layout every frame
- * (workspace-layout.tsx) by direct writes on these elements only: the line on the column's right edge (`right` = how much of
+ * (home-column.tsx) by direct writes on these elements only: the line on the column's right edge (`right` = how much of
  * the column is past its drawn edge) and the blocks that fade (`opacity`). ❌ An inherited variable on the column or anything
  * above it: each frame would restyle every element under it (11-26 trace: ~870 elements a frame for the column, ~3000 for the
  * page, against ~30 for the list's fold).
