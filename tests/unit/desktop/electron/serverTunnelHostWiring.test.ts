@@ -20,16 +20,26 @@ function setup(SERVER_MODE: boolean) {
     if (SERVER_MODE) void startServerTunnelEndpoint()
   })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let tunnelEndpoint: TunnelEndpoint')
+  const start = source.indexOf('const serverTunnelHost = createServerTunnelHost(')
   const end = source.indexOf('/**\n * #7199', start)
   if (start < 0 || end < 0) throw new Error('Missing server tunnel wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const TUNNEL_OPEN_RPC_TYPE = 'tunnel.open'
-  const host = runInNewContext(`${outputText}\n;({ensureServerTunnelEndpoint, tunnelRpcHandlers, currentEndpoint: () => tunnelEndpoint})`, {
-    SERVER_MODE, TUNNEL_OPEN_RPC_TYPE, localDeviceId, deviceRuntimeHost: null,
-    ensureServerTunnelEndpointStarted, runServerTunnelEndpointStart,
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/server-tunnel-host.ts', import.meta.url), 'utf8')
+  const factoryStart = helper.indexOf('export function createServerTunnelHost(')
+  if (factoryStart < 0) throw new Error('Missing server tunnel host factory')
+  const { outputText: helperJs } = ts.transpileModule(helper.slice(factoryStart), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const createServerTunnelHost = runInNewContext(`${helperJs}\nexports.createServerTunnelHost`, {
+    exports: {}, TUNNEL_OPEN_RPC_TYPE, runServerTunnelEndpointStart,
+    ensureServerTunnelEndpointStarted: (serverMode: boolean, startServerTunnelEndpoint: () => Promise<void>) =>
+      ensureServerTunnelEndpointStarted({ SERVER_MODE: serverMode, startServerTunnelEndpoint }),
+  })
+  const host = runInNewContext(`${outputText}\nserverTunnelHost`, {
+    SERVER_MODE, localDeviceId, deviceRuntimeHost: null, createServerTunnelHost,
   }) as {
     ensureServerTunnelEndpoint: () => void
     tunnelRpcHandlers: () => Record<string, Rpc>

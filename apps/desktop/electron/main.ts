@@ -122,14 +122,10 @@ import '@gugu/session-core/session-record/message-preview' // load order only: u
 import './server/device-link-host' // load order only: used by ./sessionpage-boot-continuation
 import './server/server-names' // load order only: used by ./ssh-machines-host
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
-import {
-  SERVER_LOGIN_ACTION,
-  TUNNEL_OPEN_RPC_TYPE,
-} from '@gugu/core/cloud/remoteTunnel'
+import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import './server/tunnel-endpoint' // load order only: used by ./server-tunnel-host
-import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import './server/frpc-runner' // load order only: used by ./server-tunnel-host
-import { ensureServerTunnelEndpointStarted, runServerTunnelEndpointStart } from './server-tunnel-host'
+import { createServerTunnelHost } from './server-tunnel-host'
 import './server/tunnel-machines' // load order only: used by ./ssh-machines-host
 import type { TunnelMachines } from './server/tunnel-machines'
 import '../shared/tunnel-machines' // load order only: used by ./ssh-machines-host
@@ -322,7 +318,6 @@ import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
-import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
 import type { CrossMachineSessions } from './cross-machine-sessions'
 import { installCrossMachineSessionHost, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
@@ -798,38 +793,10 @@ function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string)
   }
 }
 
-/**
- * 远程隧道 · 这台 server 这一头(server/tunnel-endpoint.ts):账号进程起来后起一次。没起成(这个构建没配中转、
- * 包里没有 frpc、端口开不出来)就把原因留着,别的电脑来要 `tunnel.open` 时如实答 —— ❌ 装作没有这个动作。
- * 还认不出本机设备 id(开机那一刻连不上咕咕云)不算没起成:设备运行时认出来、续上租约时再起(见 onRuntimeLeaseRenewed),
- * ❌ 就此不起、等到下次重启(10-28:juma 每小时那一分钟断网,隧道断到重启为止)。
- */
-let tunnelEndpoint: TunnelEndpoint | null = null
-let tunnelEndpointProblem = '远程隧道还在启动'
-
-function ensureServerTunnelEndpoint(): void {
-  ensureServerTunnelEndpointStarted({ SERVER_MODE, startServerTunnelEndpoint })
-}
-
-function tunnelRpcHandlers(): DeviceRpcHandlers {
-  if (!SERVER_MODE) return {}
-  return {
-    [TUNNEL_OPEN_RPC_TYPE]: (payload, ctx) => {
-      const handler = tunnelEndpoint?.rpcHandlers()[TUNNEL_OPEN_RPC_TYPE]
-      return handler ? handler(payload, ctx) : { error: { code: 'tunnel_unavailable', message: tunnelEndpointProblem } }
-    },
-  }
-}
-
-function startServerTunnelEndpoint(): Promise<void> {
-  return runServerTunnelEndpointStart({
-    localDeviceId: () => localDeviceId(),
-    deviceRuntimeHost: () => deviceRuntimeHost,
-    setTunnelEndpoint: (endpoint) => { tunnelEndpoint = endpoint },
-    tunnelEndpointProblem: () => tunnelEndpointProblem,
-    setTunnelEndpointProblem: (problem) => { tunnelEndpointProblem = problem },
-  })
-}
+const serverTunnelHost = createServerTunnelHost({
+  SERVER_MODE, localDeviceId: () => localDeviceId(), deviceRuntimeHost: () => deviceRuntimeHost,
+})
+const { ensureServerTunnelEndpoint, tunnelRpcHandlers } = serverTunnelHost
 
 /**
  * #7199 第二步:这台电脑能被调用的动作(授权、Mac 动作、被调用方的收发)。一个进程一份,第一次用到时装。
@@ -1316,7 +1283,7 @@ const killEnginesOnCrash = createNativeLegReap({
     ['mise', killAllMiseProcessesSync],
     ['remote-tunnel', () => {
       closeTunnelMachines?.()
-      tunnelEndpoint?.stop()
+      serverTunnelHost.currentEndpoint()?.stop()
     }],
   ],
 })
@@ -1578,7 +1545,7 @@ function stopDesktopOwnedResources(): Promise<void> {
     setPrimaryGuguMcpHost: (value) => { primaryGuguMcpHost = value },
     deviceActionsRuntimeInstance: () => deviceActionsRuntimeInstance,
     closeTunnelMachines: () => closeTunnelMachines,
-    tunnelEndpoint: () => tunnelEndpoint,
+    tunnelEndpoint: serverTunnelHost.currentEndpoint,
     sessionpageLocalSessionSource: () => sessionpageLocalSessionSource,
     setSessionpageLocalSessionSource: (value) => { sessionpageLocalSessionSource = value },
     emdashBridge: () => emdashBridge,
