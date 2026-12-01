@@ -1,16 +1,11 @@
-import { Suspense, useState, type ComponentType } from 'react';
+import { Suspense, useState } from 'react';
 import { Button } from '@/session/renderer/lib/ui/button';
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages';
 
-type HistoryDialogProps = { sessionId?: string; onClose: () => void };
-
-let HistoryDialog: ComponentType<HistoryDialogProps> | undefined;
-
-export function setLegacyDmHistoryView(view: ComponentType<HistoryDialogProps>): void {
-  HistoryDialog = view;
-}
+import { previewViews, type HistoryDialogProps } from '../preview-view-ports';
 
 export function LegacyDmHistoryDialog({ sessionId, onClose }: HistoryDialogProps) {
+  const HistoryDialog = previewViews.historyDialog;
   return <Suspense fallback={null}>{HistoryDialog && <HistoryDialog sessionId={sessionId} onClose={onClose} />}</Suspense>;
 }
 

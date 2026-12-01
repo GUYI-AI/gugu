@@ -1,24 +1,10 @@
 import { observer } from 'mobx-react-lite'
-import { Suspense, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { peekStore } from '../../session/renderer/features/extensions/peek-store'
-import type { PeekTarget } from '../../session/shared/extensions/app-runtime-protocol'
+import { previewViews } from '../preview-view-ports'
 import { useBackLayer } from '../ui/sheetStack'
 import { PeekCovered } from './peekCovered'
 import { TrackCut } from '../../session/renderer/features/tabs/pane-track-cut'
-
-export type AppPeekProps = {
-  target: PeekTarget
-  slotKey: string
-  chatId?: string
-  beside: boolean
-  onClose: () => void
-}
-
-let PeekView: ComponentType<AppPeekProps> | undefined
-
-export function setAppPeekView(view: ComponentType<AppPeekProps>): void {
-  PeekView = view
-}
 
 /** Wide enough for the page and what is opened beside it, side by side; narrower, it opens over the page. */
 const BESIDE_MIN_WIDTH = 960
@@ -36,6 +22,7 @@ export const AppPeekSlot = observer(function AppPeekSlot({ sessionId, tabId, cha
   narrow?: boolean;
   children: ReactNode;
 }) {
+  const PeekView = previewViews.appPeek
   const target = peekStore.of(sessionId, tabId)
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [width, setWidth] = useState(0)

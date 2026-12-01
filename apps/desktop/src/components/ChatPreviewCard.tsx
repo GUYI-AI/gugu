@@ -15,7 +15,7 @@ import { readOnlyRowProps } from './chat/readOnlyRowProps'
 import { useMessageListViewport } from './chat/useMessageListViewport'
 import { useToast } from './toastContext'
 import { RowHoverCard } from './ui/RowHoverCard'
-import type { ChatPreviewCardProps } from './chatPreviewHover'
+import type { ChatPreviewCardProps } from './preview-view-ports'
 
 const NO_STATUSES: Record<string, AgentDisplayStatus> = {}
 const none = () => undefined

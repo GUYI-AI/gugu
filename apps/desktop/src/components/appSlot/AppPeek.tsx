@@ -13,7 +13,7 @@ import { PaneHeader } from '../ui/Pane'
 import { ClaimedPage } from './ClaimedPage'
 import { PhoneAppFrame } from './PhoneAppFrame'
 import { OpenWithPick } from './OpenWithPick'
-import type { AppPeekProps } from './AppPeekSlot'
+import type { AppPeekProps } from '../preview-view-ports'
 
 // Desktop-only and phone-only halves, loaded where they are drawn.
 const PeekFolderFile = lazy(() => import('../../session/renderer/features/extensions/peek-folder-file').then((m) => ({ default: m.PeekFolderFile })))
