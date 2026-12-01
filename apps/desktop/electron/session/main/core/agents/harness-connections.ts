@@ -38,7 +38,7 @@ import {
 } from './harness-connection-launch';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { migrateCustomModelConnections } from './custom-models';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 import { loginShellEnv } from '@main/utils/userEnv';
 import { nativeConfigRoot } from './native-config-root';
 import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native-auth-source';

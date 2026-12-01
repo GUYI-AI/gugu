@@ -21,7 +21,7 @@ import { migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
 function homeFor(providerId: string) {
