@@ -1,8 +1,13 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canonicalPath } from '@gugu/session-core/files';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
   EXTENSION_BRIDGE_CHANNEL,
+  EXTENSION_THEME_CHANNEL,
   type ExtensionBridgeResponse,
 } from '@shared/extensions/bridge-protocol';
 import type { DispatchAsk } from '@shared/extensions/app-dispatch-core';
@@ -10,6 +15,10 @@ import type { AgentReach, ExtensionCapability } from '@shared/extensions/manifes
 import type { ExtensionHostAction } from '@shared/extensions/host-actions';
 import type { LinkOpenOutcome } from '@shared/extensions/open-link';
 import type { BridgeCaller } from './extension-bridge-types';
+import type { onExtensionProgramNotification } from './extension-programs';
+import type { agentSessionContext } from './extension-agent-context';
+import type { localRootOf } from './app-workspace-location';
+import type { sessionMachine } from './app-programs-elsewhere';
 import type { dispatchForApp } from './extension-send';
 
 const APP = 'notebook';
@@ -17,6 +26,7 @@ const PAGE = 7;
 const CHECK_PAGE = 8;
 const OTHER_PAGE = 9;
 const BACKGROUND = 10;
+const MODAL_PAGE = 11;
 const WINDOW = 42;
 const CHAT = '00000000-0000-4000-8000-000000000001';
 const TOPIC = '00000000-0000-4000-8000-000000000002';
@@ -26,13 +36,19 @@ const member = { id: AGENT, name: 'Notes agent', kind: 'agent' };
 const contents = new Map<number, ReturnType<typeof makeContents>>();
 const handlers = new Map<string, (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>>();
 
+type ThemeRequest = { sender: { id: number }; returnValue?: unknown };
+const themeHandlers = new Map<string, (request: ThemeRequest) => void>();
+const programListeners: Parameters<typeof onExtensionProgramNotification>[0][] = [];
+
 function makeContents(id: number, extensionId: string, embedderId?: number) {
   return {
     id,
     session: { extensionId },
     hostWebContents: embedderId === undefined ? null : { id: embedderId },
+    getURL: vi.fn(() => 'gugu://test-page'),
     isDestroyed: vi.fn(() => false),
     isFocused: vi.fn(() => true),
+    focus: vi.fn(),
     once: vi.fn(),
     on: vi.fn(),
     send: vi.fn(),
@@ -43,10 +59,15 @@ const hooks = vi.hoisted(() => ({
   capabilities: new Set<ExtensionCapability>(),
   apiVersion: 26,
   background: true,
+  appRoot: '',
   shell: vi.fn(),
   clipboard: vi.fn(),
   send: vi.fn<typeof dispatchForApp>(),
   members: vi.fn(),
+  resourceChatOf: vi.fn<() => Promise<string>>(),
+  agentSessionContext: vi.fn<typeof agentSessionContext>(),
+  localRootOf: vi.fn<typeof localRootOf>(),
+  sessionMachine: vi.fn<typeof sessionMachine>(),
   pick: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
@@ -93,7 +114,10 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
-  ipcMain: { handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler), on: vi.fn() },
+  ipcMain: {
+    handle: (channel: string, handler: (event: unknown, raw: unknown) => Promise<ExtensionBridgeResponse>) => handlers.set(channel, handler),
+    on: (channel: string, handler: (request: ThemeRequest) => void) => themeHandlers.set(channel, handler),
+  },
   webContents: { fromId: (id: number) => contents.get(id) ?? null },
   shell: { openExternal: hooks.shell },
   clipboard: { writeText: hooks.clipboard },
@@ -106,9 +130,13 @@ vi.mock('./extension-session', () => ({
 vi.mock('./extension-background-registry', () => ({
   extensionBackgroundWebContentsId: (id: string) => id === APP && hooks.background ? BACKGROUND : null,
 }));
+vi.mock('./app-workspace-location', async (load) => ({
+  ...await load<typeof import('./app-workspace-location')>(),
+  localRootOf: hooks.localRootOf,
+}));
 vi.mock('./extensions-root', () => ({
   extensionsService: () => ({
-    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion } }),
+    get: () => ({ manifest: { name: 'Notebook', apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
     hasCapability: (_id: string, capability: ExtensionCapability) => hooks.capabilities.has(capability),
     origins: () => ({ [APP]: 'market' }),
@@ -118,7 +146,7 @@ vi.mock('./extensions-root', () => ({
 }));
 vi.mock('./app-files', async (load) => ({
   ...await load<typeof import('./app-files')>(),
-  resourceChatOf: async () => CHAT,
+  resourceChatOf: hooks.resourceChatOf,
   surfaceChatOf: async () => ({ id: CHAT, name: 'Notes', kind: 'group' }),
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
@@ -160,7 +188,7 @@ vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }))
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
 }));
-vi.mock('./extension-agent-context', () => ({ agentSessionContext: async () => null }));
+vi.mock('./extension-agent-context', () => ({ agentSessionContext: hooks.agentSessionContext }));
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/projects/operations/getProjects', () => ({ getProjects: hooks.projects }));
 vi.mock('./projection-viewer-host', async (load) => ({
@@ -179,13 +207,18 @@ vi.mock('./task-page-host', async (load) => ({
 vi.mock('./machine-verbs', () => ({ machineVerbs: hooks.localMachine }));
 vi.mock('./app-programs-elsewhere', async (load) => ({
   ...await load<typeof import('./app-programs-elsewhere')>(),
-  sessionMachine: async () => null,
+  sessionMachine: hooks.sessionMachine,
   callOnSessionMachine: hooks.remoteMachine,
 }));
 
+vi.mock('./extension-programs', async (load) => ({
+  ...await load<typeof import('./extension-programs')>(),
+  onExtensionProgramNotification: (listener: Parameters<typeof onExtensionProgramNotification>[0]) => programListeners.push(listener),
+}));
+
 const {
-  answerCall, bindExtensionSurface, checkReadingsOf, registerExtensionBridge,
-  setExtensionBridgeHost, unbindExtensionSurface,
+  answerCall, bindExtensionSurface, checkReadingsOf, extensionSurfaceBindingForTests, registerExtensionBridge, retargetExtensionSurface,
+  setExtensionBridgeHost, showAgentPageInTheme, unbindExtensionSurface, updateExtensionSurfaceLayout,
 } = await import('./extension-bridge');
 
 registerExtensionBridge();
@@ -211,11 +244,15 @@ beforeEach(() => {
   hooks.capabilities.clear();
   hooks.apiVersion = 26;
   hooks.background = true;
+  hooks.appRoot = '';
   hooks.enabled = true;
   hooks.reach = 'own';
   deliver.mockResolvedValue(undefined);
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
+  hooks.resourceChatOf.mockResolvedValue(CHAT);
+  hooks.agentSessionContext.mockResolvedValue(null);
+  hooks.sessionMachine.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
@@ -228,9 +265,328 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE]) unbindExtensionSurface(id);
+  for (const id of [PAGE, CHECK_PAGE, OTHER_PAGE, MODAL_PAGE]) unbindExtensionSurface(id);
   setExtensionBridgeHost(null);
   contents.clear();
+});
+
+describe('binding an App surface', () => {
+  it('records the session workspace, handed file, and measured defaults', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    const viewState = { selected: 'index' };
+    const navigation = { canBack: false, canForward: true };
+    await bind(PAGE, { workspace, filePath: 'docs/index.md', itemId: 'the-file', snapshot: 0, viewState, navigation });
+
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({
+      extensionId: APP, tabName: 'main', tabId: 'notes', workspace,
+      conversation: null, resourceChat: null, itemId: 'the-file', snapshot: 0,
+      pageId: PAGE, embedderId: WINDOW, operator: { kind: 'person' },
+      viewState, navigation, filePath: 'docs/index.md', metrics: { visible: true, width: 0, height: 0 }, themeMode: null,
+    });
+  });
+
+  it('preserves a surface across generic rebinds and accepts new display data', async () => {
+    const original = { id: 'toolbox', decorative: true, data: { caption: 'First' } };
+    await bind(PAGE, { surface: original });
+    await bind(PAGE);
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual(original);
+
+    const data = { caption: 'Updated' };
+    await bind(PAGE, { surface: { id: original.id, data } });
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ ...original, data });
+    expect(contents.get(PAGE)?.on).toHaveBeenCalledTimes(1);
+    expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a widget binding when the host refreshes its view state', async () => {
+    const widget = { messageId: 'widget-message', data: { count: 3 }, senderId: null };
+    await bind(PAGE, { widget });
+    await bind(PAGE, { widget, viewState: { expanded: true } });
+
+    const binding = extensionSurfaceBindingForTests(PAGE);
+    expect(binding?.widget).toEqual(widget);
+    expect(binding?.widget).not.toBe(widget);
+    expect(binding?.viewState).toEqual({ expanded: true });
+  });
+
+  it('keeps the previous native surface when a rebind changes its identity', async () => {
+    await bind(PAGE, { surface: { id: 'toolbox', decorative: true } });
+
+    await expect(bind(PAGE, { surface: { id: 'inspector', decorative: true } }))
+      .rejects.toThrow('A native surface cannot change its identity or input mode');
+    await expect(bind(PAGE, { surface: { id: 'toolbox', decorative: false } }))
+      .rejects.toThrow('A native surface cannot change its identity or input mode');
+    expect(extensionSurfaceBindingForTests(PAGE)?.surface).toEqual({ id: 'toolbox', decorative: true });
+  });
+
+  it('restores the old workspace when the new resource container cannot be read', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace });
+    hooks.resourceChatOf.mockRejectedValueOnce(new Error('Could not read the resource container'));
+
+    await expect(bind(PAGE, { conversation: TOPIC })).rejects.toThrow('Could not read the resource container');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, conversation: null, resourceChat: null });
+  });
+
+  it('keeps the latest rebind when an earlier resource lookup finishes later', async () => {
+    await bind(PAGE, { workspace: sessionWorkspace(SESSION) });
+    const pending = Promise.withResolvers<string>();
+    hooks.resourceChatOf.mockReturnValueOnce(pending.promise);
+    const earlier = bind(PAGE, { conversation: TOPIC });
+    try {
+      await vi.waitFor(() => expect(hooks.resourceChatOf).toHaveBeenCalledWith(TOPIC, { asAgent: null }));
+      await bind(PAGE, { conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+    } finally {
+      pending.resolve(CHAT);
+      await expect(earlier).rejects.toThrow('That surface binding changed');
+    }
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ conversation: CHAT, resourceChat: CHAT, tabId: 'newer' });
+  });
+});
+
+describe('extension bridge registration', () => {
+  it('answers an early runtime call once its page is bound', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = call(PAGE, 'getContext');
+      await bind(PAGE);
+      await expect(first).resolves.toMatchObject({ ok: true, value: { tabId: 'notes' } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails an early runtime call after the binding wait expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const first = call(PAGE, 'getContext');
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(first).resolves.toEqual({ ok: false, code: 'failed', message: 'This page is not bound yet' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('delivers a program notification to its local page and background', async () => {
+    await bind(PAGE);
+    expect(programListeners).toHaveLength(1);
+    programListeners[0]!(APP, 'notes-server', { method: 'notes/changed', params: { count: 2 } });
+
+    const event = { type: 'programNotification', server: 'notes-server', method: 'notes/changed', params: { count: 2 } };
+    expect(contents.get(PAGE)?.send).toHaveBeenCalledWith(expect.any(String), event);
+    expect(contents.get(BACKGROUND)?.send).toHaveBeenCalledWith(expect.any(String), event);
+  });
+
+  it('uses the host palette at first paint and the assigned palette for an agent page', async () => {
+    const colors = { background: '#f8f9fb' };
+    setExtensionBridgeHost({
+      deliver, selfGuguNumber: () => undefined,
+      presentation: () => ({ locale: 'en', themeMode: 'light', themeColors: colors, fullscreen: false, windowFocused: true }),
+    });
+    const readTheme = (id: number) => {
+      const event: ThemeRequest = { sender: { id } };
+      themeHandlers.get(EXTENSION_THEME_CHANNEL)!(event);
+      return event.returnValue;
+    };
+    expect(readTheme(PAGE)).toEqual({ theme: 'light', themeColors: colors });
+
+    await bind(CHECK_PAGE, { operator: { kind: 'agent', id: `user:${AGENT}` } });
+    showAgentPageInTheme(CHECK_PAGE, 'dark');
+    expect(readTheme(CHECK_PAGE)).toEqual({ theme: 'dark' });
+  });
+
+  it('routes modal binding, focus, and dismissal through the window drawing it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gugu-modal-registration-'));
+    const id = 'note-details';
+    let opening: Promise<ExtensionBridgeResponse> | undefined;
+    try {
+      await writeFile(join(root, 'details.html'), '<title>Details</title>');
+      hooks.appRoot = root;
+      contents.set(WINDOW, makeContents(WINDOW, ''));
+      contents.set(MODAL_PAGE, makeContents(MODAL_PAGE, APP, WINDOW));
+      await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
+      opening = call(PAGE, 'modalOpen', { id, entry: 'details.html', title: 'Details', data: { note: 'draft' } });
+      await Promise.race([
+        vi.waitFor(() => expect(deliver).toHaveBeenCalledWith(expect.anything(),
+          expect.objectContaining({ kind: 'openAppModal', page: expect.objectContaining({ id }) }))),
+        opening.then(response => { throw new Error(`Modal closed before binding: ${JSON.stringify(response)}`); }),
+      ]);
+
+      expect(await call(WINDOW, 'modalHost', { type: 'bind', id, webContentsId: MODAL_PAGE })).toEqual(ok());
+      expect(extensionSurfaceBindingForTests(MODAL_PAGE)).toMatchObject({
+        conversation: TOPIC, resourceChat: CHAT, modal: { id, data: { note: 'draft' } }, operator: { kind: 'person' },
+      });
+      expect(await call(WINDOW, 'modalHost', { type: 'focus', id, edge: 'last' })).toEqual(ok());
+      expect(contents.get(MODAL_PAGE)?.send).toHaveBeenCalledWith(expect.any(String), { type: 'modalFocus', edge: 'last' });
+      expect(await call(WINDOW, 'modalHost', { type: 'dismiss', id })).toEqual(ok());
+      await expect(opening).resolves.toEqual(ok(null));
+    } finally {
+      unbindExtensionSurface(PAGE);
+      await opening;
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('retargeting an App surface', () => {
+  it('keeps the same bound page and dimensions when a file is handed over', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace, filePath: 'first.md', itemId: 'previous', snapshot: 9 });
+    const binding = extensionSurfaceBindingForTests(PAGE);
+    const metrics = { visible: true, width: 640, height: 480, x: 8, y: 12 };
+    updateExtensionSurfaceLayout(PAGE, metrics);
+
+    await retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'chapter', workspace,
+      conversation: TOPIC, resourceChat: CHAT,
+      filePath: 'chapter.md', itemId: 'current', snapshot: 0,
+    });
+    expect(extensionSurfaceBindingForTests(PAGE)).toBe(binding);
+    expect(binding).toMatchObject({ tabId: 'chapter', workspace, conversation: TOPIC, resourceChat: CHAT, filePath: 'chapter.md', itemId: 'current', snapshot: 0, metrics });
+    expect(contents.get(PAGE)?.once).toHaveBeenCalledTimes(1);
+
+    await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'chapter', workspace, filePath: 'chapter.md' });
+    expect(binding).not.toHaveProperty('snapshot');
+    expect(binding).toMatchObject({ conversation: null, resourceChat: null, itemId: null, metrics });
+  });
+
+  it('moves a widget to its next visible message slot without changing its identity', async () => {
+    const widget = { id: 'chart', originMessageId: 'origin', messageId: 'slot-one', data: { points: [4] }, senderId: null };
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
+    const next = { ...widget, messageId: 'slot-two' };
+
+    await retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT, widget: next,
+    });
+    expect(extensionSurfaceBindingForTests(PAGE)?.widget).toEqual(next);
+    expect(extensionSurfaceBindingForTests(PAGE)?.widget).not.toBe(next);
+  });
+
+  it('keeps a widget in place when a different widget is assigned to its tab', async () => {
+    const widget = { id: 'chart', originMessageId: 'origin', messageId: 'slot-one', data: {}, senderId: null };
+    await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT, widget });
+
+    await expect(retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', workspace: null, conversation: TOPIC, resourceChat: CHAT,
+      widget: { ...widget, id: 'other-chart' },
+    })).rejects.toThrow('A message view cannot be retargeted to another widget');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ widget, conversation: TOPIC, resourceChat: CHAT });
+  });
+
+  it('restores the previous place when the replacement context lookup fails', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace, filePath: 'first.md' });
+    hooks.resourceChatOf.mockRejectedValueOnce(new Error('Topic lookup failed'));
+
+    await expect(retargetExtensionSurface({
+      webContentsId: PAGE, tabId: 'notes', conversation: TOPIC,
+    })).rejects.toThrow('Topic lookup failed');
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ workspace, filePath: 'first.md', conversation: null });
+  });
+
+  it('retains the page opened by the most recent retarget', async () => {
+    await bind(PAGE, { workspace: sessionWorkspace(SESSION) });
+    const pending = Promise.withResolvers<string>();
+    hooks.resourceChatOf.mockReturnValueOnce(pending.promise);
+
+    const earlier = retargetExtensionSurface({ webContentsId: PAGE, tabId: 'old-intent', conversation: TOPIC });
+    try {
+      await vi.waitFor(() => expect(hooks.resourceChatOf).toHaveBeenCalledWith(TOPIC, { asAgent: null }));
+      await retargetExtensionSurface({ webContentsId: PAGE, tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+    } finally {
+      pending.resolve(CHAT);
+      await expect(earlier).rejects.toThrow('That surface binding changed');
+    }
+    expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+  });
+});
+
+describe('workspace details in App context', () => {
+  it('gives a local task its project and agent and reveals the working path after a file grant', async () => {
+    const workspaceRoot = canonicalPath('/workspace/notes');
+    const workspace = sessionWorkspace(SESSION);
+    hooks.agentSessionContext.mockResolvedValue({
+      sessionId: SESSION, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID,
+      workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
+    });
+    await bind(PAGE, { workspace });
+    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, taskHome: true };
+    const beforeGrant = await call(PAGE, 'getContext');
+    if (!beforeGrant.ok) throw new Error(beforeGrant.message);
+    expect(beforeGrant.value).toMatchObject({ workspace: facts });
+    expect(beforeGrant.value).not.toHaveProperty('workspace.root');
+
+    hooks.capabilities.add('files:read');
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { ...facts, root: workspaceRoot } } });
+  });
+
+  it('gives a remote task the machine roster facts', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    const remote = { agentId: 'user:remote-agent', projectId: 'remote-project', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
+    hooks.sessionMachine.mockResolvedValue(remote);
+    await bind(PAGE, { workspace });
+
+    expect(await call(PAGE, 'getContext')).toMatchObject({
+      ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...remote } },
+    });
+    expect(hooks.agentSessionContext).not.toHaveBeenCalled();
+  });
+
+  it('uses a project root for a project file once the page can read that workspace', async () => {
+    const workspace = 'project:notebook-project';
+    const workspaceRoot = canonicalPath('/workspace/project-files');
+    hooks.localRootOf.mockResolvedValue({ workspaceRoot, projectId: 'notebook-project', workspaceId: null });
+    await bind(PAGE, { workspace, filePath: 'notes.md' });
+
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project' } } });
+    expect(hooks.localRootOf).not.toHaveBeenCalled();
+
+    hooks.capabilities.add('files:write');
+    expect(await call(PAGE, 'getContext')).toMatchObject({
+      ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project', root: workspaceRoot } },
+    });
+    expect(hooks.localRootOf).toHaveBeenCalledWith({ workspace });
+  });
+});
+
+describe('measuring an App surface', () => {
+  it('publishes a changed clip once and ignores a repeat of the same measurement', async () => {
+    await bind(PAGE);
+    const page = contents.get(PAGE)!;
+    const clip = { x: 4, y: 5, width: 600, height: 420 };
+    const metrics = { visible: true, width: 640, height: 480, x: 0, y: 0, clip };
+
+    updateExtensionSurfaceLayout(PAGE, metrics);
+    expect(page.send).toHaveBeenCalledOnce();
+    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: { ...clip } });
+    expect(page.send).toHaveBeenCalledOnce();
+
+    const clipped = { ...clip, width: 580 };
+    updateExtensionSurfaceLayout(PAGE, { ...metrics, clip: clipped });
+    expect(page.send).toHaveBeenCalledTimes(2);
+    expect(page.send).toHaveBeenLastCalledWith(expect.any(String),
+      expect.objectContaining({ type: 'context', context: expect.objectContaining({ layout: expect.objectContaining({ clip: clipped }) }) }));
+  });
+
+  it('returns keyboard focus to the drawing window when its focused page is hidden', async () => {
+    const window = makeContents(WINDOW, '');
+    contents.set(WINDOW, window);
+    await bind(PAGE);
+
+    updateExtensionSurfaceLayout(PAGE, { visible: false, width: 640, height: 480, occluded: true });
+
+    expect(window.focus).toHaveBeenCalledOnce();
+    const context = await call(PAGE, 'getContext');
+    if (!context.ok) throw new Error(context.message);
+    expect(context.value).toMatchObject({ layout: { visible: false, width: 640, height: 480 } });
+    expect(context.value).not.toHaveProperty('layout.occluded');
+  });
+
+  it('has no page to update before the host binds it', () => {
+    updateExtensionSurfaceLayout(PAGE, { visible: true, width: 640, height: 480 });
+    expect(extensionSurfaceBindingForTests(PAGE)).toBeUndefined();
+    expect(contents.get(PAGE)?.send).not.toHaveBeenCalled();
+  });
 });
 
 describe('dispatch at the App host boundary', () => {

@@ -551,7 +551,7 @@ function waitForBinding(webContentsId: number): Promise<void> {
   });
 }
 
-export async function bindExtensionSurface(input: {
+type BindExtensionSurfaceInput = {
   /** Resource container already resolved by the host renderer, never supplied by an App. */
   resourceChat?: string;
   opening?: PreparedChatFile;
@@ -571,7 +571,55 @@ export async function bindExtensionSurface(input: {
   operator?: ExtensionOperator;
   modal?: { id: string; data?: unknown };
   surface?: { id: string; data?: unknown; decorative?: boolean };
-} & Partial<AppWhere>): Promise<void> {
+} & Partial<AppWhere>;
+
+export async function bindExtensionSurface(input: BindExtensionSurfaceInput): Promise<void> {
+  const identity = surfaceIdentityForBind(input);
+  // A project's folder is a page's workspace only for the file it was opened on (G1): no session holds it.
+  const workspace = input.workspace && (workspaceSession({ workspace: input.workspace }) || input.filePath) ? input.workspace : null;
+  const prior = bindings.get(input.webContentsId);
+  const surface = retainedSurfaceMetadata(prior, input);
+  const change = beginSurfaceBindingChange(input, workspace, prior);
+  const recover = (error: unknown) => restoreBindingChange(input.webContentsId, prior, change, error);
+  const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
+  // Bound again for another group or file (the host normally retargets instead): the open files the
+  // page holds were granted under the old binding, so they go, as in `retargetExtensionSurface`.
+  const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
+  if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  const previous = bindings.get(input.webContentsId);
+  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
+    fileSync.revoke(input.webContentsId, 'unbound');
+  }
+  bindings.set(input.webContentsId, createSurfaceBinding(input, identity, workspace, filePath, resourceChat, surface));
+  preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
+  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
+  // Which machine its session is on, found once now: whose program's notifications it hears is read from that
+  // (`knownSessionMachine`), never asked of every machine per notification.
+  const sessionId = workspace ? workspaceSession({ workspace }) : null;
+  if (sessionId) {
+    void import('./app-programs-elsewhere').then(({ sessionMachine }) => sessionMachine(sessionId)).catch((error: unknown) => {
+      log.warn('[extensions] a page\'s session was found on no machine; it hears no machine\'s program', { sessionId, error: error instanceof Error ? error.message : String(error) });
+    });
+  }
+  bindingChanges.delete(input.webContentsId);
+  observeDocument(identity.contents);
+  // 在这条线上等着的那些调用,现在可以往下走了。
+  resolveBindingWaiters(input.webContentsId);
+  flushQueuedSurfaceEvents(input.webContentsId, bindings.get(input.webContentsId)!);
+}
+
+function beginSurfaceBindingChange(input: BindExtensionSurfaceInput, workspace: string | null, prior: SurfaceBinding | undefined): BindingChange {
+  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
+  bindingChanges.set(input.webContentsId, change);
+  if (prior) {
+    if (prior.workspace !== workspace) prior.workspace = null;
+    closeNativePageResources(input.webContentsId);
+    extensionProjections.closePage(input.webContentsId);
+  }
+  return change;
+}
+
+function surfaceIdentityForBind(input: BindExtensionSurfaceInput) {
   const contents = webContents.fromId(input.webContentsId);
   if (!contents) throw new Error(`No such webContents: ${input.webContentsId}`);
   const sessionExtensionId = extensionIdForSession(contents.session);
@@ -592,35 +640,30 @@ export async function bindExtensionSurface(input: {
   if (!tabName) {
     throw new Error(`Tab kind "${input.tabKind}" does not belong to "${sessionExtensionId}"`);
   }
-  // A project's folder is a page's workspace only for the file it was opened on (G1): no session holds it.
-  const workspace = input.workspace && (workspaceSession({ workspace: input.workspace }) || input.filePath) ? input.workspace : null;
-  const prior = bindings.get(input.webContentsId);
+  return { contents, sessionExtensionId, tabName };
+}
+
+function retainedSurfaceMetadata(prior: SurfaceBinding | undefined, input: BindExtensionSurfaceInput): SurfaceBinding['surface'] {
   if (prior?.widget && JSON.stringify(prior.widget) !== JSON.stringify(input.widget)) throw new Error('A message view cannot change its widget');
   if (prior?.surface && input.surface && (prior.surface.id !== input.surface.id
     || input.surface.decorative !== undefined && Boolean(prior.surface.decorative) !== input.surface.decorative)) {
     throw new Error('A native surface cannot change its identity or input mode');
   }
   // Generic rebinds may omit container facts. Only display data can replace an existing native surface's metadata.
-  const surface = prior?.surface ? { ...prior.surface, ...(input.surface && Object.hasOwn(input.surface, 'data') ? { data: input.surface.data } : {}) }
+  return prior?.surface ? { ...prior.surface, ...(input.surface && Object.hasOwn(input.surface, 'data') ? { data: input.surface.data } : {}) }
     : input.surface ? { ...input.surface } : undefined;
-  const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? prior?.workspace ?? null };
-  bindingChanges.set(input.webContentsId, change);
-  if (prior) {
-    if (prior.workspace !== workspace) prior.workspace = null;
-    closeNativePageResources(input.webContentsId);
-    extensionProjections.closePage(input.webContentsId);
-  }
-  const recover = (error: unknown) => restoreBindingChange(input.webContentsId, prior, change, error);
-  const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
-  // Bound again for another group or file (the host normally retargets instead): the open files the
-  // page holds were granted under the old binding, so they go, as in `retargetExtensionSurface`.
-  const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, input.operator, input.resourceChat).catch(recover);
-  if (bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
-  const previous = bindings.get(input.webContentsId);
-  if (previous && (previous.resourceChat !== resourceChat || previous.itemId !== (input.itemId ?? null) || previous.snapshot !== input.snapshot)) {
-    fileSync.revoke(input.webContentsId, 'unbound');
-  }
-  bindings.set(input.webContentsId, {
+}
+
+function createSurfaceBinding(
+  input: BindExtensionSurfaceInput,
+  identity: ReturnType<typeof surfaceIdentityForBind>,
+  workspace: string | null,
+  filePath: string | null,
+  resourceChat: string | null,
+  surface: SurfaceBinding['surface'],
+): SurfaceBinding {
+  const { contents, sessionExtensionId, tabName } = identity;
+  return {
     ...(input.opening ? { opening: input.opening } : {}),
     extensionId: sessionExtensionId,
     workspace,
@@ -645,22 +688,7 @@ export async function bindExtensionSurface(input: {
     // size would be indistinguishable from a measured one.
     metrics: { visible: true, width: 0, height: 0 },
     themeMode: null,
-  });
-  preloadFolder(bindings.get(input.webContentsId)!, input.webContentsId);
-  if (input.operator?.kind === 'agent') agentPages.set(input.webContentsId, { counts: null, shown: [] });
-  // Which machine its session is on, found once now: whose program's notifications it hears is read from that
-  // (`knownSessionMachine`), never asked of every machine per notification.
-  const sessionId = workspace ? workspaceSession({ workspace }) : null;
-  if (sessionId) {
-    void import('./app-programs-elsewhere').then(({ sessionMachine }) => sessionMachine(sessionId)).catch((error: unknown) => {
-      log.warn('[extensions] a page\'s session was found on no machine; it hears no machine\'s program', { sessionId, error: error instanceof Error ? error.message : String(error) });
-    });
-  }
-  bindingChanges.delete(input.webContentsId);
-  observeDocument(contents);
-  // 在这条线上等着的那些调用,现在可以往下走了。
-  resolveBindingWaiters(input.webContentsId);
-  flushQueuedSurfaceEvents(input.webContentsId, bindings.get(input.webContentsId)!);
+  };
 }
 
 /**
@@ -702,7 +730,7 @@ export function currentOrLastSession(): { sessionId: string; projectId: string }
  * 页面自己订的文件监听(`files.onChanged(place)`)说的是它点名的地方,和这一格在哪无关,留着。
  * 尺寸留着:新的一格换完会再报一次,一样大就什么都不推,不一样大才再推一次(摩擦单 F115:原来清零,每换一次都推两遍)。
  */
-export async function retargetExtensionSurface(input: {
+type RetargetExtensionSurfaceInput = {
   resourceChat?: string;
   opening?: PreparedChatFile;
   webContentsId: number;
@@ -713,16 +741,10 @@ export async function retargetExtensionSurface(input: {
   byHost?: boolean;
   itemId?: string;
   snapshot?: number;
-} & Partial<AppWhere>): Promise<void> {
-  const binding = bindings.get(input.webContentsId);
-  if (!binding) throw new Error('That surface is not bound yet');
-  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
-    || input.workspace !== binding.workspace
-    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
-    throw new Error('A message view cannot be retargeted to another widget');
-  }
-  const contents = webContents.fromId(input.webContentsId);
-  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+} & Partial<AppWhere>;
+
+export async function retargetExtensionSurface(input: RetargetExtensionSurfaceInput): Promise<void> {
+  const binding = liveRetargetBinding(input);
   // Moved to another place: a project's folder only stays its workspace for a file of it (G1).
   const workspace = input.workspace && workspaceSession({ workspace: input.workspace }) ? input.workspace : null;
   const change = { previousWorkspace: bindingChanges.get(input.webContentsId)?.previousWorkspace ?? binding.workspace };
@@ -737,14 +759,48 @@ export async function retargetExtensionSurface(input: {
   const filePath = await workspaceRelativeFile(workspace ? { workspace } : null, input.filePath).catch(recover);
   const resourceChat = await surfaceResourceChat(input.conversation ?? undefined, binding.operator, input.resourceChat).catch(recover);
   const conversation = input.conversation ?? null;
-  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
-  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+  verifyRetargetStillCurrent(input, binding, change, conversation);
   // Another handed-over file: the one it could open without a capability was the old one, so its open files go (it is
   // told, and reopens what it may). Its other files were never the place's to give.
   if (workspace !== previousWorkspace || filePath !== binding.filePath || (input.itemId ?? null) !== binding.itemId || input.snapshot !== binding.snapshot) {
     fileSync.revoke(input.webContentsId, 'unbound');
   }
   const was = fileOf(binding);
+  applySurfaceRetarget(binding, input, workspace, filePath, conversation, resourceChat);
+  bindingChanges.delete(input.webContentsId);
+  pushContext(input.webContentsId);
+  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
+  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
+}
+
+function liveRetargetBinding(input: RetargetExtensionSurfaceInput): SurfaceBinding {
+  const binding = bindings.get(input.webContentsId);
+  if (!binding) throw new Error('That surface is not bound yet');
+  if ((binding.widget || input.widget) && (!sameWidgetIdentity(binding.widget, input.widget)
+    || input.workspace !== binding.workspace
+    || input.tabId !== binding.tabId || (input.itemId ?? null) !== binding.itemId)) {
+    throw new Error('A message view cannot be retargeted to another widget');
+  }
+  const contents = webContents.fromId(input.webContentsId);
+  if (!contents || contents.isDestroyed()) throw new Error(`No such webContents: ${input.webContentsId}`);
+  return binding;
+}
+
+function verifyRetargetStillCurrent(
+  input: RetargetExtensionSurfaceInput, binding: SurfaceBinding, change: BindingChange, conversation: string | null,
+): void {
+  if (binding.widget && conversation !== binding.conversation) throw new Error('A widget cannot move to another conversation');
+  if (bindings.get(input.webContentsId) !== binding || bindingChanges.get(input.webContentsId) !== change) throw new Error('That surface binding changed');
+}
+
+function applySurfaceRetarget(
+  binding: SurfaceBinding,
+  input: RetargetExtensionSurfaceInput,
+  workspace: string | null,
+  filePath: string | null,
+  conversation: string | null,
+  resourceChat: string | null,
+): void {
   const folderChanged = binding.resourceChat !== resourceChat || binding.itemId !== (input.itemId ?? null);
   binding.workspace = workspace;
   binding.conversation = conversation;
@@ -764,10 +820,6 @@ export async function retargetExtensionSurface(input: {
     openingFolders.delete(binding);
     preloadFolder(binding, input.webContentsId);
   }
-  bindingChanges.delete(input.webContentsId);
-  pushContext(input.webContentsId);
-  // Moved to a file a pill or a link is waiting to open: its place is this page's now.
-  if (fileOf(binding) !== null && fileOf(binding) !== was) flushQueuedSurfaceEvents(input.webContentsId, binding, true);
 }
 
 export function unbindExtensionSurface(webContentsId: number): void {
@@ -936,19 +988,21 @@ export function updateExtensionSurfaceLayout(
     const embedder = webContents.fromId(binding.embedderId);
     if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
-  const unchanged =
-    binding.metrics.visible === metrics.visible &&
-    binding.metrics.occluded === metrics.occluded &&
-    binding.metrics.width === metrics.width &&
-    binding.metrics.height === metrics.height &&
-    binding.metrics.x === metrics.x && binding.metrics.y === metrics.y &&
-    (['x', 'y', 'width', 'height'] as const).every(key => binding.metrics.clip?.[key] === metrics.clip?.[key]);
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.
-  if (unchanged) return;
+  if (sameSurfaceLayout(binding.metrics, metrics)) return;
   binding.metrics = metrics;
   layoutAppPageResources(webContentsId);
   pushContext(webContentsId);
+}
+
+function sameSurfaceLayout(previous: ExtensionSurfaceMetrics, metrics: ExtensionSurfaceMetrics): boolean {
+  return previous.visible === metrics.visible &&
+    previous.occluded === metrics.occluded &&
+    previous.width === metrics.width &&
+    previous.height === metrics.height &&
+    previous.x === metrics.x && previous.y === metrics.y &&
+    (['x', 'y', 'width', 'height'] as const).every(key => previous.clip?.[key] === metrics.clip?.[key]);
 }
 
 function withoutOcclusion({ occluded: _occluded, ...metrics }: ExtensionSurfaceMetrics): ExtensionSurfaceMetrics {
@@ -1119,15 +1173,7 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
   // Absent means "not granted": handing back the path regardless would say where the working copy is after a no.
   const mayReachWorkspace = capabilities.includes('files:read') || capabilities.includes('files:write');
   const sessionId = workspaceSession({ workspace: id });
-  if (!sessionId) {
-    // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
-    const target = workspaceTarget({ workspace: id });
-    const { localRootOf } = await import('./app-workspace-location');
-    const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
-    const projectId = 'project' in target ? target.project : root?.projectId;
-    const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
-    return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
-  }
+  if (!sessionId) return await appProjectWorkspace(id, mayReachWorkspace);
   // A session on another machine: where it is, and what that machine's list says of it. Its path is that machine's.
   const elsewhere = await sessionMachineOf(sessionId);
   if (elsewhere) {
@@ -1153,6 +1199,16 @@ async function workspaceOf(binding: SurfaceBinding): Promise<ExtensionWorkspace 
     ...(facts?.projectId ? { projectId: facts.projectId, ...(isImplicitSessionHomeProjectId(facts.projectId) ? { taskHome: true as const } : {}) } : {}),
     ...(mayReachWorkspace && facts?.workspaceRoot ? { root: facts.workspaceRoot } : {}),
   };
+}
+
+async function appProjectWorkspace(id: string, mayReachWorkspace: boolean): Promise<ExtensionWorkspace> {
+  // A project's root folder, or one of its folders (`folder:`, on this computer or another — its path is said only here).
+  const target = workspaceTarget({ workspace: id });
+  const { localRootOf } = await import('./app-workspace-location');
+  const root = mayReachWorkspace ? await localRootOf({ workspace: id }).catch(() => null) : null;
+  const projectId = 'project' in target ? target.project : root?.projectId;
+  const elsewhere = 'folder' in target && !(await (await import('@main/core/sessions/session-family')).otherMachines().isThisDevice(target.folder.deviceId));
+  return { id, ...(projectId ? { projectId } : {}), ...(root ? { root: root.workspaceRoot } : {}), ...(elsewhere ? { thisMachine: false as const } : {}) };
 }
 
 /**
@@ -2558,96 +2614,7 @@ export function registerExtensionBridge(): void {
     // And to every window connected to this machine: a page on another computer may be drawn in a session here.
     events.emit(extensionProgramNotifiedChannel, { extensionId, server, method: notification.method, ...params });
   });
-  ipcMain.handle(
-    EXTENSION_BRIDGE_CHANNEL,
-    async (event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> => {
-      const request = (raw ?? {}) as ExtensionBridgeRequest;
-      const method = typeof request.method === 'string' ? request.method : '';
-      const args = (request.args ?? {}) as Record<string, unknown>;
-
-      // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
-      if (method === 'modalHost') {
-        try {
-          const modal = appModals.get(String(args.id ?? ''));
-          if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
-          switch (args.type) {
-            case 'bind': {
-              if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
-              const source = modal.binding;
-              const child = webContents.fromId(args.webContentsId);
-              if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
-                throw new Error('The App modal and its opener must be in the same window');
-              }
-              appModals.bind(modal.id, args.webContentsId);
-              try {
-                await bindExtensionSurface({
-                  webContentsId: args.webContentsId, extensionId: source.extensionId,
-                  tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
-                  workspace: source.workspace,
-                  conversation: source.conversation,
-                  ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
-                  ...(source.widget ? { widget: source.widget } : {}),
-                  ...(source.itemId ? { itemId: source.itemId } : {}),
-                  ...(source.filePath ? { filePath: source.filePath } : {}),
-                  operator: source.operator, modal: { id: modal.id, data: modal.options.data },
-                });
-              } catch (error) {
-                await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
-                throw error;
-              }
-              break;
-            }
-            case 'dismiss':
-              await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
-              break;
-            case 'focus':
-              if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
-              if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
-              break;
-            default: throw new Error('Unknown modal host action');
-          }
-          return { ok: true, value: undefined };
-        } catch (error) { return failure('host', 'modalHost', error); }
-      }
-
-      // Identity from the session the call arrived on. Everything else in the
-      // payload is data an untrusted page chose.
-      const extensionId = extensionIdForSession(event.sender.session);
-      if (!extensionId) {
-        return denied('This surface is not an App surface');
-      }
-      // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
-      const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
-      if (documentWatches) {
-        const contents = webContents.fromId(event.sender.id);
-        if (contents) observeDocument(contents);
-      }
-
-      // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
-      // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
-      if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
-        return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
-      }
-      // A person's task shortcut belongs to the binding at admission. Runtime startup
-      // calls may wait below; a click must never borrow a task bound after it arrived.
-      if (method === 'taskMessage') {
-        const atClick = bindings.get(event.sender.id);
-        if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
-          return denied('A task message needs a page bound when the click arrives');
-        }
-        return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
-      }
-      // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
-      // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
-      if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
-      if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
-      const binding = bindings.get(event.sender.id);
-      if (!binding || binding.extensionId !== extensionId) {
-        return { ok: false, code: 'failed', message: 'This page is not bound yet' };
-      }
-      return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
-    }
-  );
+  ipcMain.handle(EXTENSION_BRIDGE_CHANNEL, handleExtensionBridgeCall);
   // The theme a page loads in, for its first paint (EXTENSION_THEME_CHANNEL): what its context will say. The page is
   // loading, so it may not be bound yet — then the host's theme, which is what its context says too.
   ipcMain.on(EXTENSION_THEME_CHANNEL, (event) => {
@@ -2655,6 +2622,101 @@ export function registerExtensionBridge(): void {
     const own = bindings.get(event.sender.id)?.themeMode;
     event.returnValue = { theme: own ?? themeMode, ...(themeColors && !own ? { themeColors } : {}) };
   });
+}
+
+async function handleExtensionBridgeCall(event: IpcMainInvokeEvent, raw: unknown): Promise<ExtensionBridgeResponse> {
+  const request = (raw ?? {}) as ExtensionBridgeRequest;
+  const method = typeof request.method === 'string' ? request.method : '';
+  const args = (request.args ?? {}) as Record<string, unknown>;
+
+  // Shell controls share the App request channel, restricted to the renderer drawing the owning window.
+  if (method === 'modalHost') return await answerModalHost(event, args);
+
+  // Identity from the session the call arrived on. Everything else in the
+  // payload is data an untrusted page chose.
+  const extensionId = extensionIdForSession(event.sender.session);
+  if (!extensionId) {
+    return denied('This surface is not an App surface');
+  }
+  // A runtime may subscribe before its host binds it. Capture its document before that first wait too.
+  const documentWatches = method === 'filesWatch' ? fileWatchesFor(event.sender.id) : null;
+  if (documentWatches) {
+    const contents = webContents.fromId(event.sender.id);
+    if (contents) observeDocument(contents);
+  }
+
+  // 后台实例没有绑定,也不该有 —— 它不是一格面,没有会话、没有 tab、没有布局。身份仍旧由 session 认
+  // (与视图同一条),再比对它确实是我们自己拉起的那个 webContents:于是一个视图伪称自己是后台也做不成后台。
+  if (extensionBackgroundWebContentsId(extensionId) === event.sender.id) {
+    return await answerCall(backgroundCaller(extensionId, event.sender.id), method, args);
+  }
+  // A person's task shortcut belongs to the binding at admission. Runtime startup
+  // calls may wait below; a click must never borrow a task bound after it arrived.
+  if (method === 'taskMessage') {
+    const atClick = bindings.get(event.sender.id);
+    if (!atClick || atClick.extensionId !== extensionId || bindingChanges.has(event.sender.id)) {
+      return denied('A task message needs a page bound when the click arrives');
+    }
+    return await answerCall(pageCaller({ ...atClick }, event.sender.id, request.gesture === true), method, args);
+  }
+  // 还没绑上就先等一等 —— 扩展启动时调的动词跑在绑定之前是常态,不是错误。
+  // 见 `waitForBinding` 上面那段:等待有上限,等不到照旧响亮失败。
+  if (!bindings.has(event.sender.id)) await waitForBinding(event.sender.id);
+  if (documentWatches && pageWatches.get(event.sender.id) !== documentWatches) return { ok: true, value: undefined };
+  const binding = bindings.get(event.sender.id);
+  if (!binding || binding.extensionId !== extensionId) {
+    return { ok: false, code: 'failed', message: 'This page is not bound yet' };
+  }
+  return await answerCall(pageCaller(binding, event.sender.id, request.gesture === true), method, args);
+}
+
+async function answerModalHost(event: IpcMainInvokeEvent, args: Record<string, unknown>): Promise<ExtensionBridgeResponse> {
+  try {
+    const modal = appModals.get(String(args.id ?? ''));
+    if (modal.binding.embedderId === null || event.sender.id !== rendererDrawingId(modal.binding.embedderId)) return denied("Only this modal's host window may control it");
+    switch (args.type) {
+      case 'bind':
+        await bindAppModalPage(modal, args);
+        break;
+      case 'dismiss':
+        await appModals.close(modal.id, null, typeof args.error === 'string' ? args.error : undefined);
+        break;
+      case 'focus':
+        if (args.edge !== 'first' && args.edge !== 'last') throw new Error('Unknown modal focus edge');
+        if (modal.child !== null) hearOn(modal.child)({ type: 'modalFocus', edge: args.edge });
+        break;
+      default: throw new Error('Unknown modal host action');
+    }
+    return { ok: true, value: undefined };
+  } catch (error) { return failure('host', 'modalHost', error); }
+}
+
+async function bindAppModalPage(
+  modal: ReturnType<typeof appModals.get>, args: Record<string, unknown>,
+): Promise<void> {
+  if (typeof args.webContentsId !== 'number') throw new Error('Missing modal content page');
+  const source = modal.binding;
+  const child = webContents.fromId(args.webContentsId);
+  if (!bindings.has(modal.opener) || !child || child.hostWebContents?.id !== source.embedderId) {
+    throw new Error('The App modal and its opener must be in the same window');
+  }
+  appModals.bind(modal.id, args.webContentsId);
+  try {
+    await bindExtensionSurface({
+      webContentsId: args.webContentsId, extensionId: source.extensionId,
+      tabId: source.tabId, tabKind: `${source.extensionId}.${source.tabName}`,
+      workspace: source.workspace,
+      conversation: source.conversation,
+      ...(source.resourceChat ? { resourceChat: source.resourceChat } : {}),
+      ...(source.widget ? { widget: source.widget } : {}),
+      ...(source.itemId ? { itemId: source.itemId } : {}),
+      ...(source.filePath ? { filePath: source.filePath } : {}),
+      operator: source.operator, modal: { id: modal.id, data: modal.options.data },
+    });
+  } catch (error) {
+    await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
 }
 
 /** Test seam: read a binding without going through Electron. */
