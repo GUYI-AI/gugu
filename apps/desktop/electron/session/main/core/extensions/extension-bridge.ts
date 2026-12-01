@@ -2449,7 +2449,123 @@ const fileDispatchHandlers = {
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
+const surfaceDispatchHandlers = {
+  async projectionMediaOpen(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.acquire(caller, args.sourceId);
+  },
+  async projectionMediaAnswer(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.answer(caller, args);
+  },
+  async projectionMediaSign(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return extensionProjectionViewers.sign(caller, args);
+  },
+  async projectionMediaClose(caller, args) {
+    const { extensionProjectionViewers } = await import('./projection-viewer-host');
+    return await extensionProjectionViewers.release(caller, args.id);
+  },
+  async appSurfaceScreen(_caller, args) {
+    const { appSurfaceScreen } = await import('./app-surface-host');
+    return appSurfaceScreen(args);
+  },
+  async appSurfaceOpen(caller, args) {
+    const { extensionAppSurfaces } = await import('./app-surface-host');
+    return extensionAppSurfaces.open(caller, args);
+  },
+  async appSurfaceUpdate(caller, args) {
+    const { extensionAppSurfaces } = await import('./app-surface-host');
+    return extensionAppSurfaces.update(caller, args.id, args.update);
+  },
+  async appSurfaceClose(caller, args) {
+    const { extensionAppSurfaces } = await import('./app-surface-host');
+    return extensionAppSurfaces.release(caller, args.id);
+  },
+  async appSurfacePost(caller, args) {
+    const { extensionAppSurfaces } = await import('./app-surface-host');
+    return extensionAppSurfaces.post(caller, args.message);
+  },
+  async taskPageAcquire(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.acquire(caller, args);
+  },
+  async taskPageSend(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.send(caller, args);
+  },
+  async taskPageMaintain(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.maintain(caller, args);
+  },
+  async taskPagePresentation(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.presentation(caller, args);
+  },
+  async taskPageFilePayloads(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return await extensionTaskPages.filePayloads(caller, args);
+  },
+  async taskPageRelease(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.release(caller, args.id);
+  },
+  async taskPageMount(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.mount(caller, args);
+  },
+  async taskPageUnmount(caller, args) {
+    const { extensionTaskPages } = await import('./task-page-host');
+    return extensionTaskPages.unmount(caller, args.id);
+  },
+  async projectionCreate(caller, args) {
+    return await extensionProjections.call(caller, 'projectionCreate', args);
+  },
+  async projectionPublish(caller, args) {
+    return await extensionProjections.call(caller, 'projectionPublish', args);
+  },
+  async projectionPresent(caller, args) {
+    return await extensionProjections.call(caller, 'projectionPresent', args);
+  },
+  async projectionClose(caller, args) {
+    return await extensionProjections.call(caller, 'projectionClose', args);
+  },
+  async projectionClosed(caller, args) {
+    return await extensionProjections.call(caller, 'projectionClosed', args);
+  },
+  async projectionInputResult(caller, args) {
+    return await extensionProjections.call(caller, 'projectionInputResult', args);
+  },
+  async projectionWatch(caller, args) {
+    return await extensionProjections.call(caller, 'projectionWatch', args);
+  },
+  async projectionUnwatch(caller, args) {
+    return await extensionProjections.call(caller, 'projectionUnwatch', args);
+  },
+  async projectionSend(caller, args) {
+    return await extensionProjections.call(caller, 'projectionSend', args);
+  },
+  async taskMessage(caller, args) {
+    const { extensionId } = caller;
+    const service = extensionsService();
+    service.get(extensionId);
+    if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
+    return sendTaskMessage(caller, args, requireHost().presentation().locale,
+      (page, text) => deliver(page, { kind: 'taskMessage', text }));
+  },
+  async showTaskPages(caller) {
+    const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
+      import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
+    ]);
+    return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {
+      const service = extensionsService(); service.get(id);
+      if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
+    } });
+  },
+} satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
+
 const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+  ...surfaceDispatchHandlers,
   ...fileDispatchHandlers,
   ...appDispatchHandlers,
   ...pageDispatchHandlers,
@@ -2465,58 +2581,9 @@ function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Rec
 }
 
 async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
-  if (method.startsWith('projectionMedia')) {
-    const { extensionProjectionViewers } = await import('./projection-viewer-host');
-    if (method === 'projectionMediaOpen') return await extensionProjectionViewers.acquire(caller, args.sourceId);
-    if (method === 'projectionMediaAnswer') return await extensionProjectionViewers.answer(caller, args);
-    if (method === 'projectionMediaSign') return extensionProjectionViewers.sign(caller, args);
-    if (method === 'projectionMediaClose') return await extensionProjectionViewers.release(caller, args.id);
-  }
-  if (method.startsWith('projection')) return await extensionProjections.call(caller, method, args);
-  if (method.startsWith('appSurface')) {
-    const { extensionAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-    if (method === 'appSurfaceScreen') return appSurfaceScreen(args);
-    if (method === 'appSurfaceOpen') return extensionAppSurfaces.open(caller, args);
-    if (method === 'appSurfaceUpdate') return extensionAppSurfaces.update(caller, args.id, args.update);
-    if (method === 'appSurfaceClose') return extensionAppSurfaces.release(caller, args.id);
-    if (method === 'appSurfacePost') return extensionAppSurfaces.post(caller, args.message);
-  }
-  if (method.startsWith('taskPage')) {
-    const { extensionTaskPages } = await import('./task-page-host');
-    if (method === 'taskPageAcquire') return await extensionTaskPages.acquire(caller, args);
-    if (method === 'taskPageSend') return await extensionTaskPages.send(caller, args);
-    if (method === 'taskPageMaintain') return await extensionTaskPages.maintain(caller, args);
-    if (method === 'taskPagePresentation') return extensionTaskPages.presentation(caller, args);
-    if (method === 'taskPageFilePayloads') return await extensionTaskPages.filePayloads(caller, args);
-    if (method === 'taskPageRelease') return extensionTaskPages.release(caller, args.id);
-    if (method === 'taskPageMount') return extensionTaskPages.mount(caller, args);
-    if (method === 'taskPageUnmount') return extensionTaskPages.unmount(caller, args.id);
-  }
   if (isMachineVerb(method)) return await machineCall(caller, method, args);
-  const { extensionId } = caller;
-  switch (method) {
-    case 'taskMessage': {
-      const service = extensionsService();
-      service.get(extensionId);
-      if (!service.isEnabled(extensionId)) throw new Error('App task message access was revoked');
-      return sendTaskMessage(caller, args, requireHost().presentation().locale,
-        (page, text) => deliver(page, { kind: 'taskMessage', text }));
-    }
-    case 'showTaskPages': {
-      const [{ showTaskPages }, { projectionTaskProject }, { openTaskPagesOfApp }] = await Promise.all([
-        import('./show-task-pages'), import('./projection-task'), import('../sessions/session-orchestration'),
-      ]);
-      return showTaskPages(caller, { projectOf: projectionTaskProject, open: openTaskPagesOfApp, authorize: id => {
-        const service = extensionsService(); service.get(id);
-        if (!service.isEnabled(id) || !service.hasCapability(id, 'agents:tools')) throw new Error('App task page access was revoked');
-      } });
-    }
-
-    default:
-      // Unreachable: the method table is checked before dispatch. Kept so a new
-      // entry without a case fails loudly instead of resolving to undefined.
-      throw new Error(`Unimplemented bridge method: ${String(method)}`);
-  }
+  // Unreachable: the method table is checked before dispatch. A missing handler should fail loudly.
+  throw new Error(`Unimplemented bridge method: ${String(method)}`);
 }
 
 /**
