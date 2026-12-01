@@ -531,24 +531,30 @@ export type ProbeResult = {
   statusError?: string | null
 }
 
-export function parseProbeOutput(stdout: string): ProbeResult | null {
-  const begin = stdout.lastIndexOf(PROBE_BEGIN)
-  const end = stdout.indexOf(PROBE_END, begin)
-  if (begin < 0 || end < 0) return null
+/** 探测段里的 `键=值` 行。 */
+function probeFields(section: string): Map<string, string> {
   const fields = new Map<string, string>()
-  for (const line of stdout.slice(begin + PROBE_BEGIN.length, end).split(/\r?\n/)) {
+  for (const line of section.split(/\r?\n/)) {
     const eq = line.indexOf('=')
     if (eq <= 0) continue
     const key = line.slice(0, eq).trim()
     const value = line.slice(eq + 1).trim()
     fields.set(key, value)
   }
+  return fields
+}
+
+/** 装着的那份经 status --json 报的账号状态;没装 = 没有报告、没有错。 */
+function probeAccountState(stdout: string, begin: number, end: number, fields: ReadonlyMap<string, string>) {
   const report = fields.get('installed') ? parseStatusJson(stdout.slice(begin, end)) : null
   const statusError = !fields.get('installed') ? null : fields.get('status_exit') !== '0' || !report
     ? `Could not determine the installed server account state: status --json exit ${fields.get('status_exit') ?? '?'} or invalid status markers/JSON` : null
   const accounts = report?.accounts.filter(account => account.signedIn && !account.signedOut).map(({ userId, email }) => ({ userId, email })) ?? []
-  const fetcher = fields.get('fetcher')
-  const freeKb = Number(fields.get('freekb'))
+  return { report, statusError, accounts }
+}
+
+/** 装着的那份说哪一版协议,以及问它的结果(见 ProbeResult.protocolCheck)。 */
+function probeProtocol(fields: ReadonlyMap<string, string>) {
   const installedProtocol = /^\d{1,6}$/.test(fields.get('protocol') ?? '') ? Number(fields.get('protocol')) : null
   const protocolCheck: ProbeResult['protocolCheck'] = !fields.get('installed')
     ? null
@@ -557,7 +563,11 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
       : fields.get('protocol_unknown') === '1'
         ? 'unknownCommand'
         : 'failed'
-  const exec = fields.get('exec')
+  return { installedProtocol, protocolCheck }
+}
+
+/** 这是哪台机器:系统、架构、用户、主机名、发行版、libc。 */
+function probeIdentity(fields: ReadonlyMap<string, string>): Pick<ProbeResult, 'os' | 'arch' | 'user' | 'hostname' | 'distro' | 'libc'> {
   return {
     os: fields.get('os') ?? '',
     arch: fields.get('arch') ?? '',
@@ -565,6 +575,21 @@ export function parseProbeOutput(stdout: string): ProbeResult | null {
     hostname: fields.get('hostname') ?? '',
     distro: fields.get('distro') ?? '',
     libc: fields.get('libc') ?? '',
+  }
+}
+
+export function parseProbeOutput(stdout: string): ProbeResult | null {
+  const begin = stdout.lastIndexOf(PROBE_BEGIN)
+  const end = stdout.indexOf(PROBE_END, begin)
+  if (begin < 0 || end < 0) return null
+  const fields = probeFields(stdout.slice(begin + PROBE_BEGIN.length, end))
+  const { report, statusError, accounts } = probeAccountState(stdout, begin, end, fields)
+  const fetcher = fields.get('fetcher')
+  const freeKb = Number(fields.get('freekb'))
+  const { installedProtocol, protocolCheck } = probeProtocol(fields)
+  const exec = fields.get('exec')
+  return {
+    ...probeIdentity(fields),
     installedVersion: fields.get('installed') || null,
     supportsGrant: fields.get('grant') === '1',
     installedProtocol,
