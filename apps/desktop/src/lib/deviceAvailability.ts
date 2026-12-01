@@ -8,7 +8,7 @@ import type { DeviceRowKind } from './deviceRowModel'
  *   所以没有「开了通知就 24 小时」这种说法;
  * - 电脑、服务器 = 不标(只写在线 / 离线):开着就在线,用不着另一层说法。
  */
-export type DeviceAvailability = 'allDay' | 'notAllDay'
+type DeviceAvailability = 'allDay' | 'notAllDay'
 
 export function deviceAvailability(kind: DeviceRowKind, device: Pick<Device, 'capabilities'>): DeviceAvailability | null {
   if (kind === 'cloudComputer') return 'allDay'

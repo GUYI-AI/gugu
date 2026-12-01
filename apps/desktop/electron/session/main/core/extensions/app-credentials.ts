@@ -9,9 +9,9 @@ import { APP_CREDENTIAL_HINT_MAX, type AppCredentialChooseAsk, type AppCredentia
  * header; the App gets the answer, never the value.
  */
 export interface SavedCredential { id: string; name: string; origin: string; account?: string; maskedAccount: string }
-export interface CredentialChoice { id: string; label: string; detail: string }
-export interface AppCredentialState { site: string; chosen: CredentialChoice | null; picked: boolean; choices: CredentialChoice[] }
-export interface CredentialAnswer { status: number; data: unknown; headers: Record<string, string> }
+interface CredentialChoice { id: string; label: string; detail: string }
+interface AppCredentialState { site: string; chosen: CredentialChoice | null; picked: boolean; choices: CredentialChoice[] }
+interface CredentialAnswer { status: number; data: unknown; headers: Record<string, string> }
 
 export interface AppCredentialDeps {
   declarations(extensionId: string): readonly AppCredentialDeclaration[];

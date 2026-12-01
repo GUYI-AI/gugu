@@ -1,7 +1,7 @@
 import { dismissNotice, notify, type Notice } from './notices'
 
 /** The producer supplies identity, never a title or message-text fingerprint. */
-export type MessageFailureOwner = readonly [scope: 'im' | 'acp', accountOrHost: string, conversationId: string, messageId: string]
+type MessageFailureOwner = readonly [scope: 'im' | 'acp', accountOrHost: string, conversationId: string, messageId: string]
 const attempts = new Map<string, object>()
 
 /** One message owns one notice. Starting another attempt does not claim that it has succeeded. */

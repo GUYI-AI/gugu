@@ -8,7 +8,7 @@ import { observeLoginOtpFetch } from './loginOtpTransport'
 // 响应头 Date,两次一致就整屏锁死并指控用户电脑。它把页面挂起(合盖/App Nap/后台冻结)期间在路上的响应
 // 读成「本地钟快了」,三边钟全准也锁(owner 撞到「快约 66 分钟」= 页面挂起了 66 分钟)。owner 定性为过度防御,
 // 整套删除:钟真错时由登录/续期失败自己说话。❌ 别再加回任何「按响应时间判钟」的整屏闸。
-export const AUTH_NETWORK_TIMEOUT_MS = 15_000
+const AUTH_NETWORK_TIMEOUT_MS = 15_000
 // 共享测试库 pg_stat_statements(09-17 起 2823 万次 authenticated 调用):PostgREST 语句服务端最长 7.9s(sync_since),
 // 均值都在 250ms 以内。30s = 最慢那条的近 4 倍,留给弱网传输;再长就只可能是连接已经死了。
 export const REST_NETWORK_TIMEOUT_MS = 30_000

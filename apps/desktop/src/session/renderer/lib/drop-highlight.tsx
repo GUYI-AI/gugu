@@ -10,7 +10,7 @@ import { observer } from 'mobx-react-lite';
  * A target that refuses this drag for a reason the person should see (it would make a loop…) publishes its box with
  * `refused`: the same shape turns red and says why under it, and the browser shows no-drop (the target sets dropEffect none).
  */
-export const DROP_SPRING = { type: 'spring', stiffness: 380, damping: 28 } as const;
+const DROP_SPRING = { type: 'spring', stiffness: 380, damping: 28 } as const;
 
 export type DropShape = { left: number; top: number; width: number; height: number; radius: string; refused?: string };
 

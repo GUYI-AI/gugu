@@ -52,6 +52,7 @@ export function noteNativeConversationHistory(sessionId: string, turn: Transcrip
   return noteNativeConversationActivity(sessionId, turn, transaction ?? db) ? () => publishConversationActivity(sessionId) : undefined;
 }
 
+// 🔴 严禁提出、使用「轮的归属」（谁发起的那一轮）这个概念，见 @@@no-turn-ownership（personal-conversation.ts）。
 /** Delivery-envelope conversations retain IM read ownership. Raw personal inputs use the native journal. */
 export function noteNativeConversationReplies(sessionId: string, turn: TranscriptTurn, live: TranscriptTurn = turn, transaction?: JournalDb): (() => void) | undefined {
   const messages = personalConversationMessages(turn);

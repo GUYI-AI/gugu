@@ -30,11 +30,11 @@ export interface Membership {
 }
 
 /** A future server tier is unreadable by this client, never an inferred free plan. */
-export type MembershipProjection =
+type MembershipProjection =
   | { state: 'value'; value: Membership }
   | { state: 'unreadable'; reason: 'unrecognized-tier' }
 
-export function toTier(value: unknown): MembershipTier | null {
+function toTier(value: unknown): MembershipTier | null {
   return typeof value === 'string' && TIER_KEYS.includes(value) ? value as MembershipTier : null
 }
 
@@ -47,15 +47,4 @@ export function membershipProjection(row: MembershipV2): MembershipProjection {
     expiresAt: row.expiresAt === null ? null : new Date(row.expiresAt),
     balanceCredits: row.balanceCredits, topupCreditsPerCny: row.topupCreditsPerCny,
   } }
-}
-
-/**
- * 订阅剩余天数(向上取整)。到期或未订阅返回 null。
- * 向上取整是因为「还剩 0 天」在用户读来是「已经没了」,而此刻他其实还能用。
- */
-export function daysUntilExpiry(expiresAt: Date | null, now: Date = new Date()): number | null {
-  if (!expiresAt) return null
-  const ms = expiresAt.getTime() - now.getTime()
-  if (!Number.isFinite(ms) || ms <= 0) return null
-  return Math.ceil(ms / 86_400_000)
 }

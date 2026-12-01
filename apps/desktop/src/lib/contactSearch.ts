@@ -20,7 +20,7 @@ export interface ContactSearchHit<T> {
   score: number
 }
 
-export interface ContactSearchResult {
+interface ContactSearchResult {
   people: ContactSearchHit<ContactUser>[]
   agents: ContactSearchHit<ContactUser>[]
   groups: ContactSearchHit<ContactGroupChat>[]

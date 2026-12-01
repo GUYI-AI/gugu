@@ -49,7 +49,6 @@ import {
   permissionWaitKind,
   withoutSessionContext,
   runningBackgroundCommands,
-  SESSION_PLAN_ID,
 } from '@gugu/session-core/acp';
 import type { Result } from '@gugu/session-shared';
 import { errorDetail, ok, toSerializedError } from '@gugu/session-shared';
@@ -2927,8 +2926,6 @@ function toStopReason(reason: TranscriptTurnOutcome['reason']): StopReason {
       return 'end_turn';
   }
 }
-
-export { SESSION_PLAN_ID };
 
 /**
  * 这个子智能体能不能比派它的那一轮活得久:后台的,和有自己会话的(结局由它自己的 `subagent_update` /

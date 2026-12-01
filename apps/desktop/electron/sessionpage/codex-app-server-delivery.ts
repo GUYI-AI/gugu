@@ -83,7 +83,7 @@ export type CodexTurnLifecycle = TurnLifecycleEdge
  * 输入也同形:codex 桥把 `turn.error` 原样当 JSON-RPC 错误的 `data`,这里拿到的就是那一份 `turn.error`。
  * 用在哪一侧(自家登录 / 咕咕额度)由宿主判,这里只报事实。
  */
-export function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>): boolean {
+function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'params'>): boolean {
   if (message.method !== 'turn/completed') return false
   const error = (message.params?.turn as { error?: unknown } | undefined)?.error
   if (!error || typeof error !== 'object' || Array.isArray(error)) return false
@@ -95,7 +95,7 @@ export function codexTurnSignInRequired(message: Pick<RpcMessage, 'method' | 'pa
   })
 }
 
-export interface CodexAppServerRuntimeOptions {
+interface CodexAppServerRuntimeOptions {
   platform?: NodeJS.Platform
   startupTimeoutMs?: number
   handshakeTimeoutMs?: number
@@ -201,7 +201,7 @@ export function codexThreadWaitEdges(
 }
 
 /** `thread/name/updated` 带来的这条 thread 的新名字;别的消息、别的 thread、空名 ⇒ null。 */
-export function codexThreadName(
+function codexThreadName(
   message: Pick<RpcMessage, 'method' | 'params'>,
   threadId: string
 ): string | null {
@@ -223,7 +223,7 @@ export function codexThreadName(
  *
  * 一条会话一个 app-server 进程,所以这条广播在本进程内唯一 —— 不必再按别的字段认领。
  */
-export function codexPlainThreadStartedId(
+function codexPlainThreadStartedId(
   message: Pick<RpcMessage, 'method' | 'params'>,
 ): string | null {
   if (message.method !== 'thread/started') return null
@@ -238,7 +238,7 @@ export function codexPlainThreadStartedId(
 }
 
 /** Map a real app-server item start to the compact action name presence exposes. */
-export function codexRecentActionFromEvent(
+function codexRecentActionFromEvent(
   message: Pick<RpcMessage, 'method' | 'params'>,
   threadId: string,
 ): string | null {
@@ -261,7 +261,7 @@ export function codexRecentActionFromEvent(
   return typeof name === 'string' && name ? name : null
 }
 
-export type CodexTurnCompletionStatus = 'completed' | 'failed' | 'unknown'
+type CodexTurnCompletionStatus = 'completed' | 'failed' | 'unknown'
 
 /** Read only the exact persisted turn from a thread/read response. */
 function codexTurnFromThread(value: unknown, threadId: string, turnId: string) {
@@ -310,7 +310,7 @@ export class CodexSessionClosedError extends Error {
   }
 }
 
-export interface CodexTurnRef {
+interface CodexTurnRef {
   /** 起了/插进了一轮 → 该轮 id;queued → codex 队列里那条 submission 的 id(准入身份,不是轮 id)。 */
   turnId: string
   /** @@@6112 交给 codex 自己的队列(`thread/queue/add`),由服务端在 thread 空闲时起轮。 */
@@ -505,7 +505,7 @@ export class CodexTurnStartTracker {
 }
 
 /** codex 回的 JSON-RPC 错:话是 codex 说的(#7103)。不改 `name`:打印与普通 Error 一样。导出只为测试。 */
-export class CodexRpcReplyError extends Error {
+class CodexRpcReplyError extends Error {
   constructor(readonly reply: unknown) {
     super(JSON.stringify(reply))
   }
@@ -521,7 +521,7 @@ export class CodexRpcReplyError extends Error {
  * codex app-server 的 WebSocket JSON-RPC 客户端(端点 `/rpc`),用 `ws`:Unix 走 `ws+unix://<sock>:/rpc`,
  * Windows 走 loopback `ws://host:port/rpc`。握手、分帧、ping 都归 `ws`。全程 fail-loud:未连 / 会话死 / 超时都 THROW。
  */
-export class CodexRpcClient {
+class CodexRpcClient {
   private socket: WebSocket | null = null
   private nextId = 1
   private readonly pending = new Map<number, Pending>()
@@ -724,7 +724,7 @@ function codexSelfUpdateArgs(): readonly string[] {
  * 从起 app-server 的那条 argv 里,按键取出要**同样**交给可见 TUI 的 `-c`(逐字原样,同键取最后一格 ——
  * 与 codex 自己「后给的 `-c` 覆盖先给的」一致;用户在设置里补的额外参数排在物化器之后,所以它赢)。
  */
-export function codexArgvConfigPins(
+function codexArgvConfigPins(
   extraArgs: readonly string[] | undefined,
   keys: readonly string[],
 ): string[] {
@@ -894,7 +894,7 @@ export function codexTuiPermissionArgs(threadStart?: Readonly<Record<string, unk
  * ❌ 为了「修 provider」让咕咕先 `thread/resume` 替 TUI 载入:TUI 会变成中途加入,Esc-Esc 回退失效(#6112)。
  * ❌ 给 TUI 传 `-c model_provider`:TUI 本地配置里没有那条 provider 声明,当场报错;远端模式也不转发它。
  */
-export function codexTuiThreadSettingsArgs(
+function codexTuiThreadSettingsArgs(
   thread: { id?: string; model?: unknown; reasoningEffort?: unknown },
   /**
    * 这次起进程时**指定**的模型 / 推理强度(会话记录里的那一份:换模型重开、咕咕模型)。给了就钉它,

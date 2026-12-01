@@ -37,12 +37,6 @@ export function usesBrowserAuthorization(metadata: Authable): boolean {
   return metadata.auth.methods.some((method) => method.kind === 'mcp-oauth');
 }
 
-/** 浏览器授权(mcp-oauth)那一家要去的授权服务地址;不是这条路 = null。 */
-export function mcpOAuthServerUrlOf(metadata: Authable): string | null {
-  const method = (metadata.auth.methods as AuthMethods).find((candidate) => candidate.kind === 'mcp-oauth');
-  return method?.kind === 'mcp-oauth' ? method.serverUrl : null;
-}
-
 type FormField = FormAuthMethod['fields'][number];
 
 /** 表单的初值:「编辑凭据」预填存着的不保密项,没有就用插件给的默认值。 */

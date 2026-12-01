@@ -6,7 +6,7 @@ import {
   runInAction,
 } from 'mobx';
 
-export type ResourceStrategy<T, TEventData = void> =
+type ResourceStrategy<T, TEventData = void> =
   | { kind: 'demand' }
   | {
       kind: 'poll';

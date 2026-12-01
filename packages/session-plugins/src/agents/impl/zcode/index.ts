@@ -158,5 +158,3 @@ export const provider = registerPluginBehavior(plugin, {
     connect: (io, toClient) => connectStdioAcp(io, toClient),
   },
 });
-
-export { materializeZcodeSessionBundle, zcodeSessionBundleDescriptor } from './session-bundle';

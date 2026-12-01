@@ -3,7 +3,7 @@ import { onViewStateAccount, readViewState, takeLegacyLocalStorageForAccount, wr
 import { appPlacementStore } from '@renderer/features/extensions/app-placement-store';
 import type { PaneEdge } from '@renderer/features/tabs/pane-layout-tree';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
+import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { peekInstalledAppsTracked } from '@renderer/features/extensions/installed-extensions';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';

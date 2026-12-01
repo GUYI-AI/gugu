@@ -40,7 +40,7 @@ async function sessionOnDevice(device: Device, agentUserId: string): Promise<Ses
 }
 
 /** Only an authoritative absent device/binding is "no task". Transport and directory failures propagate. */
-export async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
+async function resolveAgentArchiveTarget(agentUserId: string): Promise<ArchiveTarget> {
   const device = await agentHostDevice(agentUserId)
   if (!device) return null
   const session = await sessionOnDevice(device, agentUserId)

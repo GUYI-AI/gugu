@@ -198,7 +198,7 @@ export function useChatSummariesSelect<T>(select: (summaries: Summaries) => T): 
   return useSyncExternalStore(subscribeChatSummaries, () => select(read() ?? NO_SUMMARIES), () => select(NO_SUMMARIES))
 }
 
-export type ContactSummary = { id: string; name: string }
+type ContactSummary = { id: string; name: string }
 const CONTACT_KEY = '__GUGU_CONTACT_SUMMARIES__'
 const NO_CONTACTS: readonly ContactSummary[] = []
 export function publishContactSummaries(contacts: readonly ContactSummary[]): void {

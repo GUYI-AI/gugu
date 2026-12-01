@@ -67,7 +67,7 @@ async function withDb(run: () => Promise<Outcome>): Promise<Outcome> {
 }
 
 /** SQL 字面量(sqlite3 命令行没有参数绑定):单引号加倍、去掉 NUL。 */
-export const sqlText = (value: string) => `'${value.replace(/\0/g, '').replace(/'/g, "''")}'`
+const sqlText = (value: string) => `'${value.replace(/\0/g, '').replace(/'/g, "''")}'`
 /** LIKE 的「包含」模式,% _ \ 转义(配 ESCAPE '\')。 */
 const sqlContains = (value: string) => `${sqlText(`%${value.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)} ESCAPE '\\'`
 const sqlHex = (value: string) => `X'${Buffer.from(value, 'utf8').toString('hex')}'`
@@ -138,7 +138,7 @@ interface MessageRow {
 
 interface AttachmentRow { mid: number; filename: string | null; name: string | null; mime: string | null; size: number | null }
 
-export interface MessageOut {
+interface MessageOut {
   id: number
   time: string | null
   from_me: boolean

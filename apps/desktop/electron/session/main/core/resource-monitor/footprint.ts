@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
  * once per process — on macOS (11-07) 1542 MB of RSS for 665 MB of footprint. Windows and a Mac without the helper
  * (an uncompiled dev checkout) have no reader and keep RSS, labelled as such.
  */
-export type FootprintReader = (pids: number[]) => Promise<Map<number, number>>;
+type FootprintReader = (pids: number[]) => Promise<Map<number, number>>;
 
 /** Set at startup on macOS: the native helper's reader, or null while the helper is missing. */
 let macReader: () => FootprintReader | null = () => null;

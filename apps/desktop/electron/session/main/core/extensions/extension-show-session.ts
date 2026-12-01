@@ -7,7 +7,7 @@ import { sessionIdOf } from '@shared/extensions/app-runtime-protocol';
  * so the window says which project it lists it under. Either way it comes up the one way a banner's click brings one up.
  */
 
-export interface ShowSessionDeps {
+interface ShowSessionDeps {
   /** This computer's session as its task list has it: its project, or null — none here, or archived (`sessionHere`). */
   projectHere(sessionId: string): Promise<string | null>;
   /** The project the window's task list has another computer's session under, or null (renderer command; may fail). */

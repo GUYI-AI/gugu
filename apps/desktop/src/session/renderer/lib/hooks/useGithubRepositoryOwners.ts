@@ -15,7 +15,7 @@ export const githubOwners = replica({
   fresh: 5 * 60_000,
 });
 
-export type RepositoryOwnerSelect = {
+type RepositoryOwnerSelect = {
   /** The owners of the selected account; `unknown` also while no account is selected (nothing to choose from yet). */
   owners: Reading<ComboboxSelectOption[]>;
   /** The chosen owner: picked, or the account's first; null = none can be chosen (not read, or none there). */

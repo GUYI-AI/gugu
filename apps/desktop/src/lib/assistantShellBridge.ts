@@ -115,7 +115,7 @@ export interface AssistantShellBridge {
 /** 填进输入框的那一份:一句话,和要作为附件带上的文件(没有 = 空)。 */
 export type AssistantChatDraft = { text: string; files: File[] }
 
-export const ASSISTANT_SHELL_BRIDGE_KEY = '__GUGU_ASSISTANT_SHELL__' as const
+const ASSISTANT_SHELL_BRIDGE_KEY = '__GUGU_ASSISTANT_SHELL__' as const
 
 type BridgeWindow = Window & { [ASSISTANT_SHELL_BRIDGE_KEY]?: AssistantShellBridge }
 

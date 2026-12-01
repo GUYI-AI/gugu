@@ -26,7 +26,7 @@ import type {
 export type SessionTransport = 'acp' | 'pty'
 
 /** The host facts exposed by session_list_harnesses. Paths and credentials are intentionally absent. */
-export type SessionHarness = {
+type SessionHarness = {
   id: string
   name: string
   description: string
@@ -46,7 +46,7 @@ export type SessionHarness = {
  * 一条可选模型。`id` **直接就是** `session_spawn` 的 `model` 取值 —— agent 不需要在 list 与 spawn
  * 之间做任何翻译或拼装。
  */
-export type SessionModelChoice = HarnessModelChoice & {
+type SessionModelChoice = HarnessModelChoice & {
   /**
    * 谁的额度。与 spawn 返回快照的 `model.source` 是同一套词,所以派活的一方读到 `gugu`,
    * 就知道 child 会按积分计费。
@@ -75,7 +75,7 @@ export type SessionModelChoice = HarnessModelChoice & {
 }
 
 /** The host facts exposed by session_list_models. */
-export type SessionModelCatalog = {
+type SessionModelCatalog = {
   harness_id: string
   /** 问的是哪条腿 —— 平台那一组按 provider × transport 算(qoder 的 acp 腿没有,tui 腿有)。 */
   transport: SessionTransport
@@ -105,7 +105,7 @@ export function isHarnessModelChoice(
   return catalog.models.some((model) => model.source === 'harness' && model.id === modelId)
 }
 
-export type SessionDiscoveryDeps = {
+type SessionDiscoveryDeps = {
   /**
    * **产品提供给用户新建的**那一份 harness,不是整张注册表。
    * `plugin-registry.ts` 的 `listPlugins()` 是它唯一的收口(支持档 ∧ 咕咕集成档)。
@@ -153,7 +153,7 @@ function statusOf(state: DependencyState | undefined): SessionHarness['status'] 
 }
 
 /** transport(产品语言)→ session surface(能力包语言)。两套词在别处已经这么对,这里只是转一次。 */
-export function surfaceOfTransport(transport: SessionTransport): 'acp' | 'tui' {
+function surfaceOfTransport(transport: SessionTransport): 'acp' | 'tui' {
   return transport === 'acp' ? 'acp' : 'tui'
 }
 
@@ -268,7 +268,7 @@ function harnessGroup(
  * `reason` 只装原因码(`guguCatalogReasonCode`,各端翻译);抛出的原话进日志 —— 这一格会被转给
  * 别的机器、画进它的新建框,原文进去就是英文诊断直接给人看(#6264)。
  */
-export async function platformGroupFrom(
+async function platformGroupFrom(
   deps: Pick<SessionDiscoveryDeps, 'getPlatformCatalog'>,
   harnessId: string,
   transport: SessionTransport,
@@ -329,7 +329,7 @@ function withoutPlatformNamespaceCollisions(
 }
 
 /** Resolve one harness's model catalog, preserving the catalog's explicit state semantics. */
-export async function listModelsFrom(
+async function listModelsFrom(
   deps: SessionDiscoveryDeps,
   harnessId: string,
   options: { force?: boolean; transport: SessionTransport },

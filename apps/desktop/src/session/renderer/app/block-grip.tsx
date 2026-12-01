@@ -233,7 +233,7 @@ export function blockReturnDropTarget() {
  * 原生拖拽松手在窗口外:没有任何落点接(dropEffect 是 none),指针又在这扇窗的框外 —— 拖到窗口外 = 单独成窗。
  * 按屏幕坐标和这扇窗的框比(落在咕咕的另一扇窗上也算外面,那扇窗的落点会先接走,这里就不是 none)。
  */
-export function droppedOutsideWindow(event: DragEvent<HTMLElement>): boolean {
+function droppedOutsideWindow(event: DragEvent<HTMLElement>): boolean {
   if (event.dataTransfer.dropEffect !== 'none') return false;
   const view = event.currentTarget.ownerDocument.defaultView ?? window;
   const { screenX, screenY } = event;

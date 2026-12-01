@@ -31,7 +31,7 @@ export class WorkspaceTransferError extends Error {
   }
 }
 
-export type WorkspaceChunk = { path: string; size: number; etag: string; offset: number; data: string };
+type WorkspaceChunk = { path: string; size: number; etag: string; offset: number; data: string };
 export type WorkspaceWriteChunk = {
   path: string;
   uploadId: string;
@@ -42,7 +42,7 @@ export type WorkspaceWriteChunk = {
   /** 打开时那一版;`WORKSPACE_WRITE_FORCE` = 人确认过覆盖;null = 新文件。 */
   expectedEtag: string | null;
 };
-export type WorkspaceWriteResult = { received: number; committed?: { etag: string; size: number } };
+type WorkspaceWriteResult = { received: number; committed?: { etag: string; size: number } };
 
 const UPLOAD_IDLE_MS = 2 * 60_000;
 
@@ -58,13 +58,6 @@ function fsError(error: unknown, target: string): WorkspaceTransferError {
     return new WorkspaceTransferError('permission_denied', `permission denied: ${target}`);
   }
   return new WorkspaceTransferError('internal_error', (error as Error)?.message ?? String(error));
-}
-
-/** `candidate` 是不是 `base` 自己或它里面的东西(只按字面;`..` 逃不出去)。 */
-export function isInside(base: string, candidate: string): boolean {
-  if (!path.isAbsolute(candidate)) return false;
-  const rel = path.relative(path.resolve(base), path.resolve(candidate));
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /** 这一版的标记:纳秒级修改时间 + 大小(同一秒里被 agent 改两次也分得出来)。 */
@@ -241,7 +234,7 @@ export function createWorkspaceUploads(options: { idleMs?: number; maxBytes?: nu
 }
 
 /** One piece of a stream: the reader sees bytes (and its bar moves) a piece at a time, and a message on the link waits one piece at most. */
-export const FILE_STREAM_PIECE_BYTES = 64 * 1024
+const FILE_STREAM_PIECE_BYTES = 64 * 1024
 
 /**
  * The bytes of one version of a file from `offset`, in stream pieces, to a reader over the device link. The version is the

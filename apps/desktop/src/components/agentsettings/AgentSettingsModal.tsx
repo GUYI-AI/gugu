@@ -26,7 +26,7 @@ import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusMod
 import { useContactsStore } from '../../store/contactsContext'
 import { AgentContactStatusMark } from '../AgentContactStatusMark'
 
-export interface AgentSettingsModalProps {
+interface AgentSettingsModalProps {
   agent: ContactUser
   onClose?: () => void
   /** 打开时停在哪一页。 */

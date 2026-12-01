@@ -35,6 +35,10 @@ vi.mock('@main/core/extensions/extension-send', async () => {
   const { chatSelectionPills } = await import('@shared/extensions/app-send-core');
   return { chatSelectionPillsForApp: (chatId: string, refs: unknown) => chatSelectionPills({ account: async () => ({ token: 'person', userId: 'person' }) }, chatId, refs) };
 });
+vi.mock('@main/core/extensions/app-account', async () => {
+  const { chatSelectionPills } = await import('@shared/extensions/app-send-core');
+  return { chatSelectionPillsForApp: (chatId: string, refs: unknown) => chatSelectionPills({ account: async () => ({ token: 'person', userId: 'person' }) }, chatId, refs) };
+});
 // This computer's folders: the task's working copy, and the group's folder (`folder:`) the owner's local file is in.
 const ROOTS: Record<string, string> = { 'session:bound-task': '/home/me/task', 'folder:dev-1/ws-1': '/home/me/work' };
 vi.mock('./app-files', async (original) => ({

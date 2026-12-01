@@ -19,7 +19,7 @@ const SCRIPT_MAX_TIMEOUT_MS = 280_000
 const SCRIPT_DEFAULT_TIMEOUT_MS = 30_000
 const SDEF_XML_CAP = 200_000
 
-export interface SystemFamilyOptions {
+interface SystemFamilyOptions {
   /** system.apps.list 扫哪些文件夹(测试替换);缺省 /Applications、/System/Applications、~/Applications。 */
   appDirs?(home: string): string[]
 }
@@ -295,7 +295,7 @@ interface SuiteOut { name: string; description?: string; commands: CommandOut[];
 const shortDesc = (d: string | undefined) => (d ? (d.length > 200 ? `${d.slice(0, 200)}…` : d) : undefined)
 
 /** 脚本字典的摘要:每个 suite 的命令(参数)、类(属性 / 元素)、枚举 —— 写 JXA / AppleScript 时要查的就这些。 */
-export function summarizeSdef(xml: string): SuiteOut[] {
+function summarizeSdef(xml: string): SuiteOut[] {
   const clean = xml
     .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')

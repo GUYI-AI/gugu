@@ -27,7 +27,7 @@ import { serializeComposerCard } from '@gugu/core/shared/ui/taskCardModels'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { awaitSessionpageCloudIdentity } from './emdash-agent-provisioning'
 
-export interface TaskCardFirstTurnInput {
+interface TaskCardFirstTurnInput {
   auth: { accessToken: string; userId: string }
   sessionId: string
   projectId: string
@@ -46,7 +46,7 @@ export interface TaskCardFirstTurnInput {
 }
 
 /** `envelope` = the first turn is a chat delivery the agent answers in that chat; otherwise plain words. */
-export interface TaskCardFirstTurn {
+interface TaskCardFirstTurn {
   /** Where the agent answers: the chat the card is in. */
   chatId: string
   /** How the session's first-turn row is written for the agent (the row keeps its own text). */

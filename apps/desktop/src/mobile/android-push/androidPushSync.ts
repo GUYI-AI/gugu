@@ -1,8 +1,8 @@
 export type PushScope = { ownerId: string; sessionId: string }
 export type PushBinding = { ownerId: string; installationId: string; deviceId: string; provider: string | null; topic: string; environment: string; allowed: boolean }
 export type PushReceipt = { registration_id: string; generation: string }
-export type PushPreferences = { chatMessages: boolean; chatSound: boolean; taskEnabled: boolean; taskSound: boolean }
-export interface AndroidPushDeps {
+type PushPreferences = { chatMessages: boolean; chatSound: boolean; taskEnabled: boolean; taskSound: boolean }
+interface AndroidPushDeps {
   restore?(scope: PushScope, binding: PushBinding): PushReceipt | null
   status(scope: PushScope): Promise<PushBinding>
   register(scope: PushScope): Promise<PushBinding & { token: string }>
@@ -12,7 +12,7 @@ export interface AndroidPushDeps {
   revokeNative(scope: PushScope): Promise<void>
   authority(confirmed: boolean): void
 }
-export const samePushScope = (a: PushScope | null, b: PushScope | null): boolean =>
+const samePushScope = (a: PushScope | null, b: PushScope | null): boolean =>
   a !== null && b !== null && a.ownerId === b.ownerId && a.sessionId === b.sessionId
 
 /** Serialize registration and retirement; late registration must drain before logout. */

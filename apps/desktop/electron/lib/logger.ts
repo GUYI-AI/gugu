@@ -73,7 +73,7 @@ const SECRET_TEXT: Array<[RegExp, string]> = [
 // 「用的哪把钥匙」这条排查线索一起删了,而路径本身不是秘密。
 const SECRET_FLAG = /^-{1,2}(?:[a-z0-9-]*-)?(?:token|password|passwd|secret|api[-_]?key)$/i
 
-export function redactText(text: string): string {
+function redactText(text: string): string {
   let out = text
   for (const [re, to] of SECRET_TEXT) out = out.replace(re, to)
   return out
@@ -86,7 +86,7 @@ export function redactText(text: string): string {
  * 爆栈 —— 而那处没有 try,等于**一条日志把调用方打挂**。截断比崩强。
  */
 const MAX_DEPTH = 12
-export function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): unknown {
+function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): unknown {
   if (typeof value === 'string') return redactText(value)
   if (!value || typeof value !== 'object') return value
   if (depth >= MAX_DEPTH) return '«too-deep»'
@@ -474,7 +474,7 @@ const CONSOLE_SCOPE: Array<[RegExp, string]> = [
   [/^\[main\]/, 'main'],
 ]
 
-export function consoleScopeFor(first: unknown): string {
+function consoleScopeFor(first: unknown): string {
   if (typeof first !== 'string') return 'console'
   for (const [re, domain] of CONSOLE_SCOPE) if (re.test(first)) return `console/${domain}`
   return 'console'

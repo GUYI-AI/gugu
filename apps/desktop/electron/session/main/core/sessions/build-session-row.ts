@@ -26,7 +26,7 @@ export function assertNoDeliveryEnvelopeInPersistedText(value: string | undefine
   }
 }
 
-export type BuildSessionRowInput = {
+type BuildSessionRowInput = {
   id: string;
   projectId: string;
   /** 这条会话在哪个工作区里干活。 */

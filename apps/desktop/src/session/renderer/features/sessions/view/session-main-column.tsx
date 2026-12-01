@@ -2,7 +2,8 @@ import { DndContext } from '@dnd-kit/core';
 import { observer } from 'mobx-react-lite';
 import { useEffect } from 'react';
 import { SessionMachineStatus } from './session-machine-status';
-import { auxLeadingReserve, useScreenBlock } from '@renderer/app/screen-block-context';
+import { useScreenBlock } from '@renderer/app/screen-block-context';
+import { auxLeadingReserve } from '@renderer/app/aux-window-chrome';
 import { BlockEdgeActions, BlockFrame } from '@renderer/app/block-grip';
 import { screenLayout, type WindowableContent } from '@renderer/app/screen-layout';
 import {

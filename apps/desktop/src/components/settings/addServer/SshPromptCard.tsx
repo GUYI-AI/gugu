@@ -28,7 +28,7 @@ const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 export type SshPromptVariant = 'inline' | 'floating'
 
 /** floating 卡片顶上那一行:哪台机器(`name`)+ 在连什么(`detail`,如 `alice@box:22`、「转发 3000 端口」)。 */
-export type SshPromptContext = { name: string; detail?: string | null }
+type SshPromptContext = { name: string; detail?: string | null }
 
 export function SshPromptCard(props: {
   prompt: ServerSshInstallPrompt

@@ -27,9 +27,10 @@ import { rpc } from '@renderer/lib/ipc';
 import { WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { log } from '@renderer/utils/logger';
 import { setAuxLayer } from './aux-layers';
+import { auxLeadingReserve } from './aux-window-chrome';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { auxLeadingReserve, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
+import { ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { windowClosed, windowFocused } from './screen-layout-actions';
 import { ChatBlock } from './screen-frame';
 

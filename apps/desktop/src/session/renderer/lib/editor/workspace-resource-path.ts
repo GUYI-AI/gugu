@@ -1,4 +1,4 @@
-export interface WorkspaceResourcePathArgs {
+interface WorkspaceResourcePathArgs {
   /** Absolute workspace root. Resolution fails closed when this is missing. */
   workspacePath: string | undefined;
   /** Absolute path of the document that references the resource. */

@@ -81,7 +81,7 @@ export interface HarnessModelChoice {
  *   `AuthMethod = (AuthMethodEnvVar & {type:"env_var"}) | (AuthMethodTerminal & {type:"terminal"}) | AuthMethodAgent`
  *   并注明「When no `type` is present, the method is treated as `agent`」。
  */
-export type TerminalAuthLaunch =
+type TerminalAuthLaunch =
   /**
    * 规范的 `type: "terminal"`:用**同一个 agent 程序和基础配置**再起一个交互进程,
    * 把 `args` **追加**在它原有参数之后、把 `env` 覆盖上去(规范原文:「Launch … with same
@@ -263,7 +263,7 @@ export type AcpSpawnSpec = {
   readSignIn?: () => Promise<AgentAuthStatus | null>;
 };
 /** `null` = 这家插件不说 ACP（→ `unsupported`）；`'not-found'` = 没有这个插件（→ `not-installed`）。 */
-export type AcpSpawnResolver = (
+type AcpSpawnResolver = (
   pluginId: string,
   /** 这份目录替哪条腿读 —— 腿的配置根可能不同(#6246),起进程的 env 由它定。 */
   leg: SessionpageLeg,
@@ -353,7 +353,7 @@ export function setProbePlatformEnvResolver(resolver: ProbePlatformEnvResolver):
  *    最长静默段是 4.58s,离 120s 有 26 倍;真出现了要重新量,❌ 不要顺手调大 —— 那说明这个
  *    形状对那家不成立,得换判据。
  */
-export const INACTIVITY_LIMIT_MS = 120_000;
+const INACTIVITY_LIMIT_MS = 120_000;
 
 /** 实际生效值。测试压到毫秒级来验行为,传 `null` 还原。❌ 生产不改它。 */
 let inactivityLimitMs: number = INACTIVITY_LIMIT_MS;
@@ -438,7 +438,7 @@ function watchForInactivity(
  * - 版本没变也有 TTL：清单可以在服务端变而 CLI 不动（claude 的 `default` 指向、codex 的
  *   服务端清单都是这样），所以时间上也得有个尽头。
  */
-export const READY_TTL_MS = 60 * 60_000;
+const READY_TTL_MS = 60 * 60_000;
 
 /**
  * 失败态只缓存很短一会儿。
@@ -483,7 +483,7 @@ interface CachedCatalog {
  * 拿不到（没装 / 运行时不兼容 / 这家不说 ACP）返回 `null`：身份未知就退回 TTL，
  * ❌ 不因为身份算不出来就把目录判成坏的。
  */
-export type SpawnIdentityResolver = (pluginId: string, leg: SessionpageLeg) => Promise<string | null>;
+type SpawnIdentityResolver = (pluginId: string, leg: SessionpageLeg) => Promise<string | null>;
 
 let resolveSpawnIdentity: SpawnIdentityResolver = async () => null;
 
@@ -499,7 +499,7 @@ export function setSpawnIdentityResolver(resolver: SpawnIdentityResolver): void 
  * 那两份清单真的不同:终端腿读用户自己的 `~/.pi/agent`,ACP 腿读咕咕自有的根。
  * 不注入时每家一份(按插件)。
  */
-export type CatalogKeyResolver = (pluginId: string, leg: SessionpageLeg) => string;
+type CatalogKeyResolver = (pluginId: string, leg: SessionpageLeg) => string;
 
 let resolveCatalogKey: CatalogKeyResolver = (pluginId) => pluginId;
 
@@ -548,7 +548,7 @@ function persistableEntries(all: Record<string, CachedCatalog>): Record<string, 
  * ❌ 模块不直接 import db：那会把 Electron `app` / drizzle 一起拽进来，单测又得崩在
  * `app.getPath`。不注入时退化成纯内存缓存 —— 仍然省掉同一次运行里的重复探测。
  */
-export interface CatalogStore {
+interface CatalogStore {
   read(): Promise<Record<string, CachedCatalog>>;
   write(all: Record<string, CachedCatalog>): Promise<void>;
 }
@@ -823,13 +823,21 @@ export function suppressBrowserLaunch(
   return { ...env, BROWSER: 'true' };
 }
 
-async function stopProbeProcess(probe: OwnedChild): Promise<void> {
+/**
+ * @@@probe-teardown-not-reading - 收树失败是这棵树的事,不是这次读数的事:它只记日志,❌ 不改探针的结论。
+ * 读数在进程答完那一刻就定了;停不下来的树(Windows 上 taskkill /F 已成功、根进程 4s 内仍没退,
+ * 用户机 0.3.13 实撞)换成 `unavailable` 只会把一份读好的目录作废,界面再说成「Codex 启动失败」,
+ * 而「重试」是再起一棵同样停不下来的树,永远出不来。
+ */
+async function stopProbeProcess(probe: OwnedChild, pluginId: string): Promise<void> {
   try {
-    signalEngineTree(probe, 'SIGKILL', defaultEngineTreeOps());
-    await probe.stop();
+    try {
+      signalEngineTree(probe, 'SIGKILL', defaultEngineTreeOps());
+    } finally {
+      await probe.stop();
+    }
   } catch (error) {
-    // 清理工具的 ENOENT 不代表 harness 没安装。
-    throw new Error(`ACP model probe cleanup failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    log.error({ error, pid: probe.child.pid }, `${pluginId}: 模型目录探针的进程树没能停下(读数照用)`);
   }
 }
 
@@ -902,7 +910,7 @@ async function probeOnce(
         // 真 harness 二进制是 adapter 的**孙**进程。不开进程组，超时后 kill 只杀得掉 adapter，
         // 孙进程留成孤儿；失败态 30s 重探一次，孤儿会一直累积。
         detached: true,
-        // 终身出口;首个错误另由下面的 processFailed 变成这次探测的结论,收树失败由 finally 的 stop() 报出。
+        // 终身出口;首个错误另由下面的 processFailed 变成这次探测的结论,收树失败由 finally 的 stopProbeProcess 记日志。
         onError: (error) => log.warn({ error }, `${pluginId}: 模型目录探针进程错误`),
       }) as OwnedChild<ChildProcessWithoutNullStreams>;
       const child = probe.child;
@@ -957,7 +965,7 @@ async function probeOnce(
       }
     } finally {
       stopPreparation();
-      if (probe) await stopProbeProcess(probe);
+      if (probe) await stopProbeProcess(probe, pluginId);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

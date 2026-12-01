@@ -29,6 +29,8 @@ vi.mock('@renderer/lib/hooks/use-toast', async () => ({ toast: (await import('@/
 
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 const ok = { success: true as const, data: undefined };
 

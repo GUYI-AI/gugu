@@ -25,6 +25,7 @@ vi.mock('@renderer/features/tabs/pane-content', async () => {
   };
 });
 vi.mock('@renderer/features/tabs/pane-context', () => ({ PaneProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock('@renderer/app/aux-window-chrome', () => ({ auxLeadingReserve: () => 0 }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellTitlebarDragRegion: () => null }));
 vi.mock('../titlebar-actions', () => ({ TabBarActionRow: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('../view/session-main-column', () => ({ SessionMainColumn: () => null }));

@@ -2,7 +2,7 @@ import type { QuotaWindows } from '@gugu/core/billing'
 import { CreditReadContractError, priceState, sameCreditMeta, type CreditRead, type CreditUnitMeta } from './contract'
 import type { createCreditV2Reader, QuotaWindowsV2 } from './readers'
 
-export type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
+type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
 
 export class CreditV2StateError extends Error {
   constructor(readonly state: CreditV2State, cause?: unknown) {

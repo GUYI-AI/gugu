@@ -215,8 +215,3 @@ export const provider = registerPluginBehavior(plugin, {
       }),
   },
 });
-
-export {
-  hermesSessionBundleDescriptor,
-  materializeHermesSessionBundle,
-} from './session-bundle';

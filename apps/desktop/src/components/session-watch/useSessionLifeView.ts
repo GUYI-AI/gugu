@@ -7,7 +7,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { machineRpc, onLinkChange, onMachineEvent } from './sessionpage-rpc'
 
 /** The phone's route to a session's machine: the device RPC (this computer's runtime when `local`), its link epochs. */
-export function phoneLifeRoute(deviceId: string, local: boolean): LifeRoute {
+function phoneLifeRoute(deviceId: string, local: boolean): LifeRoute {
   return local
     ? { key: '', read: (sessionId) => machineRpc(deviceId, true).sessions.lifeView(sessionId), listen: (deliver) => onLocalMachineEvent(null, sessionLifeViewChannel, deliver) }
     : {

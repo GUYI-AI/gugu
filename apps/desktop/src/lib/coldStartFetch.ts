@@ -17,7 +17,7 @@
 // The no-silent-loss guarantee (#621 ⑥/⑦) is preserved — it just moves from a predicted gap size to the
 // observed page fill.
 
-export type ColdStartPlan =
+type ColdStartPlan =
   // No usable cache → establish a fresh tail window.
   | { kind: 'initialLoad' }
   // Cache already holds the tail → paint it + revalidate overlays/mutations; ZERO message-body fetch.
@@ -26,7 +26,7 @@ export type ColdStartPlan =
   // result-side (deltaResultRequiresDegrade) if that page comes back full.
   | { kind: 'paintLoadNewerDelta'; sinceSeq: number }
 
-export interface ColdStartInput {
+interface ColdStartInput {
   // a non-empty L1 or L2 window is available to paint from.
   hasCache: boolean
   // cursor: highest real (seq >= 0) MAINLINE seq already cached (0 when none).

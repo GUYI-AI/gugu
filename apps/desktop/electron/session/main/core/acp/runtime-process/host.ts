@@ -38,7 +38,7 @@ import { isResidentNeverRun } from '@main/core/sessions/never-run-session';
 import { setSessionMcpServers } from '@main/core/sessions/set-session-mcp-servers';
 import type { SessionExtensionDelivery } from '@shared/core/sessions/sessions';
 import { mcpService } from '@main/core/mcp/services/McpService';
-import { GUGU_MCP_SERVER_NAME } from '../../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../../foundation/gugu-mcp-name.mjs';
 import { getSessions } from '@main/core/sessions/getSessions';
 import {
   getEmdashMcpInjector,

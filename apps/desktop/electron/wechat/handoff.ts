@@ -4,7 +4,7 @@
 import type { ChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import type { LegacyWechatStore } from './store'
 
-export type HandOffOutcome = 'none' | 'handed_off' | 'kept'
+type HandOffOutcome = 'none' | 'handed_off' | 'kept'
 
 export async function handOffLegacyWechat(deps: {
   userId: string

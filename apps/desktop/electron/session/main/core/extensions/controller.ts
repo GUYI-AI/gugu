@@ -35,11 +35,11 @@ import {
 import type { ExtensionDisclosure } from '@main/core/extensions/extensions-service';
 import type { AppVariants } from '@shared/extensions/variants';
 import { folderBytes, removeExtensionData } from '@main/core/extensions/extension-data';
-import { readExtensionSkills } from '../../../../extension-session-mcp';
+import { readExtensionSkills } from './extension-skills';
 import { placeFor, placeLink } from '@shared/extensions/file-openers';
 import { removeUninstalledLeftovers } from '@main/core/extensions/extension-session-snapshot';
 import { extensionPrograms, extensionProgramStatus, retireExtensionPrograms, revokeExtensionPrograms, toolVisibleTo } from '@main/core/extensions/extension-programs';
-import { firstSentence } from '../../../../mcp/first-sentence';
+import { firstSentence } from '../../../../foundation/first-sentence';
 import {
   extensionOpened,
   forgetQuit,

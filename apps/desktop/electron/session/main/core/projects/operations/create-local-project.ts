@@ -21,7 +21,7 @@ import { getLocalProjectByPath } from './getProjects';
 import { attachProjectFolder, getProjectOwningAttachedFolder } from './project-folders';
 import { recordProjectRegistration } from './project-registration-origin';
 
-export type CreateLocalProjectParams = {
+type CreateLocalProjectParams = {
   id?: string;
   path: string;
   name: string;

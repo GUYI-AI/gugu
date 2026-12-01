@@ -74,7 +74,7 @@ export function contentKey(content: ScreenBlockContent): string {
 }
 
 /** 新的一块从旁边那块分走一半;那一半放不下(调用方量过)= 这一排一起均分(照 VS Code 的 splitSizing: auto)。 */
-export type InsertOptions = { even?: boolean };
+type InsertOptions = { even?: boolean };
 
 /**
  * 一组的摆法:形状和份额(不带切分的 id,读回时重新编)、每块装什么、正看着哪块;`entry` = 这一屏是从左边哪一行进来的

@@ -7,7 +7,7 @@
  * group's running-bar preview card (#6357) — and both hide a reply made of nothing but this marker.
  */
 
-export const NO_REPLY_MARKER = '[NO_REPLY]';
+const NO_REPLY_MARKER = '[NO_REPLY]';
 
 /** The marker as agents actually emit it: bare, or fenced in inline code. Longest first, so a fence is taken whole. */
 const FORMS = [`\`${NO_REPLY_MARKER}\``, NO_REPLY_MARKER] as const;

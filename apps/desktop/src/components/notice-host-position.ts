@@ -9,10 +9,10 @@ const COMPOSER_GAP = 8
 const NOTICE = '[data-sonner-toast]'
 
 /** Where the strip sits: `bottom` = its gap from the viewport bottom, `center` = the x it is centred on. */
-export type NoticeAnchor = { bottom: number; center: number }
+type NoticeAnchor = { bottom: number; center: number }
 
 /** One rule (desktop and phone): the strip is centred on the composer (or phone bar) it sits 8px above. */
-export function readNoticeComposerAnchor(anchors: Iterable<Element> = document.querySelectorAll(ANCHORS)): NoticeAnchor | undefined {
+function readNoticeComposerAnchor(anchors: Iterable<Element> = document.querySelectorAll(ANCHORS)): NoticeAnchor | undefined {
   let top = window.innerHeight
   let center: number | undefined
   for (const composer of anchors) {

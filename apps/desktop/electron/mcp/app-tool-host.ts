@@ -16,12 +16,12 @@ import { isExtensionCheckAvailable } from './gugu-extension-tool'
 import { INSTALLED_NOT_SHOWN_NOTE } from '../../src/session/shared/extensions/host-actions'
 import { typedFileName } from '../../src/session/shared/extensions/app-runtime-protocol'
 import { claimTakes } from '../../src/session/shared/extensions/file-openers'
-import { FOLDER_PACKAGE_MAX_BYTES } from '../session/main/core/extensions/received-packages'
+import { FOLDER_PACKAGE_MAX_BYTES } from '../sessionpage/host-api/app-tool-host'
 import { installAgreedOn, InstallRefusedError } from '../../src/session/shared/extensions/install-agreed-on'
 import { sessionpageSessionOfGrantKey } from '../stable-mcp-persistence'
 import { EXTENSION_TOOL_DEFS } from './gugu-extension-tool'
-import type { HumanToolKind } from '../session/main/core/asks/human-tool-results'
-import { runHumanTool, humanToolPending } from '../session/main/core/asks/human-tool-wait'
+import type { HumanToolKind } from '../sessionpage/host-api/app-tool-host'
+import { runHumanTool, humanToolPending } from '../sessionpage/host-api/app-tool-host'
 
 /**
  * 一次 app_* 调用在宿主这一侧走完:`device` 指另一台机器就整趟交给那一台;否则先读卡片 / 判 chat 与 item,

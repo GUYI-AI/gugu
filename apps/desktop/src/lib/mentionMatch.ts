@@ -8,7 +8,7 @@
 import { match as matchPinyin } from 'pinyin-pro'
 import { hasDomainTail } from '@gugu/core/shared/mentionToken.mjs'
 
-export interface MentionSearchable {
+interface MentionSearchable {
   name: string
   type?: 'all' | 'human' | 'agent'
   /** owner 给这个人起的备注(联系人 alias)。 */
@@ -46,7 +46,7 @@ export function normalizeMentionKey(value: string): string {
 }
 
 /** 名字对查询的命中:score 同 mentionMatchScore 的档位,hits = 命中字形簇在原文里的簇首下标(高亮用)。 */
-export interface TextMatch {
+interface TextMatch {
   score: number
   hits: number[]
 }

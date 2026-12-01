@@ -21,19 +21,19 @@ function systemScale(): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
 }
 
-export interface TextScale {
+interface TextScale {
   /** Multiplier for body roles (12–16 px). */
   body: number
   /** Multiplier for title roles (20 px and up). */
   title: number
 }
 
-export function textScaleFor(system: number): TextScale {
+function textScaleFor(system: number): TextScale {
   const body = Math.min(BODY_MAX, Math.max(BODY_MIN, system))
   return { body, title: Math.min(TITLE_MAX, 1 + (body - 1) / 2) }
 }
 
-export function textScale(): TextScale {
+function textScale(): TextScale {
   return textScaleFor(systemScale())
 }
 

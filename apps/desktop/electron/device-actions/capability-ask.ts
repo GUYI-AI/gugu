@@ -13,10 +13,11 @@ import {
   type DeviceCapabilityAsk,
 } from '../../src/session/shared/device-capability-ask'
 import type { DeviceActionsRuntime } from './runtime'
+import { loadAsks } from '../sessionpage/host-api/asks'
 
 type Ask = typeof import('../session/main/core/asks').ask
 
-export interface CapabilityAskInput {
+interface CapabilityAskInput {
   /** The calling agent's session (where the approval is shown). */
   sessionId: string
   action: string
@@ -33,7 +34,7 @@ export async function askForCapability(input: CapabilityAskInput): Promise<{ cod
   if (!missing) return null
   const name = missing.groupTitle['en-US']
   const payload: DeviceCapabilityAsk = { group: missing.group, groupTitle: missing.groupTitle, action: input.action, requester: input.requester }
-  const ask = input.ask ?? (await import('../session/main/core/asks')).ask
+  const ask = input.ask ?? (await loadAsks()).ask
   const answer = await ask(input.sessionId, {
     itemId: randomUUID(),
     kind: 'permission',

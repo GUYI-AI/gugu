@@ -12,14 +12,14 @@ export type ShellLocation =
   | { tab: 'contacts' }
   | { tab: 'tasks' }
 
-export function sameShellLocation(a: ShellLocation, b: ShellLocation): boolean {
+function sameShellLocation(a: ShellLocation, b: ShellLocation): boolean {
   if (a.tab !== b.tab) return false
   if (a.tab === 'chats' && b.tab === 'chats') return a.chatId === b.chatId
   return true
 }
 
 /** 一条历史里最多留多少格;再多就丢最早的(与会话页那份同一上限)。 */
-export const SHELL_HISTORY_LIMIT = 50
+const SHELL_HISTORY_LIMIT = 50
 
 /** 这一格现在还去得了吗(例如那条会话已被删掉)。去不了的格在后退/前进时被跳过。 */
 export type ShellLocationReachable = (location: ShellLocation) => boolean

@@ -10,7 +10,7 @@ import { answeredAskOf, readAnsweredAsks, recordAnsweredAsk } from '../asks/answ
 import { askSourceSpec } from '../asks/sources';
 import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
-import { indexedTurnCount, indexSessionRecord, prepareSessionIndex } from '../session-index/session-index';
+import { indexSessionRecord } from '../session-index/session-index';
 import { nativeConversationListActivity } from '../sessions/session-conversation-live';
 import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
@@ -92,7 +92,6 @@ import {
   type PreparedQuestionAnswer,
   type SessionWriteTarget,
 } from './write-bridge';
-import { syncPending } from './live-feed';
 import { timelineFactory } from './record-timeline';
 import { indexSource, locateRow, readLocalProjects, readSessionRow, readSessionRows, summaryRuntime } from './session-rows';
 import { unsubscribeAll } from './subscriptions';
@@ -109,6 +108,8 @@ export type { SessionTimelineFactory } from './record-timeline';
 export { locateRow, readSessionRow, setConnectionConfigRootResolver } from './session-rows';
 export type { ConnectionConfigRootResolver } from './session-rows';
 export { subscribe, subscribePreview, unsubscribe, unsubscribeAll } from './subscriptions';
+export { syncAsked } from './asked-sync';
+export { sessionHasRecordedTurn } from './recorded-turn';
 export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-entries';
 
 
@@ -120,11 +121,6 @@ export type { SessionTimelineFailure, SessionTimelineResult } from './timeline-e
 
 
 
-/** Publish the already-owned host requests alongside the runtime queue. */
-export function syncAsked(conversationId: string): void {
-  const entry = entries.get(conversationId);
-  if (entry) syncPending(entry);
-}
 
 
 
@@ -376,7 +372,7 @@ export async function reloadSessionModel(
   const row = readSessionRow(input.conversationId);
   if (!row) return fail('session_not_found', '这台机器上没有这条会话');
   try {
-    const { reloadEmdashSession } = await import('@main/embedded-boot');
+    const { reloadEmdashSession } = await import('@main/core/sessions/session-reload');
     await reloadEmdashSession({
       sessionId: row.id,
       reason: 'model-switch',
@@ -538,20 +534,6 @@ export async function backfillSessionIndex(conversationId: string, respectRetry 
   const row = readSessionRow(conversationId);
   if (!row || entries.has(conversationId)) return 'unchanged';
   return indexSessionRecord(conversationId, indexSource(row, locateRow(row, true)), { backfill: true, respectRetry });
-}
-
-/** Runtime decisions use the authoritative open timeline before falling back to the derived facts. */
-export async function sessionHasRecordedTurn(conversationId: string): Promise<boolean> {
-  const entry = entries.get(conversationId);
-  if (entry && !entry.standIn) return entry.timeline.getSnapshot({ limit: 1 }).turns.length > 0;
-  await prepareSessionIndex();
-  if (indexedTurnCount(conversationId) > 0) return true;
-  const row = readSessionRow(conversationId, { includeArchived: true });
-  if (!row) return false;
-  const source = indexSource(row, locateRow(row));
-  if (!source.locator && !source.journal) return false;
-  await indexSessionRecord(conversationId, source);
-  return indexedTurnCount(conversationId) > 0;
 }
 
 /** The settling watch owns this reader. It cannot populate or dispose the interactive cache. */

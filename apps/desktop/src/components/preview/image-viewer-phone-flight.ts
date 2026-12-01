@@ -9,7 +9,7 @@ import type { ImageViewerItem } from '@/lib/imageViewer'
 // 形状变到大图的形状,裁切和圆角都是框自己的,天然连续。替身在飞时 PhotoSwipe 的根整个透明(手势照收),
 // 落地后换回 PhotoSwipe 本体。电脑上不走这里。
 
-export interface Box { x: number; y: number; width: number; height: number }
+interface Box { x: number; y: number; width: number; height: number }
 
 /** 往下拖过屏高的五分之一,或松手时往下的速度超过这个数(CSS px/s),就关。 */
 const CLOSE_DISTANCE_RATIO = 1 / 5
@@ -20,21 +20,21 @@ const SPEED_WINDOW_MS = 100
 const DRAG_MAX_RADIUS = 25
 const DRAG_RADIUS_PER_SHRINK = 70
 
-export function dragScale(dy: number, viewportHeight: number): number {
+function dragScale(dy: number, viewportHeight: number): number {
   return 1 - Math.min(1, Math.max(0, dy / viewportHeight)) * DRAG_SHRINK
 }
 
 /** 背景跟着拖动距离变透,往上往下都算;拖到四成屏高时剩一成五。 */
-export function dragBackdrop(dy: number, viewportHeight: number): number {
+function dragBackdrop(dy: number, viewportHeight: number): number {
   return 1 - Math.min(1, Math.abs(dy) / (viewportHeight * 0.4)) * 0.85
 }
 
-export function shouldCloseOnRelease(dy: number, speedY: number, viewportHeight: number): boolean {
+function shouldCloseOnRelease(dy: number, speedY: number, viewportHeight: number): boolean {
   return dy > 0 && (dy > viewportHeight * CLOSE_DISTANCE_RATIO || speedY > CLOSE_SPEED)
 }
 
 /** 按图的宽高比,放进 area 里能放下的最大框,居中。 */
-export function containBox(aspect: number, area: Box): Box {
+function containBox(aspect: number, area: Box): Box {
   if (!(aspect > 0) || area.width <= 0 || area.height <= 0) return area
   const width = Math.min(area.width, area.height * aspect)
   const height = width / aspect
@@ -45,7 +45,7 @@ export function containBox(aspect: number, area: Box): Box {
  * 缩略图看上去的圆角:图自己的圆角;没有就往上找真把它裁出圆角的那层 —— 那层得裁(overflow 不是 visible)
  * 而且角和图的角对齐。聊天气泡的圆角在外圈、和图之间隔着内边距,图本身是直角(#3311 真界面对照量到的),不算。
  */
-export function thumbRadius(thumb: Element | null | undefined): number {
+function thumbRadius(thumb: Element | null | undefined): number {
   if (!thumb) return 0
   const own = Number.parseFloat(getComputedStyle(thumb).borderTopLeftRadius)
   if (own > 0) return own
@@ -63,15 +63,15 @@ export function thumbRadius(thumb: Element | null | undefined): number {
 }
 
 /** 往下拖时替身的圆角:越小越圆,最多 25px(原型:拖到缩成六成五左右圆到顶)。和缩略图自己的圆角无关,缩回去时再变成它的。 */
-export function dragRadius(scale: number): number {
+function dragRadius(scale: number): number {
   return Math.min(DRAG_MAX_RADIUS, Math.max(0, 1 - scale) * DRAG_RADIUS_PER_SHRINK)
 }
 
 /** 原型(#3311 设计稿)三段用的弹簧:刚度 k、阻尼 c,质量 1,从静止出发。 */
-export interface SpringSpec { k: number; c: number }
-export const OPEN_SPRING: SpringSpec = { k: 240, c: 29 }
-export const CLOSE_SPRING: SpringSpec = { k: 300, c: 31 }
-export const SPRING_BACK: SpringSpec = { k: 320, c: 30 }
+interface SpringSpec { k: number; c: number }
+const OPEN_SPRING: SpringSpec = { k: 240, c: 29 }
+const CLOSE_SPRING: SpringSpec = { k: 300, c: 31 }
+const SPRING_BACK: SpringSpec = { k: 320, c: 30 }
 
 const FRAME_S = 1 / 60
 const SUBSTEPS = 8
@@ -81,7 +81,7 @@ const curves = new Map<string, { duration: number; easing: string }>()
  * 弹簧从 0 走到 1 的曲线,写成 CSS linear() 缓动:和原型一样每帧分 8 小步积分,
  * 离终点不到 0.002、速度也小到 0.06 就算停;每帧取一个点,时长 = 帧数。
  */
-export function springCurve({ k, c }: SpringSpec): { duration: number; easing: string } {
+function springCurve({ k, c }: SpringSpec): { duration: number; easing: string } {
   const key = `${k}/${c}`
   const cached = curves.get(key)
   if (cached) return cached

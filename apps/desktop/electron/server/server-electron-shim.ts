@@ -9,7 +9,7 @@
  *  - `Tray`:没有托盘。
  */
 import { EventEmitter } from 'node:events'
-import * as headless from '../session/headless/electron-shim'
+import { headless } from '../sessionpage/host-api/server-shim'
 import { AccountInstanceLock } from './server-account-instance-lock'
 
 type Handler = (...args: unknown[]) => unknown
@@ -128,7 +128,7 @@ class ServerPowerMonitor extends EventEmitter {
 }
 export const powerMonitor = new ServerPowerMonitor()
 
-export const powerSaveBlocker = {
+const powerSaveBlocker = {
   start: (_type: string): number => 0,
   stop: (_id: number): void => {},
   isStarted: (_id: number): boolean => false,
@@ -149,14 +149,14 @@ export const systemPreferences = Object.assign(new EventEmitter(), {
   isDarkMode: (): boolean => false,
 })
 
-export const globalShortcut = {
+const globalShortcut = {
   register: (_accelerator: string, _callback: () => void): boolean => false,
   unregister: (_accelerator: string): void => {},
   unregisterAll: (): void => {},
   isRegistered: (_accelerator: string): boolean => false,
 }
 
-export const crashReporter = {
+const crashReporter = {
   start: (_options: unknown): void => {},
   addExtraParameter: (_key: string, _value: string): void => {},
 }

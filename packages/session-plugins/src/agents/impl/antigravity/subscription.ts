@@ -96,7 +96,7 @@ async function readIdeTier(ctx: AgentAuthContext): Promise<IdeTier | null> {
  * 缓存值 → 档位。外层 base64 解开后里面还有一段 base64 包着的 protobuf;在里面找档位编号，
  * 紧跟着的那个字符串字段(protobuf tag 0x12 + 长度)就是 Google 自己给的名字。
  */
-export function tierFromUserStatus(value: string): { id: string; name: string; tierUnknown: boolean } | null {
+function tierFromUserStatus(value: string): { id: string; name: string; tierUnknown: boolean } | null {
   if (!value) return null;
   const outer = Buffer.from(value, 'base64').toString('latin1');
   const candidates = [outer, ...(outer.match(/[A-Za-z0-9+/=]{200,}/g) ?? []).map((run) => Buffer.from(run, 'base64').toString('latin1'))];

@@ -14,7 +14,7 @@ export function followConversationLink(href: string): boolean {
   return true
 }
 
-export async function openMessageAttachment(messageId: string, chatId?: string): Promise<void> {
+async function openMessageAttachment(messageId: string, chatId?: string): Promise<void> {
   const userId = await getCurrentAuthUserId()
   const message = userId ? await chatService.getMessageById(messageId, userId) : null
   const file = message && parseAttachmentContent(message.content, message)

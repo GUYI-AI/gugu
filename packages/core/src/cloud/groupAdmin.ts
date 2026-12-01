@@ -6,7 +6,7 @@ export interface GroupAdminRpcClient {
   }>
 }
 
-export interface GroupInfo extends Record<string, unknown> {
+interface GroupInfo extends Record<string, unknown> {
   id: string
   my_role: 'owner' | 'admin' | 'member' | null
   can_manage: boolean
@@ -15,8 +15,8 @@ export interface GroupInfo extends Record<string, unknown> {
 }
 
 export type GroupMemberRole = 'admin' | 'member'
-export type GroupJoinStatus = 'joined' | 'pending_approval' | 'already_member'
-export interface GroupJoinReceipt extends Record<string, unknown> {
+type GroupJoinStatus = 'joined' | 'pending_approval' | 'already_member'
+interface GroupJoinReceipt extends Record<string, unknown> {
   chat_id: string
   status: GroupJoinStatus
 }

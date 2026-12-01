@@ -11,7 +11,7 @@ import { ChatManagementActions } from './ChatManagementActions'
 import { GroupFolderHeader } from './GroupFolderHeader'
 import { GroupMembersBlock } from './GroupInfoRows'
 
-export interface GroupDetailsMainProps {
+interface GroupDetailsMainProps {
   chat: ChatItem
   name: string | null
   settings: GroupChatSettings | null

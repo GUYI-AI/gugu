@@ -7,7 +7,7 @@ export const WINDOW_CONTROL_BAR_HEIGHT_PX = 40
  * 转瞬层(toast、余额横幅、分享浮层)从这条车道下沿起算 top(`--titlebar-actions-lane`)。
  * 车道本身 40px;有标题栏行的平台再加上那一行 —— main.tsx 按这个函数写 token。
  */
-export const TITLEBAR_ACTIONS_LANE_PX = 40
+const TITLEBAR_ACTIONS_LANE_PX = 40
 
 export function titlebarActionsLane(platform: string | undefined): number {
   return windowTitlebarHeight(platform) + TITLEBAR_ACTIONS_LANE_PX
@@ -49,7 +49,7 @@ export const TITLEBAR_LEFT_EDGE_GAP_PX = 8
  *
  * ❌ 别在调用点手写车道宽度:按钮改档时这里是唯一要动的地方。
  */
-export const SHELL_RESTORE_LANE_PX =
+const SHELL_RESTORE_LANE_PX =
   TITLEBAR_LEFT_EDGE_GAP_PX + titlebarActionsWidth(1) + TITLEBAR_ACTION_SLOT_GAP_PX
 
 /** While the sidebar shows, its header row starts after both controls: collapse, then layout. */
@@ -57,7 +57,7 @@ export const SIDEBAR_HEADER_CONTROLS_PX =
   TITLEBAR_LEFT_EDGE_GAP_PX + titlebarActionsWidth(2) + TITLEBAR_ACTION_SLOT_GAP_PX
 
 /** n 个 28px 槽位 + (n-1) 道间距;n=0 时该组不占宽。 */
-export function titlebarActionsWidth(slotCount: number): number {
+function titlebarActionsWidth(slotCount: number): number {
   if (slotCount <= 0) return 0
   return (
     TITLEBAR_ACTION_SLOT_WIDTH_PX * slotCount + TITLEBAR_ACTION_SLOT_GAP_PX * (slotCount - 1)

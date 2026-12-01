@@ -29,7 +29,7 @@ export function useAgentNames(): (ids: readonly string[]) => string {
 }
 
 /** Where a library skill comes from, said so the person knows whether it is the original folder or a copy. */
-export function useSkillSource(): (skill: LibrarySkill) => string {
+function useSkillSource(): (skill: LibrarySkill) => string {
   const { t } = useTranslation('main')
   const names = useAgentNames()
   return ({ source }) => {

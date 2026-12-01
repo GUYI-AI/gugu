@@ -51,26 +51,8 @@
 .msg-time[data-mine] { color: var(--text-on-bubble-muted); }
 .msg-time[data-inline] { position: absolute; right: 12px; bottom: 5px; }
 .msg-time:not([data-inline]) { display: flex; align-self: flex-end; margin-top: 2px; }
-[data-message-reply-footer] { --msg-reply-room: calc(var(--lh-caption) + 4px); }
-
-/* 给内嵌时间留位:正文最后一行末尾放一段看不见的、和时间一样宽的文字。末行放得下 ⇒ 时间和它同一行;放不下 ⇒ 这段自己折到
-   下一行,时间落在那一行。内容由气泡写进 --msg-time-room(时间文本本身,所以宽度永远对得上)。 */
-.msg-time-room-inline::after,
-.msg-time-room .gg-md > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child::after,
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child > p:last-child::after,
-.msg-time-room .gg-md > blockquote:last-child > p:last-child::after {
-  content: var(--msg-time-room);
-  display: inline-block;
-  visibility: hidden;
-  padding-left: calc(10px + var(--msg-reply-room, 0px));
-  font-size: var(--font-caption);
-  line-height: 1;
-  white-space: nowrap;
-}
-.msg-time-room .gg-md > :is(ul, ol):last-child > li:last-child:has(> p:last-child)::after { content: none; }
-/* 正文以代码块、表格、图之类收尾:末行没有文字可挂,时间另起一行。 */
-.msg-time-room:has(.gg-md > :last-child:not(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote)) { padding-bottom: var(--lh-caption); }
+/* 时间(和回复标记)在正文末行的位子:共用的 @@@tail-room(session-shared markdown.css);这里只定它的宽。 */
+[data-message-reply-footer] { --gg-md-tail-room: calc(10px + var(--lh-caption) + 4px); }
 
 /* 组尾那条(或单独一条)的小尾巴,长在头像那一侧的下角(照 Telegram)。底色跟气泡走(inherit 到气泡的内联 background)。
    尾巴只画气泡外面那 8px 弯角,贴着气泡边、不与气泡重叠;那一角改成直角接上它。

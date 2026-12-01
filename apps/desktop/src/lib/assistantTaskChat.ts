@@ -13,7 +13,7 @@ export type AssistantTaskChat = {
 }
 export const OPEN_ASSISTANT_TASK_CHAT = '__open_assistant_task_chat'
 type Registry = { entries: Map<string, AssistantTaskChat>; listeners: Set<() => void>; loaded?: Set<string>; opened?: OpenedAssistantTaskChat | null }
-export type OpenedAssistantTaskChat = { ownerId: string; request: AssistantTaskChat; name: string }
+type OpenedAssistantTaskChat = { ownerId: string; request: AssistantTaskChat; name: string }
 const KEY = '__GUGU_ASSISTANT_TASK_CHATS__'
 const taskKey = (ownerId: string,task: AssistantTaskChat) => `${ownerId}:${task.taskAgentId??task.task.sessionId}:${task.workId ?? "legacy"}`
 function registry(): Registry {

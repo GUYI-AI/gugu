@@ -16,7 +16,7 @@ import { KIRO_PERMISSION_MODES, KIRO_POLICY_PRESETS } from './permission-modes';
  * The version this file's readings come from, the ACP registry's `kiro` entry. V3 is the engine the registry launches
  * (`acp --agent-engine=v3`) and the one the vendor develops; V2 receives no new features (kiro.dev/docs/cli/agent-harness).
  */
-export const KIRO_CLI_VERSION = '3.0.0';
+const KIRO_CLI_VERSION = '3.0.0';
 
 /**
  * A final answer, not a gap. Measured on kiro-cli 3.0.0, V3 engine, fake key, local recording endpoint:

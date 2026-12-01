@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom'
  * Items past the returned count stay rendered (hidden, absolutely placed) only so they can be measured.
  * All of them fit ⇒ no +N; otherwise leave room for the +N and keep at least one item.
  */
-export function fitCount(width: number, items: readonly number[], more: number, gap: number): number {
+function fitCount(width: number, items: readonly number[], more: number, gap: number): number {
   if (items.reduce((sum, item) => sum + item + gap, -gap) <= width) return items.length
   let used = more
   for (let i = 0; i < items.length; i++) {
@@ -24,7 +24,7 @@ export function fitCount(width: number, items: readonly number[], more: number, 
  * so the pass takes at most maximum measurements and keeps the largest valid
  * prefix it examined. The one-item minimum also applies while hidden.
  */
-export function settleRowFit(maximum: number, showAndMeasure: (visible: number) => number): number {
+function settleRowFit(maximum: number, showAndMeasure: (visible: number) => number): number {
   for (let visible = maximum; visible > 0; visible -= 1) {
     const fitting = showAndMeasure(visible)
     if (fitting >= visible || visible <= 1) return visible

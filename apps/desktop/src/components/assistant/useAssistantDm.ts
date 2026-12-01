@@ -5,7 +5,7 @@ import { useReplica } from '../../lib/replica'
 import { assistantDm } from '../../lib/assistantDm'
 import { useChatStore, useChatStoreSelect } from '../../store/chatContext'
 
-export type AssistantDm = { chatId: string | null; failed: { error: string } | null; retry: () => void }
+type AssistantDm = { chatId: string | null; failed: { error: string } | null; retry: () => void }
 
 /**
  * 壳挂着就认出来(AssistantShellHost、手机):聊天格子画它,「今天」页读它的文件夹(today.json),同一条。

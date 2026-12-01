@@ -27,7 +27,7 @@ const NON_NETWORK_SCHEMES: ReadonlySet<string> = new Set([
   'devtools:',
 ]);
 
-export type NetworkDecision =
+type NetworkDecision =
   | { allowed: true }
   | {
       allowed: false;

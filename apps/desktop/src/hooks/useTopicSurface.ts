@@ -36,7 +36,7 @@ type UseTopicSurfaceArgs = {
   subscribeAccountRevision: (event: AccountRevisionEvent, listener: AccountRevisionListener) => () => void
 }
 
-export type TopicSurface = {
+type TopicSurface = {
   /** 这条线上长出来的话题,按来源消息分组 —— 锚点卡读它。 */
   anchorsByMessageId: Map<string, TopicSummary[]> | null
   /** The source line's topics (the line itself, or a topic's source). */

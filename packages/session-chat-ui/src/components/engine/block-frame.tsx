@@ -57,7 +57,7 @@ function DebugOverlay(props: DebugOverlayProps) {
 
 // ── BlockFrame ────────────────────────────────────────────────────────────────
 
-export type BlockFrameProps = {
+type BlockFrameProps = {
   layout: { top: number; height: number; id?: string };
   class?: string;
   style?: JSX.CSSProperties;

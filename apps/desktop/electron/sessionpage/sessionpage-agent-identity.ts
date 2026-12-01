@@ -3,7 +3,7 @@ import { makeIdentityClient } from '../supabase'
 import { SESSION_PRIVATE_AGENT_ERROR } from '../../src/session/shared/lib/ipc/shell-port'
 
 /** The canonical identity fields shared by every session-page name surface. */
-export interface SessionpageCanonicalAgentIdentity {
+interface SessionpageCanonicalAgentIdentity {
   id: string
   gugu_number: number | null
   display_name: string

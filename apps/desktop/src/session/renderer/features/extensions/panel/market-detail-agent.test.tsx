@@ -12,6 +12,9 @@ import { typeInto } from '../../../../../../../../tests/support/testHarness';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { agentSettings } from '@renderer/lib/stores/agent-replicas';
 import { AgentAppDetailDialog } from '@renderer/features/apps/agent-app-detail-dialog';
+// Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
+// only through remote-hosts-store, so load it here as before.
+import '@renderer/lib/stores/app-state';
 
 const f = vi.hoisted(() => ({ install: vi.fn(), update: vi.fn(), cancelInstall: vi.fn(async () => true), progress: new Set<(progress: unknown) => void>(), override: null as AgentPayload | null, installed: false, config: { extraArgs: '--search' } as { extraArgs: string; env?: Record<string, string> } }));
 const codex = { id: 'codex', name: 'Codex', status: 'missing', reading: 'not-detected', command: 'codex',

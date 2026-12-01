@@ -29,8 +29,9 @@ import {
 } from '@renderer/lib/machine-clients';
 import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { aliasFixedId, machineCodec, machineRegistry } from '@renderer/lib/machine-routing';
-import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
+import { appState, sidebarStore } from '@renderer/lib/stores/app-state-ref';
 import { sessionAgentBindings } from '@renderer/features/sessions/stores/session-agent-bindings';
+import { attachRemoteHosts } from '@renderer/features/sessions/stores/remote-directory-peers';
 import { pageSessions } from '@renderer/features/sessions/stores/session-selectors';
 import { log } from '@renderer/utils/logger';
 import { hostConnectionState, type HostConnectionState } from './connection-status';
@@ -901,3 +902,6 @@ export function machineConnectionState(
 }
 
 export const remoteHostsStore = new RemoteHostsStore();
+// session-agent-bindings reads the other machines' directory rows from this store (via remote-directory-peers, so it
+// does not import this module back). It reads them only once the sidebar or an avatar starts it, after this line.
+attachRemoteHosts(remoteHostsStore);

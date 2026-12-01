@@ -1,7 +1,5 @@
-import type { Hotkey } from '@tanstack/react-hotkeys';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { getEffectiveHotkey } from '@shared/effective-hotkey';
-import { resolveDefaultHotkey } from '@shared/shortcuts';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
 import { platform } from '@/platform';
 
@@ -16,19 +14,6 @@ const noOverrides: ShortcutOverrides = {};
 
 export function isHostCommandId(id: string): id is CommandId {
   return Object.hasOwn(COMMANDS, id);
-}
-
-/**
- * Always returns a valid hotkey string for hook registration.
- * Pair this with `getEffectiveHotkey(...) !== null` in `enabled`.
- */
-export function getHotkeyRegistration(
-  key: CommandId,
-  custom?: ShortcutOverrides | null
-): Hotkey {
-  return (getEffectiveHotkey(key, custom) ??
-    resolveDefaultHotkey(COMMANDS[key]) ??
-    '') as Hotkey;
 }
 
 /**

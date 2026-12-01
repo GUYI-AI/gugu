@@ -8,11 +8,11 @@ import { rendererLogger } from './log'
 
 const reconcileLog = rendererLogger('chat/account-revision-reconcile')
 
-export const REVISION_RECONCILE_INTERVAL_MS = 25_000
+const REVISION_RECONCILE_INTERVAL_MS = 25_000
 
 type Unsubscribe = () => void
 
-export interface RevisionReconcileSignals {
+interface RevisionReconcileSignals {
   setInterval(fn: () => void, ms: number): unknown
   clearInterval(handle: unknown): void
   /** 页面从隐藏变为可见。 */
@@ -23,7 +23,7 @@ export interface RevisionReconcileSignals {
   onForeground(listener: () => void): Unsubscribe
 }
 
-export function watchRevisionReconcile(
+function watchRevisionReconcile(
   wake: () => void,
   signals: RevisionReconcileSignals,
   intervalMs = REVISION_RECONCILE_INTERVAL_MS,

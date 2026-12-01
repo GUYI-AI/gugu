@@ -1,13 +1,13 @@
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { PREFERRED_SESSION_PROVIDERS } from './new-session-defaults';
 
-export type SessionpageIntegration = {
+type SessionpageIntegration = {
   identity: 'addressable' | 'none';
   messageTransport: 'router' | 'local-session' | 'none';
   inbound?: 'deliverable' | 'none';
 };
 
-export function hasUsableSessionpageIntegration(
+function hasUsableSessionpageIntegration(
   integration: SessionpageIntegration | undefined
 ): boolean {
   return integration?.identity === 'addressable'
@@ -15,7 +15,7 @@ export function hasUsableSessionpageIntegration(
     && integration.inbound !== 'none';
 }
 
-export type SessionpageLegName = 'acp' | 'tui';
+type SessionpageLegName = 'acp' | 'tui';
 
 /**
  * 这个 agent 在会话页上**实际会跑在哪条腿**上 —— `null` = 两条腿都不可用（不该出现在选择器里）。
@@ -81,7 +81,7 @@ export type ProviderSelectionError = {
   providerId: AgentProviderId | null;
 };
 
-export type SessionProviderSelection = {
+type SessionProviderSelection = {
   providerId: AgentProviderId | null;
   createDisabled: boolean;
   error: ProviderSelectionError | null;

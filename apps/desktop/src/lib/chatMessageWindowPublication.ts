@@ -37,7 +37,7 @@ export function completeWindowIdentities(repository: AccountImRepository, chatId
  * 把「还没有身份」的 id 读进本地库 —— 本地身份缓存(IM repository)唯一的按需补取口。消息窗口与会话页投递卡
  * (经 identityDirectoryBridge,#6306)共用它,于是共用同一张「问过、库里没有」的缓期表,不会为同一个 id 各读各的。
  */
-export async function ensureIdentities(
+async function ensureIdentities(
   repository: AccountImRepository,
   ids: readonly string[],
   context: Record<string, unknown>,

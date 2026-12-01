@@ -11,7 +11,7 @@ import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-sessio
  * session has a name from its first row and provisioning only ever binds the name the session carries.
  * Binding clears the record (renameSession.ts); unbinding writes the identity's last name back.
  */
-export interface TaskNamer {
+interface TaskNamer {
   /**
    * The engine default (`<engine label> <serial>`), numbered and reserved by the identity host past
    * every bound identity and `taken` (the names this host's sessions already carry).
@@ -55,7 +55,7 @@ export async function taskNameFor(provider: AgentProviderId, chosen?: string | n
  * only scopes the runtime sweeps (publishing pending names here). Should two accounts each have bound
  * an identity to one session, the signed-in account's names it.
  */
-export type BoundTaskName = { agentUserId: string; name: string; pending: boolean; ownerUserId: string };
+type BoundTaskName = { agentUserId: string; name: string; pending: boolean; ownerUserId: string };
 
 let owner: string | null = null;
 let loaded = false;
@@ -74,7 +74,7 @@ function project(agents: readonly LocalAgentRecord[]): Map<string, BoundTaskName
   return next;
 }
 
-export type TaskNameChange = { sessionId: string; previous?: BoundTaskName; next?: BoundTaskName };
+type TaskNameChange = { sessionId: string; previous?: BoundTaskName; next?: BoundTaskName };
 type TaskNamesChangedListener = (changes: readonly TaskNameChange[]) => void;
 const changedListeners = new Set<TaskNamesChangedListener>();
 

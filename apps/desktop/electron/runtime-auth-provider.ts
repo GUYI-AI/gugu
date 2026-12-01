@@ -25,7 +25,7 @@ export interface HumanAuthChangePermit {
   leave(): Promise<void>
   mutate<T>(operation: () => Promise<T>): Promise<T>
 }
-export interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared> {
+interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared> {
   toAuth: (tokens: { accessToken: string; refreshToken?: string | null }) => RuntimeAuth | null
   set: (auth: PushedRuntimeAuth) => void
   /** Revokes what the outgoing identity authorised (the projection signer) — before persistence is awaited. */
