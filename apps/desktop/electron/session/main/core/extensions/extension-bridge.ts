@@ -42,7 +42,6 @@ import {
   type ExtensionSurfaceMetrics,
   type ExtensionBridgeMethod,
   type MachineVerb,
-  isMachineVerb,
   type CheckReadings,
   type PageCounts,
   verbFacts,
@@ -2564,7 +2563,17 @@ const surfaceDispatchHandlers = {
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
-const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+const machineDispatchHandlers = {
+  async sessionsIndex(caller, args) { return await machineCall(caller, 'sessionsIndex', args); },
+  async sessionsRead(caller, args) { return await machineCall(caller, 'sessionsRead', args); },
+  async readData(caller, args) { return await machineCall(caller, 'readData', args); },
+  async writeData(caller, args) { return await machineCall(caller, 'writeData', args); },
+  async listData(caller, args) { return await machineCall(caller, 'listData', args); },
+  async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
+} satisfies Record<MachineVerb, DispatchHandler>;
+
+const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
+  ...machineDispatchHandlers,
   ...surfaceDispatchHandlers,
   ...fileDispatchHandlers,
   ...appDispatchHandlers,
@@ -2577,11 +2586,11 @@ const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> 
 };
 
 function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
-  return dispatchHandlers[method]?.(caller, args) ?? dispatchRemaining(caller, method, args);
+  if (Object.hasOwn(dispatchHandlers, method)) return dispatchHandlers[method](caller, args);
+  return unimplementedDispatch(method);
 }
 
-async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
-  if (isMachineVerb(method)) return await machineCall(caller, method, args);
+async function unimplementedDispatch(method: ExtensionBridgeMethod): Promise<never> {
   // Unreachable: the method table is checked before dispatch. A missing handler should fail loudly.
   throw new Error(`Unimplemented bridge method: ${String(method)}`);
 }
