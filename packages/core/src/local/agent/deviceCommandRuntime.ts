@@ -814,15 +814,7 @@ export function agentInboxDepsFromBridge(input: {
       ackApp: (ack: Parameters<AppInboxPort['ack']>[0]) => bridge.appInbox!.ack(ack),
       recordAppFailure: (failure: Parameters<AppInboxPort['recordFailure']>[0]) => bridge.appInbox!.recordFailure(failure),
     } : {}),
-    ...(bridge.fetchLocalSessionDirectInbox
-      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
-      : {}),
-    ...(bridge.claimedInboxSources
-      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
-      : {}),
-    ...(bridge.markLocalSessionDirectRead
-      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
-      : {}),
+    ...localSessionDirectInboxDeps(bridge),
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
@@ -840,6 +832,22 @@ export function agentInboxDepsFromBridge(input: {
       : {}),
     ...(input.recordDeliverOutcome ? { onOutcome: input.recordDeliverOutcome } : {}),
     ...input.overrides,
+  }
+}
+
+function localSessionDirectInboxDeps(bridge: AgentRuntimeBridge): Pick<
+  AgentInboxReaderDeps, 'fetchLocalUnread' | 'claimedSources' | 'markLocalRead'
+> {
+  return {
+    ...(bridge.fetchLocalSessionDirectInbox
+      ? { fetchLocalUnread: (agentUserId: string) => bridge.fetchLocalSessionDirectInbox!(agentUserId) }
+      : {}),
+    ...(bridge.claimedInboxSources
+      ? { claimedSources: (agentUserId: string, ids: readonly string[]) => bridge.claimedInboxSources!(agentUserId, ids) }
+      : {}),
+    ...(bridge.markLocalSessionDirectRead
+      ? { markLocalRead: (input: { agentUserId: string; sessionId: string; messageId: string }) => bridge.markLocalSessionDirectRead!(input) }
+      : {}),
   }
 }
 
