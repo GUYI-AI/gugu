@@ -88,7 +88,7 @@ export async function verifyEndpointModel(input: Endpoint, modelId: string, fetc
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
 
-export type ProtocolProbe = CustomModelProtocolProbe;
+type ProtocolProbe = CustomModelProtocolProbe;
 type ProbeReason = ProtocolProbe['failures'][number]['reason'];
 
 /** The smallest generating request each protocol accepts; any 2xx proves the address speaks it. */

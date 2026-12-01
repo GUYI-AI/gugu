@@ -162,7 +162,7 @@ async function prepareAutomaticImport(providerId: string): Promise<void> {
   await pending;
 }
 
-export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }[]): AgentHomeGroupId[] {
+function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }[]): AgentHomeGroupId[] {
   return groups.filter((group) => group.id !== 'hooks').map((group) => group.id);
 }
 

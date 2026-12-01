@@ -16,7 +16,7 @@ type RouterOptions = {
   relayKey: string;
 };
 
-export type ConversionRouter = {
+type ConversionRouter = {
   endpoint: string;
   pid: number;
   directory: string;
