@@ -7,7 +7,7 @@ import type { GuguMcpRequestTracker } from '../gugu-mcp-host'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 
 /** A desktop chat bubble's page width (a phone's is about 390). */
-export const HTML_PREVIEW_DEFAULT_WIDTH = 560
+const HTML_PREVIEW_DEFAULT_WIDTH = 560
 
 export interface HtmlPreviewRequest { html: string; width: number; appearance: 'light' | 'dark' }
 export interface HtmlPreviewResult {
@@ -18,7 +18,7 @@ export interface HtmlPreviewResult {
   consoleMessages: { level: string; text: string }[]
   picture: { mimeType: string; data: string }
 }
-export type HtmlPreview = (request: HtmlPreviewRequest, signal: AbortSignal) => Promise<HtmlPreviewResult>
+type HtmlPreview = (request: HtmlPreviewRequest, signal: AbortSignal) => Promise<HtmlPreviewResult>
 
 const schema = z.object({
   html: z.string().min(1).optional(),

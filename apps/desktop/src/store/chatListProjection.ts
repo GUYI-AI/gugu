@@ -62,7 +62,7 @@ export function createChatListProjectionLedger() {
 }
 
 // 落地一份服务端列表并返回该进内存列表的那一份。#3661 不变量:本地保留 / 乐观补回的行不进 durable snapshot。
-export async function applyFetchedChatList(
+async function applyFetchedChatList(
   ledger: ChatListProjectionLedger,
   repository: AccountImRepository,
   snapshot: { fetched: readonly ChatItem[]; identities: IdentityPublication },
@@ -135,7 +135,7 @@ export async function notifyForIngestedMessage(
 }
 
 /** 屏上正打开的主时间线不产生未读红点；手工标未读与别的话题流仍保留。 */
-export function acknowledgeOnScreenChatRows(
+function acknowledgeOnScreenChatRows(
   rows: readonly ChatItem[],
   context: {
     current?: readonly ChatItem[]

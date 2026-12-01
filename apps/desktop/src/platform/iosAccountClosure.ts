@@ -9,7 +9,7 @@ interface NativeClosure {
 }
 
 /** No receipt interpolation, logging, URL transport or plaintext fallback. */
-export function iosAccountClosure(native: NativeClosure): AccountClosureNative {
+function iosAccountClosure(native: NativeClosure): AccountClosureNative {
   return {
     receipt: {
       put: (scope, receipt) => native.put({ ...scope, receipt }),

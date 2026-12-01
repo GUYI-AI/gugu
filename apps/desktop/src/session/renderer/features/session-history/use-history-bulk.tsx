@@ -546,5 +546,3 @@ export function useHistoryBulk(deps: {
     stopJob,
   };
 }
-
-export type HistoryBulk = ReturnType<typeof useHistoryBulk>;

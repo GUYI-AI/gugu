@@ -5,7 +5,7 @@ import { completesPhoneBack, GestureVelocity } from './gestureVelocity'
 import { skipMobileTransition } from './navigateMobile'
 
 export type PhoneChatMotionState = { shown: boolean; enabled: boolean; place: string | null; onBack: () => void }
-export const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
+const NATIVE_BACK_PROGRESS_EVENT = 'gugu:native-back-progress'
 
 /** One interaction drives the existing page and its actual root underneath; no copied chat tree. */
 export function installPhoneChatMotion(page: HTMLElement, underlay: HTMLElement, dim: HTMLElement,

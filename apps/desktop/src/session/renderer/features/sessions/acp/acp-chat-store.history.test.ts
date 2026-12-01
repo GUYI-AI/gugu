@@ -30,6 +30,8 @@ vi.mock('@renderer/lib/acp/acp-live-session', async (original) => ({
 
 installAcpChatStoreHost();
 const { AcpChatStore } = await import('./acp-chat-store');
+// app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
+await import('@renderer/lib/stores/app-state');
 
 // `startedAt`: a side chat draws the turns opened in it, not the context replayed into the fork (`sideChatOwnTurns`).
 const turn = (id: string, seq: number): TranscriptTurn =>

@@ -26,12 +26,12 @@ export type ElectronRealtimeSocket = {
   connect: () => unknown
 }
 
-export type ElectronRealtimeClient = {
+type ElectronRealtimeClient = {
   realtime: ElectronRealtimeSocket
   removeChannel: (channel: ElectronManagedRealtimeChannel) => unknown
 }
 
-export type ElectronRealtimeChannelStatus =
+type ElectronRealtimeChannelStatus =
   | 'authenticating'
   | 'subscribing'
   | 'subscribed'
@@ -40,7 +40,7 @@ export type ElectronRealtimeChannelStatus =
   | 'error'
   | 'closed'
 
-export type ElectronRealtimeChannelRegistryEntry = {
+type ElectronRealtimeChannelRegistryEntry = {
   id: string
   label: string
   status: ElectronRealtimeChannelStatus

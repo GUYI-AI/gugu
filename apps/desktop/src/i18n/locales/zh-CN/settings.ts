@@ -1,3 +1,5 @@
+import { zhCNDeviceActionGroups } from '../../../../shared/locale-subtables'
+
 export default {
   "accountDeletion": {
     "phoneRetryUnavailable": "这一步的结果尚未确认，暂不能重试。",
@@ -578,37 +580,7 @@ export default {
         "os_permission": "系统未授权",
         "unsupported": "该设备不支持"
       },
-      "group": {
-        "sms": "短信",
-        "recordings": "录音",
-        "photos": "相册",
-        "calendar": "日历",
-        "reminders": "提醒事项",
-        "contacts": "通讯录",
-        "notes": "备忘录",
-        "mail": "邮件",
-        "messages": "信息",
-        "files_desktop": "桌面",
-        "files_documents": "文稿",
-        "files_downloads": "下载",
-        "files_other": "其他文件",
-        "files": "文件",
-        "screen": "屏幕",
-        "clipboard": "剪贴板",
-        "location": "位置",
-        "device": "设备",
-        "system": "系统",
-        "shell": "终端与自动化",
-        "notification": "通知",
-        "url": "打开链接",
-        "shortcuts": "快捷指令",
-        "notifications": "通知",
-        "alarm": "闹钟",
-        "dnd": "勿扰",
-        "timer": "计时器",
-        "health": "健康",
-        "perf": "性能读数"
-      },
+      "group": zhCNDeviceActionGroups,
       "groupDesc": {
         "calendar": "用来查看和管理这台电脑上的日历与事件。",
         "reminders": "用来查看和管理这台电脑上的提醒事项。",

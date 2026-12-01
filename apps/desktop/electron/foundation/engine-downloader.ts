@@ -74,7 +74,7 @@ export async function dirTotalBytes(dir: string): Promise<number> {
 // 文件还没来得及创建就被读。那样的断言测的是这台机器有多快，不是状态机对不对。
 
 /** stall 状态机眼里的子进程：只需要「退了没」和「杀掉整棵树」，平台差异不外泄。 */
-export interface StallWatchProcess {
+interface StallWatchProcess {
   /** 真实现下 = OS pid（供调用方取证进程确已消失）。 */
   readonly pid: number | undefined
   /** 已终止（exitCode / signalCode 任一非 null）→ 不该再判它卡死。 */
@@ -83,7 +83,7 @@ export interface StallWatchProcess {
   killTree(signal: NodeJS.Signals): void
 }
 
-export type StallWatchSpawn = (
+type StallWatchSpawn = (
   cmd: string,
   args: string[],
   env: NodeJS.ProcessEnv,
@@ -134,7 +134,7 @@ export const spawnKillableTree: StallWatchSpawn = (cmd, args, env, onExit) => {
   }
 }
 
-export interface StallWatchOptions {
+interface StallWatchOptions {
   /** 连续零字节变化超过此值 → 判定卡死（默认 DOWNLOAD_STALL_TIMEOUT_MS）。 */
   stallTimeoutMs?: number
   /** 轮询间隔（默认 PROGRESS_POLL_INTERVAL_MS）。 */
@@ -241,7 +241,7 @@ function isNonEmptyFile(p: string): boolean {
   }
 }
 
-export interface BundledNpmInvocation {
+interface BundledNpmInvocation {
   command: string
   args: string[]
   env: NodeJS.ProcessEnv

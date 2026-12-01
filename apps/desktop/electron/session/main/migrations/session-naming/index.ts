@@ -35,7 +35,7 @@ import { claudeTranscriptDirFor } from '../../core/sessions/fork-lineage'
 export const DONE_FILE = 'session-naming-v1.done'
 export const SUMMARY_FILE = 'session-naming-v1.summary.json'
 
-export interface SessionNamingDeps {
+interface SessionNamingDeps {
   db: Database.Database
   userData: string
   /** 名册、平台票账本、分叉归属所在;默认 = 产品自己的 resolveGuguHome(process.env)。 */
@@ -48,7 +48,7 @@ export interface SessionNamingDeps {
   }
 }
 
-export interface SessionNamingSummary {
+interface SessionNamingSummary {
   db: {
     viewState: number
     keyboard: {

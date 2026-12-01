@@ -130,7 +130,7 @@ export function usePhoneAgentInstallTargets(id: string, devices: readonly Device
 }
 
 /** What is installed on each online device (its `installedExtensions` entry); an offline one is not asked. */
-export function useDeviceInstalledReadings(devices: readonly Device[]): ReplicaReading<InstalledExtensionsList>[] {
+function useDeviceInstalledReadings(devices: readonly Device[]): ReplicaReading<InstalledExtensionsList>[] {
   return useReplicas(installedExtensions, devices.filter(device => device.is_online).map(device => [marketDeviceHost(device).extensions.key] as [string]))
 }
 

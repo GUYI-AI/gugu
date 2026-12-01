@@ -109,7 +109,7 @@ function platformInjectionFault(detail: string, providerId: string): Error {
   return new Error(guguCatalogReasonCode('service-unavailable'))
 }
 
-export interface SessionpagePlatformHooksDeps {
+interface SessionpagePlatformHooksDeps {
   /**
    * 这台宿主当下的登录态取数口。
    *

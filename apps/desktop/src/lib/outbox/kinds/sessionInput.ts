@@ -34,7 +34,7 @@ const sendOf = (input: SessionInput): SessionSend => {
   return send
 }
 
-export function inputOf(item: OutboxItem<SessionSend>): SessionInput {
+function inputOf(item: OutboxItem<SessionSend>): SessionInput {
   const { sendQueue, ...send } = item.payload
   const held = item.state === 'held'
   return {

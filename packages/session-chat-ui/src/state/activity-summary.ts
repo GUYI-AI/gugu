@@ -1,7 +1,7 @@
 import type { ChatTranslator } from '../localization';
 import type { ActivityActor, AgentActivityGroup } from './agent-activity';
 
-export type ActivitySummaryPart = string | ActivityActor;
+type ActivitySummaryPart = string | ActivityActor;
 const distinct = (actors: readonly ActivityActor[]) => [...new Map(actors.map(actor => [actor.id, actor])).values()];
 
 /** A compact action sentence, with independent real navigation targets rather than quoted message text. */

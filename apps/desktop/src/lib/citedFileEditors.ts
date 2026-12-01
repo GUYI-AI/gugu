@@ -3,7 +3,7 @@ import { rendererLogger } from './log'
 import { chatDb } from './supabase'
 
 /** Everyone who made the chat files a message cites: each file's creator, last editor and the authors of its kept versions. */
-export async function citedFileEditorIds(text: string, actorId: string): Promise<string[]> {
+async function citedFileEditorIds(text: string, actorId: string): Promise<string[]> {
   const itemIds = new Set([...text.matchAll(FILE_LINK_IN_TEXT)].flatMap(([href]) => parseGroupFileLink(href)?.itemId ?? []))
   const editors = await Promise.all([...itemIds].map(async (itemId) => {
     const [item, versions] = await Promise.all([

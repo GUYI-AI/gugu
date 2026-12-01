@@ -1,5 +1,5 @@
-export const MOBILE_ATTACHMENT_LIMIT = 10
-export type SelectedAttachmentFile = { id: string; file: File }
+const MOBILE_ATTACHMENT_LIMIT = 10
+type SelectedAttachmentFile = { id: string; file: File }
 
 /** Reserve before async preview/upload work, so consecutive pick/paste/drop events share capacity. */
 export function createAttachmentFileSelection(onLimit: () => void) {

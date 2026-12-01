@@ -47,7 +47,7 @@ export type SessionSection = {
 }
 
 /** 一台机器报上来的项目,带它属于的账号项目(accountProjectsStore.projectOfLocal 的项目群;不属于 = null / 缺席)。 */
-export type SectionProject = SessionpageProjectSummary & { chatId?: string | null }
+type SectionProject = SessionpageProjectSummary & { chatId?: string | null }
 
 /**
  * 一台机器报上来的项目,认成账号上的项目(accountProjectsStore.projectOfLocal,桌面侧栏同一份):属于同一个项目的
@@ -65,18 +65,18 @@ export function sectionProjects(
 }
 
 /** 页上列出的一台机器与它报上来的项目(次序 = 它们在页上的次序)。 */
-export type SectionMachine = { deviceId: string; projects: readonly SectionProject[] }
+type SectionMachine = { deviceId: string; projects: readonly SectionProject[] }
 
-export type SectionFold = {
+type SectionFold = {
   /** 点了「展开显示」的格(收起的闲置家族全露)。 */
   expanded: { has(key: string): boolean }
   online: (deviceId: string) => boolean
 }
 
 const PINNED_SECTION_KEY = '\u0000pinned'
-export const ASSISTANT_SECTION_KEY = '\u0000assistant'
+const ASSISTANT_SECTION_KEY = '\u0000assistant'
 // 哨兵键用转义写法,❌ 把裸 NUL 字节敲进源码:git 会判整个文件是二进制。
-export const TASKS_SECTION_KEY = '\u0000tasks'
+const TASKS_SECTION_KEY = '\u0000tasks'
 
 /**
  * 一个项目的格键:绑了项目群 = 项目群(各台机器上的并成一格);没绑 = 那台机器上的那个本地项目
@@ -194,7 +194,7 @@ export function sessionSections(
     : groups
 }
 
-export function countSessions(nodes: readonly SessionNode[]): number {
+function countSessions(nodes: readonly SessionNode[]): number {
   return nodes.reduce((n, node) => n + 1 + countSessions(node.children), 0)
 }
 

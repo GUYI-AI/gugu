@@ -12,7 +12,7 @@ import type { ServerAccount } from './server-layout'
 const STATUS_JSON_BEGIN = '__GUGU_STATUS_BEGIN__'
 const STATUS_JSON_END = '__GUGU_STATUS_END__'
 
-export type StatusAccount = {
+type StatusAccount = {
   userId: string
   email: string | null
   signedIn: boolean

@@ -37,7 +37,7 @@ export class SessionInputFailureError extends Error {
 /** A host session_pending row as its LifeView shows it. */
 export type HostPendingRow = LifeView['pending']['items'][number]
 /** from: a delivery (another task's or agent's message) shows its sender and body, read the way the transcript reads it. */
-export type SessionInputBubble = { id: string; text: string; from?: string | null } & (
+type SessionInputBubble = { id: string; text: string; from?: string | null } & (
   | { state: 'sending' }
   /** The person stopped the session before it went: it goes with their next message. */
   | { state: 'stopped' }

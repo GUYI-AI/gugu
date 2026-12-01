@@ -6,7 +6,7 @@
 //   · 主渲染层挂 HOST_OPEN_NEW_SESSION_KEY:关掉设置、切到「任务」tab,再交给会话页那一半。
 // 会话页还没加载完时意图先放在 PENDING_KEY,会话页挂桥时取走 —— ❌ 点了没反应。
 
-export const SESSIONPAGE_NEW_SESSION_KEY = '__GUGU_SESSIONPAGE_NEW_SESSION_ON_DEVICE__' as const
+const SESSIONPAGE_NEW_SESSION_KEY = '__GUGU_SESSIONPAGE_NEW_SESSION_ON_DEVICE__' as const
 export const SESSIONPAGE_PENDING_NEW_SESSION_KEY = '__GUGU_SESSIONPAGE_PENDING_NEW_SESSION__' as const
 export const HOST_OPEN_NEW_SESSION_KEY = '__GUGU_OPEN_NEW_SESSION_ON_DEVICE__' as const
 
@@ -48,7 +48,7 @@ export function canOpenNewSessionOnDevice(w: NewSessionBridgeWindow = window as 
 // #6264 设置 → 设备那一行的「重新连接」:会话页里这台机器的会话列表与开着的会话立刻重连,不等退避。
 // 侧栏机器名从前点开有这一项,owner 嫌易误触把它改成了纯标签(「这里容易误触啊,不要让我点击有功能吧?」),
 // 这一项就只剩设置里这一个入口。会话页不在这个装配里(网页 / 手机)时不出这一项。
-export const SESSIONPAGE_RECONNECT_DEVICE_KEY = '__GUGU_SESSIONPAGE_RECONNECT_DEVICE__' as const
+const SESSIONPAGE_RECONNECT_DEVICE_KEY = '__GUGU_SESSIONPAGE_RECONNECT_DEVICE__' as const
 
 export type ReconnectBridgeWindow = {
   [SESSIONPAGE_RECONNECT_DEVICE_KEY]?: (deviceId: string) => void

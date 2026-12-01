@@ -10,9 +10,9 @@
 
 import { createContext, useContext } from 'react'
 
-export const SHELL_SLOTS_KEY = '__GUGU_SHELL_SLOTS__' as const
+const SHELL_SLOTS_KEY = '__GUGU_SHELL_SLOTS__' as const
 
-export interface ShellSlots {
+interface ShellSlots {
   /** 会话页:这一格的 DOM 节点挂上 / 摘掉(null)。 */
   setSlot(key: string, element: HTMLElement | null, label?: string): void
   /** Presentation text updates through the existing slot notification, without replacing its identity. */

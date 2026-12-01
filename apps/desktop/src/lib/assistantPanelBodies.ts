@@ -29,7 +29,7 @@ function isBodyRow(value: unknown): value is BodyRow {
     && typeof row.assistant === 'string' && typeof row.value === 'string' && Number.isFinite(row.savedAt) && Number.isFinite(row.bytes)
 }
 
-export function createAssistantPanelBodies(input: { store: () => Promise<AgentWatchLocalStore>; active: (owner: string) => boolean }) {
+function createAssistantPanelBodies(input: { store: () => Promise<AgentWatchLocalStore>; active: (owner: string) => boolean }) {
   const rows = new Map<string, BodyRow>()
   let stamp = 0
   let tail = Promise.resolve()

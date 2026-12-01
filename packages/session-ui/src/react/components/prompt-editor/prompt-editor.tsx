@@ -45,7 +45,7 @@ import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, serializeDoc, serializeNode, type InlineImageAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -221,7 +221,7 @@ const HOST_EDIT = 'guguHostEdit';
 
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
-  doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push(node.attrs.id as string); });
+  doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push((node.attrs as InlineImageAttrs).id); });
   return ids;
 }
 
@@ -352,7 +352,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       ...(mentionProvider?.allowSpaces ? { allowedPrefixes: null } : {}),
       render: makeSuggestionRender<MentionItem>(setMentionSuggestion, mentionPopupRef, openMention.current),
       command({ editor, range, props }) {
-        const item = props as unknown as MentionItem;
+        const item = props;
         if (item.insertText !== undefined) {
           editor
             .chain()
@@ -600,7 +600,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       const gone: Array<{ from: number; to: number }> = [];
       editor.state.doc.descendants((node, pos) => {
         if (node.type.name !== INLINE_IMAGE_NODE) return;
-        const image = byId.get(node.attrs.id as string);
+        const image = byId.get((node.attrs as InlineImageAttrs).id);
         if (!image) { gone.push({ from: pos, to: pos + node.nodeSize }); return; }
         if (node.attrs.src !== (image.src ?? null) || node.attrs.name !== (image.name ?? null)) {
           tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: image.src ?? null, name: image.name ?? null });

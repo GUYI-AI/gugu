@@ -18,14 +18,14 @@ import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui
 import { readAvatarTheme } from './avatarTheme'
 import { withoutBlend } from './notionistsBlend'
 
-export type FaceIdentity = {
+type FaceIdentity = {
   id: string | null | undefined
   avatar: string | null | undefined
   /** undefined = the directory has not said yet. */
   type: 'human' | 'agent' | 'group' | undefined
 }
 
-export type Face =
+type Face =
   | { kind: 'picture'; url: string }
   | { kind: 'human'; id: string }
   | { kind: 'agent'; id: string }

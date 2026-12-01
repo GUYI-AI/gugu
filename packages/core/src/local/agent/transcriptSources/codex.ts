@@ -56,7 +56,7 @@ export type CodexRecordItem =
   | { kind: 'compaction'; id: string }
 
 /** 这一行把这一轮收在哪。`aborted` = 用户打断。 */
-export type CodexRecordEnd = 'end_turn' | 'failed' | 'aborted'
+type CodexRecordEnd = 'end_turn' | 'failed' | 'aborted'
 
 export interface CodexRecord {
   /** `session_meta` 那一行带的会话元信息。 */

@@ -52,6 +52,7 @@ import type {
 // node:fs 与 better-sqlite3(宿主侧的记录源),浏览器里首屏直接白屏 —— 实测过一次。
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
+import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
  * 手机 → 某台机器的会话页:与别的电脑同一条线(`taskhost.*` 窗口)、同一张有类型的路由表(`sessionTimeline.*`)。
@@ -277,6 +278,8 @@ export function updateSession(
 export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
   return value(rpc(deviceId).sessionTimeline.sessionRespond(input))
 }
+// A question card asked in a session on another machine is answered through this module (lib/questionCardAnswer.ts).
+registerRemoteQuestionResponder(respondToSettlement)
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {

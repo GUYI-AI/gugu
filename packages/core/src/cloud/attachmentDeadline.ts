@@ -3,7 +3,7 @@ import { serverNow } from '../shared/serverClock'
 /** Upload writes use the same inactivity window on every device host. */
 // Chromium and fetch do not expose a socket idle event. Allow a minute between observed writes,
 // on the scale of HTTP socket idle timeouts, without imposing a throughput or response deadline.
-export const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
+const ATTACHMENT_UPLOAD_IDLE_MS = 60_000
 export class AttachmentDeadlineError extends Error {
   constructor(readonly stage: string, message = 'Attachment send timed out') { super(message) }
 }

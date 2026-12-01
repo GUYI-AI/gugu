@@ -118,7 +118,7 @@ export function toolFromItem(item: ToolNode, ctx: SegmentCtx): ChatToolCall {
   };
 }
 
-export type ToolVars = {
+type ToolVars = {
   /** Fixed height (px) of the header row. */
   rowH: number;
   /** Max visual lines a disclosed payload section shows before it scrolls. */

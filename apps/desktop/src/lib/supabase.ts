@@ -5,7 +5,7 @@ import { authBoundedFetch } from './authBoundedFetch'
 import { withTeamPublish } from '../../shared/team-realtime'
 import { getRendererAccessToken, getRendererSession } from './sessionPublication'
 import { MAIN_AUTH_STORAGE_KEY, isAuthTemporaryStorageKey } from '../../shared/auth-storage-keys'
-export { MAIN_AUTH_STORAGE_KEY, MAIN_PKCE_STORAGE_KEY, OAUTH_PENDING_STORAGE_KEY } from '../../shared/auth-storage-keys'
+export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 
 const mainAuthStorage = window.localStorage
 type NativeAuthStorage = {

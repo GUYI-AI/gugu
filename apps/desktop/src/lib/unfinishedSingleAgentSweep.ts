@@ -7,7 +7,7 @@ import { clearCancelledStarter } from './starterContinuation'
 import { cancelTeamProvision, type CancelTeamProvisionResult } from './teamProvisionSaga'
 import type { CleanupStage } from './cleanupStageCopy'
 
-export type UnfinishedSingleAgentOutcome =
+type UnfinishedSingleAgentOutcome =
   | { operationId: string; kind: 'discarded' }
   | { operationId: string; kind: 'cancelled'; warningStages: CleanupStage[] }
   | { operationId: string; kind: 'completed'; session: CreateAgentOnDeviceResult }

@@ -3,7 +3,7 @@
 import { createGroupInviteQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
 
 // public_id / join_token 缺失(未加载/无邀请权限)→ null,由调用方决定隐藏,不展示半成品死链接。
-export function buildGroupInviteShareUrl(groupPublicId: number | null, joinToken: string | null): string | null {
+function buildGroupInviteShareUrl(groupPublicId: number | null, joinToken: string | null): string | null {
   if (!groupPublicId || !joinToken) return null
   return createGuguQrUrl(createGroupInviteQrPayload(groupPublicId, joinToken))
 }

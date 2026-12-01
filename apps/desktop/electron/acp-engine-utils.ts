@@ -364,7 +364,7 @@ export function createDesktopGuguMcpHost(persistence?: GuguMcpHostPersistence): 
  * `next`: the folder file this is the next version of, from the version named (message_send with file and file_path).
  * `parentId`: the subfolder a new file goes in (file_put's folder); null, the top.
  */
-export type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
+type ProjectFilePublish = (chatId: string, file: SelectedProjectFile, actor: string, message: ProjectFileMessage,
   next?: ProjectFileNextVersion, parentId?: string | null) => Promise<{ message?: Record<string, unknown> } | null>
 
 export interface BuildSocialBridgeDeps {

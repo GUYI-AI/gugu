@@ -30,7 +30,7 @@ export function parsePatchRows(patch: SessionPatch): DiffRow[] {
   });
 }
 
-export function countChanges(rows: readonly DiffRow[]): { adds: number; dels: number } {
+function countChanges(rows: readonly DiffRow[]): { adds: number; dels: number } {
   return { adds: rows.filter(row => row.type === 'add').length, dels: rows.filter(row => row.type === 'remove').length };
 }
 

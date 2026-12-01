@@ -1,12 +1,12 @@
 import { isAbsolute, join } from 'node:path'
 import { resolveGuguHome } from './paths'
 
-export const SERVICE_PERMISSION_STORAGE = 'service-permissions'
+const SERVICE_PERMISSION_STORAGE = 'service-permissions'
 export const PASSWORD_VAULT_STORAGE = 'password-vault-v1'
-export const CREATION_ATTACHMENT_STORAGE = 'creation-attachments-v1'
+const CREATION_ATTACHMENT_STORAGE = 'creation-attachments-v1'
 
 /** Trusted host API only. Never register this API as an Agent tool or accept registrations from tool arguments. */
-export interface ProtectedPrivateStorage {
+interface ProtectedPrivateStorage {
   readonly id: string
   /** Files or directory trees, including future files, backups and temporary material. */
   readonly paths: readonly string[]

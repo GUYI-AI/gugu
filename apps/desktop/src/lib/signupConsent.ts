@@ -1,4 +1,4 @@
-export const SIGNUP_CONSENT_REQUIRED_MARKER = 'GG-HK-CONSENT'
+const SIGNUP_CONSENT_REQUIRED_MARKER = 'GG-HK-CONSENT'
 export type SignupConsentLanguage = 'zh' | 'en'
 export type SignupConsent = { document_version: string; accepted_at: string }
 export type SignupConsentAdapter = {

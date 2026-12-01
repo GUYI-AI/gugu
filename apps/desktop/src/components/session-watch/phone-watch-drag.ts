@@ -1,7 +1,6 @@
 import type { LiveWindowCorner } from '@/session/renderer/features/live-window/types'
 
-export type PhoneWatchCorner = LiveWindowCorner
-export type PhoneWatchDock = { edge: 'left' | 'right'; ratio: number }
+type PhoneWatchCorner = LiveWindowCorner
 export type PhoneWatchBox = { x: number; y: number; width: number; height: number }
 
 /** Snap only after the gesture: the person can move the picture freely while dragging. */

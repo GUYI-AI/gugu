@@ -1,3 +1,5 @@
+import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
+
 export default {
   "humanDm": { "notFriends": "This person is not your friend yet.", "addFriend": "Add friend" },
   "fileCite": { "selectLine": "Select line {{line}}", "line": "Line {{first}}", "lines": "Lines {{first}}–{{last}}" },
@@ -1058,7 +1060,7 @@ export default {
     "whisperTo": "Whisper to {{name}}, visible only to you both.",
     "widget": "[Widget]",
     "reference": { "loading": "Loading…", "unreadable": "A message you cannot see", "widgetUnreadable": "A widget you cannot see", "widgetRetracted": "This widget was retracted", "widgetElsewhere": "This widget is in another conversation", "locate": "Go to original", "locateActive": "Go to active widget", "previewQuote": "[Quote]", "previewMessage": "[Quoted message]" },
-    "widgetUnavailable": { "missing": "App is not installed.", "disabled": "App is switched off.", "view": "This App view is unavailable.", "platform": "This App cannot run here." }
+    "widgetUnavailable": enUSWidgetUnavailable
   },
   "outbox": {
     "selectFileAgain": "Upload interrupted. Select the file again.",

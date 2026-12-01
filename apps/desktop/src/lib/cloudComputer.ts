@@ -25,7 +25,7 @@ import { readCachedDevices } from '../store/devicesCache'
 const log = rendererLogger('cloud-computer')
 
 /** `available: false` = 拿不到管家地址,或那扇门说「环境未配置可选云电脑服务」(503 not_open):这个功能不显示。 */
-export type CloudComputerState = { available: false } | { available: true; snapshot: CloudComputerSnapshot }
+type CloudComputerState = { available: false } | { available: true; snapshot: CloudComputerSnapshot }
 
 /** 管家说出错时那句原因只进日志(界面说「云电脑那边出了问题」);同一句只记一次。 */
 let loggedSnapshotError: string | null = null
@@ -54,12 +54,12 @@ async function readCloudComputer(): Promise<CloudComputerState> {
 }
 
 /** 开通 / 唤醒途中多久问一次管家。 */
-export const CLOUD_COMPUTER_FAST_POLL_MS = 3_000
+const CLOUD_COMPUTER_FAST_POLL_MS = 3_000
 
 /** 有一台、不在途中时多久问一次:被别处叫醒时库里那一行要等心跳超时(约 2 分钟)才翻,以管家为准。 */
-export const CLOUD_COMPUTER_WATCH_MS = 30_000
+const CLOUD_COMPUTER_WATCH_MS = 30_000
 
-export function cloudComputerWatchMs(snapshot: CloudComputerSnapshot | null): number | null {
+function cloudComputerWatchMs(snapshot: CloudComputerSnapshot | null): number | null {
   if (!snapshot?.deviceId) return null
   return snapshot.state === 'awake' || snapshot.state === 'asleep' ? CLOUD_COMPUTER_WATCH_MS : null
 }
@@ -79,7 +79,7 @@ export function cloudComputerPollMs(snapshot: CloudComputerSnapshot | null, devi
 }
 
 /** 挂着的界面多久再问一次,按此刻读到的值定;设备行(「醒了的那台上线没有」)只为定间隔取一刻,❌ 画。 */
-export function cloudComputerRefreshMs(value: CloudComputerState | undefined): number | false {
+function cloudComputerRefreshMs(value: CloudComputerState | undefined): number | false {
   if (!value?.available) return false
   return cloudComputerPollMs(value.snapshot, readCachedDevices()) ?? cloudComputerWatchMs(value.snapshot) ?? false
 }
@@ -114,10 +114,10 @@ export function cloudFailureOf(reading: Reading<CloudComputerState>): CloudCompu
 }
 
 /** 叫醒被管家拒了的那几台(按设备记,属于这个账号):醒不来,❌ 当「收回着、有事自己醒」;只在快照仍是那台 asleep 时算数。 */
-export const wakeRefusals = createSelectStore<Readonly<Record<string, CloudComputerFailureKind>>>({}, { scope: 'account' })
+const wakeRefusals = createSelectStore<Readonly<Record<string, CloudComputerFailureKind>>>({}, { scope: 'account' })
 
 /** 被拒、而管家此刻仍说那台收回着:那台的 id;否则 null。 */
-export function refusedDeviceIdOf(refusals: Readonly<Record<string, CloudComputerFailureKind>>, snapshot: CloudComputerSnapshot | null): string | null {
+function refusedDeviceIdOf(refusals: Readonly<Record<string, CloudComputerFailureKind>>, snapshot: CloudComputerSnapshot | null): string | null {
   const deviceId = snapshot?.state === 'asleep' ? snapshot.deviceId : null
   return deviceId && refusals[deviceId] ? deviceId : null
 }

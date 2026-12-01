@@ -1,5 +1,4 @@
 import type { Device } from '@gugu/core/shared/types/chat'
-import { DEVICE_ONLINE_STALE_MS } from '@gugu/core/shared/enums/deviceModels'
 import { isAgentHostDevice } from '@gugu/core/cloud/devices'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 
@@ -17,20 +16,6 @@ export function sortDevices(devices: readonly Device[]): Device[] {
     if (ra !== rb) return ra - rb
     return a.label.localeCompare(b.label)
   })
-}
-
-/**
- * 离线设备「N 天未上线」提示：帮用户认出重装换机后遗留的僵尸设备行（machine-id 变→旧行永离线）。
- * 在线设备返回 null（不显示天数）。不设硬「僵尸」阈值——只呈现天数由用户判断（设计决策）。
- */
-export function deviceDaysOffline(device: Device, now = Date.now()): number | null {
-  if (device.is_online) return null
-  const last = new Date(device.last_seen_at).getTime()
-  if (!Number.isFinite(last)) return null
-  const elapsed = now - last
-  // 刚过在线判定窗口不算「天」——不足一天显示 0（「今天」）。
-  if (elapsed < DEVICE_ONLINE_STALE_MS) return 0
-  return Math.floor(elapsed / (24 * 60 * 60 * 1000))
 }
 
 /**

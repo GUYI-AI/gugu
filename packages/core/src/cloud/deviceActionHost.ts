@@ -67,7 +67,7 @@ export interface DeviceActionProvider {
   record?(entry: DeviceActionCallRecord): void
 }
 
-export interface DeviceActionHostOptions {
+interface DeviceActionHostOptions {
   provider: DeviceActionProvider
   /** 往这台设备的频道推事件(进度 / 结果)。 */
   publishEvent(payload: unknown): Promise<unknown> | unknown

@@ -65,7 +65,7 @@ export async function saveToDevice(blob: Blob, name: string): Promise<{ saved: b
 }
 
 /** 浏览器分享网页常给「标题 + 链接」两段(EXTRA_SUBJECT / EXTRA_TEXT);标题已在正文里就不重复。 */
-export function incomingShareText(subject: string | null, text: string | null): string | null {
+function incomingShareText(subject: string | null, text: string | null): string | null {
   const body = text?.trim() ?? ''
   const title = subject?.trim() ?? ''
   if (!title) return body || null

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
+import { fullKey, keptAttachmentCopy, localAttachmentCopy } from './attachmentLocalCopies'
 import { onAccountChange, replica } from './replica'
 import { unreadableHolder, type UnreadableHolder } from './fileHost'
 import { platform } from '../platform'
@@ -10,7 +11,6 @@ import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runti
 import { rendererLogger } from './log'
 import { sentFileCopy, sentFileOf } from './sentFileCopies'
 import { resumingCopy } from './attachmentUploads'
-import { attachmentSha256 as blobSha256 } from '@gugu/core/cloud/attachmentsApi'
 import { useAttachmentChange } from './attachmentChanges'
 import { sessionFileReader } from './sessionFileReaders'
 import { createImageRead } from './imageRead'
@@ -104,8 +104,6 @@ async function sessionFileBytes(source: Extract<AttachmentSource, { kind: 'sessi
 function sessionFileRevision(source: Extract<AttachmentSource, { kind: 'session-file' }>, contentType: string, size: number): FileRevision {
   return { source: 'local', file_name: source.path.split(/[\\/]/).at(-1) ?? '', content_type: contentType, size_bytes: size, sha256: source.sha256 }
 }
-const fullKey = (accountId: string, sha: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/sha256/${sha}`
-
 export type AttachmentVariant = 'full' | 'thumb'
 
 /** 一个附件来源的身份(effect 的依赖):每次渲染重新解析出来的对象不同,身份相同。 */
@@ -528,39 +526,4 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
 }
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
-/**
- * This machine's bytes of a sha, for a reader that holds no version: on the desktop main's (`nativeLocalBytes`, the same
- * read as the resolver's `here`); where there is no main process, what the page kept of bytes it read over the network.
- * Never signs or downloads; ACL is checked by the caller.
- */
-export async function localAttachmentCopy(sha256: string | null, contentType = ''): Promise<Blob | null> {
-  if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) return null
-  const native = await nativeLocalBytes(sha256, contentType)
-  if (native) try { return await native.blob() } finally { await native.release() }
-  return keptAttachmentCopy(sha256, contentType)
-}
-
-/** The same bytes as an address a `<video>` reads in ranges: main's own, or a URL of what this renderer kept. */
-export async function localAttachmentUrl(sha256: string | null, contentType = ''): Promise<{ url: string; release(): Promise<void> } | null> {
-  if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) return null
-  const native = await nativeLocalBytes(sha256, contentType)
-  if (native) return native
-  const kept = await keptAttachmentCopy(sha256, contentType)
-  if (!kept) return null
-  const url = URL.createObjectURL(kept)
-  return { url, release: async () => URL.revokeObjectURL(url) }
-}
-
-/** Where there is no main process, the page's own kept copy, checked against the sha. On the desktop main keeps every copy. */
-async function keptAttachmentCopy(sha256: string, contentType: string): Promise<Blob | null> {
-  if (mainKeepsFiles) return null
-  const hit = await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
-  if (!hit) return null
-  const blob = await hit.blob()
-  return await blobSha256(blob) === sha256 ? blob.slice(0, blob.size, contentType || blob.type) : null
-}
-
-/** Where there is no main process (the phone, the web), the bytes a device sends are kept here, read back by localAttachmentCopy. */
-export async function keepSentAttachment(file: Blob, sha256?: string): Promise<void> {
-  await putAttachment(fullKey(fileReader().accountId, sha256 ?? await blobSha256(file)), file)
-}
+export { keepSentAttachment, localAttachmentCopy, localAttachmentUrl } from './attachmentLocalCopies'

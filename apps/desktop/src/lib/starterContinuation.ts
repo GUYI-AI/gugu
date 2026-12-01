@@ -21,7 +21,7 @@ import { getRendererSession } from './sessionPublication'
 import { getCurrentAuthUserId } from './supabase'
 import type { AgentProvisionOperation } from '@gugu/core/shared/types/agentProvision'
 
-export interface StarterContinuationRecord {
+interface StarterContinuationRecord {
   version: 1
   ownerUserId: string
   operationId: string
@@ -32,7 +32,7 @@ export interface StarterContinuationRecord {
 }
 
 /** 只有两种终态理由可以清理指针 —— 类型上不存在「中途丢弃」这条路。 */
-export type StarterClearReason = 'draft-landed' | 'cancelled'
+type StarterClearReason = 'draft-landed' | 'cancelled'
 
 const STARTER_STORE_PREFIX = 'gugu:agent-provision:starter:'
 const starterStoreKey = (ownerUserId: string): string => `${STARTER_STORE_PREFIX}${ownerUserId}`
@@ -49,7 +49,7 @@ function isRecord(x: unknown): x is StarterContinuationRecord {
   return true
 }
 
-export interface StarterContinuationStore {
+interface StarterContinuationStore {
   /** 在第一条 RPC 之前落盘(与 resume record 同一时点)。写不进去就 throw:不允许带着丢失的 starter 继续创建。 */
   remember(record: StarterContinuationRecord): void
   /** finalize 后回填群 id。一条 operation 只对应一个群,换群即 fail loud。 */
@@ -60,7 +60,7 @@ export interface StarterContinuationStore {
   list(ownerUserId: string): StarterContinuationRecord[]
 }
 
-export const starterContinuationStore: StarterContinuationStore = {
+const starterContinuationStore: StarterContinuationStore = {
   remember(record) {
     // id 在类型收窄之前取:非法入参(含 null/undefined)也要能在错误里点名是哪条 operation。
     const attempted = (record as StarterContinuationRecord | null | undefined)?.operationId ?? '<unknown>'
@@ -141,7 +141,7 @@ export const starterContinuationStore: StarterContinuationStore = {
  * owner 前置校验 —— 必须在**使用**一条指针(把 starter 落进某个群的草稿)之前执行。账号切换后,上一个账号的
  * starter 绝不能被写进当前账号的草稿槽。
  */
-export async function assertStarterRecordOwner(
+async function assertStarterRecordOwner(
   record: StarterContinuationRecord,
   getOwnerUserId: () => Promise<string>,
 ): Promise<void> {
@@ -149,21 +149,6 @@ export async function assertStarterRecordOwner(
   if (!current || current !== record.ownerUserId) {
     throw new Error(`starter continuation: record owner ${record.ownerUserId} does not match current auth owner — refusing to use another account's starter`)
   }
-}
-
-/**
- * finalize 建成群后回填群 id。**这条 operation 没有 starter 指针时是 no-op** —— 不是所有团队都带开场任务;
- * store 自身仍拒绝为无指针的 operation 凭空造一条(那才是要防的)。
- */
-export async function bindStarterGroup(
-  operationId: string,
-  groupChatId: string,
-  getOwnerUserId: () => Promise<string> = getCurrentAuthUserId,
-): Promise<void> {
-  const ownerUserId = await getOwnerUserId()
-  if (!ownerUserId) throw new Error('starter continuation: no current auth owner — refusing to bind a group')
-  if (!starterContinuationStore.find(ownerUserId, operationId)) return   // 本次创建没带 starter
-  starterContinuationStore.bindGroup(ownerUserId, operationId, groupChatId)
 }
 
 /** operation 被显式取消后的终态清理:群从未建成,故 `cancelled` 不要求已绑定群。未知 operation 是幂等 no-op。 */
@@ -202,7 +187,7 @@ export async function landPendingStarters(
     let groupChatId = record.groupChatId
     if (!groupChatId) {
       // Narrow durable reconciliation, not a second provision state machine. This closes the crash window where
-      // finalize committed but the caller died before bindStarterGroup/finishTeam returned.
+      // finalize committed but the caller died before binding the group.
       const operation = await getOperation(record.operationId)
       if (!isCurrent()) return landed
       if (!operation) {

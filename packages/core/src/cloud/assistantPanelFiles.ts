@@ -5,11 +5,11 @@ import { splitInstructions } from '../shared/assistantInstructions'
 import { withAssistantPanelReadDeadline } from './assistantPanelRead'
 import type { AssistantPanelReadCache } from './assistantPanelCache'
 
-export const ASSISTANT_PANEL_PATHS = {
+const ASSISTANT_PANEL_PATHS = {
   instructions: '性格约定',memoryDir: '记忆',claudeMemoryDir: '记忆',memoryIndex: '记忆/MEMORY.md',
   resourcesDir: '给助理的资料',skillsDir: '技能',settings: '设置',
 }
-export type AssistantPanelFileEntry = { path: string; name: string; type: 'directory' | 'file'; size: number; modifiedAt: Date }
+type AssistantPanelFileEntry = { path: string; name: string; type: 'directory' | 'file'; size: number; modifiedAt: Date }
 const roots: Array<[AssistantPanelDomain, string]> = [['voice-notes','记忆/voice-notes'],['memory','记忆'],['files','给助理的资料'],['skills','技能']]
 const relativePath = (item: AssistantPanelItem) => item.domain === 'memory' ? item.data.relativePath : item.domain === 'files' ? item.data.path
   : item.domain === 'skills' ? `${item.resource_key}/SKILL.md` : item.resource_key

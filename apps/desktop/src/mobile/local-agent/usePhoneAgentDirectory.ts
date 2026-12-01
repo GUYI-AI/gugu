@@ -16,7 +16,7 @@ import { reportNativePersonalPublication } from '@/lib/nativePersonalPublication
 const REFRESH_MS = 5_000
 
 /** Migrate the existing native journal even when an older App never saved directory summaries. */
-export async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null> {
+async function readLocalPhoneSessions(deviceId: string): Promise<SessionpageSessionsListResult | null> {
   if (!phoneAgentAvailable()) return null
   const ownerId = await getCurrentAuthUserId()
   if (thisPhoneDeviceId(ownerId) !== deviceId) return null
@@ -36,7 +36,7 @@ export async function readLocalPhoneSessions(deviceId: string): Promise<Sessionp
 }
 
 /** 手机目录沿用摘要接口；任务记录通过手机专用的游标接口读取。 */
-export function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
+function startPhoneAgentDirectorySync(deviceId: string, reachable: boolean, fetch = fetchPhoneSessions, readLocal?: typeof readLocalPhoneSessions): (() => void) & { refresh: () => Promise<void> } {
   let stopped = false
   let received = false
   let requesting: Promise<void> | null = null

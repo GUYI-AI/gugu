@@ -22,7 +22,7 @@ import { createIndexedDbHandle, type IndexedDbHandle } from '@/lib/indexedDbHand
 const DB_NAME = 'gugu.agentWatch.v1'
 const SCHEMA_VERSION = 1
 
-export const AGENT_WATCH_STORES = ['timeline', 'sessions', 'meta'] as const
+const AGENT_WATCH_STORES = ['timeline', 'sessions', 'meta'] as const
 export type AgentWatchStoreName = (typeof AGENT_WATCH_STORES)[number]
 
 export type LocalRow = { key: string; savedAt: number; [field: string]: unknown }

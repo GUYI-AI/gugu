@@ -1,7 +1,7 @@
 // Chromium hands out drag-temp paths under the OS temp tree (e.g.
 // /var/folders/.../T/Drops/... on macOS). Those files are deleted right after
 // drop/paste completes, before Claude/Codex can read them.
-export function isUnstableDropPath(path: string): boolean {
+function isUnstableDropPath(path: string): boolean {
   if (!path) return true;
   if (/^\/(?:private\/)?var\/folders\/.*\/T\/Drops\//.test(path)) return true;
   if (/[\\/](?:tmp|temp)[\\/]/i.test(path) && /(?:drop|chromium|electron)/i.test(path)) {
@@ -34,7 +34,7 @@ export function mustCopyRatherThanReference(path: string): boolean {
   return false;
 }
 
-export function isClipboardImageFile(file: File): boolean {
+function isClipboardImageFile(file: File): boolean {
   if (file.type.startsWith('image/')) return true;
   return isHeicLikeFile(file);
 }
@@ -90,11 +90,11 @@ export function clipboardDataMayContainImage(clipboardData: DataTransfer | null)
 
 // POSIX backslash escaping keeps the path a single shell token without quote
 // literals that break Claude Code image detection.
-export function escapePathForTerminal(path: string): string {
+function escapePathForTerminal(path: string): string {
   return path.replace(/([\s'"\\$`!*?()[\]{}|;<>&#~])/g, '\\$1');
 }
 
-export function escapeWindowsPathForTerminal(path: string): string {
+function escapeWindowsPathForTerminal(path: string): string {
   return `"${path.replace(/"/g, '""')}"`;
 }
 
@@ -105,7 +105,7 @@ export function formatTerminalImagePaths(paths: string[], platform: NodeJS.Platf
   return paths.map(escapePathForTerminal).join(' ');
 }
 
-export function wrapAsBracketedPaste(text: string): string {
+function wrapAsBracketedPaste(text: string): string {
   return `\x1b[200~${text}\x1b[201~`;
 }
 

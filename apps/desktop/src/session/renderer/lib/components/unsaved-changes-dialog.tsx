@@ -7,9 +7,9 @@ import {
   DialogTitle,
 } from '@renderer/lib/ui/dialog';
 
-export type UnsavedChangesDialogResult = 'save' | 'discard';
+type UnsavedChangesDialogResult = 'save' | 'discard';
 
-export type UnsavedChangesDialogArgs = {
+type UnsavedChangesDialogArgs = {
   fileName: string;
 };
 

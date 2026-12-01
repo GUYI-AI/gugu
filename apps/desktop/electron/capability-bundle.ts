@@ -39,7 +39,7 @@ import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { GUGU_PLATFORM_BLOCK, estimatePromptTokens } from './product-platform-prompt'
 import { mcpEnvSuffix } from '../src/session/shared/mcp-library'
 import { createLogger } from './lib/logger'
-import { appLine, skillLine } from './extension-agent-lines'
+import { appLine, skillLine } from './sessionpage/extension-agent-lines'
 
 export { PRODUCT_CAPABILITY_PACKAGES } from '@gugu/session-plugins/agents'
 
@@ -92,7 +92,7 @@ function sessionMcpEnvRef(serverName: string, key: string): string {
 }
 
 /** Convert user MCP config into the transport-neutral session declaration. */
-export function canonicalMcpServersToSessionServers(
+function canonicalMcpServersToSessionServers(
   servers: readonly CanonicalMcpServer[],
 ): { servers: AcpMcpServer[]; env: Record<string, string> } {
   const env: Record<string, string> = {}
@@ -245,7 +245,7 @@ export interface Materialization {
   report: CapabilityLoadReport
 }
 
-export interface CapabilityLoader {
+interface CapabilityLoader {
   id: 'gugu-acp'
   supports: ReadonlySet<CapabilityUnit>
   load(
@@ -254,7 +254,7 @@ export interface CapabilityLoader {
   ): Materialization
 }
 
-export interface BuildSessionBundleDeps {
+interface BuildSessionBundleDeps {
   /**
    * 资源库 → MCP 的选择取自哪条任务;缺省就是这条。运行时分叉(侧边聊天)给来源任务:分叉是视图、自己没有行,
    * 从前这里按分叉的 view id 去找,找不到就一台都不带。
@@ -293,19 +293,19 @@ export interface BuildSessionBundleDeps {
   socialBridgeDeps: BuildSocialBridgeDeps
 }
 
-export type BuildSessionBootstrapBundleDeps = Pick<
+type BuildSessionBootstrapBundleDeps = Pick<
   BuildSessionBundleDeps,
   'runtime' | 'additionalMcpServers' | 'additionalEnv' | 'model' | 'autonomy' | 'promptBlocks' | 'sessionKey'
 >
 
-export interface SessionTuiSessionIdentityBundleDeps {
+interface SessionTuiSessionIdentityBundleDeps {
   agentUserId: string
   promptBlocks?: SessionPromptBlocks
   socialBridgeDeps: BuildSocialBridgeDeps
 }
 
 /** Build session-open capabilities that do not require a Gugu identity or social bridge. */
-export function buildSessionBootstrapBundle(
+function buildSessionBootstrapBundle(
   deps: BuildSessionBootstrapBundleDeps,
 ): SessionCapabilityBundle {
   const sessionKey = deps.sessionKey?.trim()
@@ -401,7 +401,7 @@ const SESSION_MCP_DIMENSIONS: Array<[string, (server: AcpMcpServer) => string | 
  * 资源库那几台里,和已经在包里的(咕咕自己、App、集成、浏览器)或彼此撞上的,留在外面并说出撞了谁 ——
  * ❌ 让下面那道断言把整条会话拦下(App 是后装的,加进资源库的那一刻判不全)。
  */
-export function libraryMcpWithoutCollisions(
+function libraryMcpWithoutCollisions(
   library: readonly AcpMcpServer[],
   taken: readonly AcpMcpServer[],
 ): { kept: AcpMcpServer[]; collided: { name: string; with: string }[] } {
@@ -424,7 +424,7 @@ export function libraryMcpWithoutCollisions(
   return { kept, collided }
 }
 
-export function assertSessionMcpServersAreDistinguishable(
+function assertSessionMcpServersAreDistinguishable(
   servers: readonly AcpMcpServer[],
 ): void {
   for (const [label, read] of SESSION_MCP_DIMENSIONS) {
@@ -467,7 +467,7 @@ export function setBrowserUseApp(probe: { installed: () => boolean; server: bool
 }
 
 /** The Browser Use App's id in the App market. */
-export const BROWSER_USE_APP_ID = 'browser-use'
+const BROWSER_USE_APP_ID = 'browser-use'
 
 /**
  * Whether this machine has the Browser Use App: installed, switched on and still allowed to give agents tools, whatever
@@ -620,7 +620,7 @@ export function sessionExtensionDelivery(bundle: SessionCapabilityBundle): {
   }
 }
 
-export function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): string {
+function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): string {
   return (
     (promptBlocks.platform ?? '') +
     (promptBlocks.identity ?? '')
@@ -630,7 +630,7 @@ export function renderSessionPromptBlocks(promptBlocks: SessionPromptBlocks): st
 // 旧 pendingSessionPromptBlocks(把 session 级块前置进首条消息的机制残骸)已删:所有 surface 的
 // session 级块只走 session-open 系统通道;#4191 首轮注入取证证实消息体零前置且该函数零消费者。
 
-export function hasPromptBlocks(promptBlocks: SessionPromptBlocks): boolean {
+function hasPromptBlocks(promptBlocks: SessionPromptBlocks): boolean {
   return Boolean(promptBlocks.platform || promptBlocks.identity)
 }
 
@@ -776,7 +776,7 @@ export function materializeModelCapability(
  * 由这一家自己的物化器填它认的原生开关（CodeBuddy 的 `defer_loading`），宿主原样带过去。
  * 需要 `alwaysLoad` 的 claude 走 `_meta` 那条 SDK 通道。
  */
-export type AcpProtocolMcpServer = (
+type AcpProtocolMcpServer = (
   | {
       type: 'http'
       name: string
@@ -990,7 +990,7 @@ export function providerDeliversModelViaConfigFile(
  * 「它的会话通道与用户配置合并」——猜错的方向是**用户的 MCP Server 在那条会话上凭空消失**,
  * 而这是个静默症状(工具表里少几台,没有任何报错)。
  */
-export function providerRestatesUserMcpServers(providerId: string): boolean {
+function providerRestatesUserMcpServers(providerId: string): boolean {
   const mcp = pluginRegistry.get(providerId)?.capabilities.mcp
   if (mcp?.kind !== 'supported') return true
   return (mcp.sessionUserServers ?? 'restate') === 'restate'
@@ -1034,7 +1034,7 @@ function declaresProviderMaterializedDelivery(descriptor: SessionBundleDescripto
     || descriptor.extension.kind !== 'none'
 }
 
-export function providerUsesSessionTuiSessionBundle(providerId: string): boolean {
+function providerUsesSessionTuiSessionBundle(providerId: string): boolean {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle
   if (!descriptor?.surfaces.includes('tui')) return false
   return declaresProviderMaterializedDelivery(descriptor)
@@ -1049,7 +1049,7 @@ export function providerUsesSessionTuiSessionBundle(providerId: string): boolean
  * - 声明了 `acp` 而无专用 materializer ⇒ false：走 ACP 协议通道（`session/new` 的规范
  *   `mcpServers` + 首轮 hidden context）——一个正当的交付终点，不是待清理状态。
  */
-export function providerUsesSessionAcpSessionAdapter(providerId: string): boolean {
+function providerUsesSessionAcpSessionAdapter(providerId: string): boolean {
   const descriptor = pluginRegistry.get(providerId)?.capabilities.sessionBundle
   if (!descriptor?.surfaces.includes('acp')) {
     throw new Error(
@@ -1407,7 +1407,7 @@ export function loadSessionTuiCapabilities(
 }
 
 /** 会话页 GUI ACP：跨 provider 的 prompt 块走 task runtime 首轮 hidden context。 */
-export const guguAcpCapabilityLoader: CapabilityLoader = {
+const guguAcpCapabilityLoader: CapabilityLoader = {
   id: 'gugu-acp',
   supports: MCP_ENV_PROMPT_UNITS,
   load(bundle, identity) {

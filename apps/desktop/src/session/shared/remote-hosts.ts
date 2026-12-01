@@ -13,7 +13,7 @@ import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/share
 import type { DeviceProject } from '@gugu/core/shared/types/deviceProject';
 import type { SessionHostPipeOpener } from './lib/ipc/session-host-client';
 
-export const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
+const REMOTE_HOSTS_BRIDGE_KEY = '__GUGU_REMOTE_HOSTS__';
 
 /** 名下的一台别的机器(本机与云设备行不在其中)。 */
 export type RemoteHostDevice = {
