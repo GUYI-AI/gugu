@@ -1,5 +1,5 @@
 {
   "repository": "GUYI-AI/gugu-supabase",
-  "ref": "40e37cf48fc8edad14603b169b64be5cea68d969",
-  "status": "Backend #465 head 40e37cf (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention; topic observers join the topic channel; sync_snapshot marked as an intentional overload; merged with gugu-supabase dev ec01a1f and its delivery migrations renumbered to 20261201140100-143100 after dev's). Pinned here until #465 merges; then this moves to its merge commit on dev."
+  "ref": "d24f91dd11cd8018b897d55aa9a6356e1fd54b7b",
+  "status": "Backend #465 merged on gugu-supabase dev as d24f91dd (per-conversation delivery channels: list_rows, open_chat, events_since, changed_in, attention; topic observers join the topic channel; sync_snapshot marked as an intentional overload; contains dev 1639dbc8)."
 }
