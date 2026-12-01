@@ -147,10 +147,12 @@ it('opens the first tool into a split, hides/restores it and expands only its ow
   // The tools' strip follows the design's .tab: 34px tall, 9px corners.
   expect(chip.getBoundingClientRect().height).toBe(34);
   expect(getComputedStyle(chip).borderBottomLeftRadius).toBe('9px');
-  // Side by side the tools are a card of their own: its 46px strip (the design's .strip) carries the view buttons.
+  // Side by side the tools are the right half of one card: its 46px strip (the design's .strip) carries the view buttons, and
+  // its corner on the line to the conversation is square.
   expect(hideButton.getBoundingClientRect()).toMatchObject({ width: 28, height: 28, y: 9 });
   expect(hideButton.closest('[data-chat-tool-strip]')).not.toBeNull();
-  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopLeftRadius).toBe('12px');
+  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopLeftRadius).toBe('0px');
+  expect(getComputedStyle(inside('[data-chat-tool-strip]')!).borderTopRightRadius).toBe('12px');
   expect(inside('[data-chat-tool-card]')).not.toBeNull();
   expect(getComputedStyle(hideButton).borderRadius).toBe('8px');
   expect(hideButton.getAttribute('aria-pressed')).toBe('true');
@@ -559,8 +561,8 @@ it('resizes and previews each collapse before release, and restores the split on
   expect(workspace.paneSizes[0]).toBeCloseTo(324 / 799 * 100);
   await userEvent.click(page.getByRole('button', { name: '退出完整视图' }));
   await mode('split');
-  // Side by side the conversation is a card that gives its half of the 10px gutter (5px) out of its share.
-  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - (324 - 5)) < 2);
+  // Side by side the conversation fills its share up to the line (no gutter).
+  await until('restoring yields the last usable chat width', () => width(chat()), (w) => Math.abs(w - 324) < 2);
 
   await begin();
   await mouse('mouseMoved', 749, y, true);
@@ -570,8 +572,7 @@ it('resizes and previews each collapse before release, and restores the split on
   await mode('hidden');
   await userEvent.click(page.getByRole('button', { name: '显示标签页' }));
   await mode('split');
-  // (The conversation card is 5px inside its share: half the 10px gutter.)
-  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - (475 - 5)) < 2);
+  await until('restoring yields the last usable tool width', () => width(chat()), (w) => Math.abs(w - 475) < 2);
   expect(document.documentElement.hasAttribute('data-gugu-dragging')).toBe(false);
 });
 

@@ -90,8 +90,8 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   const leaving = mode === 'hidden' && !!tools && layout.isPaneShown(tools.paneId);
   const divided = (mode === 'split' || leaving) && !!tools;
   const toolsFirst = divided && layout.groups[0] === tools;
-  // Side by side with the tools on the right, the conversation and the tools are two cards (index.css): each card gives half
-  // the gutter out of its slot, and the conversation's slot ends in the divider's pixel.
+  // Side by side with the tools on the right, the conversation and the tools are the two halves of one card (index.css): the
+  // conversation's slot ends in the divider's pixel, the line between them.
   const toolCard = !!layout.chatToolCardPaneId;
   // @@@strip-on-track: divided, the strip's columns are placed on the root cut's first edge as it is drawn. The tools' tabs
   // are laid out as their page beneath is (PanelTrack's slots and fill): coming from or going to nothing, at their open
@@ -101,10 +101,6 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
   useLayoutEffect(() => {
     const chatNode = chatColumn.current;
     const toolNode = toolColumn.current;
-    const workspace = header.current?.closest<HTMLElement>('[data-chat-tool-workspace]');
-    const halfGap = workspace ? parseFloat(getComputedStyle(workspace).getPropertyValue('--chat-card-half-gap')) || 0 : 0;
-    // The conversation's card body (pane-tree-view's [data-chat-card]) closes its right gap with its head.
-    const chatCard = workspace ? [...workspace.querySelectorAll<HTMLElement>('[data-chat-card]')].find((card) => card.closest('[data-chat-tool-workspace]') === workspace) : undefined;
     const place = ({ drawn, from, to, extent }: CutEdge) => {
       // The tools on the right start where the edge is drawn; held open, where it is when they are widest.
       const toolsStart = Math.max(from, to) > extent - PANEL_LANDED_PX ? Math.min(from, to) : drawn;
@@ -114,18 +110,12 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
         if (chatNode) chatNode.style.marginInlineStart = `${drawn}px`;
         setChatRestNarrow(extent - open < TAB_STRIP_NARROW_PX);
       } else if (toolCard) {
-        // @@@card-head-width - the cards' heads ride the same edge as their bodies, in the same frame (the edge is written as
-        // the track draws the slots): the conversation's head ends where its card does (its slot less the divider's pixel —
-        // none is drawn while the tools leave — and its right gap), the tools' strip starts where their card does.
-        // The conversation's right gap is half the gutter, ❌ more than the tools have left: as they come on or go off the
-        // track it closes with them, so the card meets the one-card surface without a jump.
-        // Written on the two cards themselves, ❌ as an inherited variable on the workspace: that restyled every element of
-        // the conversation in the first frames of the slide, while the gap opens (owner 11-26「刚弹出来一点点的那一瞬间卡顿」).
+        // @@@card-head-width - the halves' heads ride the same edge as their bodies, in the same frame (the edge is written as
+        // the track draws the slots): the conversation's head ends where its half does (its slot less the divider's pixel —
+        // none is drawn while the tools leave), the tools' strip starts where their half does.
         const divider = leaving ? 0 : 1;
-        const gap = Math.max(0, Math.min(halfGap, extent - drawn - divider));
-        for (const card of [chatNode, chatCard]) if (card) card.style.marginRight = `${gap}px`;
-        if (chatNode) chatNode.style.flex = `0 0 ${drawn - divider - gap}px`;
-        if (toolNode) Object.assign(toolNode.style, { left: `${drawn - 1}px`, width: `calc(100% - ${toolsStart}px - var(--chat-card-half-gap))` });
+        if (chatNode) chatNode.style.flex = `0 0 ${drawn - divider}px`;
+        if (toolNode) Object.assign(toolNode.style, { left: `${drawn - 1}px`, width: `calc(100% - ${toolsStart}px)` });
         setChatRestNarrow(Math.min(from, to) < TAB_STRIP_NARROW_PX);
       } else {
         if (chatNode) chatNode.style.flex = `0 1 ${drawn}px`;
@@ -133,17 +123,13 @@ export const ChatWorkspaceChrome = observer(function ChatWorkspaceChrome({
         setChatRestNarrow(Math.min(from, to) < TAB_STRIP_NARROW_PX);
       }
     };
-    // The gap goes with this run (the next one writes its own): the card may have lost [data-chat-card] by then.
-    if (divided && edge) {
-      const detach = edge.attach(place);
-      return () => { detach(); for (const card of [chatNode, chatCard]) card?.style.removeProperty('margin-right'); };
-    }
+    if (divided && edge) return edge.attach(place);
     if (chatNode) Object.assign(chatNode.style, { flex: '', marginInlineStart: '' });
     if (toolNode) Object.assign(toolNode.style, { left: '', width: '' });
     setChatRestNarrow(undefined);
     return undefined;
-    // Run again when what is placed changes (the columns, the card, the side the tools are on), ❌ on every render: each run
-    // reads the workspace's style, which mid-move or mid-drag restyled the page in the middle of the frame.
+    // Run again when what is placed changes (the columns, the card, the side the tools are on), ❌ on every render: mid-move or
+    // mid-drag that re-attached to the edge in the middle of the frame.
   }, [edge, panes, tools, mode, divided, toolsFirst, toolCard, leaving]);
   if (!panes || !mode) return null;
   const { chat } = panes;

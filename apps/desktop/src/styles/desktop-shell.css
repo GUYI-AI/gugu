@@ -58,11 +58,11 @@
 }
 .gugu-skin [data-inner-column] [data-chat-card-head] {
   border-start-start-radius: 0;
-  box-shadow: 0.5px 0 0 var(--chat-card-ring), 0 -0.5px 0 var(--chat-card-ring);
+  box-shadow: 0 -0.5px 0 var(--chat-card-ring);
 }
 .gugu-skin [data-inner-column] [data-chat-card] {
   border-end-start-radius: 0;
-  box-shadow: 0.5px 0 0 var(--chat-card-ring), 0 0.5px 0 var(--chat-card-ring);
+  box-shadow: 0 0.5px 0 var(--chat-card-ring);
 }
 /* With the column beside it, the conversation (its messages and composer together) keeps --spacing-lg more room from the
  * column's edge: someone else's left-aligned messages do not sit against the column's rows, and still line up with the
