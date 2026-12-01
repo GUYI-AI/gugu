@@ -361,6 +361,34 @@ describe('一屏几块的骨架 (#7052)', () => {
     expect(twoBlockFrames.filter((widths) => widths.some((w) => w < 400)), JSON.stringify(twoBlockFrames)).toEqual([]);
   });
 
+  it('a | b turned into a over b (and back, and three): every block fills its new box, ❌ keeps the width it had beside the other', async () => {
+    screenLayout.show(s('a'));
+    screenLayout.showBeside(s('b'));
+    root!.render(<ScreenFrame />);
+    const boxes = () => [...document.querySelectorAll<HTMLElement>('[data-screen-block]')].map((el) => {
+      const rect = el.getBoundingClientRect();
+      return [Math.round(rect.width), Math.round(rect.height)];
+    });
+    // A slot in a row carries only a width, one in a column only a height (the cut's own axis): nothing the other wrote.
+    const strays = () => [...document.querySelectorAll<HTMLElement>('[data-screen-frame] [data-track-cut]')].flatMap((cut) => {
+      const across = cut.dataset.trackCut === 'x' ? 'height' : 'width';
+      return [...cut.querySelectorAll<HTMLElement>(':scope > [data-panel-slot]')].flatMap((place) =>
+        [place, place.firstElementChild!.firstElementChild as HTMLElement].filter((el) => el.style[across] !== '').map(() => place.dataset.panelSlot));
+    });
+    await until('side by side', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    const a = screenLayout.blockOfSession('a')!;
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'bottom');
+    await until('stacked, both the full width', boxes, (b) => b.length === 2 && b.every(([w, h]) => w === 1000 && h < 260));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('b') }, a, 'right');
+    await until('side by side again, both the full height', boxes, (b) => b.length === 2 && b.every(([w, h]) => w < 520 && h === 500));
+    expect(strays()).toEqual([]);
+    screenLayout.placeAt({ kind: 'session', ...s('c') }, a, 'bottom');
+    await until('three blocks', boxes, (b) => b.length === 3);
+    await nextFrames(10);
+    expect(strays()).toEqual([]);
+  });
+
   it('夹在两块中间新开一块,按 node.sizes 分', async () => {
     screenLayout.show(s('a'));
     screenLayout.showBeside(s('c'));
