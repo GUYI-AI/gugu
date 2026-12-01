@@ -299,6 +299,20 @@ export function includePatterns(line: string): string[] | null {
   return (directive[1].match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map(stripQuotes)
 }
 
+/** 一行 `Host`:把其中没见过的具体别名记进 hosts,返回这一块此后的设置归谁。 */
+function hostBlock(value: string, seen: Set<string>, hosts: SshConfigHost[]): SshConfigHost[] {
+  const current: SshConfigHost[] = []
+  for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
+    if (!alias || /[*?!]/.test(alias)) continue
+    if (seen.has(alias)) continue
+    seen.add(alias)
+    const host: SshConfigHost = { alias }
+    hosts.push(host)
+    current.push(host)
+  }
+  return current
+}
+
 /**
  * 列出配好的具体主机别名,给「从本机 SSH 配置里挑」用。尽力而为:只为了列名字和一行说明,
  * 真正连的时候一切以 ssh 自己解析为准(所以 Match、通配、变量展开这里都不管)。
@@ -315,15 +329,7 @@ export function parseSshConfigHosts(content: string): SshConfigHost[] {
     if (!directive) continue
     const [key, value] = directive
     if (key === 'host') {
-      current = []
-      for (const alias of (value.match(/"[^"]*"|\S+/g) ?? []).map(stripQuotes)) {
-        if (!alias || /[*?!]/.test(alias)) continue
-        if (seen.has(alias)) continue
-        seen.add(alias)
-        const host: SshConfigHost = { alias }
-        hosts.push(host)
-        current.push(host)
-      }
+      current = hostBlock(value, seen, hosts)
       continue
     }
     if (key === 'match') {
