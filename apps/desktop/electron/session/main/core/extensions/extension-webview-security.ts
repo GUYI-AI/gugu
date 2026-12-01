@@ -1,6 +1,6 @@
 import { extensionIdFromPartition, extensionIdFromUrl } from '@shared/extensions/partition';
 import type { WebviewAttachParams, WebviewPreferences } from '@main/core/browser/webview-security';
-import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../page-fullscreen';
+import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 
 /**
  * Admission gate for extension <webview> attachments. Deliberately separate
