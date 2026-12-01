@@ -7,6 +7,52 @@ import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
 import type { GuguPermissionMode } from '../../../acp/models/permissions';
 import type { CustomModelEntry, PiCustomModelProvider } from '../../../models/custom-model';
+import type {
+  AgentConfigRoot,
+  AgentFirstRunState,
+  AgentInjectionMode,
+  HarnessSkills,
+  NativeHome,
+  ShellEnv,
+} from './session-bundle-agent-home';
+import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
+import type {
+  CapabilityPackage,
+  DirectorySymlinkOverlay,
+  GeneratedArtifact,
+  GeneratedSymlink,
+  JsonMerge,
+  JsonOverlay,
+  RetiredArtifact,
+  TomlOverlay,
+} from './session-bundle-artifacts';
+
+export type {
+  AgentConfigRoot,
+  AgentConfigRootCarryExclusion,
+  AgentConfigRootSeedFile,
+  AgentFirstRunState,
+  AgentFirstRunStateContext,
+  AgentFirstRunStateFormat,
+  AgentHomeGroupId,
+  AgentHomeImportGroup,
+  AgentHomeImportPath,
+  AgentInjectionMode,
+  HarnessSkills,
+  NativeHome,
+  ShellEnv,
+} from './session-bundle-agent-home';
+export type { HarnessSelfUpdateControl, HarnessSessionChannelKind } from './session-bundle-self-update';
+export type {
+  CapabilityPackage,
+  DirectorySymlinkOverlay,
+  GeneratedArtifact,
+  GeneratedSymlink,
+  JsonMerge,
+  JsonOverlay,
+  RetiredArtifact,
+  TomlOverlay,
+} from './session-bundle-artifacts';
 
 export type HarnessSessionSurface = 'acp' | 'tui' | 'app-server';
 export type SessionpageSessionSurface = Extract<HarnessSessionSurface, 'acp' | 'tui'>;
@@ -614,177 +660,6 @@ export interface SessionTuiQuestionAnswer {
   evidence: string;
 }
 
-/** managed-config-root is the default for every harness that declares configRoot. */
-export type AgentInjectionMode = 'runtime' | 'managed-config-root';
-
-export type AgentHomeGroupId = 'settings' | 'hooks' | 'mcp' | 'rules' | 'skills' | 'agents' | 'models';
-
-/**
- * Top-level field selection separates hooks from other settings in the same file.
- * A ../file source is beside the default root. When the person sets envVar, that CLI
- * reads it inside the relocated root, so the source becomes file (target unchanged).
- * A harness must verify that relocation behavior before declaring a sibling source.
- */
-export type AgentHomeImportPath = string | {
-  path: string;
-  keys?: readonly string[];
-  omitKeys?: readonly string[];
-  target?: string;
-  /** Recognize a former Gugu-generated destination that can be replaced during upgrade. */
-  isLegacyGeneratedTarget?: (existing: string) => boolean;
-};
-
-export type AgentHomeImportGroup = {
-  id: AgentHomeGroupId;
-  paths: readonly AgentHomeImportPath[];
-  evidence: string;
-};
-
-/** A persistent per-harness root. Declared groups drive fresh import, upgrade and explicit re-import. */
-export interface AgentConfigRoot {
-  importGroups: readonly AgentHomeImportGroup[];
-  /** Never read, copied, hashed or returned to the renderer. */
-  credentialPaths: readonly { path: string; evidence: string }[];
-  /**
-   * 把这家的配置根挪走的环境变量名(如 `KIMI_CODE_HOME` / `CODEX_HOME` / `CLAUDE_CONFIG_DIR`)。
-   *
-   * ⚠️ 它必须同时在透传白名单里(这一家的 `shellEnv.passThrough`),否则咕咕算出来的路径**递不到**子进程 ——
-   * 登录会写用户那份、会话读咕咕那份,两者永不相遇。有元测试盯着这条。
-   */
-  envVar: string;
-  /** Whether the host should override the child process environment with this root. */
-  injectEnv?: boolean;
-  /** 用户默认那份的位置,**相对 OS home**(如 `.kimi-code`)。❌ 不写绝对路径。 */
-  userPath: string;
-  /**
-   * 分家时**不带过来**的条目 —— 相对配置根,**必答**,❌ 无默认。
-   *
-   * Unknown configuration files remain in the settings group so upstream additions
-   * are not silently lost. Declared groups determine what the person chooses;
-   * credentials, links, databases and oversized files are always excluded.
-   *
-   * ## 语义
-   *
-   *  · 条目可以是文件也可以是目录;目录**整棵**跳过。
-   *  · 空数组是合法答案(这一家的配置根里确实没有派生物)—— 但它必须是**答出来的**,
-   *    ❌ 不给默认值:没人答过 = 没人看过这一家的配置根里有什么。
-   *  · 判据按**相对配置根的路径**匹配,`/` 分隔。
-   *
-   * ⚠️ 每条都要 `evidence` 说清它凭什么**不算**用户配置 —— 排错一条就是静默丢数据,
-   *    与漏挑一条同罪;区别只在于这个方向的错要少得多、也更好发现。
-   */
-  carryExclusions: readonly AgentConfigRootCarryExclusion[];
-  /** Pure path classifier: primary transcripts define sessions; associated files share their ID. Null is non-session data. */
-  historySession?: (path: string) => { id: string; primary: boolean } | null;
-  /** Existing installs only. Each edit removes a known Gugu-generated entry before import snapshots it. */
-  legacyCleanup?: readonly {
-    path: string;
-    update: (fs: Pick<import('../../runtime/fs').PluginFs, 'read' | 'write'>, path: string) => Promise<void>;
-  }[];
-  /**
-   * 这两条事实的出处 —— 解析式在哪、或官方文档哪一页。
-   * ⚠️ 写死一个目录名而不给出处,下个版本它改了名就没人知道。
-   */
-  evidence: string;
-  /**
-   * 首次铺这份独立 home 时**顺手写下**的文件 —— 相对配置根,已存在就不动。
-   *
-   * 用途:引擎的「首次运行」询问在独立 home 里会**重新问一遍**(它们按目标目录记账,
-   * 而咕咕这份是个新目标)。这些问题往往默认答案就是错的 —— kimi 的
-   * 「Migrate from kimi-cli」默认停在「Migrate now」,而它会拿用户的旧配置盖掉咕咕
-   * 刚写好的平台模型。⇒ 由这一家声明「这些问题在我这份 home 里已经答过了」。
-   *
-   * ⚠️ 这是**声明式**的,一家一条 —— ❌ 别在 `ensureAgentHome` 里按 providerId 分支:
-   *    独立 home 不会只有一家用(owner 2026-08-28 明说)。
-   * ⚠️ 每条都要 `evidence`:这些是引擎的**内部**约定,文档里通常没有,只能靠实测 ——
-   *    没有出处的话,下个版本它换了机制没人知道该去哪儿复查。
-   */
-  seedFiles?: readonly AgentConfigRootSeedFile[];
-  /** Dynamic first-run/trust state applied by the shared host write port per spawn. */
-  firstRunState?: readonly AgentFirstRunState[];
-}
-
-/**
- * 用户自己那份配置根(配置、登录态、会话记录都在下面)。与托管的 `configRoot` 无关:runtime 的家也有它。
- * `envVar` 覆盖默认的 `~/<userPath>`;候选只经 `nativeHomeRoots`(helpers)算,❌ 各处自己拼。
- */
-export interface NativeHome {
-  envVar: string;
-  /** 相对 OS home,如 `.codex`。 */
-  userPath: string;
-  evidence: string;
-}
-
-/**
- * #1800 这一家**自己**读技能(`<目录>/<名字>/SKILL.md`)的那几处 —— 新建任务的技能选择器、市场「技能」页的项目只读组、
- * 用户技能库(它就是各家用户级目录的实时视图)和「这一家自己已有同名的就不再挂」都只读这一份,❌ 各处另写目录表。
- *
- * - `configRoot`:相对这一家**正在读的**配置根(托管了就是托管那份;解析见宿主 `harnessSkillDirs`)。
- * - `home`:相对 OS home 的共享目录(如 `.agents/skills`,几家都读)。
- * - `project`:相对项目目录。
- * - `builtIn`:配置根里这一家自带、自己会重新长出来的(如 Codex 的 `skills/.system`)—— 不算用户的技能。
- *
- * 没声明 = 咕咕没核实过这一家读哪里:用户技能照样经平台块的清单送到,只是这一家自己的那份列不出来。
- */
-export interface HarnessSkills {
-  configRoot?: readonly string[];
-  home?: readonly string[];
-  project: readonly string[];
-  builtIn?: readonly string[];
-  evidence: string;
-}
-
-/**
- * 用户 shell 里**这一家自己的**环境变量名(品牌前缀、它自己的数据根、它自己的模型旋钮)。
- * 多家共用的厂商 SDK 约定(`OPENAI_API_KEY`、`AWS_*`、`GOOGLE_*`…)不在这里,在 session-core `agent-env.ts`。
- * 宿主取全部注册插件的并集:白名单对每条会话一样(一个名字只是「这一家会读」,别家不读也无害)。
- */
-export interface ShellEnv {
-  /** 从用户 shell 透传给 agent 进程。 */
-  passThrough?: readonly string[];
-  /** 咕咕自己给这一家的那几格:用户 shell 里同名的 export ❌ 透传(否则面板写着 A、跑起来是 B)。 */
-  denied?: readonly string[];
-}
-
-export interface AgentConfigRootCarryExclusion {
-  /** Stream existing session histories during upgrade. */
-  upgradeHistory?: boolean;
-  /** 相对**配置根**的路径(如 `bin`、`cache`、`mcp.json`)。❌ 绝对路径、❌ `..`。 */
-  path: string;
-  /**
-   * 它凭什么**不算**用户配置 —— 实测出处,或官方文档哪一页。
-   * 两类正当理由:① 引擎自己会重新长出来(缓存/日志/下载的二进制/临时目录);
-   * ② 咕咕自己会往这份配置根写它(带用户那份过来只会被覆盖)。
-   * ⚠️ ❌ 不接受「看着不重要」「体积大」:体积大不是判据,**能不能重新长出来**才是。
-   */
-  evidence: string;
-}
-
-export interface AgentConfigRootSeedFile {
-  /** 相对**配置根**的路径(如 `.skip-migration-from-kimi-cli`)。❌ 绝对路径、❌ `..`。 */
-  path: string;
-  /** 文件内容。存在性本身就是信号时给空串。 */
-  content: string;
-  /** 这个文件是怎么测出来的 —— 谁在什么条件下写下了它。 */
-  evidence: string;
-}
-
-export type AgentFirstRunStateFormat = 'json' | 'toml' | 'doc';
-
-export type AgentFirstRunStateContext = {
-  cwd: string;
-  homeRoot: string;
-};
-
-export interface AgentFirstRunState {
-  /** Relative to the provider config root (or computed from this spawn's context). */
-  relPath: string | ((ctx: AgentFirstRunStateContext) => string);
-  format: AgentFirstRunStateFormat;
-  /** Returns key/value entries for this spawn's workspace. */
-  entries: (ctx: AgentFirstRunStateContext) => Record<string, unknown>;
-  evidence: string;
-}
-
 export interface SessionBundleDescriptor {
   /**
    * 这一家把设置递给引擎走哪条路 —— **必答，没有默认值**。
@@ -1008,26 +883,6 @@ export interface SessionBundleDescriptor {
    */
   projectConfigDisableEnv?: string;
 }
-
-/**
- * 关自更新的**会话级**通道。harness 在会话里自己更新,改的是用户自己的全局安装
- * (`~/.qwen/updates`、`~/Library/Caches/copilot/pkg`、npm/brew 全局包……),同机的会话因此跑在不同版本上。
- * 版本只由用户自己的安装或咕咕的托管安装决定。
- *
- * - `session-env`:只在这一次 spawn 的环境里说,进程退出不留一个字节。
- * - `session-argv`:同一档,载体是 argv(没有 env 开关的家,如 codex 的 `-c`)。只对终端腿成立。
- * - `upstream-blocked`:查过厂商文档、源码与二进制,没有会话级通道。
- *   ❌ 不许为了关掉它去写用户 HOME 下的全局配置 —— 那正是本条要消除的问题。
- *
- * `evidence` 必须带可复核坐标(见 `hasCitedEvidence`),写清在哪一版、哪条代码路径上实测过。
- */
-/** 会话级通道的种类 —— 自更新与 hooks(#6195)共用同一套词:env、argv,或查过确实没有(上游阻塞)。 */
-export type HarnessSessionChannelKind = 'session-env' | 'session-argv' | 'upstream-blocked';
-
-export type HarnessSelfUpdateControl =
-  | { kind: 'session-env'; env: Readonly<Record<string, string>>; evidence: string }
-  | { kind: 'session-argv'; args: readonly string[]; evidence: string }
-  | { kind: 'upstream-blocked'; evidence: string };
 
 /** 宿主启动这一家时要带上的关自更新 env / argv —— 宿主侧的唯一读法。 */
 export function harnessSelfUpdateLaunch(
@@ -1287,94 +1142,6 @@ export interface SessionPromptBlocks {
   threadBootstrap?: string;
 }
 
-export interface GeneratedArtifact {
-  path: string;
-  content: string;
-  mode: 0o600 | 0o644;
-  target?: 'gugu-home' | 'workspace';
-}
-
-/**
- * 一个 Gugu 历史上写下、现在要**回收**的工件。apply 层按**逐字节**匹配删除:盘上内容与
- * `content` 深等才删,不等就原样留着(那是用户自己的文件,不是我们的残留),只认自己那份字节。
- * `path` 绝对路径,`target` 决定钳在哪个根下(默认 workspace)。
- */
-export interface RetiredArtifact {
-  path: string;
-  content: string;
-  target?: 'gugu-home' | 'workspace';
-}
-
-export interface TomlOverlay {
-  sourcePath: string;
-  path: string;
-  patch: Record<string, unknown>;
-  /**
-   * 补丁与已有值撞了怎么办。
-   *
-   *  · `'fail'` —— 撞了就抛。用于「读**用户的**文件、写**咕咕的**文件」:那种场景下撞车
-   *    意味着咕咕要改写用户的意图,必须响亮地停下。
-   *  · `'gugu-owns'` —— **补丁赢**。只用于「读写**咕咕自己那份**配置根」(独立 home):
-   *    这些键从头到尾就是咕咕写的,第二次会话把它们改成新值是**正常**的,不是冲突。
-   *    ⚠️ 用它的前提是 `sourcePath` 与 `path` 都在咕咕的地盘里 —— 拿它去写用户的文件
-   *    就是「静默改用户配置」,正是 `'fail'` 存在的理由。
-   */
-  conflict: 'fail' | 'gugu-owns';
-  mode: 0o600;
-}
-
-/**
- * `TomlOverlay` 的 JSON 同形 —— 同一个 source-backed 模式:读**用户当下**那份配置,合并咕咕这一
- * 次会话的补丁,写进**咕咕自己的地盘**,原文件一个字节不动。
- *
- * ⚠️ 存在的理由是 spec 那句「source-backed overlay 每次从用户当前配置生成隔离目标,保留用户
- *    原生配置而不改写原文件」：把引擎的**系统级**配置整份重定向到咕咕的副本时,如果不先把用户
- *    (管理员)那份读进来,就等于在这次会话里静默吞掉了他的策略 —— 那是 fail-open,不是隔离。
- * ⚠️ `conflict` 语义与 `TomlOverlay` 逐字一致:读用户文件、写咕咕文件的场景一律 `'fail'`,
- *    撞了就响亮地停 —— 同名键意味着咕咕要改写用户的意图。
- */
-export interface JsonOverlay {
-  sourcePath: string;
-  path: string;
-  patch: Record<string, unknown>;
-  conflict: 'fail' | 'gugu-owns';
-  /**
-   * 这几个顶层键之下,数组按厂商自己的合并语义**拼接**(源在前、补丁在后),不算冲突。
-   * 只给厂商明确声明为 concat 的键用(qwen 的 `hooks.<Event>`:settingsSchema 里 mergeStrategy=concat)——
-   * 管理员自己的同名事件 hooks 与咕咕的并存,❌ 不因为「同一个事件也有人装了 hook」就拒绝起会话。
-   */
-  concatArraysUnder?: readonly string[];
-  mode: 0o600;
-}
-
-export interface GeneratedSymlink {
-  sourcePath: string;
-  path: string;
-  optionalSource: boolean;
-  /**
-   * 源目录缺失时创建它,而不是跳过。用于「必须落在用户真实 home 的持久化存储」:run-scoped home 是
-   * 一次性的,跳过软链就等于把该存储写进用完即弃的目录 —— 数据当场看着正常,下一次 run 才发现没了。
-   * 与 optionalSource 互斥(同时为真 = 声明自相矛盾,物化时 fail loud)。
-   */
-  ensureSourceDirectory?: boolean;
-}
-
-export interface DirectorySymlinkOverlay {
-  sourcePath: string;
-  path: string;
-  optionalSource: boolean;
-  conflict: 'fail';
-  /**
-   * 只接源目录里以这些后缀结尾的**顶层文件**;省略 = 接全部条目(既有行为)。
-   *
-   * 用于「源目录里只有一部分是跨-run 用户数据」的情形:overlay 的落点常常就是 run-scoped home
-   * 自己,把整个用户 home 接过来会和本次 run 要写的配置撞车。按后缀而不是按文件名,是因为
-   * 承载状态的文件名往往带 schema 版本号(`state_5.sqlite`);写死文件名的话,上游一升版就**静默**
-   * 退回「每次 run 重建一次状态」——没有任何判据会红,只有用户会变慢。
-   */
-  includeSuffixes?: readonly string[];
-}
-
 /**
  * #6387 An Agent Skill an installed extension brings (`<dir>/SKILL.md`). Adapters whose
  * per-session plugin folder carries skills natively mount `dir` there; every other session
@@ -1404,12 +1171,6 @@ export function mountsExtensionSkillsNatively(extension: ExtensionDelivery | und
 export function extensionSkillFolderName(skill: ExtensionSkill): string {
   const folder = skill.dir.split(/[\\/]/).filter(Boolean).pop() ?? skill.name;
   return `${skill.extensionId}-${folder}`;
-}
-
-export interface CapabilityPackage {
-  id: string;
-  version: string;
-  artifacts: readonly GeneratedArtifact[];
 }
 
 export interface SessionCapabilityBundle {
@@ -1608,14 +1369,6 @@ export const SESSION_BUNDLE_CHANNEL_MATERIALIZATION_FIELDS = {
   'session-prompt-file': ['artifacts', 'env'],
   'hook-ephemeral': ['artifacts', 'env'],
 } as const satisfies Record<SessionBundleNativeChannel, readonly SessionMaterializationField[]>;
-
-export type JsonMerge = {
-  kind: 'json-merge';
-  path: string;
-  patch: Record<string, unknown>;
-  conflict: 'fail';
-  mode: 0o600;
-};
 
 const degradationSchema = z.object({
   code: z.enum(['unsupported-channel', 'violates-zero-residue', 'upstream-broken', 'unverified']),
