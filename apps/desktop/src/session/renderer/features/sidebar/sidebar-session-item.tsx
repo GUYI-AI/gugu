@@ -143,6 +143,12 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
   const listed = sidebarStore.remoteSession(projectId, sessionId);
   const machine = machineRegistry.machineOf(projectId);
   const notificationCount = useConversationSessionSummary(sessionId, machine, (summary) => summary?.nativeOwnerNotificationUnreadCount ?? 0);
+  // 红点 = 主人在会话页亲手问的那一轮、agent 答完了、主人还没看(宿主的回复已读账本 nativeUnreadKeys:只记主人发起的轮,
+  // 一轮提交才记;手机、左栏「标为已读」读同一本)。进会话、回复露出来就写成已读(useNativeConversationRead)。
+  // 给主人的通知也记在这本账里(带 notifyOwner,数在 nativeOwnerNotificationUnreadCount 里):它 ❌ 挂点,照旧只加粗
+  // (owner 11-05,下面 doneUnread),所以未读条数要多过通知条数才算。
+  const repliesUnread = useConversationSessionSummary(sessionId, machine,
+    (summary) => (summary?.nativeUnreadKeys?.length ?? 0) > (summary?.nativeOwnerNotificationUnreadCount ?? 0));
   // 它给自己排的定时,一台机器一个来源:本机的问本机(automation:* 事件驱动);别的机器上的(挂没挂着都一样)读那台机器
   // 推来的会话目录里那一格 —— 与置顶、未读同一条腿,❌ 再为挂着的那几条各开一条跨网问答。
   const localSchedules = useSessionSchedules(null, sessionId, machine === null);
@@ -359,6 +365,7 @@ export const SidebarSessionItem = observer(function SidebarSessionItem({
       lastInteractedAt={row.lastInteractedAt}
       schedule={row.schedule ?? null}
       doneUnread={doneUnread}
+      replyUnread={repliesUnread}
       isActive={isActive}
       isCursor={isCursor}
       isPendingArchive={isPendingArchive}
