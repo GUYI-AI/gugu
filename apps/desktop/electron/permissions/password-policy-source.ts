@@ -59,7 +59,7 @@ export async function createPasswordPolicySource<T>({ ownerId, store, supabase, 
     // realtime-js reuses an existing same-topic object. Never attach to or retire another owner.
     // The native factory must provide an account-authenticated client with an unclaimed bus.
     const existing = getChannels()
-    if (!Array.isArray(existing) || existing.some(value => !value || typeof value.topic !== 'string'
+    if (!Array.isArray(existing) || existing.some((value: { topic?: unknown } | null | undefined) => !value || typeof value.topic !== 'string'
       || value.topic === topic || value.topic === `realtime:${topic}`)) throw passwordUnavailable()
     const attempt = ++physical
     const value = channel(topic, { config: { private: true } }) as T & SettingsChannel
