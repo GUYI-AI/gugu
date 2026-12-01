@@ -125,6 +125,20 @@ export function createItemScrollEpoch(state: () => ChatState) {
   return { begin, invalidate };
 }
 
+export function abortViewportSmoothScroll({ frame, scroller }: Pick<ScrollGeometry, 'frame' | 'scroller'>): void {
+  // An already queued animation step may still land after the instant self-write.
+  if (frame.smoothScrolling) {
+    const el = scroller();
+    if (el) {
+      const at = el.scrollTop;
+      el.scrollTop = at;
+      frame.expectedScrollTop = el.scrollTop;
+    }
+  }
+  frame.smoothScrollTarget = undefined;
+  frame.lastUserScrollAt = 0;
+}
+
 type ScrollActions = ScrollGeometry & {
   units: () => UnitsView;
   setAnchor: (mode: ScrollMode) => void;

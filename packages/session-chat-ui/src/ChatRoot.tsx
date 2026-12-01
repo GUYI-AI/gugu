@@ -65,15 +65,16 @@ import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
 import { mountViewport } from './chat-root/viewport-mount';
+import { createViewportPrefetch } from './chat-root/viewport-prefetch';
 import { renderViewport } from './chat-root/viewport-render';
+import { createAtBottomReporter, createViewportProtection } from './chat-root/viewport-reports';
 import {
-  createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage, sameScrollMode,
+  abortViewportSmoothScroll, createItemScrollEpoch, createViewportIntent, firstScrollUnitIndex, prependOlderPage,
   scrollItemEdgeIndex, scrollViewportToBottom, scrollViewportToItem, scrollViewportToTop,
 } from './chat-root/viewport-scroll';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { keepUnchangedUnits, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
-import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
@@ -96,15 +97,6 @@ import { vars } from './styles/theme.css';
 // scrollbar sits at the viewport edge) while rows are measured and laid out
 // against this capped, centered canvas — matching the desktop composer width.
 const DEFAULT_CONTENT_CLASS = defaultContentClass;
-
-// Idle-time prefetch: how many rows beyond the overscan window to pre-measure
-// during requestIdleCallback slices. Rows ahead in scroll direction get a
-// larger budget; behind get a smaller one.
-const PREFETCH_AHEAD = 40;
-const PREFETCH_BEHIND = 20;
-// Stop the current idle slice if less than this many ms remain (leaves headroom
-// for the browser's own idle tasks).
-const PREFETCH_MIN_REMAINING_MS = 3;
 
 // How long an older-page request may run before the list shows it as loading.
 const OLDER_PAGE_LOADING_DELAY_MS = 150;
@@ -627,10 +619,8 @@ export function ChatRoot(props: ChatRootProps) {
     el.style.transform = `translateY(${top}px)`;
   };
 
-  // lastVisibleStart/End: mirrors of the last derived visible range, used by
-  // the idle prefetch slice (which runs outside the reactive scheduler).
-  let lastVisibleStart = 0;
-  let lastVisibleEnd = -1;
+  // The idle slice reads the last derived range outside the reactive scheduler.
+  const visibleRange = { start: 0, end: -1 };
 
   const bodySizeOf = (messageId: string) => state().session.state.bodySize(messageId);
   const estimateContext = (): MeasureCtx => ({
@@ -787,8 +777,8 @@ export function ChatRoot(props: ChatRootProps) {
     const { start, end } = overscanRange(virt, frame.shadowScrollTop, frame.shadowViewHeight, scrollVelocity(), padTop());
     const n = units().length;
     const visEnd = Math.min(end, n - 1);
-    lastVisibleStart = start;
-    lastVisibleEnd = visEnd;
+    visibleRange.start = start;
+    visibleRange.end = visEnd;
     return sizedRows(virt, start, visEnd);
   }
 
@@ -835,46 +825,11 @@ export function ChatRoot(props: ChatRootProps) {
   //
   // Hoisted to component scope so tween arming (from UnitRow createEffects)
   // never hits a null reference. Phases guard on scrollEl for pre-mount safety.
-  let lastAtBottom: boolean | undefined;
-  let protectionDisposed = false;
-  let lastProtection: { model: ChatState; callback: NonNullable<ChatCommands['onViewportProtection']>; value: ViewportProtection } | undefined;
-  onCleanup(() => { protectionDisposed = true; lastProtection = undefined; });
-  const emitViewportProtection = (indices: readonly number[]): void => {
-    const callback = commands().onViewportProtection;
-    if (!callback) { lastProtection = undefined; return; }
-    if (!scrollEl || frame.shadowViewHeight <= 0) return;
-    const model = state(), renderedUnits = units();
-    const value = collectViewportProtection(indices, index => renderedUnits.at(index), anchor());
-    if (lastProtection?.model === model && lastProtection.callback === callback
-      && sameViewportProtection(lastProtection.value, value)) return;
-    const report = lastProtection = { model, callback, value };
-    // Let a host trim its resident model after this geometry commit has finished.
-    queueMicrotask(() => {
-      if (protectionDisposed || lastProtection !== report) return;
-      if (frame.skipped || !scrollEl || frame.shadowViewHeight <= 0) { lastProtection = undefined; return; }
-      if (state() !== model || units() !== renderedUnits || commands().onViewportProtection !== callback
-        || !sameScrollMode(anchor(), value.anchor)) {
-        lastProtection = undefined;
-        scheduler.request();
-        return;
-      }
-      callback(value);
-    });
-  };
-
-  // An instant scroll aborts the browser's smooth scroll where it stands; a step it already queued may still land
-  // (see the readPhase smooth branch), so `smoothScrolling` stays on without a target until the reader's own input.
-  const abortSmoothScroll = () => {
-    if (frame.smoothScrolling && scrollEl) { const at = scrollEl.scrollTop; scrollEl.scrollTop = at; frame.expectedScrollTop = scrollEl.scrollTop; }
-    frame.smoothScrollTarget = undefined;
-    frame.lastUserScrollAt = 0;
-  };
-
-  const emitAtBottom = (value: boolean): void => {
-    if (value === lastAtBottom) return;
-    lastAtBottom = value;
-    props.onAtBottomChange?.(value);
-  };
+  const { emitAtBottom, resetAtBottom } = createAtBottomReporter(props);
+  const emitViewportProtection = createViewportProtection({
+    frame, scroller: () => scrollEl, state, units, commands, anchor, requestFrame: () => scheduler.request(),
+  });
+  const abortSmoothScroll = () => abortViewportSmoothScroll(scrollGeometry);
 
   const measureUnitAt = (ui: number): void => {
     if (!viewShown()) return;
@@ -1018,69 +973,8 @@ export function ChatRoot(props: ChatRootProps) {
     scheduler.request();
   });
 
-  // Idle-time prefetch state — referenced by readPhase / schedulePrefetch
-  let prefetchIdleId: ReturnType<typeof requestIdleCallback> | null = null;
-  let prefetchStart = -1;
-  let prefetchEnd = -1;
-
-  const schedulePrefetch = () => {
-    if (!viewShown() || prefetchIdleId !== null) return;
-    // Ahead-of-viewport measurement is optional; missing WebKit APIs must not abort the frame before rows commit.
-    if (typeof requestIdleCallback !== 'function' || typeof cancelIdleCallback !== 'function') return;
-    prefetchIdleId = requestIdleCallback(runPrefetchSlice, { timeout: 500 });
-  };
-
-  const cancelPrefetch = () => {
-    if (prefetchIdleId !== null) {
-      cancelIdleCallback(prefetchIdleId);
-      prefetchIdleId = null;
-    }
-  };
-
-  const runPrefetchSlice = (deadline: IdleDeadline) => {
-    prefetchIdleId = null;
-    if (!viewShown()) return;
-
-    const visStart = lastVisibleStart;
-    const visEnd = lastVisibleEnd;
-    const us = units();
-    const n = us.length;
-    if (n === 0) return;
-
-    const ahead = Math.min(visEnd + PREFETCH_AHEAD, n - 1);
-    const behind = Math.max(visStart - PREFETCH_BEHIND, 0);
-
-    if (prefetchStart < 0 || prefetchEnd < 0) {
-      prefetchStart = visEnd + 1;
-      prefetchEnd = ahead;
-    }
-
-    let measured = 0;
-
-
-    while (prefetchStart <= prefetchEnd && deadline.timeRemaining() >= PREFETCH_MIN_REMAINING_MS) {
-      measureUnitAt(prefetchStart);
-      measured++;
-      prefetchStart++;
-    }
-
-    if (prefetchStart > prefetchEnd) {
-      let backCursor = visStart - 1;
-      while (backCursor >= behind && deadline.timeRemaining() >= PREFETCH_MIN_REMAINING_MS) {
-        measureUnitAt(backCursor);
-        measured++;
-        backCursor--;
-      }
-    }
-
-    if (measured > 0 && prefetchStart <= prefetchEnd) {
-      schedulePrefetch();
-    }
-  };
-
-  createEffect(() => {
-    if (viewShown()) scheduler.request();
-    else cancelPrefetch();
+  const { schedulePrefetch, cancelPrefetch } = createViewportPrefetch({
+    viewShown, visibleRange, units, measureUnitAt, requestFrame: () => scheduler.request(),
   });
 
   const scrollActions = { ...scrollGeometry, units, setAnchor, writeScrollTop, itemScrollEpoch };
@@ -1154,7 +1048,7 @@ export function ChatRoot(props: ChatRootProps) {
     state, viewState, frame, scheduler, abortSmoothScroll, setAnchor, setAnchorSignal, projectAnchor,
     anchor, setViewHeight, writeScrollTop, maxScrollTop, updateContentColumnGeometry, updateSlotPadBottom,
     readPhase, writePhase, onClick: (event) => handleViewportClick(event, clickOptions),
-    cancelPrefetch, snapshotInto, attach, resetAtBottom: () => { lastAtBottom = undefined; },
+    cancelPrefetch, snapshotInto, attach, resetAtBottom,
     doScrollToTop, doScrollToBottom, doScrollToItem, doLoadOlder, setComposerPlacement,
   }));
 
