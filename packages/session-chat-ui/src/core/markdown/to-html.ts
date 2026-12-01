@@ -186,9 +186,7 @@ function hasPendingStrong(nodes: readonly Nodes[]): boolean {
   return false;
 }
 
-/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
-/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+function transcriptHast(tree: Root) {
   const artifacts: RootContent[] = [];
   const mentions: MdastMention[] = [];
   const children = tree.children.map((child): RootContent => {
@@ -210,6 +208,13 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       },
     } as never,
   }) as HastRoot;
+  return { artifacts, mentions, hast };
+}
+
+/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
+/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
+export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string): Block[] {
+  const { artifacts, mentions, hast } = transcriptHast(tree);
   const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
