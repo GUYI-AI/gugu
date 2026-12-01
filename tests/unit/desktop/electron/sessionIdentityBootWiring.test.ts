@@ -1,0 +1,92 @@
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
+import { describe, expect, it, vi } from 'vitest'
+
+function setup(ownerReady: Promise<void> = Promise.resolve()) {
+  const identityHost = {
+    provisionDeps: { name: 'provision' },
+    defaultTaskName: vi.fn(),
+    renameBound: vi.fn(async () => {}),
+    publishPendingNames: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+    adoptCloudNames: vi.fn(async () => {}),
+    ensureAgentAddress: vi.fn(async () => ({ chatId: 'chat' })),
+    nativePublication: vi.fn(),
+  }
+  const nativeInbox = { dispose: vi.fn() }
+  const emdash = {
+    setSessionIdentityHost: vi.fn(),
+    setTaskNamer: vi.fn(),
+    setTaskNameOwner: vi.fn(() => ownerReady),
+    hasPendingTaskNames: vi.fn(() => true),
+    adoptLegacyTaskNames: vi.fn(async () => {}),
+    startNativeConversationInboxHost: vi.fn(() => nativeInbox),
+  }
+  const globals = {
+    emdash,
+    createSessionpageIdentityHost: vi.fn(() => identityHost),
+    deviceRuntimeHost: null,
+    getSessionpageAuth: vi.fn(),
+    localDeviceId: vi.fn(),
+    tellRenamedAgentsSession: vi.fn(),
+    sendUiEvent: vi.fn(),
+    MAIN_UI_EVENTS: { ownedAgentRenamed: 'owned-rename' },
+    signedInAccountId: vi.fn(() => 'owner'),
+    onElectronCloudAnswer: vi.fn(),
+    createCloudTaskNameAdopter: ({ adopt }: { adopt: () => Promise<void> }) => adopt,
+    createLogger: () => ({ warn: vi.fn(), error: vi.fn() }),
+  }
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
+  const start = source.indexOf('    // @@@task-shell-port (#5012)')
+  const end = source.indexOf('    const ownerConnections =', start)
+  if (start < 0 || end < 0) throw new Error('Missing session identity startup wiring')
+  const { outputText } = ts.transpileModule(`(async () => {
+    ${source.slice(start, end)}
+    return { sessionpageIdentityDeps, adoptTaskNames, nativeInbox }
+  })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } })
+  const installed = runInNewContext(outputText, globals) as Promise<{
+    sessionpageIdentityDeps: object; adoptTaskNames: () => Promise<void>; nativeInbox: object
+  }>
+  return { ...globals, installed, identityHost, nativeInbox }
+}
+
+describe('session identity startup wiring', () => {
+  it('registers identity and naming before owner readiness, then starts the native inbox', async () => {
+    let releaseOwner!: () => void
+    const f = setup(new Promise<void>(resolve => { releaseOwner = resolve }))
+    expect(f.emdash.setSessionIdentityHost).toHaveBeenCalledExactlyOnceWith(f.identityHost)
+    expect(f.emdash.setTaskNameOwner).toHaveBeenCalledExactlyOnceWith('owner')
+    expect(f.emdash.setTaskNamer).toHaveBeenCalledTimes(1)
+    expect(f.identityHost.publishPendingNames).not.toHaveBeenCalled()
+    expect(f.emdash.startNativeConversationInboxHost).not.toHaveBeenCalled()
+    releaseOwner()
+    const boot = await f.installed
+    expect(boot.sessionpageIdentityDeps).toBe(f.identityHost.provisionDeps)
+    expect(boot.nativeInbox).toBe(f.nativeInbox)
+    await boot.adoptTaskNames()
+    expect(f.identityHost.adoptCloudNames.mock.invocationCallOrder[0]).toBeLessThan(f.emdash.adoptLegacyTaskNames.mock.invocationCallOrder[0])
+  })
+
+  it('deduplicates pending publication and tells the agent only about a manual rename', async () => {
+    const f = setup()
+    await f.installed
+    await new Promise<void>(resolve => setImmediate(resolve))
+    let finishPublish!: () => void
+    f.identityHost.publishPendingNames.mockReset()
+    f.identityHost.publishPendingNames.mockImplementation(() => new Promise<void>(resolve => { finishPublish = resolve }))
+    const [cloudAnswered] = f.onElectronCloudAnswer.mock.calls[0]
+    cloudAnswered()
+    cloudAnswered()
+    expect(f.identityHost.publishPendingNames).toHaveBeenCalledTimes(1)
+    finishPublish()
+
+    const [namer] = f.emdash.setTaskNamer.mock.calls[0]
+    await namer.renameBound('session', 'agent', 'Initial name', 'automatic')
+    await namer.renameBound('session', 'agent', 'Manual name', 'manual')
+    expect(f.tellRenamedAgentsSession).toHaveBeenCalledExactlyOnceWith({ agentUserId: 'agent', displayName: 'Manual name' })
+    expect(f.sendUiEvent.mock.calls).toEqual([
+      ['owned-rename', { agentUserId: 'agent', displayName: 'Initial name' }],
+      ['owned-rename', { agentUserId: 'agent', displayName: 'Manual name' }],
+    ])
+  })
+})
