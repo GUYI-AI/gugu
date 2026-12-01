@@ -11,6 +11,11 @@
   },
   {
     "rule": "console-member",
+    "file": "apps/desktop/electron/device-runtime-start.ts",
+    "count": 1
+  },
+  {
+    "rule": "console-member",
     "file": "apps/desktop/electron/engine-downloader.ts",
     "count": 2
   },
@@ -27,7 +32,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 19
+    "count": 18
   },
   {
     "rule": "console-member",
