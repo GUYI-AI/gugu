@@ -12,7 +12,7 @@ import {
   rendererCommandResultChannel,
   type RendererCommandDomain,
 } from '../shared/renderer-command-protocol'
-import { UI_EVENTS } from '../src/lib/uiEvents'
+import { UI_EVENTS } from '../shared/ui-events'
 import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
