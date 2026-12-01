@@ -1,5 +1,5 @@
 import { app, webContents } from 'electron';
-import { trackPageNavigation } from '../../../../sessionpage/host-api/main-utilities';
+import { trackPageNavigation } from './page-navigation-tracker';
 
 // Observe destinations before a page loads, including before any App requests a lease.
 app.on('web-contents-created', (_event, contents) => { trackPageNavigation(contents); });

@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { stripEmbeddedBrowserTokens } from '../../../../sessionpage/host-api/main-utilities'
+import { stripEmbeddedBrowserTokens } from './browser-user-agent'
 
 // Run before any browser context/window is created. CDP navigation can start
 // before Electron's first navigation commits and bypass its per-page UA override;
