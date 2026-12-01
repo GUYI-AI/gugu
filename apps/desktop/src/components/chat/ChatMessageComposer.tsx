@@ -36,6 +36,8 @@ import type { ChatMessageComposerProps } from './chatComposerModels'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useAttachmentFileSelection } from '@/hooks/useAttachmentFileSelection'
 import { useGroupMentionHint } from './useGroupMentionHint'
+import { useComposerNotification } from './useComposerNotification'
+import { ComposerNotificationControl } from './ComposerNotificationControl'
 import { usePromptLibrary } from '@renderer/features/library/prompts/use-prompt-library'
 import { promptSlashItems } from '@renderer/features/library/prompts/prompt-slash-items'
 import './group-mention-hint.css'
@@ -170,6 +172,10 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const { hint, ...hintEvents } = useGroupMentionHint({ accountId: currentUserId, chatId, members: recallMembers, text,
     enabled: !mobile && !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
     editor: editorApiRef, input: inputRef })
+  const notification = useComposerNotification({ enabled: !!isGroupChat && !props.conversation && !disabled && !sending && !hidden && !takenOver && !whisperTarget,
+    text, chatId, currentUserId, members: groupMembers, mentionMembers: members, agents: props.groupAgents, rules: props.groupNotificationRules,
+    mentionIds: activeTargets.map(target => target.userId), reply: quoteContent ? { messageId: quoteContent.messageId, senderId: quoteContent.source?.sender_user_id } : null,
+    annotations: annotationDraft?.items })
   const editorOptions = { inputTestId: AUTOMATION_TEST_IDS.chatComposer,
     inputRef: receiveInput, clearOnSubmit: false, enterBehavior: mobile ? 'newline' as const : 'submit' as const, emptyHint: hint }
   // `/`: the person's prompts and their Apps' (prompt-slash-items.ts, the session composer's same list) — the chat's `/` had nothing.
@@ -196,6 +202,9 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
           attachments={composerAttachments} onViewAttachment={draftPreview.open} onAttachmentsChange={(next) => { const kept = attachments.filter((file) => next.some((item) => item.id === file.id)); revokeAttachmentPreviewUrls(attachments.filter((file) => !kept.includes(file))); setAttachments(kept) }}
           attachmentExtra={annotationConversation && annotationDraft?.items.length ? <AnnotationTray conversation={annotationConversation} onSend={() => { void handleSend() }} enabled={!disabled && !sending && !hidden && !takenOver} /> : null}
           onAttachmentQualityChange={(id) => setAttachments((pending) => pending.map((item) => item.id === id && item.photo ? { ...item, file: item.file === item.photo.compressed ? item.photo.original : item.photo.compressed } : item))}
+          beforeSubmit={<ComposerNotificationControl key={chatId} preview={notification} onMention={member => editorApiRef.current?.insertMention({
+            id: member.id, label: member.name, name: member.name, role: member.type, kind: 'custom',
+          })} />}
           toolbarExtra={mobile
             ? <IconButton shape="pill" size="md" title={t('composer.attach')} aria-label={t('composer.attach')} aria-expanded={attachOpen} disabled={disabled} data-testid="chat-composer-attach-menu"
           data-phone-attachment=""

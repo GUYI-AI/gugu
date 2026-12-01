@@ -485,7 +485,6 @@
   --z-menu: 2100;          /* 右键/下拉菜单——可开在 modal 之上 */
   --z-banner: 2300;        /* 登录失效那一条通栏(SessionExpiredNotice):页面状态,不是通知;owner 11-22 定保持原样 */
   --z-popover: 2400;       /* 锚定信息浮层：资料卡、已读回执、近期动作、token 悬浮卡 */
-  --z-modal-top: 2500;     /* 从 popover 内开出的次级模态（#1862 海报对话框） */
   --z-settings: 5000;      /* 设置面板：高于全部工作区弹窗、低于 overlay/toast（#1182） */
   --z-settings-modal: 5100; /* 设置内次级模态：确认弹窗等必须盖过设置面板 */
   --z-overlay: 10000;      /* 全屏遮罩：图片预览、扫码 */
@@ -1205,7 +1204,7 @@ button, [role="button"] {
   --image-fg: #ffffff;
   /* 文档预览画的是白纸:文档内容本身按白页面排版,不随主题变。 */
   --paper: #ffffff;
-  /* 形象工坊浅色舞台上的星屑(白星星在浅底上看不见),原写在 AgentLookPane.css,搬来不改值。 */
+  /* 形象工坊浅色舞台上的星屑(白星星在浅底上看不见),原写在 AssistantLookPane.css,搬来不改值。 */
   --gg-look-star-light: oklch(0.82 0.13 80);
   --gg-look-star-glow-light: rgb(255 255 255 / 0.9);
   /* 形象工坊色球左上角的高光:球是身体颜色画的立体球,高光是光源,不随主题变。搬来不改值。 */

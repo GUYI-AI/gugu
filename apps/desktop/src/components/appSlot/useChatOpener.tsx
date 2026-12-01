@@ -113,16 +113,17 @@ export function useChatOpener(chatId: string | null, onShow?: (chatId: string, t
    */
   const openWith = useCallback(
     (detail: AppOpenWithDetail, from?: string) => {
-      if (detail.chatId !== chatId) {
+      // A file of this chat's folder (a topic's: its source's) opens here, where the page asked (`chatShowingFile`).
+      if (detail.chatId !== chatId && detail.chatId !== resourceChatId) {
         window.dispatchEvent(new CustomEvent<AppOpenWithDetail>(APP_OPEN_WITH_EVENT, { detail }))
         return
       }
       // The person asked this chat for it (an App's page beside it): a link still waiting on its host gives way (`noteAsk`).
-      noteAsk(detail.chatId)
+      noteAsk(chatId ?? detail.chatId)
       asking.current += 1
       void Promise.resolve(openResolved(detail, from ? { from } : {})).catch(error => setUnopened(String(error)))
     },
-    [chatId, openResolved],
+    [chatId, resourceChatId, openResolved],
   )
   const openGroupFile = useCallback(
     // One of an App's files in this chat, picked from its list: a failure is said here, over the chat.

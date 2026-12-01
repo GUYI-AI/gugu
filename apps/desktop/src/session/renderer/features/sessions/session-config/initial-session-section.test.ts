@@ -2385,8 +2385,8 @@ describe('InitialSessionField', () => {
     // 组头与「登录之后」那一档共用同一个键 —— 同一档换内容不换标题。
     expect(unlock?.groupLabel).toBe('harnessCatalog.ownModelsGroup|Kimi');
     expect(unlock?.label).toBe('harnessCatalog.unlockModels|Kimi');
-    // Second line: what the panel it opens offers. Kimi declares only its CLI's own sign-in.
-    expect(unlock?.detail).toBe('harnessCatalog.access.account');
+    // Kimi's only account is its CLI's own sign-in: the label says it, no second line listing the ways in.
+    expect(unlock?.detail).toBeUndefined();
 
     // 反例对照:那条 toast 必须**真的没了** —— 只删渲染、判据仍绿的话这里会红。
     expect(
@@ -2403,12 +2403,14 @@ describe('InitialSessionField', () => {
     await act(async () => { latestState?.harnessSignIn?.(); });
 
     /**
-     * 真的走到了那条路 —— 现在的落点是**这一家的连接面板**(#2507:与 Claude / Codex 同一个,「添加连接 → 账号」
-     * 就是它 CLI 自己那份登录),留在原草稿;❌ 跳资源库、❌ 这里自己弹登录终端。
+     * 真的走到了那条路 —— 落点是**这一家的那一块**(#2507,与 Claude / Codex 同一个组件),留在原草稿;
+     * ❌ 跳资源库。Kimi 只能登 CLI 自己那一个号(`agentSignsInOnly`),所以直接请求登录(`signInRequested`),
+     * ❌ 先弹一个只有「添加 → 登录」的面板(owner 2026-11-30 批的简化稿)。
      * 入口的判据没变:这一条只对**自己声明了命令行登录方式**的家出现(kimi 声明了 kimi-login),
      * 那道闸在 `resolveSignInMethod`,阴控在下面那条「没声明 CLI 登录的家没有这条出路」。
      */
     expectConnectionPanel('kimi', null);
+    expect((latestState?.connectionPanel as React.ReactElement<{ signInRequested?: object }>).props.signInRequested).toBeTruthy();
   });
 
   it.each([{ provider: 'claude', declared: false }, { provider: 'claude', declared: true }, { provider: 'codex', declared: false }, { provider: 'codex', declared: true }])('$provider declared=$declared opens the shared connection menu over the original task draft', async ({ provider, declared }) => {

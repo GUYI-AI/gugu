@@ -160,7 +160,7 @@ const AuxSessionPage = observer(function AuxSessionPage({
 }) {
   const focused = auxWindows.focusedWindowId === windowId;
   const place = useMemo<ScreenBlockPlace>(
-    () => ({ blockId: null, focused, topLeft: true, multi: false, windowId }),
+    () => ({ blockId: null, focused, multi: false, windowId }),
     [focused, windowId]
   );
   return (
@@ -193,7 +193,7 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
   );
   const focused = auxWindows.focusedWindowId === windowId;
   const place = useMemo<ScreenBlockPlace>(
-    () => ({ blockId: null, focused, topLeft: true, multi: false, windowId }),
+    () => ({ blockId: null, focused, multi: false, windowId }),
     [focused, windowId]
   );
   return (

@@ -137,6 +137,8 @@ const ptyConfigV1 = z.object({
   taskChatId: z.string().optional(),
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),
+  /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
+  birthJoinAnnounced: z.literal(true).optional(),
   /** Typed session messages queued through sessions.sendMessage before the process is ready. */
   messageOutbox: z.array(sessionMessageSchema).optional(),
   /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
@@ -200,6 +202,8 @@ const acpConfigV1 = z.object({
   taskChatId: z.string().optional(),
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),
+  /** Its join there was announced (an App's agent, an ordinary seat); absent = a task seat, joined quietly. */
+  birthJoinAnnounced: z.literal(true).optional(),
   /** Typed session messages queued through sessions.sendMessage before the runtime is ready. */
   messageOutbox: z.array(sessionMessageSchema).optional(),
   /** Provider-neutral spawn lifecycle. Present only while a gugu_session spawn is starting. */
@@ -315,5 +319,3 @@ export const sessionConfig = defineVersionedSchema()
   .build();
 
 export type SessionConfig = typeof sessionConfig.Type;
-export type SessionConfigPty = z.infer<typeof ptyConfigV1>;
-export type SessionConfigAcp = z.infer<typeof acpConfigV1>;

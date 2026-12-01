@@ -50,13 +50,22 @@ rl.on('line', (line) => {
     out({ method: 'item/completed', params: { threadId: thread, turnId: turn.id, item: { type: 'agentMessage', id: 'answer-' + m.id, text: 'answered' } } })
     return out({ method: 'turn/completed', params: { threadId: thread, turn: { ...turn, status: 'completed' } } })
   }
+  if (m.method === 'thread/compact/start') {
+    // As codex answers a /compact: the answer, then a turn whose only item is the compaction.
+    const turn = { id: 'turn-compact', status: 'inProgress' }
+    out({ id: m.id, result: {} })
+    out({ method: 'turn/started', params: { threadId: thread, turn } })
+    out({ method: 'item/started', params: { threadId: thread, turnId: turn.id, item: { type: 'contextCompaction', id: 'cmp-1' } } })
+    out({ method: 'item/completed', params: { threadId: thread, turnId: turn.id, item: { type: 'contextCompaction', id: 'cmp-1' } } })
+    return out({ method: 'turn/completed', params: { threadId: thread, turn: { ...turn, status: 'completed' } } })
+  }
   if (m.method === 'thread/goal/get') return out({ id: m.id, result: { goal } })
   if (m.method === 'thread/goal/clear') { const cleared = !!goal; goal = null; out({ id: m.id, result: { cleared } }); return out({ method: 'thread/goal/cleared', params: { threadId: thread } }) }
   out({ id: m.id, result: { data: [] } })
 })
 `
 
-type Update = { sessionUpdate: string; state?: string; stopReason?: string; title?: string; description?: string; availableCommands?: { name: string; input?: { type?: string; hint?: string } }[]; content?: unknown }
+type Update = { sessionUpdate: string; compactionId?: string; status?: string; state?: string; stopReason?: string; title?: string; description?: string; availableCommands?: { name: string; input?: { type?: string; hint?: string } }[]; content?: unknown }
 
 let dir = ''
 let adapter: ChildProcessWithoutNullStreams | null = null
@@ -236,5 +245,19 @@ describe('Codex ACP /goal is codex thread goal', () => {
     const id = rig.send('session/prompt', { sessionId, prompt: prompt('/goal ship it') })
     await rig.reply(id, 'refusal')
     expect(rig.errors.get(id)?.message).toContain('This Codex version has no /goal')
+  })
+})
+
+describe('Codex ACP /compact', () => {
+  // Codex records the compaction, not the line the person typed; without asking the host to journal it, the turn the
+  // record holds has no input and the running turn shown for it never found its copy ("compacting" until the next turn).
+  it('asks the host to journal the /compact line, and reports the compaction and the turn ending', async () => {
+    const rig = start()
+    const sessionId = await openSession(rig)
+    const receipt = await rig.reply(rig.send('session/prompt', { sessionId, prompt: [{ type: 'text', text: '/compact' }] }), 'receipt')
+    expect(receipt).toEqual({ messageId: 'compact:turn-compact', _meta: { guguUnrecorded: true } })
+    await awaitFact('idle', () => rig.states().includes('idle:end_turn') || undefined)
+    expect(rig.updates.filter((update) => update.sessionUpdate === 'compaction_update').map((update) => `${update.compactionId}:${update.status}`))
+      .toEqual(['cmp-1:in_progress', 'cmp-1:completed'])
   })
 })

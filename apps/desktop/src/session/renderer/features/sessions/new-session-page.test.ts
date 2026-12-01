@@ -617,8 +617,9 @@ describe('NewSessionPage', () => {
   it('keeps an editable, projectless composer when no project exists', async () => {
     await renderPage();
 
-    // Owner-approved task naming (#563), already synchronized by #573.
-    expect(container.textContent).toContain('新建任务');
+    // One session is one Agent in the UI (2026-11-29), replacing the task naming of #563.
+    expect(container.textContent).toContain('新建 Agent');
+    expect(container.textContent).not.toContain('新建任务');
     expect(container.textContent).not.toContain('新建会话');
     expect(container.textContent).toContain('未选择项目');
     expect(container.querySelector('[data-testid="active-task-composer"]')).not.toBeNull();
@@ -627,9 +628,9 @@ describe('NewSessionPage', () => {
     expect(container.textContent).not.toContain('Open project');
     expect(container.textContent).not.toContain('Create repository');
     expect(container.textContent).toContain('不使用项目');
-    expect(container.textContent).toContain('新建项目');
-    expect(container.textContent).toContain('新建空白项目');
-    expect(container.textContent).toContain('使用现有文件夹');
+    expect(container.textContent).not.toContain('新建项目');
+    expect(container.textContent).not.toContain('新建空白项目');
+    expect(container.textContent).not.toContain('使用现有文件夹');
   });
 
   // #7341 项目首页点中的文件夹 = 新会话从哪开工:它的 workspaceId 必须交到建会话那一步,缺省才落回项目根目录。
@@ -927,14 +928,15 @@ describe('NewSessionPage', () => {
     }
   });
 
-  it('本机的「新建空白项目」照旧建在本机', async () => {
+  it('本机的项目选择器保留已有项目，也可以不用项目', async () => {
+    mocks.orderedProjects = [{ id: 'project-1', state: 'mounted' }];
     await act(async () => {
       root.render(localized(React.createElement(ComposerProjectPicker, { selectedId: undefined, onSelect: vi.fn() })));
     });
-    await act(async () =>
-      (container.querySelector('[data-testid="project-create-blank"]') as HTMLButtonElement).click()
-    );
-    expect(mocks.showAddProjectModal).toHaveBeenCalledWith(expect.objectContaining({ machine: null }));
+    expect(container.querySelector('[data-testid="project-create-blank"]')).toBeNull();
+    expect(container.textContent).toContain('不使用项目');
+    expect(container.querySelector('[data-testid="project-picker-item"]')).not.toBeNull();
+    expect(mocks.showAddProjectModal).not.toHaveBeenCalled();
   });
 
   // 项目与机器解耦:选择器只列 accountProjectsStore 里的项目 —— 本机有文件夹的、哪台上都没有文件夹的、文件夹只在一台离线机器上的。

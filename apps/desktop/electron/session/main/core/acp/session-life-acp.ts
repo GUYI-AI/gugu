@@ -35,6 +35,7 @@ import { resumeHistoryFacts } from './runtime-process/resume-history';
 import { renderFirstTurn } from '@gugu/core/local/agent/firstTurnRender';
 import { ACP_START_FAILED } from '@shared/core/sessions/session-life';
 import { lifeStore } from '../sessions/session-pending';
+import { sessionLifeSources } from '../sessions/session-life-host';
 import { forkStore } from '../sessions/session-life-forks';
 import { log } from '@main/lib/logger';
 import { persistAcpStartResult } from './runtime-process/session-persistence-policy';
@@ -370,6 +371,9 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
     void sent.completion.then(result => {
       if (result.success || result.error.code === 'CANCELLED' || (stopping && result.error.code === 'DISCONNECTED')) return;
       log.error('ACP prompt completion failed', { sessionId, requestId: sent.turnId, error: result.error });
+      // The row was accepted (its chats saw it read), so the chats it came from hear that its turn failed.
+      void sessionLifeSources.reportTurnFailure(pending, result.error).catch((error: unknown) =>
+        log.error('ACP turn failure could not be told to its source chats', { sessionId, requestId: sent.turnId, error: String(error) }));
     });
     return { result: 'accepted', nativeReceiptId: sent.turnId ?? null };
   }

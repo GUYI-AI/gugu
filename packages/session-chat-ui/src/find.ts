@@ -87,6 +87,10 @@ function unitParts(unit: RenderUnit, caches: Caches): Part[] {
       const step = unit.data as Parameters<typeof toolStepDetail>[0];
       return part(toolStepDetail(step), behind(NONE, `${step.id}:conversation-text`));
     }
+    case 'compaction-step': {
+      const compaction = unit.data as { id: string; summary: string };
+      return part(md(compaction.id, compaction.summary), behind(NONE, `${compaction.id}:conversation-text`));
+    }
     case 'message': {
       const msg = unit.data as ChatMessage;
       return part(md(msg.id, msg.text, msg.streaming));

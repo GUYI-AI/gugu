@@ -10,16 +10,10 @@ import { ConnectionRouteBoundary } from '@/components/connections/ConnectionRout
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
 import { useSettingsDetail } from '@/components/settings/SettingsDetailNavigation'
 import { SessionSettingsSection } from '@/components/sessionpage/SessionSettingsSection'
-import { ConnectorIcon, PhoneConnectorDetail, PhoneConnectorsPage, type PhoneConnectorScope } from '../assistant/PhoneConnectors'
-import { PhoneConnectorSetupPage } from '../assistant/PhoneConnectorSetup'
-import { usePhoneMachine } from '../assistant/phoneMachine'
-import { parseConnectorSub } from '../assistant/phoneConnectorFlow'
-import { usePhoneIntegrations } from '../assistant/usePhoneProfileData'
-import type { PhoneAssistantState } from '../assistant/usePhoneAssistant'
+import { PluginIcon } from '@/session/renderer/lib/components/plugin-icon'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from './PhoneMarketConnectorCatalog'
 
 type Props = {
-  assistant: PhoneAssistantState | undefined
   mode: PhoneConnectorCatalogMode
   devices: readonly Device[]
   installedDeviceId: string | null
@@ -62,16 +56,11 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
   </div>
 }
 
-function LegacyMarketConnections({ assistant, mode, installedDeviceId }: Props) {
+/** Without the owner's connection route the phone has no machine of its own to connect on: the catalog read-only. */
+function LegacyMarketConnections({ mode }: Props) {
   const { t } = useTranslation('main')
-  if (!assistant?.assistant || !assistant.chatId) return mode === 'market' ? <ReadOnlyConnectorCatalog />
+  return mode === 'market' ? <ReadOnlyConnectorCatalog />
     : <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>
-  if (mode === 'installed' && installedDeviceId && installedDeviceId !== assistant.homeDeviceId) {
-    return <SettingsNote role="status">{t('phoneMarket.connectionsOnAssistantHome')}</SettingsNote>
-  }
-  return <LegacyAssistantConnections
-    assistant={assistant.assistant} chatId={assistant.chatId}
-    homeDeviceId={assistant.homeDeviceId} home={assistant.home} mode={mode} />
 }
 
 function ReadOnlyConnectorCatalog() {
@@ -83,26 +72,7 @@ function ReadOnlyConnectorCatalog() {
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.assistantRequired')}</SettingsNote>
     <PhoneMarketConnectorCatalog mode="market" apps={apps} connectionKnown={false}
-      icon={(app, size) => app.integration ? <ConnectorIcon integration={app.integration} size={size} />
+      icon={(app, size) => app.integration ? (app.integration.icon ? <PluginIcon id={app.integration.id} icon={app.integration.icon} size={size} /> : null)
         : <ChannelBrandIcon kind="wechat" size={size} />} />
   </div>
-}
-
-function LegacyAssistantConnections({ assistant, chatId, homeDeviceId, home, mode }: Pick<PhoneConnectorScope,
-  'assistant' | 'homeDeviceId' | 'home'> & { chatId: string; mode: PhoneConnectorCatalogMode }) {
-  const { t } = useTranslation('main')
-  const [sub, setSub] = useState<string | null>(null)
-  const page = parseConnectorSub(sub)
-  const machine = usePhoneMachine(homeDeviceId, assistant.id, chatId)
-  const integrations = usePhoneIntegrations(machine, true)
-  const props = { assistant, home, homeDeviceId, machine, integrations, go: setSub }
-  const name = integrations.data?.items.find(app => app.id === page?.id)?.name
-  const back = () => setSub(page?.view === 'connect' ? `connector:${page.id}` : null)
-  useSettingsDetail(page ? `market-${sub}` : null, name ?? t('phoneMarket.connectors'), back)
-  if (machine.state === 'error' && !integrations.data && !integrations.error) {
-    return <SettingsNote role="status">{t('phoneMarket.connectionsOnAssistantHome')}</SettingsNote>
-  }
-  if (!page) return <PhoneConnectorsPage {...props} marketMode={mode} />
-  if (page.view === 'connect') return <PhoneConnectorSetupPage {...props} id={page.id} />
-  return <PhoneConnectorDetail {...props} id={page.id} connectOnly={mode === 'market'} />
 }

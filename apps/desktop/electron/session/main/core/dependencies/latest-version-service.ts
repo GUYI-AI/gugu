@@ -2,7 +2,7 @@ import { egress } from '@gugu/core/shared/egress'
 import type { ReleaseSource } from '@gugu/session-core/deps';
 import { ACP_REGISTRY_URL, DEFAULT_NPM_REGISTRY_ID, npmRegistryUrl } from '@gugu/session-core/deps';
 import type { Logger } from '@gugu/session-core/lib';
-import { parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
+import { githubLatestReleaseUrl, parseVendorManifest, vendorManifestUrl, vendorPlatformLookupKey } from './mise-distribution';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -153,7 +153,8 @@ export class LatestVersionService {
     }
 
     if (source.kind === 'github') {
-      const url = `https://api.github.com/repos/${source.repo}/releases/latest`;
+      // The same release a `github-release` install resolves (resolveGithubReleaseDistribution).
+      const url = githubLatestReleaseUrl(source.repo);
       const json = (await fetchJson(url)) as { tag_name?: string };
       const tag = json.tag_name ?? null;
       return tag ? tag.replace(/^v/, '') : null;

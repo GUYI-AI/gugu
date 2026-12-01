@@ -5,14 +5,11 @@ import { ListRow } from '@/components/ui/ListRow'
 import { Avatar } from '@/components/Avatar'
 import { NeedsYouTaskRow } from '@/components/needsYou/NeedsYouTaskRow'
 import type { NeedsYouTask } from '@/components/needsYou/useNeedsYouTasks'
-import { PhoneAssistantRow } from '@/mobile/assistant/PhoneAssistantRow'
-import type { PhoneAssistantState } from '@/mobile/assistant/usePhoneAssistant'
 import { PhoneProjectChatAvatar } from '@/mobile/partners/PhoneProjectChatAvatar'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@/mobile/partners/partners.css'
-import '@/mobile/assistant/assistant-phone.css'
 
 vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [device('host', [], {
   projects: [{ localProjectId: 'project', chatId: 'project-chat', name: 'task-project', rootPath: '/project', createdAt: '2026-11-02T00:00:00Z', folders: [] }],
@@ -39,8 +36,6 @@ const waiting: NeedsYouTask = {
   deviceId: 'host', machine: 'Test host', local: false, phoneHost: false, handled: null,
   session: { conversationId: 'waiting', title: 'Codex 1', agent: { userId: 'codex' }, status: { status: 'needs_user', detail: 'approval' }, runtime: 'acp', supported: true } as NeedsYouTask['session'],
 }
-const assistant: PhoneAssistantState = { available: true, assistant: null, chatId: null, cloudDeviceId: null,
-  homeDeviceId: null, home: null, ownerName: null, stage: { stage: 'onboarding' } as PhoneAssistantState['stage'] }
 const projectChat = chat({ id: 'project-chat', kind: 'group', name: 'task-project', member_user_ids: ['codex'] })
 
 it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, width }))))(
@@ -49,7 +44,6 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     document.documentElement.dataset.theme = theme
     await renderWithAppProviders(harness,
       <div data-phone-shell="" style={{ width, padding: 8 }}><div data-phone-root-list="chats"><div role="listbox">
-        <PhoneAssistantRow state={assistant} onOpen={() => {}} />
         <div data-needs-you-list-slot=""><NeedsYouTaskRow task={waiting} emphasis onClick={() => {}} onKeyDown={() => {}} /></div>
         <ListRow mobile title="task-project" leading={<PhoneProjectChatAvatar chat={projectChat} mobile><Avatar name="group" variant="group" size={48} /></PhoneProjectChatAvatar>} />
         <ListRow mobile title="ordinary agent" leading={<Avatar name="ordinary agent" seed="codex" size={48} isAgent agentStatus="error" />} />
@@ -57,13 +51,13 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
       { chat: { identitiesById: { codex: displayIdentity('codex', { type: 'agent', display_name: 'Codex 1' }) } } },
     )
     const rows = [...harness.container.querySelectorAll<HTMLElement>('.gg-list-row')]
-    expect(rows).toHaveLength(4)
+    expect(rows).toHaveLength(3)
     const slots = rows.map(row => row.querySelector<HTMLElement>('.gg-list-row-leading')!.getBoundingClientRect())
     const titles = rows.map(row => row.querySelector<HTMLElement>('.gg-list-row-title')!.getBoundingClientRect())
     for (const row of rows) expect(row.getBoundingClientRect().width).toBeGreaterThan(300)
     for (const slot of slots) { expect(slot.width).toBe(48); expect(slot.height).toBe(48); expect(slot.x).toBe(slots[0].x) }
     for (const title of titles) expect(title.x).toBe(slots[0].right + 16)
-    const art = rows.map(row => row.querySelector<HTMLElement>('canvas, svg[viewBox="0 0 36 36"], [data-avatar-empty]')!.getBoundingClientRect())
+    const art = rows.map(row => row.querySelector<HTMLElement>('canvas, img[data-face], [data-avatar-empty]')!.getBoundingClientRect())
     art.forEach((rect, i) => {
       expect(rect.width).toBe(48); expect(rect.height).toBe(48)
       expect(rect.x + rect.width / 2).toBe(slots[i].x + slots[i].width / 2)
@@ -71,16 +65,16 @@ it.each(['light', 'dark'].flatMap(theme => [360, 390].map(width => ({ theme, wid
     })
     // Every status mark is the avatar's bottom-right corner (Avatar.tsx @@@avatar-status-corner), 2px outside its edges:
     // the pending task's own status, a project's needs-you mark and an ordinary agent's status (owner 11-24).
-    const pending = rows[1].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    const project = rows[2].querySelector<HTMLElement>('.gg-phone-message-avatar-badge')!.getBoundingClientRect()
-    const ordinary = rows[3].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
-    for (const [mark, index] of [[pending, 1], [project, 2], [ordinary, 3]] as const) {
+    const pending = rows[0].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
+    const project = rows[1].querySelector<HTMLElement>('.gg-phone-message-avatar-badge')!.getBoundingClientRect()
+    const ordinary = rows[2].querySelector<HTMLElement>('.av-status')!.getBoundingClientRect()
+    for (const [mark, index] of [[pending, 0], [project, 1], [ordinary, 2]] as const) {
       expect(mark.right).toBe(slots[index].right + 2)
       expect(mark.bottom).toBe(slots[index].bottom + 2)
     }
     // The status mark lives on the avatar, never at the row's end, and a needs-you row carries no count beside it.
-    expect(rows[1].querySelector('.gg-list-row-trailing [role="img"]')).toBeNull()
-    expect(rows[1].querySelector('[data-shape="count"]')).toBeNull()
+    expect(rows[0].querySelector('.gg-list-row-trailing [role="img"]')).toBeNull()
+    expect(rows[0].querySelector('[data-shape="count"]')).toBeNull()
   },
 )
 

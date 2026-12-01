@@ -218,10 +218,8 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
         {
           ...gitPushDef,
           // Dynamic label: push vs publish branch
-          label: git?.isBranchPublished ? 'Git Push' : 'Git Publish Branch',
-          description: git?.isBranchPublished
-            ? 'Push commits to remote'
-            : 'Publish this branch to remote',
+          label: git?.isBranchPublished ? gitPushDef.label : translateSessionMessage('git.publishBranch'),
+          description: git?.isBranchPublished ? gitPushDef.description : '',
           enabled: git != null,
           execute() {
             if (!git) return;
@@ -241,7 +239,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
         // ── Task actions ───────────────────────────────────────────────────
         {
           ...archiveDef,
-          // 它点名的是**当前打开的那条会话**(标签说「归档会话」,owner 2026-11-16)。没有打开任何会话时这一格灰掉 —— ❌ 让一个按键去归档一个它没点名的东西。
+          // 它点名的是**当前打开的那条会话**(标签说「归档 Agent」)。没有打开任何会话时这一格灰掉 —— ❌ 让一个按键去归档一个它没点名的东西。
           enabled: sessionData != null && !sessionData.archivedAt && archiveTargetSessionId() != null,
           // 「Mod+Shift+E」也走同一条 archive-session-flow:一个默认绑好的按键静默归档,正是
           // `interface.confirmBeforeArchive`(归档前询问)要挡的那一下。关掉确认后它照旧一按即归档,

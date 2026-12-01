@@ -6,6 +6,16 @@
  */
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
 
+export const UNINSTALL_ARCHIVE_RECEIPT = 'uninstall-archive-ready'
+export const UNINSTALL_ARCHIVE_PENDING = 'uninstall-archive-pending'
+export const SERVER_LOGIN_REVOKED = '__GUGU_SERVER_LOGIN_REVOKED__'
+export const SERVER_LOGIN_FOR_UNINSTALL = '__GUGU_SERVER_LOGIN_FOR_UNINSTALL__'
+
+export function isServerSessionId(value: string): boolean {
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)
+    && value !== '00000000-0000-0000-0000-000000000000'
+}
+
 export type ServerNames = {
   /** 家目录下的数据目录名。 */
   homeDir: string
@@ -58,6 +68,11 @@ export function remoteServerPaths(channel: string): { home: string; bin: string;
     bin: `"$HOME/.local/bin/${names.bin}"`,
     binTilde: `~/.local/bin/${names.bin}`,
   }
+}
+
+/** The service recovery UI and the SSH command use the same installed launcher. */
+export function remoteServerStartCommand(): string {
+  return remoteServerPaths(desktopServerChannel()).binTilde + ' start'
 }
 
 /**

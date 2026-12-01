@@ -165,6 +165,17 @@ export function agentOffersConnections(
   return agentAccessMethods(agent).length > 0;
 }
 
+/**
+ * The engine's only account is its CLI's own sign-in: no accounts kept side by side (Claude / Codex / Antigravity) and
+ * no API key. Then there is nothing to choose between, so the panel is one row with one button, and "go sign in"
+ * opens the sign-in itself.
+ */
+export function agentSignsInOnly(
+  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined
+): boolean {
+  return !!agent && agentAccountForm(agent) === null && resolveAccountTargets(agent).length > 0;
+}
+
 /** The ways the connection panel offers, in its order; empty = no panel. */
 export function agentAccessMethods(
   agent: Pick<AgentPayload, 'id' | 'capabilities' | 'programs' | 'status'> | null | undefined

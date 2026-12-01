@@ -1,7 +1,7 @@
 /** @jsxImportSource solid-js */
 import { textFilePatch } from '@gugu/session-core/lib';
 
-import { compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def'
+import { compactionStepUnitDef, compactionUnitDef } from '@session-chat/components/rows/boundary/compaction.def'
 import { contextResetUnitDef } from '@session-chat/components/rows/boundary/context-reset.def'
 import { daySeparatorUnitDef } from '@session-chat/components/rows/day-separator/day-separator.def'
 import { codeBlockDef } from '@session-chat/components/rows/markdown/code/code.def'
@@ -213,6 +213,11 @@ const compaction = {
   startedAt: new Date(2024, 2, 3, 9, 41).getTime()
 }
 
+// 对话布局里那一步（#2587、owner 2026-11-30 选 A）：展开是摘要正文，高度随摘要走。
+const compactionStep = { ...compaction, id: 'contract-compaction-step', trigger: 'manual' as const, preTokens: 64_000, postTokens: 6_500,
+  summary: '## 保留下来的上下文\n用户在改 schema，已经加了两列、还差迁移和回填。\n\n- 下一步：写迁移\n- 未决：回填要不要分批' }
+const failedCompaction = { ...compaction, id: 'contract-compaction-failed', status: 'failed' as const, summary: '', error: 'the model returned an error' }
+
 const contextReset = {
   kind: 'context-reset' as const,
   id: 'contract-context-reset',
@@ -302,6 +307,26 @@ describe('row measure to rendered border-box height contract', () => {
       label: 'compaction row',
       run: () =>
         renderAndMeasureUnit(compactionUnitDef, compaction, makeContractCtx({ width: WIDTH }))
+    },
+    {
+      label: 'compaction row (failed, with retry)',
+      run: () =>
+        renderAndMeasureUnit(compactionUnitDef, failedCompaction, makeContractCtx({ width: WIDTH }))
+    },
+    {
+      label: 'compaction step (collapsed)',
+      run: () =>
+        renderAndMeasureUnit(compactionStepUnitDef, compactionStep, makeContractCtx({ width: WIDTH }))
+    },
+    {
+      label: 'compaction step (summary expanded)',
+      run: () =>
+        renderAndMeasureUnit(compactionStepUnitDef, compactionStep, expandedCtx(`${compactionStep.id}:conversation-text`))
+    },
+    {
+      label: 'compaction step (running)',
+      run: () =>
+        renderAndMeasureUnit(compactionStepUnitDef, { ...compactionStep, status: 'in_progress' as const, summary: '' }, makeContractCtx({ width: WIDTH }))
     },
     {
       label: 'context-reset row',

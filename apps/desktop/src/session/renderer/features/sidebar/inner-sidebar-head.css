@@ -74,6 +74,7 @@
   line-height: 20px;
   white-space: nowrap;
 }
+.gg-inner-head-double .gg-inner-head-create[aria-pressed='true'] { background-color: var(--hover); }
 .gg-inner-head-create svg { width: 13px; height: 13px; }
 
 /* @@@inner-modules (owner 11-26): the modules are not a closed card. One thin line on the column's right edge parts them from the

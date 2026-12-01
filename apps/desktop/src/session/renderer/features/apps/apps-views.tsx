@@ -8,11 +8,9 @@ import { useContext, useState, type ReactElement, type ReactNode } from 'react';
 import type { ViewDefinition } from '@renderer/app/view-registry';
 import { SquareArrowOutUpRight, Settings } from '@/lib/icons';
 import { followLink } from '@/lib/guguLinks';
-import { useAssistantEntryTarget } from '@/lib/assistantEntry';
 import { openAppInWindow } from '@renderer/features/extensions/app-dock';
 import { AppConversationFrame } from './app-conversation-frame';
 import { AppHostLayerFrame } from './app-host-layer';
-import { useAssistantPageNotHere } from './assistant-page-not-here';
 import { extensionSurfaceStore, extensionTabTitle } from '@renderer/features/extensions/extension-surface-store';
 import { LOCAL_HOST, useInstalledApps, type InstalledApps } from '@renderer/features/extensions/installed-extensions';
 import { Unknown } from '@/components/ui/Unknown';
@@ -31,7 +29,7 @@ import { createExtensionOperations, ExtensionOperationsContext } from '@renderer
 import { InstalledManager } from '@renderer/features/extensions/installed/InstalledManager';
 import { appsLocation, currentAppsLocation, moveAppsLocation, previousAppsLocation, type AppsLocation } from './apps-location';
 import { AgentAppDetailDialog } from './agent-app-detail-dialog';
-import { restoreAgentDetailComposer } from './agent-app-detail-navigation';
+import { openAgentDeviceSettings, restoreAgentDetailComposer } from './agent-app-detail-navigation';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -80,6 +78,8 @@ const AppsMainPanel = observer(function AppsMainPanel(): ReactElement {
         <AgentDetailHost key={`${agentDetail.deviceId ?? 'local'}:${agentDetail.agentId}`} target={agentDetail}>
           <AgentAppDetailDialog
             agentId={agentDetail.agentId}
+            initialAdvanced={!!installed}
+            onConfigureDevice={deviceId => openAgentDeviceSettings(navigate, agentDetail.agentId, deviceId)}
             onClose={closeAgentDetail}
             onCreate={() => {
               setParams({ agentDetail: undefined, agentDetailFrom: undefined });
@@ -153,18 +153,6 @@ const toggleErrorDetails = action((kind: string) => {
 });
 const pageError = () => extensionSurfaceStore.said(null, 'dock').error;
 
-/**
- * The App's main page is the assistant's page now (entry switch, lib/assistantEntry.ts): the trusted assistant App, its main
- * page beside the person's own assistant chat, where the rail's top cell goes. Drawn as the built-in assistant page was: no
- * title of its own (name, settings, open in window) and no band kept for one; the conversation and the panel start at the
- * top of the main area. Opened any other way in this window it is the same place (the rail lights its top cell), so the
- * same; its other tabs, and the App when the entry does not go to it, keep the App page's title bar.
- */
-function useShownAsAssistant(appId: string | undefined, tab: string | undefined): boolean {
-  const target = useAssistantEntryTarget();
-  return target.kind === 'app' && !!appId && target.extensionId === appId && !tab;
-}
-
 function pageOf(apps: InstalledApps, appId: string | undefined, tab: string | undefined) {
   return tab ? apps.allTabContributions.find((entry) => entry.extensionId === appId && entry.kind === `${appId}.${tab}`) ?? null : appId ? apps.mainTabOf(appId) : null;
 }
@@ -181,18 +169,10 @@ const AppTitlebar = observer(function AppTitlebar() {
   const error = main ? pageError() : null;
   const heading = main ? extensionTabTitle(extensionSurfaceStore.said(null, 'dock'), main.extensionName) : null;
   const openInWindowLabel = translate('tabs.openInWindow');
-  const assistantPage = useShownAsAssistant(params.appId, params.tab);
   // In a modal its name is the modal's title, as Settings' is (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
-  // The assistant's page: nothing of the App's on the band but a reported error's mark. Its page starts at the top, under
-  // this band, so the band is not the window's handle while the page is drawn (a drag band over the App's webview takes
-  // real clicks on its tabs, owner 11-12): the conversation's column carries the handle (AppConversationFrame `windowHandle`).
-  // ❌ an empty band then a name.
-  if (installed.state === 'unknown' && !assistantPage) {
+  if (installed.state === 'unknown') {
     return <ShellTitlebar leftSlot={<Unknown className="h-4 w-24" />} />;
-  }
-  if (assistantPage) {
-    return <ShellTitlebar dragRegion={!main?.enabled} leftSlot={main && error ? <AppErrorMark error={error} onToggle={() => toggleErrorDetails(main.kind)} testId="app-page-error" /> : null} />;
   }
   return (
     <ShellTitlebar
@@ -249,15 +229,11 @@ const AppMainPanel = observer(function AppMainPanel() {
   // The title bar is a zero-height band over the top of the main area (the App's name, the window's handle): the page
   // starts under it, as a session's tabs do (tab-bar.tsx) — an App drawing from its top edge sat beneath its own name
   // (125 10-06), and so did the line a switched-off App gets. Inline: tokens.css's `*{padding:0}` wipes utilities
-  // outside the skinned shell. The assistant's page has no title there: it starts at the top, as the built-in page did.
-  const assistantPage = useShownAsAssistant(params.appId, params.tab);
-  // The assistant App not here yet (restored while it is being put in, or switched off): the page says it is getting ready, never
-  // that the App is switched off, and gives way to the assistant's chat (assistant-page-not-here.ts).
-  const assistantNotHere = useAssistantPageNotHere(params.appId, !!main?.enabled);
+  // outside the skinned shell.
   // In a modal the title band is the modal's header, as tall as Settings' (@@@page-modal-close).
   const inModal = useContext(PageModalClose) !== null;
   return (
-    <div className="flex h-full min-h-0 w-full flex-col" style={assistantPage ? undefined : { paddingTop: inModal ? MODAL_HEADER_H : WINDOW_CONTROL_BAR_HEIGHT_PX }} data-testid="app-page" data-assistant-page={assistantPage ? '' : undefined}>
+    <div className="flex h-full min-h-0 w-full flex-col" style={{ paddingTop: inModal ? MODAL_HEADER_H : WINDOW_CONTROL_BAR_HEIGHT_PX }} data-testid="app-page">
       {installed.state === 'unknown' ? (
         // ❌ 「已停用」 before the list says so.
         <div className="min-h-0 flex-1" data-testid="app-page-unknown" aria-busy="true" />
@@ -267,13 +243,13 @@ const AppMainPanel = observer(function AppMainPanel() {
           <Button variant="outline" size="sm" onClick={retryOf(installed)}>{translate('common.retry')}</Button>
         </div>
       ) : !main?.enabled ? (
-        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate(assistantNotHere ? 'extensions.assistantPreparing' : 'extensions.turnOnInSettings')}</p>
+        <p className="text-sm text-foreground-muted" style={{ padding: 24 }}>{translate('extensions.turnOnInSettings')}</p>
       ) : (
         <>
           {error && errorDetailsShown.has(main.kind) ? <AppErrorDetails error={error} testId="app-page-error-details" onReload={() => void reloadAppPage(null, 'dock')} /> : null}
           {/* #1925 Its main page placed beside its bound conversation: the conversation's frame, while the host may draw it. */}
           {/* #1925 (44, 46) Elsewhere its page stands alone; a host page over it (a task, the assistant's own pages) in its place. */}
-          {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} windowHandle={assistantPage} /> : <AppHostLayerFrame extensionId={main.extensionId} tabKind={main.kind} />}
+          {placedBesideConversation(installed.value, main) ? <AppConversationFrame extensionId={main.extensionId} tabKind={main.kind} /> : <AppHostLayerFrame extensionId={main.extensionId} tabKind={main.kind} />}
         </>
       )}
     </div>

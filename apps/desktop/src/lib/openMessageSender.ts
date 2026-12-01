@@ -7,8 +7,8 @@ export function openSenderFile(userId: string, sourceChatId: string | undefined,
   void openLinkTarget({ kind: 'sender', userId, ...(sourceChatId ? { sourceChatId } : {}), file }).catch((error: unknown) => notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }))
 }
 
-/** The existing shell opens groups/messages, sessions and private peers. */
-export function openMessageSender(target: MessageSenderTarget): void {
+/** The existing shell opens groups/messages, sessions and private peers; `beside` (a Ctrl/Cmd-click) a peer's 1:1 beside. */
+export function openMessageSender(target: MessageSenderTarget, beside = false): void {
   if (target.kind !== 'sender') { followLink(target); return }
-  void openLinkTarget(target).catch((error: unknown) => notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }))
+  void openLinkTarget(beside ? { ...target, beside: true } : target).catch((error: unknown) => notify({ tier: 'error', title: error instanceof Error ? error.message : String(error) }))
 }

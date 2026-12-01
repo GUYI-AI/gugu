@@ -2,10 +2,9 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ProjectMainPanel } from '@renderer/features/projects/components/main-panel/main-panel';
 import { getProjectStore, projectDisplayName } from '@renderer/features/projects/stores/project-selectors';
-import { TabBarActionRow } from '@renderer/features/sessions/titlebar-actions';
 import { TabStripShell } from '@renderer/features/tabs/tab-bar';
 import { TabChip, TabSlot } from '@renderer/features/tabs/tab-bar/tab-chip';
-import { shellRestoreLaneTaken } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { homeColumnAway } from '@renderer/features/sidebar/home-column';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
 import { ChatEmptyContent, ChatPartSlot, ChatSlot } from '@renderer/lib/chat-slot';
@@ -15,7 +14,7 @@ import { ProjectTaskComposer } from '@renderer/features/projects/components/main
 import { setComposerVerb, takeComposerCarry, useComposerVerb } from '@/lib/composerVerbBridge';
 import { useProjectFolderStage } from '@renderer/features/projects/components/main-panel/project-folder-stage';
 import { useFloatingCardKeys, useFloatingCardShown } from './floating-card-keys';
-import { BlockGrip, CloseSplitBlock } from './block-grip';
+import { BlockEdgeActions } from './block-grip';
 import { ChatTabMenuItems, chatTabHasActions } from '@renderer/features/chats/chat-tab-menu-items';
 import { ChatPanes, ChatTabChip } from '@renderer/features/chats/chat-tabs/chat-panes';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -39,7 +38,6 @@ export const ProjectBlock = observer(function ProjectBlock({
   projectId: string;
 }) {
   const { translate } = useSessionMessages();
-  const corners = screenLayout.corners(blockId);
   const focused = screenLayout.focusedBlockId === blockId;
   const label = projectDisplayName(getProjectStore(projectId)) ?? translate('projects.fallbackName');
   const account = accountProjectsStore.projectOfLocal(projectId);
@@ -58,7 +56,6 @@ export const ProjectBlock = observer(function ProjectBlock({
       if (!result.success) log.warn('[project-block] 项目群没建成', { projectId, error: result.error });
     }).catch((error: unknown) => log.warn('[project-block] 项目群没建成', { projectId, error: String(error) }));
   }, [projectId]);
-  const grip = <BlockGrip blockId={blockId} content={{ kind: 'project', projectId, title: label }} label={translate('screen.gripApp')} />;
   const projectChip = (
     <TabSlot data-project-block-tab={projectId}>
       <TabChip isActive isFocusedPane={focused} label={label} />
@@ -69,9 +66,9 @@ export const ProjectBlock = observer(function ProjectBlock({
     return (
       <>
         <TabStripShell
-          reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-          leadingSlot={grip}
-          actionsSlot={<TabBarActionRow />}
+          reserveShellRestoreLane={homeColumnAway(blockId)}
+          frameStart
+          actionsSlot={<BlockEdgeActions />}
         >
           {projectChip}
         </TabStripShell>
@@ -86,9 +83,8 @@ export const ProjectBlock = observer(function ProjectBlock({
     <ChatPanes
       chatId={chatId}
       blockId={blockId}
-      leading={grip}
-      reserveShellRestoreLane={corners.topLeft && shellRestoreLaneTaken()}
-      actionsSlot={<TabBarActionRow>{actions}<CloseSplitBlock blockId={blockId} /></TabBarActionRow>}
+      reserveShellRestoreLane={homeColumnAway(blockId)}
+      actionsSlot={<BlockEdgeActions>{actions}</BlockEdgeActions>}
       // 项目群那一枚写项目名;点它 = 看群(并排着的那一页照旧在旁边)。它和别的群页签一样没有右键菜单:项目的文件夹在「文件」的电脑文件里打开,移除项目在侧栏那一行的右键里。
       chip={({ tab, host }) => (
         <ChatTabChip

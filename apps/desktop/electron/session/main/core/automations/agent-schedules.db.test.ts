@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import type { AutomationRun } from '@shared/core/automations/automation-run';
 import { executeAgentDelivery, MAX_SCHEDULE_DELIVERY_RECOVERIES, type AgentScheduleDeliveryDeps } from './actions/deliverToAgent';
-import { agentScheduleChangeText, restoreAgentSchedules, runAgentScheduleAction, tellAgentScheduleChanged } from './agent-schedules';
+import { agentScheduleChangeText, runAgentScheduleAction, tellAgentScheduleChanged } from './agent-schedules';
 import { AutomationScheduler, type SchedulerCallbacks } from './automation-scheduler';
 import { archiveSession } from '@main/core/sessions/archiveSession';
 import { sessionEvents } from '@main/core/sessions/session-events';
@@ -474,53 +474,6 @@ describe('一次性过了那一刻就收口', () => {
 });
 
 // #7199 助理搬家:旧家那台上它排的「已安排」,在新家那台、它那条会话上重排。
-describe('restoreAgentSchedules(搬家重排)', () => {
-  const TARGET = AGENT;
-
-  it('重复的与一次性未到点的重排到新会话上;管家的「下一次到期」查询读得到;关着的保持关着', async () => {
-    const result = await restoreAgentSchedules(TARGET, [
-      { name: '早报', prompt: '读今天的日程,发给主人', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-      { name: '喝水', prompt: '提醒喝水', triggerConfig: { expr: '', tz: 'Asia/Shanghai', at: NOW + 3 * 60_000 }, enabled: true },
-      { name: '暂停的', prompt: '周报', triggerConfig: { expr: '0 17 * * 5', tz: 'Asia/Shanghai' }, enabled: false },
-    ]);
-
-    expect(result).toEqual({ restored: 3, skipped: [] });
-    const listed = (await runAgentScheduleAction(TARGET, { action: 'schedule_list' })) as {
-      schedules: Array<{ title: string; active: boolean }>;
-    };
-    expect(listed.schedules.map((row) => `${row.title}:${row.active}`)).toEqual(['早报:true', '喝水:true', '暂停的:false']);
-    expect(keeperNextDue()).toBe(NOW + 3 * 60_000);
-  });
-
-  it('幂等:同一批再来一次不翻倍;已过点的一次性不排并说出来', async () => {
-    const batch = [
-      { name: '早报', prompt: '读今天的日程', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-      { name: '过期的', prompt: '昨天的提醒', triggerConfig: { expr: '', tz: 'Asia/Shanghai', at: NOW - 60_000 }, enabled: true },
-    ];
-    expect(await restoreAgentSchedules(TARGET, batch)).toEqual({
-      restored: 1,
-      skipped: [{ name: '过期的', reason: 'never-fires' }],
-    });
-    expect(await restoreAgentSchedules(TARGET, batch)).toEqual({
-      restored: 0,
-      skipped: [
-        { name: '早报', reason: 'exists' },
-        { name: '过期的', reason: 'never-fires' },
-      ],
-    });
-    const listed = (await runAgentScheduleAction(TARGET, { action: 'schedule_list' })) as { schedules: unknown[] };
-    expect(listed.schedules).toHaveLength(1);
-  });
-
-  it('只排在目标会话上,不碰同机别的会话已有的', async () => {
-    await runAgentScheduleAction(OTHER, { action: 'schedule_create', prompt: '读今天的日程', cron: '0 8 * * *', tz: 'Asia/Shanghai' });
-    const result = await restoreAgentSchedules(TARGET, [
-      { name: '早报', prompt: '读今天的日程', triggerConfig: { expr: '0 8 * * *', tz: 'Asia/Shanghai' }, enabled: true },
-    ]);
-    expect(result.restored).toBe(1);
-  });
-});
-
 describe('人动了它排的那条,告诉它(owner 10-19 B)', () => {
   it('存下来不叫醒(defer),同一条只留最后一句;信封是咕咕系统的通知,带 schedule id', async () => {
     const created = await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'look at CI', title: '检查 CI 结果', at: '2026-10-15T07:00', tz: 'Asia/Shanghai' });

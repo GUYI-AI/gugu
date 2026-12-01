@@ -72,6 +72,11 @@ describe('chat markdown rich rendering', () => {
     expect(container.textContent).toContain('after')
   })
 
+  it('gives a chat code block its copy button, as a document has', async () => {
+    await draw('```ts\nconst copied = 1\n```')
+    expect(container.querySelector('[data-streamdown="code-block"] [data-streamdown="code-block-copy-button"]')).not.toBeNull()
+  })
+
   it('keeps an ```html fence as code', async () => {
     await draw('```html\n<div>sample</div>\n```')
     expect(container.querySelector('iframe')).toBeNull()

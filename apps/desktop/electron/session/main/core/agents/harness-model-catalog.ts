@@ -53,7 +53,7 @@ import { AcpProbeRpcClient, defaultEngineTreeOps, signalEngineTree } from '@gugu
 import { errorDetail } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
-import type { AgentAuthStatus } from '@gugu/session-core/agents/plugins';
+import { SessionRuntimeCompatibilityError, type AgentAuthStatus } from '@gugu/session-core/agents/plugins';
 import { flattenSelectOptions, decodeConfigOptions, type AcpPlatformInjection } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
 import type { SessionConfigSelectOptions } from '@agentclientprotocol/sdk';
@@ -226,8 +226,19 @@ export type HarnessCatalogState =
        */
       expired?: boolean;
     }
-  /** 装了、登录了，但这次没读出来（超时/协议异常）。界面给原因与重试。 */
-  | { kind: 'unavailable'; reason: string; reasonCode?: 'probe-failed'; startupReason?: CodexStartupKind };
+  /** 装了、登录了，但这次没读出来。界面说原因的类别(`reasonCode`),原文 `reason` 收在可展开处,并给重试。 */
+  | { kind: 'unavailable'; reason: string; reasonCode?: HarnessCatalogFailure; startupReason?: CodexStartupKind };
+
+/**
+ * 一次读取为什么没读出来 —— 按**事实的来源**分,每一类都对应探针里一个确定的出口(gugu-dev#1822):
+ *  · `stalled` —— 进程活着却 `INACTIVITY_LIMIT_MS` 不出一个字节;
+ *  · `exited` —— 答完之前进程退出;`spawn` —— 起不来(ENOENT 另判为没装);
+ *  · `protocol` —— initialize / session/new 回了 JSON-RPC 错误;
+ *  · `runtime-version` —— 起之前的版本核对没过(`--version` 跑失败,或版本低于下限);
+ *  · `probe-failed` —— 探针自己抛出(见 `ensureCatalog`)。
+ * 落不进任何一类的不编一类:`reasonCode` 缺席,界面只说「读取失败」并给原文。
+ */
+export type HarnessCatalogFailure = 'probe-failed' | 'stalled' | 'exited' | 'spawn' | 'protocol' | 'runtime-version';
 
 /**
  * 起一个 harness 的 ACP 进程。由组合根注入。
@@ -356,6 +367,22 @@ export function __setInactivityLimitForTest(ms: number | null): void {
  * ❌ 不用 `setInterval` 轮询:那会把检测精度和轮询周期绑在一起,测试里要嘛不准要嘛得等一整个周期。
  * 每次推进重新 arm 一个 `setTimeout` 是精确的。`unref` 掉,免得它把 node 进程吊在那儿。
  */
+/** 探针自己的结论,带上类别 —— 类别由出口决定,❌ 不由错误文案反推。 */
+class ProbeFailure extends Error {
+  constructor(readonly failure: HarnessCatalogFailure, message: string) {
+    super(message);
+    this.name = 'ProbeFailure';
+  }
+}
+
+/** 出口 → 类别(见 `HarnessCatalogFailure`)。 */
+function failureKind(error: unknown): HarnessCatalogFailure | undefined {
+  if (error instanceof ProbeFailure) return error.failure;
+  if (error instanceof AcpRpcError) return 'protocol';
+  if (error instanceof SessionRuntimeCompatibilityError) return 'runtime-version';
+  return undefined;
+}
+
 function watchForInactivity(
   child: ChildProcessWithoutNullStreams,
   pluginId: string
@@ -376,7 +403,7 @@ function watchForInactivity(
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       done = true;
-      fire(new Error(
+      fire(new ProbeFailure('stalled',
         `${pluginId}: ACP 探测停摆 —— 进程仍活着,但已连续 ${inactivityLimitMs}ms 没有任何输出`
       ));
     }, inactivityLimitMs);
@@ -896,12 +923,12 @@ async function probeOnce(
       // 这两条都由测试钉着。
       const processFailed = new Promise<never>((_, reject) => {
         child.once('error', (error: NodeJS.ErrnoException) => {
-          reject(Object.assign(new Error(`spawn ${spec.command}: ${error.message}`), {
+          reject(Object.assign(new ProbeFailure('spawn', `spawn ${spec.command}: ${error.message}`), {
             code: error.code,
           }));
         });
         child.once('exit', (code, signal) => {
-          reject(new Error(`ACP adapter 在握手完成前退出 (code=${code} signal=${signal})`));
+          reject(new ProbeFailure('exited', `ACP adapter 在握手完成前退出 (code=${code} signal=${signal})`));
         });
       });
       // 输了那一边会在 finally 的 SIGKILL 后带着 'exit' 迟到地 reject。race 已经结束，没人接它 =
@@ -938,9 +965,10 @@ async function probeOnce(
     // "not found" 可能来自任何一层（adapter 自己的报错、上游 API 的 404）。判错方向的代价是
     // 界面把「坏了」说成「去装一个」，用户照做也修不好。
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const reasonCode = failureKind(error);
     const state: HarnessCatalogState = code === 'ENOENT'
       ? { kind: 'not-installed' }
-      : { kind: 'unavailable', reason: message, ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
+      : { kind: 'unavailable', reason: message, ...(reasonCode ? { reasonCode } : {}), ...(pluginId === 'codex' ? { startupReason: error instanceof AcpRpcError ? error.codexStartupReason() : codexStartupKind(error, true) ?? 'unknown' } : {}) };
     // ⚠️ 把**协议错误码**单独带出来:logger 序列化 Error 只留 name/message/stack,
     //    而码住在 AcpRpcError 私有的 payload 里 —— 2026-08-26 查 kimi 为什么被判成
     //    「读取失败」时,日志里一个码都看不到,只能靠猜。判错分类的下一步永远是「它到底回了几」。
@@ -959,12 +987,13 @@ async function probeOnce(
  *
  * 第一趟照用户自己的环境读。读到 `ready` 就完了(已登录的用户走的就是这条,与改动前逐字节一致)。
  *
- * 第一趟判成 `auth-required` 就跑第二趟:用**占位**中转凭据把进程起起来,单为把
- * `category="thought_level"` 那份档位读出来。
+ * 第一趟判成 `auth-required`、**而且一档都没读到**,才跑第二趟:用**占位**中转凭据把进程起起来,单为把
+ * `category="thought_level"` 那份档位读出来。没登录也照样回 `session/new` 的家(Claude 的桥:未登录时
+ * 第一趟就带回全部 7 档,gugu-dev#1859)第一趟已经有档位,❌ 再冷启动一次只是白等。
  *
  * ## 为什么值得多这一趟
  *
- * 模型清单与推理档位来自同一份 `session/new` 响应。没登录时整份响应都拿不到,于是推理强度那一行
+ * 模型清单与推理档位来自同一份 `session/new` 响应。有的家没登录时整份响应都拿不到,于是推理强度那一行
  * **整个不画** —— 而 owner 2026-08-26 定的线是:每家 harness 模型和推理强度都得有,没有本身就是 bug。
  * 用户此刻很可能正打算用**咕咕的**模型跑,那条路根本不需要他登录这家 harness,
  * 却因为这次读不到而失去了调深浅的能力。
@@ -985,7 +1014,9 @@ export async function probeHarnessModelCatalog(
   onPreparation?: (progress: CodexPreparation | null) => void
 ): Promise<HarnessCatalogState> {
   const first = await probeOnce(pluginId, leg, null, model, onPreparation);
-  if (first.kind !== 'auth-required') return first;
+  // The placeholder pass exists only to read the levels. A harness that already listed them signed out (Claude's
+  // bridge answers `session/new` with every level, gugu-dev#1859) has nothing left for it: ❌ a second cold start.
+  if (first.kind !== 'auth-required' || first.efforts.length > 0) return first;
 
   // 占位凭据按这家真会话的 Chat UI 注入信封生成;需要落盘的文档只写进这一趟的临时目录,探完整目录删掉。
   // 支持平台模型却生成不出来就抛;只有插件明确不支持的读数才不适用第二趟。
@@ -1211,8 +1242,13 @@ class AcpProbeClient extends AcpProbeRpcClient {
       ? configModels
       : [...configModels, ...reportedModels.filter((model) => !configModels.some((known) => known.id === model.id))];
     // Signed out ⇒ auth-required with `initialize`'s login methods. Unknown keeps the list; expired is `withAuthExpiry`'s.
+    // The engine's own facts from this session, the same whether or not this account is signed in here.
+    const permissionModes = reviewOptions.some(option => option.category === 'mode' && option.type === 'select')
+      ? { permissionModes: reviewOptions.flatMap(option => option.category === 'mode' && option.type === 'select' ? flattenSelectOptions(option.options).map(choice => ({ id: choice.value, name: choice.name, ...(choice.description ? { description: choice.description } : {}) })) : []) }
+      : {};
+    const cliVersion = reviewPermission?.cliVersion ? { cliVersion: reviewPermission.cliVersion } : {};
     const signIn = await readSignIn?.();
-    if (signIn?.kind === 'unauthenticated' && signIn.reason !== 'expired') return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...this.commandsOf(created) };
+    if (signIn?.kind === 'unauthenticated' && signIn.reason !== 'expired') return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...permissionModes, reviewerAvailable, ...cliVersion, ...this.commandsOf(created) };
     if (models.length === 0) {
       // 这家 harness 说了 ACP，但没有模型选择这回事。不是错误，就是没得选。
       return { kind: 'ready', models: [], selected: null, efforts, selectedEffort, ...this.commandsOf(created) };
@@ -1228,9 +1264,9 @@ class AcpProbeClient extends AcpProbeRpcClient {
             : null,
       efforts,
       selectedEffort,
-      ...(reviewOptions.some(option => option.category === 'mode' && option.type === 'select') ? { permissionModes: reviewOptions.flatMap(option => option.category === 'mode' && option.type === 'select' ? flattenSelectOptions(option.options).map(choice => ({ id: choice.value, name: choice.name, ...(choice.description ? { description: choice.description } : {}) })) : []) } : {}),
+      ...permissionModes,
       autoReview, reviewerAvailable,
-      ...(reviewPermission?.cliVersion ? { cliVersion: reviewPermission.cliVersion } : {}),
+      ...cliVersion,
       ...(fastMode ? { fastMode } : {}),
       ...this.commandsOf(created),
     };

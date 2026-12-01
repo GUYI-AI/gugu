@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { fileBlob, FileReadRevokedError, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, isFileAccessRefusal, MissingFileObjectError, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, nativeLocalBytes, knownFileVersion, forgetFileVersion, nativeDownload, fileMetadata, mainKeepsFiles } from './fileAccess'
 import { onAccountChange, replica } from './replica'
-import { offlineHolder, type OfflineHolder } from './fileHost'
+import { unreadableHolder, type UnreadableHolder } from './fileHost'
 import { platform } from '../platform'
 import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } from './imageViewer'
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
@@ -17,20 +17,27 @@ import { createImageRead } from './imageRead'
 
 const log = rendererLogger('attachment-bytes')
 
-/** `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have come. */
-export async function resolveAttachment(source: AttachmentSource, options: { showFirst?: true; progress?: FileProgress } = {}) {
+/**
+ * `showFirst`: the bytes before the read acknowledgement, for a reader that can take them down. `progress`: how far they have
+ * come. `lastKnown`: the version the caller already holds (the resolver's).
+ */
+export async function resolveAttachment(source: AttachmentSource, options: { showFirst?: true; progress?: FileProgress; lastKnown?: FileRevision } = {}) {
   const ref = attachmentFileRef(source)
   const file = ref ? await resolveFile(ref, fileReader(), { signal: fileReadSignal(), ...options }) : { status: 'gone' as const, sha256: null }
   if (file.status === 'ready') void rememberVersion(source, file.revision)
+  // Refused this reader (gone, expired), a card with no version known as well: that version is forgotten.
+  else if (ref && (file.status === 'gone' || file.status === 'expired')) await forgetVersion(source).catch((error: unknown) => log.warn({ error }, 'refused file not forgotten'))
   return file
 }
 
 /**
- * @@@local-first - Which version an immutable source is (a message's file, an attachment, a chat-folder version) is learned
- * from its first resolve and remembered beside the bytes, in this account's Cache Storage: opening it again finds that
- * version's bytes on this machine (this run's preview read, this machine's disk, the kept copy) without asking the server.
- * Only bytes that are not here are authorized and fetched: a file withdrawn, or a member removed, is refused then; bytes
- * already here cannot be taken back by refusing to show them.
+ * @@@local-first - Which version an immutable source is (a message's file, an attachment, a chat-folder version) is its
+ * message's to say, or one this account read here before: on the desktop main's record (`knownFileVersion`, a chat-folder
+ * version read or sent here), elsewhere learned from its first resolve and remembered beside the bytes, in this account's
+ * Cache Storage. Opening it again shows that version's bytes on this machine (this run's preview read, this machine's disk,
+ * the kept copy) without waiting for the server, which is asked once behind them (the resolver's `lastKnown`). Only bytes
+ * that are not here are authorized and fetched. A refusal (withdrawn, gone, moved on) takes shown bytes down; one that
+ * refuses this reader the version (`isFileAccessRefusal`) also forgets it. Offline or a timeout leaves them.
  */
 const versionKey = (accountId: string, sourceKey: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/source/${encodeURIComponent(sourceKey)}`
 const versions = new Map<string, FileRevision>()
@@ -42,7 +49,7 @@ function versionKeysOf(source: AttachmentSource, revision: FileRevision): string
 }
 /** In memory from its resolve (a preview opened during the read joins it); beside the bytes (`persist`) once they are here. */
 async function rememberVersion(source: AttachmentSource, revision: FileRevision, persist = false) {
-  if (!immutableSource(source) || source.kind === 'session-file' || !revision.sha256) return
+  if (mainKeepsFiles || !immutableSource(source) || source.kind === 'session-file' || !revision.sha256) return
   const accountId = fileReader().accountId
   for (const sourceKey of versionKeysOf(source, revision)) {
     const key = versionKey(accountId, sourceKey)
@@ -50,7 +57,19 @@ async function rememberVersion(source: AttachmentSource, revision: FileRevision,
     if (persist) await putAttachment(key, new Blob([JSON.stringify(revision)], { type: 'application/json' }))
   }
 }
+/**
+ * Refused this reader: the version no longer opens from this machine's bytes. On the desktop main records only chat-folder
+ * versions (`knownVersion`), so a source naming no item has nothing there to forget.
+ */
+async function forgetVersion(source: AttachmentSource, revision?: FileRevision) {
+  const item = revision?.item_id && revision.version !== undefined ? { itemId: revision.item_id, version: revision.version } : source.kind === 'item' ? source : null
+  if (mainKeepsFiles) { if (item) await forgetFileVersion(item.itemId, item.version); return }
+  const key = versionKey(fileReader().accountId, sourceKeyOf(source))
+  versions.delete(key)
+  await (await attachmentCache()).delete(key)
+}
 async function knownVersion(source: AttachmentSource): Promise<FileRevision | null> {
+  if (mainKeepsFiles) return source.kind === 'item' ? knownFileVersion(source.itemId, source.version) : null
   if (!immutableSource(source) || source.kind === 'session-file') return null
   const key = versionKey(fileReader().accountId, sourceKeyOf(source))
   const remembered = versions.get(key)
@@ -123,52 +142,55 @@ async function readAttachmentBytes(source: AttachmentSource, variant: Attachment
       return { status: 'ready', blob, link: preview.revision }
     } finally { await preview.dispose() }
   }
-  // @@@local-first: the bytes of a version already here are shown without asking the server; only what is not here is
-  // authorized (resolve) and fetched.
-  const known = await knownVersion(source)
+  // @@@local-first: the bytes of a version already known are shown without waiting for the server; only what is not here
+  // is authorized and fetched.
+  const known = metadata?.status === 'ready' ? metadata.revision : await knownVersion(source)
   const here = known ? await bytesHere(known, variant, progress) : null
   if (here) return here
   // A preview's progress is also told to previews of the same version that join this read (shownReads).
   let key: string | null = null
   const told: FileProgress | undefined = variant === 'shown' ? (...at) => { progress?.(...at); if (key) shownProgress.tell(key, ...at) } : progress
-  const file = await resolveAttachment(source, { ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}) })
+  const file = await resolveAttachment(source, { ...(variant === 'shown' ? { showFirst: true as const } : {}), ...(told ? { progress: told } : {}), ...(known ? { lastKnown: known } : {}) })
   if (file.status !== 'ready') return file
   onLink?.(file.revision)
   key = file.revision.sha256 === null ? null : fullKey(file.reader.accountId, file.revision.sha256)
-  // A version this machine had not heard of may still be here (sent from here, kept by an open before it was remembered),
-  // or a preview of it may have begun reading since.
+  // A preview of this version may have begun reading since.
   const found = await bytesHere(file.revision, variant, progress)
   if (found) {
     await file.dispose()
     await rememberVersion(source, file.revision, true).catch((error) => log.warn({ error }, 'file version not remembered'))
     return found
   }
-  // Only bytes that came over the network are kept: one read from this machine's own disk is already here. Either way the
-  // version is remembered beside them, so the next opening finds them without asking.
+  // Where there is no main process the page keeps what it read, and the version beside it, so the next opening finds them
+  // without asking. On the desktop main keeps both (its file cache, its record of the version).
   const keep = async (blob: Blob) => {
-    if (!key) return
+    if (!key || mainKeepsFiles) return
     try {
-      if (!await file.fromDisk?.()) await putAttachment(key, blob)
+      await putAttachment(key, blob)
       await rememberVersion(source, file.revision, true)
     } catch (error) { log.warn({ error }, 'authorized copy not kept') }
   }
-  if (variant !== 'shown') { const blob = await fileBlob(file); await keep(blob); return { status: 'ready', blob, link: file.revision } }
-  // A preview that can take itself down shows the bytes before the server's read acknowledgement. The plaintext is kept
-  // only once acknowledged; a revoked read also removes the copy an earlier open kept.
+  // A preview that can take itself down shows the bytes before the server's read acknowledgement, as every reader shows
+  // this machine's own bytes of a known version. The plaintext is kept only once acknowledged; a revoked read also removes
+  // the copy an earlier open kept, and the version remembered.
   const read = shownFileBlob(file).then(({ blob, acknowledged }) => ({ blob,
     // The kept copy only saves a later download: failing to write it never takes down an acknowledged read.
     acknowledged: acknowledged.then(() => keep(blob).catch((error) => log.warn({ error }, 'acknowledged copy not kept')), async (error) => {
-      if (key && (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError)) await (await attachmentCache()).delete(key)
+      if (error instanceof FileReadRevokedError || error instanceof MissingFileObjectError) {
+        await Promise.all([key && (await attachmentCache()).delete(key), isFileAccessRefusal(error) && forgetVersion(source, file.revision)])
+          .catch((forgetting) => log.warn({ error: forgetting }, 'refused file not forgotten'))
+      }
       throw error
     }) }))
-  if (key) holdShown(key, read)
+  if (key && variant === 'shown') holdShown(key, read)
   const { blob, acknowledged } = await read
+  if (variant !== 'shown') { acknowledged.catch(() => undefined); return { status: 'ready', blob, link: file.revision } }
   return { status: 'ready', blob, link: file.revision, acknowledged }
 }
 
 /**
- * This version's bytes on this machine, if they are here: a preview's read of it in this run (finished, or on its way:
- * joined with its progress), else this machine's disk or the copy an earlier open kept (localAttachmentCopy).
+ * This version's bytes already read: a preview's read of it in this run (finished, or on its way: joined with its
+ * progress), else, where there is no main process, the copy the page kept. This machine's disk is the resolver's (`here`).
  */
 async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 'shown', progress?: FileProgress): Promise<ReadBytes | null> {
   if (!revision.sha256) return null
@@ -182,7 +204,7 @@ async function bytesHere(revision: FileRevision, variant: AttachmentVariant | 's
       return { status: 'ready', blob, link: revision, acknowledged }
     } finally { stop() }
   }
-  const blob = await localAttachmentCopy(revision.sha256, revision.content_type)
+  const blob = await keptAttachmentCopy(revision.sha256, revision.content_type)
   return blob ? { status: 'ready', blob, link: revision } : null
 }
 
@@ -235,7 +257,7 @@ export type AttachmentView =
   /** objectUrl: its preview, which outlived the original. */
   | { status: 'expired'; objectUrl?: string }
   | { status: 'missing' }
-  | { status: 'failed'; holder: OfflineHolder | null }
+  | { status: 'failed'; holder: UnreadableHolder | null }
   /** Its sender's upload is still on its way (the bubble keeps looking); unsent: it did not complete. */
   | { status: 'pending' }
   | { status: 'unsent' }
@@ -351,10 +373,10 @@ export function useAttachmentObjectUrl(source: AttachmentSource, variant: Attach
     setView((current) => current.status === 'ready' || current.status === 'pending' ? current : { status: 'loading' })
     const onLink = (link: FileRevision) => alive && setView((current) => current.status === 'ready' || current.status === 'pending' ? current : { status: 'loading', link })
     const stopListening = variant === 'thumb' ? linkListeners.listen(sourceKey, onLink) : () => undefined
-    ;(variant === 'thumb' ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink)).then(
+    ;(variant === 'thumb' ? sessionThumb(source, metadata) : attachmentBytes(source, variant, onLink, metadata)).then(
       bytes => showBytes(bytes, replacing),
       async () => {
-        const holder = source.kind === 'item' ? await offlineHolder(source.itemId, source.version) : null
+        const holder = source.kind === 'item' ? await unreadableHolder(source.itemId, source.version) : null
         if (alive) show({ status: 'failed', holder })
       },
     )
@@ -507,8 +529,8 @@ export async function openAttachmentInSystemApp(source: AttachmentSource, fileNa
 export const openFileHandle = (file: FileHandle, fileName: string) => platform.openRemoteFile(file, fileName)
 
 /**
- * The one way to this machine's bytes of a sha: on the desktop what main holds on disk (its file store or file cache, or an original it
- * sent, checked against the sha); where there is no main process, what the page kept of bytes it read over the network.
+ * This machine's bytes of a sha, for a reader that holds no version: on the desktop main's (`nativeLocalBytes`, the same
+ * read as the resolver's `here`); where there is no main process, what the page kept of bytes it read over the network.
  * Never signs or downloads; ACL is checked by the caller.
  */
 export async function localAttachmentCopy(sha256: string | null, contentType = ''): Promise<Blob | null> {

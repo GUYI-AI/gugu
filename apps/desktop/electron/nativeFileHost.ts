@@ -21,6 +21,12 @@ export function createNativeFileHost(deps: {
   publication?(chatId: string, owner: string): Promise<boolean>
   /** This machine's bytes of a sha (`desktopFileAccess.here`), held until disposed: asked only for a read already authorized. */
   stored?(sha256: string): Promise<FileBytes | null>
+  /** The versions this account read or sent here (`desktopFileAccess`): which one opens offline, one it sent, one refused. */
+  versions?: {
+    known(itemId: string, version?: number): Promise<FileRevision | null>
+    sent(revision: FileRevision, actor: FileContext['actor']): Promise<void>
+    refused(itemId: string, version?: number): Promise<void>
+  }
   /**
    * This machine's bytes reach the renderer at an address (`createBytesPreview`, `gugu-preview://<id>/<sha>`), never over
    * this IPC: a `<video>` reads its ranges, a Blob is fetched whole. `release` takes the address down.
@@ -115,7 +121,7 @@ export function createNativeFileHost(deps: {
           if (request.op === 'cloud-preview') { const shown = await cloud.preview(revision, reading); await check(scope, owner, epoch); return shown instanceof Uint8Array ? { bytes: shown } : shown }
           const file = await cloud.read(revision, reading)
           // The verified copy, at its address; a historical object without a sha is read over this channel instead.
-          const flags = { ...(file.acknowledged ? { ack: true } : {}), ...(file.here ? { here: true } : {}) }
+          const flags = file.acknowledged ? { ack: true } : {}
           if (revision.sha256) return { ...await served(revision.sha256, revision.content_type, file), ...flags }
           try { await check(scope, owner, epoch) } catch (error) { await file.dispose(); throw error }
           const id = randomUUID(); entries.set(id, { scope, epoch, owner, context: key, file }); return { id, size: file.size, ...flags }
@@ -126,6 +132,15 @@ export function createNativeFileHost(deps: {
         if (read?.scope === scope) read.stop.abort(new Error('File read cancelled'))
         return
       }
+      // The version a ref names (`item_id`, `version`): the one this machine knows, one this account sent, one refused (no
+      // version: the file, gone).
+      if (request.op === 'known' || request.op === 'refused') {
+        if (!('item_id' in context.ref) || !deps.versions) return null
+        if (request.op === 'known') return await deps.versions.known(context.ref.item_id, context.ref.version)
+        await deps.versions.refused(context.ref.item_id, context.ref.version)
+        return null
+      }
+      if (request.op === 'sent') { if (request.revision) await deps.versions?.sent(request.revision, context.actor); return null }
       if (request.op === 'stored') {
         const sha256 = request.sha256!
         const file = await deps.stored?.(sha256) ?? null
@@ -223,7 +238,7 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
   ipc.handle('attachments:declare', (event, row: AttachmentDeclareRequest) => host.attachment(scope(event), { ...row, op: 'declare' }))
   ipc.handle('attachments:drop', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'drop' }))
   ipc.handle('attachments:retry', (event, row: { messageId: string }) => host.attachment(scope(event), { ...row, op: 'retry' }))
-  ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref }, row,
+  ipc.handle('files:read', (event, row: FileContext & Parameters<typeof host.read>[2]) => host.read(scope(event), { actor: row.actor, ref: row.ref, ...(row.reader && { reader: row.reader }) }, row,
     (progress) => { if (!event.sender.isDestroyed()) event.sender.send('files:read-progress', progress) }))
   ipc.handle('files:stage', (event, row: FileStageCommand) => host.stage(scope(event), row))
   ipc.handle('files:stage-open', (event, row: { id: string }) => host.open(scope(event), row.id))

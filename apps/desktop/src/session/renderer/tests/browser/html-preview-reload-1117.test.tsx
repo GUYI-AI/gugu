@@ -24,7 +24,7 @@ it('keeps scroll across a real opaque-sandbox document reload without exposing a
   const register = async (content: string): Promise<HtmlPreviewRegistration> => ({
     ok: true, url: makeUrl(content), update: async next => makeUrl(next), release: () => {},
   });
-  const draw = async (rawContent: string) => act(async () => root.render(<HtmlPreviewFrame fileName="long.html" rawContent={rawContent} register={register} onLink={() => {}} />));
+  const draw = async (rawContent: string) => act(async () => root.render(<HtmlPreviewFrame fileName="long.html" rawContent={rawContent} register={register} onLink={() => true} />));
   try {
     await draw('first');
     const first = container.querySelector('iframe')!;
@@ -74,7 +74,7 @@ it.each([
     return { ok: true, url, update: async () => url, release: () => {} };
   });
   const draw = (content: string) => act(async () => root.render(
-    <HtmlPreviewFrame fileName="long.html" rawContent={content} register={register} onLink={() => {}} scrollPosition={position} />,
+    <HtmlPreviewFrame fileName="long.html" rawContent={content} register={register} onLink={() => true} scrollPosition={position} />,
   ));
   const original = '<body style="height:12000px">original</body>';
   try {

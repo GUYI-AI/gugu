@@ -1,5 +1,5 @@
 import { statSync } from 'node:fs';
-import { appendFile, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { app } from 'electron';
 import { markHistoryReverted, type TranscriptTurn } from '@gugu/session-core/acp';
@@ -10,6 +10,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
+import { keepNativePromptReceipts } from './native-prompt-receipts';
 
 /**
  * Gugu's journal of each session (`@gugu/session-core` `sources/gugu-journal.ts` reads it): what no agent record
@@ -174,10 +175,27 @@ export function mergeIntoJournal(sessionId: string, incoming: readonly JournalLi
 function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
   const items = turn.items.filter((item) => item.kind === 'message' && item.role === 'user' && item._meta?.[UNRECORDED_PROMPT] === true);
   if (items.length === 0) return;
-  const input: TranscriptTurn = { ...turn, id: `${turn.id}~input`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
+  // A turn of its own, so not under the name of the turn it asked for (`@@@turn-identity`).
+  const { referenceId: _name, ...rest } = turn;
+  const input: TranscriptTurn = { ...rest, id: `${turn.id}~input`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
   // A turn can be committed again (a reconnect commits the same turn once more): its input is written once.
   void appendJournalTurnOnce(sessionId, input).catch((error: unknown) => {
     log.warn('sessionJournal: an unrecorded input was not written', { sessionId, error: String(error) });
+  });
+}
+
+/**
+ * Gugu's own notices on a turn (`session-notice`: the session opened on another model, or under another permission than
+ * the one picked) are events only the runtime saw; an agent's record never has them. They are kept here as a turn of their
+ * own, placed by when the turn started. A notice the provider sent (`provider-notice`) comes with the record and stays there.
+ */
+function journalRuntimeNotices(sessionId: string, turn: TranscriptTurn): void {
+  const items = turn.items.filter((item) => item.kind === 'session-notice' && item.code !== 'provider-notice');
+  if (items.length === 0) return;
+  const notices: TranscriptTurn = { ...turn, id: `${turn.id}~notices`, items, outcome: { kind: 'done' }, endedAt: turn.startedAt };
+  // Committed again on a reconnect: written once.
+  void appendJournalTurnOnce(sessionId, notices).catch((error: unknown) => {
+    log.warn('sessionJournal: a session notice was not written', { sessionId, error: String(error) });
   });
 }
 
@@ -188,13 +206,64 @@ function journalUnrecordedInput(sessionId: string, turn: TranscriptTurn): void {
  * for (Qwen answers a kill with a cancelled turn and leaves its record open). Such a turn is kept as `recorded`, for
  * its outcome. A replay is history the runtime read back, already here.
  */
-export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): void {
-  if (event.source === 'replay') return;
+export function journalCommittedTurn(event: { sessionId: string; providerId?: string; source: string; turn: TranscriptTurn }): Promise<void> {
+  if (event.source === 'replay') return Promise.resolve();
   const provider = event.providerId ?? db.select({ provider: sessions.provider }).from(sessions).where(eq(sessions.id, event.sessionId)).get()?.provider;
   const recorded = sessionRecordHarnessForProvider(provider) !== null;
   if (recorded) journalUnrecordedInput(event.sessionId, event.turn);
-  if (recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled') return;
-  void appendJournalTurn(event.sessionId, event.turn, recorded).catch((error: unknown) => {
+  if (recorded) journalRuntimeNotices(event.sessionId, event.turn);
+  if (recorded && event.turn.outcome?.kind !== 'error' && event.turn.outcome?.kind !== 'cancelled') return Promise.resolve();
+  return appendJournalTurn(event.sessionId, event.turn, recorded).catch((error: unknown) => {
     log.warn('sessionJournal: a committed turn was not written', { sessionId: event.sessionId, error: String(error) });
   });
+}
+
+/**
+ * @@@running-turn-copy - the turn a session is running, as far as the runtime has streamed it, one file per session
+ * (`running-turns.ts` keeps it current). The runtime commits a turn that ends, even one that ends badly, and the commit
+ * goes to the journal; a turn the host itself died in (quit, crash, update) is never committed, and an agent that died
+ * with it never wrote its reply to its own record. Its copy is left here, and the next host commits it, as failed.
+ */
+const RUNNING = 'running';
+
+function runningFileOf(sessionId: string): string {
+  fileOf(sessionId);
+  return join(root(), RUNNING, `${sessionId}.json`);
+}
+
+export function keepRunningTurn(sessionId: string, providerId: string, turn: TranscriptTurn): Promise<void> {
+  return queued(sessionId, async () => {
+    const file = runningFileOf(sessionId);
+    await mkdir(join(root(), RUNNING), { recursive: true });
+    await writeFile(`${file}.tmp`, JSON.stringify({ at: Date.now(), providerId, turn }), 'utf8');
+    await rename(`${file}.tmp`, file);
+  });
+}
+
+export function dropRunningTurn(sessionId: string): Promise<void> {
+  return queued(sessionId, () => rm(runningFileOf(sessionId), { force: true }));
+}
+
+/**
+ * At boot, before any session runs: each running turn the last host left, committed as failed when its copy was written.
+ * Its agent's process went down with that host; nobody stopped the turn (turn-identity C6).
+ */
+export async function commitLeftRunningTurns(): Promise<string[]> {
+  const names = await readdir(join(root(), RUNNING)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return [] as string[];
+    throw error;
+  });
+  const committed: string[] = [];
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue;
+    const sessionId = name.slice(0, -'.json'.length);
+    const left = JSON.parse(await readFile(join(root(), RUNNING, name), 'utf8')) as { at: number; providerId: string; turn: TranscriptTurn };
+    const turn: TranscriptTurn = { ...left.turn, outcome: { kind: 'error', reason: 'process_closed' }, endedAt: left.at };
+    // What was sent, as a committed live turn keeps it: the receipts of its prompt and the session context it carried.
+    keepNativePromptReceipts(sessionId, turn);
+    await journalCommittedTurn({ sessionId, providerId: left.providerId, source: 'host-exit', turn });
+    await dropRunningTurn(sessionId);
+    committed.push(sessionId);
+  }
+  return committed;
 }

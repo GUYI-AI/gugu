@@ -15,7 +15,6 @@ import { refreshFailure, useReplica } from '@/lib/replica'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
-import { isPromotedAssistantApp } from '@shared/extensions/assistant-entry'
 import { MARKET_CATEGORIES, localizedManifestText, marketCategoryOf, type MarketCategory } from '@shared/extensions/catalog'
 import type { MarketListItem } from '@shared/extensions/market'
 import { phoneApps } from '../appSlot/phoneApps'
@@ -40,14 +39,11 @@ type Props = {
   openInstalledDetail?: boolean
   onHandledAppDetail?: () => void
   onCloseRequestedDetail?: () => void
-  installedAssistant?: boolean
-  hideInstalledEmpty?: boolean
 }
 
 /** Catalog reads and product details are shared with desktop; installed phone Apps keep the existing local management path. */
 export const MobileAppsSection = observer(function MobileAppsSection({
   mode, devices = NO_DEVICES, appDetail, openInstalledDetail, onHandledAppDetail, onCloseRequestedDetail,
-  installedAssistant, hideInstalledEmpty,
 }: Props) {
   const { t } = useTranslation('main')
   const { translate, locale } = useSessionMessages()
@@ -101,15 +97,14 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     value, label: value === 'all' ? t('phoneMarket.all') : translate(`extensions.category.${value}`),
   }))
   const rows = entries && phoneMarketRows(entries, query)
-    .filter(item => !isPromotedAssistantApp(item.manifest.id) && (chip === 'all' || marketCategoryOf(item.manifest) === chip))
+    .filter(item => chip === 'all' || marketCategoryOf(item.manifest) === chip)
 
   return <>
     {unreadable && mode === 'installed' && <SettingsNote tone="danger" role="alert" data-testid="phone-apps-unreadable">
       {translate('extensions.loadFailed')} <Button onClick={reloadInventory}>{translate('extensions.retry')}</Button>
     </SettingsNote>}
     {mode === 'installed' && (store
-      ? <AppsSection installed={store} offered={offered} onManage={setManage}
-        assistant={installedAssistant} hideEmpty={hideInstalledEmpty} />
+      ? <AppsSection installed={store} offered={offered} onManage={setManage} />
       : !unreadable ? <ShelfSkeleton label={translate('extensions.loading')} /> : null)}
     {mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
