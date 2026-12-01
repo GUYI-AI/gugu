@@ -1085,7 +1085,7 @@ export function createAppFiles(platform: FilesPlatform) {
     // content is never a version, and a stored file's older version is not its content. Read-only, from that version's bytes.
     if (row && args.expectedVersion !== undefined && (row.kind === 'document' || args.expectedVersion !== row.version)) {
       const file = (await fileFor(surface, { id: row.id }, args.expectedVersion))!;
-      return storedOpen(surface, entryOf(snapshotRow(row, file.revision), platform.claimant), 'ro', self, file);
+      return storedOpen(surface, entryOf(snapshotRow(row, file.revision)), 'ro', self, file);
     }
     if (stored) return storedOpen(surface, await entryOne(token, row!, actor), access, self);
     const epoch = usable ? opening.epoch : row!.epoch;
@@ -1326,7 +1326,7 @@ export function createAppFiles(platform: FilesPlatform) {
         const at = snapshotRow(row, revision);
         return { chatId: row.chat_id, itemId: row.id, snapshot: version, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }),
           file: { document: false, contentType: row.content_type, version, size: revision.size_bytes },
-          opening: { entry: entryOf(at, undefined), epoch: 0, actor: userId, known: revision } };
+          opening: { entry: entryOf(at), epoch: 0, actor: userId, known: revision } };
       }
       return { chatId: row.chat_id, itemId: row.id, name: row.filename, typedName: typedFileName({ name: row.filename, contentType: row.content_type }), file: { document: row.kind === 'document', contentType: row.content_type, version: row.version, size: row.size_bytes ?? 0 },
         ...(known ? { opening: { entry: entryOf(row), epoch: 0, actor: userId, known } } : openingOf(row, userId)) };
