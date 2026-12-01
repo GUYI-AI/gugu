@@ -66,6 +66,15 @@ export function storeDeferredMessage(input: { sessionId: string; id: string; tex
   });
 }
 
+/**
+ * Store one for the session, then deliver it at once if the session is already working: the edge into working may have
+ * passed while it was being stored. Not working, it waits for the next edge; the session is not woken for it.
+ */
+export function deferToSession(input: { sessionId: string; id: string; text: string; key?: string }): void {
+  storeDeferredMessage(input);
+  if (sessionIsWorking(input.sessionId)) void flushDeferredMessages(input.sessionId);
+}
+
 function setState(id: string, from: string, to: string, extra: Partial<DeferredMetadata> = {}): boolean {
   const [row] = db.select({ metadata: messages.metadata }).from(messages).where(eq(messages.id, id)).limit(1).all();
   const parsed = metadataOf(row?.metadata ?? null);
