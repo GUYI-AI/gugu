@@ -169,7 +169,9 @@ export function CatalogModelFields({ entries, onChange, protocolControl, fastSup
           onCheckedChange={fast => onChange({ fast })} />{translate('customModels.fast')}</label>)(sameValue(entry => entry?.fast ?? false))}
       {protocolControl}
     </div>
-    {thinking.value !== false && <div className="gg-model-thinking">
+    {thinking.value !== false && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
+      {/* As one model's form says it: no level checked on any of them means a thinking switch without a level choice. */}
+      {levels.every(({ value }) => value === false) && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
         <span id={effortLabelId} className="gg-model-field-label">{translate('customModels.defaultEffort')}</span>
         <Select value={defaultEffort.differs ? null : defaultEffort.value ?? 'auto'} onValueChange={value => {

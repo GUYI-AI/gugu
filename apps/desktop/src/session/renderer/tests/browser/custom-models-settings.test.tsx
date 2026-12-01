@@ -952,6 +952,8 @@ it('manages connection settings and stages catalog changes until the connection 
   // What editing one model shows stays: the provider, and the line saying what the address takes.
   await expect.element(dialog.getByTestId('custom-model-provider')).toBeVisible();
   await expect.element(dialog.getByTestId('custom-model-recognized')).toBeVisible();
+  // A model that thinks with no level checked gets the same hint as in one model's form.
+  await expect.element(dialog.getByTestId('custom-model-effort-hint')).toBeVisible();
   const picker = dialog.getByTestId('custom-model-picker');
   const search = picker.getByRole('combobox');
   const existing = picker.getByRole('button', { name: 'Remove enabled-model' });
