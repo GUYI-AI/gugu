@@ -13,13 +13,20 @@ function setup(locked: boolean, packaged: boolean, env: NodeJS.ProcessEnv) {
     process: { env },
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('// @@@yatu-cdp')
+  const start = source.indexOf('configureDesktopLaunchSwitches(devtoolsLockLogger)')
   const end = source.indexOf('forwardWindowSeen()', start)
   if (start < 0 || end < 0) throw new Error('Missing Chromium startup switch configuration')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-startup-environment.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const configureDesktopLaunchSwitches = runInNewContext(`${helperJs}\nexports.configureDesktopLaunchSwitches`, {
+    process: globals.process, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, configureDesktopLaunchSwitches })
   return { ...globals, commandLine }
 }
 

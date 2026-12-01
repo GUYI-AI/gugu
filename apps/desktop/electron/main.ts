@@ -359,7 +359,7 @@ import './app-menu' // load order only: used by ./desktop-menu-host
 import { createMainRendererGoneHandler, createMainRendererResponsivenessLog } from './renderer-crash-recovery'
 import { menuCloseHandlerChannel } from '@shared/events/appEvents'
 import { createMenuCloseRouting } from './menu-close-routing'
-import { pinDesktopPointerMedia } from './linux-pointer-media'
+import './linux-pointer-media' // load order only: used by ./desktop-startup-environment
 import {
   NOTIFICATION_BUS_NAME,
   PROBE_TIMEOUT_MS,
@@ -401,7 +401,7 @@ import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
 import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
-import { configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
+import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
 import { startDesktopServerRuntime } from './server/desktop-server-boot'
@@ -487,38 +487,7 @@ app.on('child-process-gone', (_event, details) => {
     '子进程异常退出',
   )
 })
-// @@@tier-userdata - non-production tiers get a distinct default userData (→ distinct single-instance
-// @@@yatu-cdp - opt-in Chrome DevTools Protocol port for Playwright-driven real-UI YATU. Off unless
-// GUGU_DEBUG_PORT is set; must be appended before app is ready.
-// @@@devtools-lock — 锁定态(生产包)下这个口子一律不开:CDP 端口一开,后面那几层守卫全部形同虚设,
-// 任何人都能 attach 上来读页面、执行脚本。非生产 tier 保留原行为,YATU / e2e 照跑。
-if (process.env.GUGU_DEBUG_PORT) {
-  if (isDevtoolsLocked()) {
-    // ❌ 不静默吞掉一个显式传进来的开关:排障的人会对着一个「设了却没生效」的端口白查半天。
-    devtoolsLockLogger.warn(
-      { port: process.env.GUGU_DEBUG_PORT },
-      '装机包忽略 GUGU_DEBUG_PORT:CDP 端口在锁定态下一律不开',
-    )
-  } else {
-    app.commandLine.appendSwitch('remote-debugging-port', process.env.GUGU_DEBUG_PORT)
-  }
-}
-// #7199 语音笔记的实测 / e2e:用一段录音冒充麦克风(不碰这台电脑的真麦克风、不弹系统授权框)。只在开发包里认
-// (装机包不论哪一档都不认,与 voice-notes.ts 的授权判定同一道)。开关同样要在 app ready 前追加。
-if (process.env.GUGU_FAKE_MICROPHONE_FILE?.trim() && !app.isPackaged) {
-  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
-  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.GUGU_FAKE_MICROPHONE_FILE.trim())
-  // 音频服务的沙箱不让它读那个文件(「Failed to read … as input」,读出来全是静音)。
-  app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox')
-}
-// @@@5637 Linux 桌面钉死「有鼠标、能 hover」:Chromium 在 VNC / 无 xinput 鼠标的 X11 桌面上会把指针判成
-// pointer:none,Tailwind 的整块 hover 样式随之失效(置顶 / 归档等 hover 浮出按钮全灭)。command-line
-// 开关必须在 app ready 前追加,所以与上面的 CDP 端口放在一起。细节与真机读数见 linux-pointer-media.ts。
-pinDesktopPointerMedia(app.commandLine)
-// @@@no-renderer-ax — 平台无障碍客户端(窗口管理、启动器、划词、输入法)读一次窗口,Chromium 就为网页打开无障碍树且不再关,
-// 之后每个运行中的动画每帧多一次样式重算和树序列化,空闲的窗口一直发热。这个开关挡住平台客户端打开渲染进程的无障碍树;
-// 代价是 VoiceOver 读不到网页内容,这是有意的取舍。
-app.commandLine.appendSwitch('disable-renderer-accessibility')
+configureDesktopLaunchSwitches(devtoolsLockLogger)
 forwardWindowSeen()
 // @@@devtools-lock — 必须在任何窗口创建之前注册 'web-contents-created',否则主窗口漏在守卫外面。
 installDevtoolsLock((url) => {
