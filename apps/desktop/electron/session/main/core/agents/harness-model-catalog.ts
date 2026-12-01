@@ -41,7 +41,6 @@ import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
  * ❌ 没有「退回静态表」这条路。harness 没装 / 没登录 / 起不来时，就是**没有模型可选**，
  * 界面据此不渲染选择器（owner 拍板）。列一张用户根本跑不了的模型表，正是咕咕红线里的 fake。
  */
-import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { parseCodexPreparation, type CodexPreparation } from '@gugu/core/local/codex-initialize.mjs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -49,10 +48,9 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
-import { AcpProbeRpcClient, defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
+import { defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
 import type { SessionpageLeg } from '@shared/core/sessions/sessions';
-import { flattenSelectOptions, decodeConfigOptions, type AcpPlatformInjection } from '@gugu/session-core/acp';
-import type { SessionCommandDefinition } from '@gugu/session-core/acp';
+import type { AcpPlatformInjection } from '@gugu/session-core/acp';
 import type {
   AcpSpawnSpec,
   HarnessCatalogLookup,
@@ -60,10 +58,13 @@ import type {
   ProbePlatformCredentials,
   ProbePlatformEnvResolver,
 } from './harness-model-catalog-types';
-import { describe, toAvailableModels, toChoices, toCommands, type RawConfigOption } from './harness-model-catalog-options';
+import { describe } from './harness-model-catalog-options';
 import { suppressBrowserLaunch } from './harness-model-catalog-browser';
-import { AcpRpcError, toAuthMethods } from './harness-model-catalog-auth';
+import { AcpRpcError } from './harness-model-catalog-auth';
 import { ProbeFailure, failureKind, watchForInactivity } from './harness-model-catalog-watchdog';
+import { resolveInputsHash } from './harness-model-catalog-identity';
+import { isFresh, persistableEntries, type CachedCatalog, type CatalogStore } from './harness-model-catalog-cache-policy';
+import { AcpProbeClient } from './harness-model-catalog-probe-client';
 import { mergeTrustedSessionMeta } from '../acp/runtime-process/session-meta';
 import { createLogger } from '../../../../lib/logger';
 
@@ -71,6 +72,8 @@ const log = createLogger('harness-model-catalog');
 
 export { suppressBrowserLaunch } from './harness-model-catalog-browser';
 export { __setInactivityLimitForTest } from './harness-model-catalog-watchdog';
+export { setSpawnIdentityResolver } from './harness-model-catalog-identity';
+export { FAILURE_TTL_MS } from './harness-model-catalog-cache-policy';
 export type {
   AcpSpawnSpec,
   HarnessAuthMethod,
@@ -107,71 +110,6 @@ export function setProbePlatformEnvResolver(resolver: ProbePlatformEnvResolver):
 }
 
 /**
- * 探到的清单能用多久。
- *
- * ⚠️ 这里是本功能最容易自伤的地方：**咕咕要修的那个缺陷，本质就是「缓存过期没人刷」** ——
- * codex 自己的 `~/.codex/models_cache.json` 停在 client 0.144.6，而 CLI 已经 0.146.0，于是它
- * 报出一个 codex 自己都不认识的 `gpt-5.6`。照抄那个形状等于把同一个坑挖进咕咕。
- *
- * 所以作废有两把闸，**版本是主闸、时间是兜底**：
- * - harness 版本一变就作废。模型清单跟着 CLI 版本走，这是最实在的触发器（上面那个案例就是它）。
- * - 版本没变也有 TTL：清单可以在服务端变而 CLI 不动（claude 的 `default` 指向、codex 的
- *   服务端清单都是这样），所以时间上也得有个尽头。
- */
-const READY_TTL_MS = 60 * 60_000;
-
-/**
- * 失败态只缓存很短一会儿。
- *
- * `not-installed` / `auth-required` 恰恰是用户**正在动手解决**的状态：他去装了、去登录了，
- * 回来一看还说「尚未安装」，那这个缓存就是在骗人。这里只够把连点几下的重复探测合并掉，
- * ❌ 不是真正意义上的缓存。
- */
-export const FAILURE_TTL_MS = 30_000;
-
-interface CachedCatalog {
-  state: HarnessCatalogState;
-  /**
-   * 探这一份时**全部输入**的指纹：起哪个进程、带哪些参数、带哪份 env（其中就有
-   * `CLAUDE_CODE_EXECUTABLE` / `CODEX_PATH` 这类「到底跑哪一份拷贝」）、那条路径此刻指着的那份文件
-   * （就地升级只换文件不换路径，#7081）、以及 harness 版本。
-   *
-   * ⚠️ 这一格从前是 `harnessVersion`，即拿版本号**代理**被探对象的身份 —— 而版本号是这份身份的
-   * 有损投影：双账号（`claude2` 这类 `CLAUDE_CONFIG_DIR` wrapper）与裸 `claude` 指向同一个二进制、
-   * 版本号逐字相同，换的只是登录身份，于是缓存键撞了。键一丢信息，正确性就只能靠**外部记得来通知**
-   * （谁改了配置谁去 clear），而那张「谁通知谁」的表是「写者 × 缓存」那么大、靠注释维护的，
-   * 那张表上已经有三份缓存、其中两份是漏掉之后补上去的，模型目录是第四份（#5605）。
-   * 指纹让失效变成**派生**：输入变了自然查不中，没有人需要记得。
-   *
-   * `null` = 当时算不出（解析不出可执行文件 / 这家不说 ACP），那就只能靠 TTL——与旧版
-   * 「两边都不知道版本」同一语义。字段**缺失**（盘上的旧结构行）则一律判不新鲜，重探一次。
-   */
-  inputsHash: string | null;
-  probedAt: number;
-}
-
-/**
- * 「这一趟会跑哪一份东西」的身份材料 —— 由组合根注入，返回一段可比较的字符串。
- *
- * ## 为什么**不**复用 `AcpSpawnResolver`
- *
- * 算身份**不意味着起进程**。第一版就是拿 `resolveAcpSpawn` 顺手算的，结果 8 条用例当场变红：
- * 那批用例正是靠「解析器被调了几次」来判「第二趟探测跑没跑」「lookup 有没有等 harness」的，
- * 而它们判的是**起了几个进程**。把两件事挂在同一个出口上，就是把「我要知道跑哪一份」和
- * 「我要跑一份」混成一个动词 —— 用例替我把这个混淆抓了出来，这里按它分开。
- *
- * 拿不到（没装 / 运行时不兼容 / 这家不说 ACP）返回 `null`：身份未知就退回 TTL，
- * ❌ 不因为身份算不出来就把目录判成坏的。
- */
-type SpawnIdentityResolver = (pluginId: string, leg: SessionpageLeg) => Promise<string | null>;
-
-let resolveSpawnIdentity: SpawnIdentityResolver = async () => null;
-
-export function setSpawnIdentityResolver(resolver: SpawnIdentityResolver): void {
-  resolveSpawnIdentity = resolver;
-}
-
-/**
  * 一份目录缓存在哪个键下 —— 由组合根按**插件声明**决定(#6246)。
  *
  * 两条腿读同一个配置根的家(绝大多数)两条腿共用一份:再按腿分只会让每家多冷启一次 harness,
@@ -185,52 +123,6 @@ let resolveCatalogKey: CatalogKeyResolver = (pluginId) => pluginId;
 
 export function setCatalogKeyResolver(resolver: CatalogKeyResolver): void {
   resolveCatalogKey = resolver;
-}
-
-/**
- * 这一趟探测的输入指纹 = 身份材料 + harness 版本。
- *
- * 严格地**推广**了旧的版本闸：从前是 `hash(版本)`，现在是 `hash(身份, 版本)`。
- * 身份算不出来时退化成前者，逐字保持旧行为（包括「缓存带版本、此刻还不知道版本 ⇒ 作废」那条自愈）。
- */
-async function resolveInputsHash(
-  pluginId: string,
-  leg: SessionpageLeg,
-  harnessVersion: string | null
-): Promise<string | null> {
-  const identity = await resolveSpawnIdentity(pluginId, leg).catch(() => null);
-  // 两样都不知道 ⇒ 没有任何可比的身份，只能靠 TTL。
-  if (identity === null && harnessVersion === null) return null;
-  // 摘要而不是原文：身份材料里带着 env（含 API key），而指纹只需要回答「变没变」。
-  return createHash('sha256')
-    .update(JSON.stringify({ identity, harnessVersion }))
-    .digest('hex')
-    .slice(0, 16);
-}
-
-/**
- * 落盘的只有 `ready`。
- *
- * `FAILURE_TTL_MS` 的抬头自己写着它「只够把连点几下的重复探测合并掉，**不是真正意义上的缓存**」——
- * 既然如此它就该只活在内存里（而并发去重本来就由 `inFlight` 负责）。把一条 `auth-required`
- * 写进 appSettings，等于让「用户当时还没登录」这个瞬时事实跨重启存活：#5605 里那句
- * `auth-required` 在盘上躺了 17 分钟，正是把去重写成缓存的直接后果。
- *
- * ⇒ 内存镜像保留全部（本次运行内照常去重），盘上只留成功的读数。
- */
-function persistableEntries(all: Record<string, CachedCatalog>): Record<string, CachedCatalog> {
-  return Object.fromEntries(Object.entries(all).filter(([, e]) => e.state.kind === 'ready'));
-}
-
-/**
- * 缓存的落盘位置，由组合根注入（生产接 appSettings 表）。
- *
- * ❌ 模块不直接 import db：那会把 Electron `app` / drizzle 一起拽进来，单测又得崩在
- * `app.getPath`。不注入时退化成纯内存缓存 —— 仍然省掉同一次运行里的重复探测。
- */
-interface CatalogStore {
-  read(): Promise<Record<string, CachedCatalog>>;
-  write(all: Record<string, CachedCatalog>): Promise<void>;
 }
 
 let store: CatalogStore | null = null;
@@ -250,22 +142,6 @@ async function loadAll(): Promise<Record<string, CachedCatalog>> {
   if (memory) return memory;
   memory = store ? await store.read().catch(() => ({})) : {};
   return memory;
-}
-
-function isFresh(entry: CachedCatalog, inputsHash: string | null): boolean {
-  const age = Date.now() - entry.probedAt;
-  // 盘上的旧结构行（只记过版本号、没有指纹）：判不新鲜，重探一次把身份补齐。
-  // ❌ 不按「两边都不知道」处理 —— 那会让升级前那份读数继续活到 TTL。
-  if (entry.inputsHash === undefined) return false;
-  // 主闸：输入变了就作废。两边都算得出时才比 —— 算不出就别假装比过了。
-  // 缓存带指纹而此刻算不出（冷启尚未解析出可执行文件）时也必须作废：沿用旧目录会跳过后台探测，
-  // 而 `staleTime: Infinity` 会把它冻结到 TTL。两边都为 null 才只能靠 TTL。
-  // 这个冷启窗是有意的 per-harness 自愈：不等待全量依赖探测，直接触发该家的 ACP 探测，
-  // 由 `refreshing` 轮询收敛到新目录或可见失败态。
-  if (entry.inputsHash !== null && inputsHash === null) return false;
-  if (entry.inputsHash !== null && inputsHash !== null
-    && entry.inputsHash !== inputsHash) return false;
-  return age < (entry.state.kind === 'ready' ? READY_TTL_MS : FAILURE_TTL_MS);
 }
 
 /**
@@ -639,233 +515,5 @@ export async function probeHarnessModelCatalog(
     return second.kind === 'auth-required' ? first : second;
   } finally {
     await rm(scratchDir, { recursive: true, force: true });
-  }
-}
-
-/**
- * 只够用来问一次模型清单的 ACP 客户端。
- *
- * ❌ 不复用 session-runtime 那套连接池：那是给有生命周期的会话用的（客户端回调、权限往返、
- * 复用与保活）。探针没有会话，借它的生命周期语义只会把两件事绑死。
- */
-class AcpProbeClient extends AcpProbeRpcClient {
-  constructor(child: ChildProcessWithoutNullStreams) {
-    super(child, payload => new AcpRpcError(payload), (method, params) => {
-      if (method !== 'session/update') return;
-      const update = (params as { update?: { sessionUpdate?: unknown; configOptions?: RawConfigOption[]; availableCommands?: unknown } } | undefined)?.update;
-      if (update?.sessionUpdate === 'config_option_update') this.onConfigUpdate(update.configOptions ?? []);
-      // A full list each time (ACP): the latest one heard is the harness's list.
-      if (update?.sessionUpdate === 'available_commands_update') this.advertisedCommands = toCommands(update.availableCommands);
-    });
-  }
-
-  private advertisedCommands: SessionCommandDefinition[] | null = null;
-
-  private updatedConfigOptions: RawConfigOption[] = [];
-  private modelOptionsArrived?: () => void;
-
-  private onConfigUpdate(options: RawConfigOption[]): void {
-    this.updatedConfigOptions = options;
-    if (options.some((option) => option.category === 'model')) this.modelOptionsArrived?.();
-  }
-
-  /** Never arriving is the probe's existing stall (`watchForInactivity`), not a timer of its own. */
-  private async modelOptionsFromUpdate(): Promise<RawConfigOption[]> {
-    if (!this.updatedConfigOptions.some((option) => option.category === 'model')) {
-      await new Promise<void>((resolve) => { this.modelOptionsArrived = resolve; });
-    }
-    return this.updatedConfigOptions;
-  }
-
-  async readCatalog(
-    cwd: string,
-    sessionMeta?: Record<string, unknown>,
-    model?: string,
-    modelsInConfigUpdate?: boolean,
-    authenticateWhenAdvertised?: AcpSpawnSpec['authenticateWhenAdvertised'],
-    readSignIn?: AcpSpawnSpec['readSignIn'],
-    modelSource?: AcpSpawnSpec['modelSource'],
-    reviewPermission?: AcpSpawnSpec['reviewPermission'],
-  ): Promise<HarnessCatalogState> {
-    const initialized = await this.request('initialize', {
-      protocolVersion: 1,
-      // 探针一律拒绝反向请求（它不该产生任何副作用），所以这里就得**如实声明 false** ——
-      // 声明 true 再 -32601 拒掉，等于骗 adapter 去发一个注定失败的请求：它可能报错，
-      // 也可能重试到我们 20s 超时，最后用户等满超时被告知「坏了」。
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        /**
-         * 「咕咕能替用户跑一个交互式登录终端」—— 这是**关于咕咕的事实**(`AgentSignInModal`
-         * 就是那个终端),不是关于这个探针进程的,所以如实声明 true。
-         *
-         * ⚠️ 它与上面 `fs` 那两个 false **不同类**,别照着抄成 false:`fs` 的 true 意味着
-         *    探针得在**带内**接住 agent 反向发来的读写请求(它一律拒,所以必须报 false);
-         *    `auth.terminal` 从不产生任何带内请求 —— 它只决定 agent **advertise 什么**。
-         *
-         * ⚠️ 少了这一行的后果不是「少一点信息」,而是**看不见**:规范原文
-         *    「An Agent may advertise a `terminal` method only when this capability is present」。
-         *    2026-08-27 在 d15 上对同一个 adapter 做的差分实测(唯一变量就是这一行):
-         *      不声明 → `authMethods: []`
-         *      声明   → 两条 `type:"terminal"`,带着 `args:['--cli','auth','login','--claudeai']`
-         *               与 `['--cli','auth','login','--console']`
-         *    也就是说,「claude 没有登录方式」这个读数一直是我们自己造出来的。
-         */
-        auth: {
-          terminal: true,
-          // 声明了「报了就先认证」的家(Antigravity 的网关,#2507)要客户端先举手,它才报那个方法。
-          ...(authenticateWhenAdvertised ? { _meta: authenticateWhenAdvertised.clientAuthMeta } : {}),
-        },
-        /**
-         * ⚠️ 这一行**不是**上面 `auth.terminal` 的重复,删掉任何一个都会让一批 harness 变哑。
-         *
-         * 同一件事,线上有**两套互不相认的门控**:
-         *  · 规范的 `clientCapabilities.auth.terminal` —— 新一代 adapter 认它
-         *    (咕咕钉的 `@agentclientprotocol/*` 就是这一代);
-         *  · Zed 的厂商扩展 `clientCapabilities._meta['terminal-auth']` —— 老一代认它
-         *    (opencode / mimocode / 老 `@zed-industries/claude-code-acp` 走这条)。
-         *
-         * 一手出处(读的是真源码,不是文档转述):`sst/opencode@c2eacd7`
-         * `packages/opencode/src/acp/service.ts:102-111`,逐字
-         * `if (params.clientCapabilities?._meta?.["terminal-auth"] === true)` 才把
-         * `_meta['terminal-auth'] = { command, args, label }` 挂上去。mimocode 是 opencode 的
-         * 逐字节 fork,同一道门。
-         *
-         * 阴性对照(2026-08-27 真起进程):只发 `auth:{terminal:true}` 不发这一行,opencode 与
-         * claude-code-acp **双双把 `_meta` 从方法里去掉**,只回裸的 `{description,name,id}` ——
-         * 也就是说少了这行,拿到的仍然只是一个名字。
-         */
-        _meta: { 'terminal-auth': true },
-      },
-      clientInfo: { name: 'gugu', version: '0' },
-    });
-    this.send({ jsonrpc: '2.0', method: 'initialized', params: {} });
-
-    // `initialize` 的响应里就带着登录方式(ACP `InitializeResponse.authMethods`)。
-    // 收着它:有的 harness 在 `session/new` 的错误里**不**重复一份(kimi 就是),
-    // 那时这份就是「去哪登」的唯一来源。
-    const initAuthMethods = toAuthMethods(
-      (initialized as { authMethods?: unknown } | null)?.authMethods
-    );
-    // 报了 = 这条进程带着选中的连接起(agy 的网关只在连接给了上线开关时才报);与真会话一样,开会话前认证一次。
-    if (authenticateWhenAdvertised && initAuthMethods.some((method) => method.id === authenticateWhenAdvertised.methodId)) {
-      await this.request('authenticate', { methodId: authenticateWhenAdvertised.methodId });
-    }
-
-    let created: unknown;
-    try {
-      created = await this.request('session/new', { cwd, mcpServers: [], ...(sessionMeta ? { _meta: sessionMeta } : {}) });
-    } catch (error) {
-      // 未登录不是「坏了」：协议把该怎么登一并回来了（实测 qwen 就走这条），
-      // 界面据此给登录入口，而不是一个点不动的空下拉。
-      //
-      // 两条判据,都是**结构化字段**,❌ 都不是文案匹配:
-      //  · 错误里带 `data.authMethods`(qwen);
-      //  · 错误码是 ACP 规定的 `-32000`(kimi)。这个码是协议自己的常量 ——
-      //    实测 kimi 0.38.0 打包进去的那份 ACP 库原文:
-      //    `static authRequired(data, msg) { return new RequestError(-32e3, 'Authentication required…', data) }`
-      //    与 `internalError` 的 -32603、`requestCancelled` 的 -32800 并列,是一张固定的码表。
-      //
-      // ⚠️ 少了第二条的后果(2026-08-26 MBP 实测):kimi 被判成 `unavailable`,界面说
-      //    「读取 Kimi 的模型失败」—— 用户被告知「坏了」,而真相是「去登录就行」;
-      //    并且 `auth-required` 专属的第二遍探测不会跑,推理强度那一行跟着一起消失。
-      const methods = error instanceof AcpRpcError ? error.authMethods() : null;
-      const authByCode = error instanceof AcpRpcError && error.isAuthRequiredCode();
-      // 档位这两格由**第二遍**探测填(见 probeHarnessModelCatalog);第一遍读不到就是空。
-      if (methods || authByCode) {
-        return {
-          kind: 'auth-required',
-          // 错误里那份优先(它更贴近这一次拒绝的原因),没有就用 initialize 时收下的。
-          authMethods: methods ?? initAuthMethods,
-          efforts: [],
-          selectedEffort: null,
-        };
-      }
-      throw error;
-    }
-
-    let response = created as {
-      sessionId?: string;
-      configOptions?: RawConfigOption[];
-      models?: { availableModels?: unknown[]; currentModelId?: unknown };
-    } | null;
-    if (modelsInConfigUpdate && !response?.configOptions?.some((option) => option.category === 'model')) {
-      response = { ...response, configOptions: await this.modelOptionsFromUpdate() };
-    }
-    // Read the requested model's axis in this disposable session, never the default model's axis.
-    if (model) {
-      const option = response?.configOptions?.find((o) => o.category === 'model');
-      const selected = option?.currentValue ?? response?.models?.currentModelId;
-      if (selected !== model) {
-        const configId = option?.configId ?? option?.id;
-        if (!response?.sessionId || !configId || !toChoices(option).some((o) => o.id === model)) {
-          throw new Error(`Cannot select model '${model}' to verify its reasoning levels`);
-        }
-        const updated = await this.request('session/set_config_option', {
-          sessionId: response.sessionId, configId, type: 'id', value: model,
-        }) as { configOptions?: RawConfigOption[] };
-        response = { ...response, configOptions: updated.configOptions };
-        if (response.configOptions?.find((o) => o.category === 'model')?.currentValue !== model) {
-          throw new Error(`Harness did not confirm model '${model}' for reasoning validation`);
-        }
-      }
-    }
-    const options = response?.configOptions ?? [];
-    // 档位与模型来自同一份 configOptions —— 顺手取走，不然换源时会把强度控件一起弄丢。
-    const fastOption = options.find((o) => o.category === 'model_config' && (o.configId ?? o.id) === 'fast');
-    const fastChoices = toChoices(fastOption);
-    const fastMode = fastOption && ['on', 'off'].every((id) => fastChoices.some((choice) => choice.id === id))
-      ? { configId: 'fast', selected: typeof fastOption.currentValue === 'string' ? fastOption.currentValue : null, available: fastChoices }
-      : undefined;
-    const reviewOptions = decodeConfigOptions(options);
-    const filteredReviewOptions = reviewPermission?.filter?.(reviewOptions, { cliVersion: reviewPermission.cliVersion }) ?? reviewOptions;
-    const reviewerAvailable = !!reviewPermission && reviewOptions.some(option => option.category === 'mode' && option.type === 'select' && flattenSelectOptions(option.options).some(choice => choice.value === reviewPermission.id));
-    const autoReview = !!reviewPermission && filteredReviewOptions.some(option => option.category === 'mode' && option.type === 'select' && flattenSelectOptions(option.options).some(choice => choice.value === reviewPermission.id));
-    const effortOption = options.find((o) => o.category === 'thought_level');
-    const efforts = toChoices(effortOption);
-    const selectedEffort = typeof effortOption?.currentValue === 'string'
-      ? effortOption.currentValue
-      : null;
-
-    const modelOption = options.find((o) => o.category === 'model');
-    const configModels = toChoices(modelOption);
-    const reportedModels = toAvailableModels(response?.models?.availableModels);
-    const models = modelSource === 'config-options' && configModels.length > 0
-      ? configModels
-      : [...configModels, ...reportedModels.filter((model) => !configModels.some((known) => known.id === model.id))];
-    // Signed out ⇒ auth-required with `initialize`'s login methods. Unknown keeps the list; expired is `withAuthExpiry`'s.
-    // The engine's own facts from this session, the same whether or not this account is signed in here.
-    const permissionModes = reviewOptions.some(option => option.category === 'mode' && option.type === 'select')
-      ? { permissionModes: reviewOptions.flatMap(option => option.category === 'mode' && option.type === 'select' ? flattenSelectOptions(option.options).map(choice => ({ id: choice.value, name: choice.name, ...(choice.description ? { description: choice.description } : {}) })) : []) }
-      : {};
-    const cliVersion = reviewPermission?.cliVersion ? { cliVersion: reviewPermission.cliVersion } : {};
-    const signIn = await readSignIn?.();
-    if (signIn?.kind === 'unauthenticated' && signIn.reason !== 'expired') return { kind: 'auth-required', authMethods: initAuthMethods, efforts, selectedEffort, ...permissionModes, reviewerAvailable, ...cliVersion, ...this.commandsOf(created) };
-    if (models.length === 0) {
-      // 这家 harness 说了 ACP，但没有模型选择这回事。不是错误，就是没得选。
-      return { kind: 'ready', models: [], selected: null, efforts, selectedEffort, ...this.commandsOf(created) };
-    }
-    return {
-      kind: 'ready',
-      models,
-      selected:
-        typeof modelOption?.currentValue === 'string'
-          ? modelOption.currentValue
-          : typeof response?.models?.currentModelId === 'string'
-            ? response.models.currentModelId
-            : null,
-      efforts,
-      selectedEffort,
-      ...permissionModes,
-      autoReview, reviewerAvailable,
-      ...cliVersion,
-      ...(fastMode ? { fastMode } : {}),
-      ...this.commandsOf(created),
-    };
-  }
-
-  /** The probe session's commands: its latest update, else the list `session/new` answered with; none heard = absent. */
-  private commandsOf(created: unknown): { commands?: SessionCommandDefinition[] } {
-    const commands = this.advertisedCommands ?? toCommands((created as { availableCommands?: unknown } | null)?.availableCommands);
-    return commands.length > 0 ? { commands } : {};
   }
 }
