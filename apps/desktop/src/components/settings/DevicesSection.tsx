@@ -3,8 +3,9 @@ import { billingLinksAvailable } from '../../lib/appLinks'
 import { refreshFailure, useReplica, type Reading, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { messageForUser } from '@/lib/userFacingError';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { isDeviceOnline } from '@gugu/core/shared/enums/deviceModels'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { formatBytes, serverSupportsConfirmedRestart, type ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth'
@@ -54,7 +55,7 @@ import { SettingsGroup, SettingsNote, SettingsPage } from './SettingsPrimitives'
 import { DeviceActionsPage } from './DeviceActionsPage'
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { withoutAssistantHome } from '../../lib/assistantHome'
-import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
+import { deviceMachineFor, deviceMachines, type DeviceMachine } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
 import { DeviceRenameField } from '../devices/DeviceRenameField'
@@ -64,6 +65,8 @@ import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
 const log = rendererLogger('devices')
 
 const DEVICE_LIST_CLASS = 'gg-settings-device-list'
+
+type DeviceRelogin = { deviceId: string; address: string }
 
 export function DevicesSection({
   onUpgrade,
@@ -90,33 +93,11 @@ export function DevicesSection({
   const { addressOf, openRemove, openUninstall, openVersions, configurationActions, dialogs } = useDeviceRemoval(machines)
 
   const deviceRename = useDeviceRename()
-  const canAddServer = desktopIpc() !== null
-  // 从会话页新建框的「添加一台机器」进来时,直接把「选一种装法」的菜单打开(远程隧道没开放时只有一种,直接展开它)。
-  const [addMenuFromIntent] = useState(() => consumeAddServerIntent() && canAddServer)
-  // 正在用哪种装法添加(同一时间只展开一块)。
-  const [addingServer, setAddingServer] = useState<AddServerMethod | null>(() =>
-    addMenuFromIntent && !REMOTE_TUNNEL_OPEN ? 'ssh' : null
-  )
-  // #6264 设备行上点了「重新登录」的那台(经 SSH 走同一套装机流程;已装好的机器上就是只登录)。
-  const [relogin, setRelogin] = useState<{ deviceId: string; address: string } | null>(null)
-  const nameWhenAppears = useNameWhenAppears(devices, rename)
-  const onServerAdded = useCallback((added: AddedServer) => {
-    setAddingServer(null)
-    if (added.deviceId && added.name) nameWhenAppears({ deviceId: added.deviceId, name: added.name })
-  }, [nameWhenAppears])
+  const setup = useDeviceServerSetup(devices, rename)
+  const { canAddServer, addMenuFromIntent, addingServer, setAddingServer, setRelogin } = setup
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<DeviceFilter>('all')
-  // #7199 第二步:正在看哪台设备「能做的事」(设备页里的一个内页:点设备进它的连接应用页)。
-  // #7199 助理主页点了一台设备 = 一进来就是那台的「能做的事」(deviceActionsIntent)。
-  const [actionsFor, setActionsFor] = useState<string | null>(() => consumeDeviceActionsIntent())
-  const actionsReturn = useRef<string | null>(null)
-  useEffect(() => {
-    if (!actionsFor && actionsReturn.current) {
-      const row = document.getElementById(`settings-device-row-${actionsReturn.current}`)
-      row?.querySelector<HTMLElement>('[data-device-permissions]')?.focus()
-      actionsReturn.current = null
-    }
-  }, [actionsFor])
+  const { actionsFor, setActionsFor, actionsReturn } = useDeviceActionsPage()
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const recoveryTarget = useSelect(deviceRecoveryTarget, value => value)
 
@@ -140,33 +121,10 @@ export function DevicesSection({
   const visibleActive = visible.filter(device => !archivedIds.has(device.device_id))
     .sort((a, b) => Number(b.is_current_device === true) - Number(a.is_current_device === true))
   const visibleArchived = visible.filter(device => archivedIds.has(device.device_id))
-  useEffect(() => {
-    if (!recoveryTarget) return
-    if (loading || error) return
-    const target = deviceMachineFor(machines, recoveryTarget)
-    if (!target) {
-      deviceRecoveryTarget.set(null)
-      toast(t('devices.link.deviceGone'), 'info')
-      return
-    }
-    if (actionsFor || filter !== 'all' || query || inspectedEndpoint !== recoveryTarget) {
-      setActionsFor(null)
-      setFilter('all')
-      setQuery('')
-      setInspectedEndpoint(recoveryTarget)
-      return
-    }
-    if (!archiveOpen && archived.some(machine => machine.key === target.key)) {
-      setArchiveOpen(true)
-      return
-    }
-    const row = document.getElementById(`settings-device-row-${recoveryTarget}`)?.querySelector<HTMLButtonElement>('[data-testid="settings-device-summary"]')
-    if (row) {
-      setExpandedId(recoveryTarget)
-      row.focus()
-      deviceRecoveryTarget.set(null)
-    }
-  }, [recoveryTarget, actionsFor, filter, query, machines, inspectedEndpoint, loading, error, archived, archiveOpen, toast, t])
+  useRecoveryTargetFocus({
+    recoveryTarget, actionsFor, filter, query, machines, inspectedEndpoint, loading, error, archived, archiveOpen,
+    setActionsFor, setFilter, setQuery, setInspectedEndpoint, setArchiveOpen, setExpandedId, toast, t,
+  })
   const onlineCount = devices.filter((d) => deviceAcceptsWork(d)).length
   const filterItems = useMemo(() => [
     { value: 'all' as const, label: t('devices.filter.all', { n: devices.length }) },
@@ -207,81 +165,230 @@ export function DevicesSection({
       onUninstall={() => openUninstall(device)}
       onOpenActions={() => { actionsReturn.current = device.device_id; setActionsFor(device.device_id) }}
       signIn={signIns.get(device.device_id) ?? null}
-      sshLink={sshMachines.state === 'unknown' ? 'unknown' : sshMachineIds?.has(device.device_id) ? (linkProblems.has(device.device_id) ? linkProblems.get(device.device_id) : 'checking') : undefined}
+      sshLink={sectionSshLink(device.device_id, sshMachines.state, sshMachineIds, linkProblems)}
       upgradePercent={upgrades.get(device.device_id) ?? null}
       onRetryVersionMatch={() => retryServerVersionMatch(device.device_id)}
       onRestartVersionNow={(version) => restartServerVersionNow(device.device_id, version, serverSupportsConfirmedRestart(device.capabilities))}
-      onRelogin={canAddServer && addressOf(device.device_id)
-        ? () => {
-            setRelogin({ deviceId: device.device_id, address: addressOf(device.device_id)! })
-            setAddingServer('ssh')
-          }
-        : undefined}
+      onRelogin={reloginForDevice(device.device_id, canAddServer, addressOf, setRelogin, setAddingServer)}
     />
   )
 
   return (
     <SettingsPage data-testid={AUTOMATION_TEST_IDS.settingsDevicesPane}>
 
-      {addingServer && (
-        <AddServerPanel
-          key={relogin?.deviceId ?? 'add'}
-          method={addingServer}
-          onMethodChange={setAddingServer}
-          onClose={() => { setAddingServer(null); setRelogin(null) }}
-          onAdded={(added) => { setRelogin(null); onServerAdded(added) }}
-          onUpgrade={billingLinksAvailable() ? onUpgrade : undefined}
-          relogin={relogin ?? undefined}
-        />
-      )}
-
+      {deviceServerSetupPanel(setup, onUpgrade)}
       {error && (
         <SettingsNote tone="danger">
           {t('devices.listFailed')}
           <Button variant="ghost" size="sm" onClick={() => void refresh()} style={{ marginLeft: 'var(--spacing-sm)' }}>{t('devices.retry')}</Button>
         </SettingsNote>
       )}
-
-      {refreshFailure(sshMachines) && (
-        <SettingsNote tone="danger">
-          {t('devices.sshListFailed')}
-          <Button variant="ghost" size="sm" onClick={retryOf(sshMachines)} className="ml-2">{t('devices.retry')}</Button>
-        </SettingsNote>
-      )}
-
+      {deviceSshListError(sshMachines, t)}
       {loading && devices.length === 0 && <SettingsNote>{t('devices.loading')}</SettingsNote>}
 
-      {(showTools || (canAddServer && !addingServer)) && (
-        <div className="gg-device-tools" data-testid="settings-devices-tools">
-          {showTools && <SearchField
-            className="min-w-0 flex-1"
-            value={query}
-            placeholder={t('devices.search')}
-            onChange={(e) => setQuery(e.currentTarget.value)}
-            clearLabel={t('devices.cancel')}
-            onClear={() => setQuery('')}
-            data-testid="settings-devices-search"
-          />}
-          {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
-        </div>
-      )}
+      {deviceSectionTools({ showTools, canAddServer, addingServer, query, setQuery, addMenuFromIntent, setAddingServer, t })}
       {showTools && <SegmentedTabs items={filterItems} value={filter} onChange={setFilter} variant="underline" ariaLabel={t('devices.filter.label')} />}
-      {(visibleActive.length > 0 || visibleArchived.length > 0) && <SettingsGroup>
-        <div className={cn(DEVICE_LIST_CLASS, visibleActive.length === 0 && 'hidden')} role="list">
-          {visibleActive.map(renderRow)}
-        </div>
-        <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={visibleArchived.length} listClassName={DEVICE_LIST_CLASS}>{visibleArchived.map(renderRow)}</DeviceMachineArchive>
-      </SettingsGroup>}
-      {!showTools && !addingServer && <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>}
-
-      {showTools && visible.length === 0 && (
-        <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
-      )}
+      {deviceSectionLists(visibleActive, visibleArchived, archiveOpen, setArchiveOpen, renderRow)}
+      {deviceListEmptyHint(showTools, addingServer, t)}
+      {deviceListNoMatch(showTools, visible.length, t)}
 
       {dialogs}
 
     </SettingsPage>
   )
+}
+
+function useDeviceServerSetup(devices: readonly Device[], rename: (deviceId: string, label: string) => Promise<void>) {
+  const canAddServer = desktopIpc() !== null
+  // 从会话页新建框的「添加一台机器」进来时,直接把「选一种装法」的菜单打开(远程隧道没开放时只有一种,直接展开它)。
+  const [addMenuFromIntent] = useState(() => consumeAddServerIntent() && canAddServer)
+  // 正在用哪种装法添加(同一时间只展开一块)。
+  const [addingServer, setAddingServer] = useState<AddServerMethod | null>(() =>
+    addMenuFromIntent && !REMOTE_TUNNEL_OPEN ? 'ssh' : null
+  )
+  // #6264 设备行上点了「重新登录」的那台(经 SSH 走同一套装机流程;已装好的机器上就是只登录)。
+  const [relogin, setRelogin] = useState<DeviceRelogin | null>(null)
+  const nameWhenAppears = useNameWhenAppears(devices, rename)
+  const onServerAdded = useCallback((added: AddedServer) => {
+    setAddingServer(null)
+    if (added.deviceId && added.name) nameWhenAppears({ deviceId: added.deviceId, name: added.name })
+  }, [nameWhenAppears])
+  return { canAddServer, addMenuFromIntent, addingServer, setAddingServer, relogin, setRelogin, onServerAdded }
+}
+
+function useDeviceActionsPage() {
+  // #7199 第二步:正在看哪台设备「能做的事」(设备页里的一个内页:点设备进它的连接应用页)。
+  // #7199 助理主页点了一台设备 = 一进来就是那台的「能做的事」(deviceActionsIntent)。
+  const [actionsFor, setActionsFor] = useState<string | null>(() => consumeDeviceActionsIntent())
+  const actionsReturn = useRef<string | null>(null)
+  useEffect(() => {
+    if (!actionsFor && actionsReturn.current) {
+      const row = document.getElementById(`settings-device-row-${actionsReturn.current}`)
+      row?.querySelector<HTMLElement>('[data-device-permissions]')?.focus()
+      actionsReturn.current = null
+    }
+  }, [actionsFor])
+  return { actionsFor, setActionsFor, actionsReturn }
+}
+
+function deviceServerSetupPanel(
+  { addingServer, setAddingServer, relogin, setRelogin, onServerAdded }: ReturnType<typeof useDeviceServerSetup>,
+  onUpgrade?: () => void,
+) {
+  return addingServer && (
+    <AddServerPanel
+      key={relogin?.deviceId ?? 'add'}
+      method={addingServer}
+      onMethodChange={setAddingServer}
+      onClose={() => { setAddingServer(null); setRelogin(null) }}
+      onAdded={(added) => { setRelogin(null); onServerAdded(added) }}
+      onUpgrade={billingLinksAvailable() ? onUpgrade : undefined}
+      relogin={relogin ?? undefined}
+    />
+  )
+}
+
+function deviceSshListError(machines: Reading<unknown>, t: TFunction<'settings'>) {
+  return refreshFailure(machines) && (
+    <SettingsNote tone="danger">
+      {t('devices.sshListFailed')}
+      <Button variant="ghost" size="sm" onClick={retryOf(machines)} className="ml-2">{t('devices.retry')}</Button>
+    </SettingsNote>
+  )
+}
+
+function deviceListEmptyHint(showTools: boolean, addingServer: AddServerMethod | null, t: TFunction<'settings'>) {
+  return !showTools && !addingServer && <SettingsNote data-testid="settings-devices-empty">{t('devices.empty.hint')}</SettingsNote>
+}
+
+function deviceListNoMatch(showTools: boolean, count: number, t: TFunction<'settings'>) {
+  return showTools && count === 0 && (
+    <div className="text-[length:var(--font-body)] text-[var(--muted-fg)]" data-testid="settings-devices-no-match">{t('devices.noMatch')}</div>
+  )
+}
+
+function useRecoveryTargetFocus({
+  recoveryTarget, actionsFor, filter, query, machines, inspectedEndpoint, loading, error, archived, archiveOpen,
+  setActionsFor, setFilter, setQuery, setInspectedEndpoint, setArchiveOpen, setExpandedId, toast, t,
+}: {
+  recoveryTarget: string | null
+  actionsFor: string | null
+  filter: DeviceFilter
+  query: string
+  machines: readonly DeviceMachine[]
+  inspectedEndpoint: string | null
+  loading: boolean
+  error: string | null
+  archived: readonly DeviceMachine[]
+  archiveOpen: boolean
+  setActionsFor: (deviceId: string | null) => void
+  setFilter: (filter: DeviceFilter) => void
+  setQuery: (query: string) => void
+  setInspectedEndpoint: (deviceId: string | null) => void
+  setArchiveOpen: (open: boolean) => void
+  setExpandedId: (deviceId: string | null) => void
+  toast: ReturnType<typeof useToast>['toast']
+  t: TFunction<'settings'>
+}): void {
+  useEffect(() => {
+    if (!recoveryTarget) return
+    if (loading || error) return
+    const target = deviceMachineFor(machines, recoveryTarget)
+    if (!target) {
+      deviceRecoveryTarget.set(null)
+      toast(t('devices.link.deviceGone'), 'info')
+      return
+    }
+    if (actionsFor || filter !== 'all' || query || inspectedEndpoint !== recoveryTarget) {
+      setActionsFor(null)
+      setFilter('all')
+      setQuery('')
+      setInspectedEndpoint(recoveryTarget)
+      return
+    }
+    if (!archiveOpen && archived.some(machine => machine.key === target.key)) {
+      setArchiveOpen(true)
+      return
+    }
+    const row = document.getElementById(`settings-device-row-${recoveryTarget}`)?.querySelector<HTMLButtonElement>('[data-testid="settings-device-summary"]')
+    if (row) {
+      setExpandedId(recoveryTarget)
+      row.focus()
+      deviceRecoveryTarget.set(null)
+    }
+  }, [
+    recoveryTarget, actionsFor, filter, query, machines, inspectedEndpoint, loading, error, archived, archiveOpen,
+    setActionsFor, setFilter, setQuery, setInspectedEndpoint, setArchiveOpen, setExpandedId, toast, t,
+  ])
+}
+
+function sectionSshLink(
+  deviceId: string,
+  state: Reading<unknown>['state'],
+  machineIds: ReadonlySet<string> | null,
+  problems: ReadonlyMap<string, SshLinkFailure | null>,
+): SshLinkFailure | 'unknown' | 'checking' | null | undefined {
+  if (state === 'unknown') return 'unknown'
+  if (!machineIds?.has(deviceId)) return undefined
+  return problems.has(deviceId) ? problems.get(deviceId) : 'checking'
+}
+
+function reloginForDevice(
+  deviceId: string,
+  canAddServer: boolean,
+  addressOf: ReturnType<typeof useDeviceRemoval>['addressOf'],
+  setRelogin: (relogin: DeviceRelogin | null) => void,
+  setAddingServer: (method: AddServerMethod | null) => void,
+): (() => void) | undefined {
+  return canAddServer && addressOf(deviceId)
+    ? () => {
+        setRelogin({ deviceId, address: addressOf(deviceId)! })
+        setAddingServer('ssh')
+      }
+    : undefined
+}
+
+function deviceSectionTools({
+  showTools, canAddServer, addingServer, query, setQuery, addMenuFromIntent, setAddingServer, t,
+}: {
+  showTools: boolean
+  canAddServer: boolean
+  addingServer: AddServerMethod | null
+  query: string
+  setQuery: (query: string) => void
+  addMenuFromIntent: boolean
+  setAddingServer: (method: AddServerMethod) => void
+  t: TFunction<'settings'>
+}) {
+  return (showTools || (canAddServer && !addingServer)) && (
+    <div className="gg-device-tools" data-testid="settings-devices-tools">
+      {showTools && <SearchField
+        className="min-w-0 flex-1"
+        value={query}
+        placeholder={t('devices.search')}
+        onChange={(e) => setQuery(e.currentTarget.value)}
+        clearLabel={t('devices.cancel')}
+        onClear={() => setQuery('')}
+        data-testid="settings-devices-search"
+      />}
+      {canAddServer && !addingServer && <AddServerButton defaultOpen={addMenuFromIntent} onPick={setAddingServer} />}
+    </div>
+  )
+}
+
+function deviceSectionLists(
+  active: Device[],
+  archived: Device[],
+  archiveOpen: boolean,
+  setArchiveOpen: (open: boolean) => void,
+  renderRow: (device: Device) => ReactNode,
+) {
+  return (active.length > 0 || archived.length > 0) && <SettingsGroup>
+    <div className={cn(DEVICE_LIST_CLASS, active.length === 0 && 'hidden')} role="list">
+      {active.map(renderRow)}
+    </div>
+    <DeviceMachineArchive expanded={archiveOpen} onExpand={setArchiveOpen} count={archived.length} listClassName={DEVICE_LIST_CLASS}>{archived.map(renderRow)}</DeviceMachineArchive>
+  </SettingsGroup>
 }
 
 function AddServerButton({ onPick, defaultOpen }: {
