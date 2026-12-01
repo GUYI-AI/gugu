@@ -57,6 +57,7 @@ const DISABLED_ROWS = ['session-log-deepseek', 'plugin-package-inventory-deepsee
 
 export const dshSessionBundleDescriptor = {
   injectionMode: 'runtime',
+  skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: {
     envVar: 'DSH_HOME',
     userPath: '.dsh',

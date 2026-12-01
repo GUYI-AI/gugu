@@ -62,12 +62,6 @@ export function retiredToolRefusal(name: string): string | null {
   return now ? `${name} was retired: use ${now}` : null
 }
 
-/** The coordinator's core tools replace occasional contact/group creation within the same budget. */
-export const GUGU_ASSISTANT_LISTED_TOOLS: ReadonlySet<string> = new Set([
-  ...[...GUGU_LISTED_TOOLS].filter(name => name !== 'device_call'),
-  'activity_list', 'activity_context', 'session_stop',
-])
-
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>
 
 /** 目录里的一项。`name` 只是查找键,怎么执行归 `run`:别的来源(扩展)带着自己的路由接进来。 */

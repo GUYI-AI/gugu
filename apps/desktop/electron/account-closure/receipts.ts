@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../src/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureResult, AccountClosureScope } from '../../shared/account-closure'
 
 interface Preparation { epoch: string; ready: boolean }
 export interface DesktopClosureReceiptPorts {

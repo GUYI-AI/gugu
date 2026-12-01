@@ -191,7 +191,7 @@ import {
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../src/lib/tunnelMachines'
+import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-machines'
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import {
   createDeviceRuntimeHostLoop,
@@ -224,6 +224,7 @@ import { TRAFFIC_LIGHT_POSITION } from '@shared/window-chrome-native'
 import { attachAuxWindows, isOwnPage } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import { installAssistantHome } from './assistant-home'
+import { requiredIpcString, requiredSessionpageAgentId, requiredSessionpageFilePath, requiredSessionpageLeg } from './ipc-args'
 import { installProcessAssistantRules } from './assistant-rules-root'
 import { receivePhoneDeviceFile } from './phone-device-file'
 import {
@@ -424,6 +425,7 @@ import {
   setSessionWebSearchBridge,
   setSessionExtensionBridge,
   setSessionLibraryMcpBridge,
+  setSessionLibrarySkillBridge,
   setSessionContextThresholdReader,
 } from './capability-bundle'
 import { mcpService } from './session/main/core/mcp/services/McpService'
@@ -442,8 +444,6 @@ import { platformCredentials } from './session/main/core/integrations/platform-c
 import { connectedCliSkills } from './session/main/core/integrations/cli/cli-integrations'
 import { integrationCredentialStore } from './session/main/core/integrations/integration-credential-store-instance'
 import { applySessionMaterialization } from './session-materialization'
-import { assistantHomeTaskContext } from './sessionpage/assistant-context'
-import { startupDiscovery } from './sessionpage/startup-discovery'
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { isPersonalAssistantAgent, isRetiredAssistant, personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { assistantWorkForAgent } from './sessionpage/assistant-work'
@@ -2455,16 +2455,6 @@ app.on('will-quit', () => { attachmentUploads.dispose(); void nativeFiles.drop()
 // @@@local-runtime-open - Opening a terminal window is strictly local, so it bypasses cloud device commands.
 // The renderer's harness selectors consume this exact main-process reachability decision.
 ipcMain.handle('agent-creation-tools:list', () => listAgentCreationTools())
-function requiredIpcString(value: unknown, field: string): string {
-  if (typeof value !== 'string' || !value.trim()) throw new Error(`${field} is required`)
-  return value.trim()
-}
-
-function requiredSessionpageLeg(value: unknown): 'acp' | 'tui' {
-  if (value === 'acp' || value === 'tui') return value
-  throw new Error('surface must be acp or tui')
-}
-
 // #6264 别的电脑经设备连接打开这台机器上的会话时,壳那几条(device-session-host.ts 的 REMOTE_SHELL_CHANNELS)
 // 问的是这里注册的同一个 handler。Electron 的 ipcMain 不交出已注册的 handler ⇒ 注册时另记一份。
 const remoteShellHandlers = new Map<string, Parameters<typeof ipcMain.handle>[1]>()
@@ -4180,20 +4170,6 @@ ipcMain.handle(SESSION_SHELL_CHANNELS.openFeedback, async (_event, context?: Fee
   sendUiEvent(MAIN_UI_EVENTS.sessionpageOpenFeedback, context ?? {})
   return true
 })
-
-function requiredSessionpageAgentId(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('Agent id 无效，无法解析任务会话')
-  }
-  return value.trim()
-}
-
-function requiredSessionpageFilePath(value: unknown): string {
-  if (typeof value !== 'string' || !value.trim()) {
-    throw new Error('文件路径无效，无法打开任务文件')
-  }
-  return value
-}
 
 async function ensureSessionpageSessionReady(
   sessionId: string,
@@ -6014,13 +5990,11 @@ app.whenReady().then(async () => {
           },
         })
         injectMark('session-bundle-built')
-        const loaded = loadSessionAcpCapabilities(info.providerId, bundle, {
+        const capabilities = loadSessionAcpCapabilities(info.providerId, bundle, {
           cwd: info.cwd,
           lifecycle: info.lifecycle,
           providerSessionId: openedProviderSession(info),
         })
-        const capabilities = info.providerId === 'claude'
-          ? await assistantHomeTaskContext(loaded, info.cwd, resolveGuguHome(process.env)) : loaded
         injectMark('capabilities-loaded')
         await applySessionMaterialization({
           cwd: info.cwd,
@@ -6397,9 +6371,7 @@ app.whenReady().then(async () => {
         },
       }
     }
-    const emdashBoot = emdash.bootEmdashModule(ipcMain, {
-      scheduleDiscovery: (work) => startupDiscovery.schedule(work),
-    })
+    const emdashBoot = emdash.bootEmdashModule(ipcMain)
     sessionHostBoot = emdashBoot
     void emdashBoot.then(() => { desktopClosureBootReady = true; desktopClosureReady.resolve(); deviceRuntimeHost?.notifyAuthChanged(); resumeAccountClosureV2() }, error => desktopClosureReady.reject(error))
     platformCredentialsBoot = emdashBoot.catch(() => undefined)
@@ -6625,6 +6597,8 @@ app.whenReady().then(async () => {
         })
         // 资源库 → MCP:这条任务带上的那几台,经能力包送进去。包建好以后连同留在外面的(让给这一家自己的、
         // 这条腿收不到的、和咕咕自己的撞了的、资源库里已删的)记成这一次的事实,任务的 `/mcp` 面板读它。
+        // #1800 资源库 → 技能:与 App 的技能同一条路(extensionSkills),各家原样挂。
+        setSessionLibrarySkillBridge((sessionId) => emdash.emdashLibrarySkillsForSession(sessionId))
         setSessionLibraryMcpBridge(async (sessionId, selectionFrom) => {
           const picked = await emdash.emdashLibraryMcpForSession(selectionFrom ?? sessionId)
           const servers = picked.servers.map((server) => ({

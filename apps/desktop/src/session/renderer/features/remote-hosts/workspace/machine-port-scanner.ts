@@ -13,9 +13,9 @@ import type { SessionTarget } from '@renderer/lib/session-output-observers';
 export type PortReport = { deviceId: string; sessionId: string; ports: number[]; source: 'terminal' | 'agent' };
 
 /** 同时记着几条终端的尾巴(一条输出流一个探测器);再多就丢最早的那条。 */
-export const MAX_TRACKED_PTYS = 64;
+const MAX_TRACKED_PTYS = 64;
 /** 核实过的「机器 × 端口」记几条;再多就丢最早的(丢了下回见到再核一次)。 */
-export const MAX_VERIFIED_PORTS = 256;
+const MAX_VERIFIED_PORTS = 256;
 
 export function createMachinePortScanner(deps: {
   /** 这个 id(项目 / pty 会话 id)在哪台机器上;null = 本机。 */

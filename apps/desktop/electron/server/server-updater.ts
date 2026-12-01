@@ -23,7 +23,6 @@ export { createServerUpdateStateWriter } from './server-update-state'
 import type { FailureCause, Outcome } from '@gugu/core/shared/serverVersionOutcome'
 import { serverDownloadBase } from './server-download'
 import { downloadServerPackage, DownloadSiteUnreachableError } from './server-package-download'
-export { DownloadSiteUnreachableError } from './server-package-download'
 import { touchVersion, versionManifestUrl } from './server-account-versions'
 import { legacyGuardActive } from './server-startup'
 import { controllerOwnsUpdates, readInstallation } from './server-package-environment.mts'
@@ -37,9 +36,9 @@ const CHECK_INTERVAL_MS = 30 * 60 * 1000
 const FIRST_CHECK_DELAY_MS = 60 * 1000
 const IDLE_POLL_MS = 30 * 1000
 
-export type ServerManifest = { version: string; sha256: string; url: string }
+type ServerManifest = { version: string; sha256: string; url: string }
 
-export function parseManifest(text: string): ServerManifest {
+function parseManifest(text: string): ServerManifest {
   const [version, sha256, url] = text.trim().split(/\s+/)
   if (!isServerVersion(version) || !/^[0-9a-f]{64}$/.test(sha256 ?? '') || !url) throw new Error(`版本清单格式不对:${text.trim()}`)
   return { version, sha256, url }
@@ -72,7 +71,7 @@ export function managedLayout(env: NodeJS.ProcessEnv = process.env): Layout | nu
   return { home, versions, current: path.join(home, 'current'), running: realRunning, version }
 }
 
-export function platformKey(): string {
+function platformKey(): string {
   const os = process.platform === 'darwin' ? 'darwin' : 'linux'
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
   return `${os}-${arch}`
@@ -95,7 +94,7 @@ async function fetchManifest(home: string): Promise<ServerManifest> {
 }
 
 /** 下载站上还没有这一版(清单 404、通道清单还是更旧的版本):发版时 server 包可能比桌面包晚到,这不是「这一版在这台机器上失败」。 */
-export class VersionNotPublishedError extends Error {}
+class VersionNotPublishedError extends Error {}
 
 /**
  * 两份清单都没拿到任何应答(被拒、解析不了、连接超时):这台机器连不上下载站。由这一次真下载来判,❌ 另做联网检测。
@@ -106,7 +105,7 @@ export class VersionNotPublishedError extends Error {}
  * #6264 某一个版本的清单(给账号换到和桌面匹配的那一版用):`<根>/<版本>/<os>-<arch>.txt`。
  * 发版脚本从带上它那一版起才写;更早的版本没有,这时通道清单正好是这一版也认(与 install.sh --version 同一条)。
  */
-export async function fetchVersionManifest(
+async function fetchVersionManifest(
   home: string,
   version: string,
   fetchImpl: (url: string) => Promise<Response> = (url) => egress.fetch(url, { cache: 'no-store' }),
@@ -140,7 +139,7 @@ async function sha256File(file: string): Promise<string> {
  * 下载、校验、解开、试跑,放到 versions/<版本>。已经在那儿就直接返回。
  * `local` = 桌面经 SSH 放进来的包(这台机器上不了网):用它而 ❌ 下载,其余一步不少。
  */
-export async function stageVersion(layout: Pick<Layout, 'versions'>, manifest: ServerManifest, local?: string): Promise<string> {
+async function stageVersion(layout: Pick<Layout, 'versions'>, manifest: ServerManifest, local?: string): Promise<string> {
   const target = path.join(layout.versions, manifest.version)
   const bin = path.join(target, 'bin', 'gugu-server')
   if (fs.existsSync(bin)) return target
@@ -172,7 +171,7 @@ export async function stageVersion(layout: Pick<Layout, 'versions'>, manifest: S
   }
 }
 
-export type ServerUpdaterRuntime = {
+type ServerUpdaterRuntime = {
   isBusy: () => boolean
   versionSwitchActivity?: () => { busy: boolean; busyAgents: number } | undefined
   beforeSwitch?: () => (() => void) | void
@@ -180,12 +179,12 @@ export type ServerUpdaterRuntime = {
   announce?: () => Promise<void>
   shutdown: () => void
 }
-export type ServerUpdaterDeps = ServerUpdaterRuntime & {
+type ServerUpdaterDeps = ServerUpdaterRuntime & {
   log: { info: (message: string, fields?: Record<string, unknown>) => void; warn: (message: string, fields?: Record<string, unknown>) => void }
   lifecycle?: ServerVersionLifecycle | null
   stateWriter?: ServerUpdateStateWriter
 }
-export type ServerUpdater = {
+type ServerUpdater = {
   dispose: () => void
   bindRuntime: (runtime: ServerUpdaterRuntime) => void
   retryWhenIdle: () => boolean

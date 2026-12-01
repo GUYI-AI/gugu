@@ -23,7 +23,7 @@ function describe(spec: SessionInputNotice): Notice['description'] {
 }
 
 /** Lifetime bookkeeping for the existing outlet, shared by composers reading the same resource. */
-export function createSessionInputNotices(outlet: {
+function createSessionInputNotices(outlet: {
   notify: (notice: Notice) => unknown;
   dismiss: (key: string) => void;
   diagnostic: (key: string, reason: unknown) => void;

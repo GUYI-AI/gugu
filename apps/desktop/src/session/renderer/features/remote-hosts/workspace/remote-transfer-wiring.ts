@@ -1,7 +1,6 @@
 // #6264 上传的生产装配:字节按块走那台机器的 `workspace.files.writeChunk`(rpc 按项目所在的机器路由),
 // 「替换吗」用本机文件树拖进来同一个对话框。
 // 判断都在 remote-transfers.ts;这里只接线。每个工作区一份,切走再切回来进度还在。
-import { WORKSPACE_WRITE_FORCE } from '@gugu/session-core/session-record/contract';
 import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
@@ -30,7 +29,7 @@ function joinPath(dir: string, name: string): string {
 }
 
 /** 传输要的三件事,落到那台机器的路由表动词上。 */
-export function machineTransferRpc(deviceId: string, projectId: string, workspaceId: string): TransferRpc {
+function machineTransferRpc(deviceId: string, projectId: string, workspaceId: string): TransferRpc {
   return {
     async listWorkspace(_deviceId, request) {
       const result = await rpcOn(deviceId).files.browseDirectory({ type: 'local', path: request.path ?? '' });
@@ -53,20 +52,6 @@ export function machineTransferRpc(deviceId: string, projectId: string, workspac
     },
     async createWorkspaceEntry(_deviceId, request) {
       const path = joinPath(request.dir, request.name);
-      if (request.kind === 'file') {
-        // 建(或清空)这个文件:整份覆盖写一段空的。人已经点过「替换」(或本来没有同名的)。
-        const result = await rpc.workspace.files.writeChunk(projectId, workspaceId, {
-          path,
-          uploadId: crypto.randomUUID(),
-          offset: 0,
-          data: '',
-          total: 0,
-          final: true,
-          expectedEtag: WORKSPACE_WRITE_FORCE,
-        });
-        if (!result.success) throw machineFailure(result.error);
-        return { path };
-      }
       const result = await rpc.workspace.files.createEntry(projectId, workspaceId, request.dir, request.name, 'folder');
       if (result.success) return { path: result.data.path };
       if (result.error.type === 'exists') return { path };

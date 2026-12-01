@@ -218,7 +218,7 @@ export interface WorkspacePanelAction {
  * not in a menu they have not opened (owner, #5265). A row puts that App here (#7052); on and off, and uninstall, are
  * the Apps page's, where every installed App is listed — neither lives here.
  */
-export const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
+const WorkspacePanelActionList = observer(function WorkspacePanelActionList({
   entries,
 }: {
   entries: WorkspacePanelAction[];
@@ -321,7 +321,7 @@ export function useShortcutTitle() {
 /** 空态清单的一行(别的机器上的会话的工作区空态也用这一行,#6264)。 */
 const ACTION_BOX = 'flex min-h-10 w-full items-center px-2.5 py-2';
 
-export function PaneEmptyStateAction({
+function PaneEmptyStateAction({
   icon,
   label,
   shortcutSettingsKey,

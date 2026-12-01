@@ -11,7 +11,7 @@ import {
   rendererCommandReadyChannel,
   rendererCommandResultChannel,
   type RendererCommandDomain,
-} from '../src/lib/rendererCommandProtocol'
+} from '../shared/renderer-command-protocol'
 import { UI_EVENTS } from '../src/lib/uiEvents'
 import { MAIN_UI_EVENTS } from '../src/lib/mainUiEvents'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'

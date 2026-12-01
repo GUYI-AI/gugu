@@ -56,13 +56,13 @@ vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: ({ schem
   return query;
 } }) }));
 const binding = await import('./app-assistant-binding');
-const { appAssistantStatus, appAssistantOpen, appAssistantAdvanceSetup, appAssistantRename, appAssistantFigure, appAssistantConnect, assistantStatusChanged, assistantCountsChanged, appHostLayerChanged, forgetShownAssistantForTest } = binding;
+const { appAssistantStatus, appAssistantOpen, appAssistantAdvanceSetup, appAssistantRename, appAssistantConnect, assistantStatusChanged, assistantCountsChanged, appHostLayerChanged, forgetShownAssistantForTest } = binding;
 
 const provision = (agent: string, removed: string | null = null) => ({
   agent_user_id: agent, device_id: DEVICE, member_key: 'assistant', phase: 'ready', created_at: '2026-11-01T00:00:00Z', agent: { removed_at: removed },
 });
 const status = (over: Partial<ShownAssistant> = {}): ShownAssistant => ({
-  assistant: 'found', name: 'Dot', avatar: 'data:image/webp;base64,UklGRg==', tint: 83.3, home: { kind: 'this-computer', online: true, label: 'Studio Mac' },
+  assistant: 'found', name: 'Dot', avatar: 'data:image/webp;base64,UklGRg==', home: { kind: 'this-computer', online: true, label: 'Studio Mac' },
   setup: 'connect', preparing: false, cloudAvailable: true, member: null, loadError: null, ownerName: 'Ann', ...over,
 });
 /** As an App reads the window's snapshot: with the panel's numbers and the connect list (none pushed: null), and the name limit. */
@@ -102,7 +102,7 @@ describe('gugu.assistant.status: the snapshot of the person\'s own assistant', (
     expect(read).toEqual({ name: 'main', state: 'ready', status: seen(status()), hostPage: false });
     expect(leaks(read)).toEqual([]);
     // Exactly the fields the built-in view holds and an App needs to pick what to draw.
-    expect(Object.keys((read as { status: object }).status).sort()).toEqual(['assistant', 'avatar', 'cloudAvailable', 'connectors', 'counts', 'home', 'loadError', 'member', 'name', 'nameMax', 'ownerName', 'preparing', 'setup', 'tint']);
+    expect(Object.keys((read as { status: object }).status).sort()).toEqual(['assistant', 'avatar', 'cloudAvailable', 'connectors', 'counts', 'home', 'loadError', 'member', 'name', 'nameMax', 'ownerName', 'preparing', 'setup']);
   });
 
   it('passes unreadable apart from none, and an unknown membership as null, never false', async () => {
@@ -217,7 +217,7 @@ describe('gugu.assistant.open: one of the host\'s own screens, from a closed lis
   it('a check that could not be made is a failure, and nothing opens', async () => {
     const act = vi.fn(async () => undefined);
     state.provisionError = true;
-    await expect(appAssistantOpen(APP, { name: 'main', screen: 'look' }, act)).rejects.toMatchObject({ code: 'failed' });
+    await expect(appAssistantOpen(APP, { name: 'main', screen: 'model' }, act)).rejects.toMatchObject({ code: 'failed' });
     expect(act).not.toHaveBeenCalled();
   });
 });
@@ -313,7 +313,7 @@ describe('an account with no assistant: the first setup can start from the App',
   // What the window would never send for these states, sent anyway: main still keeps it from the App.
   const without = (assistant: (typeof NO_ASSISTANT)[number], over: Partial<ShownAssistant> = {}) =>
     status({ assistant, setup: assistant === 'none' ? 'shell' : null, preparing: false, member: false, ...over });
-  const stripped = (value: ShownAssistant) => ({ ...value, name: null, avatar: null, tint: null, home: null, counts: null, connectors: null, nameMax: 30 });
+  const stripped = (value: ShownAssistant) => ({ ...value, name: null, avatar: null, home: null, counts: null, connectors: null, nameMax: 30 });
 
   it.each(NO_ASSISTANT)('%s, no conversation chosen: status is the snapshot without one — no name, look or home, nothing asked', async (assistant) => {
     state.selectedBy = '';
@@ -469,7 +469,7 @@ describe('counts and the connect list: what the panel and the connect step read,
     expect(await read()).toMatchObject({ status: { counts: null, connectors: null, nameMax: 30 } });
     await push();
     state.selectedBy = '';
-    await show(status({ assistant: 'none', name: null, avatar: null, tint: null, home: null }));
+    await show(status({ assistant: 'none', name: null, avatar: null, home: null }));
     expect(await read()).toMatchObject({ state: 'ready', status: { assistant: 'none', counts: null, connectors: null, nameMax: 30, ownerName: 'Ann' } });
   });
 
@@ -701,120 +701,6 @@ describe('gugu.assistant.rename: the shell\'s own renameAssistant, by the built-
     for (const args of [{ name: 'main' }, { name: 'main', text: 3 }, { name: 'main', text: 'x'.repeat(1001) }, { name: 'main', text: 'Pip', ownerId: OWNER }, { text: 'Pip' }]) {
       await expect(appAssistantRename(APP, args, act)).rejects.toMatchObject({ code: 'invalid' });
     }
-    expect(state.reads).toBe(0);
-    expect(act).not.toHaveBeenCalled();
-  });
-});
-
-describe('gugu.assistant.figure: the assistant moving, drawn by the host over the App\'s page', () => {
-  const WHERE = { x: 24, y: 40, size: 96 };
-  const figure = (value: unknown, act = vi.fn(async (_action: ExtensionHostAction) => undefined)) => appAssistantFigure(APP, { name: 'main', figure: value }, act);
-
-  it('the bound assistant\'s, for the account checked — no id of it reaches the action', async () => {
-    await show();
-    const act = vi.fn(async (_action: ExtensionHostAction) => undefined);
-    await figure(WHERE, act);
-    expect(act).toHaveBeenCalledExactlyOnceWith({ kind: 'assistantFigure', figure: WHERE, ownerId: OWNER, who: 'assistant' });
-  });
-
-  it('with no assistant yet: the setup guide\'s bird, whatever conversation is chosen, as status answers', async () => {
-    state.selectedBy = '';
-    state.provisions = [];
-    await show(status({ assistant: 'none', name: null, avatar: null, home: null, setup: 'shell' }));
-    const act = vi.fn(async (_action: ExtensionHostAction) => undefined);
-    await figure(WHERE, act);
-    expect(act).toHaveBeenCalledExactlyOnceWith({ kind: 'assistantFigure', figure: WHERE, ownerId: OWNER, who: 'draft' });
-  });
-
-  it('the assistant gone while the chat is checked: the bird, never the assistant\'s figure', async () => {
-    await show();
-    state.afterRead = () => {
-      state.afterRead = undefined;
-      void assistantStatusChanged({ ownerId: OWNER, status: status({ assistant: 'none', name: null, avatar: null, home: null, setup: 'shell' }) }, () => {});
-    };
-    const act = vi.fn(async (_action: ExtensionHostAction) => undefined);
-    await figure(WHERE, act);
-    expect(act).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ who: 'draft' }));
-  });
-
-  it('null takes it away with nothing asked', async () => {
-    const act = vi.fn(async (_action: ExtensionHostAction) => undefined);
-    await figure(null, act);
-    expect(act).toHaveBeenCalledExactlyOnceWith({ kind: 'assistantFigure', figure: null, ownerId: null, who: 'assistant' });
-    expect(state.reads).toBe(0);
-  });
-
-  // Owner 11-12「怎么这里多了个鸟?」: the intro asked for its face's place as setup finished, then gave way to the panel and took
-  // it away. The place was still being checked when the null (checked by nothing) was drawn, and was drawn after it: the bird
-  // floated over the 任务 tab for good. The last call wins: a place still being checked when a later call comes is dropped.
-  it('a place still being checked when the page takes the figure away is dropped: the null is the last word', async () => {
-    await show();
-    const acts: ExtensionHostAction[] = [];
-    const act = vi.fn(async (action: ExtensionHostAction) => { acts.push(action); return undefined; });
-    let away: Promise<void> | null = null;
-    state.afterRead = () => {
-      state.afterRead = undefined;
-      away = figure(null, act);
-    };
-    await figure(WHERE, act);
-    await away;
-    expect(acts).toEqual([{ kind: 'assistantFigure', figure: null, ownerId: null, who: 'assistant' }]);
-    // A place asked after the null is drawn as before; and of two places, the later one.
-    acts.length = 0;
-    await figure(WHERE, act);
-    expect(acts).toEqual([{ kind: 'assistantFigure', figure: WHERE, ownerId: OWNER, who: 'assistant' }]);
-    acts.length = 0;
-    const MOVED = { x: 200, y: 300, size: 96 };
-    let moved: Promise<void> | null = null;
-    state.afterRead = () => {
-      state.afterRead = undefined;
-      moved = figure(MOVED, act);
-    };
-    await figure(WHERE, act);
-    await moved;
-    expect(acts).toEqual([{ kind: 'assistantFigure', figure: MOVED, ownerId: OWNER, who: 'assistant' }]);
-  });
-
-  it('refused unbound, not the assistant chat, without assistant:status, disabled, or changed mid-request; failed before the window showed it', async () => {
-    const act = vi.fn(async () => undefined);
-    await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'failed' });
-    await show();
-    state.selectedBy = '';
-    await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'not-found' });
-    state.selectedBy = OWNER;
-    for (const [, set] of NOT_MINE) {
-      Object.assign(state, { provisions: [provision(ASSISTANT)], chatKind: 'dm', members: [OWNER, ASSISTANT] });
-      set();
-      await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'denied' });
-    }
-    Object.assign(state, { provisions: [provision(ASSISTANT)], chatKind: 'dm', members: [OWNER, ASSISTANT] });
-    const all = () => ({ enabled: true, grants: { 'assistant-status': true, 'assistant-open': true, 'assistant-rename': true }, declared: ['unread', 'assistant-status', 'assistant-open', 'assistant-rename'] });
-    for (const set of [() => { state.grants['assistant-status'] = false; }, () => { state.enabled = false; }, () => { state.installed = false; }]) {
-      Object.assign(state, all(), { installed: true });
-      set();
-      await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'denied' });
-    }
-    for (const change of [() => { state.owner = OTHER; }, () => { state.grants['assistant-status'] = false; }, () => { state.handle = 'h2'; }]) {
-      Object.assign(state, all(), { installed: true, owner: OWNER, handle: 'h1' });
-      state.afterRead = change;
-      await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'denied' });
-    }
-    // Another account's window: its snapshot is not this one's, and neither is the bird.
-    Object.assign(state, all(), { installed: true, owner: OWNER, handle: 'h1', afterRead: undefined, provisions: [] });
-    forgetShownAssistantForTest();
-    await show(status({ assistant: 'none', name: null, avatar: null, home: null, setup: 'shell' }), OTHER);
-    state.selectedBy = '';
-    await expect(figure(WHERE, act)).rejects.toMatchObject({ code: 'not-found' });
-    expect(act).not.toHaveBeenCalled();
-  });
-
-  it('takes the binding\'s name and { x, y, size } in range: anything more, or else, is refused before anything is asked', async () => {
-    const act = vi.fn(async () => undefined);
-    for (const value of [{ x: 0, y: 0 }, { x: 0, y: 0, size: 8 }, { x: 0, y: 0, size: 600 }, { x: 0, y: 0, size: 64.5 }, { x: Infinity, y: 0, size: 64 },
-      { x: 0, y: 0, size: 64, avatar: 'data:' }, 'top-left', undefined]) {
-      await expect(appAssistantFigure(APP, value === undefined ? { name: 'main' } : { name: 'main', figure: value }, act)).rejects.toMatchObject({ code: 'invalid' });
-    }
-    await expect(appAssistantFigure(APP, { name: 'main', figure: WHERE, ownerId: OWNER }, act)).rejects.toMatchObject({ code: 'invalid' });
     expect(state.reads).toBe(0);
     expect(act).not.toHaveBeenCalled();
   });

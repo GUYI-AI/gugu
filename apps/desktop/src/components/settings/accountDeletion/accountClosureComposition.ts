@@ -1,4 +1,4 @@
-import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureScope } from '@/platform/accountClosure'
+import type { AccountClosureErrorCode, AccountClosureNative, AccountClosureScope } from '../../../../shared/account-closure'
 import { createAccountClosureLocalCleanup, restoreAccountClosureScope, type AccountClosureJournal, type AccountClosureLocalCleanup, type ClosureCleanupState } from './accountClosureLocalCleanup'
 import { createPhoneAccountClosureFlow, type PhoneAccountClosureActions, type PhoneAccountClosureFlow, type PhoneCloseAcknowledgement } from './phoneAccountClosureFlow'
 

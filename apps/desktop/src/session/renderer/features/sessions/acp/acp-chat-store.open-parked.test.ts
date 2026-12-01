@@ -343,6 +343,31 @@ describe('sender custody uses the ordinary transcript row', () => {
     store.dispose();
   });
 
+  it('a refused sender input or a settled, discardable host row can be let go; nothing else can', async () => {
+    const { store } = storeFor();
+    store.bootstrap();
+    await parked(store);
+    const refused = { id: 'refused-c', sessionId: store.runtimeSessionId, accountId: 'test-owner', deviceId: null,
+      text: 'refused input', createdAt: 5000, queued: false, admission: 'rejected' as const,
+      failure: { code: 'send-failed' as const, message: 'No access' } };
+    const waiting = { ...refused, id: 'waiting-c', admission: undefined, failure: { code: 'send-failed' as const, message: 'connection refused' } };
+    Object.assign(inputState(), { accountId: 'test-owner', valid: () => true, rows: [refused, waiting] });
+    inputsChanged();
+    expect(store.isRejectedInput(refused.id)).toBe(true);
+    expect(store.canDiscardSend(refused.id)).toBe(true);
+    expect(store.canDiscardSend(waiting.id)).toBe(false);
+    expect(store.canDiscardSend('unknown')).toBe(false);
+    const hostRow = (messageId: string, state: PendingRow['state'], discardable: boolean): PendingRow =>
+      ({ seq: 1, messageId, preview: 'x', text: 'x', kind: 'ordinary', discardable, state, failure: state === 'failed' ? 'boom' : null });
+    life.pend(store.runtimeSessionId, 'ready', [hostRow('host-failed', 'failed', true), hostRow('host-unknown', 'unknown', true),
+      hostRow('host-kept', 'failed', false), hostRow('host-queued', 'queued', true)]);
+    expect(store.canDiscardSend('host-failed')).toBe(true);
+    expect(store.canDiscardSend('host-unknown')).toBe(true);
+    expect(store.canDiscardSend('host-kept')).toBe(false);
+    expect(store.canDiscardSend('host-queued')).toBe(false);
+    store.dispose();
+  });
+
   it.each([
     { senderRetained: true, machine: null }, { senderRetained: false, machine: null },
     { senderRetained: true, machine: 'startup-remote' }, { senderRetained: false, machine: 'startup-remote' },

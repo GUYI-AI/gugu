@@ -25,7 +25,7 @@ export function recentToolPanel(ctx: TabViewContext): ViewPanel {
   return { conversation, panel: 'recent-tools' };
 }
 
-export function recentToolOf(entry: TabEntry, ctx: TabViewContext): RecentTool | undefined {
+function recentToolOf(entry: TabEntry, ctx: TabViewContext): RecentTool | undefined {
   if (entry.kind === 'browser') {
     const { session, ephemeral } = entry.state as BrowserState;
     if (ephemeral || !session?.currentUrl || session.currentUrl === BROWSER_DEFAULT_URL || session.isLoading || session.loadError) return;

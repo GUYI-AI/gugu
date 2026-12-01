@@ -117,9 +117,8 @@
   color: var(--ta-fg);
 }
 .assistant-task-chat-window[data-app-panel] .gg-aw-panel-back:hover { background: var(--ta-glass-hover); }
-/* The transcript's fades paint its page color (white strips on the gradient): off here. The messages fade out instead,
+/* The composer's fades paint its page color (white strips on the gradient): off here. The messages fade out instead,
    as the chat column's do — under the header, and before the composer layer (--chat-composer-slot-h, ChatRoot). */
-.assistant-task-chat-window[data-app-panel] [data-chat-root]::before,
 .assistant-task-chat-window[data-app-panel] [data-chat-composer-placement] > :last-child::before,
 .assistant-task-chat-window[data-app-panel] [data-chat-composer-placement] > :last-child > [data-composer-band]::before {
   content: none;

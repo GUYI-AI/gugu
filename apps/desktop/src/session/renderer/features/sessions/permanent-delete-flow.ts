@@ -42,7 +42,7 @@ export type DeleteOnMachine = (
 
 export type PermanentDeletePhase = 'undo' | 'deleting' | 'stopping' | 'done' | 'undone';
 
-export type PermanentDeleteBatchResult = {
+type PermanentDeleteBatchResult = {
   machine: string | null;
   /** 这一批里删掉的、调用方给过的行。 */
   deletedKeys: string[];
@@ -185,7 +185,7 @@ export class UndoCountdown {
   }
 }
 
-export type PermanentDeleteRunOptions = {
+type PermanentDeleteRunOptions = {
   targets: readonly PermanentDeleteTarget[];
   withChildren: boolean;
   deleteOn: DeleteOnMachine;

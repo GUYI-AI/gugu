@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { assistantPanelFailure } from '@/components/assistant/assistant-panel-errors';
 import { useAssistantPanelAccountId } from '@/lib/assistantPanelBridge';
 
-export type ReadFailure = { text: string; tone: 'quiet' | 'danger'; retry: (() => void) | null };
+type ReadFailure = { text: string; tone: 'quiet' | 'danger'; retry: (() => void) | null };
 
 /** A background fetch must not erase the last failure. Clear it only after a
  * successful read; a stalled initial read becomes a failure after 15 seconds. */

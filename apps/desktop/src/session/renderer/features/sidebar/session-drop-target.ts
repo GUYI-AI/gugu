@@ -10,7 +10,7 @@ export type DraggedSessionRef = Extract<DraggedScreenContent, { kind: 'session' 
 /**
  * 收不收:`true` 收;一句话 = 不收,而且要让人看见为什么(会成环、已经挂在这);`false` = 不收也不说(拖到它自己上、不相干的落点)。
  */
-export type DropVerdict = boolean | string;
+type DropVerdict = boolean | string;
 
 /**
  * 挂到 `target` 下面(null = 回到顶层)收不收 —— 侧栏会话行和通讯录 agent 节点都问这一处:

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Eye, EyeOff, Server } from '@/lib/icons'
-import type { ServerSshInstallPrompt } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallPrompt } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'

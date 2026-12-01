@@ -8,9 +8,9 @@
 export type TabDensity = 'full' | 'compact' | 'icon';
 
 /** 宽度 ≤ 这个数就收成 compact:三枚页签挤在 ~500px 的分栏里时正好落在这一档。 */
-export const TAB_COMPACT_MAX_PX = 132;
+const TAB_COMPACT_MAX_PX = 132;
 /** 宽度 ≤ 这个数就只剩图标。 */
-export const TAB_ICON_MAX_PX = 60;
+const TAB_ICON_MAX_PX = 60;
 
 export function tabDensity(widthPx: number, hasIcon: boolean): TabDensity {
   if (widthPx <= 0) return 'full';

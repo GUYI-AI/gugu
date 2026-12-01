@@ -6,7 +6,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, ChevronRight, Circle, X } from '@/lib/icons'
-import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../lib/serverSshInstall'
+import type { ServerSshInstallFailureReason, ServerSshInstallState, ServerSshInstallStep } from '../../../../shared/server-ssh-install'
 import { cn } from '../../../lib/cn'
 import { platform } from '../../../platform'
 import { useAuth } from '../../../store/auth'

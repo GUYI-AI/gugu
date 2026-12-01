@@ -4,7 +4,7 @@ import type { rpc } from '@renderer/lib/ipc'
 import { replica, useReplica } from '@/lib/replica'
 import { Progress } from '@/components/ui/Progress'
 
-export type CliDownloadProgress = Awaited<ReturnType<typeof rpc.integrations.cliLoginProgress>>
+type CliDownloadProgress = Awaited<ReturnType<typeof rpc.integrations.cliLoginProgress>>
 
 /** Each source's reader, as its surface last gave it (a function is no key). */
 const readers = new Map<string, () => Promise<CliDownloadProgress>>()

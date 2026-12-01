@@ -116,8 +116,8 @@ export async function deviceIdForAccount(userId: string, accessToken: string): P
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** 桌面经 SSH 读的两行标记。❌ 改名:桌面那边(electron/server/ssh-install)按字面找它们。 */
-export const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-export const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
+const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
+const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 
 type Out = (line: string) => void
 const defaultOut: Out = (l) => process.stdout.write(`${l}\n`)
@@ -135,7 +135,7 @@ async function readFirstStdinLine(): Promise<string> {
 }
 
 /** 远程隧道暂不开放、交互登录被关掉(install.sh 据此不再补一句「登录没完成」)。 */
-export const LOGIN_EXIT_TUNNEL_CLOSED = 3
+const LOGIN_EXIT_TUNNEL_CLOSED = 3
 
 export async function runServerLogin(out: Out = defaultOut, args: readonly string[] = []): Promise<number> {
   try { assertAccountLayoutReady(serverHome()) }

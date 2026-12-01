@@ -43,6 +43,16 @@ describe('a record turn takes the name the runtime gave it', () => {
       items: [{ ...prompt('S:source:e', 'live-1', digest('e')), _meta: { [HOST_PROMPT_HASH]: digest('e'), guguNativeMessageId: 'uuid-e' } }] } as TranscriptTurn);
     expect(prompts.restore([recordTurn('S:rec-6', [prompt('S:rec-6', 'uuid-e', digest('e'))])]).map(turn => turn.id)).toEqual(['S:source:e']);
   });
+  it('takes the runtime\'s name once it learns the agent\'s id for the prompt, after the same words made the receipt ambiguous', () => {
+    // An ACP v1 agent names the person's message only in its prompt response, at the end of the turn: the record's copy
+    // is read before then, when the receipt alone cannot tell the two same-words turns apart.
+    const prompts = new HostPrompts(undefined, receipts({ [digest('h')]: [link('S:source:h1'), link('S:source:h2')] }));
+    const record = [recordTurn('S:entry-2', [prompt('S:entry-2', 'entry-2', digest('h')), reply('S:entry-2', 'm2')])];
+    expect(prompts.restore(record).map(turn => turn.id)).toEqual(['S:entry-2']);
+    prompts.learn({ id: 'S:source:h2', referenceId: 'source:h2', seq: 1, initiator: 'user',
+      items: [{ ...prompt('S:source:h2', 'live-2', digest('h')), _meta: { [HOST_PROMPT_HASH]: digest('h'), guguNativeMessageId: 'entry-2' } }] } as TranscriptTurn);
+    expect(prompts.restore(record).map(turn => turn.id)).toEqual(['S:source:h2']);
+  });
   it('joins a record turn opened by a prompt sent into the running turn to that turn, the same object while nothing changes', () => {
     const prompts = new HostPrompts(undefined, receipts({ [digest('f')]: [link('S:source:f')], [digest('g')]: [link('S:source:f', false)] }));
     const record = [recordTurn('S:rec-7', [prompt('S:rec-7', 'r7', digest('f')), reply('S:rec-7', 'm7')]),

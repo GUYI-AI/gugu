@@ -60,7 +60,7 @@ export type ModelSwitchPlan =
   | { kind: 'unsupported'; modelId: string; displayName: string }
   | { kind: 'unavailable'; modelId: string };
 
-export interface ModelSwitchInputs {
+interface ModelSwitchInputs {
   /** 用户点中的那一条,**已经由装配分好路**(`composerModelSelection`)。 */
   selection: ComposerModelSelection;
   /** 这条活会话的 ACP 现在报出来的模型清单 —— BYOK「当场换得成」判据。 */

@@ -130,12 +130,11 @@ describe('咕咕的设置页(资料,画在它 App 的面板上)', () => {
     expect(openPage).toHaveBeenCalledWith('tasks')
   })
 
-  it('形象与性格打开它的形象工坊;状态组是壳那份(同一个组件)', async () => {
+  it('状态组是壳那份(同一个组件);形象入口没有了', async () => {
     mine.value = { contact: CONTACT, agentId: 'a1', loading: false, error: null }
     await render(createNode(AssistantSection, { available: [], onOpenSection: vi.fn() }), awake)
     expect(q('status-groups')?.textContent).toBe('小咕')
-    await clickElement(q('settings-assistant-look')!)
-    expect(q('agent-settings-modal')?.getAttribute('data-tab')).toBe('look')
+    expect(q('settings-assistant-look')).toBeNull()
   })
 
   it('它住在人自己的电脑上(非会员):画「住哪」那几组,没有云上的状态组;住云上画状态组', async () => {

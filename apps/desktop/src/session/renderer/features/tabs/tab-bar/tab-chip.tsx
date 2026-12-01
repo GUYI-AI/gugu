@@ -51,7 +51,7 @@ export const TabSlot = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<'div'
   );
 });
 
-export interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
+interface TabChipProps extends Omit<ComponentPropsWithoutRef<'div'>, 'title'> {
   isActive: boolean;
   /**
    * 分屏时哪个面板握着焦点,只靠标题的明暗区分。只有一列的贴条(草稿工作区面板)恒为 true ——

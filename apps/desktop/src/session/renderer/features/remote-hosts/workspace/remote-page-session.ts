@@ -6,9 +6,9 @@
 // 纯逻辑(取根、登记、撤登记注入),单测钉每条分支。
 import { remotePageLoadUrl, remotePagePresentUrl } from '@shared/preview/remote-page-url';
 
-export type RemotePageFailure = 'outside' | 'unavailable';
+type RemotePageFailure = 'outside' | 'unavailable';
 
-export type RemotePageSessionDeps = {
+type RemotePageSessionDeps = {
   /** 这条会话在那台机器上的工作目录。 */
   root: () => Promise<string>;
   /** 登记一份浏览器预览,拿回它的 id;登记不了 ⇒ null。 */

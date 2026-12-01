@@ -16,7 +16,7 @@ import { GenericTabDragPreview, GenericTabItem } from './tab-bar/generic-tab-ite
 
 const UNAVAILABLE_TAB_RESOURCE = Symbol('unavailable-tab-resource');
 
-export type UnavailableTabResource = TabResource & {
+type UnavailableTabResource = TabResource & {
   readonly [UNAVAILABLE_TAB_RESOURCE]: true;
 };
 

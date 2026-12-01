@@ -204,7 +204,7 @@ function TabOverflowMenu({ read, onPick }: { read: () => StripTabEntry[]; onPick
  *    「展开内层栏」按钮(absolute 元素,**不占版面**)。所以那一块最左那条页签条要
  *    `reserveShellRestoreLane` —— ❌ 别所有分栏都留,中间那些左边是聊天栏或拖拽把手,留了就在版面中间开一道洞。
  */
-export const TAB_STRIP_LEADING_PX = 12;
+const TAB_STRIP_LEADING_PX = 12;
 
 /**
  * 页签条窄于这个宽度就挂 `data-strip-narrow`:右端那组控制先让位(编程模式换模型那颗只剩厂商图形,index.css)。
