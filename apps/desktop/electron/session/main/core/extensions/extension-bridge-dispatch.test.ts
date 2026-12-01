@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canonicalPath } from '@gugu/session-core/files';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
 import { sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
@@ -15,6 +16,9 @@ import type { ExtensionHostAction } from '@shared/extensions/host-actions';
 import type { LinkOpenOutcome } from '@shared/extensions/open-link';
 import type { BridgeCaller } from './extension-bridge-types';
 import type { onExtensionProgramNotification } from './extension-programs';
+import type { agentSessionContext } from './extension-agent-context';
+import type { localRootOf } from './app-files';
+import type { sessionMachine } from './app-programs-elsewhere';
 import type { dispatchForApp } from './extension-send';
 
 const APP = 'notebook';
@@ -60,6 +64,9 @@ const hooks = vi.hoisted(() => ({
   send: vi.fn<typeof dispatchForApp>(),
   members: vi.fn(),
   resourceChatOf: vi.fn<() => Promise<string>>(),
+  agentSessionContext: vi.fn<typeof agentSessionContext>(),
+  localRootOf: vi.fn<typeof localRootOf>(),
+  sessionMachine: vi.fn<typeof sessionMachine>(),
   pick: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
@@ -135,6 +142,7 @@ vi.mock('./extensions-root', () => ({
 vi.mock('./app-files', async (load) => ({
   ...await load<typeof import('./app-files')>(),
   resourceChatOf: hooks.resourceChatOf,
+  localRootOf: hooks.localRootOf,
   surfaceChatOf: async () => ({ id: CHAT, name: 'Notes', kind: 'group' }),
   chatMembersOf: hooks.members,
   chatsOf: hooks.chatList,
@@ -176,7 +184,7 @@ vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }))
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
 }));
-vi.mock('./extension-agent-context', () => ({ agentSessionContext: async () => null }));
+vi.mock('./extension-agent-context', () => ({ agentSessionContext: hooks.agentSessionContext }));
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/projects/operations/getProjects', () => ({ getProjects: hooks.projects }));
 vi.mock('./projection-viewer-host', async (load) => ({
@@ -195,7 +203,7 @@ vi.mock('./task-page-host', async (load) => ({
 vi.mock('./machine-verbs', () => ({ machineVerbs: hooks.localMachine }));
 vi.mock('./app-programs-elsewhere', async (load) => ({
   ...await load<typeof import('./app-programs-elsewhere')>(),
-  sessionMachine: async () => null,
+  sessionMachine: hooks.sessionMachine,
   callOnSessionMachine: hooks.remoteMachine,
 }));
 
@@ -239,6 +247,8 @@ beforeEach(() => {
   hooks.send.mockResolvedValue({ cancelled: true });
   hooks.members.mockResolvedValue([member]);
   hooks.resourceChatOf.mockResolvedValue(CHAT);
+  hooks.agentSessionContext.mockResolvedValue(null);
+  hooks.sessionMachine.mockResolvedValue(null);
   hooks.link.mockResolvedValue({ kind: 'opened', target: { kind: 'session', sessionId: SESSION } });
   contents.set(PAGE, makeContents(PAGE, APP, WINDOW));
   contents.set(CHECK_PAGE, makeContents(CHECK_PAGE, APP));
@@ -484,6 +494,54 @@ describe('retargeting an App surface', () => {
       await expect(earlier).rejects.toThrow('That surface binding changed');
     }
     expect(extensionSurfaceBindingForTests(PAGE)).toMatchObject({ tabId: 'new-intent', conversation: CHAT, resourceChat: CHAT });
+  });
+});
+
+describe('workspace details in App context', () => {
+  it('gives a local task its project and agent and reveals the working path after a file grant', async () => {
+    const workspaceRoot = canonicalPath('/workspace/notes');
+    const workspace = sessionWorkspace(SESSION);
+    hooks.agentSessionContext.mockResolvedValue({
+      sessionId: SESSION, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID,
+      workspaceId: 'notebook-copy', workspaceRoot, model: null, modelLabel: null,
+    });
+    await bind(PAGE, { workspace });
+    const facts = { id: workspace, sessionId: SESSION, agentId: `user:${AGENT}`, projectId: IMPLICIT_SESSION_HOME_PROJECT_ID, taskHome: true };
+    const beforeGrant = await call(PAGE, 'getContext');
+    if (!beforeGrant.ok) throw new Error(beforeGrant.message);
+    expect(beforeGrant.value).toMatchObject({ workspace: facts });
+    expect(beforeGrant.value).not.toHaveProperty('workspace.root');
+
+    hooks.capabilities.add('files:read');
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { ...facts, root: workspaceRoot } } });
+  });
+
+  it('gives a remote task the machine roster facts', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    const remote = { agentId: 'user:remote-agent', projectId: 'remote-project', deviceId: 'remote-device', deviceLabel: 'Notebook server' };
+    hooks.sessionMachine.mockResolvedValue(remote);
+    await bind(PAGE, { workspace });
+
+    expect(await call(PAGE, 'getContext')).toMatchObject({
+      ok: true, value: { workspace: { id: workspace, sessionId: SESSION, ...remote } },
+    });
+    expect(hooks.agentSessionContext).not.toHaveBeenCalled();
+  });
+
+  it('uses a project root for a project file once the page can read that workspace', async () => {
+    const workspace = 'project:notebook-project';
+    const workspaceRoot = canonicalPath('/workspace/project-files');
+    hooks.localRootOf.mockResolvedValue({ workspaceRoot, projectId: 'notebook-project', workspaceId: null });
+    await bind(PAGE, { workspace, filePath: 'notes.md' });
+
+    expect(await call(PAGE, 'getContext')).toMatchObject({ ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project' } } });
+    expect(hooks.localRootOf).not.toHaveBeenCalled();
+
+    hooks.capabilities.add('files:write');
+    expect(await call(PAGE, 'getContext')).toMatchObject({
+      ok: true, value: { workspace: { id: workspace, projectId: 'notebook-project', root: workspaceRoot } },
+    });
+    expect(hooks.localRootOf).toHaveBeenCalledWith({ workspace });
   });
 });
 
