@@ -69,6 +69,7 @@ import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/extensions/app-files';
 export { extensionPresentation, setExtensionBridgeHost, type ExtensionBridgeHost } from './extension-bridge-host';
 import type { BridgeCaller, SurfaceBinding } from './extension-bridge-types';
+import { bindingDispatchHandlers } from './extension-bridge-bindings';
 export type { BridgeCaller } from './extension-bridge-types';
 
 /**
@@ -1790,7 +1791,21 @@ async function selectionTarget(page: SurfaceBinding, ref: AppFileRef, version?: 
   return { conversation, file };
 }
 
-async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
+type DispatchHandler = (caller: BridgeCaller, args: Record<string, unknown>) => Promise<unknown>;
+
+const dispatchHandlers: Partial<Record<ExtensionBridgeMethod, DispatchHandler>> = {
+  ...bindingDispatchHandlers({
+    thePage,
+    setPanel: (page, collapsed) => deliver(page, { kind: 'conversationPanel', collapsed }),
+    watchSchedules,
+  }),
+};
+
+function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
+  return dispatchHandlers[method]?.(caller, args) ?? dispatchRemaining(caller, method, args);
+}
+
+async function dispatchRemaining(caller: BridgeCaller, method: ExtensionBridgeMethod, args: Record<string, unknown>): Promise<unknown> {
   if (method.startsWith('projectionMedia')) {
     const { extensionProjectionViewers } = await import('./projection-viewer-host');
     if (method === 'projectionMediaOpen') return await extensionProjectionViewers.acquire(caller, args.sourceId);
@@ -2015,42 +2030,6 @@ async function dispatch(caller: BridgeCaller, method: ExtensionBridgeMethod, arg
       );
     }
 
-    case 'bindingsGet': {
-      const { appUnreadBinding } = await import('./app-unread-bindings');
-      return await appUnreadBinding(caller.extensionId, args);
-    }
-    case 'bindingsList':
-    case 'bindingsRead': {
-      // The person's grant (#1927): an agent working the page (`app_check`) is not that account, and reads nothing of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reads none of it'), { code: 'denied' });
-      const { appBindingList, appBindingRead } = await import('./app-unread-bindings');
-      return await (method === 'bindingsList' ? appBindingList : appBindingRead)(caller.extensionId, args);
-    }
-    case 'bindingsSurface':
-    case 'bindingsSurfacePanel': {
-      // #1925 As its files (#1927): the binding is the person's, so a page an agent works hears nothing of it.
-      const page = thePage(caller);
-      if (page.operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works hears none of it'), { code: 'denied' });
-      const { appBindingSurface, setBindingSurfacePanel } = await import('./app-unread-bindings');
-      if (method === 'bindingsSurface') {
-        return await appBindingSurface(caller.extensionId, page, args);
-      }
-      return await setBindingSurfacePanel(caller.extensionId, page, args, async (collapsed) => {
-        await deliver(page, { kind: 'conversationPanel', collapsed });
-      });
-    }
-    case 'bindingsSchedules':
-    case 'bindingsSchedulesWatch':
-    case 'bindingsScheduleControl': {
-      // #1928 The person's own agent, by the person's grant: an agent working the page (`app_check`) reaches none of it.
-      if (thePage(caller).operator.kind !== 'person') throw Object.assign(new Error('A binding is the person\'s: a page an agent works reaches none of its agent\'s schedules'), { code: 'denied' });
-      if (method === 'bindingsSchedulesWatch') {
-        await watchSchedules(caller, args);
-        return undefined;
-      }
-      const { appBoundSchedules, appBoundScheduleControl } = await import('./app-bound-schedules');
-      return await (method === 'bindingsSchedules' ? appBoundSchedules : appBoundScheduleControl)(caller.extensionId, args);
-    }
     // 64 Answered where the page is drawn (the preload tells its host, extension-bridge-preload.ts): nothing to do here.
     case 'ready':
       return undefined;
