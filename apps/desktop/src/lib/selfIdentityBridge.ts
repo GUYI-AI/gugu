@@ -7,21 +7,21 @@
 //
 // 只送三格:canonical user id(与信封 `from_id` 的 `user:<id>` 比对)、昵称、咕咕号。❌ 不送 token、邮箱。
 
-export interface SelfIdentitySnapshot {
+interface SelfIdentitySnapshot {
   userId: string
   displayName: string | null
   guguNumber: number | null
   accountKind?: 'personal' | 'team_member' | 'team_login_anchor' | 'unknown'
 }
 
-export interface SelfIdentityBridge {
+interface SelfIdentityBridge {
   getSnapshot(): SelfIdentitySnapshot | null
   subscribe(listener: () => void): () => void
 }
 
-export const SELF_IDENTITY_BRIDGE_KEY = '__GUGU_SELF_IDENTITY__' as const
+const SELF_IDENTITY_BRIDGE_KEY = '__GUGU_SELF_IDENTITY__' as const
 
-export type SelfIdentityBridgeWindow = Window & {
+type SelfIdentityBridgeWindow = Window & {
   [SELF_IDENTITY_BRIDGE_KEY]?: SelfIdentityBridge
 }
 

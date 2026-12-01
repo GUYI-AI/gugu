@@ -3,7 +3,7 @@ import { parseOAuthCallback } from '../../shared/oauth-callback'
 import { MAIN_PKCE_STORAGE_KEY, OAUTH_PENDING_STORAGE_KEY } from '../../shared/auth-storage-keys'
 import { isOAuthAttemptId, oauthAttemptRedirect, readOAuthAttempt } from '../../shared/oauth-attempt'
 
-export const GOOGLE_LOGIN_TIMEOUT_MS = 5 * 60_000
+const GOOGLE_LOGIN_TIMEOUT_MS = 5 * 60_000
 export type GoogleLoginFailure = 'cancelled' | 'timeout' | 'invalidCallback' | 'invalidCode' | 'provider' | 'browser' | 'exchange' | 'storage' | 'callbackUnavailable'
 export type GoogleLoginState = {
   phase: 'idle' | 'restoring' | 'authorizing' | 'exchanging' | 'accepting' | 'succeeded' | 'failed'
@@ -11,7 +11,7 @@ export type GoogleLoginState = {
   notice?: 'staleCallback'
   busy: boolean
 }
-export interface GoogleLoginDeps {
+interface GoogleLoginDeps {
   storage: { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; removeItem(key: string): Promise<void> }
   redirectTo: string
   signIn: (redirectTo: string) => Promise<{ data: { url: string | null }; error: unknown }>

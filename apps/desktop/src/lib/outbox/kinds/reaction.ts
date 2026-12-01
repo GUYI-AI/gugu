@@ -5,10 +5,10 @@ import { outbox, type OutboxKind } from '..'
 import { invalidateReactions, persistMessagePatches } from '../../chatMessageRevalidation'
 
 /** What the person wants their reaction to be, not a toggle: a double tap merges into one write of the last wish. */
-export type ReactionWish = { chatId: string; messageId: string; userId: string; emoji: string; on: boolean }
+type ReactionWish = { chatId: string; messageId: string; userId: string; emoji: string; on: boolean }
 const REACTION = 'reaction'
 
-export function reactionOutboxKind(onAck: (wish: ReactionWish) => void): OutboxKind<ReactionWish> {
+function reactionOutboxKind(onAck: (wish: ReactionWish) => void): OutboxKind<ReactionWish> {
   return {
     name: REACTION,
     lane: (wish) => `reaction:${wish.messageId}`,
@@ -44,7 +44,7 @@ export function registerReactions(onAck: (wish: ReactionWish) => void): () => vo
 }
 
 /** The groups as the wish shows them until the confirmed counts are read back. */
-export function wishedReactions(groups: readonly ReactionGroup[], emoji: string, on: boolean): ReactionGroup[] {
+function wishedReactions(groups: readonly ReactionGroup[], emoji: string, on: boolean): ReactionGroup[] {
   const group = groups.find((row) => row.emoji === emoji)
   if (on) {
     if (group?.my_reaction) return [...groups]

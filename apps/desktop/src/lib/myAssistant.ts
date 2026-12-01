@@ -8,7 +8,7 @@ import { useAuth } from '../store/auth'
 import type { ContactsLoadStatus } from '../store/contactsContext'
 
 /** 这个人的个人助理是谁(助理 App 在账号上绑定的 agent,`my_app_agent`);`provisionDeviceId` = 它现在住的那台;`agentId: null` = 读到了、还没有。 */
-export type MyAssistant = { agentId: string | null; provisionDeviceId: string | null }
+type MyAssistant = { agentId: string | null; provisionDeviceId: string | null }
 
 const log = rendererLogger('assistant/identity')
 

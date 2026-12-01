@@ -10,7 +10,7 @@ const shareLog = rendererLogger('contacts/share-agent')
 // 已有完整小群直接复用;好友拒绝过的只回 rejected,不重发。
 // ❌ 回到 get_or_create_agent_channel:它建 agent 当群主的群,#2051 起必撞「exactly 1 human owner」。
 
-export type AgentShareOutcome =
+type AgentShareOutcome =
   | { friendUserId: string; status: 'pending' | 'rejected' }
   | { friendUserId: string; status: 'already_member'; chatId: string; name: string }
   | { friendUserId: string; status: 'failed'; error: unknown }
@@ -50,7 +50,7 @@ export function shareAgentWithFriends(
 
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-export interface AgentShareReport {
+interface AgentShareReport {
   /** 成了的那几句(已发邀请 / 已在小群里),按条给提示。 */
   done: string[]
   /** 没成的那一句;全成了为 null。 */

@@ -71,7 +71,7 @@ export async function changeSystemPermission(permission: SystemPermission, state
   return platform.openSystemPermissionSettings(permission)
 }
 
-export type SystemPermissionStates = Partial<Record<SystemPermission, SystemPermissionState>>
+type SystemPermissionStates = Partial<Record<SystemPermission, SystemPermissionState>>
 
 const permissionLog = rendererLogger('system-permissions')
 

@@ -347,8 +347,6 @@ function seedFromLocal(key: QueryKey): void {
 
 const SNAPSHOT_PREFIX = 'gugu.readModel.v1:'
 const SNAPSHOT_MAX_AGE_MS = 30 * 24 * 3600_000
-/** What each snapshot block (an account's, the device's) may hold at most: the sum of its models' maxBytes × maxEntries. */
-export const SNAPSHOT_BUDGET_BYTES = 64 * 1024
 
 const replicaLog = rendererLogger('replica')
 

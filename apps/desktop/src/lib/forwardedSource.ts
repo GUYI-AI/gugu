@@ -5,7 +5,7 @@
 import { chatDb } from './supabase'
 import { replica } from './replica'
 
-export type ForwardedSource = { chatId: string; kind: string; name: string | null }
+type ForwardedSource = { chatId: string; kind: string; name: string | null }
 
 async function readForwardedSource(messageId: string): Promise<ForwardedSource | null> {
   const { data, error } = await chatDb.rpc('forwarded_source', { p_message_id: messageId })

@@ -275,7 +275,7 @@ async function enrichAgentMetadata(users: ContactUser[], currentUserId: string):
 // 按群号加群的可穷举结局。RPC 抛的是稳定 ASCII 标识(❌ 不是给人看的话),UI 据此选自己的文案。
 const JOIN_BY_ID_REFUSALS = ['group_self_serve_closed', 'group_invite_only', 'group_not_found'] as const
 export type JoinGroupByIdRefusal = typeof JOIN_BY_ID_REFUSALS[number]
-export type JoinGroupByIdOutcome =
+type JoinGroupByIdOutcome =
   | PublicGroupJoinResult
   | { status: 'refused'; reason: JoinGroupByIdRefusal }
 

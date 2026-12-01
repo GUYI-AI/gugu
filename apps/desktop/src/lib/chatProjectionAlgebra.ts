@@ -37,7 +37,7 @@ const FAMILY_SET: ReadonlySet<string> = new Set(ENTITY_FAMILIES)
  * 请求大小与键数无关 ⇒ 上界 ∞,分批只会把同一发打两遍。
  * ⇒ 一波的发数 = `Σ ⌈键/K_族⌉`,批间并行 ⇒ **仍是一波**;有界批只放大发数,不放大串行深度。
  */
-export const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
+const FAMILY_BATCH_KEYS: Readonly<Record<EntityFamily, number>> = {
   chat: IN_FILTER_CHUNK,
   membership: IN_FILTER_CHUNK,
   identity: IN_FILTER_CHUNK,
@@ -172,7 +172,7 @@ export function joinCell(current: Cell | undefined, incoming: Cell): Cell {
 }
 
 /** 该键是否已新鲜到足以覆盖 revision r —— 已新鲜就**一发都不打**(spec I3 的「重放免费」)。 */
-export function isFresh(cache: ProjectionCache, key: EntityKey, revision: string): boolean {
+function isFresh(cache: ProjectionCache, key: EntityKey, revision: string): boolean {
   const cell = cache.get(key)
   return !!cell && compareStamp(cell.stamp, revision) >= 0
 }
@@ -195,7 +195,7 @@ export type ProjectionOperation = {
  * ❌ 不把 payload 当第二份业务真相(spec「投影是什么」)。
  * 未知 event 响亮失败 —— 静默忽略会让收敛证明的前提悄悄失效。
  */
-export function operationKeys(operation: ProjectionOperation): EntityKey[] {
+function operationKeys(operation: ProjectionOperation): EntityKey[] {
   const { event, chatId, entityId } = operation
   const chatKeys = (): EntityKey[] => {
     if (!chatId) throw new Error(`${event} revision requires chat_id`)
@@ -481,7 +481,7 @@ export function compareListRows(left: ChatItem, right: ChatItem): number {
 }
 
 /** One conversation's list row, or null when it is not in the list (not published, deleted, peer not resolved yet). */
-export function assembleChat(source: AssembleSource, viewerId: string, chatId: string): ChatItem | null {
+function assembleChat(source: AssembleSource, viewerId: string, chatId: string): ChatItem | null {
   const chat = source.value<ChatValue>('chat', chatId)
   if (!chat) return null
   if (chat.status !== 'active' && chat.status !== 'stopped' && chat.status !== 'paused') return null

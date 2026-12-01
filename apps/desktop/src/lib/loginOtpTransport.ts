@@ -35,7 +35,7 @@ export function runLoginOtpRequest<T>(email: string, work: (metadata: LoginOtpMe
 }
 
 /** An HTTP-date is on the backend's clock. */
-export function retryAfterSeconds(value: string | null, now = serverNow()): number | undefined {
+function retryAfterSeconds(value: string | null, now = serverNow()): number | undefined {
   if (!value?.trim()) return undefined
   const seconds = /^\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value) : (Date.parse(value) - now) / 1000
   return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : undefined

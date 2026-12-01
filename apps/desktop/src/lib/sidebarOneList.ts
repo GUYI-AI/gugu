@@ -22,7 +22,7 @@ import { readArchivedGroups, subscribeArchivedGroups } from './archivedGroupsRea
 /** 界面减法 #53: a row's avatar in the one list, in its 52px square (6px around it) on the rail and open alike. */
 export const ONE_LIST_AVATAR_PX = 40
 
-export type AgentHomes = {
+type AgentHomes = {
   /**
    * Agents created in a group the list holds (an ordinary group or a project group, or one of its topics) whose top-level
    * task is outside every project. A group that is gone (dissolved, left) is no home: its agents get their own row.
@@ -45,7 +45,7 @@ export type AgentHomes = {
  * (`AgentTaskHomes.bornIn`) in one of its groups, or in a topic of one (a topic is not a home of its own; it belongs to its
  * group). One task born nowhere, or in a group the list does not hold, keeps the agent's own row.
  */
-export function agentsInGroups(
+function agentsInGroups(
   chats: readonly Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>[],
   bornIn: ReadonlyMap<string, ReadonlySet<string | null>>,
   gone: ReadonlySet<string>,
@@ -66,13 +66,13 @@ export function agentsInGroups(
  * nothing in hand: nothing can be matched yet, so meanwhile a machine's own projects count (a task workspace never does)
  * rather than list their agents as standalone rows only to move them away (as the sidebar holds those sessions back).
  */
-export type ProjectReading = {
+type ProjectReading = {
   readonly firstRead: boolean
   readonly accountProject: (deviceId: string, localProjectId: string) => boolean
 }
 
 /** The account project list read as a ProjectReading (each binding is a machine's local project in that project). */
-export function accountProjectReading(list: readonly Pick<AccountProject, 'bindings'>[], firstRead: boolean): ProjectReading {
+function accountProjectReading(list: readonly Pick<AccountProject, 'bindings'>[], firstRead: boolean): ProjectReading {
   const bound = new Set(list.flatMap((project) => project.bindings.map((binding) => `${binding.deviceId}\u0000${binding.localProjectId}`)))
   return { firstRead, accountProject: (deviceId, localProjectId) => bound.has(`${deviceId}\u0000${localProjectId}`) }
 }
@@ -81,7 +81,7 @@ export function accountProjectReading(list: readonly Pick<AccountProject, 'bindi
  * A session is in a project when its machine's local project is a project (ProjectReading). A fork with a listed
  * parent is nested. A fork whose parent is archived or unread keeps a row until its parent is listed.
  */
-export type AgentTaskHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelTask' | 'onlyForks'> & {
+type AgentTaskHomes = Pick<AgentHomes, 'inProjects' | 'withTopLevelTask' | 'onlyForks'> & {
   /**
    * #2599 For each agent with a top-level task outside every project: the conversations those tasks were created from
    * (null = one was created from no conversation, or by a host that does not say).
@@ -125,7 +125,7 @@ export function agentTaskHomes(
  * The one place an owned agent earns a row of its own: it lives in no group and no project and it is not only a fork,
  * or the user pinned it to the sidebar (固定到左侧栏), which keeps its row although it lives elsewhere.
  */
-export function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
+function agentHasOwnRow(agentId: string, homes: AgentHomes): boolean {
   return homes.pinned.has(agentId) || (!homes.inGroups.has(agentId) && !homes.inProjects.has(agentId) && !homes.onlyForks.has(agentId))
 }
 
@@ -256,7 +256,7 @@ export const isOneListProjectLine = (row: object): row is OneListProjectLine => 
  * `archivedGroups` = the groups the chat list has read as archived (lib/archivedGroupsRead): a dissolved project leaves
  * the chat list before the account list reads the dissolve, and is no row in between (nor if that read fails).
  */
-export function oneListProjectLines(
+function oneListProjectLines(
   projects: readonly Pick<AccountProject, 'chatId' | 'archived' | 'activeAt'>[],
   chats: readonly Pick<ChatItem, 'id' | 'kind'>[],
   archivedGroups: ReadonlySet<string>,
@@ -322,7 +322,7 @@ export function useOneListProjectLines(enabled: boolean, chats: readonly ChatIte
  * They are drawn as conversation rows but come after every conversation row, in this order, whatever their times say:
  * the sample's times are written into it, so sorting by them would pin it to the top for everyone.
  */
-export type OneListTailRow =
+type OneListTailRow =
   | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
   | { readonly kind: 'sample' }
 

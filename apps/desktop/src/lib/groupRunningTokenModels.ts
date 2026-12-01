@@ -39,7 +39,7 @@ export function groupRunningTokens(input: {
  * order, after. Only speaking reorders: a tool call (presence) would make the bar jump. The person's own agents come first
  * among equals.
  */
-export function selectGroupRunningAgents<T extends { id: string }>(input: {
+function selectGroupRunningAgents<T extends { id: string }>(input: {
   agents: readonly T[]
   statuses: Readonly<Record<string, AgentDisplayStatus>>
   identities: Readonly<Record<string, Pick<DisplayIdentity, 'owner_user_id'> | undefined>>
