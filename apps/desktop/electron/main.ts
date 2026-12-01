@@ -76,13 +76,14 @@ import {
   systemPreferences,
   webContents
 } from 'electron'
-import { listAgents, listDevices, listReapedAgents, resolveMachineHardwareId, type DeviceTableClient, type RuntimeAuthProvider } from '@gugu/core'
+import { listAgents, listReapedAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
 import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
 import { askForCapability } from './device-actions/capability-ask'
 import { createDeviceActionsRuntime, nativeComponentsDir, type DeviceActionsRuntime } from './device-actions/runtime'
 import { createScreenCapture } from './device-actions/screen-capture'
 import { applyNativeThemePreference } from './native-appearance'
-import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
+import '@gugu/core/cloud/deviceActionCaller' // load order only: used by ./cross-machine-host
+import type { DeviceActionCaller } from '@gugu/core/cloud/deviceActionCaller'
 import {
   createLogger,
   currentLogFile,
@@ -210,7 +211,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
-import { cloudComputerBaseUrl, createCloudComputerClient, isCloudComputerNotOpen, wakeCloudComputerUntilOnline } from '@gugu/core/cloud/cloudComputer'
+import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import type { SessionMessage } from '@shared/core/sessions/sessions'
@@ -484,11 +485,12 @@ import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-hos
 import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
 import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
-import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
+import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
 import type { SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
-import { CrossMachineError, createCrossMachineSessions, type CrossMachineSessions } from './cross-machine-sessions'
+import { CrossMachineError, type CrossMachineSessions } from './cross-machine-sessions'
+import { sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
 import { createActivitySummaryQuery } from './activity-summary-query'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
 import { guguKeyDir } from './server/ssh-key-install'
@@ -2655,52 +2657,14 @@ let localSessionActionDispatcher: ((
   action: unknown,
   signal: AbortSignal,
 ) => Promise<unknown>) | null = null
-let crossMachineSessions: CrossMachineSessions | null = null
 let crossMachineRequester: ReturnType<typeof createDeviceRpcRequester> | null = null
-let deviceActionCallerInstance: DeviceActionCaller | null = null
 
-/**
- * Agent native actions stay on this computer; other devices are discovery-only.
- * Local calls go directly to this host. Receiver-side rejection also protects against remote RPC bypasses.
- */
+// Agent native actions, built on first use and kept: ./cross-machine-host.
 function deviceActionCaller(): DeviceActionCaller {
-  if (deviceActionCallerInstance) return deviceActionCallerInstance
-  const machines = crossMachine()
-  const caller = createDeviceActionCaller({
-    listDevices: async () => {
-      const auth = await desktopAuthProvider().getAuth()
-      if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕')
-      const thisId = await localDeviceId()
-      // Native discovery needs every endpoint's full action manifest; the UI device list carries summaries only.
-      // Physical machine grouping is shared with the UI by createDeviceActionCaller.
-      const { data, error } = await makeIdentityClient(auth.accessToken)
-        .from('gugu_devices')
-        .select('device_id, machine_id, label, platform, status, last_seen_at, capabilities')
-        .eq('user_id', auth.userId)
-      if (error) throw new Error(`list devices failed: ${error.message}`)
-      return ((data ?? []) as Array<{ device_id: string; machine_id: string | null; label: string | null; platform: string | null; status: string; last_seen_at: string | null; capabilities: Record<string, unknown> | null }>)
-        .map((d) => ({
-          device_id: d.device_id,
-          machine_id: d.machine_id,
-          label: d.label ?? d.device_id,
-          platform: d.platform,
-          online: d.status === 'online',
-          last_seen_at: d.last_seen_at,
-          host_kind: d.capabilities?.host_kind,
-          actions: d.capabilities?.actions,
-          this_machine: d.device_id === thisId,
-        }))
-    },
-    rpc: async (deviceId, type, payload, options) => {
-      if (await machines.isThisDevice(deviceId)) return deviceActionsRuntime().callLocal(type, payload)
-      if (!crossMachineRequester) throw new Error('device RPC requester is not ready')
-      return crossMachineRequester.call(deviceId, type, payload, options)
-    },
+  return sharedDeviceActionCaller({
+    crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime,
+    crossMachineRequester: () => crossMachineRequester,
   })
-  deviceActionsRuntime().setLocalEventSink((payload) => {
-    void localDeviceId().then((id) => { if (id) caller.onEvent(id, payload) }, () => undefined)
-  })
-  return (deviceActionCallerInstance = caller)
 }
 
 function requireAuth(): Promise<RuntimeAuth> { return mainAccount.requireAuth() }
@@ -2715,87 +2679,14 @@ async function linkReaches(deviceId: string): Promise<boolean> {
   return !!(store && findSshMachine(store.list(), deviceId, (await requireAuth()).userId)) || !!tunnelMachines?.linkMachine(deviceId)
 }
 
-/** 跨机器的发起方,第一次用到时才装。通道与渲染层同一条规矩:这台桌面用 SSH 装上的机器走 SSH,其余走咕咕云。 */
+// The cross-machine requester and sessions, built on first use and kept: ./cross-machine-host.
 function crossMachine(): CrossMachineSessions {
-  if (crossMachineSessions) return crossMachineSessions
-  const requester = createDeviceRpcRequester({
-    userId: async () => (await requireAuth()).userId,
-    openPipe: async (deviceId, handlers) => (sshLinks && await linkReaches(deviceId)
-      ? openSshDeviceRpcPipe(sshLinks, deviceId, handlers)
-      : openCloudDeviceRpcPipe({ supabase, deviceId, userId: async () => (await requireAuth()).userId, ...handlers })),
-    // #7199 第二步:设备推回来的「还在跑」与结果。「收到」之后管道本来就留着(只有超时且没有在途请求才拆),
-    // 拆了也无妨:重发同一个 call_id 会重开管道,设备每 5 秒重推结果。
-    onEvent: (deviceId, payload) => {
-      // #1607 node 5: a picture of an App projection this computer watches there.
-      if (emdashBridge?.projectionRemoteEvent(deviceId, payload)) return
-      deviceActionCallerInstance?.onEvent(deviceId, payload)
-    },
+  return sharedCrossMachineSessions({
+    requireAuth, linkReaches, localDeviceId, loadEmdashBridge, cloudComputerClient,
+    sshLinks: () => sshLinks,
+    emdashBridge: () => emdashBridge,
+    setCrossMachineRequester: (requester) => { crossMachineRequester = requester },
   })
-  crossMachineRequester = requester
-  app.on('will-quit', () => requester.closeAll())
-  return (crossMachineSessions = createCrossMachineSessions({
-    thisDeviceId: async () => {
-      const id = await localDeviceId()
-      if (!id) throw new Error('this machine is not registered as a 咕咕 device yet')
-      return id
-    },
-    listDevices: async () => {
-      const auth = await requireAuth()
-      return listDevices(makeIdentityClient(auth.accessToken) as unknown as DeviceTableClient, auth.userId, { includePhones: true })
-    },
-    lookupAgents: async ({ userIds, numbers }) => {
-      const auth = await requireAuth()
-      const query = (column: 'id' | 'gugu_number', values: Array<string | number>) => makeIdentityClient(auth.accessToken)
-        .from('users').select('id, device_id, gugu_number')
-        .is('removed_at', null).eq('type', 'agent').eq('owner_user_id', auth.userId).in(column, values)
-      const results = await Promise.all([userIds.length ? query('id', userIds) : null, numbers.length ? query('gugu_number', numbers) : null])
-      return results.flatMap((result) => {
-        if (result?.error) throw new Error(`agent identity lookup failed: ${result.error.message}`)
-        return ((result?.data ?? []) as Array<{ id: string; device_id: string | null; gugu_number: number | null }>)
-          .map((row) => ({ userId: row.id, deviceId: row.device_id ?? null, guguNumber: row.gugu_number ?? null }))
-      })
-    },
-    requester,
-    outbound: async (action) => {
-      const bridge = loadEmdashBridge()
-      if (!bridge) throw new Error('Project registry is unavailable')
-      await bridge.assertOutboundProjectIds(action)
-    },
-    // #7199 云电脑管家:地址同渲染层(开发实例的 GUGU_CLOUD_COMPUTER_URL,否则这套库的云端函数),带这台桌面登着的用户 JWT。
-    cloudComputerState: async () => {
-      try {
-        const client = await cloudComputerClient()
-        return client ? await client.state() : null
-      } catch (error) {
-        // 此环境未配置可选云电脑服务(云端函数还没配管家,503 not_open):和没配地址一样 = 没有云电脑这回事。
-        if (isCloudComputerNotOpen(error)) return null
-        createLogger('cloud-computer').warn({ err: String((error as Error)?.message ?? error) }, 'cloud computer state unavailable')
-        throw error
-      }
-    },
-    wakeCloudComputer: async (deviceId, signal) => {
-      signal?.throwIfAborted()
-      const client = await cloudComputerClient()
-      if (!client) return false
-      // 先认它是不是这个账号的云电脑:问不到管家 = 不知道 ⇒ 照普通离线说(❌ 把一台离线的笔记本说成「云电脑醒不来」)。
-      try {
-        if ((await client.state(signal)).deviceId !== deviceId) return false
-      } catch (error) {
-        createLogger('cloud-computer').warn({ deviceId, err: String((error as Error)?.message ?? error) }, 'cloud computer state unavailable; treating the device as plainly offline')
-        return false
-      }
-      const auth = await requireAuth()
-      signal?.throwIfAborted()
-      const outcome = await wakeCloudComputerUntilOnline({
-        client,
-        deviceId,
-        signal,
-        isOnline: async (id) => (await listDevices(makeIdentityClient(auth.accessToken) as unknown as DeviceTableClient, auth.userId))
-          .some((row) => row.device_id === id && row.is_online),
-      })
-      return outcome === 'online'
-    },
-  }))
 }
 
 /** #7199 主进程到云电脑管家的那一条;拿不到地址 = null(这个功能不在)。 */
