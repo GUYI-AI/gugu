@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DeviceRpcAskerContext } from '@gugu/core/cloud/deviceRpcResponder';
-import type { ProjectionIdentityLease } from './projection-host-identity';
+import type { ProjectionIdentityLease } from '../../../../projection-host-identity';
 
 type Connection = {
   id: string;

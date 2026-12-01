@@ -30,7 +30,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { dirname, join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core'
 import { listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
-import { claudeTranscriptDirFor } from '../../session/main/core/sessions/fork-lineage'
+import { claudeTranscriptDirFor } from '../../core/sessions/fork-lineage'
 
 export const DONE_FILE = 'session-naming-v1.done'
 export const SUMMARY_FILE = 'session-naming-v1.summary.json'

@@ -13,7 +13,7 @@ import {
   type LibraryMcpServer,
 } from '@shared/mcp-library';
 import { guguToolsOffFromStored, guguToolsOffSchema, type GuguToolsOff } from '@shared/gugu-tool-groups';
-import { GUGU_MCP_SERVER_NAME } from '../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from '../mcp/services/McpService';
 import { checkLibraryMcp } from './check';
 

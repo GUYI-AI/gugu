@@ -143,7 +143,7 @@ async function updateFileCredential(root: string, update: (text: string) => stri
   if (after !== before) await writeFileCredential(root, after);
 }
 
-export type ClaudeCredentialStoreOptions = {
+type ClaudeCredentialStoreOptions = {
   platform?: NodeJS.Platform;
   /** 钥匙串条目的账户名:CLI 用的是系统用户名。 */
   account?: string;

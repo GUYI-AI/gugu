@@ -18,7 +18,7 @@ import type { CodexRecordEvents } from './codex-record-events';
  * 各家只给:找文件、一条记录怎么解，以及(可选)随读随记、跟着续读点一起存的一份状态
  * (codex 的序号:它的条目 key 由「从头数到这里」派生)。
  */
-export type JsonlTailFormat<S> = {
+type JsonlTailFormat<S> = {
   /** 写进告警和 fingerprint 里的那一家。 */
   name: string;
   /** 续读点里这份数据的版本。形状或读法变了就升，老存档一律作废重读。 */

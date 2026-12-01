@@ -3,8 +3,8 @@ import { buildSystemNoticeEnvelope, buildSystemTaskEnvelope, formatDeliveryTimes
 import { eq } from 'drizzle-orm'
 import { db } from '@main/db/client'
 import { sessions } from '@main/db/schema'
-import { sendMessage } from './sendMessage'
-import { endPasswordRequest } from '../../../../password-vault/beta-messages'
+import { sendMessage } from '../session/main/core/sessions/sendMessage'
+import { endPasswordRequest } from '../password-vault/beta-messages'
 
 const LOGIN_ENDED: Record<string, string> = { rejected: '被本人拒绝', expired: '已过期，本人没有处理', invalidated: '已失效', cancelled: '已取消' }
 /** Fixed native host only. The password authority passes metadata, never a capability or field value. */

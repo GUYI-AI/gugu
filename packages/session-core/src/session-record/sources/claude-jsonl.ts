@@ -714,7 +714,7 @@ export async function resolveSessionFile(locator: SessionRecordLocator, nativeCh
 // ─── 映射 ────────────────────────────────────────────────────────────────────
 // 一行记录是什么意思由 core 的 `readClaudeRecord` 读（导入清单读的是同一份）；这里只解码成领域事件。
 
-export function decodeClaudeRecord(
+function decodeClaudeRecord(
   line: Record<string, unknown>,
   uuid: string
 ): RecordEntry[] {

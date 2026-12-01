@@ -11,8 +11,8 @@ const sessionsByPartition = new Map<string, object>();
 
 const showMenu = vi.hoisted(() => vi.fn());
 const showEditableMenu = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../../../../content-context-menu', () => ({ showContentContextMenu: showMenu }));
-vi.mock('../../../../editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
+vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu: showMenu }));
+vi.mock('../context-menu/editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
 const openExternal = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('electron', () => ({
   shell: { openExternal },

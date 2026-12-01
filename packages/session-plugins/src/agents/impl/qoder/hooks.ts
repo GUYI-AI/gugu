@@ -5,7 +5,7 @@ import {
   makeStdinHookCommand,
 } from '@gugu/session-core/agents/plugins/helpers';
 
-export const QODER_SETTINGS_PATH = '.qoder/settings.local.json';
+const QODER_SETTINGS_PATH = '.qoder/settings.local.json';
 
 function parseQoderHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
   if (eventType === 'notification' && body.hook_event_name === 'PermissionRequest') {

@@ -18,7 +18,7 @@ import {
 import { compactUndefined, parseJsonObject, readJson } from './project-settings-json';
 import type { ProjectSettingsStorage, StoredProjectSettings } from './project-settings-storage';
 
-export type LegacyProjectSettingsMigrationArgs = {
+type LegacyProjectSettingsMigrationArgs = {
   projectId: string;
   row: StoredProjectSettings | undefined;
   configReader: Pick<IFileSystem, 'exists' | 'readText'> | undefined;

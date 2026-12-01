@@ -4,7 +4,7 @@ import type { TrelloBoard, TrelloClient } from '../../../integrations/impl/trell
 const TRELLO_BOARD_FIELDS = 'name,closed,dateLastActivity';
 const MAX_TRELLO_BOARDS = 20;
 
-export const TRELLO_REQUEST_CONCURRENCY = 5;
+const TRELLO_REQUEST_CONCURRENCY = 5;
 
 export async function resolveTrelloBoards(
   client: TrelloClient

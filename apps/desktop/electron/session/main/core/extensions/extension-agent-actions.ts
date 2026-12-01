@@ -345,7 +345,7 @@ function bundleThere(sourceDir: string, id: string): Json | null {
   return there as Json;
 }
 
-export interface ExtensionAgentActionDependencies {
+interface ExtensionAgentActionDependencies {
   requestInstallConsent?: (request: ExtensionInstallConsentRequest) => Promise<ExtensionInstallConsentResult>;
   /** 与上面同因可注入:装完那声「喊」要走真宿主窗口,单测里没有窗口。 */
   notifyInstalledChanged?: () => Promise<void>;
@@ -373,7 +373,7 @@ export interface ExtensionAgentActionDependencies {
 }
 
 /** 咕咕 server 上 app_check 的那一句(给 agent,英文)。 */
-export const HEADLESS_EXTENSION_CHECK_REFUSAL =
+const HEADLESS_EXTENSION_CHECK_REFUSAL =
   'cannot check Apps here: this session runs on a Gugu server, which has no window to run an App\'s page in. Apps run in the Gugu desktop app.';
 
 /** What `app_check` answers: the host's reading, and whether it is fit to tell the person. */

@@ -10,7 +10,7 @@ import {
  * `Added "…" to excluded commands in .codebuddy/settings.local.json`),与 Claude 的
  * `.claude/settings.local.json` 同形:用户的主配置 `~/.codebuddy/settings.json` 一个字不碰。
  */
-export const CODEBUDDY_SETTINGS_PATH = '.codebuddy/settings.local.json';
+const CODEBUDDY_SETTINGS_PATH = '.codebuddy/settings.local.json';
 
 function parseCodebuddyHookEvent(eventType: string, body: Record<string, unknown>): CanonicalHookEvent {
   if (eventType === 'notification' && body.hook_event_name === 'PermissionRequest') {

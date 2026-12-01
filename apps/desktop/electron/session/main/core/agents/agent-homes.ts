@@ -1,4 +1,3 @@
-import { reimportTerminalAgentHome } from './agent-home-cli-import';
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
 import { access, readdir } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
@@ -10,7 +9,7 @@ import {
   AGENT_HISTORY_LIMIT, AgentHomeMigrationFailure, AgentHomeSpaceError, planAgentHomeHistory, readAgentHomePending, checkAgentHomeImportSpace, diffAgentHome, importAgentHome, readAgentHomeMarker, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentHomeMarker,
 } from '@gugu/session-core/agents/plugins/helpers';
-import { agentHomeOperationSchema, type AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
+import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config';
 import { db } from '@main/db/client';
 import { KV } from '@main/db/kv';
 import { sessions } from '@main/db/schema';
@@ -22,7 +21,7 @@ import { migrateOwnedHarnessAccounts } from './harness-connections';
 import { setAgentHomeUpgradePreparation } from './agent-home';
 import { appScope } from '@main/app/app-scope';
 import { migrateQwenUpgradeSignIn } from './qwen-upgrade-sign-in';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 /** Declarations own paths; this service adds desktop account migration and IPC-safe metadata. */
 function homeFor(providerId: string) {
@@ -319,30 +318,4 @@ export async function reimportHarnessHome(providerId: string, decisions: readonl
   const home = homeFor(providerId);
   if (!home) throw new Error('This harness has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));
-}
-
-/** The local server CLI uses the same account process and importer as the client. */
-export async function answerAgentHomeCall(payload: unknown) {
-  const request = agentHomeOperationSchema.safeParse(payload);
-  if (!request.success) return { error: { code: 'invalid_agent_home_command', message: 'Invalid agent home command' } };
-  const operation = request.data;
-  if (operation.action === 'status') {
-    const { readAgentAuthStatus } = await import('@main/core/agent-config/runtime-process/host');
-    const homes = await scanAgentHomes(pluginRegistry.getAll().map((plugin) => plugin.metadata.id));
-    const result = await Promise.all(homes.map(async ({ providerId, userRoot, needsImport, importedAt, groups }) => {
-      const auth = needsImport ? null : await readAgentAuthStatus(providerId).catch(() => null);
-      return { providerId, userRoot, hasMarker: !needsImport, importedAt, groups,
-        signIn: auth?.kind === 'authenticated' ? 'signed-in' : auth?.kind === 'unauthenticated' ? 'signed-out' : 'unknown' };
-    }));
-    return { result };
-  }
-  const home = homeFor(operation.providerId);
-  if (!home) return { error: { code: 'unsupported_agent_home', message: 'This harness has no managed configuration root' } };
-  const groups = operation.action === 'skip' ? [] : operation.groups ?? defaultAgentHomeGroups(home.importGroups);
-  if (operation.action === 'import') {
-    const repeated = await reimportTerminalAgentHome(home, groups);
-    if (repeated) return repeated;
-  }
-  const result = await importHarnessHome(operation.providerId, groups, operation.action === 'skip');
-  return { result: { providerId: operation.providerId, hasMarker: true, issues: result.issues } };
 }

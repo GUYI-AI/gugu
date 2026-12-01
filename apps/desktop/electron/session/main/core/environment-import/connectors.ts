@@ -7,8 +7,8 @@ import type { PluginFs, ResolvedAgentHome } from '@gugu/session-core/agents/plug
 import { AgentHomeSensitiveLinkError, createLocalPluginFs, createMcpAdapter, initializeManagedAgentHome, resolveAgentHomeImportLink } from '@gugu/session-core/agents/plugins/helpers';
 import { KeyedMutex } from '@gugu/session-core/lib';
 
-export type CodexConnectorSelection = { localSourceId: string; fingerprint: string };
-export type CodexConnectorItem = CodexConnectorSelection & {
+type CodexConnectorSelection = { localSourceId: string; fingerprint: string };
+type CodexConnectorItem = CodexConnectorSelection & {
   kind: 'connector';
   scope: 'global';
   name: string;
@@ -18,13 +18,13 @@ export type CodexConnectorItem = CodexConnectorSelection & {
   status: 'ready' | 'imported' | 'already-exists' | 'conflict' | 'invalid' | 'source-changed' | 'failed';
   reason?: 'invalid-config' | 'invalid-name' | 'different-config' | 'source-changed' | 'source-missing' | 'source-unreadable' | 'target-changed' | 'target-unreadable' | 'unsafe-target' | 'write-failed';
 };
-export type CodexConnectorScan = {
+type CodexConnectorScan = {
   count: number;
   items: CodexConnectorItem[];
   status: 'ok' | 'missing' | 'unreadable' | 'invalid' | 'source-changed' | 'sensitive';
   sourceFingerprint?: string;
 };
-export type CodexConnectorOptions = { home: ResolvedAgentHome; signal?: AbortSignal };
+type CodexConnectorOptions = { home: ResolvedAgentHome; signal?: AbortSignal };
 
 const disk: typeof fs = process.versions.electron
   ? (createRequire(import.meta.url)('original-fs') as typeof import('node:fs')).promises : fs;

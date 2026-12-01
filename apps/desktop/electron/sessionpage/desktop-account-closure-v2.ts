@@ -1,9 +1,9 @@
-import { retireNativeImMessageAccount } from './im-messages/controller'
-import { createClosureOperationRecords } from '../../../account-closure/operation-record'
-import { createDesktopClosureV2Service } from '../../../account-closure/v2-service'
-import { createClosureV2Http, type ClosureV2Auth } from '../../../account-closure/v2-http'
-import type { createDesktopClosureService } from '../../../account-closure/service'
-import { encryptedAppSecretsStore } from './secrets/encrypted-app-secrets-store'
+import { retireNativeImMessageAccount } from '../session/main/core/im-messages/controller'
+import { createClosureOperationRecords } from '../account-closure/operation-record'
+import { createDesktopClosureV2Service } from '../account-closure/v2-service'
+import { createClosureV2Http, type ClosureV2Auth } from '../account-closure/v2-http'
+import type { createDesktopClosureService } from '../account-closure/service'
+import { encryptedAppSecretsStore } from '../session/main/core/secrets/encrypted-app-secrets-store'
 /** Same protected store and native identity barrier as the existing local host. */
 export function createDesktopAccountClosureV2Host(input: {
   profileBinding: string

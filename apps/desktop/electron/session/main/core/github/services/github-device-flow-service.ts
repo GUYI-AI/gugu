@@ -31,7 +31,7 @@ type DeviceFlowEvents = {
   emit(channel: unknown, payload: unknown): void;
 };
 
-export type GitHubDeviceFlowResult =
+type GitHubDeviceFlowResult =
   | { success: true; user: GitHubUser; account: GitHubAccount }
   | { success: false; error: string };
 

@@ -80,7 +80,7 @@ export function buildExternalToolEnv(baseEnv: NodeJS.ProcessEnv = process.env): 
  * 与远端(SSH)采样共用一份定义 —— `core/ssh/lifecycle/remote-shell-profile.ts` 从这里取。
  * 两份独立实现正是 #2802 要消灭的东西。
  */
-export const VOLATILE_ENV_KEYS: ReadonlySet<string> = new Set([
+const VOLATILE_ENV_KEYS: ReadonlySet<string> = new Set([
   '_',
   'PWD',
   'OLDPWD',

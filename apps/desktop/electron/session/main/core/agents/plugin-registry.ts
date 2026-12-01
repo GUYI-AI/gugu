@@ -49,7 +49,7 @@ export function listPlugins(): CLIAgentPluginProvider[] {
   return listUserExposedPlugins(shouldOfferUnsupportedAgents());
 }
 
-export type AgentCreationToolDescriptor = {
+type AgentCreationToolDescriptor = {
   id: string;
   engine: string;
   label: string;

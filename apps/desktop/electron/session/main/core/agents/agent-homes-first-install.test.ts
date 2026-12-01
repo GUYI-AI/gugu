@@ -44,7 +44,7 @@ vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error:
 vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 vi.mock('./harness-connections', () => ({ migrateOwnedHarnessAccounts: vi.fn() }));
 vi.mock('./agent-home', () => ({ setAgentHomeUpgradePreparation: (prepare: typeof state.prepare) => { state.prepare = prepare; } }));
-vi.mock('../../../../error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
+vi.mock('../../../../foundation/error-summary-reporting-host', () => ({ reportAgentHomeMigrationFailure: state.report }));
 
 beforeEach(async () => {
   vi.resetModules(); state.kv.clear(); state.markers.clear(); state.oldTasks = false; vi.clearAllMocks();
@@ -119,7 +119,7 @@ it('routes an explicit repeated CLI import through revision-checked reimport ins
   state.markers.set('codex', { importedAt: 'fixture', files: {}, groups: ['settings'] });
   state.diff.mockResolvedValue({ entries: [{ id: 'config', path: 'config', group: 'settings', state: 'userChanged', revision: 'snapshot-revision' }], issues: [] });
   state.reimport.mockResolvedValue({ issues: [], imported: 1 });
-  const api = await import('./agent-homes');
+  const api = await import('./agent-home-call');
   expect(await api.answerAgentHomeCall({ action: 'import', providerId: 'codex', groups: ['settings'] })).toMatchObject({ result: { providerId: 'codex', imported: 1, hasMarker: true } });
   expect(state.reimport).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'codex' }), new Set(['config']), new Map([['config', 'snapshot-revision']]));
   expect(state.importHome).not.toHaveBeenCalled();

@@ -13,7 +13,7 @@ import {
 // `.factory/hooks.json` 无 gugu 归属标记 —— 没有出处证明是咕咕自建,归属存疑就按代价不对称往安全侧倒
 // (误当用户文件顶多坏了不自愈,droid 新建当前不可达;误当咕咕文件会整份覆盖 = #4604)⇒ 'user'。
 // `.factory/settings.json` = droid 的遗留用户设置文件,只当迁移来源,同样按用户文件处置(坏了保全不覆盖)。
-export const DROID_HOOKS_PATH = '.factory/hooks.json';
+const DROID_HOOKS_PATH = '.factory/hooks.json';
 const DROID_LEGACY_SETTINGS_PATH = '.factory/settings.json';
 const DROID_HOOK_SPECS = [
   { hookKey: 'UserPromptSubmit', command: makeStdinHookCommand('start') },

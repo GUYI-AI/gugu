@@ -7,7 +7,7 @@ import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers';
 import { log } from '@main/lib/logger';
-import { reportAgentHomeMigrationFailure } from '../../../../error-summary-reporting-host';
+import { reportAgentHomeMigrationFailure } from '../../../../foundation/error-summary-reporting-host';
 
 import type { NativeHistoryProvider } from '@gugu/session-plugins/agents/codex-history';
 

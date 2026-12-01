@@ -10,9 +10,9 @@ import { log } from '@main/lib/logger';
 import { claudeReviewModelPolicy } from './claude-model-policy';
 import { forgetReviewRoute, reviewRouteAlias } from './review-routes';
 
-export { readUserModelAllowlist, type UserModelAllowlist } from './claude-model-policy';
+export { readUserModelAllowlist } from './claude-model-policy';
 
-export type HostClaudeReviewInput = Omit<ClaudeReviewInput, 'preference' | 'connections'> & {
+type HostClaudeReviewInput = Omit<ClaudeReviewInput, 'preference' | 'connections'> & {
   env?: NodeJS.ProcessEnv;
   /** Already-listed connections, to skip a second read. */
   connections?: readonly CustomModelConnection[];

@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 import { app, clipboard, nativeImage } from 'electron';
 import { MAX_ATTACHMENT_BYTES } from '@gugu/session-core/session-record/contract';
 
-export const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
-export const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
+const MAX_DROPPED_BLOB_BYTES = MAX_ATTACHMENT_BYTES;
+const DROPPED_BLOB_FILENAME_PREFIX = 'gugu-drop-';
 export const DROPPED_BLOB_DIRECTORY_NAME = 'gugu-dropped-blobs';
 export const DROPPED_BLOB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 

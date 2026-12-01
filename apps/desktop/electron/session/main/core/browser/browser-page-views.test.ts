@@ -160,7 +160,7 @@ let mainWindow = fakeWindow();
 vi.mock('@main/app/window', () => ({ getMainWindow: () => mainWindow }));
 vi.mock('@main/lib/events', () => ({ events: { emit: (_channel: unknown, payload: unknown) => state.emitted.push(payload) } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
-vi.mock('../../../../devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
+vi.mock('../../../../foundation/devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
 vi.mock('./browser-webcontents-registry', async () => {
   return {
   browserWebContentsRegistry: {
@@ -195,7 +195,7 @@ import {
   setBrowserPageZoom,
 } from './browser-page-views';
 import { acquireBrowserPage } from './browser-page-runtime';
-import { windowLayerResponse } from '../../../../window-layers';
+import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
 const PARTITION = 'persist:gugu-browser-profile';

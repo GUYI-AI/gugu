@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ContextMenuParams, EditFlags, WebContents, WebFrameMain } from 'electron';
 import { CONTENT_MENU_EVENT, type ContentMenuSnapshot, type HistoryAction } from '@gugu/session-shared/content-menu';
-import { textContextMenuItems, type TextContextMenu, type TextEditAction } from '../src/session/shared/text-context-menu';
+import { textContextMenuItems, type TextContextMenu, type TextEditAction } from '@shared/text-context-menu';
 import { showContentContextMenu } from './content-context-menu';
 
 export function editingEnabled(flags: EditFlags): TextContextMenu['enabled'] {

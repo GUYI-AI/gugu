@@ -55,7 +55,7 @@ const defaultDeps: AgentScheduleDeliveryDeps = {
 };
 
 /** 投递信封里那一格「原定几点、重不重复、要取消用哪个 id」(标题在信封自己那一格 `schedule`):agent 据此知道是自己排的。 */
-export function agentScheduleContext(automation: Automation, run: AutomationRun): string {
+function agentScheduleContext(automation: Automation, run: AutomationRun): string {
   const trigger = run.triggerConfigSnapshot;
   const when = run.scheduledAt != null ? describeScheduleTime(run.scheduledAt, trigger.tz) : 'now';
   const repeat = trigger.at != null ? 'one-time' : `repeats on cron "${trigger.expr}"`;

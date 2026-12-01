@@ -8,7 +8,7 @@ import { managedMiseBinDir } from './managed-agent-home';
 import * as progressMeter from './install-progress-meter';
 import * as selectionModule from './install-source-race';
 import { PlatformBuildMissingError } from './mise-distribution';
-import { installerEnvironment } from '../../../../egress/installer';
+import { installerEnvironment } from '../../../../foundation/egress/installer';
 
 const mocks = vi.hoisted(() => ({ appRoot: '', run: vi.fn(), exec: vi.fn(), resolve: vi.fn(), info: vi.fn(), env: {} as NodeJS.ProcessEnv }));
 vi.mock('@main/lib/logger', () => ({ log: { info: mocks.info, warn: vi.fn() } }));

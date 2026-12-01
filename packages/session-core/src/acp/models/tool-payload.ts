@@ -80,7 +80,7 @@ export function withoutToolImages(content: readonly EntityContent[]): EntityCont
 }
 
 /** The note that stands in a payload for a picture kept in `images`. Plain ASCII without quotes, so the JSON stays valid. */
-export function toolImageNote(index: number, image: ToolImage): string {
+function toolImageNote(index: number, image: ToolImage): string {
   return `[image ${index + 1}: ${image.data.length} base64 chars]`;
 }
 

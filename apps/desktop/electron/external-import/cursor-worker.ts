@@ -1,6 +1,6 @@
-import { scanCursorHistory, importCursorHistoryBatch } from '../../../../external-import/cursor'
-import type { CursorRequest, CursorResponse } from '../../../../external-import/cursor-process'
-import { ExternalHistoryStore } from '../../../../external-import/store'
+import { scanCursorHistory, importCursorHistoryBatch } from './cursor'
+import type { CursorRequest, CursorResponse } from './cursor-process'
+import { ExternalHistoryStore } from './store'
 
 process.once('disconnect', () => process.exit(0))
 process.once('message', (request: CursorRequest) => {

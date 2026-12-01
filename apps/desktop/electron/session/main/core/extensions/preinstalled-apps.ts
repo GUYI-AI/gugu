@@ -24,9 +24,9 @@ import { log } from '@main/lib/logger';
  *   and becomes the person's, an ordinary market App (`releasePreinstalled`) — it can then be switched off, uninstalled
  *   and updated from the market. Which ones is read from the record, never named here.
  */
-export const PREINSTALLED_APPS_RESOURCE_DIR = 'preinstalled-apps';
+const PREINSTALLED_APPS_RESOURCE_DIR = 'preinstalled-apps';
 
-export function preinstalledAppsRoot(): string {
+function preinstalledAppsRoot(): string {
   const override = process.env.GUGU_PREINSTALLED_APPS_DIR;
   if (override) return override;
   return app.isPackaged
@@ -34,7 +34,7 @@ export function preinstalledAppsRoot(): string {
     : path.join(app.getAppPath(), 'apps', 'desktop', PREINSTALLED_APPS_RESOURCE_DIR);
 }
 
-export interface PreinstalledAppsReport {
+interface PreinstalledAppsReport {
   installed: string[];
   /** Directories that did not install; why is in the log (the error text is for whoever debugs it). */
   failed: string[];

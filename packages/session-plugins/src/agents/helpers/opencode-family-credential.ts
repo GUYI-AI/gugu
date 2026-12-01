@@ -74,7 +74,7 @@ function credentialCount(output: string): number | null {
  *
  * 三关都过、该 provider 无凭据可寻 ⇒ `'uncredentialed'`。
  */
-export type OpencodeFamilyBrand = {
+type OpencodeFamilyBrand = {
   /** `~/.local/share/<x>/auth.json` 与 `~/.cache/<x>/models.json` 的目录名。 */
   dataDirName: string;
   /** `~/.config/<x>/<configFileBase>.json[c]` —— 全局配置文件的主名。 */

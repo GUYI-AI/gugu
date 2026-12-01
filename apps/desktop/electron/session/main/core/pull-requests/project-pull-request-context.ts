@@ -9,7 +9,7 @@ import { providerRepositoryService } from '@main/core/repository/provider-reposi
 import type { PullRequestError } from '@shared/core/pull-requests/pull-requests';
 import type { ProviderRepositoryError } from '@shared/provider-repository';
 
-export type ProjectPullRequestContext = {
+type ProjectPullRequestContext = {
   projectId: string;
   repositoryUrl: string;
   host: string;

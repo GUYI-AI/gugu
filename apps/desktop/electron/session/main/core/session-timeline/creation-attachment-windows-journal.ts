@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type Database from 'better-sqlite3';
 import { safeStorage } from 'electron';
 import { attachmentCreationUnverified as unverified, creationRecordText, MAX_CREATION_RECORD_BYTES,
-  type CreationAttachmentJournal, type CreationStages } from './creation-attachment-journal';
+  type CreationAttachmentJournal, type CreationStages } from './creation-attachment-record';
 
 export type WindowsJournalProtection = {
   isEncryptionAvailable(): boolean;

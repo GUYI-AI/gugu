@@ -17,7 +17,7 @@ let logFilePath: string | undefined;
 /** 根日志目录;#4277 按账号分文件时用户目录挂在它下面(GUGU_SESSION_LOG_FILE 显式覆盖时不分)。 */
 let logBaseDir: string | undefined;
 
-export function initializeFileLogger() {
+function initializeFileLogger() {
   // 旧名 EMDASH_LOG_FILE 照认。
   const override = process.env.GUGU_SESSION_LOG_FILE?.trim() || process.env.EMDASH_LOG_FILE?.trim();
   if (override) {
@@ -59,7 +59,7 @@ export function setLogFileOwner(ownerUserId: string | null): string | undefined 
  * 把那一套原地改成新名字 —— 否则 logs 目录里新旧两套名字并排躺着,旧的那套再也不会更新。
  * 新名字的日志已经在就整套不动:❌ 拿旧日志盖掉新日志。改不了名(权限等)也照常往新文件写。
  */
-export function adoptLegacyLogFiles(dir: string): void {
+function adoptLegacyLogFiles(dir: string): void {
   if (!existsSync(join(dir, LEGACY_LOG_FILE_NAME)) || existsSync(join(dir, LOG_FILE_NAME))) return;
   const suffixes = ['', ...Array.from({ length: RETAINED_LOG_FILES }, (_, i) => `.${i + 1}`)];
   for (const suffix of suffixes) {

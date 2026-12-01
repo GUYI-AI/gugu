@@ -13,7 +13,7 @@ type Entry = { version: string; install_path: string; installed: boolean };
 const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
 
 /** Recognize the exact launcher format we publish, with a directory boundary, never a version guess. */
-export function currentManagedEntry(entries: Entry[], script: string, launcherDirectory: string, platform = process.platform): Entry {
+function currentManagedEntry(entries: Entry[], script: string, launcherDirectory: string, platform = process.platform): Entry {
   const paths = platform === 'win32' ? path.win32 : path;
   const lines = script.split(/\r?\n/);
   const matches = entries.filter(entry => {

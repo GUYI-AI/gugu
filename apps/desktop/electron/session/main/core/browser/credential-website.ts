@@ -1,4 +1,4 @@
-export class CredentialWebsiteError extends Error {
+class CredentialWebsiteError extends Error {
   constructor() { super('credential_website_unavailable'); }
 }
 

@@ -11,7 +11,7 @@ import { recordTrace } from './record-trace';
  * Runs on a click or an authorised device action, never on a timer. Raw events stay in memory; only the summary leaves
  * this module (function names and app bundle file names, no paths or content).
  */
-export const CAPTURE_MAX_SECONDS = 15;
+const CAPTURE_MAX_SECONDS = 15;
 const LONG_TASK_MS = 50;
 const CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-v8.cpu_profiler', 'v8.execute'];
 

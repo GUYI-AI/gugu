@@ -25,8 +25,8 @@ import type {
 } from '@gugu/session-core/agents/plugins';
 import { OPENCODE_PLUGIN_CONTENT } from './plugin-file';
 
-export const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
-export const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
+const OPENCODE_GUGU_PACKAGE_ID = 'gugu-product-opencode';
+const OPENCODE_GUGU_PACKAGE_VERSION = '1.0.0';
 export const OPENCODE_GUGU_EVENT_MODULE_PATH = '.opencode/plugins/gugu-notifications.js';
 const OPENCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 const OPENCODE_PLATFORM_PROVIDER_NAME = 'Gugu 平台额度';
@@ -284,7 +284,7 @@ export function opencodeCredentialLifecycle(surface: HarnessSessionSurface) {
  * 这一家在 opencode 系共用件里的身份。报错串与目录名与重构前**逐字相同** ——
  * 那些串是用户会看见的、也是测试钉住的。
  */
-export const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
+const OPENCODE_FAMILY_CONFIG_SPEC: OpenCodeFamilyConfigSpec = {
   displayName: 'OpenCode',
   configEnvKey: 'OPENCODE_CONFIG_CONTENT',
   runHomeSlug: 'opencode-capability-runs',
@@ -313,7 +313,7 @@ function modelConfig(model: SessionModelCapability | null): Record<string, unkno
  * `toolKeys` 从 opencode `packages/core/src/v1/config/permission.ts` 逐字转录
  * （2026-08-25 核对 opencode-ai@1.18.23）。MiMo 的那份**不一样**，别互相抄。
  */
-export const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
+const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec = {
   displayName: 'OpenCode',
   toolKeys: [
     'read', 'edit', 'glob', 'grep', 'list', 'bash', 'task',

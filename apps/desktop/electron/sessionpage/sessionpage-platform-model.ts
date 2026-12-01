@@ -71,7 +71,7 @@ import { hostCopy } from '../host-locale-store'
 import { quoteShellArg } from '../session/main/utils/shellEscape'
 import { serverNow } from '@gugu/core/shared/serverClock'
 
-import { proxyPlatformCredentialRequest, withinCredentialDeadline } from './platform-credential-proxy'
+import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
 import {
   armReviewer, claudeReviewRunContext, platformReviewCandidates, readUserModelAllowlist, resolveHostClaudeReviewer,
