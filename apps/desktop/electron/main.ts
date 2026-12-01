@@ -57,8 +57,8 @@ import {
   safeStorage,
   webContents
 } from 'electron'
-import { listAgents, resolveMachineHardwareId, type RuntimeAuthProvider } from '@gugu/core'
-import { claimDeviceFreeCredits, readDeviceClaimStatus } from './device-free-credits'
+import { listAgents, type RuntimeAuthProvider } from '@gugu/core'
+import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
 import type { DeviceActionsRuntime } from './device-actions/runtime'
@@ -153,7 +153,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { createDeviceSelfHost } from './device-self-host'
 import { registerTeamPaymentHost } from './team-payment-host'
 import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
-import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
+import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
 import '@shared/window-chrome-native' // load order only: used by ./main-window
 import { isOwnPage } from './aux-window'
@@ -398,6 +398,7 @@ import { createDesktopTrayHost } from './desktop-tray-host'
 import type { AppSettings } from '../src/session/shared/core/app-settings'
 import type { DevicePreferences } from '../shared/device-preferences'
 import { hostText } from '../shared/host-localization'
+import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 
 // ── Dual-instance support ────────────────────────────────────────────────────
 
@@ -1187,30 +1188,7 @@ function deviceActionsRuntime(): DeviceActionsRuntime {
   })
 }
 
-// 免费额度跟设备走(官方会员口径):owner 确立时认领一次,结果记在本机;失败静默,下次启动再试。
-const deviceClaimStorePath = () => join(app.getPath('userData'), 'device-free-credits.json')
-async function claimFreeCreditsForOwner(provider: RuntimeAuthProvider, ownerUserId: string): Promise<void> {
-  if (!officialServicesEnabled()) return
-  const auth = await provider.getAuth().catch(() => null)
-  if (!auth || auth.userId !== ownerUserId) return
-  const log = createLogger('billing/device-claim')
-  const status = await claimDeviceFreeCredits({
-    machineId: resolveMachineHardwareId,
-    claim: async (accessToken, deviceHash) => {
-      const { data, error } = await makeIdentityClient(accessToken).schema('billing')
-        .rpc('claim_device_free_credits', { p_device_hash: deviceHash })
-      if (error) throw new Error(error.message)
-      return data
-    },
-    storePath: deviceClaimStorePath(),
-    warn: (message) => log.warn({ ownerUserId }, message),
-  }, auth)
-  if (status) log.info({ ownerUserId, status }, 'device free credits claim')
-}
-ipcMain.handle('device:free-credits-status', async () => {
-  const auth = await authProvider?.getAuth().catch(() => null)
-  return auth ? readDeviceClaimStatus(deviceClaimStorePath(), auth.userId) : null
-})
+const claimFreeCreditsForOwner = registerDeviceFreeCreditsHost(() => authProvider)
 
 function startDeviceRuntimeWhenRendererReady(): void {
   startDeviceRuntime({

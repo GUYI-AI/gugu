@@ -24,18 +24,17 @@ function loadCreditsWiring() {
     makeIdentityClient: vi.fn(() => ({ schema })),
     readDeviceClaimStatus: vi.fn(async () => 'previous'),
     createLogger: () => ({ warn: vi.fn(), info: vi.fn() }),
-    authProvider: provider,
     ipcMain: { handle: vi.fn<(_channel: string, _handle: () => Promise<string | null>) => void>() },
   }
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('// 免费额度跟设备走')
-  const end = source.indexOf('function startDeviceRuntimeWhenRendererReady(', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/device-free-credits-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const claim = runInNewContext(`${outputText}\nclaimFreeCreditsForOwner`, globals) as (
+  const claim = runInNewContext(`${outputText}\nexports.registerDeviceFreeCreditsHost(currentAuthProvider)`, {
+    require: () => globals,
+    exports: {},
+    currentAuthProvider: () => provider,
+  }) as (
     authProvider: typeof provider, owner: string,
   ) => Promise<void>
   const [channel, status] = globals.ipcMain.handle.mock.calls[0]!
