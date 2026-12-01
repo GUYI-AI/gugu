@@ -348,7 +348,7 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
       registration.assets.delete(path);
       continue;
     }
-    const current = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
+    const current = previewReadFingerprint(read);
     if (current !== fingerprint) return true;
   }
   return false;
@@ -356,6 +356,10 @@ async function comparePreviewAssets(previewId: string, changedPaths: readonly st
 
 function assetHash(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
+}
+
+function previewReadFingerprint(read: Awaited<ReturnType<typeof readPreviewBytes>>): string {
+  return read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
 }
 
 /**
@@ -557,7 +561,7 @@ function trackServedAsset(url: URL, registration: PreviewRegistration, resolved:
   return (read: Awaited<ReturnType<typeof readPreviewBytes>>): void => {
     if (registration.generation === generation && registry.get(url.hostname) === registration && assets.get(resolved) === asset && asset.request === request) {
       if (!read.ok && read.response.status === 403) assets.delete(resolved);
-      else asset.fingerprint = read.ok ? assetHash(read.bytes) : `error:${read.response.status}`;
+      else asset.fingerprint = previewReadFingerprint(read);
     }
   };
 }
