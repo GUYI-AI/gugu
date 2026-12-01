@@ -80,7 +80,7 @@ type HostHandler = (event: unknown, ...args: unknown[]) => unknown;
  * 咕咕壳主进程里那几条别的电脑也要问的 handler(平台模型目录、会话重载、会话身份口 —— 它们看的是这台机器
  * 上的会话与登录态)。只放这张单子里的:分享名片、报障、启动失败这类是看界面那台电脑的事。
  */
-export const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
+const REMOTE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
   SESSIONPAGE_PLATFORM_CATALOG_CHANNEL,
   SESSIONPAGE_PLATFORM_RETRY_CHANNEL,
   SESSIONPAGE_SESSION_RELOAD_CHANNEL,

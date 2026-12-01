@@ -99,7 +99,7 @@ export async function guguAgentUserIdForSession(
  * 那更可能是这条会话还没供给身份、或键名分了家。两者都退回点对点,但只有前者是对的,所以把
  * 原因一起交出去,让读的人能在日志里把它们分开(❌ 不折成一个 `hasGroup:false`)。
  */
-export type SessionpageProjectGroup =
+type SessionpageProjectGroup =
   | { kind: 'group'; projectId: string; groupChatId: string }
   | { kind: 'none'; reason: 'no-roster-record' | 'no-project' | 'no-group-yet' }
 

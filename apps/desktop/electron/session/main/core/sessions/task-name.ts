@@ -11,7 +11,7 @@ import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-sessio
  * session has a name from its first row and provisioning only ever binds the name the session carries.
  * Binding clears the record (renameSession.ts); unbinding writes the identity's last name back.
  */
-export interface TaskNamer {
+interface TaskNamer {
   /**
    * The engine default (`<engine label> <serial>`), numbered and reserved by the identity host past
    * every bound identity and `taken` (the names this host's sessions already carry).
