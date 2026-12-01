@@ -6,7 +6,9 @@ const MAIN = fileURLToPath(new URL('../../../apps/desktop/electron/main.ts', imp
 
 // Functions that a block of main.ts's registrations has moved into, by the module that exports them (relative to
 // main.ts). Their registrations are listed at the call site, so a pure extraction leaves the pinned list unchanged.
-const EXTRACTED: Record<string, string> = {}
+const EXTRACTED: Record<string, string> = {
+  registerWindowChromeIpcHandlers: './window-chrome-ipc.ts',
+}
 
 describe('main.ts IPC registration sites', () => {
   it('pins every channel main.ts registers, in source order and with its enclosing context', () => {
