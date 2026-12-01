@@ -24,15 +24,20 @@ function setup(persisted: string[], boot: Promise<void> = Promise.resolve()) {
     app: { getPath: () => '/user-data' }, isQuitting: false, sessionpageAgentRehydration: boot,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const factoryStart = source.indexOf('function hasPersistedMcpGrants')
+  const factoryStart = source.indexOf('const stableMcpPersistence = createSessionMcpPersistence')
   const factoryEnd = source.indexOf('const integrationMcp =', factoryStart)
-  const start = source.indexOf("  if (hasPersistedMcpGrants('gugu-mcp'))")
+  const start = source.indexOf('  startPersistedMcpHosts({')
   const end = source.indexOf('  installNativeSleepActivity(', start)
   if ([factoryStart, factoryEnd, start, end].some(pos => pos < 0)) throw new Error('Missing persisted MCP startup wiring')
   const { outputText } = ts.transpileModule(source.slice(factoryStart, factoryEnd) + source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/mcp-startup-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const factory = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
+  runInNewContext(outputText, { ...globals, ...factory })
   return { ...globals, ensureEmdashSession, startPrimary, startIntegration, startExtension }
 }
 

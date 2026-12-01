@@ -275,10 +275,8 @@ import { installSessionIntegrationMcp } from './sessionpage/session-integration-
 import { createConnectionRuntime } from './sessionpage/connection-runtime'
 import { personalAssistantSessionBindings } from './sessionpage/assistant-agent-role'
 import { buildDeviceSessionpageBridge } from './device-sessionpage-bridge'
-import { createStableMcpPersistence, persistedMcpGrantCount } from './stable-mcp-persistence'
-import type { GuguMcpHostPersistence } from './gugu-mcp-host'
+import './stable-mcp-persistence' // load order only: used by ./mcp-startup-host
 import {
-  createDesktopGuguMcpHost,
   type DesktopGuguMcpHost,
 } from './acp-engine-utils'
 import { startDeviceRuntime } from './device-runtime-start'
@@ -424,6 +422,7 @@ import { showAppNotification as showAppNotificationWith, type AppNotification, t
 import { createReconcileSessionpagePlatformOnResume, createRunSessionpageReap, sessionpagePlatformHooksOptions, sessionpagePlatformRecoveryOptions } from './sessionpage-platform-recovery-host'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
 import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-wiring'
+import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-startup-host'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
@@ -708,29 +707,11 @@ void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 let primaryGuguMcpHost: DesktopGuguMcpHost | null = null
 
-function hasPersistedMcpGrants(name: string): boolean {
-  return persistedMcpGrantCount(app.getPath('userData'), name) > 0
-}
-
-/** #6264 咕咕 MCP / 集成转发口活过宿主进程重启(见 stable-mcp-persistence.ts);唤醒走「投递唤醒」同一个入口。 */
-function stableMcpPersistence(name: string): GuguMcpHostPersistence {
-  const logger = createLogger('stable-endpoint')
-  return createStableMcpPersistence({
-    name,
-    dataDir: app.getPath('userData'),
-    ready: () => sessionpageAgentRehydration.catch(() => undefined),
-    quitting: () => isQuitting,
-    wake: async (sessionId) => {
-      const emdash = loadEmdashBridge()
-      if (!emdash) throw new Error('session-page session lifecycle is unavailable')
-      await emdash.ensureEmdashSession(sessionId)
-    },
-    log: {
-      info: (message, fields) => logger.info(fields ?? {}, message),
-      warn: (message, fields) => logger.warn(fields ?? {}, message),
-    },
-  })
-}
+const stableMcpPersistence = createSessionMcpPersistence({
+  sessionpageAgentRehydration: () => sessionpageAgentRehydration,
+  isQuitting: () => isQuitting,
+  loadEmdashBridge,
+})
 const integrationMcp = installSessionIntegrationMcp({
   getAuthProvider: () => authProvider,
   persistence: () => stableMcpPersistence('integration-mcp'),
@@ -2056,20 +2037,13 @@ app.whenReady().then(async () => {
   // Before anything reaches the network: every host request and cloud socket goes through the egress from here on.
   installHostEgress()
   if (!hasSingleInstanceLock) return
-  // #6264 重启前发出去的卡还有 agent 拿着(tmux 里的会话):开机**第一步**就把端口绑回来。agent 的 HTTP MCP 客户端在宿主
-  // 一退就开始重连(claude:5 次、退避 1/2/4/8 s,15 s 内用完就永远放弃),而开机到会话页就绪要十几秒;端口晚绑,
-  // 这段时间里它每一发都是「连接被拒绝」(10-08 ThinkPad 换版实测:端口在退出后约 20 s 才开,五条车道全部失联)。
-  // 绑上以后,开机期间进来的请求挂在 restore 上,等会话页就绪再处理(见 stableMcpPersistence 的 wake)。集成那台、扩展网关同理。
-  if (hasPersistedMcpGrants('gugu-mcp')) {
-    primaryGuguMcpHost ??= createDesktopGuguMcpHost(stableMcpPersistence('gugu-mcp'))
-    void primaryGuguMcpHost.start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '咕咕 MCP 没能提前绑回端口'))
-  }
-  if (hasPersistedMcpGrants('integration-mcp')) {
-    void integrationMcp.ensureHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '集成转发口没能提前绑回端口'))
-  }
-  if (hasPersistedMcpGrants('extension-gateway')) {
-    void getExtensionGatewayHost().start().catch((err: unknown) => createLogger('stable-endpoint').warn({ err }, '扩展网关没能提前绑回端口'))
-  }
+  startPersistedMcpHosts({
+    primaryGuguMcpHost: () => primaryGuguMcpHost,
+    setPrimaryGuguMcpHost: (host) => { primaryGuguMcpHost = host },
+    stableMcpPersistence,
+    ensureIntegrationMcpHost: () => integrationMcp.ensureHost(),
+    getExtensionGatewayHost,
+  })
   installNativeSleepActivity(powerMonitor, recordDeviceSleep)
   installNativeResumeSource(powerMonitor, notifyRendererForeground, resumeAccountMessaging)
   // @@@test-seam host-resume(GUGU_TEST_HOST_RESUME=1 才注册)—— 上面这条与 mainWindow 的 'focus'
