@@ -11,13 +11,20 @@ function setup(hasStore = true) {
   const linkMachine = vi.fn<(_id: string) => object | null>(() => null)
   const globals = { sshMachineStore, requireAuth, findSshMachine, tunnelMachines: { linkMachine } }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('async function linkReaches(')
+  const start = source.indexOf('function linkReaches(')
   const end = source.indexOf('// The cross-machine requester', start)
   if (start < 0 || end < 0) throw new Error('Missing device link routing')
   const { outputText } = ts.transpileModule(`${source.slice(start, end)}\nlinkReaches`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const linkReaches = runInNewContext(outputText, globals) as (device: string) => Promise<boolean>
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/cross-machine-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const linkReachesDevice = runInNewContext(`${helperJs}\nexports.linkReachesDevice`, {
+    exports: {}, require: () => globals,
+  })
+  const linkReaches = runInNewContext(outputText, { ...globals, linkReachesDevice }) as (device: string) => Promise<boolean>
   return { linkReaches, ...globals, entries, linkMachine }
 }
 

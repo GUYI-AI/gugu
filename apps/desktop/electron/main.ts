@@ -305,7 +305,7 @@ import './device-rpc-requester' // load order only: used by ./cross-machine-host
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import './cross-machine-sessions' // load order only: used by ./cross-machine-host
 import type { CrossMachineSessions } from './cross-machine-sessions'
-import { installCrossMachineSessionHost, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
+import { installCrossMachineSessionHost, linkReachesDevice, sharedCrossMachineSessions, sharedDeviceActionCaller } from './cross-machine-host'
 import './activity-summary-query' // load order only: used by ./local-session-actions
 import {
   createSshMachineStore,
@@ -1304,14 +1304,10 @@ function deviceActionCaller(): DeviceActionCaller {
 
 function requireAuth(): Promise<RuntimeAuth> { return mainAccount.requireAuth() }
 
-/**
- * A machine this desktop reaches over a device link: one it added over SSH, or one a remote tunnel links. Everything
- * main sends that machine goes over that link (the requester's pipe, a working copy's file stream); the rest go
- * through 咕咕云. One rule, read from the mapping, never from how the link is doing right now.
- */
-async function linkReaches(deviceId: string): Promise<boolean> {
-  const store = sshMachineStore
-  return !!(store && findSshMachine(store.list(), deviceId, (await requireAuth()).userId)) || !!tunnelMachines?.linkMachine(deviceId)
+function linkReaches(deviceId: string): Promise<boolean> {
+  return linkReachesDevice(deviceId, {
+    requireAuth, findSshMachine, sshMachineStore: () => sshMachineStore, tunnelMachines: () => tunnelMachines,
+  })
 }
 
 // The cross-machine requester and sessions, built on first use and kept: ./cross-machine-host.

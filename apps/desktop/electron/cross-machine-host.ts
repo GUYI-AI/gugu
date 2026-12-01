@@ -16,9 +16,23 @@ import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mappi
 import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
+import type { findSshMachine, SshMachineStore } from './server/ssh-machines'
+import type { TunnelMachines } from './server/tunnel-machines'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type DeviceRpcRequester = ReturnType<typeof createDeviceRpcRequester>
+
+/** Direct-link routing follows the account's mappings even when the link is temporarily down. */
+export async function linkReachesDevice(deviceId: string, deps: {
+  requireAuth: () => Promise<RuntimeAuth>
+  sshMachineStore: () => SshMachineStore | null
+  tunnelMachines: () => TunnelMachines | null
+  findSshMachine: typeof findSshMachine
+}): Promise<boolean> {
+  const store = deps.sshMachineStore()
+  return !!(store && deps.findSshMachine(store.list(), deviceId, (await deps.requireAuth()).userId))
+    || !!deps.tunnelMachines()?.linkMachine(deviceId)
+}
 
 /** What deviceActionCaller reads from main.ts. */
 export interface DeviceActionCallerDeps {
