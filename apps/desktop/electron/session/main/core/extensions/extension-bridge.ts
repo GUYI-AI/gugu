@@ -2151,6 +2151,28 @@ const appDispatchHandlers = {
   },
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
+function takePrefetchedFileResult(
+  binding: SurfaceBinding,
+  method: 'filesList' | 'filesViewPreferences',
+  args: Record<string, unknown>,
+): Promise<unknown> | undefined {
+  const opening = openingFolders.get(binding);
+  let read: Promise<unknown> | undefined;
+  if (method === 'filesList') {
+    // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
+    const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
+    read = key === undefined ? undefined : opening?.lists.get(key);
+    if (read) opening?.lists.delete(key!);
+    else opening?.lists.clear();
+  } else if (method === 'filesViewPreferences') {
+    read = opening?.preferences;
+    if (opening) delete opening.preferences;
+  }
+  const place = args.place as Record<string, unknown> | undefined;
+  if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return read;
+  return undefined;
+}
+
 async function dispatchFileOperation(
   caller: BridgeCaller,
   method:
@@ -2189,20 +2211,8 @@ async function dispatchFileOperation(
   // what it opened is never refused.
   const page = method === 'filesClose' ? caller.filePage(args) : asCallingAgent(caller, await caller.resourcePage(args), args);
   if (binding && (method === 'filesList' || method === 'filesViewPreferences')) {
-    const opening = openingFolders.get(binding);
-    let read: Promise<unknown> | undefined;
-    if (method === 'filesList') {
-      // A list it did not read ahead (the whole tree, another folder): what it did is not the App's to be handed later.
-      const key = (() => { try { return listKey(chatListOptionsOf(args, true)); } catch { return undefined; } })();
-      read = key === undefined ? undefined : opening?.lists.get(key);
-      if (read) opening?.lists.delete(key!);
-      else opening?.lists.clear();
-    } else if (method === 'filesViewPreferences') {
-      read = opening?.preferences;
-      if (opening) delete opening.preferences;
-    }
-    const place = args.place as Record<string, unknown> | undefined;
-    if (read && place?.chat === binding.resourceChat && Object.keys(place).length === 1 && args.showAppData === undefined) return await read;
+    const read = takePrefetchedFileResult(binding, method, args);
+    if (read) return await read;
   }
   const listsWorkingCopy = method === 'filesList' && Boolean((args.place as { workspace?: unknown } | null)?.workspace);
   if (listsWorkingCopy || method === 'filesReadText' || method === 'filesWriteText') workingCopyPages.add(caller.pageId);
@@ -2252,6 +2262,53 @@ async function dispatchFileOperation(
   }
 }
 
+function fileOpenViewState(args: Record<string, unknown>) {
+  return args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState)
+    ? { viewState: structuredClone(args.viewState as Record<string, unknown>) }
+    : {};
+}
+
+function liveFileReplica(
+  shown: SurfaceBinding,
+  page: DesktopFilePage,
+  ref: AppFileRef,
+  { ask, peek, tab }: { ask: boolean; peek: boolean; tab: string | undefined },
+  args: Record<string, unknown>,
+) {
+  // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
+  const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
+    ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
+      && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
+      && (ref.chat === undefined || ref.chat === binding.resourceChat)
+      && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
+    : [];
+  return opened.length === 1 ? opened[0] : undefined;
+}
+
+function openChatFileLink(
+  shown: SurfaceBinding,
+  ref: { id: string; chat?: string },
+  intent: ReturnType<typeof openWithIntentOf>,
+  args: Record<string, unknown>,
+): Promise<ExtensionHostActionResult> {
+  const named = openingNameOf(args);
+  const at = (args as { at?: unknown }).at;
+  // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
+  return deliver(shown, {
+    kind: 'openChatFile',
+    itemId: ref.id,
+    ...(ref.chat ? { chatId: ref.chat } : {}),
+    ...(intent ? { intent } : {}),
+    ...(named ? { fileName: named } : {}),
+    ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
+    ...fileOpenViewState(args),
+    ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
+  }).catch((error: unknown) => {
+    if ((error as { code?: unknown }).code !== 'timeout') throw error;
+    log.warn('The window is still opening a file a page asked for', { itemId: ref.id });
+  });
+}
+
 async function dispatchFilePresentation(
   caller: BridgeCaller,
   method: 'filesDownload' | 'filesForward' | 'filesOpenWith' | 'showMessage',
@@ -2280,14 +2337,7 @@ async function dispatchFilePresentation(
     const tab = openWithTabOf(args);
     const intent = openWithIntentOf(args);
     const ref = fileRefOf(args.ref);
-    // Ordinary opens show an authorized live replica before refreshing metadata; an explicit tab must first claim it.
-    const opened = !ask && !peek && !args.at && !isWorkspace(ref) && 'id' in ref && shown.operator.kind === 'person'
-      ? [...bindings.entries()].filter(([id, binding]) => binding.itemId === ref.id && binding.resourceChat === shown.resourceChat
-        && (tab === undefined || (binding.extensionId === page.extensionId && binding.tabName === tab))
-        && (ref.chat === undefined || ref.chat === binding.resourceChat)
-        && binding.embedderId === shown.embedderId && binding.operator.kind === 'person' && fileSync.openCount(id) > 0)
-      : [];
-    const current = opened.length === 1 ? opened[0] : undefined;
+    const current = liveFileReplica(shown, page, ref, { ask, peek, tab }, args);
     const present = () => current && current[1].resourceChat ? deliver(shown, {
       kind: 'openChatFile', chatId: current[1].resourceChat, itemId: current[1].itemId!,
       onlyIfOpen: `${current[1].extensionId}.${current[1].tabName}`, intent,
@@ -2297,15 +2347,7 @@ async function dispatchFilePresentation(
     // and named only if the page may read it. The page's own state goes with it, kept on the page.
     if (shown.operator.kind === 'person' && !resumed && opensAsLink(ref, { ask, peek, tab })) {
       files.mayOpen(page, ref.id);
-      const named = openingNameOf(args);
-      const at = (args as { at?: unknown }).at;
-      // The window still at it past the relay's time limit (the host slow to answer) has not failed: only logged.
-      return void (await deliver(shown, {
-        kind: 'openChatFile', itemId: ref.id, ...(ref.chat ? { chatId: ref.chat } : {}), ...(intent ? { intent } : {}), ...(named ? { fileName: named } : {}),
-        ...(at && typeof at === 'object' ? { at: at as Record<string, string> } : {}),
-        ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}),
-        ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }),
-      }).catch((error: unknown) => { if ((error as { code?: unknown }).code !== 'timeout') throw error; log.warn('The window is still opening a file a page asked for', { itemId: ref.id }); }));
+      return void (await openChatFileLink(shown, ref, intent, args));
     }
     let target: Awaited<ReturnType<typeof files.openWithTarget>>;
     try {
@@ -2318,7 +2360,7 @@ async function dispatchFilePresentation(
       throw error;
     }
     if (tab !== undefined && target.kind !== 'chat') throw Object.assign(new Error('openWith tab is only available for chat files'), { code: 'invalid' });
-    if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}) }));
+    if (target.kind === 'session') return void (await deliver(shown, { kind: 'openSessionFile', ...target.target, intent, ...openingViewOf(ref, args as { among?: unknown; origin?: unknown }), ...fileOpenViewState(args) }));
     if (target.kind === 'peek') return void (await deliver(shown, { kind: 'peek', target: target.target }));
     const choice = tab === undefined
       ? files.openerChoice(target.target.typedName, ask)
@@ -2328,7 +2370,7 @@ async function dispatchFilePresentation(
     const { chatId, itemId } = target.target;
     const place = placeFor(choice, (args as { at?: unknown }).at);
     if (place) deliverToChatFilePage(place.candidate.extensionId, placeLink(place.candidate, place.at, itemId), chatId, itemId);
-    const detail = { ...target.target, choice, intent, ...(args.viewState && typeof args.viewState === 'object' && !Array.isArray(args.viewState) ? { viewState: structuredClone(args.viewState as Record<string, unknown>) } : {}), ...(resumed ? { background: true } : {}) };
+    const detail = { ...target.target, choice, intent, ...fileOpenViewState(args), ...(resumed ? { background: true } : {}) };
     if (peek) return void (await deliver(shown, { kind: 'peek', target: { kind: 'chat', detail } }));
     await deliver(shown, { kind: 'openWith', detail });
     return undefined;
