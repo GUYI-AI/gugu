@@ -361,7 +361,7 @@ import { createSessionpageBootContinuation } from './sessionpage-boot-continuati
 import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
+import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
@@ -925,17 +925,13 @@ function desktopClosureV2Host(): Promise<ReturnType<typeof createDesktopClosureV
 }
 if (!SERVER_MODE) registerDesktopClosureV2Ipc(ipcMain, () => mainWindow, desktopClosureV2Host)
 if (!SERVER_MODE) registerDesktopClosureAgentResumeIpc(ipcMain, () => mainWindow, desktopClosureV2Host)
-let closureV2RecoveryRunning = false
-function resumeAccountClosureV2(): void {
-  // No new operation, policy admission, resend or confirm on startup/Auth loss.
-  // A signed-in B discovers only B. Unknown native identity waits for its push.
-  if (SERVER_MODE || !desktopClosureBootReady || pushedHumanAuth === undefined || closureV2RecoveryRunning) return
-  runAccountClosureV2Recovery({
-    setClosureV2RecoveryRunning: (running) => { closureV2RecoveryRunning = running },
-    desktopClosureV2Host,
-    mainWindow: () => mainWindow,
-  })
-}
+const resumeAccountClosureV2 = createAccountClosureV2Recovery({
+  serverMode: SERVER_MODE,
+  bootReady: () => desktopClosureBootReady,
+  authStateKnown: () => pushedHumanAuth !== undefined,
+  desktopClosureV2Host,
+  mainWindow: () => mainWindow,
+})
 /** Booted ⇒ the bridge is loaded; a missing bridge here is a broken boot, said loudly. */
 function bootedSessionLife() {
   const bridge = loadEmdashBridge()

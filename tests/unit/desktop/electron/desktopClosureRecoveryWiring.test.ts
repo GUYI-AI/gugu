@@ -18,17 +18,17 @@ function setup(serverMode = false) {
   }
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
-  const helperStart = helper.indexOf('export function runAccountClosureV2Recovery(')
+  const helperStart = helper.indexOf('export function createAccountClosureV2Recovery(')
   if (helperStart < 0) throw new Error('Missing desktop closure recovery helper')
   const helperJs = ts.transpileModule(helper.slice(helperStart), config).outputText
-  const runAccountClosureV2Recovery = runInNewContext(`${helperJs}\nexports.runAccountClosureV2Recovery`, { exports: {}, createLogger })
+  const createAccountClosureV2Recovery = runInNewContext(`${helperJs}\nexports.createAccountClosureV2Recovery`, { exports: {}, createLogger })
 
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('let closureV2RecoveryRunning =')
-  const end = source.indexOf('\n}', start)
+  const start = source.indexOf('const resumeAccountClosureV2 = createAccountClosureV2Recovery(')
+  const end = source.indexOf('\n})', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop closure recovery wiring')
-  const { outputText } = ts.transpileModule(`${source.slice(start, end + 2)}\nresumeAccountClosureV2`, config)
-  const resume = runInNewContext(outputText, Object.assign(globals, { runAccountClosureV2Recovery })) as () => void
+  const { outputText } = ts.transpileModule(`${source.slice(start, end + 3)}\nresumeAccountClosureV2`, config)
+  const resume = runInNewContext(outputText, Object.assign(globals, { createAccountClosureV2Recovery })) as () => void
   return { globals, resume, desktopClosureV2Host, discover, recover, send }
 }
 

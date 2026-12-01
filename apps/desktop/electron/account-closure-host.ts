@@ -1,7 +1,6 @@
 // The account-closure hosts, split out of main.ts: the v1 host over this desktop's local account data, the v2 host
 // that runs on top of it, and the recovery of a pending v2 closure after boot or an Auth change. main.ts keeps
-// desktopClosureHost, desktopClosureV2Host and resumeAccountClosureV2 as function declarations where they stood, keeps
-// the lets they cache in, and keeps resumeAccountClosureV2's early return; these functions do the rest.
+// the two cached service bindings; recovery is created once and reads boot and account state when invoked.
 // Both v1 and v2 stay live here, unchanged.
 import { app, type BrowserWindow } from 'electron'
 import { dirname, join, sep } from 'path'
@@ -150,29 +149,30 @@ export async function getDesktopClosureV2Host(deps: DesktopClosureV2HostDeps): P
   }))
 }
 
-/** What resumeAccountClosureV2 reads and writes in main.ts once it has passed its early return. */
-export interface AccountClosureV2RecoveryDeps {
-  /** main.ts `let closureV2RecoveryRunning`: set when an attempt starts, cleared when it settles. */
-  setClosureV2RecoveryRunning: (running: boolean) => void
-  /** main.ts's desktopClosureV2Host wrapper. */
+export function createAccountClosureV2Recovery(deps: {
+  serverMode: boolean
+  bootReady: () => boolean
+  authStateKnown: () => boolean
   desktopClosureV2Host: () => Promise<DesktopClosureV2Service>
-  /** main.ts `let mainWindow`: read when a recovered closure is announced. */
   mainWindow: () => BrowserWindow | null
-}
-
-/** The body of main.ts's resumeAccountClosureV2 after its early return: one recovery attempt, never awaited. */
-export function runAccountClosureV2Recovery(deps: AccountClosureV2RecoveryDeps): void {
-  const { setClosureV2RecoveryRunning, desktopClosureV2Host, mainWindow } = deps
-  setClosureV2RecoveryRunning(true)
-  void (async () => {
-    const host = await desktopClosureV2Host(), pending = await host.discover()
-    if (pending && pending.phase !== 'local-complete') {
-      await host.recover(pending.handle)
-      if (mainWindow() && !mainWindow()!.isDestroyed()) mainWindow()!.webContents.send('account-closure:v2-changed')
-    }
-  })().catch(() => {
-    // Protected original intent remains available to explicit recovery. Do not
-    // log request bodies, tokens, underlying transport errors or result JSON.
-    createLogger('account-closure').warn('Original account closure recovery remains pending')
-  }).finally(() => { setClosureV2RecoveryRunning(false) })
+}): () => void {
+  const { serverMode, bootReady, authStateKnown, desktopClosureV2Host, mainWindow } = deps
+  let recoveryRunning = false
+  return () => {
+    // No new operation, policy admission, resend or confirm on startup/Auth loss.
+    // A signed-in B discovers only B. Unknown native identity waits for its push.
+    if (serverMode || !bootReady() || !authStateKnown() || recoveryRunning) return
+    recoveryRunning = true
+    void (async () => {
+      const host = await desktopClosureV2Host(), pending = await host.discover()
+      if (pending && pending.phase !== 'local-complete') {
+        await host.recover(pending.handle)
+        if (mainWindow() && !mainWindow()!.isDestroyed()) mainWindow()!.webContents.send('account-closure:v2-changed')
+      }
+    })().catch(() => {
+      // Protected original intent remains available to explicit recovery. Do not
+      // log request bodies, tokens, underlying transport errors or result JSON.
+      createLogger('account-closure').warn('Original account closure recovery remains pending')
+    }).finally(() => { recoveryRunning = false })
+  }
 }
