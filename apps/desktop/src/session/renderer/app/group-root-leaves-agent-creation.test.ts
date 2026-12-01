@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readComposerVerb, setComposerVerb, takeComposerCarry } from '@/lib/composerVerbBridge';
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts';
-import { taskDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
+import { sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { navigateToGroupRoot, showGroupOnScreen } from './screen-layout-actions';
 import { screenLayout } from './screen-layout';
 import { returnToChatOnScreen } from '@renderer/features/chats/open-chat';
@@ -21,11 +21,11 @@ describe('the group itself is its timeline', () => {
   it('going back to the group while creating an agent in it leaves the creation; typed words go back to the group composer', () => {
     showGroupOnScreen('g1');
     setComposerVerb('g1', 'task', '', creating);
-    composerDrafts.set(taskDispatchDraftKey('g1'), 'look at the failing test');
+    composerDrafts.set(sessionDispatchDraftKey('g1'), 'look at the failing test');
     // The group is already the screen: nothing in the layout changes, the timeline must still come back.
     navigateToGroupRoot('g1');
     expect(readComposerVerb('g1')).toBeNull();
-    expect(composerDrafts.get(taskDispatchDraftKey('g1'))).toBe('');
+    expect(composerDrafts.get(sessionDispatchDraftKey('g1'))).toBe('');
     expect(takeComposerCarry('g1')).toBe('look at the failing test');
   });
 

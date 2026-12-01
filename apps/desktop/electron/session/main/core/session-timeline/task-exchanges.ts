@@ -2,7 +2,7 @@ import { and, eq, gt, sql } from 'drizzle-orm';
 import { db } from '@main/db/client';
 import { messages, sessionPending, sessions } from '@main/db/schema';
 import { log } from '@main/lib/logger';
-import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/task-collaboration';
+import { taskExchangeFromRow, type TaskExchangePage, type TaskExchangeRequest } from '@shared/core/sessions/session-collaboration';
 
 const PAGE_SIZE = 200;
 

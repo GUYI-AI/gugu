@@ -209,7 +209,7 @@ function RuntimeUpgradeNotice({
         {requirement.unsupportedHint ? <p data-testid="session-runtime-unsupported-hint">{requirement.unsupportedHint}</p> : null}
         {requirement.executable ? (
           <p className="break-all font-mono text-[length:var(--font-caption)] opacity-60">
-            {translate('taskError.runtimeUpgradeExecutable', { executable: requirement.executable })}
+            {translate('sessionError.runtimeUpgradeExecutable', { executable: requirement.executable })}
           </p>
         ) : null}
       </div>
