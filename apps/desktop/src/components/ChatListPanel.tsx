@@ -194,11 +194,14 @@ const SUNK_SECTION_STYLE: React.CSSProperties = {
 
 /** 一列会话行共用的那一份动作:身份不随列表重渲染而换,行(memo)才认得出「我这一行没变」。 */
 export interface ChatRowActions {
-  /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
-  activate: (chat: ChatItem, beside?: boolean) => void
+  /**
+   * `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only).
+   * `clicks`: the click's count (event.detail): the second click of a double-click leaves the row to openInWindow.
+   */
+  activate: (chat: ChatItem, beside?: boolean, clicks?: number) => void
   /** 点话题子行:换成它这条主会话(selectChat),❌ 不走来源行的「重复点击收起」。 */
   openTopic: (topic: ChatItem) => void
-  /** A double-click: an agent of mine opens in a window of its own (its task's 在新窗口打开); other rows have no window. */
+  /** A double-click (desktop sidebar): the conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. */
   openInWindow: (chat: ChatItem) => void
   toggleTopics: (chatId: string) => void
   pin: (chat: ChatItem) => void
@@ -270,6 +273,7 @@ export const TopicSubRow = memo(function TopicSubRow({ topic, mobile, isActive, 
       aria-selected={isActive}
       tabIndex={tabIndex}
       onClick={() => actions.openTopic(topic)}
+      onDoubleClick={() => actions.openInWindow(topic)}
       onFocus={() => actions.focus(topic.id)}
       onKeyDown={(event) => actions.keyDown(event, topic)}
       onContextMenu={menu.onContextMenu} onPointerEnter={() => warmRowAuthority(topic.id)}
@@ -352,7 +356,7 @@ const ChatRow = memo(function ChatRow({ chat, unreadCount, oneList = false, agen
         aria-selected={isActive}
         aria-expanded={topicsExpanded}
         tabIndex={tabIndex}
-        onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey)}
+        onClick={(event) => actions.activate(chat, event.metaKey || event.ctrlKey, event.detail)}
         onDoubleClick={() => actions.openInWindow(chat)}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
@@ -732,11 +736,18 @@ export function ChatListPanel({
   // 话题并进来源行,只数叫到你的,其余新消息挂小灰点(手机、桌面同一个口径,owner 11-24)。
   const lineCalls = useMemo(() => chatLineCalls(chats), [chats])
   // 这些处理函数在下面定义、每次渲染新建;行拿到的是调它们最新那一版的稳定入口。
-  const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
+  const activate = useStableHandler((chat: ChatItem, beside?: boolean, clicks?: number) => activateChatRow(chat, beside, clicks))
   const openTopic = useStableHandler((topic: ChatItem) => selectChat(topic, 'composer'))
-  // Windows exist on the desktop screen only; the two clicks before it already opened the row as usual.
+  // Windows exist on the desktop screen only; the click before it already opened the row as usual.
   const openRowInWindow = useStableHandler((chat: ChatItem) => {
-    if (inSidebar && (chat.kind === 'dm' || chat.kind === 'ai')) openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')
+    if (!inSidebar || mobile) return
+    // That first click opened or closed the selected group's topics (activateChatRow): a double-click leaves them as they were.
+    if (clickToggledTopics.current === chat.id) toggleTopics(chat.id)
+    clickToggledTopics.current = null
+    if ((chat.kind === 'dm' || chat.kind === 'ai') && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')) return
+    const sessionPage = readSessionpageViewRequestBridge()
+    if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
+    sessionPage.openChatInWindow(chat.id)
   })
   const toggle = useStableHandler((chatId: string) => toggleTopics(chatId))
   const pin = useStableHandler((chat: ChatItem) => pinChat(chat.id, !chat.is_pinned))
@@ -868,6 +879,8 @@ export function ChatListPanel({
     onChatSelected?.(focusTarget)
   }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId])
 
+  // The row whose topics the last row click opened or closed: a double-click on it puts them back (openRowInWindow).
+  const clickToggledTopics = useRef<string | null>(null)
   const toggleTopics = (chatId: string) => {
     setExpandedTopicSources((previous) => {
       const next = new Set(previous)
@@ -883,7 +896,10 @@ export function ChatListPanel({
   }
 
   // 手机整行只导航;桌面重复激活当前来源行才收起/展开。
-  const activateChatRow = (chat: ChatItem, beside = false) => {
+  const activateChatRow = (chat: ChatItem, beside = false, clicks = 1) => {
+    // The second click of a double-click is the window's (openRowInWindow), not a second activation.
+    if (clicks > 1 && inSidebar && !mobile) return
+    clickToggledTopics.current = null
     // #2548 a pinned agent's row opens the group / project it lives in, the agent selected in its column (task page).
     const pin = pinOf.get(chat.id)
     if (pin?.home) {
@@ -897,6 +913,7 @@ export function ChatListPanel({
       return
     }
     toggleTopics(chat.id)
+    clickToggledTopics.current = chat.id
   }
 
   // ⌘↑/⌘↓ walk the list that is on screen: the IM page's on 消息; with the desktop sidebar as one list (#2548) the task

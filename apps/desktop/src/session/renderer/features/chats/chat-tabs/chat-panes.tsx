@@ -5,6 +5,7 @@ import { observer } from 'mobx-react-lite';
 import { makesPaneCurrent } from '../../tabs/pane-activation';
 import { useContext, useEffect, useMemo, type ReactNode, type ComponentProps } from 'react';
 import { screenLayout } from '@renderer/app/screen-layout';
+import { auxLeadingReserve, useScreenBlock } from '@renderer/app/screen-block-context';
 import { openChatTabInWindow, revealTabWindow } from '@renderer/app/screen-layout-actions';
 import { ChatPartSlot } from '@renderer/lib/chat-slot';
 import { edgeFirst, PANE_EDGES, PaneEdgeDropZones } from '@renderer/features/tabs/pane-edge-drop';
@@ -47,6 +48,10 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
   reserveShellRestoreLane?: boolean;
 }) {
   const layout = chatLayoutOf(chatId);
+  // In a window of its own (aux-window-host): that window is its block — focused with it, its strip clear of the traffic lights.
+  const place = useScreenBlock();
+  const blockFocused = place.windowId ? place.focused : screenLayout.focusedBlockId === blockId;
+  const leadingReservePx = place.windowId ? auxLeadingReserve() : undefined;
   const host = useMemo<ChatTabHost>(() => ({ chip, body }), [chip, body]);
   // 页签右键「在新窗口打开」:除了这个对话自己那一枚,哪一枚都能单独成窗(和任务里的附页一样);它在窗里 = 把窗提到前面。
   useEffect(() => {
@@ -74,11 +79,12 @@ const LegacyChatPanes = observer(function LegacyChatPanes({
             actions: actionsSlot,
             addTab: <ChatWorkspaceNewTab layout={layout} />,
             reserveShellRestoreLane,
+            leadingReservePx,
             embedded,
           }} renderPane={(paneId, first, last, part) => {
             const group = layout.groups.find((candidate) => candidate.paneId === paneId)!;
-            const focused = !embedded && screenLayout.focusedBlockId === blockId && layout.activePaneId === paneId;
-            const strip = { tabFrameStart: first, tabTrailingSlot: addTab, actionsSlot: last ? actionsSlot : undefined, reserveShellRestoreLane: first && reserveShellRestoreLane };
+            const focused = !embedded && blockFocused && layout.activePaneId === paneId;
+            const strip = { tabFrameStart: first, tabTrailingSlot: addTab, actionsSlot: last ? actionsSlot : undefined, reserveShellRestoreLane: first && reserveShellRestoreLane, leadingReservePx: first ? leadingReservePx : undefined };
             if (part === 'bar') return <PaneProvider group={group} isFocusedPane={focused} passive><PaneContent part="bar" {...strip} /></PaneProvider>;
             const edges = dragging === null ? [] : PANE_EDGES.filter((edge) => layout.allowsTabEdgeDrop(paneId, dragging, edge));
             // This React tree owns the pane shell and its blank space; portaled content owns its input in ChatPaneContent.

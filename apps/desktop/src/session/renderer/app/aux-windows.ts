@@ -15,7 +15,7 @@ export type AuxTabContent = { kind: 'tab'; projectId: string; sessionId: string;
 /** 单独成窗的一个对话里的一枚页签(群文件夹、App、文件、话题):装在那个对话页签存储(`home`)里哪一格。 */
 export type AuxChatTabContent = { kind: 'chat-tab'; chatId: string; paneId: string; home: PaneLayoutStore };
 
-/** 一扇窗装的:一整块(一个会话 / 一个 App),或一枚页签。 */
+/** 一扇窗装的:一整块(一个会话 / 一个 App / 一个对话),或一枚页签。 */
 export type AuxWindowContent = WindowableContent | AuxTabContent | AuxChatTabContent;
 
 export type AuxWindow = {

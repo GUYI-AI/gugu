@@ -13,6 +13,8 @@ import { needsYouCount } from '@renderer/features/sidebar/session-groups'
 import { AccountProjectsStore } from '@renderer/features/projects/stores/account-projects-store'
 import { runInAction } from 'mobx'
 import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders } from '../../support/testHarness'
+import { publishSidebarChatView } from '../../../apps/desktop/src/lib/sidebarChatsBridge'
+import { installSessionViewRequestBridge } from '@renderer/features/sessions/stores/session-view-requests'
 
 const state = vi.hoisted(() => ({ canDissolve: true, sessions: [] as SessionpageSessionSummary[], statuses: {} as Record<string, AgentDisplayStatus>, read: vi.fn(async (_input: { chats: { id: string }[] }) => ({ failedChats: 0 })), select: vi.fn(), open: vi.fn(async () => {}) }))
 vi.mock('../../../apps/desktop/src/lib/chatUnreadLocator', async original => ({ ...await original<typeof import('../../../apps/desktop/src/lib/chatUnreadLocator')>(), markChatsReadAndRefresh: state.read }))
@@ -216,4 +218,28 @@ it.each([false, true])('hides an empty owned agent and uses message time on desk
     await renderWithAppProviders(h, createNode(ChatListPanel, { mobile, activeTab: 'chats' }), { chat: { chats: [empty, older, newer], activeChatId: null } })
     expect([...h.container.querySelectorAll('[data-chat-row]')].map(row => row.getAttribute('data-chat-row'))).toEqual(['newer-dm', 'older-dm'])
   } finally { remove() }
+})
+
+// 单独成窗 B (刘威、yangchichi 12-01, 8A): double-clicking the selected group row that has topics opens it in a window
+// of its own and leaves its topics as they were; its first click alone still opens or closes them at once.
+it('desktop: double-clicking the selected group row opens it in a window and keeps its topics as they were', async () => {
+  const openChatInWindow = vi.fn()
+  installSessionViewRequestBridge(window, { openChat: vi.fn(), returnToChat: vi.fn(), openChatInWindow })
+  publishSidebarChatView({ focusedChatId: 'group', groups: [] })
+  try {
+    await render(false)
+    const expanded = () => row().getAttribute('aria-expanded')
+    expect(expanded()).toBe('true')
+    await act(async () => {
+      row().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      row().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+      row().dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))
+    })
+    expect(openChatInWindow).toHaveBeenCalledWith('group')
+    expect(expanded(), 'the first click closed them; the double-click put them back').toBe('true')
+    await act(async () => { row().dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })) })
+    expect(expanded(), 'positive control: one click alone closes them').toBe('false')
+  } finally {
+    publishSidebarChatView({ focusedChatId: null, groups: [] })
+  }
 })

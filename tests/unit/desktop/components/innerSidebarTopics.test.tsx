@@ -114,6 +114,23 @@ describe('the inner sidebar topics slot', () => {
     slot.remove()
   })
 
+  it('double-clicking a topic opens it in a window of its own; its second click opens nothing more', async () => {
+    const openChatInWindow = vi.fn()
+    installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
+    const slot = document.body.appendChild(document.createElement('div'))
+    await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
+    const row = slot.querySelector('[data-topic-row="t1"]') as HTMLElement
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+      row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }))
+    })
+    expect(openChat).toHaveBeenCalledTimes(1)
+    expect(openChatInWindow).toHaveBeenCalledWith('t1')
+    slot.remove()
+  })
+
   it('pins a topic independently of whether the viewer can close it', async () => {
     const pinChat = vi.fn(async () => {})
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], pinChat } })

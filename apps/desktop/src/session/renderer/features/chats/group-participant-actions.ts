@@ -1,7 +1,7 @@
 import type { ScreenBlockContent } from '@renderer/app/screen-layout';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { auxWindows } from '@renderer/app/aux-windows';
-import { returnToScreen } from '@renderer/app/screen-layout-actions';
+import { raiseWindowOf, returnToScreen, showOnScreen } from '@renderer/app/screen-layout-actions';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
 import { projectGroupsStore } from '@renderer/features/projects/stores/project-groups-store';
 import { accountProjectsStore } from '@renderer/features/projects/stores/account-projects-store';
@@ -30,12 +30,15 @@ function sourceContent(chatId: string): ScreenBlockContent {
 export function showGroupParticipant(sourceChatId: string, target: ScreenBlockContent): void {
   const source = sourceContent(sourceChatId);
   const sourceId = screenLayout.blockOf(source);
-  if (!sourceId) return;
-  const windowed = target.kind === 'session' ? auxWindows.windowOfSession(target.sessionId) : undefined;
-  if (windowed) {
-    windowed.handle?.focus();
+  if (!sourceId) {
+    // The group is in a window of its own (no column beside it there): open it in the main window, as its row would.
+    if (auxWindows.windowOf(source)) {
+      showOnScreen(target);
+      window.focus();
+    }
     return;
   }
+  if (raiseWindowOf(target)) return;
   const previous = groupParticipantPanes.placements.get(sourceChatId);
   if (!previous && !screenLayout.canPlaceAt(target, sourceId)) throw new Error('No room to open this conversation beside the group');
   const blockElement = (id: string | undefined) => id && typeof document !== 'undefined'

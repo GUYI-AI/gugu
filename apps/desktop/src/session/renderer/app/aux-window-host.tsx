@@ -3,7 +3,6 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { readRendererPlatform } from '@/lib/window-chrome';
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import type { BrowserWebviewElement } from '@renderer/features/browser/browser-webview-types';
 import { TabKindMark } from '@renderer/features/extensions/extension-mark';
@@ -30,8 +29,9 @@ import { log } from '@renderer/utils/logger';
 import { setAuxLayer } from './aux-layers';
 import { auxWindows, type AuxChatTabContent, type AuxTabContent, type AuxWindow } from './aux-windows';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
-import { AUX_WINDOW_TRAFFIC_LIGHTS_PX, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
+import { auxLeadingReserve, ScreenBlockContext, type ScreenBlockPlace } from './screen-block-context';
 import { windowClosed, windowFocused } from './screen-layout-actions';
+import { ChatBlock } from './screen-frame';
 
 /**
  * 单独成窗的那几扇窗(spec session-page「一屏几块」,照 VS Code 的浮动编辑器窗口):同一个渲染进程开一扇同源空白窗,
@@ -122,6 +122,8 @@ const AuxWindowFrame = observer(function AuxWindowFrame({ window: aux }: { windo
     <UiPortalContainerProvider value={mounted.layer}>
       {aux.content.kind === 'session' ? (
         <AuxSessionPage windowId={id} projectId={aux.content.projectId} sessionId={aux.content.sessionId} />
+      ) : aux.content.kind === 'chat' ? (
+        <AuxChatPage windowId={id} chatId={aux.content.chatId} />
       ) : aux.content.kind === 'tab' || aux.content.kind === 'chat-tab' ? (
         <AuxTabPage windowId={id} content={aux.content} />
       ) : (
@@ -138,8 +140,8 @@ function useWindowTitle(aux: AuxWindow): string {
     const { sessionId } = aux.content;
     return sessionRegistry.get(sessionId)?.sessions.get(sessionId)?.data.title ?? '';
   }
-  // 一个对话的一枚页签:标题是那个对话。
-  if (aux.content.kind === 'chat-tab') return readChatSummary(aux.content.chatId)?.name ?? '';
+  // 一个对话,或它的一枚页签:标题是那个对话。
+  if (aux.content.kind === 'chat' || aux.content.kind === 'chat-tab') return readChatSummary(aux.content.chatId)?.name ?? '';
   const { tabKind } = aux.content;
   // ❌ the raw kind while not known.
   return peekInstalledAppsTracked()?.allTabContributions.find((entry) => entry.kind === tabKind)?.title ?? '';
@@ -168,6 +170,29 @@ const AuxSessionPage = observer(function AuxSessionPage({
           <sessionView.WrapView projectId={projectId} sessionId={sessionId}>
             <WorkspaceContentLayout titlebarSlot={<ShellTitlebarDragRegion />} mainPanel={<sessionView.MainPanel />} />
           </sessionView.WrapView>
+        </ScreenBlockContext.Provider>
+      </SurfaceShownContext.Provider>
+    </div>
+  );
+});
+
+/**
+ * 窗里的一个对话(群、话题、私聊):就是屏上那块对话块 —— 同一条页签条(头像、名字、右端那排图标),对话由壳画进格子。
+ * 一个对话同一时刻只画在一处(格子 `chat:<id>` 只有一个):它在窗里就不在这屏上(openInWindow、raiseWindowOf)。
+ */
+const AuxChatPage = observer(function AuxChatPage({ windowId, chatId }: { windowId: string; chatId: string }) {
+  const focused = auxWindows.focusedWindowId === windowId;
+  const place = useMemo<ScreenBlockPlace>(
+    () => ({ blockId: null, focused, multi: false, windowId }),
+    [focused, windowId]
+  );
+  return (
+    <div className="relative flex h-full min-h-0 w-full flex-col bg-background text-foreground" data-aux-window={windowId}>
+      <ShellTitlebarDragRegion />
+      {/* A window of its own is its own screen: shown whatever the main window hides. */}
+      <SurfaceShownContext.Provider value={true}>
+        <ScreenBlockContext.Provider value={place}>
+          <ChatBlock chatId={chatId} />
         </ScreenBlockContext.Provider>
       </SurfaceShownContext.Provider>
     </div>
@@ -214,9 +239,6 @@ const AuxTabPage = observer(function AuxTabPage({ windowId, content }: { windowI
     </div>
   );
 });
-
-/** mac 上窗的页签条左端让开红绿灯;别的平台标题栏是系统自己那一行,页签条不用让。 */
-export const auxLeadingReserve = (): number => (readRendererPlatform() === 'mac' ? AUX_WINDOW_TRAFFIC_LIGHTS_PX : 0);
 
 /** 窗里的 App:顶上一条页签条(只有它一枚),下面是它的页。 */
 const AuxAppPage = observer(function AuxAppPage({ windowId, tabKind }: { windowId: string; tabKind: string }) {
