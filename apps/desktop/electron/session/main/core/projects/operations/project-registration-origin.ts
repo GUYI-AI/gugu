@@ -3,7 +3,7 @@ import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { kv } from '@main/db/schema';
 
 const prefix = 'project-registration-origin:';
-export type ProjectRegistrationOrigin = { version: 1; projectId: string; path: string; createdAt: string; source: 'automatic' | 'person' };
+type ProjectRegistrationOrigin = { version: 1; projectId: string; path: string; createdAt: string; source: 'automatic' | 'person' };
 
 /** Written in the creation transaction; an automatic reuse must never stamp an older row. */
 export function recordProjectRegistration(origin: Omit<ProjectRegistrationOrigin, 'version'>, runner: AppDb | DrizzleTx = db): void {
