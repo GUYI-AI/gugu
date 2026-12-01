@@ -38,9 +38,9 @@ export type PtySpawnIntent =
       tmuxSessionName?: string;
     };
 
-export type LocalPtySpawnWarning = 'shell_setup_ignored_on_windows' | 'tmux_unsupported_on_windows';
+type LocalPtySpawnWarning = 'shell_setup_ignored_on_windows' | 'tmux_unsupported_on_windows';
 
-export type ResolvedLocalPtySpawn = {
+type ResolvedLocalPtySpawn = {
   command: string;
   args: string[];
   cwd: string;

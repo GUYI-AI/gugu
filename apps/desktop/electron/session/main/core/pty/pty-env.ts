@@ -63,7 +63,7 @@ function getWindowsEssentialEnv(resolvedPath: string): Record<string, string> {
   };
 }
 
-export interface AgentEnvOptions {
+interface AgentEnvOptions {
   /**
    * Pass through the agent shell-env allowlist (`agentShellEnvPassThrough`) from process.env.
    * Defaults to true — set false only for tests or sandboxed environments.
