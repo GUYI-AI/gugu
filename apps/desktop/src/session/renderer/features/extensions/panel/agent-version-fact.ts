@@ -14,8 +14,9 @@ export function agentVersionFact(
   adapter: AgentAdapterStatus | null,
   translate: ReturnType<typeof useSessionMessages>['translate'],
 ): string {
-  const cli = agentVersion(version);
-  if (!adapter) return cli ?? '—';
+  if (!adapter) return agentVersion(version) ?? '—';
+  // 两半说的是同一次配对:CLI 写配对时探到的那个版本(用户自己升级了 CLI,安装读数可能还是上一次探到的)。
+  const cli = agentVersion(adapter.cliVersion ?? version);
   const tags = [translate(`agentsPage.adapterSource.${adapter.source}`)];
   if (!adapter.verified && adapter.source !== 'failed') tags.push(translate('agentsPage.adapterUnverified'));
   return translate('agentsPage.adapterVersion', {
