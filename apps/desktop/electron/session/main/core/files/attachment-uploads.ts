@@ -95,7 +95,7 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
     const targetDir = await directory(root, `.gugu/attachments/${spec.itemId}`);
     return { staging, dir, meta: path.join(dir, 'upload.json'), part: path.join(dir, 'data.part'), target: path.join(targetDir, spec.name) };
   }
-  async function cleanup(root: string, staging: string) {
+  async function cleanup(staging: string) {
     if (now() - (swept.get(staging) ?? -Infinity) < 10 * 60_000) return;
     swept.set(staging, now());
     for (const entry of await readdir(staging, { withFileTypes: true })) {
@@ -103,15 +103,7 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
       const dir = path.join(staging, entry.name);
       try {
         const saved = await readSaved(path.join(dir, 'upload.json'));
-        if (saved.expires >= now()) continue;
-        // 回包丢失或发布后崩溃的上传仍可恢复；只有未发布的数据按过期时间清理。
-        const target = await inWorkspace(root, `.gugu/attachments/${saved.spec.itemId}/${saved.spec.name}`);
-        let published = false;
-        try {
-          const info = await lstat(target);
-          published = info.isFile() && !info.isSymbolicLink() && info.size === saved.spec.size && await digest(target) === saved.spec.sha256;
-        } catch (error) { if (!missing(error)) throw error; }
-        if (!published) await rm(dir, { recursive: true, force: true });
+        if (saved.expires < now()) await rm(dir, { recursive: true, force: true });
       } catch (error) {
         // 兄弟上传的坏回执不应阻止新上传；保留原文件，由该上传自己的读取报告错误。
         if (!missing(error) && !(error instanceof WorkspaceTransferError && error.code === 'invalid_payload')) throw error;
@@ -119,23 +111,21 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
     }
   }
   async function load(p: Awaited<ReturnType<typeof paths>>, spec: AttachmentUploadSpec): Promise<Saved> {
-    let saved: Saved;
+    let saved: Saved | undefined;
     try { saved = await readSaved(p.meta); }
-    catch (error) { if (missing(error)) return fail('upload_lost', 'This upload has no retained partial data'); throw error; }
-    if (!same(saved.spec, spec) || !Number.isSafeInteger(saved.received) || saved.received < 0 || saved.received > spec.size
-      || !['uploading', 'committed'].includes(saved.state) || !Number.isFinite(saved.expires)) fail('invalid_payload', 'Upload identity does not match this file');
-    // A crash or lost reply after publication must not cause another upload.
+    catch (error) { if (!missing(error)) throw error; }
+    if (saved && !same(saved.spec, spec)) fail('invalid_payload', 'Upload identity does not match this file');
+    // 收据过期被清理或发布后崩溃时，按本次请求校验目标即可恢复，不再制造永久收据。
     try {
       const info = await lstat(p.target);
       if (!info.isFile() || info.isSymbolicLink() || info.size !== spec.size || await digest(p.target) !== spec.sha256) {
         fail('conflict', 'The attachment destination contains a different file');
       }
-      if (saved.state !== 'committed') {
-        saved = { ...saved, received: spec.size, state: 'committed', expires: now() + maxAgeMs };
-        await save(p.meta, saved);
-      }
-    } catch (error) { if (!missing(error)) throw error; else if (saved.state === 'committed') fail('upload_lost', 'The committed attachment is no longer available'); }
-    if (saved.state !== 'committed' && saved.expires < now()) fail('upload_expired', 'The retained upload expired; upload this file again');
+      return { spec, received: spec.size, state: 'committed', expires: now() + maxAgeMs };
+    } catch (error) { if (!missing(error)) throw error; }
+    if (!saved) return fail('upload_lost', 'This upload has no retained partial data');
+    if (saved.state === 'committed') fail('upload_lost', 'The committed attachment is no longer available');
+    if (saved.expires < now()) fail('upload_expired', 'The retained upload expired; upload this file again');
     return saved;
   }
   return {
@@ -146,7 +136,7 @@ export function createAttachmentUploads({ now = Date.now, maxAgeMs = MAX_AGE_MS 
       // Never reset a known receipt whose final file disappeared.
       try { await lstat(p.meta); return fail('upload_lost', 'This upload cannot be restarted under the same identity'); }
       catch (error) { if (!missing(error)) throw error; }
-      await cleanup(root, p.staging);
+      await cleanup(p.staging);
       // Without metadata, no prefix was acknowledged. Recover a begin interrupted before its receipt.
       const handle = await open(p.part, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
       await handle.close();
