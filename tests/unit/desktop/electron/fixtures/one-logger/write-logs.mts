@@ -9,7 +9,7 @@ const logsDir = join(profile, 'logs')
 const taskFile = join(logsDir, 'gugu-task.log')
 const main = await import('../../../../../../apps/desktop/electron/lib/logger')
 
-if (mode === 'headless' || mode === 'account') {
+if (mode === 'headless' || mode === 'account' || mode === 'before-user-data-exit') {
   // Like the headless entry point, install the Electron shim before importing
   // the task log adapter. The account probe controls when userData is set.
   const { app: headlessApp } = await import('../../../../../../apps/desktop/electron/session/headless/electron-shim')
@@ -27,6 +27,11 @@ if (mode === 'headless' || mode === 'account') {
   const { log } = await import('../../../../../../apps/desktop/electron/session/main/lib/logger')
   const { flushLogWrites, setLogFileOwner } = await import('../../../../../../apps/desktop/electron/session/main/lib/file-logger')
   loader._load = load
+
+  if (mode === 'before-user-data-exit') {
+    log.warn('task before userData selection')
+    process.exit(0)
+  }
 
   const root = main.createLogger('fixture')
   if (mode === 'headless') {

@@ -477,7 +477,6 @@ export function taskLogDestination(resolvePath: () => string | undefined, deferF
   function finish(): void {
     if (finishTaskBootstrap !== finish) return
     finishTaskBootstrap = undefined
-    process.removeListener('exit', finish)
     initialWrite = false
     for (const line of pending.splice(0)) writeReady(line)
   }
@@ -493,7 +492,6 @@ export function taskLogDestination(resolvePath: () => string | undefined, deferF
         if (!finishTaskBootstrap) {
           finishTaskBootstrap = finish
           queueMicrotask(finish)
-          process.once('exit', finish)
         }
         return
       }
