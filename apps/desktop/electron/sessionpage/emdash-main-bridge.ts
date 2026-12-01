@@ -20,7 +20,7 @@ export { sessionModelName } from '../session/main/core/sessions/session-model-na
 export { onSessionModelChanged } from '../session/main/core/sessions/session-model-events'
 // #3884 The host's quit intent reaches session starts before the shutdown closes what an engine needs.
 export { beginSessionLifeHostQuit } from '../session/main/core/sessions/session-life'
-export { createDesktopAccountClosureHost } from '../session/main/core/desktop-account-closure'
+export { createDesktopAccountClosureHost } from './desktop-account-closure'
 export { createDesktopAccountClosureV2Host } from '../session/main/core/desktop-account-closure-v2'
 // Session ids written as a prefix are matched against this machine's session list (main.ts localAddressRows).
 export { listSessions as listLocalSessions } from '../session/main/core/session-timeline/service'
