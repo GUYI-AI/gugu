@@ -364,7 +364,7 @@ export function manageSessionTabsWhenReady(request: {
         request.onResult({ success: false, error: error instanceof Error ? error.message : String(error) });
       }
     })();
-  }, { timeout: 10_000, onError: (error) => request.onResult({ success: false, error: String(error) }) });
+  }, { timeout: 10_000, onError: (error: unknown) => request.onResult({ success: false, error: String(error) }) });
 }
 
 export function openHostRequestedFileInSessionWhenReady({
@@ -440,7 +440,7 @@ export function openHostRequestedFileInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         console.error('[gugu-session] Timed out opening a host-validated file', {
           projectId,
           sessionId,
@@ -553,7 +553,7 @@ export function openHostRequestedExtensionInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         sessionLog.error({
           projectId,
           sessionId,
@@ -611,7 +611,7 @@ export function openHostRequestedBrowserInSessionWhenReady({
     },
     {
       timeout,
-      onError: (error) => {
+      onError: (error: unknown) => {
         sessionLog.error({
           projectId,
           sessionId,
