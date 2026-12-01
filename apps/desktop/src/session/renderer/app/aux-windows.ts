@@ -37,7 +37,7 @@ let nextWindow = 1;
  * 一样东西只在一处:在窗里 = 不在这屏的任何一块里,也不在别的窗里。窗里那块的界面由 AuxWindowHost 画进那扇窗,
  * 用的是同一份数据;这里只记有哪几扇、各装着什么、此刻焦点在哪扇(快捷键只给焦点所在的那一处)。
  */
-export class AuxWindowStore {
+class AuxWindowStore {
   readonly windows = observable.map<string, AuxWindow>({}, { deep: false });
   /** 系统焦点此刻在哪扇子窗;在主窗 = null。 */
   focusedWindowId: string | null = null;

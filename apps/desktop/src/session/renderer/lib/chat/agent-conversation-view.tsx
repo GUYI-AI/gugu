@@ -13,7 +13,7 @@ import { useLocale } from '@/i18n';
 import { pendingPasswordReveal, passwordRevealCompleted, watchPasswordReveal } from '@/lib/passwordBetaNotifications';
 
 /** Every agent conversation uses the project page's transcript and composer. Hosts own data and navigation. */
-export type AgentConversationViewProps = ChatTranscriptProps & {
+type AgentConversationViewProps = ChatTranscriptProps & {
   composerContent?: ReactNode;
   shown?: boolean;
   onVisibleItems?: (ids: readonly string[]) => void;

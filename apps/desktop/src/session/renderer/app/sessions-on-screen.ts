@@ -51,7 +51,7 @@ export function sessionPagesOnScreen(): SessionParams[] {
 }
 
 /** 此刻在屏上的每一条会话。 */
-export function sessionsOnScreen(): string[] {
+function sessionsOnScreen(): string[] {
   return sessionPagesOnScreen().map((page) => page.sessionId);
 }
 

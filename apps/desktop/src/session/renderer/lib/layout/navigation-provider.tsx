@@ -5,7 +5,7 @@ import { registeredViews } from './registered-views';
 import { appState } from '@renderer/lib/stores/app-state';
 export { useNavigate, type NavigateFnTyped, type NavArgs } from './navigation-actions';
 
-export type SlotsContextValue = {
+type SlotsContextValue = {
   WrapView: ComponentType<{ children: ReactNode } & Record<string, unknown>>;
   TitlebarSlot: ComponentType;
   MainPanel: ComponentType;

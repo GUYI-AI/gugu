@@ -1,10 +1,10 @@
 import type { ManagedFileKind } from './types';
 
 /** Raster image extensions — rendered with <img>, not the code editor. */
-export const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp']);
+const RASTER_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'ico', 'bmp']);
 
 /** HTML extensions — rendered with the HTML preview iframe. */
-export const HTML_EXTS = new Set(['html', 'htm']);
+const HTML_EXTS = new Set(['html', 'htm']);
 
 /**
  * Known binary / non-text extensions — shown as "unsupported" instead of
@@ -106,7 +106,7 @@ export function isPreviewableKind(kind: ManagedFileKind): boolean {
  * 图片不在这里:它的渲染器不取字节,外部图片由那条通用读取改走 `readImage`
  * (`external-file-load.ts`,#6455)。把 image 加进来,外部图片就再没人去读了。
  */
-export function isSelfLoadingKind(kind: ManagedFileKind): boolean {
+function isSelfLoadingKind(kind: ManagedFileKind): boolean {
   return kind === 'pdf' || isOfficeKind(kind);
 }
 

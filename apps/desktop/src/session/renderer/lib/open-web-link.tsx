@@ -12,7 +12,7 @@ import { activeRemoteLinkTarget } from './remote-link-target';
 const HTTP_URL_PATTERN = /^https?:\/\//i;
 
 /** Where a person sends a web link: Gugu's own browser, or the system's. */
-export type WebLinkTarget = 'app' | 'system';
+type WebLinkTarget = 'app' | 'system';
 
 /** A plain click opens in Gugu's browser; Cmd/Ctrl-click opens in the system browser. */
 export function webLinkTarget(click?: { metaKey?: boolean; ctrlKey?: boolean }): WebLinkTarget {

@@ -14,7 +14,7 @@
  */
 
 /** Returns true when it consumed the event, meaning xterm must not see it. */
-export type TerminalKeyboardExitHandler = (event: KeyboardEvent) => boolean;
+type TerminalKeyboardExitHandler = (event: KeyboardEvent) => boolean;
 
 let handler: TerminalKeyboardExitHandler | null = null;
 
