@@ -19,8 +19,9 @@ function setup(serverMode = false) {
   const config = { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
   const helperStart = helper.indexOf('export function createAccountClosureV2Recovery(')
-  if (helperStart < 0) throw new Error('Missing desktop closure recovery helper')
-  const helperJs = ts.transpileModule(helper.slice(helperStart), config).outputText
+  const helperEnd = helper.indexOf('\n}', helperStart)
+  if (helperStart < 0 || helperEnd < 0) throw new Error('Missing desktop closure recovery helper')
+  const helperJs = ts.transpileModule(helper.slice(helperStart, helperEnd + 2), config).outputText
   const createAccountClosureV2Recovery = runInNewContext(`${helperJs}\nexports.createAccountClosureV2Recovery`, { exports: {}, createLogger })
 
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')

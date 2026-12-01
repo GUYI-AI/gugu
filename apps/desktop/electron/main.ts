@@ -14,7 +14,7 @@ import './account-closure/v2-auth' // load order only: used by ./account-closure
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from './account-closure/v2-ipc'
 import type { createDesktopClosureV2Service } from './account-closure/v2-service'
 import { createClosureAuthChange } from './account-closure/auth-change'
-import { ClosureFailure } from './account-closure/receipts'
+import './account-closure/receipts' // load order only: used by ./account-closure-host
 import type { createDesktopClosureService } from './account-closure/service'
 import './browser-user-agent-bootstrap'
 import './page-navigation-bootstrap'
@@ -361,7 +361,7 @@ import { createSessionpageBootContinuation } from './sessionpage-boot-continuati
 import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
-import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery } from './account-closure-host'
+import { getDesktopClosureHost, getDesktopClosureV2Host, createAccountClosureV2Recovery, createDesktopSessionAdmission } from './account-closure-host'
 import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
@@ -1516,13 +1516,12 @@ app.whenReady().then(async () => {
     watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { nativeInbox.dispose(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(async (sessionId,text) => {
-      if (!SERVER_MODE) {
-        const owner = accountId()
-        if (!owner || !desktopClosureBootReady || await desktopClosureHost().isPaused(owner)) throw new ClosureFailure('closure_not_prepared')
-      }
-      return { text,accepted: async () => {} }
-    })
+    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
+      serverMode: SERVER_MODE,
+      accountId,
+      bootReady: () => desktopClosureBootReady,
+      desktopClosureHost,
+    }))
     // 项目的跨设备身份由宿主的群对照维护。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)

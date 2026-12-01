@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 import { ClosureFailure } from '../../../../apps/desktop/electron/account-closure/receipts'
 
@@ -17,11 +18,20 @@ function setup(serverMode = false) {
     ClosureFailure,
     emdash: { setSessionAdmissionPreparation },
   }
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/account-closure-host.ts', import.meta.url), 'utf8')
+  const helperStart = helper.indexOf('export function createDesktopSessionAdmission(')
+  if (helperStart < 0) throw new Error('Missing desktop closure admission helper')
+  const helperJs = ts.transpileModule(helper.slice(helperStart), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText
+  const createDesktopSessionAdmission = runInNewContext(`${helperJs}\nexports.createDesktopSessionAdmission`, {
+    exports: {}, ClosureFailure,
+  })
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    emdash.setSessionAdmissionPreparation(')
   const end = source.indexOf('\n    // 项目的跨设备身份', start)
   if (start < 0 || end < 0) throw new Error('Missing desktop closure admission wiring')
-  runInNewContext(source.slice(start, end), globals)
+  runInNewContext(source.slice(start, end), Object.assign(globals, { createDesktopSessionAdmission }))
   const prepare = setSessionAdmissionPreparation.mock.calls[0]?.[0]
   if (!prepare) throw new Error('Missing desktop closure admission hook')
   return { globals, prepare, accountId, isPaused }

@@ -176,3 +176,19 @@ export function createAccountClosureV2Recovery(deps: {
     }).finally(() => { recoveryRunning = false })
   }
 }
+
+export function createDesktopSessionAdmission(deps: {
+  serverMode: boolean
+  accountId: () => string | null
+  bootReady: () => boolean
+  desktopClosureHost: () => Pick<DesktopClosureService, 'isPaused'>
+}): NonNullable<Parameters<EmdashBridgeModule['setSessionAdmissionPreparation']>[0]> {
+  const { serverMode, accountId, bootReady, desktopClosureHost } = deps
+  return async (_sessionId, text) => {
+    if (!serverMode) {
+      const owner = accountId()
+      if (!owner || !bootReady() || await desktopClosureHost().isPaused(owner)) throw new ClosureFailure('closure_not_prepared')
+    }
+    return { text, accepted: async () => {} }
+  }
+}
