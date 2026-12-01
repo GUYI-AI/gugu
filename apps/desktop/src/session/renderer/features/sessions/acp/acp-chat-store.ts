@@ -40,11 +40,9 @@ import { flushSync } from 'react-dom';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
 import { lifeHoldIsFailure, lifeIsStarting, type LifeView } from '@shared/core/sessions/session-life';
 import { sendThroughCustody } from './queue-native-input';
-import { sendHeldInputNow } from './send-held-input-now';
 import { sessionInputBubbles } from '@/lib/sessionInput';
-import { changeRejectedSessionInput, deleteQueuedSessionInput, editQueuedSessionInput, queuedSessionInputs, reorderQueuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
+import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
 import type { SessionInput } from '@/lib/sessionInput';
-import { sessionSendQueueOrder } from '@/lib/sessionSendQueueOrder';
 import { projectSessionPendingInput } from '@/lib/pendingSessionInput';
 import { isTranscriptDelivery, loadPendingDeliveryHistory, projectSessionPendingDeliveries, settledHostRow } from '@/lib/pendingSessionDeliveries';
 import { batch } from 'solid-js';
@@ -81,6 +79,7 @@ import { notifyCommittedTurn } from '@renderer/lib/session-output-observers';
 import { containsUserPrompt, copyOf, describeFailureCause, failedTurnId, lifeFailureError, pendingPersistentFork, queuedPromptTurn, stoppedTurnId } from './acp-chat-store-helpers';
 import * as editRevert from './acp-chat-store-edit';
 import * as historyWindow from './acp-chat-store-history';
+import * as queue from './acp-chat-store-queue';
 
 /**
  * 起会话途中到那台机器的线断了,先等它这么久:换线(开机时咕咕云 → 隧道)、几秒的抖动都在这里面悄悄重开,
@@ -135,8 +134,6 @@ type PermissionQueueItem = {
 };
 
 export { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { conversationQueueText, editedConversationQueueText } from '@shared/core/sessions/conversation-queue-text';
 
 export type { AcpLoadError } from './acp-load-error';
 
@@ -199,8 +196,9 @@ export class AcpChatStore {
   draftText = '';
   queuedEditDraft: { id: string; text: string } | null = null;
   queueEditPending = false;
-  private _senderInputs: readonly SessionInput[] = [];
-  private _queueEditTimer: ReturnType<typeof setTimeout> | null = null;
+  /** @internal Also read by acp-chat-store-queue.ts, as are `_queueEditTimer`, `_storedQueue` and `_requireSession`. */
+  _senderInputs: readonly SessionInput[] = [];
+  _queueEditTimer: ReturnType<typeof setTimeout> | null = null;
   reverting = false;
   messageEdit: { itemId: string; text: string; restoreFiles?: boolean } | null = null;
   /**
@@ -240,7 +238,7 @@ export class AcpChatStore {
   /** @internal Also read by acp-chat-store-history.ts. */
   _disposed = false;
   /** Read-only queue snapshot while the provider is stopped. */
-  private _storedQueue: Array<Pick<PromptInput, 'text' | 'origin'>> = [];
+  _storedQueue: Array<Pick<PromptInput, 'text' | 'origin'>> = [];
   private _storedQueueGeneration = 0;
   /**
    * 到这条会话所在那台机器的线「从断变通」了几次(本机会话不数)。线断掉的那种失败(`connection_lost`)
@@ -557,32 +555,9 @@ export class AcpChatStore {
     return items.some((item) => 'toolCallId' in item && item.toolCallId === toolCallId);
   }
 
-  get queuedPrompts(): ComposerQueuedPrompt[] {
-    const local = this._queuedPromptModels().filter(prompt => this._senderInputs.some(input => input.id === prompt.id && input.sendQueue));
-    if (!this.session) return [
-      ...this._storedQueue.flatMap((prompt, index): ComposerQueuedPrompt[] => {
-        if (!prompt.origin) throw new Error(`Stored queued prompt ${index} has no explicit origin`);
-        return prompt.origin === 'communication' ? [] : [{
-          id: `stored:${index}`, text: prompt.text, origin: prompt.origin, locked: true,
-        }];
-      }),
-      ...local.map(prompt => ({ id: prompt.id, text: conversationQueueText(prompt.text), origin: 'manual' as const })),
-    ];
-    return this._queuedPromptModels().filter(isVisibleQueuedPrompt).map(
-      (prompt) => ({ id: prompt.id, text: conversationQueueText(prompt.text), origin: prompt.origin })
-    );
-  }
+  get queuedPrompts(): ComposerQueuedPrompt[] { return queue.queuedPrompts(this); }
 
-  get queuedPromptEdit() {
-    const prompt = this._queuedPromptModels().find((entry) => entry.queueEdit);
-    if (!prompt?.queueEdit) return null;
-    return {
-      id: prompt.id,
-      text: this.queuedEditDraft?.id === prompt.id ? this.queuedEditDraft.text : prompt.queueEdit.draftText,
-      originalDraftText: prompt.queueEdit.originalDraftText,
-      pending: this.queueEditPending,
-    };
-  }
+  get queuedPromptEdit(): { id: string; text: string; originalDraftText: string; pending: boolean } | null { return queue.queuedPromptEdit(this); }
 
   /**
    * behavior session-page「键盘导航」: what ↑ in the composer walks back through.
@@ -1289,7 +1264,8 @@ export class AcpChatStore {
     }
   }
 
-  private _requireSession(failureTitle: AcpFailureTitle): AcpLiveSession | null {
+  /** @internal Also called by acp-chat-store-queue.ts. */
+  _requireSession(failureTitle: AcpFailureTitle): AcpLiveSession | null {
     const session = this.session;
     if (!session) {
       this._toastError(failureTitle, new Error('ACP session is not connected'));
@@ -1576,132 +1552,21 @@ export class AcpChatStore {
       .catch((error: unknown) => this._toastError('acpFailure.resolvePermission', error));
   }
 
-  async editQueuedPrompt(id: string, text: string, queueEdit?: QueuedPromptEdit | null): Promise<boolean> {
-    if (this._senderInputs.some(input => input.id === id && input.sendQueue)) {
-      return editQueuedSessionInput(id, text, queueEdit).catch(error => { this._toastError('acpFailure.editQueued', error); return false; });
-    }
-    const session = this._requireSession('acpFailure.editQueued');
-    if (!session) return false;
-    const existing = session.sessionState.current().queuedPrompts.find((prompt) => prompt.id === id);
-    if (!existing) return false;
-    const input: PromptInput = {
-      text: editedConversationQueueText(existing.text, text), hiddenContext: existing.hiddenContext, attachments: existing.attachments, files: existing.files, annotations: existing.annotations,
-      ...(existing.origin ? { origin: existing.origin } : {}),
-    };
-    try {
-      const result = await session.editQueuedPrompt(id, input, queueEdit);
-      if (!result.success) this._toastError('acpFailure.editQueued', result.error);
-      return result.success;
-    } catch (error: unknown) {
-      this._toastError('acpFailure.editQueued', error);
-      return false;
-    }
-  }
+  // Queued prompts: the bodies live in acp-chat-store-queue.ts; these delegates keep the annotations and `this`.
+  editQueuedPrompt(id: string, text: string, queueEdit?: QueuedPromptEdit | null): Promise<boolean> { return queue.editQueuedPrompt(this, id, text, queueEdit); }
 
-  async beginQueuedPromptEdit(id: string): Promise<void> {
-    if (this.queueEditPending || this.queuedPromptEdit) return;
-    const prompt = this._queuedPromptModels().find((entry) => entry.id === id);
-    if (!prompt) return;
-    this.queueEditPending = true;
-    try {
-      await this.editQueuedPrompt(id, conversationQueueText(prompt.text), { draftText: conversationQueueText(prompt.text), originalDraftText: this.draftText });
-    } finally {
-      runInAction(() => { this.queueEditPending = false; });
-    }
-  }
+  beginQueuedPromptEdit(id: string): Promise<void> { return queue.beginQueuedPromptEdit(this, id); }
 
-  changeQueuedPromptEdit(text: string): void {
-    const edit = this.queuedPromptEdit;
-    if (!edit || edit.pending) return;
-    this.queuedEditDraft = { id: edit.id, text };
-    if (this._queueEditTimer !== null) clearTimeout(this._queueEditTimer);
-    this._queueEditTimer = setTimeout(() => {
-      this._queueEditTimer = null;
-      const current = this.queuedPromptEdit;
-      const prompt = this._queuedPromptModels().find((entry) => entry.id === edit.id);
-      if (!current || current.id !== edit.id || !prompt) return;
-      void this.editQueuedPrompt(edit.id, conversationQueueText(prompt.text), {
-        draftText: current.text, originalDraftText: current.originalDraftText,
-      });
-    }, 300);
-  }
+  changeQueuedPromptEdit(text: string): void { queue.changeQueuedPromptEdit(this, text); }
 
-  async finishQueuedPromptEdit(text: string | null): Promise<void> {
-    const edit = this.queuedPromptEdit;
-    if (!edit || edit.pending || (text !== null && !text.trim())) return;
-    const prompt = this._queuedPromptModels().find((entry) => entry.id === edit.id);
-    if (!prompt) return;
-    if (this._queueEditTimer !== null) clearTimeout(this._queueEditTimer);
-    this._queueEditTimer = null;
-    this.queueEditPending = true;
-    try {
-      const saved = await this.editQueuedPrompt(edit.id, text ?? conversationQueueText(prompt.text), null);
-      if (saved) runInAction(() => { this.queuedEditDraft = null; });
-    } finally {
-      runInAction(() => { this.queueEditPending = false; });
-    }
-  }
+  finishQueuedPromptEdit(text: string | null): Promise<void> { return queue.finishQueuedPromptEdit(this, text); }
 
-  deleteQueuedPrompt(id: string): void {
-    if (this._senderInputs.some(input => input.id === id && input.sendQueue)) {
-      void deleteQueuedSessionInput(id).catch(error => this._toastError('acpFailure.editQueued', error));
-      return;
-    }
-    const session = this._requireSession('acpFailure.editQueued');
-    if (!session) return;
-    void session
-      .deleteQueuedPrompt(id)
-      .then((result) => {
-        if (!result.success) this._toastError('acpFailure.editQueued', result.error);
-      })
-      .catch((error: unknown) => this._toastError('acpFailure.editQueued', error));
-  }
+  deleteQueuedPrompt(id: string): void { queue.deleteQueuedPrompt(this, id); }
 
-  reorderQueuedPrompts(ids: string[]): void {
-    const local = this._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => input.id);
-    // Local unsent entries remain editable without an attached native session.
-    // A host-owned reorder still needs that session, including stale/unknown ids.
-    if (!this.session && (!local.length || ids.some(id => !local.includes(id)))) {
-      this._requireSession('acpFailure.editQueued');
-      return;
-    }
-    const order = sessionSendQueueOrder(this.queuedPrompts.map(prompt => prompt.id), new Set(local), ids);
-    if (!order) return;
-    if (!isDeepEqual(local, order.local)) {
-      void reorderQueuedSessionInputs(this.runtimeSessionId, order.local).catch(error => this._toastError('acpFailure.editQueued', error));
-    }
-    ids = order.host;
-    if (isDeepEqual(ids, this.session?.sessionState.current().queuedPrompts.filter(isVisibleQueuedPrompt).map(prompt => prompt.id) ?? [])) return;
-    const session = this._requireSession('acpFailure.editQueued');
-    if (!session) return;
-    const current = session.sessionState.current().queuedPrompts;
-    const visibleIds = current.filter(isVisibleQueuedPrompt).map((prompt) => prompt.id);
-    if (ids.length !== visibleIds.length || ids.some((id) => !visibleIds.includes(id))) {
-      this._toastError('acpFailure.editQueued', new Error('Visible queue ids do not match visible prompts'));
-      return;
-    }
-    const byId = new Map(current.map((prompt) => [prompt.id, prompt]));
-    const visibleSlots = current
-      .map((prompt, index) => (isVisibleQueuedPrompt(prompt) ? index : -1))
-      .filter((index) => index >= 0);
-    const reordered = [...current];
-    visibleSlots.forEach((slot, index) => {
-      const prompt = byId.get(ids[index]);
-      if (!prompt) return;
-      reordered[slot] = prompt;
-    });
-    void session
-      .changeQueuePromptOrder(reordered.map((prompt) => prompt.id))
-      .then((result) => {
-        if (!result.success) this._toastError('acpFailure.editQueued', result.error);
-      })
-      .catch((error: unknown) => this._toastError('acpFailure.editQueued', error));
-  }
+  reorderQueuedPrompts(ids: string[]): void { queue.reorderQueuedPrompts(this, ids); }
 
   /** `steers`:这家能插话(#6574)⇒ 交给运行时插进当前回合;否则挪到队首,在跑就取消当前回合。 */
-  sendQueuedPromptNow(id: string, opts: { steers: boolean }): void {
-    void this._messageAction(id, () => this._sendQueuedPromptNow(id, opts.steers));
-  }
+  sendQueuedPromptNow(id: string, opts: { steers: boolean }): void { queue.sendQueuedPromptNow(this, id, opts); }
 
   exportTranscript(kind: 'parsed' | 'raw'): void {
     void this._exportTranscript(kind);
@@ -2223,42 +2088,6 @@ export class AcpChatStore {
       return view.version > before.version && (view.kind === 'ready' || view.kind === 'failed');
     });
     return sessionLifeView(id)!.kind === 'ready';
-  }
-
-  private _queuedPromptModels(): QueuedPrompt[] {
-    return [...this.session?.sessionState.current().queuedPrompts ?? [],
-      ...this._senderInputs.filter(input => input.sendQueue).sort((a, b) => a.sendQueue!.order - b.sendQueue!.order).map(input => ({
-        id: input.id, text: input.text, origin: 'manual' as const, createdAt: input.createdAt, updatedAt: input.createdAt,
-        ...(input.files ? { files: input.files } : {}), ...(input.attachments ? { attachments: input.attachments } : {}),
-        ...(input.annotations ? { annotations: input.annotations } : {}),
-        ...(input.sendQueue!.edit ? { queueEdit: input.sendQueue!.edit } : {}),
-      }))];
-  }
-
-  private async _sendQueuedPromptNow(id: string, steers: boolean): Promise<void> {
-    if (this._senderInputs.some(input => input.id === id && input.sendQueue)) {
-      await sendHeldInputNow(this, id, steers);
-      return;
-    }
-    const session = this.session;
-    if (!session) throw new Error('ACP session is not connected');
-    const current = session.sessionState.current().queuedPrompts;
-    if (!current.some((prompt) => prompt.id === id)) return;
-
-    if (steers) {
-      // 在不在跑由运行时当场判:这里读到的「在跑」可能已经过时,插不进就留在队首。
-      const steerResult = await session.steerQueuedPrompt(id);
-      if (!steerResult.success) throw steerResult.error;
-      return;
-    }
-
-    const ids = [id, ...current.map((prompt) => prompt.id).filter((promptId) => promptId !== id)];
-    const reorderResult = await session.changeQueuePromptOrder(ids);
-    if (!reorderResult.success) throw reorderResult.error;
-
-    if (!this.affordances.isWorking) return;
-    const cancelResult = await session.cancelTurn();
-    if (!cancelResult.success) throw cancelResult.error;
   }
 
   private async _exportTranscript(kind: 'parsed' | 'raw'): Promise<void> {
