@@ -37,6 +37,7 @@ import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { writeStoredServerSession } from './server-auth'
 import { prepareAccountLogin, assertAccountLayoutReady, assertAccountLogin } from './server-startup'
 import { UNINSTALL_ARCHIVE_PENDING, UNINSTALL_ARCHIVE_RECEIPT } from './server-names'
+import { LOGIN_ERROR_MARK, LOGIN_RESULT_MARK } from './server-login-marks'
 import { EXIT_CONFIG } from './server-exit'
 import { controllerOwnsUpdates } from './server-package-environment.mts'
 import { accountDataDir, applyAccountEnv, clearSignedOutMark, emailFromAccessToken, readServerAccount, serverHome, writeAccountMeta, writeServerConnectVia } from './server-layout'
@@ -114,10 +115,6 @@ export async function deviceIdForAccount(userId: string, accessToken: string): P
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-/** 桌面经 SSH 读的两行标记。❌ 改名:桌面那边(electron/server/ssh-install)按字面找它们。 */
-const LOGIN_RESULT_MARK = '__GUGU_LOGIN_RESULT__'
-const LOGIN_ERROR_MARK = '__GUGU_LOGIN_ERROR__'
 
 type Out = (line: string) => void
 const defaultOut: Out = (l) => process.stdout.write(`${l}\n`)

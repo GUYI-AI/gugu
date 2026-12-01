@@ -12,7 +12,7 @@ export interface MigrationBlockers {
   actor_id: string; generation: string; tickets: MigrationBlocker[];
   devices: { device_id: string; device_name: string }[];
 }
-export interface MigrationResult { receipt: { kind: 'team' | 'personal'; generation: number }; session: Session }
+interface MigrationResult { receipt: { kind: 'team' | 'personal'; generation: number }; session: Session }
 
 export class AccountMigrationError extends Error {
   constructor(message: string, readonly code?: string) { super(message) }

@@ -46,7 +46,7 @@ const MAX_ENTRY_BYTES = 4 * 1024 * 1024
 /** 全部会话合计上限：超了按最后保存时间从旧到新删。 */
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024
 
-export type TimelineCacheKey = { deviceId: string; sessionId: string }
+type TimelineCacheKey = { deviceId: string; sessionId: string }
 
 type CachedEntry = {
   key: string

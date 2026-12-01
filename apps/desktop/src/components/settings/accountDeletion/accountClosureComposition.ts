@@ -13,7 +13,7 @@ export interface AccountClosureRequestActions {
   }): Promise<PhoneCloseAcknowledgement>
   readResult(input: { scope: AccountClosureScope; receipt: string }): Promise<PhoneCloseAcknowledgement>
 }
-export interface AccountClosureCompositionInput extends Pick<PhoneAccountClosureActions, 'platform' | 'stopAgent' | 'removeDevice'> {
+interface AccountClosureCompositionInput extends Pick<PhoneAccountClosureActions, 'platform' | 'stopAgent' | 'removeDevice'> {
   ownerId: string
   currentOwnerId: () => string | null
   native: AccountClosureNative

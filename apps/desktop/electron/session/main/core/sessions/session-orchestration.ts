@@ -10,7 +10,7 @@ import { withSessionAttachments, type SessionAttachmentRef } from '@gugu/core/cl
 import { isActivityAction, runActivityAction, type ActivityAction } from '../activity/actions';
 import { tabHygiene, type TabHygieneResult } from './tab-hygiene';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
-import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY, type SessionPaneTabsResult } from '@gugu/session-core/session-record/contract';
+import { SESSION_DETAILS_BATCH_SIZE, SESSION_PREVIEW_CONCURRENCY } from '@gugu/session-core/session-record/contract';
 import { parseConversationLink } from '@gugu/core/shared/ui/guguLink';
 import { readCurrentActivitySource } from './session-activity-source';
 import { isProjectAgentAction, runProjectAgentAction, type ProjectAgentAction } from '../projects/project-agent-actions';
@@ -131,6 +131,9 @@ import {
   type RemotePaneRoute,
 } from '../session-timeline/remote-pane';
 import { UNATTENDED_SESSION_PERMISSION_MODE } from './unattended-session-autonomy';
+import { requestPaneOpen } from './session-pane-open';
+
+export { revealExtensionTabInSession } from './session-pane-open';
 
 /**
  * #4320 —— spawn/唤醒链路的分段账本。
@@ -1390,12 +1393,6 @@ function normalizeOpenInTabUrl(rawUrl: string): string {
 }
 
 /**
- * The open and tab-management acknowledgements share their live pane metadata.
- * (`EventDefinition` itself is not exported from the shared events module.)
- */
-type PaneOpenAckChannel = typeof sessionOpenFileInPaneResultChannel | typeof sessionManageTabsResultChannel;
-
-/**
  * The caller's own session and its mounted workspace, or a loud reason there is none.
  *
  * Every `open_in_tab` target needs this same answer — even the two that never touch the
@@ -1439,47 +1436,6 @@ export function setRemoteTaskViewers(viewers: RemoteTaskViewers | null): void {
 type OpenInTabIntent = 'preview' | 'pinned';
 /** 没人看着、已攒下:tab 下次有人打开这条会话时出现。 */
 type QueuedOpen = { opened: false; queued: true; intent: OpenInTabIntent; note: string };
-
-/**
- * Ask the resident task renderer to open something and wait for it to say whether it did.
- *
- * ❌ 不能把「事件已发出」当成功 —— 这条纪律三个目标共用，所以样板也共用一份：第三个目标
- * 进来时才发现它已经被抄了两遍，再抄第三遍就是让同一条纪律有三处可以各自失效。
- */
-async function requestPaneOpen(
-  ackChannel: PaneOpenAckChannel,
-  what: string,
-  emit: (requestId: string) => void,
-  signal?: AbortSignal,
-  timeoutMs: number | null = 10_000,
-): Promise<SessionPaneTabsResult & { openedWith?: string | null; browserId?: string; created?: boolean }> {
-  const requestId = randomUUID();
-  return await new Promise<SessionPaneTabsResult & { openedWith?: string | null; browserId?: string; created?: boolean }>((resolve, reject) => {
-    let dispose = () => {};
-    const finish = (complete: () => void) => {
-      if (timer) clearTimeout(timer);
-      dispose();
-      signal?.removeEventListener('abort', abort);
-      complete();
-    };
-    const abort = () => finish(() => reject(signal?.reason));
-    dispose = events.on(ackChannel, (result) => {
-      if (result.requestId !== requestId) return;
-      finish(() =>
-        result.success
-          ? resolve({ ...result })
-          : reject(new Error(result.error || `renderer could not open the ${what}`)),
-      );
-    });
-    const timer = timeoutMs === null ? null : setTimeout(
-      () => finish(() => reject(new Error(`timed out waiting for the session pane to open the ${what}`))),
-      timeoutMs,
-    );
-    timer?.unref?.();
-    signal?.addEventListener('abort', abort, { once: true });
-    emit(requestId);
-  });
-}
 
 async function openFileInTab(
   context: SessionCallerContext,
@@ -1785,31 +1741,6 @@ export async function openTaskPagesOfApp(
     if (failed.length === opened.length) throw failed[0]!.reason;
   }
   return kinds;
-}
-
-/**
- * #6387 Bring an extension tab on screen because the person asked from outside the task
- * page — they clicked the extension's banner or a `gugu://ext/…` link. Navigates to the
- * task and reuses a tab of that kind already open there; resolves once the renderer
- * says the tab is showing, so a caller can hand the tab what the click was about.
- */
-export async function revealExtensionTabInSession(target: {
-  projectId: string;
-  sessionId: string;
-  tabKind: string;
-  tabId?: string;
-}): Promise<void> {
-  await requestPaneOpen(sessionOpenExtensionInPaneResultChannel, 'App tab', (requestId) => {
-    events.emit(sessionOpenExtensionInPaneChannel, {
-      requestId,
-      projectId: target.projectId,
-      sessionId: target.sessionId,
-      tabKind: target.tabKind,
-      intent: 'pinned',
-      reveal: true,
-      ...(target.tabId ? { tabId: target.tabId } : {}),
-    });
-  });
 }
 
 /** Per-recipient verdict for the unified `session_message` — the graph-addressed (`session:`) leg. */

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { PasswordRequestView, PasswordSaveDraft, PasswordSnapshot, PasswordUiCommand, PasswordUiReply } from '@gugu/core/shared/passwordBetaProtocol'
-import { passwordErrorText } from '@/components/password/passwordModel'
+import { passwordErrorText } from './passwordErrorText'
 import { followLink } from './guguLinks'
 import { replica, useReplica, type Retry } from './replica'
 

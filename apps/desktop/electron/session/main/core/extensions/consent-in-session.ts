@@ -23,7 +23,7 @@ export const IN_USE_IDLE_SECONDS = 60;
 
 type SessionTimelineService = typeof import('@main/core/asks');
 
-export interface ConsentInSessionDependencies {
+interface ConsentInSessionDependencies {
   /** The session timeline's `ask` and `respond`: the one place the ask is kept and every surface's answer settles it. */
   timeline: () => Promise<Pick<SessionTimelineService, 'ask' | 'respond'>>;
   /** Seconds since the last keyboard or mouse input on this computer. */

@@ -18,7 +18,7 @@ export function restoreLanding(saved: { messageId: string; offset: number } | nu
  * 消息行此刻相对滚动视口在哪。按真实几何判:挂上的行比视口里的多(落点附近一段按文档流排),
  * 渲染了不等于看得见。行没渲染出来就和已渲染的第一行比序号(aria-posinset = 数据下标 + 1)。
  */
-export function rowPlacement(scroller: HTMLElement, messageId: string, index: number): 'above' | 'visible' | 'below' {
+function rowPlacement(scroller: HTMLElement, messageId: string, index: number): 'above' | 'visible' | 'below' {
   const rendered = Array.from(scroller.querySelectorAll<HTMLElement>('[data-msg-id]'))
   const row = rendered.find((element) => element.dataset.msgId === messageId)
   if (!row) return index < 0 || (rendered.length > 0 && index + 1 < Number(rendered[0].getAttribute('aria-posinset'))) ? 'above' : 'below'

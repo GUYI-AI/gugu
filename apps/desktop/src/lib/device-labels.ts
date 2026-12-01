@@ -34,7 +34,7 @@ export function markLocalDevice(self: Device | null, cloud: Device[], hasLocalDe
  * 所以以云端行的 label 为准(rename_device 落库 + 触发器防心跳覆写)。例外:云端那一行的名字是从前拿主机名截的 IP(`192`),
  * 而本机现在叫得出名字 —— 用本机的,并把云端那行改过来(用户自己改过的名字不动)。
  */
-export function resolveSelfDeviceLabel(self: { device_id: string; label: string }, cloudLabel: string | undefined): string {
+function resolveSelfDeviceLabel(self: { device_id: string; label: string }, cloudLabel: string | undefined): string {
   const ipLikeName = cloudLabel !== undefined && isIpLikeLabel(cloudLabel) && !isIpLikeLabel(self.label) && self.label.trim() !== ''
   if (ipLikeName) void correctIpLikeDeviceLabel(self.device_id, self.label)
   return ipLikeName ? self.label : cloudLabel ?? self.label

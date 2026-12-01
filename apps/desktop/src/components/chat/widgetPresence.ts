@@ -1,6 +1,6 @@
 import { action, makeObservable, observable } from 'mobx'
 
-export interface WidgetSlotGeometry { visible: boolean; ratio: number; bottom: number; nearby?: boolean }
+interface WidgetSlotGeometry { visible: boolean; ratio: number; bottom: number; nearby?: boolean }
 interface Slot extends WidgetSlotGeometry { widgetId: string; element: HTMLElement }
 
 /** One chat's widget slots, wherever that chat is shown (two panels of one chat share them). It owns no App pages. */

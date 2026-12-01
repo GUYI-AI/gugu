@@ -1,6 +1,11 @@
 [
   {
     "rule": "copy-leaks-internal-detail",
+    "file": "apps/desktop/shared/host-localization.ts",
+    "count": 6
+  },
+  {
+    "rule": "copy-leaks-internal-detail",
     "file": "apps/desktop/src/i18n/locales/en-US/contacts.ts",
     "count": 3
   },

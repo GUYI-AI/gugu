@@ -172,7 +172,7 @@ export function buildWorkouts(sessions: readonly NativeExerciseSession[], limit 
 
 // ── 合起来:health.summary ────────────────────────────────────────────────────
 
-export interface HealthSummaryInput {
+interface HealthSummaryInput {
   now: number
   /** 交出去的最近几天(含今天)。 */
   days: number

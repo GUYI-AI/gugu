@@ -9,10 +9,10 @@
 
 export const HEALTH_SUMMARY_VERSION = 1 as const
 
-export const BASELINE_STATUSES = ['optimal', 'typical', 'above', 'below', 'high', 'low'] as const
-export type BaselineStatus = (typeof BASELINE_STATUSES)[number]
+const BASELINE_STATUSES = ['optimal', 'typical', 'above', 'below', 'high', 'low'] as const
+type BaselineStatus = (typeof BASELINE_STATUSES)[number]
 
-export const HEALTH_SIGNAL_KEYS = ['sleep', 'steps', 'resting_hr', 'hrv', 'active_kcal'] as const
+const HEALTH_SIGNAL_KEYS = ['sleep', 'steps', 'resting_hr', 'hrv', 'active_kcal'] as const
 export type HealthSignalKey = (typeof HEALTH_SIGNAL_KEYS)[number]
 
 /** 哪个方向算好:up = 越多越好,down = 越低越好。 */
@@ -130,8 +130,8 @@ export function median(values: readonly number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
 }
 
-export const BASELINE_WINDOW_DAYS = 14
-export const BASELINE_MIN_DAYS = 3
+const BASELINE_WINDOW_DAYS = 14
+const BASELINE_MIN_DAYS = 3
 
 /** 这一天的值和它之前那几天(只放之前的,❌ 含这一天)比出来的状态;之前不到 3 天有数据 = null。 */
 export function baselineStatus(
@@ -178,7 +178,7 @@ const latest = (v: unknown, at: string): HealthLatest | null => {
   return { value: v.value, at: v.at }
 }
 
-export type HealthSummaryRead = { ok: true; summary: HealthSummary } | { ok: false; problem: string }
+type HealthSummaryRead = { ok: true; summary: HealthSummary } | { ok: false; problem: string }
 
 export function readHealthSummary(raw: unknown): HealthSummaryRead {
   try {

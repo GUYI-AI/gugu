@@ -7,7 +7,7 @@ import { readInterface, takeLegacyInterface, writeInterface } from './viewStateT
  * dragging one never moves another. Pages beside each other in a pane (tabs) keep theirs with the page instead
  * (`@@@side-width`, pane-layout-store).
  */
-export type PaneWidth = { readonly id: string; readonly initial: number; readonly min: number; readonly max: number }
+type PaneWidth = { readonly id: string; readonly initial: number; readonly min: number; readonly max: number }
 
 /** Declares a column's width setting; a value kept in localStorage under `id` before the table moves over once. */
 export function definePaneWidth(pane: PaneWidth): PaneWidth {

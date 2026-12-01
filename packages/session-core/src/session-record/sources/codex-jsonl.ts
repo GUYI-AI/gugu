@@ -236,24 +236,6 @@ function finalAnswer(record: Record<string, unknown>, children: Record<string, C
   return reply === undefined ? null : { child, text: reply };
 }
 
-/** Decode one already-budgeted window record with its real source-anchor key, without prefix ordinals/state. */
-export function decodeCodexWindowRecord(record: Record<string, unknown>, key: string, steering = false): RecordEntry[] {
-  const codex = readCodexRecord(record);
-  if (codex.item?.kind === 'subagent') {
-    const item = codex.item;
-    return [{ key, at: parseTimestamp(codex.timestamp), event: {
-      kind: 'subagent', toolCallId: item.threadId, subagentSessionId: item.threadId,
-      title: item.name, status: 'completed', parentToolCallId: null, canCancel: false,
-      background: true, agentToolUseId: item.id,
-    } }];
-  }
-  const entry = decode(codex, key);
-  if (entry && entry.event?.kind === 'message' && entry.event.role === 'user' && steering) {
-    return [{ key: entry.key, at: entry.at, event: { ...entry.event, steering: true } }];
-  }
-  return entry ? [entry] : [];
-}
-
 function decode(record: CodexRecord, key: string): RecordEntry | null {
   const at = parseTimestamp(record.timestamp);
   if (record.end) {

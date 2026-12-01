@@ -35,7 +35,7 @@ const AMAP_KEY_INVALID: ReadonlyMap<string, string> = new Map([
 ]);
 const AMAP_KEY_INVALID_INFO: ReadonlySet<string> = new Set(AMAP_KEY_INVALID.values());
 
-export type KeyRefusal = {
+type KeyRefusal = {
   /** 高德的 info(没有就是 infocode),给报错用。 */
   info: string;
   /** 明说 key 本身不对:info / infocode 里给了的都指向同一个上面那几个码。 */
@@ -43,7 +43,7 @@ export type KeyRefusal = {
 };
 
 /** 高德那种「HTTP 200 + {status:'0', info, infocode}」的拒绝;不是这种回法 = null。info 和 infocode 都给了却说的不是同一件事 → 不算 key 不对。 */
-export function amapRefusal(body: unknown): KeyRefusal | null {
+function amapRefusal(body: unknown): KeyRefusal | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const b = body as { status?: unknown; info?: unknown; infocode?: unknown };
   const code = typeof b.infocode === 'string' || typeof b.infocode === 'number' ? String(b.infocode) : null;
@@ -55,13 +55,13 @@ export function amapRefusal(body: unknown): KeyRefusal | null {
 }
 
 /** 工具调用 isError 的那段字是不是在说「key 本身不对」:字里大写下划线写法的码只有一个、且是上面那几个之一。 */
-export function amapKeyInvalidText(text: string): boolean {
+function amapKeyInvalidText(text: string): boolean {
   const names = new Set(text.match(/[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+/g) ?? []);
   return names.size === 1 && AMAP_KEY_INVALID_INFO.has([...names][0]!);
 }
 
 /** 高德这类服务对坏 key 不回 HTTP 错误,而是回 200 + `{status:"0",info,infocode}`:先认出它,❌ 让 MCP 客户端报一句看不懂的解析错。 */
-export async function readKeyRejection(url: string, fetchImpl: typeof globalThis.fetch = egress.fetch): Promise<KeyRefusal | null> {
+async function readKeyRejection(url: string, fetchImpl: typeof globalThis.fetch = egress.fetch): Promise<KeyRefusal | null> {
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },

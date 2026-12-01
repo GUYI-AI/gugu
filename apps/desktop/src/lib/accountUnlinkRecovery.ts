@@ -1,6 +1,6 @@
 import { rendererLogger } from './log'
 
-export type UnlinkRecoveryPhase = 'revoke' | 'local'
+type UnlinkRecoveryPhase = 'revoke' | 'local'
 const log = rendererLogger('auth/unlink-recovery')
 const memory = new Map<string, UnlinkRecoveryPhase>()
 const key = (userId: string) => `gugu-account-unlink-recovery:${userId}`

@@ -28,7 +28,7 @@ const text = 'text-[length:var(--font-body)] leading-[1.5]'
 const caption = 'text-[length:var(--font-caption)] leading-[1.5]'
 
 /** 给人看的只有那几类原因(common 词条 `cloudComputer.reason.*`);管家原话、异常原文进日志。 */
-export type CloudComputerActionFailure = { kind: CloudComputerFailureKind }
+type CloudComputerActionFailure = { kind: CloudComputerFailureKind }
 type ActionFailure = CloudComputerActionFailure
 
 function failureOf(error: unknown, action: string): ActionFailure {
@@ -37,7 +37,7 @@ function failureOf(error: unknown, action: string): ActionFailure {
 }
 
 /** 没成的原因 → 一句话 + 句尾动作。免费档 / 积分用完各有自己的去处,别的是「没开成：」「没能唤醒：」+ 那一类原因。 */
-export function CloudComputerRefusal({
+function CloudComputerRefusal({
   failure,
   prefixKey,
   onUpgrade,

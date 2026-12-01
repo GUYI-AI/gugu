@@ -109,7 +109,7 @@ type AcpRegistryBinary = { archive?: unknown; cmd?: unknown; args?: unknown; sha
 type AcpRegistryAgent = { id?: unknown; version?: unknown; distribution?: { binary?: Record<string, AcpRegistryBinary> } };
 
 /** 取回官方 ACP 注册表的发布索引 —— 超时与 npm 元数据那条同一口径。 */
-export async function fetchAcpRegistry(signal?: AbortSignal): Promise<{ agents: AcpRegistryAgent[] }> {
+async function fetchAcpRegistry(signal?: AbortSignal): Promise<{ agents: AcpRegistryAgent[] }> {
   const response = await egress.fetch(ACP_REGISTRY_URL, {
     timeoutMs: 20_000, signal: signal,
   });
@@ -226,7 +226,7 @@ export function vendorManifestUrl(
 }
 
 /** 厂商清单那一条的形状:三格全是必填,任何一格不对就响亮失败,❌ 不猜。 */
-export type VendorManifestRelease = { version: string; url: string; sha512: string };
+type VendorManifestRelease = { version: string; url: string; sha512: string };
 
 export function parseVendorManifest(json: unknown): VendorManifestRelease {
   const entry = json as { version?: unknown; url?: unknown; sha512?: unknown } | null;
@@ -236,7 +236,7 @@ export function parseVendorManifest(json: unknown): VendorManifestRelease {
   return { version: entry.version, url: entry.url, sha512: entry.sha512.toLowerCase() };
 }
 
-export async function fetchVendorManifest(url: string, signal?: AbortSignal): Promise<VendorManifestRelease> {
+async function fetchVendorManifest(url: string, signal?: AbortSignal): Promise<VendorManifestRelease> {
   const response = await egress.fetch(url, {
     timeoutMs: 20_000, signal: signal,
   });
@@ -278,14 +278,14 @@ async function resolveVendorManifestDistribution(
 }
 
 type GithubReleaseBackend = Extract<MiseTarget['backend'], { kind: 'github-release' }>;
-export type GithubReleaseAsset = { version: string; url: string; checksum: string };
+type GithubReleaseAsset = { version: string; url: string; checksum: string };
 
 /**
  * The asset for one platform cell in a `releases/latest` answer. Every field is required and checked; the
  * digest is GitHub's own sha256 of the asset bytes, so a release without one cannot be installed (❌ no
  * unchecked download).
  */
-export function parseGithubReleaseAsset(json: unknown, assetName: string): GithubReleaseAsset {
+function parseGithubReleaseAsset(json: unknown, assetName: string): GithubReleaseAsset {
   const release = json as { tag_name?: unknown; assets?: unknown } | null;
   const version = typeof release?.tag_name === 'string' ? release.tag_name.replace(/^v/, '') : '';
   if (!VERSION.test(version)) throw new Error('Invalid published version');

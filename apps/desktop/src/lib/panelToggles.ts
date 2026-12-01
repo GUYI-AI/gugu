@@ -13,7 +13,7 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
  */
 export type PanelSlot = 'list:sessions' | 'column:inner'
 
-export interface PanelToggle {
+interface PanelToggle {
   open: boolean
   /** 按钮此刻的名字(收起 / 展开…),已本地化。 */
   label: string

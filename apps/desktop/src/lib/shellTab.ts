@@ -16,8 +16,8 @@ import { MOBILE_TABS, type SidebarTab } from '@gugu/core/shared/enums/sidebarTab
 // part of the chat page: entering it from a root tab starts it empty, closing it or leaving the root drops it. It follows
 // the chat list: a conversation deleted or left leaves the trail in that same notification, so back never lands on a
 // conversation that is gone.
-export type ChatUnder = { chatId: string } | { search: true }
-export type ShellTabStore = {
+type ChatUnder = { chatId: string } | { search: true }
+type ShellTabStore = {
   /** The surface on screen: a pushed layer, else 'chats' while the phone chat page is up, else the root tab. */
   get(): SidebarTab
   /** The root tab (消息 / 伙伴) under the chat page and any pushed layer. */
@@ -131,7 +131,7 @@ export function useShellTabIs(tab: SidebarTab): boolean {
 }
 
 /** The shown tab if it is one of `tabs`, else null: re-renders only when the answer changes. `[]` never re-renders. */
-export function useShellTabAmong(tabs: readonly SidebarTab[]): SidebarTab | null {
+function useShellTabAmong(tabs: readonly SidebarTab[]): SidebarTab | null {
   // An empty set is "this surface does not depend on the shell tab": it needs no store (it may live in another root).
   const store = useContext(ShellTabContext)
   if (!store && tabs.length) throw new Error('useShellTabAmong is used outside the main layout (no ShellTabContext)')

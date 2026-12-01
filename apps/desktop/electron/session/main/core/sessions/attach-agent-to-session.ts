@@ -59,7 +59,7 @@ export type InternalSessionRelations = {
  * 它一旦开成入口,用户就能从缝里造出没有首轮的空会话 —— 那正是 spec session-resume 要消灭的东西。
  * 详见 [[agent-creation]] 与 [[session-resume]]。
  */
-export type AttachAgentToSessionParams = {
+type AttachAgentToSessionParams = {
   id?: string;
   projectId: string;
   /** 来源会话的工作区:新会话和它共用同一份工作副本。 */

@@ -11,7 +11,7 @@ import { rendererLogger } from './log'
  * Skipped when the popup cannot be hit-tested by design (pointer-events: none), has no box, or its center is outside the
  * viewport (a positioner flipped or collided it there — not occlusion).
  */
-export type Occlusion = { owner: string; hit: string; covered: string }
+type Occlusion = { owner: string; hit: string; covered: string }
 
 const label = (node: Element) => node.getAttribute('data-testid') ?? node.getAttribute('data-slot') ?? node.getAttribute('role')
 
@@ -86,7 +86,7 @@ export function captureOcclusions(): { found: Occlusion[]; stop: () => void } {
   return { found, stop: () => { if (captured === found) captured = null } }
 }
 
-export function reportOcclusion(found: Occlusion): void {
+function reportOcclusion(found: Occlusion): void {
   if (captured) { captured.push(found); return }
   const message = `Overlay "${found.owner}" opened underneath ${found.hit} (${found.covered}). An overlay must open above the surface it was opened from — see @@@modal-surface / useUiPopupZIndex.`
   if (import.meta.env.DEV) throw new Error(message)

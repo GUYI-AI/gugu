@@ -18,7 +18,7 @@ const optimisticChatLog = rendererLogger('chat/optimistic-row')
  * 判成「没有」，把这条路推回原来的失败形状。重试预算耗尽仍读不到就 fail loud，
  * ❌ 不登记一行没有名字的会话。
  */
-export async function publishPeerIdentityForOptimisticChat(
+async function publishPeerIdentityForOptimisticChat(
   repository: AccountImRepository,
   peerUserId: string,
   signal: AbortSignal = currentAuthSessionSignal(),

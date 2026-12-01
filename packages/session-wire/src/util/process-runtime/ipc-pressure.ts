@@ -13,7 +13,7 @@ function stringBytes(value: string): number {
 }
 
 /** Byte accounting does not stringify entire messages or retain another serialized copy. */
-export function messageBytes(value: unknown): number {
+function messageBytes(value: unknown): number {
   if (typeof value === 'string') return stringBytes(value);
   if (ArrayBuffer.isView(value)) return value.byteLength * 6 + 32;
   if (value === null || typeof value !== 'object') return 8;

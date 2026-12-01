@@ -25,7 +25,7 @@ import { classifyFileTreeWatchEvents } from './watch/classifier';
 const WATCH_DEBOUNCE_MS = 100;
 const REVALIDATE_INTERVAL_MS = 5 * 60_000;
 
-export type FileTreeOptions = {
+type FileTreeOptions = {
   rootPath: string;
   watcher: IWatchService;
   onError?: FileTreeOnError;

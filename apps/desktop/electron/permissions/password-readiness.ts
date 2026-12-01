@@ -2,12 +2,12 @@ import { PasswordFactWindow, passwordUnavailable, type LivePasswordFact } from '
 
 export const PASSWORD_PROTECTIONS = ['private_files', 'encrypted_storage', 'local_person_entry',
   'browser_isolation', 'encrypted_audit', 'password_execution', 'rollout_acceptance'] as const
-export type PasswordProtection = typeof PASSWORD_PROTECTIONS[number]
+type PasswordProtection = typeof PASSWORD_PROTECTIONS[number]
 /** Password boundary only. Generic MCP may remain observe-only. No Agent setter is exposed. */
 export type PasswordExecutionMode = 'enforce' | 'observe' | 'disabled'
 export type PasswordProtectionFacts = Partial<Record<PasswordProtection, LivePasswordFact<'ready'>>>
 export interface PasswordInstallation { accountId: string; installationId: string; deviceId: string }
-export interface PasswordReadinessReaders {
+interface PasswordReadinessReaders {
   readInstallation(signal: AbortSignal): Promise<LivePasswordFact<PasswordInstallation>>
   readMode(host: PasswordInstallation, signal: AbortSignal): Promise<LivePasswordFact<PasswordExecutionMode>>
   readProtections(host: PasswordInstallation, operation: 'save' | 'use', signal: AbortSignal): Promise<PasswordProtectionFacts>

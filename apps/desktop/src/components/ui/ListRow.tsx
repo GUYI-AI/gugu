@@ -19,7 +19,7 @@ import { cn } from '@/lib/cn'
  * 交互属性(onClick / role / aria-* / tabIndex / data-testid …)原样透传到根节点。
  * 根节点是 div:行里常嵌图标钮(删除 / 加入),按钮不能嵌按钮。
  */
-export interface ListRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+interface ListRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
   leading?: ReactNode
   title: ReactNode
   accessory?: ReactNode

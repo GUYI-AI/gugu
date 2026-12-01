@@ -243,18 +243,7 @@ function mapAutomationRunRow(row: AutomationRunRow, sessionId: string | null = n
   };
 }
 
-export function automationRunDeadline(
-  automation: Automation,
-  scheduledAt: number,
-  triggerKind: AutomationRunTriggerKind
-): number | null {
-  if (triggerKind === 'cron' && automation.triggerConfig) {
-    return getNextRunAt(automation.triggerConfig, scheduledAt);
-  }
-  return null;
-}
-
-export function getNextRunAt(
+function getNextRunAt(
   trigger: TriggerConfig,
   from: number | Date = new Date()
 ): number | null {
@@ -880,7 +869,7 @@ export async function startCreatingSession(
   return run ?? null;
 }
 
-export type AutomationRunCleanupTarget = {
+type AutomationRunCleanupTarget = {
   runId: string;
   status: AutomationRunStatus;
   sessionId: string | null;

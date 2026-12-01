@@ -1,6 +1,6 @@
-export const SCREENSHOT_MAX_EDGE = 2000;
-export const SCREENSHOT_TARGET_BYTES = 300 * 1024;
-export type ScreenshotQuality = 'compressed' | 'original';
+const SCREENSHOT_MAX_EDGE = 2000;
+const SCREENSHOT_TARGET_BYTES = 300 * 1024;
+type ScreenshotQuality = 'compressed' | 'original';
 type Screenshot = { quality: ScreenshotQuality; compressed?: Promise<File>; failed?: boolean };
 const screenshots = new WeakMap<File, Screenshot>();
 const previews = new WeakMap<File, Promise<string>>();
@@ -41,7 +41,7 @@ export function selectedScreenshot(file: File): Promise<File> {
   });
 }
 
-export async function compressScreenshot(file: File): Promise<File> {
+async function compressScreenshot(file: File): Promise<File> {
   const bitmap = await createImageBitmap(file);
   try {
     if (!bitmap.width || !bitmap.height) throw new Error('Empty screenshot');

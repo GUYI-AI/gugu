@@ -46,7 +46,7 @@ export type AcpAuthenticateOptions = {
   onUrl?: (url: string) => void;
 };
 
-export const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
+const ACP_AUTHENTICATE_TIMEOUT_MS = 10 * 60_000;
 
 /** 协议版本与模型目录探针发的一致(ACP v1)。 */
 const PROTOCOL_VERSION = 1;

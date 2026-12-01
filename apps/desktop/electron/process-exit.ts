@@ -12,7 +12,7 @@ interface ExitLogger {
 }
 
 /** One native leg Desktop owns, reaped by name. */
-export type NativeLeg = readonly [leg: string, run: () => void]
+type NativeLeg = readonly [leg: string, run: () => void]
 
 /**
  * 回收点:按「Desktop 拥有的原生腿」逐条同步收(host 进程组在最前,其余由 main 列出),加一条腿就在 main 的

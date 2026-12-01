@@ -28,7 +28,7 @@ const result = (operation: VaultPayload['operations'][number], payload: VaultPay
   if (!value) throw new VaultError('STALE_REFERENCE')
   return summary(value, epoch)
 }
-export type ValidatedInput = Omit<Required<CredentialInput>, 'name' | 'accountSecret' | 'sites' | 'fields'>
+type ValidatedInput = Omit<Required<CredentialInput>, 'name' | 'accountSecret' | 'sites' | 'fields'>
   & { name?: string; accountSecret?: boolean; sites?: string[]; fields: { id: string; name: string; value: string; secret: boolean }[] }
 /** Blank account/password/field values keep the stored value; a field absent from the input is removed. A credential
  * holds at least one value. Omitted name, secret marks and sites keep the stored ones. */

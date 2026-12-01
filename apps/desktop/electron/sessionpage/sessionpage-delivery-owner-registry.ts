@@ -50,7 +50,7 @@ function liveDeliveryClaimants(): SessionpageDeliveryTarget[] {
 // ⚠️ 不另开一份同形的类型:`EmdashAgentRegistration` 本来就是这个 claim 句柄(它的字段注释写着
 // 「Delivery claimant handle」+「The conversation whose control channel this claimant owns」),
 // 两份必然漂。这里只给这个概念一个名字。
-export type SessionpageDeliveryClaim = EmdashAgentRegistration
+type SessionpageDeliveryClaim = EmdashAgentRegistration
 
 /** 各家 harness 自己的原生控制通道 —— 内核的两个角色按定义是占位,交接要交的就是它们。 */
 function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
@@ -66,7 +66,7 @@ function nativeDeliveryClaimants(): SessionpageDeliveryTarget[] {
  * 钥匙的另一半:相等 ⇒ 认领这条 claim 的就是它自己。ACP 兼容 owner 与 local-session 离线
  * blocker 不算属主 —— 它们是等原生通道起来的占位,本来就该被交接掉。
  */
-export function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
+function nativeOwnerHoldsSessionpageDeliveryClaim(claim: SessionpageDeliveryClaim): boolean {
   return nativeDeliveryClaimants()
     .some((target) => target.liveSessionIdByAgent(claim.guguAgentUserId) === claim.sessionId)
 }
@@ -255,7 +255,7 @@ export async function runSessionpagePtyTeardownSteps({
  * 旧属主」与「清掉这条会话自己的属主」在调用点上完全同形(#5415 就是后者)。这条 claim 自己的原生
  * 属主不在释放面里;要连它一起清,那是删身份,走下面那个具名的破坏性边界。
  */
-export async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDeliveryClaim): Promise<void> {
+async function releaseSessionpageDeliveryClaimsExcept(claim: SessionpageDeliveryClaim): Promise<void> {
   // 保住的只有「认领这条 claim 的原生通道」那一个 —— ACP 兼容 owner 即使记着同一条 conversation
   // 也照清:它是占位,交接要交的就是它。
   const ownersOfThisClaim = new Set(

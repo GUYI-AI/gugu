@@ -17,7 +17,7 @@ import { guguAgentUserIdForSession } from './sessionpage-session-agent'
 
 const log = createLogger('sessionpage/agent-status-feed')
 
-export type AgentStatusFeedEntry = Omit<AgentStatusChange, 'reading' | 'projectId' | 'activityAt'> & {
+type AgentStatusFeedEntry = Omit<AgentStatusChange, 'reading' | 'projectId' | 'activityAt'> & {
   agentUserId: string
   reading: AgentStatusReading | null
   /** 绑的那条会话最后一次有动静的时刻(ISO,会话行 lastInteractedAt);null = 还没有过。 */
@@ -31,7 +31,7 @@ export type AgentStatusFeedEntry = Omit<AgentStatusChange, 'reading' | 'projectI
   life: LifeStatus | null
 }
 
-export interface AgentStatusFeedSource {
+interface AgentStatusFeedSource {
   onAgentStatus(cb: (change: AgentStatusChange) => void): () => void
   agentStatusSnapshot(): Promise<AgentStatusChange[]>
   onSessionsGone(cb: (scope: SessionScope) => void): () => void

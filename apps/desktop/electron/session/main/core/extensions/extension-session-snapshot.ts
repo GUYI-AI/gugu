@@ -20,9 +20,9 @@ import { removeTreeSync } from '@main/core/utils/remove-tree';
  * a missing installation is not an uninstall receipt. Only explicit uninstall removes App data.
  */
 
-export const SESSION_SNAPSHOTS_DIR_NAME = 'extension-sessions';
+const SESSION_SNAPSHOTS_DIR_NAME = 'extension-sessions';
 
-export function sessionSnapshotsRoot(userDataDir: string): string {
+function sessionSnapshotsRoot(userDataDir: string): string {
   return path.join(userDataDir, SESSION_SNAPSHOTS_DIR_NAME);
 }
 

@@ -17,7 +17,7 @@ import {
 
 const SESSION_ID_DESCRIPTION = 'session:<id> of the session that set it; omit for yourself.'
 
-export const SCHEDULE_TOOL_DEFS: readonly SessionpageToolDef[] = [
+const SCHEDULE_TOOL_DEFS: readonly SessionpageToolDef[] = [
   {
     name: 'schedule_create',
     description: 'Persist a prompt for this session: once (at) or recurring (cron), surviving process/device shutdown. Use this instead of harness timers or sleep loops. Shown in the Scheduled list; verify next_run_at.',

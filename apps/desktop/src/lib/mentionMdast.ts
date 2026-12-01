@@ -14,7 +14,7 @@ import { markdownMentionReferences, parseMarkdown } from '@gugu/session-shared/m
 import { findMentionSpans } from '@gugu/core/shared/mentionToken.mjs'
 import { markdownLiteral } from '@gugu/core/shared/markdownLiteral'
 
-export type MdNode = {
+type MdNode = {
   type: string
   value?: string
   url?: string
@@ -35,7 +35,7 @@ export function isMentionMarkerUrl(url: string | undefined): boolean {
 }
 
 /** @@@2017 正文里一个可注入的 @token 区间(全局字符偏移 [start,end),含 '@')与其背书名。 */
-export interface InjectableMentionSpan {
+interface InjectableMentionSpan {
   start: number
   end: number
   name: string
@@ -54,7 +54,7 @@ function isBackslashEscaped(content: string, index: number): boolean {
   return bs % 2 === 1
 }
 
-export function findInjectableMentionSpans(content: string, names: readonly string[]): InjectableMentionSpan[] {
+function findInjectableMentionSpans(content: string, names: readonly string[]): InjectableMentionSpan[] {
   if (!content) return []
   const uniq = names.filter((n, i) => Boolean(n) && names.indexOf(n) === i)
   if (uniq.length === 0) return []

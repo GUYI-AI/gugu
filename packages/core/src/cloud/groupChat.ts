@@ -1,7 +1,7 @@
 import { createGroupAdmin, type GroupAdminRpcClient, type GroupInvitationReceipt } from './groupAdmin'
 
 /** The ordinary group-creation path shared by the app, host and agent MCP. */
-export type GroupChatRpcClient = GroupAdminRpcClient
+type GroupChatRpcClient = GroupAdminRpcClient
 
 export async function createGroupChat(
   client: GroupChatRpcClient,
@@ -31,8 +31,8 @@ export async function createGroupChat(
   throw new Error('create_gugu_group: database did not confirm the created group')
 }
 
-export interface GroupCreationIdentity { id: string; type: string; owner_user_id: string | null }
-export interface GroupCreationResult {
+interface GroupCreationIdentity { id: string; type: string; owner_user_id: string | null }
+interface GroupCreationResult {
   chat_id: string
   name: string
   member_user_ids: string[]

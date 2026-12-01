@@ -15,7 +15,7 @@ import {
 import { appVersion } from '../lib/appVersion'
 import { useReplica } from '../lib/replica'
 
-export interface ReleaseNotesOpener {
+interface ReleaseNotesOpener {
   /** 「设置 → 关于」那一行点了 —— 带他去网页上这一版的那一条。 */
   open: () => void
 }

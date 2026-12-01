@@ -10,7 +10,7 @@ import { installPackageOf, type PackageCard } from '../extensionBundle/sharedPac
 const log = rendererLogger('chat/group-apps')
 
 /** A group App of this group: installed here, or only shared here as a card (installed from it when picked). */
-export type GroupApp = RailApp & { card?: PackageCard }
+type GroupApp = RailApp & { card?: PackageCard }
 
 /** Which of these Apps have a file in this group's folder (`appInChat`); one that cannot be asked is left out and logged, not all of them. */
 export async function appsWithFilesIn(chatId: string, extensionIds: readonly string[]): Promise<string[]> {
@@ -29,7 +29,7 @@ export async function appsWithFilesIn(chatId: string, extensionIds: readonly str
 }
 
 /** The installed group Apps (space-separated ids) that have a file in a chat's folder — its `claimedBy`, as `appInChat` answers it. */
-export const groupAppsWithFiles = replica({
+const groupAppsWithFiles = replica({
   name: 'groupAppsWithFiles',
   scope: 'account',
   read: async (_owner: string, chatId: string, extensionIds: string): Promise<string[]> => appsWithFilesIn(chatId, extensionIds.split(' ').filter(Boolean)),

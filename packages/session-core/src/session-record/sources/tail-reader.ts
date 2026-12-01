@@ -9,15 +9,15 @@ import { openWindowByteSource } from '../window-cache/file-source';
 
 import type { RecordSourceWarn } from './shared';
 
-export type TailRestartReason = 'source_replaced' | 'source_unreadable';
+type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
 /**
  * 一块读到的完整行。整份读会调多次 —— 见 `readFromStart` 的说明。
  * `offsets[i]` 是 `lines[i]` 第一个字节在文件里的位置(工具图按它记原文位置,见 `RecordImageRef`)。
  */
-export type LineSink = (lines: string[], offsets: number[]) => void;
+type LineSink = (lines: string[], offsets: number[]) => void;
 
-export type TailReaderEvents = {
+type TailReaderEvents = {
   /** 新读到的**完整**行（不含结尾换行；末尾半行留在缓冲里等下一轮）。 */
   onLines(lines: string[], offsets: number[]): void;
   /** 文件被截断 / 换了 inode / 读不到了 —— 已读到的东西全部作废。 */

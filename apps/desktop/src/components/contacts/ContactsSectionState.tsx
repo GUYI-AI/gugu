@@ -44,7 +44,7 @@ function StateWrap({ align, children, row }: { align: 'start' | 'center'; childr
 }
 
 /** 空分区的空状态文案 + 复用现有入口的下一步 CTA(个人→添加联系人 / 群组→创建群聊)。 */
-export interface ContactsSectionCta {
+interface ContactsSectionCta {
   caption: string
   actionLabel: string
   onAction: () => void
@@ -55,7 +55,7 @@ export interface ContactsSectionCta {
   hint?: string
 }
 
-export function ContactsSectionEmpty({ caption, actionLabel, onAction, testId, actionTestId, art, hint, align = 'start' }: ContactsSectionCta & { align?: 'start' | 'center' }) {
+function ContactsSectionEmpty({ caption, actionLabel, onAction, testId, actionTestId, art, hint, align = 'start' }: ContactsSectionCta & { align?: 'start' | 'center' }) {
   if (art) return (
     <div data-testid={testId} className="px-4 pb-8 pt-16">
       <PaneEmptyState art={art} caption={caption} hint={hint}

@@ -81,7 +81,7 @@ function offerFor(typedName: string, shared: readonly SharedPackage[], market: r
 /** How many toolbar entries fit beside the title in a slot at its narrowest (360); the rest fold into the menu. */
 const INLINE_COMMANDS = 2
 
-export interface GroupTabContentProps {
+interface GroupTabContentProps {
   chatId: string
   tabId: string
   item: PanelItem

@@ -1,6 +1,6 @@
 import { chatDb } from './supabase'
 
-export type MemberReadState = {
+type MemberReadState = {
   lastReadSeq: number
   isMarkedUnread: boolean
   version: number

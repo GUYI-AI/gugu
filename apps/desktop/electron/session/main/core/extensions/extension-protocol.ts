@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { localFileResponse } from '../../../../lib/file-response';
+import { localFileResponse } from '../../../../foundation/lib/file-response';
 import type { Session } from 'electron';
 import { EXTENSION_SCHEME, extensionIdFromUrl } from '@shared/extensions/partition';
 import { APP_RUNTIME_PREFIX, injectAppRuntime } from '@shared/extensions/app-runtime-protocol';

@@ -5,8 +5,8 @@ import {
   type ResponseHeaders,
 } from '@main/core/shared/response-headers';
 
-export type BrowserCorsRequestHeaders = Record<string, string>;
-export type BrowserCorsResponseHeaders = ResponseHeaders;
+type BrowserCorsRequestHeaders = Record<string, string>;
+type BrowserCorsResponseHeaders = ResponseHeaders;
 
 export type BrowserCorsRelaxationRequest = {
   origin: string;

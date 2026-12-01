@@ -4,8 +4,8 @@ import type { TeamInvitationReceipt } from './types'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem' | 'removeItem'>
 /** A resend names its seat; an invite only the address. */
-export interface TeamInviteResend { member_id: string; expected_revision: number }
-export interface TeamInviteIntent { email: string; role: 'member'; idempotency_key: string; receipt: TeamInvitationReceipt | null; resend?: TeamInviteResend }
+interface TeamInviteResend { member_id: string; expected_revision: number }
+interface TeamInviteIntent { email: string; role: 'member'; idempotency_key: string; receipt: TeamInvitationReceipt | null; resend?: TeamInviteResend }
 const listeners = new Set<() => void>()
 export const subscribeInviteIntents = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }
 const publish = () => { for (const listener of listeners) listener() }

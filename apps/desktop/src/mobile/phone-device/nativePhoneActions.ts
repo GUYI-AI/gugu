@@ -99,7 +99,7 @@ export interface NativeHealthSample {
   source: string
 }
 
-export interface NativeHeartRateBucket {
+interface NativeHeartRateBucket {
   start_ms: number
   end_ms: number
   avg: number
@@ -119,14 +119,14 @@ export interface NativeCalendarEvent {
   calendar_id: string
 }
 
-export interface NativeContact {
+interface NativeContact {
   contact_id: string
   name: string
   phones: string[]
   emails: string[]
 }
 
-export interface NativeLocation {
+interface NativeLocation {
   latitude: number
   longitude: number
   accuracy_m: number | null
@@ -137,7 +137,7 @@ export interface NativeLocation {
   address: string | null
 }
 
-export interface NativeNotification {
+interface NativeNotification {
   key: string
   app: string
   package: string
@@ -181,7 +181,7 @@ interface GuguPhoneActionsPlugin {
 export const nativePhoneActions = registerPlugin<GuguPhoneActionsPlugin>('GuguPhoneActions')
 
 /** 原生 reject 时带的码(见 GuguPhoneActionsPlugin 头注释)。 */
-export type NativeFailureCode = 'os_permission' | 'invalid_args' | 'needs_foreground' | 'unavailable' | 'failed'
+type NativeFailureCode = 'os_permission' | 'invalid_args' | 'needs_foreground' | 'unavailable' | 'failed'
 
 const NATIVE_CODES: readonly NativeFailureCode[] = ['os_permission', 'invalid_args', 'needs_foreground', 'unavailable', 'failed']
 

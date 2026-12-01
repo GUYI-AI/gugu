@@ -3,7 +3,7 @@ import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendin
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
-export type DeclaredUploadHost = {
+type DeclaredUploadHost = {
   endpoint(): Promise<AttachmentsEndpoint>
   copyOf(sha256: string): Promise<Blob | null>
   progress(messageId: string, progress?: DeclaredUploadProgress): void

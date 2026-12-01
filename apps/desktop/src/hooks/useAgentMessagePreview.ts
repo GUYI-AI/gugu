@@ -16,7 +16,7 @@ import {
  * MessagePreview(#6357)订阅端:卡片开着才订,节拍同手机会话页(25s 保活、宿主 90s 拆)。
  * 先加入 topic 再经 `chat.message_preview_*` 请宿主开推,否则第一份会落在加入之前。
  */
-export type AgentMessagePreviewState =
+type AgentMessagePreviewState =
   | { status: 'idle' }
   | { status: 'connecting' }
   | { status: 'live'; preview: MessagePreviewPayload }
@@ -24,7 +24,7 @@ export type AgentMessagePreviewState =
   | { status: 'unavailable'; error: string; hostDeviceId?: string }
 
 /** 中转是广播,宿主不在线库那步也成功;等不到第一份就如实报「拿不到」。 */
-export const FIRST_PAYLOAD_TIMEOUT_MS = 10_000
+const FIRST_PAYLOAD_TIMEOUT_MS = 10_000
 
 /**
  * 等不到第一份时说是哪一种:设备行在线 = 那台宿主没应答(`host_silent`),离线 = `host_offline`;

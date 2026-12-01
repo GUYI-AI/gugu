@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { WatchEvent } from '../../services/fs-watch/api';
 
-export type RepoWatchEffects = {
+type RepoWatchEffects = {
   refs: boolean;
   remotes: boolean;
 };
@@ -11,12 +11,12 @@ export type WorktreeWatchEffects = {
   head: boolean;
 };
 
-export type GitLayout = {
+type GitLayout = {
   gitCommonDir: string;
   worktrees: { id: string; gitDir: string; worktree: string }[];
 };
 
-export type GitWatchClassification = {
+type GitWatchClassification = {
   repo: RepoWatchEffects;
   worktrees: Map<string, WorktreeWatchEffects>;
 };

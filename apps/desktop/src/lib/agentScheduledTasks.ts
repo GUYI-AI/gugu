@@ -58,7 +58,7 @@ function mapTask(row: AgentScheduledTaskRow): AgentScheduledTask {
   }
 }
 
-export const MIN_INTERVAL_SECONDS = 60
+const MIN_INTERVAL_SECONDS = 60
 
 export const agentScheduledTaskService = {
   async list(agentUserId: string): Promise<AgentScheduledTask[]> {

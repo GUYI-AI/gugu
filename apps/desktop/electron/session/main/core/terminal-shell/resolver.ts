@@ -14,9 +14,9 @@ import {
 } from '@shared/core/terminals/terminal-settings';
 import type { ResolvedShellProfile } from './types';
 
-export type ShellTarget = { kind: 'local'; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv };
+type ShellTarget = { kind: 'local'; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv };
 
-export class ShellUnavailableError extends Error {
+class ShellUnavailableError extends Error {
   constructor(
     readonly shell: TerminalShellId,
     readonly target: ShellTarget['kind'],

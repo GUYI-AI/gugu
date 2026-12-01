@@ -1,4 +1,4 @@
-import { installWorkerEgress } from '../../../../../egress/install-node';
+import { installWorkerEgress } from '../../../../../foundation/egress/install-node';
 import { mergeDeliveryEnvelopes, recoverDeliveryEnvelopes } from '@gugu/core/local/agent/deliveryEnvelope';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { bootAcpRuntimeProcess } from '@gugu/session-runtime/acp-agents/node';

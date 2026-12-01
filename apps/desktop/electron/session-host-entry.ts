@@ -10,7 +10,7 @@
 // ⚠️ 下面的宿主模块必须 **动态** import:cjs 产物会把静态 import 的 require('electron') 提升到
 // chunk 顶部、在钩子装上之前执行。
 import Module from 'node:module'
-import * as electronShim from './session/headless/electron-shim'
+import { electronShim, loadEmbeddedBoot, loadHostWsServer, loadLogger } from './sessionpage/host-api/host-boot'
 
 type ModuleLoader = (request: string, ...rest: unknown[]) => unknown
 const moduleInternals = Module as unknown as { _load: ModuleLoader }
@@ -41,11 +41,9 @@ async function main(): Promise<void> {
   // Before anything reaches the network (the shim is in place, so the egress module may import electron).
   const { installHostEgress } = await import('./egress/install')
   installHostEgress()
-  const { startSessionHostWsServer } = await import('./session/main/host-ws/server')
-  const { bootSessionHostCore, disposeEmdashModule, setSessionMessageRouter } = await import(
-    './session/main/embedded-boot'
-  )
-  const { log } = await import('./session/main/lib/logger')
+  const { startSessionHostWsServer } = await loadHostWsServer()
+  const { bootSessionHostCore, disposeEmdashModule, setSessionMessageRouter } = await loadEmbeddedBoot()
+  const { log } = await loadLogger()
 
   // 咕咕壳(main.ts)在 boot 前给任务宿主接的十几个融合钩子里,只有这一个是 boot 硬要求的:
   // 会话页 agent 发给咕咕聊天的消息由它投递。web 形态里咕咕壳在浏览器、宿主没有咕咕身份,

@@ -134,7 +134,7 @@ async function hostDependencyInventory(platform = toPlatform(process.platform)) 
 }
 
 type AgentConfigRuntimeHandle = WorkerHandle<AgentConfigRuntimeContract>;
-export type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
+type AgentConfigRuntimeClient = ContractClient<AgentConfigContract>;
 
 let rendererWireDispose: (() => void) | null = null;
 
@@ -143,7 +143,7 @@ export async function initializeAgentConfigRuntimeProcess(): Promise<AgentConfig
   return agentConfigWorker.get();
 }
 
-export async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
+async function getAgentConfigRuntimeHandle(): Promise<AgentConfigRuntimeHandle> {
   return initializeAgentConfigRuntimeProcess();
 }
 

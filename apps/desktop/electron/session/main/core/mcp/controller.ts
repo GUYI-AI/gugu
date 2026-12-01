@@ -2,7 +2,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getSessions } from '@main/core/sessions/getSessions';
-import { GUGU_MCP_SERVER_NAME } from '../../../../mcp/gugu-mcp-name.mjs';
+import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from './services/McpService';
 import { extensionsService } from '../extensions/extensions-root';
 import { sessionHostLocale } from '@main/core/host-locale';

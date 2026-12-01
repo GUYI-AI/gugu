@@ -38,10 +38,10 @@ export function findEntityOwner(
  * (a 277 MB Claude record took most of a minute). Turns are immutable, so a committed turn's ids are indexed once per
  * turn object and later lookups are set probes. Same answers as `contains` above.
  */
-export interface EntityIndex { ids: Set<string>; local: Set<string>; toolCallIds: Set<string>; planIds: Set<string> }
+interface EntityIndex { ids: Set<string>; local: Set<string>; toolCallIds: Set<string>; planIds: Set<string> }
 const indexes = new WeakMap<TranscriptTurn, EntityIndex>();
 
-export function entityIndex(turn: TranscriptTurn): EntityIndex {
+function entityIndex(turn: TranscriptTurn): EntityIndex {
   let index = indexes.get(turn);
   if (index) return index;
   index = { ids: new Set(), local: new Set(), toolCallIds: new Set(), planIds: new Set() };

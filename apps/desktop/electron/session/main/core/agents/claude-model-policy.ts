@@ -15,7 +15,7 @@ import { pluginRegistry } from '@gugu/session-plugins/agents';
 import type { ClaudeModelPolicy } from '@gugu/session-core/models/claude-model-policy';
 import { managedClaudeModelPolicy } from './claude-managed-settings';
 
-export type UserModelAllowlist = { file: string; pointer: string; models: string[] };
+type UserModelAllowlist = { file: string; pointer: string; models: string[] };
 
 function userAllowlistSpec(providerId: string) {
   const models = pluginRegistry.get(providerId)?.capabilities.models;

@@ -33,7 +33,7 @@ export interface GroupRulesLedger {
   write(agentUserId: string, chatId: string, entry: DeliveredGroupRules): Promise<void>
 }
 
-export interface GroupRulesDecision {
+interface GroupRulesDecision {
   version: string
   /** 要随这一批附上的原文;`''` = 群规已被清空(要告诉它一声);null = 不附。 */
   text: string | null
@@ -112,7 +112,7 @@ class FileGroupRulesLedger implements GroupRulesLedger {
   }
 }
 
-export function groupRulesLedgerPath(env: NodeJS.ProcessEnv = process.env): string {
+function groupRulesLedgerPath(env: NodeJS.ProcessEnv = process.env): string {
   return join(resolveGuguHome(env), 'delivery', 'group-rules-delivered.json')
 }
 
@@ -137,10 +137,6 @@ export function memoryGroupRulesLedger(): GroupRulesLedger {
     read: async (agentUserId, chatId) => entries.get(`${agentUserId}\u0000${chatId}`) ?? null,
     write: async (agentUserId, chatId, entry) => { entries.set(`${agentUserId}\u0000${chatId}`, { ...entry }) },
   }
-}
-
-export function resetGroupRulesLedgersForTests(): void {
-  ledgers.clear()
 }
 
 // ── 群规现取 ────────────────────────────────────────────────────────────────────

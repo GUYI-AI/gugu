@@ -13,7 +13,7 @@ import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, 
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { createProjectTransferHost } from './projectFileTransferHost'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileVersionLookup } from './sessionpage/sessionpage-project-groups'
-import type { setAccountFileResolver } from './session/main/core/extensions/account-token'
+import type { setAccountFileResolver } from './sessionpage/host-api/project-files'
 import { createProjectFilePublisher } from './projectFilePublication'
 import { copySnapshot } from './projectFileImport'
 

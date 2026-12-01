@@ -38,7 +38,7 @@ export function chatPickRow(chat: ChatItem, name: string, identitiesById: Identi
   }
 }
 
-export interface SendableQuery {
+interface SendableQuery {
   /** The signed-in account: whose agents are «own». */
   ownerId: string | undefined
   /** Left out: the chat a forward comes from. */
@@ -53,7 +53,7 @@ export interface SendableQuery {
   drafts?: Readonly<Record<string, string>>
 }
 
-export interface Sendable {
+interface Sendable {
   /** Top-level conversations, pinned first, then the latest first; a topic stands here only when its group is not offered. */
   chats: ChatItem[]
   /** Each group's topics offered under it, the latest first. */

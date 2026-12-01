@@ -31,7 +31,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Copy, X } from '@/lib/icons'
 import { Popover } from '../ui/Popover'
 
-export interface AgentSharePopoverProps {
+interface AgentSharePopoverProps {
   name: string
   /** 未公开的 agent 还没有咕咕号(懒分配);null = 未分配。 */
   guguNumber: number | null

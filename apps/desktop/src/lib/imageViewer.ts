@@ -60,7 +60,7 @@ export interface Size {
   height: number
 }
 
-export interface ThumbBounds {
+interface ThumbBounds {
   x: number
   y: number
   w: number
@@ -148,8 +148,8 @@ export function openDiagramViewer(svg: string, thumb?: HTMLElement | null): void
 }
 
 // 画廊 = 此刻渲染在带 IMAGE_GALLERY_ATTR 的容器里、带 IMAGE_VIEWER_SRC_ATTR(原图地址)的缩略图,按文档顺序。
-export const IMAGE_GALLERY_ATTR = 'data-image-gallery'
-export const IMAGE_VIEWER_SRC_ATTR = 'data-image-viewer-src'
+const IMAGE_GALLERY_ATTR = 'data-image-gallery'
+const IMAGE_VIEWER_SRC_ATTR = 'data-image-viewer-src'
 
 function itemFromThumb(thumb: HTMLImageElement): ImageViewerItem {
   const url = thumb.getAttribute(IMAGE_VIEWER_SRC_ATTR)
@@ -157,7 +157,7 @@ function itemFromThumb(thumb: HTMLImageElement): ImageViewerItem {
   return { url, alt: thumb.alt, thumb, ...fullImageLoaders.get(thumb) }
 }
 
-export function galleryAround(thumb: HTMLImageElement): ImageViewerRequest {
+function galleryAround(thumb: HTMLImageElement): ImageViewerRequest {
   const scope = thumb.closest(`[${IMAGE_GALLERY_ATTR}]`)
   if (!scope) return { items: [itemFromThumb(thumb)], index: 0 }
   const thumbs = Array.from(scope.querySelectorAll<HTMLImageElement>(`img[${IMAGE_VIEWER_SRC_ATTR}]`))

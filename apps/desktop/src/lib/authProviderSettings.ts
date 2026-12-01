@@ -1,10 +1,10 @@
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { replica } from './replica'
-export const AUTH_SETTINGS_TIMEOUT_MS = 2_000
+const AUTH_SETTINGS_TIMEOUT_MS = 2_000
 
 /** Public backend capabilities only. Rejects on a failed answer or past the whole fetch/body deadline (❌ a false "not
  * enabled"); this never reads or writes a user session, or changes provider configuration. */
-export function readGoogleProviderEnabled(url: string, anonKey: string,
+function readGoogleProviderEnabled(url: string, anonKey: string,
   request: typeof fetch = globalThis.fetch.bind(globalThis), signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve, reject) => {
     const controller = new AbortController()

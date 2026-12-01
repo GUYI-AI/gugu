@@ -134,7 +134,7 @@ export interface CodexPtyOverride {
 }
 
 /** 身份供给那一半就是宿主那份 SessionpageProvisionDeps,原样递给供给链(与其余各条腿同一份)。 */
-export interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
+interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
   /** Materialize the session bundle for this app-server. */
   loadCapabilities: (
     agentUserId: string,

@@ -70,7 +70,7 @@ const tabBadge = cn(
  *   - 'underline' 次级标签（好友动态 / 找群），比 pill 轻一档
  */
 
-export interface SegmentedTabItem<T extends string> {
+interface SegmentedTabItem<T extends string> {
   value: T
   label: string
   /** 关联 pane 的 DOM id，供 aria-controls 指向 */

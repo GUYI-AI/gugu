@@ -43,7 +43,7 @@ function pendingRow(row: { pending: typeof sessionPending.$inferSelect; message:
       ...(meta.delivery ? { delivery: meta.delivery } : {}) }, sources: meta.sources ?? [], turn: meta.turn ?? { kind: 'prompt' } };
 }
 
-export function readPending(sessionId: string, seq: Seq): PendingRow {
+function readPending(sessionId: string, seq: Seq): PendingRow {
   const row = db.select({ pending: sessionPending, message: messages }).from(sessionPending)
     .innerJoin(messages, eq(messages.id, sessionPending.messageId))
     .where(and(eq(sessionPending.sessionId, sessionId), eq(sessionPending.seq, seq))).get();

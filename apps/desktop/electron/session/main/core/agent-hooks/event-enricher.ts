@@ -9,7 +9,7 @@ import type { AgentEvent } from '@shared/core/agents/agentEvents';
 import type { RawHookRequest } from './hook-server';
 import { learnHarnessConfigRoot } from './harness-config-roots';
 
-export type SessionContext = {
+type SessionContext = {
   sessionId: string;
   projectId: string;
   providerId: string;
@@ -20,7 +20,7 @@ export type SessionContext = {
   receivedAt: number;
 };
 
-export type ParsedHookEvent =
+type ParsedHookEvent =
   | { kind: 'status'; event: AgentEvent }
   | { kind: 'session'; ctx: SessionContext; providerSessionId: string }
   | { kind: 'ignore' };
@@ -58,7 +58,7 @@ function parseBody(raw: RawHookRequest): Record<string, unknown> {
 }
 
 /** 规范 hook 事件 → `AgentEvent`(纯函数;`timestamp` 是 hook 到达 hook server 的那一刻,`ctx.receivedAt`)。 */
-export function canonicalToAgentEvent(
+function canonicalToAgentEvent(
   canonical: CanonicalHookEvent & { kind: 'status' },
   ctx: SessionContext
 ): AgentEvent {

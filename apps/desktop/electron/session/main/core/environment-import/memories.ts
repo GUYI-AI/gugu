@@ -16,9 +16,9 @@ const missing = (error: unknown) => ['ENOENT', 'ENOTDIR'].includes((error as Nod
 const claims = new KeyedMutex();
 const FILE_LIMIT = 50 * 1024 * 1024;
 
-export type CodexMemoryReason = 'unreadable' | 'too-large' | 'sensitive-link' | 'invalid-cwd'
+type CodexMemoryReason = 'unreadable' | 'too-large' | 'sensitive-link' | 'invalid-cwd'
   | 'missing-directory' | 'target-differs' | 'source-changed' | 'unknown-source' | 'write-failed';
-export type CodexMemoryItem = {
+type CodexMemoryItem = {
   localSourceId: string;
   fingerprint: string | null;
   kind: 'memory';
@@ -33,7 +33,7 @@ export type CodexMemoryItem = {
   sourcePaths: string[];
   importedPaths?: string[];
 };
-export type CodexMemorySelection = { localSourceId: string; fingerprint: string };
+type CodexMemorySelection = { localSourceId: string; fingerprint: string };
 type Options = { home: ResolvedAgentHome; signal?: AbortSignal };
 type FileState = { path: string; hash: string; contentHash: string; targetHash?: string };
 type Candidate = { item: CodexMemoryItem; files: FileState[] };

@@ -9,7 +9,7 @@ type ClearAction =
   | { clearLabel: string; onClear: () => void }
   | { clearLabel?: never; onClear?: never }
 
-export type SearchFieldProps = Omit<InputPrimitive.Props, 'className' | 'type'> &
+type SearchFieldProps = Omit<InputPrimitive.Props, 'className' | 'type'> &
   ClearAction & {
     /** 导航列(通讯录左栏)里的框:与列里的行同形 —— 胶囊、无常驻边框、浅底;聚焦时边框照常出现。 */
     variant?: 'nav'

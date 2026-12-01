@@ -135,7 +135,7 @@ export const provider = registerPluginBehavior(plugin, {
  * each model-catalog probe as an untitled session. The probe's `--patch` moves both stores into the probe's scratch
  * directory. Measured on 0.2.1-rc.5 and 0.2.2-rc.3 (2026-11-16): `$DSH_HOME` gets no session, `session/new` still answers.
  */
-export function dshCatalogProbeOverlay(scratchDir: string) {
+function dshCatalogProbeOverlay(scratchDir: string) {
   const path = join(scratchDir, 'gugu-probe-patch.json');
   const rows = [
     { id: 'session-persistence-jsonl', config: { root: join(scratchDir, 'sessions') } },

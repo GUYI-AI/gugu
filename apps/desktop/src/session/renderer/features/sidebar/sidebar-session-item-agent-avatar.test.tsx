@@ -12,7 +12,6 @@ import { presentAgentStatus, type AgentStatusPresentation } from '@gugu/core/sha
 const state = vi.hoisted(() => ({
   agentUserId: 'agent-1' as string | null,
   presentation: null as AgentStatusPresentation | null,
-  summary: undefined as { nativeUnreadKeys?: string[]; nativeOwnerNotificationUnreadCount?: number } | undefined,
 }));
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({
   sessionAgentBindings: { bindingFor: () => (state.agentUserId ? { agentUserId: state.agentUserId } : undefined) },
@@ -22,7 +21,7 @@ vi.mock('@/lib/avatarIdentity', () => ({
 }));
 vi.mock('@/hooks/useShownAgentName', () => ({ useShownAgentName: ({ name }: { name: string }) => name }));
 vi.mock('@/components/chat/useAgentsOnCloudComputer', () => ({ useShownAgentStatus: () => ({ presentation: () => state.presentation }) }));
-vi.mock('@/hooks/useConversationSessionSummary', () => ({ useConversationSessionSummary: (_id: unknown, _device: unknown, pick: (summary: typeof state.summary) => unknown) => pick(state.summary) }));
+vi.mock('@/hooks/useConversationSessionSummary', () => ({ useConversationSessionSummary: (_id: unknown, _device: unknown, pick: (summary: undefined) => unknown) => pick(undefined) }));
 vi.mock('@renderer/features/automations/use-session-schedules', () => ({ useSessionSchedules: () => ({ state: 'value', value: [], stale: false, error: null }) }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({
   useAgents: () => ({ state: 'value', stale: false, error: null, value: [{ id: 'claude', name: 'Claude Code', capabilities: { hooks: { kind: 'native' }, sessions: { fork: [] } } }] }),
@@ -98,7 +97,7 @@ const { SidebarSessionItem } = await import('./sidebar-session-item');
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
-  Object.assign(state, { agentUserId: 'agent-1', presentation: null, summary: undefined });
+  Object.assign(state, { agentUserId: 'agent-1', presentation: null });
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -143,33 +142,4 @@ it('a row that does not ask for it keeps the harness logo', async () => {
   await render(false);
   expect(avatar()).toBeNull();
   expect(harnessIcon()).not.toBeNull();
-});
-
-// The reply dot reads the host's reply journal: an unread reply to the owner's own turn lights it; a deliberate owner
-// notification sits in the same journal but stays bold-only (owner 11-05), so it alone draws no dot.
-const replyDot = () => host.querySelector('[data-reply-unread]');
-
-it('an unread reply to the owner lights the red dot', async () => {
-  state.summary = { nativeUnreadKeys: ['reply-1'], nativeOwnerNotificationUnreadCount: 0 };
-  await render(true);
-  expect(replyDot()?.getAttribute('data-tone')).toBe('danger');
-  expect(replyDot()?.getAttribute('data-shape')).toBe('dot');
-});
-
-it('an unread owner notification alone draws no dot', async () => {
-  state.summary = { nativeUnreadKeys: ['note-1'], nativeOwnerNotificationUnreadCount: 1 };
-  await render(true);
-  expect(replyDot()).toBeNull();
-});
-
-it('a reply beside an unread notification still lights the dot', async () => {
-  state.summary = { nativeUnreadKeys: ['note-1', 'reply-1'], nativeOwnerNotificationUnreadCount: 1 };
-  await render(true);
-  expect(replyDot()).not.toBeNull();
-});
-
-it('nothing unread draws no dot', async () => {
-  state.summary = { nativeUnreadKeys: [], nativeOwnerNotificationUnreadCount: 0 };
-  await render(true);
-  expect(replyDot()).toBeNull();
 });

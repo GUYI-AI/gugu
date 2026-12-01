@@ -46,7 +46,7 @@ export async function readFileStorageOverview(): Promise<FileStorageOverview> {
 }
 
 /** One of the caller's copies by its message or folder file, or every one of a class (in a chat, or all). */
-export type FileStorageRef = { message_id: string } | { item_id: string } | { class: FileStorageClass; chat_id?: string }
+type FileStorageRef = { message_id: string } | { item_id: string } | { class: FileStorageClass; chat_id?: string }
 
 /** The uploader marks copies temporary, kept (permanent) or clears them now (release); the server refuses anyone else's. */
 export async function markFileStorage(refs: FileStorageRef[], action: 'temporary' | 'permanent' | 'release'): Promise<number> {

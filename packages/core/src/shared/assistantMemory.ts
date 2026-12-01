@@ -1,6 +1,6 @@
 import { fencedLineMask } from './markdownFences';
 
-export const OWNER_PROFILE_MEMORY_FILE = 'owner-profile.md';
+const OWNER_PROFILE_MEMORY_FILE = 'owner-profile.md';
 /** 文件开头 `---` 之间那几行里的简单键值(name / description / type,也认 metadata 下缩进的 type)。 */
 export function readFrontmatter(text: string): { fields: Record<string, string>; body: string } {
   const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');

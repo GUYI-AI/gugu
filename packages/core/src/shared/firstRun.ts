@@ -8,7 +8,7 @@
  */
 
 export const OCCUPATION_KEYS = ['student', 'research', 'engineering', 'product', 'design', 'marketing'] as const
-export type OccupationKey = (typeof OCCUPATION_KEYS)[number]
+type OccupationKey = (typeof OCCUPATION_KEYS)[number]
 
 /** 选「其他」时写的那一句的上限。 */
 export const OCCUPATION_OTHER_MAX = 40

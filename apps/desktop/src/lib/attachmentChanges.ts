@@ -12,7 +12,7 @@ export function noteAttachmentChanged(messageId: string): void {
 }
 
 /** How many times this message's file changed since the run began: 0 means what the message said still holds. */
-export function attachmentChangeCount(messageId: string | undefined): number {
+function attachmentChangeCount(messageId: string | undefined): number {
   return messageId ? changes.get(messageId) ?? 0 : 0
 }
 
