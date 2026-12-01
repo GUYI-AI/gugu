@@ -80,7 +80,7 @@ function resolveLogPath(): string | undefined {
   return logFilePath;
 }
 
-const destination = taskLogDestination(resolveLogPath, () => typeof app?.setAppLogsPath === 'function' && !explicitLogPath());
+const destination = taskLogDestination(resolveLogPath, () => !explicitLogPath());
 
 /**
  * Returns the session serializer's destination in the shared file writer.
