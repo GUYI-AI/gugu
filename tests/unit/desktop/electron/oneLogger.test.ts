@@ -93,6 +93,12 @@ describe('main-process log files', () => {
     expect(read('gugu-task.log')).toContain('windowless task')
   })
 
+  it('leaves the default task log alone when exiting before userData is set', () => {
+    const result = run('write-logs.mts', 'before-user-data-exit')
+    expect(result.status, result.stderr).toBe(0)
+    expect(existsSync(join(profile, 'before-user-data'))).toBe(false)
+  })
+
   it.each([
     ['exit', 0, null],
     ['handled-crash', 1, null],
