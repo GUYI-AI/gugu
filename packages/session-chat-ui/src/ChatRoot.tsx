@@ -1,5 +1,5 @@
 /** @jsxImportSource solid-js */
-import { appendActivityUnits, preserveActivityIds, trailingActivity } from './state/agent-activity';
+import { trailingActivity } from './state/agent-activity';
 import { activityLanes, joinedActivityLanes } from './state/activity-lanes';
 import { latestViewerInput, resetActivityOnInput } from './state/activity-boundary';
 /**
@@ -53,6 +53,7 @@ import { SelfIdentityProvider } from './lib/self-identity';
 import { SenderAvatarProvider } from './lib/sender-avatar';
 import { AppNameProvider } from './lib/app-name';
 import { ChatNameProvider } from './lib/chat-name';
+import { buildCommittedTier, type CommittedBuild } from './chat-root/committed-tier';
 import { createComposerLayout } from './chat-root/composer-layout';
 import { itemScrollTarget } from './core/scroll-to-item';
 import { collectSubagentRoster } from './lib/subagent-roster';
@@ -77,19 +78,18 @@ import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { genericEstimate } from './core/layout/generic-estimate';
 import { SCROLL_END_EPSILON_PX } from './core/stick-to-bottom';
-import { keepUnchangedUnits, unitContainsItem, unitItemIds, unitReservedHeight } from './core/units';
+import { keepUnchangedUnits, unitContainsItem, unitReservedHeight } from './core/units';
 import { Virtualizer } from './core/virtualizer';
 import { collectViewportProtection, sameViewportProtection, type ViewportProtection } from './core/viewport-protection';
 import type { ChatItem, ChatMessage, TranscriptTurn } from './model';
 import type { ChatState, ScrollMode } from './state/chat-state';
 import { activeTurnWithInputs, latestVisibleTurnId, pendingPromptLanded, projectPendingMessages, type PendingMessageProjectionCache } from './state/pending-prompt';
-import { isEmptyAgentTurn, joinsFoldRunAt } from './state/turn-fold';
-import { canBeContinued, continuesPreviousTurn, withContinuedActiveTurn } from './state/conversation-segments';
+import { isEmptyAgentTurn } from './state/turn-fold';
+import { withContinuedActiveTurn } from './state/conversation-segments';
 import {
   flattenTier, lastConversationMessage,
   isDeliveredFromAgent,
   makeUnitsView,
-  trailingDayKey,
   BACKGROUND_TASKS_ID,
   backgroundTasksView,
 } from './state/flatten';
@@ -466,28 +466,6 @@ export function ChatRoot(props: ChatRootProps) {
   // fold snapshot reactive so older headers still rebuild their hidden rows.
   const committedFolds = createMemo(() => viewState().snapshot());
 
-  /**
-   * One build of the committed tier, derived from the previous build.
-   *
-   * `units` is the committed prefix of `units()`. `indexById` maps an itemId to
-   * the index of its FIRST committed unit (active-tier items are handled by a
-   * small scan in firstUnitIndexOf, the active turn is always short).
-   * `dayKey` is the calendar day the tier ends on — the `prevDayKey` seed for the
-   * active tier, like the prevKind seam: without it every new active turn would
-   * re-announce a day separator that is already on screen.
-   * `reseed` marks a rebuild that moved units between numeric slots: their
-   * measured heights must be kept by identity before the virtualizer is reseeded.
-   */
-  type CommittedBuild = {
-    state: ChatState;
-    source: readonly TranscriptTurn[];
-    folds: Record<string, boolean>;
-    units: ReturnType<typeof flattenTier>;
-    indexById: ReadonlyMap<string, number>;
-    dayKey: string | undefined;
-    reseed: boolean;
-  };
-
   // ── Committed tier: pure derivation ─────────────────────────────────────────
   // @@@committed-tier-same-pass (#2296) — the committed tier is a memo, not an
   // effect. `units()` concatenates it with the active tier (also a memo). When a
@@ -501,61 +479,11 @@ export function ChatRoot(props: ChatRootProps) {
   // side effects of a swap or a reseeding rebuild live in the createComputed
   // below.
   const committedBuild = createMemo<CommittedBuild | undefined>((previous) => {
-    const s = state();
+    const current = state();
     const next = projectedCommitted();
     const ctx = { ...segmentCtx(false), settled: true };
     const folds = committedFolds();
-    // A model swap (view.setModel) starts from an empty incremental cache.
-    const prev = previous && previous.state === s ? previous : undefined;
-    const prevSource = prev?.source ?? [];
-    const prevUnits = prev?.units ?? [];
-
-    if (
-      prev &&
-      folds === prev.folds &&
-      next.length > prevSource.length &&
-      (prevSource.length === 0 || next[prevSource.length - 1] === prevSource[prevSource.length - 1]) &&
-      // The previous acknowledgement stops being the latest when another turn arrives.
-      (prevSource.length === 0 || !isEmptyAgentTurn(prevSource[prevSource.length - 1])) &&
-      // 新来的那一轮要并进上一条还没收尾的折叠(#4981)时,只 flatten 新的画不出合并,走整条重建。
-      !joinsFoldRunAt(next, prevSource.length, ctx.foldTurnProcess === true) &&
-      // 新来的那一轮接续上一轮(#2587)时同理:只 flatten 新的画不出接续,走整条重建。
-      !(ctx.agentConversation && prevSource.length > 0 && next[prevSource.length] !== undefined
-        && canBeContinued(prevSource[prevSource.length - 1]!) && continuesPreviousTurn(next[prevSource.length]!, prevSource[prevSource.length - 1]))
-    ) {
-      // Incremental append: only process the new tail.
-      const tail = next.slice(prevSource.length);
-      const prevKind = prevUnits.length > 0 ? prevUnits[prevUnits.length - 1].kind : undefined;
-      const newUnits = flattenTier(tail, ctx, SEGMENTERS, UNIT_REGISTRY, prevKind, prev.dayKey, lastConversationMessage(prevUnits), trailingActivity(prevUnits), prevUnits.at(-1));
-      const indexById = new Map(prev.indexById);
-      const base = prevUnits.length;
-      for (let j = 0; j < newUnits.length; j++) {
-        const u = newUnits[j];
-        if (u) for (const id of unitItemIds(u)) {
-          if (!indexById.has(id)) indexById.set(id, base + j);
-        }
-      }
-      return {
-        state: s, source: next, folds, units: appendActivityUnits(prevUnits, newUnits), indexById,
-        dayKey: trailingDayKey(tail, prev.dayKey, ctx.latestTurnId), reseed: false,
-      };
-    }
-
-    // Full rebuild (seed, model swap, prepend, non-append structural change, or an append that joins the previous fold run).
-    const units = preserveActivityIds(prevUnits, flattenTier(next, ctx, SEGMENTERS, UNIT_REGISTRY));
-    const indexById = new Map<string, number>();
-    for (let i = 0; i < units.length; i++) {
-      const u = units[i];
-      if (u) for (const id of unitItemIds(u)) {
-        if (!indexById.has(id)) indexById.set(id, i);
-      }
-    }
-    return {
-      state: s, source: next, folds, units, indexById,
-      dayKey: trailingDayKey(next, undefined, ctx.latestTurnId),
-      // Folding, prepending and tail replacement can all move units between numeric slots.
-      reseed: prevUnits.some((unit, index) => units[index]?.id !== unit.id),
-    };
+    return buildCommittedTier(current, next, ctx, folds, previous);
   });
   const committedUnits = () => committedBuild()!.units;
 
