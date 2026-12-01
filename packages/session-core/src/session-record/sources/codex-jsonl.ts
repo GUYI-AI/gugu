@@ -21,7 +21,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallResult,
   toolCallStart,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 
 
@@ -262,7 +263,7 @@ function decode(record: CodexRecord, key: string): RecordEntry | null {
       record.end === 'aborted'
         ? { kind: 'turn_aborted' }
         : record.end === 'failed'
-          ? { kind: 'turn_failed' }
+          ? failedBoundary(record.failure)
           : { kind: 'turn_end', stopReason: 'end_turn' }
     );
   }

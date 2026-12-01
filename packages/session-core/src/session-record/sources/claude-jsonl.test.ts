@@ -662,7 +662,7 @@ describe('claude jsonl 记录源', () => {
           said: 'API Error: 400 此 session 已绑定另外的ai账号，请执行/new 开启新 session' },
         { kind: 'error', reason: 'prompt_failed',
           detail: '400 {"error":{"type":"<nil>","message":"prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)"},"type":"error"}',
-          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522)' },
+          said: 'prompt is too long: 2160124 tokens > 1000000 maximum (request id: 2026110522) (HTTP 400)' },
         { kind: 'done', reason: 'end_turn' }
       ]);
       // The error text is the outcome's, never a reply that would fold what the agent did say into its steps.

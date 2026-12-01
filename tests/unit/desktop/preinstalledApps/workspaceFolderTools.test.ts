@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { HANDED_CHAT_FORMAT, handedIds } from '../../../../apps/desktop/electron/session/main/core/extensions/extension-programs'
-import { expectedVersionOf, replacedSinceError } from '../../../../apps/desktop/src/session/shared/extensions/app-files-core'
+import { replacedContentOf, replacedSinceError } from '../../../../apps/desktop/src/session/shared/extensions/app-files-core'
 import { savedFileName } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
 import { guguLink, linkTargetOf } from '@gugu/core/shared/ui/guguLink'
 
@@ -76,12 +76,12 @@ beforeEach(() => {
       rename: async (ref: unknown, name: string) => (calls.push(['rename', ref, name]), entry(DOC, name, 'text')),
       // The folder's own version check (app-files-core, #7174), its functions not a copy of them; the fake only knows
       // which version the file is at. In the order files.replace asks: a version first, then the kind of file.
-      replace: async (ref: { id: string }, blob: Blob, options?: { expectedVersion?: number }) => {
+      replace: async (ref: { id: string }, blob: Blob, options?: { expectedUpdatedAt?: string; expectedVersion?: number }) => {
         calls.push(['replace', ref, new Uint8Array(await blob.arrayBuffer()), options])
-        const expected = expectedVersionOf(options?.expectedVersion)
+        const expected = replacedContentOf(options ?? {})
         if (ref.id === DOC) throw coded('invalid', 'notes.md is a live text file: change it through files.open, it is never replaced', 'live-text-file')
         const pdf = ENTRIES.find((candidate) => candidate.id === PDF)!
-        if (pdf.version !== expected) throw replacedSinceError(pdf.name, pdf.version, expected)
+        if (expected.version !== undefined && pdf.version !== expected.version) throw replacedSinceError(pdf.name, pdf.version)
         pdf.version += 1
         return { ...pdf }
       },

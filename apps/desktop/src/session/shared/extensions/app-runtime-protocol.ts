@@ -672,6 +672,8 @@ export interface AppOpenWithDetail {
   /** The file's own chat, where it is authorized. */
   chatId: string;
   itemId: string;
+  /** A snapshot it opens, read-only (a version a message or a `?v=` link names; gugu-dev#1865); absent: the file as it is now. */
+  snapshot?: number;
   name: string;
   /** What kind of file it is (`typedFileName`): who opens it is matched by this, never by guessing from `name`. */
   typedName: string;

@@ -19,8 +19,11 @@ import type { FilesPlatform } from '../src/session/shared/extensions/app-files-c
 export type ProjectFileMessage = Omit<CommitArgs, 'staging_key'>
 /** `data` carries the bytes of a selection that has no disk path (a clipboard paste); `path` is then empty. */
 export type SelectedProjectFile = { name: string; path: string; size: number; contentType: string; data?: ArrayBuffer }
-/** The file this publication is the next version of, and the version it started from (`file_device_publish`'s `p_expected`). */
-export type ProjectFileNextVersion = { itemId: string; expectedVersion: number }
+/**
+ * The file this publication is the next version of, and what it replaces: `expectedAt`, the stamp the writer read it at
+ * (`file_device_publish`'s `p_expected_at`, gugu-dev#1865); `expectedVersion` only where a link named a version.
+ */
+export type ProjectFileNextVersion = { itemId: string; expectedAt?: string; expectedVersion?: number }
 /**
  * `task`: a task's input attachment (the agent's DM folder). It stays on this device whatever the chat and the device's
  * upload setting (owner 10-31: a desktop task's attachments are fetched on demand); the agent works on `path`, never on
@@ -63,7 +66,8 @@ export function createProjectFilePublisher(deps: {
     const receipt = await deps.rpc('file_device_publish', { p_item: next?.itemId ?? itemId ?? randomUUID(), p_chat: chatId, p_device: identity.deviceId,
       p_project: DEVICE_STORE, p_path: path, p_sha: sha256, p_size: first.size, p_filename: file.name.split('/').at(-1), p_type: file.contentType, p_parent: parentId,
       ...(pixels ? { p_width: pixels.width, p_height: pixels.height } : {}),
-      ...(next ? { p_expected: next.expectedVersion } : {}), ...(message ? { p_message: message } : {}) }) as { item_id: string; message?: Record<string, unknown> }
+      ...(next?.expectedAt ? { p_expected_at: next.expectedAt } : {}), ...(next?.expectedVersion !== undefined ? { p_expected: next.expectedVersion } : {}),
+      ...(message ? { p_message: message } : {}) }) as { item_id: string; message?: Record<string, unknown> }
     const sent = receipt.message
     if (message && !sent) throw new Error('Project attachment was not committed')
     const result = await deps.rpc('workspace_get_as', { p_item_id: receipt.item_id, p_as_user_id: actor })

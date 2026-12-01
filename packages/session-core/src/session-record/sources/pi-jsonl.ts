@@ -15,7 +15,8 @@ import {
   type SessionRecordSourceOptions,
   toolCallResult,
   toolCallStart,
-  toolKindTable
+  toolKindTable,
+  failedBoundary,
 } from './shared';
 import { createTreeJsonlSource, type TreeNode } from './tree-jsonl';
 
@@ -113,13 +114,14 @@ function decode(entry: TreeNode): RecordEntry[] {
   });
   const boundary = boundaryOf(message.stopReason, blocks.some((block) => asRecord(block)?.type === 'toolCall'));
   if (boundary) {
-    // Keep only the gateway's typed refusal, never Pi's raw provider error text.
-    if (boundary.kind === 'turn_failed') {
+    // A Gugu credit refusal is said by its typed card; any other failure keeps what Pi recorded the provider saying.
+    const failed = boundary.kind === 'turn_failed' ? failedBoundary(message.errorMessage) : null;
+    if (failed) {
       const team = teamCreditReason(message.errorMessage);
-      if (team) { boundary.creditExhausted = true; boundary.teamCreditReason = team; }
-      else if (guguCreditExhausted(message.errorMessage)) boundary.creditExhausted = true;
+      if (team) { failed.creditExhausted = true; failed.teamCreditReason = team; }
+      else if (guguCreditExhausted(message.errorMessage)) failed.creditExhausted = true;
     }
-    out.push(boundaryEntry(`pi:${entry.id}`, at, boundary));
+    out.push(boundaryEntry(`pi:${entry.id}`, at, failed ?? boundary));
   }
   return out;
 }
