@@ -9,7 +9,7 @@
  *  - `Tray`:没有托盘。
  */
 import { EventEmitter } from 'node:events'
-import * as headless from '../session/headless/electron-shim'
+import { headless } from '../sessionpage/host-api/server-shim'
 import { AccountInstanceLock } from './server-account-instance-lock'
 
 type Handler = (...args: unknown[]) => unknown
