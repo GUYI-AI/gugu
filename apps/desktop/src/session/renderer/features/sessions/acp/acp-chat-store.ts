@@ -151,6 +151,7 @@ export type AcpPromptAttachment = {
 
 /** 弹窗标题:没做成的那件事(`acpFailure.*`,双语)。 */
 type BootstrapOptions = { attachOnly?: boolean; retry?: boolean };
+type HistoryRefreshOptions = { preserveLiveTurn?: boolean };
 type AcpFailureTitle = Extract<SessionMessageKey, `acpFailure.${string}`>;
 
 type PermissionQueueItem = {
@@ -2453,6 +2454,108 @@ export class AcpChatStore {
     void this._refreshHistory();
   }
 
+  private _applyHistoryReset(resynced: Awaited<ReturnType<AcpChatStore['_resyncHistoryInPlace']>>): boolean {
+    if (resynced === 'applied') return true;
+    if (resynced === 'unsupported') {
+      this._runtimeCursor = null;
+      this.reattachAfterHostReload();
+    }
+    return false;
+  }
+
+  private _historyMergeOutcome(failed: { error: unknown } | null): { merged: boolean; linkLost: unknown } {
+    if (!failed) return { merged: true, linkLost: null };
+    if (isConnectionLostError(failed.error)) return { merged: false, linkLost: failed.error };
+    this._toastError('acpFailure.refreshHistory', failed.error);
+    return { merged: false, linkLost: null };
+  }
+
+  private _historyRefreshFailure(error: unknown): unknown {
+    if (isConnectionLostError(error)) return error;
+    // 对账本身失败也要把帧交还，否则它会一直压在最新内容上面；❌ 静默吞掉这次失败。
+    log.warn('Failed to reconcile transcript after a committed turn', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    this._toastError('acpFailure.refreshHistory', error);
+    return null;
+  }
+
+  private _waitForHistoryLink(
+    session: AcpLiveSession,
+    refreshGeneration: number,
+    linkLost: unknown,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    // @@@reconcile-across-link-loss - 对账的那一问随断线没了:宿主那边这一轮好好的,只是这边还没读到。
+    // 刚讲完的那一帧原样留着(❌ 交还 —— 交还 = 整条从屏上消失,已提交列表里又还没有它),线回来再对一次账。
+    // 等的是这条会话自己那条线(同 session-attachment),❌ 定时器重试。
+    log.warn('Transcript reconciliation waits for the connection', {
+      sessionId: this.sessionId,
+      error: linkLost instanceof Error ? linkLost.message : String(linkLost),
+    });
+    runInAction(() => { this.reconcileAwaitingLink = true; });
+    const wait = new AbortController();
+    this._unsubs.push(() => {
+      wait.abort();
+      runInAction(() => { this.reconcileAwaitingLink = false; });
+    });
+    void session.whenConnected(wait.signal).then(() => {
+      if (this._disposed || this.session !== session || refreshGeneration !== this._historyGeneration) return;
+      runInAction(() => { this.reconcileAwaitingLink = false; });
+      void this._refreshHistory(options);
+    }, () => undefined);
+  }
+
+  private _publishRefreshedHistory(
+    retainedFrameId: string | null,
+    retainedPending: AcpChatStore['chatState']['session']['state']['pendingPrompt'],
+    session: AcpLiveSession | null,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    const currentFrame = this.chatState.transcript.state.activeTurnSnapshot;
+    const newerFrame = (currentFrame?.id ?? null) !== retainedFrameId;
+    const liveFrame = options?.preserveLiveTurn ? session?.activeTurn.current() : null;
+    this.chatState.transcript.history.seed(this._composedHistory());
+    // history.seed resets activeTurn by contract. If another turn started while this history
+    // request was in flight, put that newer frame back instead of erasing it until commit.
+    if (newerFrame && currentFrame) {
+      this.chatState.transcript.activeTurn.set(currentFrame);
+    } else if (liveFrame) {
+      // Child progress revises committed history while a notification or another turn is still live.
+      this.chatState.transcript.activeTurn.set(liveFrame);
+    }
+    // Do not clear a prompt that was admitted after this reconciliation started.
+    if (this.chatState.session.state.pendingPrompt === retainedPending
+      && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
+      this.chatState.session.setPendingPrompt(null);
+    }
+  }
+
+  private _finishHistoryRefresh(
+    merged: boolean,
+    retainedFrameId: string | null,
+    retainedPending: AcpChatStore['chatState']['session']['state']['pendingPrompt'],
+    session: AcpLiveSession | null,
+    options: HistoryRefreshOptions | undefined,
+  ): void {
+    // seed 先把活动轮清掉、下面再放回去:两步必须是转录的同一次更新(Solid `batch`)。分成两次的话,
+    // 活动轮的每一行都会被卸掉重挂 —— 正在流式的那几段话淡入从头再放一遍,整段一闪(owner 10-27 录像:
+    // 前一轮派出的后台 agent 每报一次进度,这一轮已经写出的话就闪一下)。
+    runInAction(() => batch(() => {
+      if (merged) {
+        this._publishRefreshedHistory(retainedFrameId, retainedPending, session, options);
+      }
+      // 这一百毫秒里用户可能已经开了新一轮 —— 那一轮此刻占着 activeTurn，别把它抹掉。
+      if (
+        (this.chatState.transcript.state.activeTurnSnapshot?.id ?? null) === retainedFrameId
+        && (!options?.preserveLiveTurn || session?.activeTurn.current()?.id !== retainedFrameId)
+      ) {
+        this.chatState.transcript.activeTurn.set(null);
+      }
+      this._syncMessageCount();
+    }));
+  }
+
   /**
    * 侧边聊天一轮讲完后跟它的引擎对一次账。对账期间**画面上保留着刚讲完的那一帧**（见 chat-state.syncActiveTurn）：
    * 已提交列表只由这里的 seed 填充，若提交时就把活的那一轮抹掉，这一次往返（实测 ~100ms）里
@@ -2460,7 +2563,7 @@ export class AcpChatStore {
    * 拿到结果（成功或失败）都要把那一帧交还，否则它会一直压在最新内容上面。
    * 只取改动游标之后的那几轮(`_mergeRuntimeChanges`)。
    */
-  private async _refreshHistory(options?: { preserveLiveTurn?: boolean }): Promise<void> {
+  private async _refreshHistory(options?: HistoryRefreshOptions): Promise<void> {
     if (this.reverting) return;
     // The timeline pushes what was recorded: draw what it holds now, and the rest as it comes (`_seedFromTimeline`).
     if (this._history) {
@@ -2485,79 +2588,22 @@ export class AcpChatStore {
           // Invalidate in-flight history pages, while retaining the live session and its replicas.
           if (failed.sameRun) refreshGeneration = ++this._historyGeneration;
           const resynced = failed.sameRun ? await this._resyncHistoryInPlace(session) : 'unsupported';
-          if (resynced === 'applied') merged = true;
-          else if (resynced === 'unsupported') {
-            this._runtimeCursor = null;
-            this.reattachAfterHostReload();
-          }
-        } else if (failed && isConnectionLostError(failed.error)) linkLost = failed.error;
-        else if (failed) this._toastError('acpFailure.refreshHistory', failed.error);
-        else merged = true;
-      } catch (error) {
-        if (isConnectionLostError(error)) linkLost = error;
-        else {
-          // 对账本身失败也要把帧交还，否则它会一直压在最新内容上面；❌ 静默吞掉这次失败。
-          log.warn('Failed to reconcile transcript after a committed turn', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-          this._toastError('acpFailure.refreshHistory', error);
+          merged = this._applyHistoryReset(resynced);
+        } else {
+          const outcome = this._historyMergeOutcome(failed);
+          merged = outcome.merged;
+          linkLost = outcome.linkLost;
         }
+      } catch (error) {
+        linkLost = this._historyRefreshFailure(error);
       }
     }
     if (refreshGeneration !== this._historyGeneration) return;
     if (linkLost && session) {
-      // @@@reconcile-across-link-loss - 对账的那一问随断线没了:宿主那边这一轮好好的,只是这边还没读到。
-      // 刚讲完的那一帧原样留着(❌ 交还 —— 交还 = 整条从屏上消失,已提交列表里又还没有它),线回来再对一次账。
-      // 等的是这条会话自己那条线(同 session-attachment),❌ 定时器重试。
-      log.warn('Transcript reconciliation waits for the connection', {
-        sessionId: this.sessionId,
-        error: linkLost instanceof Error ? linkLost.message : String(linkLost),
-      });
-      runInAction(() => { this.reconcileAwaitingLink = true; });
-      const wait = new AbortController();
-      this._unsubs.push(() => {
-        wait.abort();
-        runInAction(() => { this.reconcileAwaitingLink = false; });
-      });
-      void session.whenConnected(wait.signal).then(() => {
-        if (this._disposed || this.session !== session || refreshGeneration !== this._historyGeneration) return;
-        runInAction(() => { this.reconcileAwaitingLink = false; });
-        void this._refreshHistory(options);
-      }, () => undefined);
+      this._waitForHistoryLink(session, refreshGeneration, linkLost, options);
       return;
     }
-    // seed 先把活动轮清掉、下面再放回去:两步必须是转录的同一次更新(Solid `batch`)。分成两次的话,
-    // 活动轮的每一行都会被卸掉重挂 —— 正在流式的那几段话淡入从头再放一遍,整段一闪(owner 10-27 录像:
-    // 前一轮派出的后台 agent 每报一次进度,这一轮已经写出的话就闪一下)。
-    runInAction(() => batch(() => {
-      if (merged) {
-        const currentFrame = this.chatState.transcript.state.activeTurnSnapshot;
-        const newerFrame = (currentFrame?.id ?? null) !== retainedFrameId;
-        const liveFrame = options?.preserveLiveTurn ? session?.activeTurn.current() : null;
-        this.chatState.transcript.history.seed(this._composedHistory());
-        // history.seed resets activeTurn by contract. If another turn started while this history
-        // request was in flight, put that newer frame back instead of erasing it until commit.
-        if (newerFrame && currentFrame) {
-          this.chatState.transcript.activeTurn.set(currentFrame);
-        } else if (liveFrame) {
-          // Child progress revises committed history while a notification or another turn is still live.
-          this.chatState.transcript.activeTurn.set(liveFrame);
-        }
-        // Do not clear a prompt that was admitted after this reconciliation started.
-        if (this.chatState.session.state.pendingPrompt === retainedPending
-          && (!retainedPending?.delivery || pendingPromptLanded(retainedPending, this._composedHistory()))) {
-          this.chatState.session.setPendingPrompt(null);
-        }
-      }
-      // 这一百毫秒里用户可能已经开了新一轮 —— 那一轮此刻占着 activeTurn，别把它抹掉。
-      if (
-        (this.chatState.transcript.state.activeTurnSnapshot?.id ?? null) === retainedFrameId
-        && (!options?.preserveLiveTurn || session?.activeTurn.current()?.id !== retainedFrameId)
-      ) {
-        this.chatState.transcript.activeTurn.set(null);
-      }
-      this._syncMessageCount();
-    }));
+    this._finishHistoryRefresh(merged, retainedFrameId, retainedPending, session, options);
   }
 
   /** @internal Also called by `revertMessage` in acp-chat-store-edit.ts. */
