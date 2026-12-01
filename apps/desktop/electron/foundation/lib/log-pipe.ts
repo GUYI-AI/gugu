@@ -1,4 +1,3 @@
-import { execFile, spawn } from 'node:child_process'
 import { closeSync, constants, open, writeSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { Socket } from 'node:net'
@@ -7,6 +6,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { execFile, spawn } from '@gugu/core/local/childProcess'
 import type { LogPipeMessage, LogRecord } from './log-pipe-protocol'
 
 const openFd = promisify(open)
