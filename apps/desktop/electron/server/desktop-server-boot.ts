@@ -5,6 +5,7 @@ import { supabase } from '../supabase'
 import { createServerActivityHost } from './activity-host'
 import { startServerUsageSync } from './usage-sync'
 import type { ServerAuthProvider } from './server-auth'
+import { killAccountTmuxServer } from './server-layout'
 
 type ServerSessionBridge = typeof import('../sessionpage/emdash-main-bridge')
 
@@ -57,4 +58,20 @@ export async function startDesktopServerRuntime(deps: DesktopServerBootDeps): Pr
   })
   bindActivity(activity)
   activity.start()
+}
+
+/**
+ * #6264 账号主人在「设置 → 设备」里移除了这台 server:退出这个账号的登录、结束这个账号的进程。
+ * 守护进程看到它没有登录态就不再拉起;这台机器上别的账号不受影响(各是各的设备行与进程)。
+ */
+export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string) => void {
+  return (message) => {
+    createLogger('server/auth').warn({ message }, '这台机器已被账号主人从「设置 → 设备」移除,退出这个账号的登录')
+    void auth.revokeAndSignOut()
+      // 被移除 ≠ 退出登录:这个账号留在 tmux 里的 agent / 终端也要结束,❌ 在后台接着跑。
+      .finally(() => killAccountTmuxServer(process.env))
+      .finally(() => {
+        setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500)
+      })
+  }
 }

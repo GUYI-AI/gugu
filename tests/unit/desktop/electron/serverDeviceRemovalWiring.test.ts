@@ -11,13 +11,14 @@ function setup() {
   const setTimeout = vi.fn((_fn: () => void, _delay: number) => {})
   const globals = { killAccountTmuxServer, createLogger, process, setTimeout }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('function serverDeviceRemovedHandler(')
-  const end = source.indexOf('const serverTunnelHost = ', start)
-  if (start < 0 || end < 0) throw new Error('Missing server removal handler')
-  const { outputText } = ts.transpileModule(source.slice(start, end), {
+  expect(source).toContain('    serverDeviceRemovedHandler,')
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(helper, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const handler = runInNewContext(`${outputText}\nserverDeviceRemovedHandler`, globals) as
+  const handler = runInNewContext(`${outputText}\nexports.serverDeviceRemovedHandler`, {
+    ...globals, exports: {}, require: () => globals,
+  }) as
     (auth: { revokeAndSignOut: () => Promise<void> }) => (reason: string) => void
   return { ...globals, handler, warn }
 }

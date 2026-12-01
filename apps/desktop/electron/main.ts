@@ -302,7 +302,7 @@ import { createHumanAuthSessionIpc, createPushedRuntimeAuthProvider, type Pushed
 import { createAccountAuth } from './foundation/account'
 import { createServerAuthProvider, type ServerAuthProvider } from './server/server-auth'
 import { ensureUtf8Locale } from './server/server-locale'
-import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
+import { SESSION_FILE } from './server/server-layout'
 import { EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
@@ -390,7 +390,7 @@ import { createSessionMcpPersistence, startPersistedMcpHosts } from './mcp-start
 import { configureDesktopLaunchSwitches, configureDesktopRuntimeEnvironment, configureDesktopUserData } from './desktop-startup-environment'
 import { enableMacTouchIdPasskeys } from './mac-webauthn-host'
 import { createMainWindowPresentation, WINDOW_TONE_BG } from './main-window-presentation'
-import { startDesktopServerRuntime } from './server/desktop-server-boot'
+import { serverDeviceRemovedHandler, startDesktopServerRuntime } from './server/desktop-server-boot'
 import { createExtensionGatewayRuntimeHost } from './extension-gateway-runtime-host'
 import { createDesktopMenuHost } from './desktop-menu-host'
 import { installDesktopSessionIdentity, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
@@ -769,22 +769,6 @@ function createWindow(loadContents = true): void {
     reconcileSessionpagePlatformOnResume: () => reconcileSessionpagePlatformOnResume,
     loadMainWindowContents,
   })
-}
-
-/**
- * #6264 账号主人在「设置 → 设备」里移除了这台 server:退出这个账号的登录、结束这个账号的进程。
- * 守护进程看到它没有登录态就不再拉起;这台机器上别的账号不受影响(各是各的设备行与进程)。
- */
-function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: string) => void {
-  return (message) => {
-    createLogger('server/auth').warn({ message }, '这台机器已被账号主人从「设置 → 设备」移除,退出这个账号的登录')
-    void auth.revokeAndSignOut()
-      // 被移除 ≠ 退出登录:这个账号留在 tmux 里的 agent / 终端也要结束,❌ 在后台接着跑。
-      .finally(() => killAccountTmuxServer(process.env))
-      .finally(() => {
-        setTimeout(() => process.kill(process.pid, 'SIGTERM'), 500)
-      })
-  }
 }
 
 const serverTunnelHost = createServerTunnelHost({
