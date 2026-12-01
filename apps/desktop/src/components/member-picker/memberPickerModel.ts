@@ -1,4 +1,5 @@
 import type { Device } from '@gugu/core/shared/types/chat'
+import { otherBuildAgent } from '@gugu/core/shared/deviceMachines'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { getAgentTypeLabel, isAgentType, isCloudAgentMarked } from '@gugu/core/shared/enums/agentTypeModels'
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@gugu/core/shared/sessionProject'
@@ -90,6 +91,8 @@ export function pickerModel({ contacts, currentUserId, devices, live, recentChat
     }
     // @@@1761 云 agent 不进群;别人的 agent 只有公开的能邀请(通讯录本来只给自己的)。
     if (isCloudAgentMarked(contact) || !(contact.owner_user_id === currentUserId || contact.agent_public === true)) continue
+    // #1925 另一个版本(同一台电脑)的 agent 由那个版本来拉进群。
+    if (otherBuildAgent(contact, devices)) continue
     const task = tasks.get(contact.id)
     agents.push({
       contact,

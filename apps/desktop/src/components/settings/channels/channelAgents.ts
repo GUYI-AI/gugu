@@ -8,14 +8,16 @@ import { useAuth } from '../../../store/auth'
 import { useContactsStore } from '../../../store/contactsContext'
 import { compareByRecentActivity } from '@gugu/core/shared/ui/chatModels'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
+import { useOtherBuildAgent } from '@/lib/otherBuildAgents'
 
 /** 自己名下的 agent,按智能体的那一种次序(compareByRecentActivity);聊天渠道只能对接自己的(管家那边也验)。 */
 export function useOwnedAgents(): ContactUser[] {
   const { user } = useAuth()
   const { contacts } = useContactsStore()
+  const otherBuild = useOtherBuildAgent()
   const owned = useMemo(
-    () => contacts.filter((contact) => contact.type === 'agent' && user?.id && contact.owner_user_id === user.id),
-    [contacts, user?.id],
+    () => contacts.filter((contact) => contact.type === 'agent' && user?.id && contact.owner_user_id === user.id && !otherBuild(contact)),
+    [contacts, user?.id, otherBuild],
   )
   const byId = useMemo(() => Object.fromEntries(owned.map((agent) => [agent.id, agent])), [owned])
   const activityMs = useAgentActivityMs(useMemo(() => owned.map((agent) => agent.id), [owned]), byId)

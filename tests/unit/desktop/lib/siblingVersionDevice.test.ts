@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
-import { deviceRelation } from '../../../../packages/core/src/shared/deviceMachines'
-import { partitionContactsByDevice } from '../../../../apps/desktop/src/components/contacts/contactsByDevice'
+import { deviceRelation, otherBuildAgent } from '../../../../packages/core/src/shared/deviceMachines'
+import { pickerModel } from '../../../../apps/desktop/src/components/member-picker/memberPickerModel'
 import { resolveAgentLocation } from '../../../../apps/desktop/src/lib/agentRunningStatusModels'
 
 // One computer, one account, two builds: 咕咕 Beta is running here, 咕咕 (production) is offline on the same machine.
@@ -24,13 +24,22 @@ describe('another version of this computer is not this app', () => {
     expect(deviceRelation(production, null)).toBe('other')
   })
 
-  it('keeps one section per computer but marks the sibling version agents', () => {
-    const { sections } = partitionContactsByDevice([agent('mine', 'beta-device'), agent('left-in-production', 'production-device'), agent('far', 'other-mac')], [], devices, 'me')
-    const local = sections.find((section) => section.key === 'local')!
-    expect(local.agents.map((a) => a.id)).toEqual(['mine', 'left-in-production'])
-    expect([...local.siblingHosts.keys()]).toEqual(['left-in-production'])
-    expect(local.siblingHosts.get('left-in-production')?.device_id).toBe('production-device')
-    expect(sections.find((section) => section.key === 'mac-2')?.siblingHosts.size).toBe(0)
+  it('an agent born on the other build of this computer belongs to that build', () => {
+    expect(otherBuildAgent({ device_id: 'production-device' }, devices)).toBe(true)
+    expect(otherBuildAgent({ device_id: 'beta-device' }, devices)).toBe(false)
+    expect(otherBuildAgent({ device_id: 'other-mac' }, devices)).toBe(false)
+    expect(otherBuildAgent({ device_id: 'unknown-device' }, devices)).toBe(false)
+    expect(otherBuildAgent({ device_id: null }, devices)).toBe(false)
+    // The relation is symmetric: from production, Beta's agents are the other build's.
+    const fromProduction = devices.map((row) => ({ ...row, is_current_device: row.device_id === 'production-device' }))
+    expect(otherBuildAgent({ device_id: 'beta-device' }, fromProduction)).toBe(true)
+    expect(otherBuildAgent({ device_id: 'production-device' }, fromProduction)).toBe(false)
+  })
+
+  it('member pickers do not offer the other build agents', () => {
+    const model = pickerModel({ contacts: [agent('mine', 'beta-device'), agent('left-in-production', 'production-device'), agent('far', 'other-mac')], currentUserId: 'me', devices, live: {}, recentChats: new Map(), now: Date.parse('2026-12-01T00:00:00Z') })
+    const offered = new Set(model.sources.flatMap((source) => source.entries.map((entry) => entry.contact.id)))
+    expect([...offered].sort()).toEqual(['far', 'mine'])
   })
 
   it('calls only this endpoint 本机 and names the sibling by its version', () => {

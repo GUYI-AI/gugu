@@ -73,11 +73,9 @@ type NodeProps = {
   label?: (contact: ContactUser, name: string) => ReactNode
   /** 多选建群时:true / false = 可勾选、勾没勾;缺席 = 不可勾选(别人的 agent)。 */
   picked?: boolean
-  /** 它住在这台电脑的另一个版本上(「咕咕 · 离线」):不是本 App 的任务,名字后面标出来。 */
-  hostTag?: string
 }
 
-const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, hasMenu, dim, label, picked, hostTag }: NodeProps) {
+const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor, hasMenu, dim, label, picked }: NodeProps) {
   const { status, presence } = useAgentDisplayStatus(contact.id)
   const { tone } = useShownAgentContactStatus(contact.id, status, presence.presentation)
   const name = useShownAgentName({ name: displayName(contact), agentType: contact.agent_type, createdAt: contact.created_at ?? undefined })
@@ -101,7 +99,6 @@ const AgentNode = memo(function AgentNode({ contact, selected, onSelect, menuFor
         {picked === undefined ? null : <SelectionCheckbox checked={picked} />}
         <Avatar name={name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent agentStatus={tone ?? undefined} />
         <span data-agent-name className="min-w-0 truncate text-[length:var(--font-body)] text-[var(--fg)]">{label ? label(contact, name) : name}</span>
-        {hostTag ? <span data-agent-host-tag className="shrink-0 whitespace-nowrap text-[length:var(--font-caption)] text-[var(--muted-fg)]">{hostTag}</span> : null}
       </div>
       {menuPos ? <NodeMenu contact={contact} menuFor={menuFor} x={menuPos.x} y={menuPos.y} onClose={closeMenu} /> : null}
     </div>
@@ -123,13 +120,11 @@ type FamiliesProps = {
   selectedId: string | null
   onSelect: (contact: ContactUser) => void
   menuFor: (contact: ContactUser) => ContactRowMenuActions | undefined
-  /** agent id → 它所在的本机另一个版本(ContactsDeviceSection.siblingHosts 投影成的标签)。 */
-  hostTags?: ReadonlyMap<string, string>
 }
 
-function Node({ contact, dimmed, label, pick, selectedId, onSelect, menuFor, hostTags }: FamiliesProps & { contact: ContactUser }) {
+function Node({ contact, dimmed, label, pick, selectedId, onSelect, menuFor }: FamiliesProps & { contact: ContactUser }) {
   return <AgentNode contact={contact} dim={dimmed?.(contact)} label={label} picked={pick?.can(contact) ? pick.ids.has(contact.id) : undefined}
-    selected={contact.id === selectedId} onSelect={onSelect} menuFor={menuFor} hasMenu={!!menuFor(contact)} hostTag={hostTags?.get(contact.id)} />
+    selected={contact.id === selectedId} onSelect={onSelect} menuFor={menuFor} hasMenu={!!menuFor(contact)} />
 }
 
 function Family({ root, ...props }: FamiliesProps & { root: AgentTreeNode }) {

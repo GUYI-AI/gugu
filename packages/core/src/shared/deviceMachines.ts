@@ -21,6 +21,16 @@ export function deviceRelation(device: Pick<Device, 'machine_id' | 'device_id' |
   return current && machineKeyOf(current) === machineKeyOf(device) ? 'sibling' : 'other'
 }
 
+/**
+ * An agent born on another build of this computer (same machine, other tier) belongs to that build. Each build lists only
+ * its own agents and those of other computers; the identity and its groups stay shared in the cloud. An unknown device is
+ * not another build.
+ */
+export function otherBuildAgent(agent: { device_id?: string | null } | null | undefined, devices: readonly Pick<Device, 'machine_id' | 'device_id' | 'is_current_device'>[]): boolean {
+  const device = agent?.device_id ? devices.find((row) => row.device_id === agent.device_id) : undefined
+  return !!device && deviceRelation(device, devices.find((row) => row.is_current_device)) === 'sibling'
+}
+
 function lastSeenTimestamp(device: MachineEndpoint): number {
   const timestamp = Date.parse(device.last_seen_at ?? '')
   return Number.isFinite(timestamp) ? timestamp : -Infinity

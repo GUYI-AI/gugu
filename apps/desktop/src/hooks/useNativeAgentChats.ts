@@ -8,11 +8,18 @@ import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/ses
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { useActivityPreviewText } from './useActivityPreviewText'
 import { hasPreviewActivity } from '@gugu/session-core/session-record/preview-activity'
+import { useChatStore } from '@/store/chatContext'
+import { useOtherBuildAgent } from '@/lib/otherBuildAgents'
 
 const EMPTY_SESSIONS: readonly SessionpageSessionSummary[] = []
 
-/** Ordinary replies keep their native journal; explicit owner notifications also light the numeric badge. */
+/**
+ * Ordinary replies keep their native journal; explicit owner notifications also light the numeric badge.
+ * #1925 A direct chat with an agent of the other build on this computer is that build's: it is not listed here.
+ */
 export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
+  const { identitiesById } = useChatStore('identitiesById')
+  const otherBuild = useOtherBuildAgent()
   const directory = useLiveDeviceSessions()
   const devices = useDirectoryDevices()
   useOwnedAgentEntries()
@@ -44,7 +51,8 @@ export function useNativeAgentChats(chats: readonly ChatItem[]): ChatItem[] {
     return newer ? { ...withNotifications, last_message_preview: activityText(last.activity) ?? last.text, last_message_at: last.at, last_message_notice: null } : withNotifications
   }), [activityText])
   const shared = useRef<ChatItem[]>([])
-  shared.current = shareRows(shared.current, chats.map(chat => project(chat,
+  const listed = chats.filter(chat => !((chat.kind === 'dm' || chat.kind === 'ai') && otherBuild(identitiesById[chat.peer_user_id ?? ''])))
+  shared.current = shareRows(shared.current, listed.map(chat => project(chat,
     (chat.kind === 'dm' || chat.kind === 'ai') && isOwnedAgentPeer(chat.peer_user_id)
       ? sessionsByAgent[chat.peer_user_id ?? ''] ?? EMPTY_SESSIONS : null)))
   return shared.current

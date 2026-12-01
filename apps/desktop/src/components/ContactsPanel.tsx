@@ -1,5 +1,5 @@
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { myAgents, peopleContacts } from './contacts/contactSelectors'
+import { useMyAgents, peopleContacts } from './contacts/contactSelectors'
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AgentSettingsModal } from './agentsettings/AgentSettingsModal'
 import { displayName, sortContactsPinnedFirst, sortGroupChatsPinnedFirst } from '../lib/contactsListSort'
@@ -541,7 +541,7 @@ export const ContactsPanel = memo(function ContactsPanel({
   const [selectedSidebarGroupId, setSelectedSidebarGroupId] = useState<string | null>(null)
 
   const humanContacts = useMemo(() => peopleContacts(contacts), [contacts])
-  const agentContacts = useMemo(() => myAgents(contacts, user?.id), [contacts, user?.id])
+  const agentContacts = useMyAgents(contacts, user?.id)
   // 桌面左栏点中的分组(设备 / 个人 / 群组);null = 第一组。
   const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null)
   const sentRequestIds = useMemo(

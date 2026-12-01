@@ -53,7 +53,7 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
             {/* 标题连同 agent 区是一块「回到顶层」的落点;经过节点的拖放归节点(agentNodeDrag),❌ 冒到这里。 */}
             <div data-agent-families-drop {...agentFamiliesUnnest}>
               {section.agents.length > 0 ? <SectionLabel className="!mt-4">{t('sectionPane.agents')} · {section.agents.length}</SectionLabel> : null}
-              <AgentFamilies forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu} hostTags={section.hostTags}
+              <AgentFamilies forest={forest} selectedId={rows.selectedContactId} onSelect={onSelectAgent} menuFor={agentMenu}
                 pick={rows.selectionMode ? { ids: rows.selectedContactIds, can: (c) => c.owner_user_id === rows.currentUserId } : undefined} />
               {/* 落点高亮那一层另画一份:会话页那份(workspace)在这一页时藏着(content-visibility hidden),画了也看不见。
                   它是会话页的组件,穿会话页的皮(同 SessionModalHost):拒收的红色来自会话页的 token,皮外不生效。 */}

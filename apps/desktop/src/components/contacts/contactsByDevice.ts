@@ -1,5 +1,5 @@
 import type { Device } from '@gugu/core/shared/types/chat'
-import { deviceRelation, machineKeyOf } from '@gugu/core/shared/deviceMachines'
+import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 
 // #5019 通讯录按设备分段(product spec「通讯录按设备分段」):会话页会话的 agent 和群是「这台电脑上的
@@ -29,11 +29,6 @@ export interface ContactsDeviceSection {
   online: boolean
   agents: ContactUser[]
   groups: ContactGroupChat[]
-  /**
-   * agent id → its host when that host is another version of this computer (e.g. 咕咕 while this is 咕咕 Beta).
-   * Those agents share the 本机 section (one section per computer) but are not this app's tasks: rows mark them.
-   */
-  siblingHosts: Map<string, Device>
 }
 
 export interface ContactsDevicePartition {
@@ -47,22 +42,20 @@ export interface ContactsDevicePartition {
 
 export const CLOUD_DEVICE_PREFIX = 'cloud:'
 
-// 段按**电脑**归并,不按设备行(三句模型「设备是电脑」)。设备 id 由(机器, 账号, tier)派生(#523),同一台电脑上
-// 正式版与测试版是两条设备行、两个 device_id;不归并,通讯录会把一台 Mac 显示成两段(owner 定为 bug)。
-// 归并只管分段:另一个版本的 agent 不是本 App 的任务(连接、归档都走那个版本),记进 siblingHosts 由行上标出。
-// machine_id 缺席的老行退回按 device_id。
-function sectionKeyFor(deviceId: string | null | undefined, devices: Device[]): { key: string; scope: ContactsDeviceScope; device: Device | null; sibling: Device | null } {
-  if (deviceId && deviceId.startsWith(CLOUD_DEVICE_PREFIX)) return { key: 'cloud', scope: 'cloud', device: null, sibling: null }
+// #4277 段按**电脑**归并,不按设备行(三句模型「设备是电脑」)。设备 id 由(机器, 账号, tier)派生(#523),同一台
+// 电脑上正式版与测试版是两条设备行、两个 device_id;没有这一步归并,通讯录会把一台 Mac 显示成两段
+// (真机:「本机」+「apple-macbook-pro gugu」并列,owner 定为 bug)。machine_id 缺席的老行退回按 device_id。
+function sectionKeyFor(deviceId: string | null | undefined, devices: Device[]): { key: string; scope: ContactsDeviceScope; device: Device | null } {
+  if (deviceId && deviceId.startsWith(CLOUD_DEVICE_PREFIX)) return { key: 'cloud', scope: 'cloud', device: null }
   const device = deviceId ? devices.find((d) => d.device_id === deviceId) ?? null : null
-  if (!device) return { key: 'unknown', scope: 'unknown', device: null, sibling: null }
+  if (!device) return { key: 'unknown', scope: 'unknown', device: null }
   const current = devices.find((d) => d.is_current_device) ?? null
-  const relation = deviceRelation(device, current)
-  if (relation !== 'other') {
-    return { key: 'local', scope: 'local', device: current ?? device, sibling: relation === 'sibling' ? device : null }
+  if (device.is_current_device || (current && machineKeyOf(current) === machineKeyOf(device))) {
+    return { key: 'local', scope: 'local', device: current ?? device }
   }
   // 同一台电脑的几条设备行共用一段;段的名字/在线态取设备 store 里排在最前的那条(store 按最近活跃排)。
   const key = machineKeyOf(device)
-  return { key, scope: 'device', device: devices.find((d) => machineKeyOf(d) === key) ?? device, sibling: null }
+  return { key, scope: 'device', device: devices.find((d) => machineKeyOf(d) === key) ?? device }
 }
 
 export function partitionContactsByDevice(
@@ -74,14 +67,13 @@ export function partitionContactsByDevice(
   const hasLocalDevice = devices.some((d) => d.is_current_device)
   const primaryKey = hasLocalDevice ? 'local' : 'unknown'
   const byKey = new Map<string, ContactsDeviceSection>()
-  const ensure = (deviceId: string | null | undefined, agentId?: string): ContactsDeviceSection => {
-    const { key, scope, device, sibling } = sectionKeyFor(deviceId, devices)
+  const ensure = (deviceId: string | null | undefined): ContactsDeviceSection => {
+    const { key, scope, device } = sectionKeyFor(deviceId, devices)
     let section = byKey.get(key)
     if (!section) {
-      section = { key, scope, deviceLabel: device?.label ?? null, displayLabel: device?.label ?? null, online: device?.is_online ?? false, agents: [], groups: [], siblingHosts: new Map() }
+      section = { key, scope, deviceLabel: device?.label ?? null, displayLabel: device?.label ?? null, online: device?.is_online ?? false, agents: [], groups: [] }
       byKey.set(key, section)
     }
-    if (agentId && sibling) section.siblingHosts.set(agentId, sibling)
     return section
   }
   // 主段恒在:空着也要有「还没有 Agent + 新建」的落点。
@@ -90,7 +82,7 @@ export function partitionContactsByDevice(
   const agentDevice = new Map<string, string | null>()
   for (const agent of agents) {
     const belongsToAnotherUser = Boolean(currentUserId && agent.owner_user_id && agent.owner_user_id !== currentUserId)
-    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : agent.device_id, agent.id).agents.push(agent)
+    ensure(belongsToAnotherUser ? `${CLOUD_DEVICE_PREFIX}shared` : agent.device_id).agents.push(agent)
     // Only my agents give a project group device ownership. Somebody else's Agent remains a
     // cloud contact and must not make their shared group look like it belongs to their machine.
     if (!belongsToAnotherUser) agentDevice.set(agent.id, agent.device_id ?? null)

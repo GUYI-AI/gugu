@@ -128,7 +128,7 @@ export function useDesktopContactSearch({ enabled, query, onQuery, sections, peo
         <section key={section.key}>
           <SectionLabel className="!mt-4">{section.title} · {hits.length}</SectionLabel>
           {forest.length > 0 ? (
-            <SearchMap forest={forest} hostTags={section.hostTags} hits={hits} current={rows[current]} pick={pick} onOpen={open} onOpenContact={(c) => { onQuery(''); onOpenContact(c, section.key) }} />
+            <SearchMap forest={forest} hits={hits} current={rows[current]} pick={pick} onOpen={open} onOpenContact={(c) => { onQuery(''); onOpenContact(c, section.key) }} />
           ) : null}
           <ContactsGrid>
             {hits.filter((row) => section.kind !== 'device' || row.kind === 'group').map((row) => (

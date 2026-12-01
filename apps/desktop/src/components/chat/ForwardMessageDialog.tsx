@@ -20,6 +20,7 @@ import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
+import { useThisBuildContacts } from '@/lib/otherBuildAgents'
 
 interface ForwardMessageDialogProps {
   // @@@multi-select (#988) - one or many messages to forward. Single-forward passes [msg];
@@ -228,7 +229,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone }:
 export function LiveForwardMessageDialog(props: Omit<ComponentProps<typeof ForwardMessageDialog>, 'chats' | 'contacts' | 'ownerId'>) {
   const { chats } = useChatStore('chats')
   const { user } = useAuth()
-  const contacts = useContactList()
+  const contacts = useThisBuildContacts(useContactList())
   // An own agent's conversation is placed by its task's latest turn, as the chat list places it.
   const placed = useNativeAgentChats(chats)
   // Mounted when a forward is asked: the page opens in the window it was asked from.

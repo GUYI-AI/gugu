@@ -1,4 +1,6 @@
+import { useMemo } from 'react'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
+import { useThisBuildContacts } from '@/lib/otherBuildAgents'
 
 /** Friends and the human address book share the same people-only boundary. */
 export function peopleContacts(contacts: readonly ContactUser[]): ContactUser[] {
@@ -11,6 +13,12 @@ export function peopleContacts(contacts: readonly ContactUser[]): ContactUser[] 
  */
 export function myAgents(contacts: readonly ContactUser[], myId: string | null | undefined): ContactUser[] {
   return contacts.filter((contact) => contact.type === 'agent' && (!myId || !contact.owner_user_id || contact.owner_user_id === myId))
+}
+
+/** My agents as this build lists them (the contacts page): the other build's on this computer stay with that build. */
+export function useMyAgents(contacts: ContactUser[], myId: string | null | undefined): ContactUser[] {
+  const listed = useThisBuildContacts(contacts)
+  return useMemo(() => myAgents(listed, myId), [listed, myId])
 }
 
 /** Agent library: registered contacts plus agents encountered in shared groups, once per ID. */
