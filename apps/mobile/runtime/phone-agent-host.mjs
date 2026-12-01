@@ -108,23 +108,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   void cleanupStaleRemoteFileDirectories(join(store.directory, 'file-cache'))
     .catch((error) => host.warn(`stale file cache cleanup failed: ${error instanceof Error ? error.message : String(error)}`))
   host.updateReadiness = updatePhoneHostReadiness.bind(null, host)
-  host.restoreLogger = setCoreLoggerFactory((scope) => Object.fromEntries(['debug', 'info', 'warn', 'error'].map((level) => [level, (_fields, message) => emit({ type: 'host_log', ownerId, level, message: `${scope}: ${message}` })])))
-  host.recordRequestFailure = recordPhoneRequestFailure.bind(null, host)
-  host.cloud = cloudFactory(host.config, async (session, error) => {
-    if (error) {
-      host.authenticated = false
-      healthErrors.auth = { message: error.message, code: error.code ?? null, authError: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true } }
-      if (error.permanent && host.activeJob) { host.activeJob.cancelRequested = true; host.activeController?.abort(error); cancelTurn(store.state.agents[host.activeJob.agentUserId]?.sessionId) }
-      host.updateReadiness()
-      return
-    }
-    emit({ type: 'auth_session', ownerId, session, accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at })
-    host.authenticated = true; healthErrors.auth = null; host.updateReadiness()
-  }, undefined, { onRequestFailure: host.recordRequestFailure })
-  host.conversationPublisher = createPhoneConversationPublisher({ store, cloud: host.cloud, isReady: () => host.authenticated && !host.stopped && !host.signingOut, authorize: (...args) => host.authorizeReply(...args), published: async receipt => {
-    if (!store.state.personalAccountRevision || BigInt(receipt.account_revision) > BigInt(store.state.personalAccountRevision)) { store.state.personalAccountRevision = receipt.account_revision; await store.save(); host.publish() }
-  }, warn: ({ code }) => host.warn(`personal conversation publication: ${code}`) })
-  host.models = modelFactory(host.cloud, store, host.warn)
+  initializePhoneCloud(host, cloudFactory, modelFactory)
   host.retainedAgents = listRetainedPhoneAgents.bind(null, host)
   host.agents = listAvailablePhoneAgents.bind(null, host)
   host.findSession = findPhoneSession.bind(null, host)
@@ -145,7 +129,55 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.cancel = cancelPhoneAgent.bind(null, host)
   // History stays in the phone store; this host does not yet expose a Restore UI or RPC.
   host.archive = archivePhoneAgent.bind(null, host)
-  host.handlers = {
+  host.handlers = createPhoneCommandHandlers(host, createFromCommand)
+  const tick = tickPhoneCommands.bind(null, host)
+
+  host.ownCaller = phoneSessionCaller.bind(null, host)
+  host.delegationProof = (agent, job) => ({ groups: [...new Set([...(agent.dataProof?.groups ?? []), ...(job?.usedGroups ?? [])])], permissionRequirements: uniqueProofs(agent.dataProof?.permissionRequirements, job?.permissionRequirements) })
+  host.trustedSourceProof = trustedPhoneSourceProof.bind(null, host)
+  host.sendSession = sendFromPhoneSession.bind(null, host)
+
+  initializePhoneSessionSurfaces(host, tick)
+
+  host.invoke = invokePhoneHost.bind(null, host)
+
+  const provider = createPhoneDeviceActionProvider(host)
+  host.heartbeat = heartbeatPhoneHost.bind(null, host)
+  host.withdrawHostCapability = withdrawPhoneHostCapability.bind(null, host)
+
+  host.close = closePhoneHost.bind(null, host)
+  const handle = handlePhoneHostCommand.bind(null, host)
+
+  return startPhoneHost(host, { actionFactory, rpcFactory, provider, tick, reconcileInboxes, handle, state })
+}
+
+async function onPhoneAuthChanged(host, session, error) {
+  const { healthErrors, cancelTurn, store, emit, ownerId } = host
+  if (error) {
+    host.authenticated = false
+    healthErrors.auth = { message: error.message, code: error.code ?? null, authError: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true } }
+    if (error.permanent && host.activeJob) { host.activeJob.cancelRequested = true; host.activeController?.abort(error); cancelTurn(store.state.agents[host.activeJob.agentUserId]?.sessionId) }
+    host.updateReadiness()
+    return
+  }
+  emit({ type: 'auth_session', ownerId, session, accessToken: session.access_token, refreshToken: session.refresh_token, expiresAt: session.expires_at })
+  host.authenticated = true; healthErrors.auth = null; host.updateReadiness()
+}
+
+function initializePhoneCloud(host, cloudFactory, modelFactory) {
+  const { ownerId, emit, store } = host
+  host.restoreLogger = setCoreLoggerFactory((scope) => Object.fromEntries(['debug', 'info', 'warn', 'error'].map((level) => [level, (_fields, message) => emit({ type: 'host_log', ownerId, level, message: `${scope}: ${message}` })])))
+  host.recordRequestFailure = recordPhoneRequestFailure.bind(null, host)
+  host.cloud = cloudFactory(host.config, onPhoneAuthChanged.bind(null, host), undefined, { onRequestFailure: host.recordRequestFailure })
+  host.conversationPublisher = createPhoneConversationPublisher({ store, cloud: host.cloud, isReady: () => host.authenticated && !host.stopped && !host.signingOut, authorize: (...args) => host.authorizeReply(...args), published: async receipt => {
+    if (!store.state.personalAccountRevision || BigInt(receipt.account_revision) > BigInt(store.state.personalAccountRevision)) { store.state.personalAccountRevision = receipt.account_revision; await store.save(); host.publish() }
+  }, warn: ({ code }) => host.warn(`personal conversation publication: ${code}`) })
+  host.models = modelFactory(host.cloud, store, host.warn)
+}
+
+function createPhoneCommandHandlers(host, createFromCommand) {
+  const { store } = host
+  return {
     'agent.create': createFromCommand,
     'agent.deliver': async (command) => {
       // From an App, not a chat (`source`): the chat inbox has nothing of it and App programs do not run here. Said, ❌ recorded as done.
@@ -168,24 +200,21 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
       } catch (error) { await host.cloud.rpc('identity', 'report_agent_model_selection', { p_agent_user_id: agent.agentUserId, p_applied: null, p_error: error.message }); throw error }
     },
   }
-  const tick = tickPhoneCommands.bind(null, host)
+}
 
-  host.ownCaller = phoneSessionCaller.bind(null, host)
-  host.delegationProof = (agent, job) => ({ groups: [...new Set([...(agent.dataProof?.groups ?? []), ...(job?.usedGroups ?? [])])], permissionRequirements: uniqueProofs(agent.dataProof?.permissionRequirements, job?.permissionRequirements) })
-  host.trustedSourceProof = trustedPhoneSourceProof.bind(null, host)
-  host.sendSession = sendFromPhoneSession.bind(null, host)
-
-  host.provision = createPhoneProvisioner({ ownerId, cloud: host.cloud, store, deviceId, projectId, root, models: host.models, tick, admit: host.admit, snapshot: host.snapshot, publish: host.publish })
-
-  host.timelines = createPhoneTimelineRuntime({ root, store, historyFloor: createPhoneConversationHistory({ cloud: host.cloud, store, ownerId }), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
+function createPhoneHostTimelines(host) {
+  const { root, store, ownerId } = host
+  return createPhoneTimelineRuntime({ root, store, historyFloor: createPhoneConversationHistory({ cloud: host.cloud, store, ownerId }), confirmations: (agent) => host.actions?.settlements?.(agent) ?? [], authorize: async (agent) => {
     const proof = agent.dataProof ?? { groups: [], permissionRequirements: [] }
     const current = host.activeJob?.agentUserId === agent.agentUserId ? host.activeJob : null
     const inputs = Object.values(store.state.jobs).filter((job) => job.agentUserId === agent.agentUserId && (!job.contextEpoch || job.contextEpoch === agent.contextEpoch)).map((job) => job.inputDataProof).filter(Boolean)
     await host.authorizeReply([...new Set([...proof.groups, ...(current?.usedGroups ?? []), ...inputs.flatMap((input) => input.groups)])], { sessionId: agent.sessionId, permissionRequirements: uniqueProofs(proof.permissionRequirements, current?.permissionRequirements, ...inputs.map((input) => input.permissionRequirements)) })
   } })
-  host.turnFiles = phoneTurnFiles({ store, cloud: host.cloud, warn: host.warn })
-  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) }, turnFiles: host.turnFiles })
-  host.attachmentCreations = createPhoneAttachmentCreation({ ownerId, deviceId, store,
+}
+
+function createPhoneHostAttachmentCreations(host) {
+  const { ownerId, deviceId, store, projectId } = host
+  return createPhoneAttachmentCreation({ ownerId, deviceId, store,
     isReady: () => host.ready && !host.stopped && !host.signingOut,
     provision: async request => {
       const created = await host.provision(request.clientRequestId, request, null, null, { deferFirstInput: true })
@@ -202,14 +231,25 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
       return result.value
     },
   })
+}
+
+function initializePhoneSessionSurfaces(host, tick) {
+  const { ownerId, store, deviceId, projectId, root } = host
+  host.provision = createPhoneProvisioner({ ownerId, cloud: host.cloud, store, deviceId, projectId, root, models: host.models, tick, admit: host.admit, snapshot: host.snapshot, publish: host.publish })
+
+  host.timelines = createPhoneHostTimelines(host)
+  host.turnFiles = phoneTurnFiles({ store, cloud: host.cloud, warn: host.warn })
+  host.taskApi = createPhoneTaskApi({ ownerId, store, models: host.models, timelines: host.timelines, actions: () => host.actions, findSession: host.findSession, verifyAgent: host.verifyAgent, admit: host.admit, publish: () => { host.publish(); void host.drain().catch(error => host.warn(error.message)) }, interrupt: async agent => { if (host.activeJob?.agentUserId === agent.agentUserId) await host.cancel(agent, { jobId: host.activeJob.id }) }, turnFiles: host.turnFiles })
+  host.attachmentCreations = createPhoneHostAttachmentCreations(host)
   host.skills = createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession: host.findSession, verifyAgent: host.verifyAgent,
     isRunning: (agent) => host.activeJob?.agentUserId === agent.agentUserId,
     onChanged: () => { host.publish() },
     onSettled: () => { setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) }) },
   })
+}
 
-  host.invoke = invokePhoneHost.bind(null, host)
-
+function createPhoneDeviceActionProvider(host) {
+  const { nativeCall, ownerId, emit } = host
   const provider = {
     manifest: () => host.config.deviceRow?.capabilities?.actions?.actions ?? [],
     permit: (name) => {
@@ -231,12 +271,55 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     },
     record: (entry) => emit({ type: 'device_action', ownerId, entry }),
   }
-  host.heartbeat = heartbeatPhoneHost.bind(null, host)
-  host.withdrawHostCapability = withdrawPhoneHostCapability.bind(null, host)
+  return provider
+}
 
-  host.close = closePhoneHost.bind(null, host)
-  const handle = handlePhoneHostCommand.bind(null, host)
+async function restorePhoneHostAgents(host) {
+  for (const agent of host.retainedAgents()) {
+    try { await host.verifyAgent(agent.agentUserId) } catch (error) {
+      // A definite identity move/removal is different from an unavailable identity service.
+      if (error.message === 'The agent does not belong to the current account and this phone') { host.warn(agent.ownershipError) } else throw error
+    }
+  }
+}
 
+async function connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes) {
+  const { ownerId, deviceId, healthErrors } = host
+  let reportedConnectivity = false
+  host.rpcHost = await rpcFactory({ cloud: host.cloud, ownerId, deviceId, invoke: host.invoke, provider, onCommand: tick, warn: host.warn, onConnectivity: (connected) => {
+    if (host.stopped) return
+    const reconnected = connected && !host.rpcConnected
+    if (!connected && (host.rpcConnected || !reportedConnectivity)) host.inboxGap++
+    reportedConnectivity = true; host.rpcConnected = connected
+    healthErrors.rpc = connected ? null : { message: '手机宿主连接已断开，正在重新连接' }
+    host.updateReadiness()
+    if (host.startupComplete && reconnected && !host.signingOut) void reconcileInboxes()
+  } })
+  if (!reportedConnectivity) host.rpcConnected = true
+}
+
+async function recoverPhoneHostAdmissions(host) {
+  const { store } = host
+  for (const agent of host.agents()) await host.inbox(agent.agentUserId).catch((error) => host.warn(error.message))
+  for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply).catch((error) => host.warn(error.message))
+}
+
+function startPhoneHostTimers(host, tick, reconcileInboxes) {
+  const { store } = host
+  host.heartbeatTimer = setInterval(() => { void host.heartbeat().catch((error) => host.warn(error.message)) }, 30_000)
+  host.reconciliationTimer = setInterval(() => {
+    // Broadcasts are an optimization; the DB queue and unread cursor remain authoritative.
+    void host.drain().catch((error) => host.warn(error.message)) // Also settles expired waits while offline.
+    void tick().then(async () => {
+      void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
+      await reconcileInboxes()
+      for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply)
+    }).catch((error) => host.warn(error.message))
+  }, 30_000)
+}
+
+async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick, reconcileInboxes, handle, state }) {
+  const { ownerId, deviceId, store, nativeCall, emit } = host
   host.publish()
   try {
     await host.cloud.start()
@@ -244,41 +327,16 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     host.actions = await actionFactory({ ownerId, store, cloud: host.cloud, nativeCall, sendSession: host.sendSession, emit, getManifest: provider.manifest })
     await host.heartbeat()
     await host.models.recover()
-    for (const agent of host.retainedAgents()) {
-      try { await host.verifyAgent(agent.agentUserId) } catch (error) {
-        // A definite identity move/removal is different from an unavailable identity service.
-        if (error.message === 'The agent does not belong to the current account and this phone') { host.warn(agent.ownershipError) } else throw error
-      }
-    }
-    let reportedConnectivity = false
-    host.rpcHost = await rpcFactory({ cloud: host.cloud, ownerId, deviceId, invoke: host.invoke, provider, onCommand: tick, warn: host.warn, onConnectivity: (connected) => {
-      if (host.stopped) return
-      const reconnected = connected && !host.rpcConnected
-      if (!connected && (host.rpcConnected || !reportedConnectivity)) host.inboxGap++
-      reportedConnectivity = true; host.rpcConnected = connected
-      healthErrors.rpc = connected ? null : { message: '手机宿主连接已断开，正在重新连接' }
-      host.updateReadiness()
-      if (host.startupComplete && reconnected && !host.signingOut) void reconcileInboxes()
-    } })
-    if (!reportedConnectivity) host.rpcConnected = true
+    await restorePhoneHostAgents(host)
+    await connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes)
     await host.heartbeat(); host.publish()
     await recoverOrphanedDeviceCommands(host.cloud.identity, deviceId)
     await tick()
-    for (const agent of host.agents()) await host.inbox(agent.agentUserId).catch((error) => host.warn(error.message))
-    for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply).catch((error) => host.warn(error.message))
+    await recoverPhoneHostAdmissions(host)
     host.startupComplete = true
     await host.heartbeat()
     void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
-    host.heartbeatTimer = setInterval(() => { void host.heartbeat().catch((error) => host.warn(error.message)) }, 30_000)
-    host.reconciliationTimer = setInterval(() => {
-      // Broadcasts are an optimization; the DB queue and unread cursor remain authoritative.
-      void host.drain().catch((error) => host.warn(error.message)) // Also settles expired waits while offline.
-      void tick().then(async () => {
-        void host.flushFailureNotices().catch(() => host.warn('手机任务失败交代恢复失败'))
-        await reconcileInboxes()
-        for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply)
-      }).catch((error) => host.warn(error.message))
-    }, 30_000)
+    startPhoneHostTimers(host, tick, reconcileInboxes)
     void host.drain().catch((error) => host.warn(error.message))
     return { close: host.close, handle, state, invoke: host.invoke }
   } catch (error) {
