@@ -11,17 +11,25 @@ function registerForTest() {
   const on = vi.fn<(channel: string, listener: () => void) => void>()
   const request = vi.fn(() => ({ ok: true }))
   const close = vi.fn()
-  const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const teamPaymentCheckout = createTeamPaymentCheckout(')
-  const end = source.indexOf('\nregisterAuthLinkIpcHandlers(', start)
-  expect(start).toBeGreaterThanOrEqual(0)
-  expect(end).toBeGreaterThan(start)
-  const { outputText } = ts.transpileModule(source.slice(start, end), { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
-  runInNewContext(outputText, {
-    get mainWindow() { return state.window },
-    ipcMain: { handle }, app: { on }, createTeamPaymentCheckout: () => ({ request, close }),
-    getSupabaseUrl: () => '', getSupabaseAnonKey: () => '', egress: { fetch: vi.fn() },
+  const source = readFileSync(new URL('../../../../apps/desktop/electron/team-payment-host.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   })
+  const imports: Record<string, unknown> = {
+    electron: { ipcMain: { handle }, app: { on } },
+    '@gugu/core/cloud/config': { getSupabaseUrl: () => '', getSupabaseAnonKey: () => '' },
+    '@gugu/core/shared/egress': { egress: { fetch: vi.fn() } },
+    './team-payment-checkout': { createTeamPaymentCheckout: () => ({ request, close }) },
+    './team-payment-window': {},
+    './lib/logger': {},
+  }
+  const exports = {} as { registerTeamPaymentHost: (deps: {
+    auth: () => Promise<null>
+    getWindow: () => typeof state.window
+    title: () => string
+  }) => void }
+  runInNewContext(outputText, { exports, require: (id: string) => imports[id] })
+  exports.registerTeamPaymentHost({ auth: async () => null, getWindow: () => state.window, title: () => 'Checkout' })
   expect(handle).toHaveBeenCalledOnce()
   expect(on).toHaveBeenCalledOnce()
   expect(handle.mock.calls[0][0]).toBe('team-payment:open')

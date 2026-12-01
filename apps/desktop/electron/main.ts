@@ -1,7 +1,7 @@
 import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config'
-import { createTeamPaymentCheckout } from './team-payment-checkout'
+import './team-payment-checkout' // load order only: used by ./team-payment-host
 import { IdentityMigrationPause } from './account-identity-migration-pause'
-import { openTeamPaymentWindow } from './team-payment-window'
+import './team-payment-window' // load order only: used by ./team-payment-host
 import './sessionpage/host-api/platform-models' // load order only: used by ./sessionpage-platform-recovery-host
 import { inspectHtmlPreviewAnnotation } from './sessionpage/host-api/browser'
 import { createAttachmentUploadHost } from './attachmentUploadHost'
@@ -165,6 +165,7 @@ import {
   setCoreLoggerFactory
 } from '@gugu/core'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
+import { registerTeamPaymentHost } from './team-payment-host'
 import { cloudComputerBaseUrl, createCloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { cloudComputerEnabled, officialServicesEnabled } from '@gugu/core/cloud/optionalServices'
 import { createChatChannelsClient } from '@gugu/core/cloud/chatChannels'
@@ -1530,21 +1531,11 @@ registerAppServicesIpcHandlers({
   installUpdate,
   updaterLogger: () => updaterLogger,
 })
-const teamPaymentCheckout = createTeamPaymentCheckout({
-  auth: () => desktopAuthProvider().getAuth(), url: getSupabaseUrl, anonKey: getSupabaseAnonKey, fetch: egress.fetch,
-  open: input => {
-    if (!mainWindow || mainWindow.isDestroyed()) throw new Error('TEAM_PAYMENT_WINDOW_UNAVAILABLE')
-    return openTeamPaymentWindow(mainWindow, hostCopy().teamPaymentTitle, input)
-  },
-  report: error => createLogger('team/payment').warn({ error: String(error) }, 'Team payment browser failed'),
+const teamPaymentCheckout = registerTeamPaymentHost({
+  auth: () => desktopAuthProvider().getAuth(),
+  getWindow: () => mainWindow,
+  title: () => hostCopy().teamPaymentTitle,
 })
-ipcMain.handle('team-payment:open', (event, input: unknown) => {
-  const window = mainWindow
-  if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame)
-    return { ok: false, error: { code: 'forbidden' } }
-  return teamPaymentCheckout.request(input)
-})
-app.on('before-quit', () => teamPaymentCheckout.close())
 registerAuthLinkIpcHandlers({ mainWindow: () => mainWindow, linkScheme: () => GUGU_LINK_SCHEME, openedLinks: () => openedLinks })
 const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
 const remoteFileOpenDirectories = new Set<string>()
