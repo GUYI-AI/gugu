@@ -56,7 +56,7 @@ let root: ReturnType<typeof createRoot>
 let container: HTMLDivElement
 let open: Open
 let store: ReturnType<typeof fixtureStore>
-let onOpen: ReturnType<typeof vi.fn>
+let onOpen: () => void
 
 function fixtureStore() {
   const drafts: Record<string, string> = {}
