@@ -126,7 +126,7 @@ export function createConnectionRuntime(input: {
         if (barrier.admitted) {
           // Observation failures cannot replace a passed execution barrier.
           // In particular another device may own an unfinished explicit intent.
-          await publish().catch(error => input.failed?.(error))
+          await publish().catch((error: unknown) => input.failed?.(error))
           return
         }
         if (barrier.errorCode === 'CONNECTION_OUTCOME_UNKNOWN') throw new ConnectionEffectRefused('CONNECTION_OUTCOME_UNKNOWN')
@@ -193,7 +193,7 @@ export function createConnectionRuntime(input: {
   function schedule() {
     if (disposed) return
     clearTimeout(scheduled)
-    scheduled = setTimeout(() => { void prepare().catch(error => input.failed?.(error)) },100)
+    scheduled = setTimeout(() => { void prepare().catch((error: unknown) => input.failed?.(error)) },100)
     scheduled.unref()
   }
   // What changes the work: this device's integrations, and the owner's change hint (another device's change, a cutover; its
@@ -204,7 +204,7 @@ export function createConnectionRuntime(input: {
     if (!input.subscribeChanges || disposed || watching?.ownerId === ownerId) return
     unwatch()
     const changed = () => { if (watching?.ownerId === ownerId && input.instanceId()) schedule() }
-    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch(error => { input.failed?.(error); return undefined }) }
+    watching = { ownerId,stop: input.subscribeChanges(ownerId,changed).catch((error: unknown) => { input.failed?.(error); return undefined }) }
   }
   function unwatch() {
     const previous = watching
