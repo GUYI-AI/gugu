@@ -1388,11 +1388,7 @@ export class SessionCell {
     fail: (cause: ReturnType<typeof toSerializedError>) => Result<never, E>,
     onDispatch: () => void,
   ): Promise<Result<LiveSettingApplyResult, E>> {
-    const channel = startupOnly
-      ? this.startupChannel(dimension, configId)
-      : dimension === 'permission' && !configId && capability.channel === 'acp-config-option'
-        ? 'acp-mode'
-        : capability.channel;
+    const channel = this.liveSettingChannel(dimension, configId, capability, startupOnly);
     if (!startupOnly && channel === 'unsupported') {
       return fail({ name: 'LiveSettingUnsupported', message: `No live setting channel for ${dimension}` });
     }
@@ -1420,44 +1416,14 @@ export class SessionCell {
         return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
       }
 
-      if ((channel === 'acp-config-option' || channel === 'provider-thread-settings') && !configId) {
-        return fail({
-          name: 'LiveSettingExecutorMissing',
-          message: `Agent connection does not expose ${dimension} configuration`,
-        });
-      }
       if (channel === 'acp-config-option' || channel === 'provider-thread-settings') {
-        if (!agent.setSessionConfigOption) {
-          // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
-          // the stable mode RPC when the unstable config setter is absent. Explicit provider
-          // contracts use `ack-read-back` and must fail instead of silently changing channels.
-          if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
-            onDispatch();
-            await agent.setSessionMode({
-              sessionId: this.acpSessionId,
-              modeId: value,
-            } satisfies SetSessionModeRequest);
-            return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
-          }
+        if (!configId) {
           return fail({
             name: 'LiveSettingExecutorMissing',
-            message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+            message: `Agent connection does not expose ${dimension} configuration`,
           });
         }
-        const request = {
-          sessionId: this.acpSessionId,
-          configId: configId!,
-          value,
-        } satisfies SetSessionConfigOptionRequest;
-        this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
-        onDispatch();
-        const response = await agent.setSessionConfigOption(request);
-        this.rawLog.record({
-          kind: 'session_config_option_response',
-          sessionId: this.acpSessionId,
-          response,
-        });
-        return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
+        return await this.applyAcpConfigSetting(agent, { dimension, value, configId, capability, startupOnly, fail }, channel, onDispatch);
       }
       if (channel !== 'acp-mode' || !agent.setSessionMode) {
         return fail({ name: 'LiveSettingExecutorMissing', message: `No executor for ${dimension}` });
@@ -1474,6 +1440,44 @@ export class SessionCell {
     } catch (error) {
       return fail(toSerializedError(error));
     }
+  }
+
+  private async applyAcpConfigSetting<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
+    agent: NonNullable<SessionCellDeps['agent']>, setting: QueuedLiveSetting<E> & { configId: string },
+    channel: LiveSettingCapability['channel'], onDispatch: () => void,
+  ): Promise<Result<LiveSettingApplyResult, E>> {
+    const { dimension, value, configId, capability, startupOnly, fail } = setting;
+    if (!agent.setSessionConfigOption) {
+      // Compatibility for unannotated ACP test/legacy adapters: a permission setting may use
+      // the stable mode RPC when the unstable config setter is absent. Explicit provider
+      // contracts use `ack-read-back` and must fail instead of silently changing channels.
+      if (dimension === 'permission' && (capability.ack === 'ack' || startupOnly) && agent.setSessionMode) {
+        onDispatch();
+        await agent.setSessionMode({
+          sessionId: this.acpSessionId,
+          modeId: value,
+        } satisfies SetSessionModeRequest);
+        return ok({ status: 'applied', effectiveValue: value, channel: 'acp-mode' });
+      }
+      return fail({
+        name: 'LiveSettingExecutorMissing',
+        message: `Agent connection does not support setSessionConfigOption for ${dimension}`,
+      });
+    }
+    const request = {
+      sessionId: this.acpSessionId,
+      configId,
+      value,
+    } satisfies SetSessionConfigOptionRequest;
+    this.rawLog.record({ kind: 'session_config_option_request', sessionId: this.acpSessionId, request });
+    onDispatch();
+    const response = await agent.setSessionConfigOption(request);
+    this.rawLog.record({
+      kind: 'session_config_option_response',
+      sessionId: this.acpSessionId,
+      response,
+    });
+    return this.confirmSettingResponse(dimension, value, configId, capability, response, fail, channel);
   }
 
   private confirmSettingResponse<E extends AcpSetModeOptionError | AcpSetModelOptionError>(
