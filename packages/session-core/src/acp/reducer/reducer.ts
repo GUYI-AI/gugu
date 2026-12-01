@@ -484,37 +484,10 @@ function reduceSubagentStream(
   const launch = active && findToolCallNode(active.items, owner.toolCallId) ? active
     : oldestCommittedWith(s.transcript.committed, owner.toolCallId);
 
-  if (inner.kind === 'agent_state') {
-    const ids = { toolCallId: owner.toolCallId, agentId: owner.agentId, subagentSessionId: stream.subagentSessionId };
-    const event: NormalizedEvent = inner.state === 'running' || inner.state === 'requires_action'
-      ? { kind: 'subagent_update', ...ids, status: 'in_progress' }
-      : { kind: 'subagent_done', ...ids,
-          status: inner.state === 'unknown' ? 'disconnected' : inner.state === 'idle' && inner.stopReason === 'cancelled' ? 'stopped'
-            : inner.state === 'idle' && inner.stopReason === 'error' ? 'failed' : 'completed',
-          ...(inner.state === 'idle' && inner.summary !== undefined ? { summary: inner.summary } : {}) };
-    return reduce(s, { kind: 'event', event, at }, deps);
-  }
-  if (inner.kind === 'config') {
-    const model = inner.options.find(option => option.category === 'model')?.currentValue;
-    return typeof model === 'string' ? { ...s,
-      agents: s.agents.map(agent => agent === owner ? { ...agent, model } : agent) } : s;
-  }
-  if (inner.kind === 'message' && inner.role === 'user') {
-    if (!launch) return s;
-    const previous = findToolCallNode(launch.items, owner.toolCallId);
-    const rawInput = inner.contentMode === 'append' ? (previous && 'rawInput' in previous && typeof previous.rawInput === 'string' ? previous.rawInput : '') + inner.text : inner.text;
-    const items = foldItem(launch.items, { kind: 'subagent', toolCallId: owner.toolCallId,
-      status: null, parentToolCallId: null, rawInput }, launch.id, at, s.replaying ? undefined : at);
-    const updated = { ...launch, items };
-    return { ...s, transcript: { active: launch === active ? updated : active,
-      committed: launch === active ? s.transcript.committed : s.transcript.committed.map(turn => turn === launch ? updated : turn) } };
-  }
-  if (inner.kind === 'message' || inner.kind === 'thinking') {
-    if (inner.kind === 'message' && inner.role !== 'assistant') return s;
-    const field = inner.kind === 'thinking' ? 'reasoning' : 'output';
-    const value = (owner[field] ?? '') + inner.text;
-    return { ...s, agents: s.agents.map((agent) => agent === owner ? { ...agent, [field]: value } : agent) };
-  }
+  if (inner.kind === 'agent_state') return reduceSubagentStatus(s, owner, stream, inner, at, deps);
+  if (inner.kind === 'config') return reduceSubagentConfig(s, owner, inner);
+  if (inner.kind === 'message' && inner.role === 'user') return applySubagentInput(s, owner, launch, active, inner, at);
+  if (inner.kind === 'message' || inner.kind === 'thinking') return applySubagentOutput(s, owner, inner);
 
   switch (inner.kind) {
     case 'tool_call':
@@ -522,24 +495,89 @@ function reduceSubagentStream(
     case 'subagent':
     case 'search':
     case 'mcp_tool':
-    case 'web_fetch': {
-      // The call goes onto this subagent's own step list in the registry, not into the turn that launched it
-      // (#2500): that turn was rewritten whole on every step and grew to megabytes. Which subagent it belongs to
-      // is already known from the stream it came on; the event's own `parentToolCallId` is not consulted (it names
-      // the Agent call, an alias that is registered only when that call's update arrives).
-      const scope = launch?.id ?? owner.launchTurnId ?? owner.toolCallId;
-      const steps = foldSubagentStep(owner.steps ?? [], inner, scope, at, s.replaying ? undefined : at);
-      const nested = { ...inner, parentToolCallId: owner.toolCallId };
-      const registered = updateAgentSlice(s.agents, nested, launch?.id ?? owner.launchTurnId, at);
-      if (steps === owner.steps && registered === s.agents) return s;
-      const agents = registered.map((agent) => agent.agentId === owner.agentId
-        ? { ...agent, steps: [...steps], activityVersion: (agent.activityVersion ?? 0) + 1 } : agent);
-      return { ...s, agents };
-    }
+    case 'web_fetch': return applySubagentToolStep(s, owner, launch, inner, at);
     case 'subagent_stream': return reduce(s, { kind: 'event', event: inner, at }, deps);
     default:
       return s;
   }
+}
+
+function reduceSubagentStatus(
+  s: ParserState,
+  owner: AgentState,
+  stream: Extract<NormalizedEvent, { kind: 'subagent_stream' }>,
+  inner: Extract<NormalizedEvent, { kind: 'agent_state' }>,
+  at: number,
+  deps: ReducerDeps,
+): ParserState {
+  const ids = { toolCallId: owner.toolCallId, agentId: owner.agentId, subagentSessionId: stream.subagentSessionId };
+  const event: NormalizedEvent = inner.state === 'running' || inner.state === 'requires_action'
+    ? { kind: 'subagent_update', ...ids, status: 'in_progress' }
+    : { kind: 'subagent_done', ...ids,
+        status: inner.state === 'unknown' ? 'disconnected' : inner.state === 'idle' && inner.stopReason === 'cancelled' ? 'stopped'
+          : inner.state === 'idle' && inner.stopReason === 'error' ? 'failed' : 'completed',
+        ...(inner.state === 'idle' && inner.summary !== undefined ? { summary: inner.summary } : {}) };
+  return reduce(s, { kind: 'event', event, at }, deps);
+}
+
+function reduceSubagentConfig(
+  s: ParserState,
+  owner: AgentState,
+  inner: Extract<NormalizedEvent, { kind: 'config' }>,
+): ParserState {
+  const model = inner.options.find(option => option.category === 'model')?.currentValue;
+  return typeof model === 'string' ? { ...s,
+    agents: s.agents.map(agent => agent === owner ? { ...agent, model } : agent) } : s;
+}
+
+function applySubagentInput(
+  s: ParserState,
+  owner: AgentState,
+  launch: TranscriptTurn | undefined,
+  active: TranscriptTurn | null,
+  inner: Extract<NormalizedEvent, { kind: 'message' }>,
+  at: number,
+): ParserState {
+  if (!launch) return s;
+  const previous = findToolCallNode(launch.items, owner.toolCallId);
+  const rawInput = inner.contentMode === 'append' ? (previous && 'rawInput' in previous && typeof previous.rawInput === 'string' ? previous.rawInput : '') + inner.text : inner.text;
+  const items = foldItem(launch.items, { kind: 'subagent', toolCallId: owner.toolCallId,
+    status: null, parentToolCallId: null, rawInput }, launch.id, at, s.replaying ? undefined : at);
+  const updated = { ...launch, items };
+  return { ...s, transcript: { active: launch === active ? updated : active,
+    committed: launch === active ? s.transcript.committed : s.transcript.committed.map(turn => turn === launch ? updated : turn) } };
+}
+
+function applySubagentOutput(
+  s: ParserState,
+  owner: AgentState,
+  inner: Extract<NormalizedEvent, { kind: 'message' | 'thinking' }>,
+): ParserState {
+  if (inner.kind === 'message' && inner.role !== 'assistant') return s;
+  const field = inner.kind === 'thinking' ? 'reasoning' : 'output';
+  const value = (owner[field] ?? '') + inner.text;
+  return { ...s, agents: s.agents.map((agent) => agent === owner ? { ...agent, [field]: value } : agent) };
+}
+
+function applySubagentToolStep(
+  s: ParserState,
+  owner: AgentState,
+  launch: TranscriptTurn | undefined,
+  inner: Extract<NormalizedEvent, { kind: 'tool_call' | 'tool_update' | 'subagent' | 'search' | 'mcp_tool' | 'web_fetch' }>,
+  at: number,
+): ParserState {
+  // The call goes onto this subagent's own step list in the registry, not into the turn that launched it
+  // (#2500): that turn was rewritten whole on every step and grew to megabytes. Which subagent it belongs to
+  // is already known from the stream it came on; the event's own `parentToolCallId` is not consulted (it names
+  // the Agent call, an alias that is registered only when that call's update arrives).
+  const scope = launch?.id ?? owner.launchTurnId ?? owner.toolCallId;
+  const steps = foldSubagentStep(owner.steps ?? [], inner, scope, at, s.replaying ? undefined : at);
+  const nested = { ...inner, parentToolCallId: owner.toolCallId };
+  const registered = updateAgentSlice(s.agents, nested, launch?.id ?? owner.launchTurnId, at);
+  if (steps === owner.steps && registered === s.agents) return s;
+  const agents = registered.map((agent) => agent.agentId === owner.agentId
+    ? { ...agent, steps: [...steps], activityVersion: (agent.activityVersion ?? 0) + 1 } : agent);
+  return { ...s, agents };
 }
 
 function resolveTaskNotification(
