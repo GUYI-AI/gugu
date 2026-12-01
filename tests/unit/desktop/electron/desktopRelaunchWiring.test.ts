@@ -13,13 +13,20 @@ function setup(dev = false) {
   const ipcMain = { handle: vi.fn((_channel: string, _run: () => unknown) => {}) }
   const globals = { relaunchLogger, app, process, setImmediate, setTimeout, ipcMain }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('const RELAUNCH_EXIT_WATCHDOG_MS =')
+  const start = source.indexOf("ipcMain.handle('app:relaunch'")
   const end = source.indexOf('registerSessionpageShellIpcHandlers({', start)
   if (start < 0 || end < 0) throw new Error('Missing app relaunch route')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/desktop-relaunch.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const scheduleDesktopRelaunch = runInNewContext(`${helperJs}\nexports.scheduleDesktopRelaunch`, {
+    ...globals, exports: {}, require: () => globals,
+  })
+  runInNewContext(outputText, { ...globals, scheduleDesktopRelaunch })
   const [channel, request] = ipcMain.handle.mock.calls[0]
   return { ...globals, channel, request, unref }
 }
