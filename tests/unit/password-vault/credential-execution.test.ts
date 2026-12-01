@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import type { PasswordPermissionGuard, PasswordPermissionPort, PasswordPermissionTarget } from '../../../../permissions/password-execution';
-import type { CredentialUseBinding, CredentialUseLease } from './credential-use-contract';
-import type { VaultUseCapability } from './credential-use-contract';
-import type { CredentialUseResult } from '../../../../password-vault/contracts';
-import { createCredentialExecution } from './credential-execution';
+import type { PasswordPermissionGuard, PasswordPermissionPort, PasswordPermissionTarget } from '../../../apps/desktop/electron/permissions/password-execution';
+import type { CredentialUseBinding, CredentialUseLease } from '../../../apps/desktop/electron/password-vault/credential/credential-use-contract';
+import type { VaultUseCapability } from '../../../apps/desktop/electron/password-vault/credential/credential-use-contract';
+import type { CredentialUseResult } from '../../../apps/desktop/electron/password-vault/contracts';
+import { createCredentialExecution } from '../../../apps/desktop/electron/password-vault/credential/credential-execution';
 
 function fixture(portAvailable = true) {
   const target: PasswordPermissionTarget = { accountId: 'owner', installationId: 'install', agentId: 'agent', sessionId: 'session',

@@ -1,6 +1,6 @@
 import { anySignal } from '@gugu/core/shared/anySignal';
 import type { PasswordPermissionCheck, PasswordPermissionGuard, PasswordPermissionPort,
-  PasswordPermissionTarget } from '../../../../permissions/password-execution';
+  PasswordPermissionTarget } from '../../permissions/password-execution';
 import { copyCredentialBinding, credentialBindingMatches } from './credential-binding';
 import type { CredentialUseBinding } from './credential-use-contract';
 

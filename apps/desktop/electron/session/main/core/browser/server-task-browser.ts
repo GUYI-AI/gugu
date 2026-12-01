@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { FALLBACK_LOCALE } from '../../shared/locale';
+import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { TaskPageCapture } from './server-task-page-capture';
 
 /**

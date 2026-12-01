@@ -2,12 +2,16 @@ import { BrowserWindow } from 'electron';
 import { log } from '@main/lib/logger';
 import { extensionPartition, extensionResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
-import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL, type ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
-import { serverExtensionBackground } from '../../../../server/extension-background';
+import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/extensions/bridge-protocol';
+import { serverExtensionBackground } from './server-extension-background';
 import { configureExtensionSession } from './extension-session';
 import { extensionsService } from './extensions-root';
 import { resolveExtensionBridgePreload } from './bridge-preload-path';
 import type { ExtensionBundle } from './extension-protocol';
+import { backgrounds } from './extension-background-registry';
+
+export type { BackgroundRuntime } from './extension-background-registry';
+export { extensionBackgroundWebContentsId, postExtensionBackground, runningExtensionBackgrounds } from './extension-background-registry';
 
 /**
  * 一个扩展**一个**常驻后台实例 —— 「跨会话共享的活实例」的载体。
@@ -27,13 +31,6 @@ import type { ExtensionBundle } from './extension-protocol';
  * 于是自有 scheme 供文件、网络白名单、权限一律拒这三条与视图完全同源。窗口 `show: false`
  * 且不可见 —— 它是个执行环境,不是界面;界面是那些视图。
  */
-export interface BackgroundRuntime {
-  id: number;
-  isDestroyed(): boolean;
-  send(event: ExtensionHostEvent): void;
-  destroy(): void;
-}
-const backgrounds = new Map<string, BackgroundRuntime>();
 
 /**
  * 右键左栏「退出」了的 App(#7050,照 macOS 程序坞):还启用着,但**停着,直到有人再打开它**。
@@ -147,28 +144,6 @@ export function stopAllExtensionBackgrounds(): void {
   for (const extensionId of [...backgrounds.keys()]) stopExtensionBackground(extensionId);
 }
 
-/** 这个扩展现在有没有后台在跑 —— 判据给测试和设置页读,❌ 别在别处另存一份状态。 */
-export function extensionBackgroundWebContentsId(extensionId: string): number | null {
-  const win = backgrounds.get(extensionId);
-  if (!win || win.isDestroyed()) return null;
-  return win.id;
-}
-
-/** Events use the same background lifecycle on both hosts; no Electron webContents exists on a server. */
-export function postExtensionBackground(id: number, event: ExtensionHostEvent): boolean {
-  const runtime = [...backgrounds.values()].find((candidate) => candidate.id === id && !candidate.isDestroyed());
-  if (!runtime) return false;
-  runtime.send(event);
-  return true;
-}
-
-/** Every background running now, `[extensionId, webContentsId]` — for an event each one hears as its own (agentsChanged). */
-export function runningExtensionBackgrounds(): [string, number][] {
-  return [...backgrounds.keys()].flatMap((extensionId) => {
-    const id = extensionBackgroundWebContentsId(extensionId);
-    return id === null ? [] : [[extensionId, id] as [string, number]];
-  });
-}
 
 
 /**

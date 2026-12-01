@@ -13,7 +13,8 @@ import {
   tightenServerTree,
 } from '../../../../apps/desktop/electron/server/server-permissions'
 import { launchdPlist, systemdUnit } from '../../../../apps/desktop/electron/server/server-service'
-import { codexSocketDir, ensurePrivateSocketDir } from '../../../../apps/desktop/electron/sessionpage/codex-app-server-transport'
+import { codexSocketDir } from '../../../../apps/desktop/electron/sessionpage/codex-app-server-transport'
+import { ensurePrivateSocketDir } from '../../../../apps/desktop/electron/session/main/utils/private-socket-dir'
 
 const posix = process.platform !== 'win32'
 const mode = (p: string) => fs.lstatSync(p).mode & 0o777

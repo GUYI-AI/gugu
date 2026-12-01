@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertCredentialWebsite, credentialWebsiteOrigin, isCredentialWebsiteOrSubdomain } from './credential-website';
+import { assertCredentialWebsite, credentialWebsiteOrigin, isCredentialWebsiteOrSubdomain } from '../../../../apps/desktop/electron/foundation/credential-website';
 
 describe('exact credential HTTPS website', () => {
   it('canonicalizes case and effective default port without broadening the host', () => {

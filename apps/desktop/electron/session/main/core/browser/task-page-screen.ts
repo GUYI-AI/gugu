@@ -2,7 +2,7 @@ import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@sh
 import { PROJECTION_FRAME_BYTES } from '@shared/extensions/projection-protocol';
 import type { TaskPageControl, TaskPageControlResult, TaskPageState } from '@shared/browser-task-page';
 import { ExtensionProjections } from '../extensions/extension-projections';
-import type { TaskPageScreenTarget } from '../../../../server/server-task-browser';
+import type { TaskPageScreenTarget } from './server-task-browser';
 
 /**
  * #1607 node 5 — a task's page, seen and taken over from another of the person's computers.

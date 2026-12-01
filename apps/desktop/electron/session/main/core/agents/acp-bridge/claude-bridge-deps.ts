@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import { resolveGuguHome } from '@gugu/core/local/state/paths';
-import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../engine-downloader';
+import { execWithStallWatch, resolveBundledNpmInvocation } from '../../../../../foundation/engine-downloader';
 import { CLAUDE_BRIDGE_KEY, type ClaudeBridgeDeps } from './claude-bridge';
 import { getPlugin } from '../plugin-registry';
 import { parseCliVersion, parseCompat, type CompatCheck, type VersionedCompat } from './pairing';

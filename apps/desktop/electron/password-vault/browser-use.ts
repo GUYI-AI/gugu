@@ -4,7 +4,7 @@ import type { AuditInput, AuditReceipt, CredentialUseResult, VaultBrowserSink, V
 import { VaultError } from './contracts'
 import { log } from '../sessionpage/host-api/password-vault-log'
 import type { OutcomeAuditIssuer } from './outcome-audit'
-import type { PostUseAuditResult, UseOutcomeContext } from '../sessionpage/host-api/password-vault'
+import type { PostUseAuditResult, UseOutcomeContext } from './credential/credential-settlement-contract'
 
 interface SecretLease {
   values: readonly Buffer[]
