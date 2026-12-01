@@ -61,6 +61,12 @@ async function resolveSessionFile(locator: SessionRecordLocator): Promise<string
 // 消息形状见 pi `docs/message-types.md`:user / assistant / toolResult 三种进时间线;
 // system、自定义这些是给模型看的上下文，不是谁说的话;压缩条目读成那次压缩。
 
+/**
+ * The id a pi record's user message goes by: pi's own entry id, which pi-acp answers the prompt with (`userMessageId`).
+ * Whoever maps a pi entry to that message (the phone's input identity) takes it from here.
+ */
+export const piUserMessageId = (entryId: string): string => entryId;
+
 function decode(entry: TreeNode): RecordEntry[] {
   // pi `docs/compaction.md` `CompactionEntry`: the compaction, done, where it happened, with its summary.
   if (entry.raw.type === 'compaction') {
@@ -79,9 +85,8 @@ function decode(entry: TreeNode): RecordEntry[] {
   const out: RecordEntry[] = [];
 
   if (message.role === 'user') {
-    // The entry id is pi's own id for the message: pi-acp answers the prompt with it (`userMessageId`).
     blocksOf(message.content).forEach((block, index) => {
-      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, entry.id) });
+      out.push({ key: key(index), ...stamp, event: messageEvent('user', block, piUserMessageId(entry.id)) });
     });
     return out;
   }
