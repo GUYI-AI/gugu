@@ -253,7 +253,7 @@ export interface BundledNpmInvocation {
  */
 export async function resolveBundledNpmInvocation(
   env: NodeJS.ProcessEnv = process.env,
-  appRoot: string = join(__dirname, '../../..'),
+  appRoot: string,
   execPath: string = process.execPath
 ): Promise<BundledNpmInvocation> {
   const npmCli = (await prepareBundledNpm(appRoot, env))

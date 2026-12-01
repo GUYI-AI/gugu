@@ -26,7 +26,7 @@ afterEach(() => {
 })
 describe('bundled npm invocation (#2459)', () => {
   test('uses the app-shipped npm CLI through the embedded Node runtime', async () => {
-    const invocation = await resolveBundledNpmInvocation({ HTTPS_PROXY: 'http://proxy.invalid' })
+    const invocation = await resolveBundledNpmInvocation({ HTTPS_PROXY: 'http://proxy.invalid' }, join(__dirname, '../../../..'))
     expect(invocation.command).toBe(process.execPath)
     expect(invocation.args).toHaveLength(1)
     expect(invocation.args[0]).toMatch(/node_modules[/\\]npm[/\\]bin[/\\]npm-cli\.js$/)
