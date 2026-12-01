@@ -47,7 +47,7 @@ import { parseCodexPreparation, type CodexPreparation } from '@gugu/core/local/c
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join, win32 } from 'node:path';
+import { join } from 'node:path';
 import { spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec';
 import { AcpProbeRpcClient, defaultEngineTreeOps, signalEngineTree } from '@gugu/session-core/acp/node';
 import { errorDetail } from '@gugu/session-shared';
@@ -56,22 +56,23 @@ import type { SessionpageLeg } from '@shared/core/sessions/sessions';
 import { SessionRuntimeCompatibilityError } from '@gugu/session-core/agents/plugins';
 import { flattenSelectOptions, decodeConfigOptions, type AcpPlatformInjection } from '@gugu/session-core/acp';
 import type { SessionCommandDefinition } from '@gugu/session-core/acp';
-import type { SessionConfigSelectOptions } from '@agentclientprotocol/sdk';
 import type {
   AcpSpawnSpec,
   HarnessAuthMethod,
   HarnessCatalogFailure,
   HarnessCatalogLookup,
   HarnessCatalogState,
-  HarnessModelChoice,
   ProbePlatformCredentials,
   ProbePlatformEnvResolver,
 } from './harness-model-catalog-types';
+import { describe, toAvailableModels, toChoices, toCommands, type RawConfigOption } from './harness-model-catalog-options';
+import { suppressBrowserLaunch } from './harness-model-catalog-browser';
 import { mergeTrustedSessionMeta } from '../acp/runtime-process/session-meta';
 import { createLogger } from '../../../../lib/logger';
 
 const log = createLogger('harness-model-catalog');
 
+export { suppressBrowserLaunch } from './harness-model-catalog-browser';
 export type {
   AcpSpawnSpec,
   HarnessAuthMethod,
@@ -527,87 +528,10 @@ export async function __drainProbesForTest(): Promise<void> {
 }
 
 /**
- * 一项 `select` 型 configOption → 选项列表。模型与档位是同一种形状，写两遍就会漂。
- * 协议只给 value/name/description，这里也只取这三样 —— 没有的不编。
- */
-function toChoices(option: RawConfigOption | undefined): HarnessModelChoice[] {
-  const out: HarnessModelChoice[] = [];
-  for (const raw of flattenSelectOptions(option?.options)) {
-    if (typeof raw?.value !== 'string' || !raw.value) continue;
-    out.push({
-      id: raw.value,
-      name: typeof raw.name === 'string' && raw.name ? raw.name : raw.value,
-      ...(typeof raw.description === 'string' && raw.description
-        ? { description: raw.description }
-        : {}),
-    });
-  }
-  return out;
-}
-
-interface RawConfigOption {
-  id?: string;
-  configId?: string;
-  category?: string;
-  type?: string;
-  currentValue?: unknown;
-  options?: SessionConfigSelectOptions;
-}
-
-function toAvailableModels(raw: unknown[] | undefined): HarnessModelChoice[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((model) => {
-    if (!model || typeof model !== 'object') return [];
-    const entry = model as { modelId?: unknown; id?: unknown; name?: unknown; description?: unknown };
-    const id = typeof entry.modelId === 'string' ? entry.modelId : typeof entry.id === 'string' ? entry.id : '';
-    if (!id) return [];
-    return [{
-      id,
-      name: typeof entry.name === 'string' && entry.name ? entry.name : id,
-      ...(typeof entry.description === 'string' && entry.description ? { description: entry.description } : {}),
-    }];
-  });
-}
-
-/**
  * 探一家 harness：起 ACP 进程 → initialize → session/new → 读模型清单 → 收摊。
  *
  * 不发任何 prompt，因此不耗额度；实测三家都没有留下会话记录。
  */
-/**
- * 后台探针**永远不许弹浏览器** —— 对所有 harness 一视同仁。
- *
- * 真出过事:owner 什么都没点,屏幕上冒出一页 Google 登录(#6335 的探针那一轮)。成因是这类 harness 在
- * `session/new` 里发现「配了 OAuth 但没凭据」时会**自己**拉起浏览器登录(antigravity 的
- * `agy_acp_server` stderr 原文「Credentials missing or invalid. Launching browser login flow...」)。
- * 探针是咕咕在后台读模型目录,用户没有发起任何登录 —— 那一页是凭空冒出来的。
- *
- * 做法:把 `BROWSER` 指向一个什么都不做的程序。Python 的 `webbrowser` 优先认 `$BROWSER`
- * (实测 agy_acp_server 1.1.1:`BROWSER=<记账脚本>` 时登录链接被记进脚本、没有任何窗口弹出),
- * Node 系 `open` 包在 Linux 上走 xdg-open 也认它。posix 上用 `true`(PATH 上恒在、退出码 0)。
- *
- * ⚠️ 只管这一条后台路。用户亲手点的登录(`startLogin` 的协议登录)**不带**它 —— 那一次浏览器就该弹。
- * Windows:指 `%SystemRoot%\System32\attrib.exe`。Python `webbrowser` 把 `$BROWSER` 整串当**一个**可执行
- *    文件、URL 作唯一参数(`Popen([name, url])`),**返回非 0 就接着试下一个 —— 最后落到 `windows-default`
- *    照样弹浏览器**,所以这里必须是「带任意一个参数都退出 0、没有副作用、不经 shell 解析」的真 `.exe`。
- *    2026-09-24 win-dev(Windows Server 2025,Python 3.12)实测:`attrib.exe <url>` 只读查询、退出 0,
- *    `webbrowser.open` 返回 True,`windows-default` 没被轮到。
- *    ❌ 别换成 `.cmd` / `.bat`:同一次实测里 URL 的 `&` 被 cmd 当成命令分隔符,后半截被当命令执行了。
- * ⚠️ 这只挡得住「经 $BROWSER 开浏览器」的实现;直接调 macOS `open` / LaunchServices 的 harness 挡不住。
- * 咕咕 server 上探针本来就不是会话、不带会话的 `BROWSER`(server-browser-env.ts),开的网页到不了任何人的桌面。
- *    ❌ 不因此去改 PATH 屏蔽 `open`:那会连 harness 正常要用的子命令一起打断。
- */
-export function suppressBrowserLaunch(
-  env: Record<string, string>,
-  platform: NodeJS.Platform = process.platform
-): Record<string, string> {
-  if (platform === 'win32') {
-    const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? process.env.SystemRoot ?? 'C:\\Windows';
-    return { ...env, BROWSER: win32.join(systemRoot, 'System32', 'attrib.exe') };
-  }
-  return { ...env, BROWSER: 'true' };
-}
-
 /**
  * @@@probe-teardown-not-reading - 收树失败是这棵树的事,不是这次读数的事:它只记日志,❌ 不改探针的结论。
  * 读数在进程答完那一刻就定了;停不下来的树(Windows 上 taskkill /F 已成功、根进程 4s 内仍没退,
@@ -830,17 +754,6 @@ export async function probeHarnessModelCatalog(
     return second.kind === 'auth-required' ? first : second;
   } finally {
     await rm(scratchDir, { recursive: true, force: true });
-  }
-}
-
-function describe(state: HarnessCatalogState): string {
-  switch (state.kind) {
-    case 'ready':
-      return `${state.models.length} 条（当前 ${state.selected ?? '—'}）`;
-    case 'auth-required':
-      return `需要登录（${state.authMethods.map((m) => m.id).join('/') || '未提供方式'}）`;
-    default:
-      return state.kind;
   }
 }
 
@@ -1070,17 +983,6 @@ class AcpProbeClient extends AcpProbeRpcClient {
     const commands = this.advertisedCommands ?? toCommands((created as { availableCommands?: unknown } | null)?.availableCommands);
     return commands.length > 0 ? { commands } : {};
   }
-}
-
-/** ACP `AvailableCommand`s as the session reducer keeps them (name, description, the input hint). */
-function toCommands(raw: unknown): SessionCommandDefinition[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry) => {
-    const command = entry as { name?: unknown; description?: unknown; input?: { hint?: unknown } | null } | null;
-    if (typeof command?.name !== 'string' || !command.name) return [];
-    const hint = typeof command.input?.hint === 'string' ? command.input.hint : undefined;
-    return [{ name: command.name, description: typeof command.description === 'string' ? command.description : '', ...(hint ? { input: { hint } } : {}) }];
-  });
 }
 
 /**
