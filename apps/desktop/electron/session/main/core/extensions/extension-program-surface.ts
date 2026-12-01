@@ -79,45 +79,60 @@ export function endCallsIn(chatId: string, agent: string): void {
   }
 }
 
-export function attachProgramSurface(extensionId: string, child: ChildProcess): ProgramSurface {
-  const pageId = --lastPageId;
-  /** Each call running now, by its id: whose it is, and what it handed. */
-  let closing: Promise<void> | undefined;
-  let withdrawn = false;
-  const calls = new Map<string, RunningCall>();
-  programCalls.add(calls);
-  const post = (frame: HostToFrame) => {
-    if (child.connected) child.send(frame);
-  };
-  const page = fileSync.attachPort(pageId, extensionId, {
-    post: (data) => post({ m: APP_FRAME_MARKER, t: 'sync', data }),
-    close: () => {},
-  });
+type ProgramFilePage = (args: Record<string, unknown>, callId: string | undefined, resource: boolean, call?: RunningCall) => DesktopFilePage;
+type ProgramCaller = (callId: string | undefined) => BridgeCaller;
+type PostProgramFrame = (frame: HostToFrame) => void;
 
+function firstFileOfHandedBatch(args: Record<string, unknown>, call: RunningCall | undefined): ExtensionHandedFile | undefined {
+  // Several files at once (`files.canDelete([...])`), every one handed to this call: asked as the agent that handed them.
+  const refs = call && Array.isArray(args.refs) && args.refs.length ? args.refs.map((one: unknown) => fileRefOf(one)) : [];
+  const all = refs.map((one) => ('id' in one && !isWorkspace(one) ? call?.files.find((file) => file.itemId === one.id) : undefined));
+  return all.length && all.every(Boolean) ? all[0] : undefined;
+}
+
+function findHandedProgramFile(call: RunningCall | undefined, ref: ReturnType<typeof fileRefOf> | null): ExtensionHandedFile | undefined {
+  if (call && ref && 'id' in ref && !isWorkspace(ref)) return call.files.find((file) => file.itemId === ref.id);
+  return undefined;
+}
+
+function createProgramFilePage(pageId: number, extensionId: string, calls: Map<string, RunningCall>): ProgramFilePage {
   // A file the verb's own call handed it, named by its id: no capability, read and written as the agent that handed it
   // (this person's own, checked at the gateway) — the person may not be in that chat, and what the program writes there
   // is the agent's doing. In a chat that call handed it (A1), or the chat of a file it handed it (G5), what it lists,
   // makes, renames and removes is that agent's too, judged by the agent's membership. Anything else — and every verb made
   // in no call: as a page, by the capability words.
-  const filePage = (args: Record<string, unknown>, callId: string | undefined, resource: boolean, call = callId === undefined ? undefined : calls.get(callId)): DesktopFilePage => {
+  return (args: Record<string, unknown>, callId: string | undefined, resource: boolean, call = callId === undefined ? undefined : calls.get(callId)): DesktopFilePage => {
     const scope = { pageId, extensionId, ...(call ? { callId, signal: call.signal } : {}) };
     const ref = args.ref === undefined ? null : fileRefOf(args.ref);
-    if (call && ref && 'id' in ref && !isWorkspace(ref)) {
-      const given = call.files.find((file) => file.itemId === ref.id);
-      if (given) return { ...scope, handed: { chat: given.chatId, id: given.itemId }, asAgent: given.agentUserId,
-        ...(given.versions ? { handedVersions: given.versions } : {}) };
-    }
-    // Several files at once (`files.canDelete([...])`), every one handed to this call: asked as the agent that handed them.
-    const refs = call && Array.isArray(args.refs) && args.refs.length ? args.refs.map((one: unknown) => fileRefOf(one)) : [];
-    const all = refs.map((one) => ('id' in one && !isWorkspace(one) ? call?.files.find((file) => file.itemId === one.id) : undefined));
-    if (all.length && all.every(Boolean)) return { ...scope, handed: null, asAgent: all[0]!.agentUserId };
+    const handed = findHandedProgramFile(call, ref);
+    if (handed) return { ...scope, handed: { chat: handed.chatId, id: handed.itemId }, asAgent: handed.agentUserId,
+      ...(handed.versions ? { handedVersions: handed.versions } : {}) };
+    const batch = firstFileOfHandedBatch(args, call);
+    if (batch) return { ...scope, handed: null, asAgent: batch.agentUserId };
     const place = !ref && args.place && typeof args.place === 'object' ? (args.place as { chat?: unknown }) : null;
     const chat = ref && 'chat' in ref ? ref.chat : place?.chat;
     const given = call && typeof chat === 'string' ? call.files.find((handed) => handed.chatId === chat)
       ?? call.chats.find((handed) => (resource ? handed.resourceChatId : handed.chatId) === chat) : undefined;
     return given ? { ...scope, handed: null, asAgent: given.agentUserId } : { ...scope, handed: null };
   };
-  const callerFor = (callId: string | undefined): BridgeCaller => {
+}
+
+async function programResourcePage(filePage: ProgramFilePage, args: Record<string, unknown>, callId: string | undefined,
+  call: RunningCall | undefined): Promise<DesktopFilePage> {
+  call?.signal.throwIfAborted();
+  const ref = args.ref === undefined ? null : fileRefOf(args.ref);
+  const place = args.place === undefined ? null : placeOf(args.place);
+  const named = ref ?? place;
+  if (!named || !('chat' in named) || named.chat === undefined) return filePage(args, callId, true, call);
+  const actor = call?.agent ?? filePage(args, callId, true, call).asAgent ?? null;
+  const { resourceChatOf } = await import('./app-files');
+  const chat = await resourceChatOf(named.chat, { asAgent: actor });
+  call?.signal.throwIfAborted();
+  return filePage(ref ? { ...args, ref: { ...ref, chat } } : { ...args, place: { chat } }, callId, true, call);
+}
+
+function createProgramCaller(pageId: number, extensionId: string, calls: Map<string, RunningCall>, filePage: ProgramFilePage, post: PostProgramFrame): ProgramCaller {
+  return (callId: string | undefined): BridgeCaller => {
     // This operation keeps its existing controller across resource lookup; watches still read the live map.
     const call = callId === undefined ? undefined : calls.get(callId);
     return {
@@ -126,18 +141,7 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       binding: null,
       pageId,
       filePage: (args, resource = false) => filePage(args, callId, resource),
-      async resourcePage(args) {
-        call?.signal.throwIfAborted();
-        const ref = args.ref === undefined ? null : fileRefOf(args.ref);
-        const place = args.place === undefined ? null : placeOf(args.place);
-        const named = ref ?? place;
-        if (!named || !('chat' in named) || named.chat === undefined) return filePage(args, callId, true, call);
-        const actor = call?.agent ?? filePage(args, callId, true, call).asAgent ?? null;
-        const { resourceChatOf } = await import('./app-files');
-        const chat = await resourceChatOf(named.chat, { asAgent: actor });
-        call?.signal.throwIfAborted();
-        return filePage(ref ? { ...args, ref: { ...ref, chat } } : { ...args, place: { chat } }, callId, true, call);
-      },
+      resourcePage: (args) => programResourcePage(filePage, args, callId, call),
       hear: (event) => post({ m: APP_FRAME_MARKER, t: 'event', event }),
       // Each host-stamped call has an id; a person's page has a task but no calling agent.
       ...(callId === undefined || call?.callerKind === 'person' ? {} : { callingAgent: call?.agent ?? null }),
@@ -145,11 +149,14 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
       ...(call ? { signal: call.signal, interruption: call.interruption } : {}),
     };
   };
+}
 
-  const onMessage = (message: unknown) => {
+function createProgramMessageHandler(page: ReturnType<typeof fileSync.attachPort>, callerFor: ProgramCaller,
+  post: PostProgramFrame, isWithdrawn: () => boolean) {
+  return (message: unknown) => {
     const frame = message as FrameToHost | null;
     if (frame?.m !== APP_FRAME_MARKER) return;
-    if (withdrawn && (frame.t !== 'call' || !extensionProjections.isCleanup(callerFor(undefined), frame.method, (frame.args ?? {}) as Record<string, unknown>))) return;
+    if (isWithdrawn() && (frame.t !== 'call' || !extensionProjections.isCleanup(callerFor(undefined), frame.method, (frame.args ?? {}) as Record<string, unknown>))) return;
     if (frame.t === 'sync') {
       fileSync.fromPort(page, frame.data);
       return;
@@ -167,32 +174,57 @@ export function attachProgramSurface(extensionId: string, child: ChildProcess): 
         ),
       );
   };
+}
+
+function createProgramHand(pageId: number, calls: Map<string, RunningCall>): ProgramSurface['hand'] {
+  return (callId, agent, files, chats = [], sessionId, callerKind = 'agent', parent) => {
+    const controller = new AbortController();
+    calls.set(callId, { agent, files, chats, sessionId, callerKind, controller, signal: anySignal([parent, controller.signal]), interruption: parent });
+    return async () => {
+      controller.abort();
+      calls.delete(callId);
+      // The call is over: whatever the program opened as its agent goes too — the program closes it itself, its last
+      // writes first (F106). A file it was handed, unless another call running now hands it as the same agent; one it
+      // opened by the capability words in a chat the call handed it (A1, G5), unless that agent has another call running
+      // now. Kept open past its call, it would go on writing as the agent, in a chat the person may not be in.
+      const running = [...calls.values()];
+      const letGo = files.filter((file) => !running.some((call) => call.files.some((other) => other.itemId === file.itemId && other.agentUserId === file.agentUserId)));
+      const done = new Set([...files, ...chats].map((given) => given.agentUserId));
+      for (const call of running) for (const given of [...call.files, ...call.chats]) done.delete(given.agentUserId);
+      if (letGo.length === 0 && done.size === 0) return;
+      await fileSync.revoke(pageId, 'unbound', (grant) =>
+        grant.needs === null
+          ? letGo.some((file) => file.itemId === grant.itemId && file.agentUserId === grant.asAgent)
+          : grant.asAgent !== undefined && done.has(grant.asAgent),
+      );
+    };
+  };
+}
+
+export function attachProgramSurface(extensionId: string, child: ChildProcess): ProgramSurface {
+  const pageId = --lastPageId;
+  /** Each call running now, by its id: whose it is, and what it handed. */
+  let closing: Promise<void> | undefined;
+  let withdrawn = false;
+  const calls = new Map<string, RunningCall>();
+  programCalls.add(calls);
+  const post = (frame: HostToFrame) => {
+    if (child.connected) child.send(frame);
+  };
+  const page = fileSync.attachPort(pageId, extensionId, {
+    post: (data) => post({ m: APP_FRAME_MARKER, t: 'sync', data }),
+    close: () => {},
+  });
+
+  const filePage = createProgramFilePage(pageId, extensionId, calls);
+  const callerFor = createProgramCaller(pageId, extensionId, calls, filePage, post);
+
+  const onMessage = createProgramMessageHandler(page, callerFor, post, () => withdrawn);
   child.on('message', onMessage);
 
   return {
     pageId,
-    hand(callId, agent, files, chats = [], sessionId, callerKind = 'agent', parent) {
-      const controller = new AbortController();
-      calls.set(callId, { agent, files, chats, sessionId, callerKind, controller, signal: anySignal([parent, controller.signal]), interruption: parent });
-      return async () => {
-        controller.abort();
-        calls.delete(callId);
-        // The call is over: whatever the program opened as its agent goes too — the program closes it itself, its last
-        // writes first (F106). A file it was handed, unless another call running now hands it as the same agent; one it
-        // opened by the capability words in a chat the call handed it (A1, G5), unless that agent has another call running
-        // now. Kept open past its call, it would go on writing as the agent, in a chat the person may not be in.
-        const running = [...calls.values()];
-        const letGo = files.filter((file) => !running.some((call) => call.files.some((other) => other.itemId === file.itemId && other.agentUserId === file.agentUserId)));
-        const done = new Set([...files, ...chats].map((given) => given.agentUserId));
-        for (const call of running) for (const given of [...call.files, ...call.chats]) done.delete(given.agentUserId);
-        if (letGo.length === 0 && done.size === 0) return;
-        await fileSync.revoke(pageId, 'unbound', (grant) =>
-          grant.needs === null
-            ? letGo.some((file) => file.itemId === grant.itemId && file.agentUserId === grant.asAgent)
-            : grant.asAgent !== undefined && done.has(grant.asAgent),
-        );
-      };
-    },
+    hand: createProgramHand(pageId, calls),
     openFiles: () => fileSync.openCount(pageId) + extensionProjections.count(pageId) + programResourceCount(pageId),
     close(processGone = false) {
       if (processGone) extensionProjections.closePage(pageId);
