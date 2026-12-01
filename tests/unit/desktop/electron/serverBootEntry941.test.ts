@@ -126,7 +126,7 @@ async function boot(fail: string, fatal = false, presenceProbe?: {
   overrides['./session-pending'] = overrides['@main/core/sessions/session-pending']
   const load = (id: string): unknown => {
     if (id.startsWith('node:')) return requireBuiltin(id)
-    if (id === './core/sessions/host-activity') {
+    if (id === './core/sessions/host-activity' || id === './core/sessions/session-bridge-facts') {
       const exports = {}
       evaluateSource(path.resolve(path.dirname(entry), `${id}.ts`), exports)
       return exports
