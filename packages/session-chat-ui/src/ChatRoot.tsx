@@ -64,6 +64,7 @@ import type { FrameState } from './chat-root/frame-state';
 import { createHeightCoalescer } from './chat-root/height-coalesce';
 import { handleViewportClick } from './chat-root/viewport-click';
 import { readViewportFrame, writeViewportFrame } from './chat-root/viewport-frame';
+import { createOlderPageLoading, snapshotViewport, watchCommittedRebuild } from './chat-root/viewport-history';
 import { measureViewportUnit, updateViewportColumn, watchVirtualizerCount } from './chat-root/viewport-measure';
 import { mountViewport } from './chat-root/viewport-mount';
 import { createViewportPrefetch } from './chat-root/viewport-prefetch';
@@ -97,9 +98,6 @@ import { vars } from './styles/theme.css';
 // scrollbar sits at the viewport edge) while rows are measured and laid out
 // against this capped, centered canvas — matching the desktop composer width.
 const DEFAULT_CONTENT_CLASS = defaultContentClass;
-
-// How long an older-page request may run before the list shows it as loading.
-const OLDER_PAGE_LOADING_DELAY_MS = 150;
 
 export type ComposerPlacement = 'bottom' | 'center';
 
@@ -416,95 +414,11 @@ export function ChatRoot(props: ChatRootProps) {
   });
   const committedUnits = () => committedBuild()!.units;
 
-  // ── Committed tier: virtualizer / heightmap side effects ───────────────────
-  // A computation, not an effect: it runs in the same synchronous update as the
-  // memo above, before any render effect mounts or places a row, and before the
-  // count-sync effect seeds the virtualizer from the new units(). The outgoing
-  // build is still at hand as `previous`, so heights are snapshotted against
-  // the unit ids they were measured for:
-  //  - model swap: snapshot the outgoing model's heights, then reset the
-  //    virtualizer (@@@swap-reseeds-virt (#6578) — setCount keeps existing rows:
-  //    without this the incoming model inherits the outgoing one's row heights);
-  //  - reseeding rebuild: preserve measured heights by identity before reseeding.
-  createComputed(on(committedBuild, (build, previous) => {
-    if (!build) return;
-    if (previous?.state === build.state && !build.reseed) return;
-    if (previous?.state !== build.state) itemScrollEpoch.invalidate();
-    else {
-      keepReadingAnchor(previous, build);
-      const m = untrack(anchor);
-      let at = m.kind === 'anchor' && build.indexById.has(m.itemId) ? previous.indexById.get(m.itemId) : undefined;
-      // A reader at the tail, or reading the live turn, is below every committed row: they move with the last one.
-      if (at === undefined) {
-        at = previous.units.length - 1;
-        while (at >= 0 && !build.indexById.has(previous.units[at]!.itemId)) at--;
-      }
-      // A collapse in flight projects its shrinking geometry and the viewport together (see applyAboveCompensation).
-      const collapsing = frame.activityCollapse?.model === build.state && m.kind === 'anchor' && frame.activityCollapse.itemId === m.itemId;
-      rebuiltUnder = at >= 0 && !collapsing ? { itemId: previous.units[at]!.itemId, top: virt.top(at) } : null;
-    }
-    if (previous) snapshotInto(previous.state, previous.units);
-    virt.setCount(0, () => 0);
-    frame.pendingSizeDeltas = [];
-  }));
-  // ── Older page in flight ───────────────────────────────────────────────────
-  // The host's page request, as returned by onReachStart. A request that settles within OLDER_PAGE_LOADING_DELAY_MS
-  // (a local read) shows nothing: dots that flash for a frame or two are noise.
-  // Holds the model the request was made for: a view that swaps to another conversation does not show the dots there.
-  const [olderPageLoadingFor, setOlderPageLoadingFor] = createSignal<ChatState | null>(null);
-  let olderPageRequest: Promise<unknown> | null = null;
-  let olderPageTimer: ReturnType<typeof setTimeout> | undefined;
-  const showOlderPageLoading = (request: void | Promise<unknown>) => {
-    if (!(request instanceof Promise)) return;
-    const model = state();
-    olderPageRequest = request;
-    clearTimeout(olderPageTimer);
-    olderPageTimer = setTimeout(() => { if (olderPageRequest === request) setOlderPageLoadingFor(model); }, OLDER_PAGE_LOADING_DELAY_MS);
-    const settle = () => {
-      if (olderPageRequest !== request) return;
-      olderPageRequest = null;
-      clearTimeout(olderPageTimer);
-      setOlderPageLoadingFor(null);
-    };
-    request.then(settle, settle);
-  };
-  onCleanup(() => { olderPageRequest = null; clearTimeout(olderPageTimer); });
-
-  // @@@rebuild-moves-with-reader — where the reader's row sat before a reseeding rebuild. The count-sync effect moves
-  // the scroll offset by as much as that row moved, in the same synchronous update. Leaving it to the next frame's
-  // projection is not enough: a reader still scrolling when the page lands has an unread scroll delta, and the read
-  // phase would take the anchor again from the old offset in the new geometry, a whole page away.
-  let rebuiltUnder: { itemId: string; top: number } | null = null;
-
-  // @@@anchor-outlives-its-row — the reading anchor names the row at the top of the viewport, and a rebuild can take
-  // that row away while everything the reader sees stays: the day line above the first loaded turn moves up to an
-  // older turn of the same day when a page lands above it; a fold run is keyed again. An anchor without its row
-  // projects nothing, so the scroll offset stays where it was and the older page is drawn in place of what was being
-  // read. The outgoing geometry is still in the virtualizer here: hand the anchor to the nearest row that survives,
-  // at the same scroll position.
-  function keepReadingAnchor(previous: CommittedBuild, build: CommittedBuild): void {
-    const m = untrack(anchor);
-    if (m.kind !== 'anchor' || build.indexById.has(m.itemId)) return;
-    const from = previous.indexById.get(m.itemId);
-    if (from === undefined) return;
-    let last = from;
-    while (previous.units[last + 1]?.itemId === m.itemId) last++;
-    const survives = (i: number) => {
-      const id = previous.units[i]?.itemId;
-      return id !== undefined && build.indexById.has(id);
-    };
-    let to = last + 1;
-    while (to < previous.units.length && !survives(to)) to++;
-    if (to >= previous.units.length) {
-      to = from - 1;
-      while (to >= 0 && !survives(to)) to--;
-      if (to < 0) return;
-    }
-    const position = m.edge === 'top'
-      ? virt.top(from) + m.offset
-      : virt.top(last) + virt.size(last) - viewHeight() + padBottom() - padTop() + m.offset;
-    setAnchor({ kind: 'anchor', itemId: previous.units[to]!.itemId, edge: 'top', offset: position - virt.top(to) });
-  }
+  const consumeRebuildPosition = watchCommittedRebuild({
+    committedBuild, virt, frame, anchor: () => anchor(), setAnchor: (mode) => setAnchor(mode),
+    viewHeight, padTop, padBottom, invalidateItemScroll: itemScrollEpoch.invalidate, snapshotInto,
+  });
+  const { olderPageLoadingFor, showOlderPageLoading } = createOlderPageLoading(state);
 
   const activeLayoutNow = () => buildActiveLayout({ state, projectedInputs, committedBuild, committedUnits, segmentCtx, theme });
   // Unchanged units of the running turn keep last tick's objects (@@@stable-active-units).
@@ -640,11 +554,7 @@ export function ChatRoot(props: ChatRootProps) {
   watchVirtualizerCount({
     units, theme, estimateContext, state, tweenHeight: (id) => tweenRegistry.heightOf(id),
     viewState, committedUnits, committedBuild, virt, refreshTotal, frame,
-    consumeRebuildPosition: () => {
-      const moved = rebuiltUnder;
-      rebuiltUnder = null;
-      return moved;
-    },
+    consumeRebuildPosition,
     shiftScrollBy: (delta) => shiftScrollBy(delta),
   });
 
@@ -922,27 +832,8 @@ export function ChatRoot(props: ChatRootProps) {
   const doScrollToItem: EngineControls['scrollToItem'] = (id, opts) => scrollViewportToItem(scrollActions, id, opts);
   const doLoadOlder: EngineControls['loadOlder'] = (turns) => prependOlderPage(state, turns);
 
-  // ── Snapshot / restore helpers ────────────────────────────────────────────
-  //
-  // snapshotInto: persist only the heightmap. The scroll intent (ScrollMode)
-  // is already kept current in ChatState by setAnchor() — no extra DOM reads
-  // needed here. Called by the dispose onCleanup and by the swap effect.
-
   function snapshotInto(target: ChatState, committed = untrack(committedUnits)): void {
-    // Committed units only (not live units()): the committed-tier computation
-    // passes the OUTGOING build, so the ids match the sizes virt still holds for
-    // them — virt is reseeded right after. Active-turn units are ephemeral and
-    // intentionally excluded; they are re-estimated on next mount.
-    const w = untrack(containerWidth);
-    const entries: Array<[string, number]> = [];
-    for (let i = 0; i < committed.length; i++) {
-      const u = committed[i];
-      if (u) entries.push([u.id, virt.size(i)]);
-    }
-    target.heightmap.setAll(entries);
-    target.heightmap.lastWidth = w;
-    // ScrollMode is already persisted continuously by setAnchor() in readPhase
-    // and by host calls to setScrollMode(). No DOM-derived anchor write here.
+    snapshotViewport(target, committed, virt, containerWidth);
   }
 
   // attach: load the intent from a (possibly new) model and project it onto
