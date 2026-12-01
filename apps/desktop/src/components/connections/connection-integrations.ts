@@ -43,7 +43,8 @@ export function parseConnectionIntegrations(rows: ConnectionMetadataItem[],snaps
 }
 
 function parseIntegrationBody(row: ConnectionMetadataItem,id: string,locale: string,bytes: Uint8Array): IntegrationMetadata {
-  const data = JSON.parse(new TextDecoder('utf-8',{ fatal: true }).decode(bytes))
+  const data: { version?: unknown; 'zh-CN'?: unknown; en?: unknown } =
+    JSON.parse(new TextDecoder('utf-8',{ fatal: true }).decode(bytes))
   const item = data[locale === 'zh-CN' ? 'zh-CN' : 'en'] as IntegrationMetadata
   if (data.version !== 1 || !item || item.id !== id || typeof item.name !== 'string' || item.description !== undefined && typeof item.description !== 'string' || !Array.isArray(item.auth?.methods)) throw new Error('CONNECTION_INTEGRATION_UNAVAILABLE')
   return { ...item,...integrationListCopy(id,item.name === id ? row.data.displayName : item.name,item.description,locale),icon: integrationIcons[id] ?? item.icon }

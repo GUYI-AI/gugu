@@ -394,7 +394,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         removeRow(record)
         return
       }
-      return handleSent(record, acknowledged as MessageItem).catch((err) => {
+      return handleSent(record, acknowledged as MessageItem).catch((err: unknown) => {
         // 连带动作失败(回读/摘要刷新)不影响送达事实——realtime 回显会补;大声记录不静默。
         console.error('[chatOutbox] post-send side effects failed', err)
       })
@@ -461,10 +461,10 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         // This upload is the one a send may make: should its commit still find the permit lapsed, the row stops.
         uploadedAgain.add(clientMessageId)
         again()
-      }).catch((err) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
+      }).catch((err: unknown) => { if (active) rendererLogger('chat/outbox').error({ messageId: clientMessageId, error: err }, 'upload retry failed') })
       return
     }
-    void outbox.retry(clientMessageId).catch((err) => { if (active) console.error('[chatOutbox] retry failed', err) })
+    void outbox.retry(clientMessageId).catch((err: unknown) => { if (active) console.error('[chatOutbox] retry failed', err) })
   }
 
   const wiring: OutboxWiring = {
@@ -606,7 +606,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     restoreAndWatch() {
       if (!active) return () => {}
-      const resumeUploads = () => void resumeAttachmentUploads().catch((err) => rendererLogger('chat/outbox').error({ error: String(err) }, 'attachment upload resume failed'))
+      const resumeUploads = () => void resumeAttachmentUploads().catch((err: unknown) => rendererLogger('chat/outbox').error({ error: String(err) }, 'attachment upload resume failed'))
       void (async () => {
         // @@@legacy-chat-outbox — rows an older build queued in the IM cache move into the outbox once, keeping their order.
         await takeLegacyOutboxRecords(await io.getImRepository(), (record) => outbox.enqueue(record))
@@ -621,7 +621,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
           const row = { ...outboxRecordToMessage(record, user), local_send_retryable: retryable(record) }
           io.setMessagesAndCache((prev) => upsertMessageById(prev, row), record.chatId)
         }
-      })().catch((err) => { if (active) console.error('[chatOutbox] restore failed', err) })
+      })().catch((err: unknown) => { if (active) console.error('[chatOutbox] restore failed', err) })
       // The outbox sends failed rows again on recovery itself; the bytes of sent files are this wiring's to resume.
       return subscribeBackendRecovered(() => { if (active) resumeUploads() })
     },
@@ -638,7 +638,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
       resend(clientMessageId)
     },
     discardSend(clientMessageId) {
-      if (active) void outbox.discard(clientMessageId).catch((err) => { if (active) console.error('[chatOutbox] discard failed', err) })
+      if (active) void outbox.discard(clientMessageId).catch((err: unknown) => { if (active) console.error('[chatOutbox] discard failed', err) })
     },
   }
   return wiring

@@ -25,7 +25,7 @@ export function unreadLocatorOf(chat: Pick<ChatItem, 'id' | 'first_unread' | 'fi
 
 function markThreadStreamRead(chatId: string, rootId: string, seq: number): void {
   void writeRead(cloudReadTarget(chatId, rootId, seq))
-    .catch((err) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
+    .catch((err: unknown) => unreadLocatorLog.error({ error: String(err) }, 'mark thread read failed'))
 }
 
 export function markLatestThreadRead(chatId: string, rootId: string, messages: readonly MessageItem[]): void {

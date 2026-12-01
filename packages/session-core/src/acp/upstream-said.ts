@@ -30,6 +30,15 @@ function parseJsonObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
+function bodyMessage(body: string): string | undefined {
+  const json = body.startsWith('{') ? parseJsonObject(body) : undefined;
+  const nested = json?.error && typeof json.error === 'object' ? (json.error as Record<string, unknown>).message : undefined;
+  return !json ? body
+    : typeof nested === 'string' ? nested
+    : typeof json.message === 'string' ? json.message
+    : undefined;
+}
+
 /**
  * The sentence the failing side said, as one line for the failed-turn row (#7103). **The only reader of failure text**:
  * the live `session/prompt` rejection and a turn failure decoded from any harness's record both go through it, so the
@@ -48,12 +57,7 @@ export function upstreamSaid(text: string, data?: unknown): string | undefined {
   const line = STATUS_LINE.exec(trimmed);
   const body = line ? (line[2] ?? line[4]!).trim() : trimmed;
   const status = dataStatus(data) ?? (line ? Number(line[1] ?? line[3]) : undefined);
-  const json = body.startsWith('{') ? parseJsonObject(body) : undefined;
-  const nested = json?.error && typeof json.error === 'object' ? (json.error as Record<string, unknown>).message : undefined;
-  const said = !json ? body
-    : typeof nested === 'string' ? nested
-    : typeof json.message === 'string' ? json.message
-    : undefined;
+  const said = bodyMessage(body);
   const first = said?.split(/\r?\n/).map((part) => part.trim()).find(Boolean);
   if (!first || first.startsWith('<')) return undefined;
   const sentence = Array.from(redactAll(first)).slice(0, MAX_SAID_LENGTH).join('');

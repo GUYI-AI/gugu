@@ -266,6 +266,38 @@ export function subscribeAuthenticatedRealtimeChannel(
   return channel
 }
 
+function onRegistrySubscribeStatus(id: string, current: InternalRealtimeChannelRegistryEntry,
+  channel: ManagedRealtimeChannel, status: string, error?: Error): void {
+  const active = registry.get(id)
+  if (!active || active.channel !== channel) return
+  clearSubscribeWatchdog(id)
+  active.onStatus(status, error)
+  if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
+    clearReconnectTimer(id)
+    const subscribed = registry.get(id)
+    if (subscribed) {
+      subscribed.reconnectAttempt = 0
+      // @@@stale-subscription-watchdog (#840) - reset lastEventAt on (re)subscribe so the
+      // stale watchdog gives the fresh subscription a full grace period.
+      subscribed.lastEventAt = Date.now()
+    }
+    setRegistryStatus(id, 'subscribed')
+    subscribed?.onSubscribed()
+    return
+  }
+  if (error) {
+    setRegistryStatus(id, 'error', errorMessage(error))
+    console.error(`[Realtime] ${current.label} subscribe error`, error)
+  }
+  if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+    const latestStatus = registry.get(id)?.status
+    if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
+    setRegistryStatus(id, 'error', status)
+    console.error(`[Realtime] ${current.label} subscribe status: ${status}`)
+    scheduleReconnect(id)
+  }
+}
+
 function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus): void {
   const entry = registry.get(id)
   if (!entry) return
@@ -278,36 +310,8 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       setRegistryStatus(id, 'subscribing')
       const channel = current.channel
       startSubscribeWatchdog(id, channel)
-      const handleSubscribeStatus = (status: string, error?: Error) => {
-        const active = registry.get(id)
-        if (!active || active.channel !== channel) return
-        clearSubscribeWatchdog(id)
-        active.onStatus(status, error)
-        if (status === 'SUBSCRIBED' || String(status).endsWith('.SUBSCRIBED')) {
-          clearReconnectTimer(id)
-          const subscribed = registry.get(id)
-          if (subscribed) {
-            subscribed.reconnectAttempt = 0
-            // @@@stale-subscription-watchdog (#840) - reset lastEventAt on (re)subscribe so the
-            // stale watchdog gives the fresh subscription a full grace period.
-            subscribed.lastEventAt = Date.now()
-          }
-          setRegistryStatus(id, 'subscribed')
-          subscribed?.onSubscribed()
-          return
-        }
-        if (error) {
-          setRegistryStatus(id, 'error', errorMessage(error))
-          console.error(`[Realtime] ${current.label} subscribe error`, error)
-        }
-        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          const latestStatus = registry.get(id)?.status
-          if (status === 'CLOSED' && (latestStatus === 'reconnecting' || latestStatus === 'closed')) return
-          setRegistryStatus(id, 'error', status)
-          console.error(`[Realtime] ${current.label} subscribe status: ${status}`)
-          scheduleReconnect(id)
-        }
-      }
+      const handleSubscribeStatus = (status: string, error?: Error) =>
+        onRegistrySubscribeStatus(id, current, channel, status, error)
       const subscribing = registry.get(id)
       if (subscribing) subscribing.debugEmitStatus = handleSubscribeStatus
       // @@@stale-subscription-watchdog (#840) - layer-owned wildcard listener bumps lastEventAt on
@@ -319,7 +323,7 @@ function subscribeRegistryEntry(id: string, pendingStatus: RealtimeChannelStatus
       channel.on('broadcast', { event: '*' }, () => markRealtimeChannelEvent(channel))
       channel.subscribe(handleSubscribeStatus)
     })
-    .catch((error) => {
+    .catch((error: unknown) => {
       setRegistryStatus(id, 'auth_error', errorMessage(error))
       console.error(`[Realtime] ${entry.label} auth error`, error)
       scheduleReconnect(id)
@@ -346,7 +350,7 @@ export function unsubscribeAuthenticatedRealtimeChannel(channel: ManagedRealtime
           }
           markRemoveChannelFailure(id, entry?.label ?? id, status)
         })
-        .catch((error) => {
+        .catch((error: unknown) => {
           markRemoveChannelFailure(id, entry?.label ?? id, error)
         })
     } catch (error) {
@@ -594,7 +598,7 @@ function retryNow(id: string): void {
   setRegistryStatus(id, 'reconnecting', current.lastError)
   void current.channel
     .unsubscribe()
-    .catch((error) => {
+    .catch((error: unknown) => {
       console.error(`[Realtime] ${current.label} retry unsubscribe error`, error)
     })
     .finally(() => {

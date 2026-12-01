@@ -50,7 +50,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
           paintLocal(repository) // initialization may have rebuilt the store from the account snapshot
           await loadChats()
         })
-        .catch((err) => {
+        .catch((err: unknown) => {
           storeLog.error({ error: err }, 'open IM repository failed')
           if (!cancelled) setChatsLoad('failed') // an empty list here is a failure, not "no conversations"
         })
@@ -60,7 +60,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       open()
       const coordinator = coordinatorRef.current
       if (coordinator) coordinator.wake()
-      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error) => revisionLog.error({ error }, 'coordinator failed'))
+      else if (registrationsRef.current.size > 0) void getRevisionCoordinator().catch((error: unknown) => revisionLog.error({ error }, 'coordinator failed'))
     }
     const stopBeat = watchRendererRevisionReconcile(beat)
     const onPublication = (data: unknown) => {
@@ -71,7 +71,7 @@ export function useAccountStartBeat(userId: string | null | undefined, ports: {
       else beat()
     }
     const stopNative = desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, onPublication)
-    const onPhone = (event: Event) => onPublication((event as CustomEvent).detail)
+    const onPhone = (event: Event) => onPublication((event as CustomEvent<unknown>).detail)
     window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
     // A failed backend write asks for this same beat now; the beat's pull is what tells the backend came back.
     const unbindProbe = bindBackendProbe(beat)

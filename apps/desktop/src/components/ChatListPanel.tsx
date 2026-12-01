@@ -389,7 +389,7 @@ export function ChatListPanel({
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
       if (!aside && chat.id === selectedChatId) sessionPage.returnToChat(chat.id); else sessionPage.openChat(chat.id, aside)
-      if (chat.first_unread) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error) => {
+      if (chat.first_unread) void openUnreadChat(chat.id, selectedChatId === chat.id).catch((error: unknown) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })
       return
@@ -397,7 +397,7 @@ export function ChatListPanel({
     // A phone's list covers the chat it reopens, so a tap there is an opening (#6530), not a jump inside a chat on screen;
     // a group's row reopens the topic standing under it, as on the desktop screen (showChatOnPhone).
     if (chat.first_unread || mobile) {
-      void (mobile ? openUnreadChat(showChatOnPhone(chat.id, true), false) : openUnreadChat(chat.id)).catch((error) => {
+      void (mobile ? openUnreadChat(showChatOnPhone(chat.id, true), false) : openUnreadChat(chat.id)).catch((error: unknown) => {
         chatListLog.error({ error: String(error) }, 'unread locator open failed')
       })
     } else {

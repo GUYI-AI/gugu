@@ -12,6 +12,7 @@
 // 会话列表的云端取数只有这一条路(I7):从前冷启另走 `chatListLoader` 的 8 波串行链,
 // 那就是第二个属主在原地 —— #3271 的病只治了增量那一半。
 
+import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, ChatMessagePosition, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { mergeConversationVisibility } from '@gugu/core/shared/ui/chatModels'
 import { isPendingDelivery, parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -357,7 +358,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // membership 的键是 <chatId>/<userId>。按 chat 分组成一次 in(),再按键落位。
       const parsed = ids.map((id) => ({ id, ...splitMembershipId(id) }))
       const chatIds = [...new Set(parsed.map((entry) => entry.chatId))]
-      const { data, error } = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_conversation_memberships', { p_chat_ids: chatIds }).abortSignal(signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { chat_id: string; user_id: string }>
       const byKey = new Map<string, unknown>()
@@ -381,7 +382,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       return indexExact(ids, byId)
     },
     presence: async (ids, signal) => {
-      const { data, error } = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await identityDb.rpc('get_agent_presence_batch', { p_agent_user_ids: [...ids] }).abortSignal(signal)
       if (error) throw new Error(error.message)
       const byId = new Map<string, unknown>()
       for (const row of (data ?? []) as Array<Record<string, unknown>>) {
@@ -395,7 +396,7 @@ export function createChatProjection(viewerId: string, held?: HeldObjects): Chat
       // @@@list-line — list_rows reads exactly these conversations' rows (delivery contract §4): preview, latest seq,
       // my unread, and the channel number they are as of. A conversation I am no longer in returns no row ⇒ tombstone.
       // Its preview row is the same as list_chat_previews' (security invoker: the messages RLS decides what I see).
-      const { data, error } = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
+      const { data, error }: PostgrestSingleResponse<unknown> = await chatDb.rpc('list_rows', { p_chat_ids: [...ids], p_limit: ids.length }).abortSignal(signal)
       if (error) throw new Error(error.message)
       const found = (data ?? []) as Array<Record<string, unknown> & { chat?: { id?: unknown }; preview?: Record<string, unknown> | null }>
       const previews = await previewValues(found.map(row => row.preview ?? null), signal, onReferenceRead)

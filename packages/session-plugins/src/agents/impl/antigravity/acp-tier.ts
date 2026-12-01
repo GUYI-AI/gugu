@@ -45,7 +45,7 @@ async function accountFingerprint(ctx: TierContext): Promise<string | null> {
 
 async function cached(ctx: TierContext, fingerprint: string): Promise<AgyAcpTier> {
   try {
-    const value = JSON.parse(await readFile(join(ctx.env.GEMINI_HOME!, CACHE_FILE), 'utf8'));
+    const value: { fingerprint: string; name: string; asOf: number } = JSON.parse(await readFile(join(ctx.env.GEMINI_HOME!, CACHE_FILE), 'utf8'));
     const name = tierNameFromAcpResponse({ _meta: { antigravity: { tier: { name: value.name } } } });
     return value.fingerprint === fingerprint && name && Number.isFinite(value.asOf)
       ? { kind: 'tier', name, asOf: value.asOf } : null;

@@ -191,68 +191,88 @@ class AccountRows {
   }
 }
 
+function openAccountRows(handle: ReturnType<typeof createIndexedDbHandle>, accounts: Map<string, Promise<AccountRows>>,
+  accountId: string): Promise<AccountRows> {
+  requireId(accountId)
+  let opened = accounts.get(accountId)
+  if (!opened) {
+    opened = (async () => {
+      const db = await handle.get()
+      const transaction = db.transaction(['access', 'accounts'], 'readonly')
+      const [access, progress] = await Promise.all([
+        requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
+        requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
+      ])
+      const rows = new AccountRows(accountId)
+      for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
+      rows.through = progress?.through ?? null
+      return rows
+    })()
+    accounts.set(accountId, opened)
+    opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
+  }
+  return opened
+}
+
+/**
+ * Chats not read yet are read in one IndexedDB transaction. One chat reads its own rows; several (opening an account
+ * publishes every listed chat) read the account's rows once, so the request count does not grow with the chat count.
+ */
+async function loadAccountMessages(handle: ReturnType<typeof createIndexedDbHandle>, loads: Map<string, Promise<void>>,
+  rows: AccountRows, chatIds: Iterable<string>): Promise<void> {
+  const keyOf = (chatId: string) => JSON.stringify([rows.accountId, chatId])
+  const missing = [...new Set(chatIds)].filter(chatId => !rows.loaded.has(chatId) && !loads.has(keyOf(chatId)))
+  if (missing.length) {
+    const reading = (async () => {
+      const db = await handle.get()
+      const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
+      const one = missing.length === 1 ? missing[0] : null
+      const [messages, ranges, tombstones, overlays] = await Promise.all([
+        requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
+          : transaction.objectStore('messages').getAll(accountRange(rows.accountId))) as Promise<MessageRecord[]>,
+        requestResult(transaction.objectStore('ranges').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<RangeRecord[]>,
+        requestResult(transaction.objectStore('tombstones').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<TombstoneRecord[]>,
+        requestResult(transaction.objectStore('overlays').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<OverlayRecord[]>,
+      ])
+      const byChat = <T extends { chatId: string }>(records: T[]) => {
+        const grouped = new Map<string, T[]>()
+        for (const record of records) {
+          const list = grouped.get(record.chatId)
+          if (list) list.push(record)
+          else grouped.set(record.chatId, [record])
+        }
+        return grouped
+      }
+      const [m, r, t, o] = [byChat(messages), byChat(ranges), byChat(tombstones), byChat(overlays)]
+      for (const chatId of missing) rows.fill(chatId, m.get(chatId) ?? [], r.get(chatId) ?? [], t.get(chatId) ?? [], o.get(chatId) ?? [])
+    })().finally(() => { for (const chatId of missing) loads.delete(keyOf(chatId)) })
+    for (const chatId of missing) loads.set(keyOf(chatId), reading)
+  }
+  await Promise.all([...new Set(chatIds)].flatMap(chatId => loads.get(keyOf(chatId)) ?? []))
+}
+
+/** Only the trusted-deleted finalizer retires an owner; ordinary logout just clears. */
+async function retireStoredAccount(handle: ReturnType<typeof createIndexedDbHandle>, accounts: Map<string, Promise<AccountRows>>,
+  accountId: string): Promise<void> {
+  requireId(accountId)
+  const db = await handle.get()
+  const transaction = db.transaction([...STORES, RETIRED_ACCOUNTS], 'readwrite')
+  const done = transactionDone(transaction)
+  try {
+    transaction.objectStore(RETIRED_ACCOUNTS).put({ accountId, protocolVersion: 2 })
+    for (const name of STORES) transaction.objectStore(name).delete(name === 'accounts' ? accountId : accountRange(accountId))
+  } catch (error) { transaction.abort(); await done.catch(() => undefined); throw error }
+  await done
+  accounts.delete(accountId)
+}
+
 export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { indexedDb?: IDBFactory } = {}): MessageStore & { retireAccount(accountId: string): Promise<void>; close(): void } {
   const handle = createIndexedDbHandle(() => openDatabase(indexedDb))
   const accounts = new Map<string, Promise<AccountRows>>()
   const loads = new Map<string, Promise<void>>()
 
-  function account(accountId: string): Promise<AccountRows> {
-    requireId(accountId)
-    let opened = accounts.get(accountId)
-    if (!opened) {
-      opened = (async () => {
-        const db = await handle.get()
-        const transaction = db.transaction(['access', 'accounts'], 'readonly')
-        const [access, progress] = await Promise.all([
-          requestResult(transaction.objectStore('access').getAll(accountRange(accountId))) as Promise<AccessRecord[]>,
-          requestResult(transaction.objectStore('accounts').get(accountId)) as Promise<{ through: string } | undefined>,
-        ])
-        const rows = new AccountRows(accountId)
-        for (const { accountId: _owner, ...row } of access) { rows.access.set(row.chatId, row); rows.link(row) }
-        rows.through = progress?.through ?? null
-        return rows
-      })()
-      accounts.set(accountId, opened)
-      opened.catch(() => { if (accounts.get(accountId) === opened) accounts.delete(accountId) })
-    }
-    return opened
-  }
-
-  /**
-   * Chats not read yet are read in one IndexedDB transaction. One chat reads its own rows; several (opening an account
-   * publishes every listed chat) read the account's rows once, so the request count does not grow with the chat count.
-   */
-  async function load(rows: AccountRows, chatIds: Iterable<string>): Promise<void> {
-    const keyOf = (chatId: string) => JSON.stringify([rows.accountId, chatId])
-    const missing = [...new Set(chatIds)].filter(chatId => !rows.loaded.has(chatId) && !loads.has(keyOf(chatId)))
-    if (missing.length) {
-      const reading = (async () => {
-        const db = await handle.get()
-        const transaction = db.transaction(['messages', 'ranges', 'tombstones', 'overlays'], 'readonly')
-        const one = missing.length === 1 ? missing[0] : null
-        const [messages, ranges, tombstones, overlays] = await Promise.all([
-          requestResult(one ? transaction.objectStore('messages').index('chat').getAll([rows.accountId, one])
-            : transaction.objectStore('messages').getAll(accountRange(rows.accountId))) as Promise<MessageRecord[]>,
-          requestResult(transaction.objectStore('ranges').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<RangeRecord[]>,
-          requestResult(transaction.objectStore('tombstones').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<TombstoneRecord[]>,
-          requestResult(transaction.objectStore('overlays').getAll(one ? chatRange(rows.accountId, one) : accountRange(rows.accountId))) as Promise<OverlayRecord[]>,
-        ])
-        const byChat = <T extends { chatId: string }>(records: T[]) => {
-          const grouped = new Map<string, T[]>()
-          for (const record of records) {
-            const list = grouped.get(record.chatId)
-            if (list) list.push(record)
-            else grouped.set(record.chatId, [record])
-          }
-          return grouped
-        }
-        const [m, r, t, o] = [byChat(messages), byChat(ranges), byChat(tombstones), byChat(overlays)]
-        for (const chatId of missing) rows.fill(chatId, m.get(chatId) ?? [], r.get(chatId) ?? [], t.get(chatId) ?? [], o.get(chatId) ?? [])
-      })().finally(() => { for (const chatId of missing) loads.delete(keyOf(chatId)) })
-      for (const chatId of missing) loads.set(keyOf(chatId), reading)
-    }
-    await Promise.all([...new Set(chatIds)].flatMap(chatId => loads.get(keyOf(chatId)) ?? []))
-  }
+  const account = (accountId: string) => openAccountRows(handle, accounts, accountId)
+  const load = (rows: AccountRows, chatIds: Iterable<string>) => loadAccountMessages(handle, loads, rows, chatIds)
 
   /** Runs the contract in memory, then commits its writes in one IndexedDB transaction. Any failure drops the memory copy. */
   async function run<T>(accountId: string, chatIds: (rows: AccountRows) => Iterable<string>, body: (rows: AccountRows) => T,
@@ -318,19 +338,7 @@ export function createLocalMessageStore({ indexedDb = globalThis.indexedDB }: { 
       await run(accountId, () => [], rows => operations(rows).clear(), true, true)
       accounts.delete(accountId)
     },
-    /** Only the trusted-deleted finalizer retires an owner; ordinary logout just clears. */
-    async retireAccount(accountId: string) {
-      requireId(accountId)
-      const db = await handle.get()
-      const transaction = db.transaction([...STORES, RETIRED_ACCOUNTS], 'readwrite')
-      const done = transactionDone(transaction)
-      try {
-        transaction.objectStore(RETIRED_ACCOUNTS).put({ accountId, protocolVersion: 2 })
-        for (const name of STORES) transaction.objectStore(name).delete(name === 'accounts' ? accountId : accountRange(accountId))
-      } catch (error) { transaction.abort(); await done.catch(() => undefined); throw error }
-      await done
-      accounts.delete(accountId)
-    },
+    retireAccount: (accountId) => retireStoredAccount(handle, accounts, accountId),
     close: () => handle.close(),
   }
 }

@@ -2,6 +2,7 @@ import { metadataSeparator } from '@/i18n/format'
 /** Device pages summarize grants; only Settings → Permissions enables editing. */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import type { DeviceActionSummary } from '@gugu/core/shared/deviceActions'
@@ -458,17 +459,52 @@ function ActionRow({ action, english, disabled, save }: { action: DeviceActionsA
   )
 }
 
+/** OtherDeviceActions' action list from the device's heartbeat; null when it carries none. */
+function otherDeviceActionList(device: Device) {
+  return device.capabilities?.actions?.actions ?? null
+}
+
+/** OtherDeviceActions' actions grouped by their group, in first-seen order. */
+function groupOtherDeviceActions(actions: DeviceActionSummary[] | null) {
+  const out = new Map<string, DeviceActionSummary[]>()
+  for (const a of actions ?? []) out.set(a.group, [...(out.get(a.group) ?? []), a])
+  return [...out.entries()]
+}
+
+/** One group's row in OtherDeviceActions. */
+function otherDeviceActionGroupRow(
+  group: string,
+  list: DeviceActionSummary[],
+  device: Device,
+  compact: boolean,
+  text: ReturnType<typeof useDeviceActionGroupText>,
+  t: TFunction<'settings'>,
+) {
+  const on = list.some((a) => a.available)
+  const reason = list.find((a) => !a.available)?.unavailable_reason
+  return (
+    <SettingsRow
+      key={group}
+      data-testid={`settings-device-action-other-${group}`}
+      leading={<GroupIcon group={{ id: group }} size="row" />}
+      title={text.name(group)}
+      description={compact ? undefined : text.description(group)}
+      control={!device.is_online
+        ? <Chip>{t('devices.offline')}</Chip>
+        : on
+        ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
+        : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
+    />
+  )
+}
+
 function OtherDeviceActions({ device, compact = false, machineOnline }: { device: Device; compact?: boolean; machineOnline: boolean }) {
   const { t } = useTranslation('settings')
   const text = useDeviceActionGroupText()
-  const actions = device.capabilities?.actions?.actions ?? null
+  const actions = otherDeviceActionList(device)
   // Rows kept from before carry no action list (devicesModel's snapshot): until the read lands it is not read yet, ❌ "none".
   const devices = useReplica(devicesModel, [], { read: false })
-  const groups = useMemo(() => {
-    const out = new Map<string, DeviceActionSummary[]>()
-    for (const a of actions ?? []) out.set(a.group, [...(out.get(a.group) ?? []), a])
-    return [...out.entries()]
-  }, [actions])
+  const groups = useMemo(() => groupOtherDeviceActions(actions), [actions])
   if (isPhoneDevice(device)) return <SettingsGroup><SettingsRow title={t('devices.kind.phone')} description={t('devices.phoneActions.localAgentOnly')} control={<Chip>{t(device.is_online ? 'devices.online' : 'devices.offline')}</Chip>} /></SettingsGroup>
   if (device.capabilities?.host_kind === 'server') return <SettingsNote data-testid="settings-device-actions-server">{t('devices.deviceActions.serverNone')}</SettingsNote>
   const readError = device.capabilities?.actions?.read_error
@@ -479,24 +515,7 @@ function OtherDeviceActions({ device, compact = false, machineOnline }: { device
     <>
       {!machineOnline && <SettingsNote tone="danger">{t('devices.deviceActions.otherOffline')}</SettingsNote>}
       <SettingsGroup>
-        {groups.map(([group, list]) => {
-          const on = list.some((a) => a.available)
-          const reason = list.find((a) => !a.available)?.unavailable_reason
-          return (
-            <SettingsRow
-              key={group}
-              data-testid={`settings-device-action-other-${group}`}
-              leading={<GroupIcon group={{ id: group }} size="row" />}
-              title={text.name(group)}
-              description={compact ? undefined : text.description(group)}
-              control={!device.is_online
-                ? <Chip>{t('devices.offline')}</Chip>
-                : on
-                ? <Chip tone="ok">{t('devices.deviceActions.availableNow')}</Chip>
-                : <Chip>{t(`devices.deviceActions.unavailable.${reason ?? 'not_granted'}`)}</Chip>}
-            />
-          )
-        })}
+        {groups.map(([group, list]) => otherDeviceActionGroupRow(group, list, device, compact, text, t))}
       </SettingsGroup>
     </>
   )

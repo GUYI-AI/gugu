@@ -470,7 +470,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       const db = await handle.get()
       const transaction = db.transaction([...IM_STORE_NAMES, RETIRED_ACCOUNTS], 'readonly')
       const done = transactionDone(transaction)
-      const retired = requestResult(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
+      const retired = requestResult<unknown>(transaction.objectStore(RETIRED_ACCOUNTS).get(accountId))
       const entries = await Promise.all(IM_STORE_NAMES.map(async (name) => {
         const values = await requestResult<LocalImRow[]>(transaction.objectStore(name).getAll(accountRange(accountId)))
         return [name, values] as const
@@ -479,15 +479,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       await done
       if (isRetired) return Object.fromEntries(IM_STORE_NAMES.map(name => [name, []])) as unknown as Record<ImStoreName, LocalImRow[]>
       const raw = Object.fromEntries(entries) as Record<ImStoreName, LocalImRow[]>
-      // Validate user-authored data first; never discard an invalid unsent message.
-      const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
-      // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
-      // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
-      // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
-      const dropped: DroppedRow[] = []
-      const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
-        try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
-      })])) as Record<ImStoreName, LocalImRow[]>
+      const { rows, dropped } = validatedCachedRows(raw, accountId)
       if (dropped.length === 0) return rows
       cacheLog.error({ accountId, count: dropped.length, dropped: dropped.slice(0, 20) }, 'dropped local IM rows this build rejects; rebuilding them from the account snapshot')
       return { ...rows, sync_state: rows.sync_state.filter((row) => row.key !== ACCOUNT_REVISION_CURSOR_KEY) }
@@ -525,7 +517,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
       let pending = owners.length, refused = false
       if (!pending) enqueue()
       for (const owner of owners) {
-        const check = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
+        const check: IDBRequest<unknown> = transaction.objectStore(RETIRED_ACCOUNTS).get(owner)
         check.onsuccess = () => {
           if (refused) return
           if (check.result) {
@@ -534,7 +526,7 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
           if (--pending === 0) enqueue()
         }
       }
-      await done.catch((error) => { throw enqueueError ?? error })
+      await done.catch((error: unknown) => { throw enqueueError ?? error })
     },
     async retireAccount(accountId) {
       assertId(accountId, 'accountId')
@@ -549,6 +541,19 @@ function createIndexedDbAdapter(handle: IndexedDbHandle): LocalImDbAdapter {
     },
     close: () => handle.close(),
   }
+}
+
+function validatedCachedRows(raw: Record<ImStoreName, LocalImRow[]>, accountId: string) {
+  // Validate user-authored data first; never discard an invalid unsent message.
+  const outbox = raw.outbox.map((row) => validateCurrentRow('outbox', row, accountId))
+  // @@@row-level-cache - server-derived rows are a cache: one row an older build wrote in a shape this build rejects
+  // drops that row only. Everything else stays the first frame; dropping the revision cursor makes the account snapshot
+  // rebuild the dropped rows behind it. (Discarding the whole cache emptied the list after updates until the snapshot.)
+  const dropped: DroppedRow[] = []
+  const rows = Object.fromEntries(IM_STORE_NAMES.map((name) => [name, name === 'outbox' ? outbox : raw[name].flatMap((row) => {
+    try { return [validateCurrentRow(name, row, accountId)] } catch (error) { dropped.push(droppedRow(name, row, error)); return [] }
+  })])) as Record<ImStoreName, LocalImRow[]>
+  return { rows, dropped }
 }
 
 // @@@account-key-range - every store's primary key starts with accountId (KEY_PATHS), so one account's rows are exactly
@@ -665,7 +670,7 @@ function isLegacyOutboxPayload(value: unknown): boolean {
   return isRecord(value)
     && typeof value.content === 'string'
     && typeof value.contentType === 'string'
-    && (value.toUserIds === null || (Array.isArray(value.toUserIds) && value.toUserIds.every((id) => typeof id === 'string' && id.length > 0)))
+    && (value.toUserIds === null || (Array.isArray(value.toUserIds) && value.toUserIds.every((id: unknown) => typeof id === 'string' && id.length > 0)))
     && (value.replyToMessageId === null || typeof value.replyToMessageId === 'string')
     && (value.threadRootId === null || typeof value.threadRootId === 'string')
     && typeof value.isThreadRoot === 'boolean'

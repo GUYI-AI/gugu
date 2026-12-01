@@ -6,9 +6,7 @@ import { editedConversationQueueText } from '@shared/core/sessions/conversation-
 
 /** The timeline is account-scoped. Queue writes still go through the existing ACP runtime. */
 export async function changeConversationQueue(sessionId: string, action: SessionpageQueueAction): Promise<void> {
-  if (!action || !['edit', 'delete', 'reorder', 'send-now'].includes(action.kind)) throw new Error('Unsupported queue action');
-  if (action.kind === 'reorder' ? !Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string') : typeof action.id !== 'string') throw new Error('Invalid queue action');
-  if (action.kind === 'edit' && (typeof action.text !== 'string' || action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string'))) throw new Error('Invalid queue edit');
+  assertQueueAction(action);
   const state = await readAcpSessionState(sessionId);
   if (!state) throw new Error('The session has no live queue');
   const client = await getAcpRuntimeClient();
@@ -40,4 +38,10 @@ export async function changeConversationQueue(sessionId: string, action: Session
     await requireSuccess(client.changeQueuePromptOrder({ sessionId, ids: [prompt.id, ...prompts.filter(item => item.id !== prompt.id).map(item => item.id)] }));
     if (state.isGenerating) await requireSuccess(client.cancelTurn({ sessionId }));
   }
+}
+
+function assertQueueAction(action: SessionpageQueueAction): void {
+  if (!action || !['edit', 'delete', 'reorder', 'send-now'].includes(action.kind)) throw new Error('Unsupported queue action');
+  if (action.kind === 'reorder' ? !Array.isArray(action.ids) || action.ids.some(id => typeof id !== 'string') : typeof action.id !== 'string') throw new Error('Invalid queue action');
+  if (action.kind === 'edit' && (typeof action.text !== 'string' || action.queueEdit && (typeof action.queueEdit.draftText !== 'string' || typeof action.queueEdit.originalDraftText !== 'string'))) throw new Error('Invalid queue edit');
 }

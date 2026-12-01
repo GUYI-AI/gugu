@@ -116,6 +116,33 @@ function truncateText(text: string): { text: string; truncated: boolean } {
   return { text: flat.slice(flat.length - MESSAGE_PREVIEW_TEXT_LIMIT), truncated: true };
 }
 
+function pushItemEntries(
+  item: TranscriptItem,
+  turn: TranscriptTurn,
+  lastItem: TranscriptItem | undefined,
+  activity: (item: TranscriptItem) => PreviewActivity,
+  push: (entry: MessagePreviewEntry) => void,
+): void {
+  if (item.kind === 'message' && item.role === 'user') {
+    const ids = deliveryMessageIdsOf(item.text);
+    if (ids.length === 0) push({ kind: 'prompt', id: item.id, messageId: null, ...activity(item) });
+    for (const messageId of ids) push({ kind: 'prompt', id: `${item.id}:${messageId}`, messageId, ...activity(item) });
+  } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
+    // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
+    if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
+    push({ kind: 'text', id: item.id, ...truncateText(item.text), at: item.at ?? null, ...activity(item) });
+  } else if (isToolNode(item)) {
+    push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
+  }
+}
+
+function previewNow(running: boolean, lastItem: TranscriptItem | undefined): MessagePreviewStateKey | null {
+  let now: MessagePreviewStateKey | null = null;
+  if (running && lastItem?.kind === 'thinking' && lastItem.status === 'thinking') now = 'thinking';
+  else if (running && lastItem && isToolNode(lastItem) && lastItem.status === 'running') now = stateOfTool(lastItem);
+  return now;
+}
+
 /** 按时间顺序:每条输入一个 prompt(一批投递按信封各一个),agent 原话截尾,工具只留类别;thinking 不出。 */
 export function projectMessagePreview(
   turns: readonly TranscriptTurn[],
@@ -140,26 +167,12 @@ export function projectMessagePreview(
     } : {};
     const items = [...turn.items].sort((a, b) => a.seq - b.seq);
     lastItem = items[items.length - 1];
-    for (const item of items) {
-      if (item.kind === 'message' && item.role === 'user') {
-        const ids = deliveryMessageIdsOf(item.text);
-        if (ids.length === 0) push({ kind: 'prompt', id: item.id, messageId: null, ...activity(item) });
-        for (const messageId of ids) push({ kind: 'prompt', id: `${item.id}:${messageId}`, messageId, ...activity(item) });
-      } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
-        // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
-        if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) continue;
-        push({ kind: 'text', id: item.id, ...truncateText(item.text), at: item.at ?? null, ...activity(item) });
-      } else if (isToolNode(item)) {
-        push({ kind: 'tool', id: item.id, state: stateOfTool(item), count: 1 });
-      }
-    }
+    for (const item of items) pushItemEntries(item, turn, lastItem, activity, push);
   }
 
   const last = ordered[ordered.length - 1];
   const running = last !== undefined && last.outcome === undefined;
-  let now: MessagePreviewStateKey | null = null;
-  if (running && lastItem?.kind === 'thinking' && lastItem.status === 'thinking') now = 'thinking';
-  else if (running && lastItem && isToolNode(lastItem) && lastItem.status === 'running') now = stateOfTool(lastItem);
+  const now = previewNow(running, lastItem);
 
   // 最近那条 prompt 不能被窗口挤掉:卡片先要回答「它在为谁做什么」。
   let windowed = entries.slice(-MESSAGE_PREVIEW_MAX_ENTRIES);

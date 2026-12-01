@@ -16,12 +16,7 @@ import {
   type DeviceRpcClient,
 } from '@gugu/core/cloud/devices'
 import { markLocalDevice } from './device-labels'
-import {
-  dataClient,
-  chatDb,
-  identityDb,
-  getCurrentAuthUserId
-} from './supabase'
+import { dataClient, chatDb, identityDb, getCurrentAuthUserId } from './supabase'
 import {
   parseAttachmentContent, type AttachmentKind, type AttachmentSource
 } from '@gugu/core/shared/ui/attachmentModels'
@@ -31,9 +26,7 @@ import { readDeviceDisplayIdentities, readDisplayIdentities } from './identityRe
 import type { DisplayIdentity } from './displayIdentity'
 import { i18n } from '@/i18n'
 import { platform } from '../platform'
-import {
-  normalizeGroupRole
-} from '@gugu/core/shared/enums/groupRoleModels'
+import { normalizeGroupRole } from '@gugu/core/shared/enums/groupRoleModels'
 import { DEFAULT_AGENT_TYPE, nullableAgentType } from '@gugu/core/shared/enums/agentTypeModels'
 import {
   normalizeAgentDisplayName,
@@ -67,9 +60,7 @@ import {
   loadMessageOverlays,
   type MessageOverlay,
 } from './chatMessageRevalidation'
-import {
-  uploadCanonicalGroupAvatar,
-} from './chatCanonicalStorage'
+import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
 import { readGroupMemberIdentities } from './chatGroupIdentity'
 import { requireThreadCapableChat } from './chatThreadGate'
@@ -432,7 +423,9 @@ export const chatService = {
   },
 
   async deleteMessage(messageId: string): Promise<{ chatId: string; globallyDeleted: boolean }> {
-    const { data, error } = await chatDb.rpc('delete_message', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<
+      { chat_id: string; globally_deleted: boolean } | { chat_id: string; globally_deleted: boolean }[]
+    > = await chatDb.rpc('delete_message', {
       p_message_id: messageId
     })
     if (error) throw new Error(error.message)
@@ -654,7 +647,7 @@ export const chatService = {
     joinToken: string,
     message?: string | null
   ): Promise<'joined' | 'pending'> {
-    const { data, error } = await chatDb.rpc('request_group_join', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<'joined' | 'pending'> = await chatDb.rpc('request_group_join', {
       p_public_id: publicId,
       p_join_token: joinToken,
       p_message: message?.trim() || null,
@@ -687,7 +680,13 @@ export const chatService = {
     const avatar = options.avatar?.trim() || null
 
     const specialFocus = options.specialFocus?.trim() || null
-    const { data, error } = await identityDb.rpc('create_owned_agent', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<{
+      id: string
+      gugu_number?: number | null
+      display_name: string
+      avatar: string | null
+      created_at: string | null
+    }[]> = await identityDb.rpc('create_owned_agent', {
       p_display_name: name,
       p_avatar: avatar,
       p_agent_type: agentType,
@@ -699,13 +698,7 @@ export const chatService = {
       p_special_focus: specialFocus
     })
     if (error) throw new Error(error.message)
-    const rows = (data ?? []) as {
-      id: string
-      gugu_number?: number | null
-      display_name: string
-      avatar: string | null
-      created_at: string | null
-    }[]
+    const rows = data ?? []
     const row = rows[0]
     if (!row) throw new Error('Agent was not created')
     return {
@@ -806,7 +799,7 @@ export const chatService = {
    */
   async getOrCreateDM(currentUserId: string, targetUserId: string): Promise<string> {
     if (!targetUserId || targetUserId === currentUserId) throw new Error('Invalid DM target')
-    const { data, error } = await chatDb.rpc('open_dm', {
+    const { data, error }: import('@supabase/supabase-js').PostgrestSingleResponse<string> = await chatDb.rpc('open_dm', {
       p_target_user_id: targetUserId
     })
     if (error) throw new Error(error.message)

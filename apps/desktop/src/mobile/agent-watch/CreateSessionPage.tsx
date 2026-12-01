@@ -1,6 +1,7 @@
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -32,7 +33,7 @@ import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
 import { creationSkillInput } from '../../components/session-watch/create-skill-draft'
 import { useMachineLabel } from '../../components/session-watch/useMachineLabel'
 import { visibleMachines } from '../../components/session-watch/machine-list'
-import { accountProjects, createMachines, runCandidates } from '../../components/session-watch/create-target'
+import { accountProjects, createMachines, runCandidates, type CreateMachine, type CreateProject } from '../../components/session-watch/create-target'
 import { accountProjectsStore } from '@/session/renderer/features/projects/stores/account-projects-store'
 import { CreateTarget, type CreationConfiguration } from '../../components/session-watch/CreateTarget'
 import { PhoneHostSetupEntry } from '../../components/session-watch/PhoneHostSetupEntry'
@@ -119,43 +120,110 @@ function CreateSessionForm({ taskGroup = null, onBack, onCreated }: CreateSessio
   const { devices: hosts, phones } = useDevicesStore()
   const cloudComputer = useCloudComputer()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
-  const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
-  // 账号上的项目(accountProjectsStore,桌面项目选择器同一份)。
-  const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
-  const projects = useMemo(() => accountProjects(accountList, devices, cloudSnapshotOf(cloudComputer)?.deviceId ?? null), [accountList, devices, cloudComputer])
+  const { machines, projects } = useCreationChoices(hosts, phones, isHome, cloudComputer)
   // 默认不选项目(桌面 New task 同:`No project · 默认机器`)。
   const [projectKey, setProjectKey] = useState<string | null>(null)
   const project = projects.find((one) => one.chatId === projectKey) ?? null
   const rows = useMemo(() => createMachines(project, machines), [project, machines])
   const runKey = project?.chatId ?? ''
   const { machine: machineId, pick } = useProjectRunMachine(runKey, runCandidates(rows, project), project?.chatId)
+  const { draftKey, submittedDeviceId } = readCreationTarget(ownerId, taskGroup)
+  const projectTask = usePhoneProjectTaskFolder(taskGroup?.chatId)
+  const machine = selectedCreationMachine(projectTask, rows, submittedDeviceId, machineId)
+  const editingMachine = useEditingMachine(ownerId, machine, submittedDeviceId)
+  const targetMachines = projectTask ? (machine ? [machine] : []) : rows
+  const target = (busy: boolean, configuration?: CreationConfiguration) => renderCreationTarget(
+    { projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectTask }, busy, configuration,
+  )
+
+  if (!editingMachine) return renderCreateWithoutMachine(inSheet, target, projectTask, onBack, t)
+  return renderCreateWithMachine({
+    ownerId, editingMachine, machine, project, projectTask, draftKey, target, taskGroup, onBack, onCreated,
+  })
+}
+
+function useCreationChoices(
+  hosts: readonly Device[], phones: readonly Device[] | undefined, isHome: ReturnType<typeof useMachineLabel>['isHome'],
+  cloudComputer: ReturnType<typeof useCloudComputer>,
+) {
+  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
+  // 账号上的项目(accountProjectsStore,桌面项目选择器同一份)。
+  const accountList = useSyncExternalStore(accountProjectsStore.subscribe, () => accountProjectsStore.projects)
+  const projects = useMemo(() => accountProjects(accountList, devices, cloudSnapshotOf(cloudComputer)?.deviceId ?? null), [accountList, devices, cloudComputer])
+  return { machines, projects }
+}
+
+function readCreationTarget(ownerId: string | null, taskGroup: TaskGroup | null) {
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, taskGroup?.chatId) : null
   const submittedDeviceId = draftKey ? readAttachmentCreationDevice(draftKey) : null
-  const projectTask = usePhoneProjectTaskFolder(taskGroup?.chatId)
-  const machine = projectTask ? projectTask.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
-  const previousMachine = useRef<typeof machine>(undefined)
+  return { draftKey, submittedDeviceId }
+}
+
+type PhoneProjectTask = ReturnType<typeof usePhoneProjectTaskFolder>
+
+function selectedCreationMachine(
+  projectTask: PhoneProjectTask, rows: CreateMachine[], submittedDeviceId: string | null,
+  machineId: ReturnType<typeof useProjectRunMachine>['machine'],
+) {
+  return projectTask ? projectTask.machine : rows.find(row => row.device.device_id === (submittedDeviceId ?? machineId))
+}
+
+function useEditingMachine(ownerId: string | null, machine: CreateMachine | undefined, submittedDeviceId: string | null) {
+  const previousMachine = useRef<CreateMachine | undefined>(undefined)
   const previousOwner = useRef(ownerId)
   if (previousOwner.current !== ownerId) { previousOwner.current = ownerId; previousMachine.current = undefined }
   if (machine) previousMachine.current = machine
-  const editingMachine = machine ?? (submittedDeviceId && previousMachine.current?.device.device_id !== submittedDeviceId ? undefined : previousMachine.current)
-  const targetMachines = projectTask ? (machine ? [machine] : []) : rows
-  const target = (busy: boolean, configuration?: CreationConfiguration) => (
+  return machine ?? (submittedDeviceId && previousMachine.current?.device.device_id !== submittedDeviceId ? undefined : previousMachine.current)
+}
+
+function renderCreationTarget({
+  projects, project, setProjectKey, targetMachines, machine, pick, machineLabel, ownerId, taskGroup, projectTask,
+}: {
+  projects: CreateProject[]
+  project: CreateProject | null
+  setProjectKey: (key: string | null) => void
+  targetMachines: CreateMachine[]
+  machine: CreateMachine | undefined
+  pick: ReturnType<typeof useProjectRunMachine>['pick']
+  machineLabel: ReturnType<typeof useMachineLabel>['label']
+  ownerId: string | null
+  taskGroup: TaskGroup | null
+  projectTask: PhoneProjectTask
+}, busy: boolean, configuration?: CreationConfiguration) {
+  return (
     <CreateTarget projects={projects} project={project} onProject={setProjectKey} machines={targetMachines} machine={machine} onMachine={pick} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${taskGroup?.chatId ?? ''}`}
       busy={busy} configuration={configuration} projectTask={projectTask?.control} scopeChatId={taskGroup?.chatId ?? project?.chatId ?? null} />
   )
+}
 
-  if (!editingMachine) {
-    if (inSheet) return <div className="gg-aw gg-phone-group-agent-form">
-      {target(false)}{projectTask ? projectTask.overlay : <PhoneHostSetupEntry />}
-    </div>
-    return (
-      <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
-        <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
-      </AgentWatchScreen>
-    )
-  }
+function renderCreateWithoutMachine(
+  inSheet: boolean, target: (busy: boolean) => ReactNode,
+  projectTask: PhoneProjectTask, onBack: CreateSessionPageProps['onBack'], t: TFunction<'main'>,
+) {
+  if (inSheet) return <div className="gg-aw gg-phone-group-agent-form">
+    {target(false)}{projectTask ? projectTask.overlay : <PhoneHostSetupEntry />}
+  </div>
+  return (
+    <AgentWatchScreen title={t('agentWatch.create.title')} onBack={onBack} testId="agent-watch-create-page">
+      <div className="gg-aw">{target(false)}<PhoneHostSetupEntry /></div>
+    </AgentWatchScreen>
+  )
+}
+
+function renderCreateWithMachine({
+  ownerId, editingMachine, machine, project, projectTask, draftKey, target, taskGroup, onBack, onCreated,
+}: CreateSessionPageProps & {
+  ownerId: string | null
+  editingMachine: CreateMachine
+  machine: CreateMachine | undefined
+  project: CreateProject | null
+  projectTask: PhoneProjectTask
+  draftKey: string | null
+  target: (busy: boolean, configuration?: CreationConfiguration) => ReactNode
+  taskGroup: TaskGroup | null
+}) {
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}

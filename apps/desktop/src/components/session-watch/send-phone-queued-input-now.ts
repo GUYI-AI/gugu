@@ -26,7 +26,7 @@ export async function sendPhoneQueuedInputNow(target: ConversationQueueTarget, t
 async function prioritizeHostedInput(target: ConversationQueueTarget, id: string, client: SessionpageTimelineClient, current: () => boolean): Promise<void> {
   let resolve!: () => void, reject!: (error: unknown) => void
   const done = new Promise<void>((yes, no) => { resolve = yes; reject = no })
-  const outcome = withSessionInputDeadline(done).then(() => ({ ok: true as const }), error => ({ ok: false as const, error }))
+  const outcome = withSessionInputDeadline(done).then(() => ({ ok: true as const }), (error: unknown) => ({ ok: false as const, error }))
   let closed = false, checking = false, again = false, finished = false
   const finish = () => { finished = true; resolve() }
   const hasEcho = (snapshot: Awaited<ReturnType<SessionpageTimelineClient['fetchSnapshot']>>) => snapshot.turns.some(turn =>
