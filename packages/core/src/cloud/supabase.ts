@@ -11,7 +11,7 @@ export interface GuguSupabaseStorage {
   removeItem(key: string): void | Promise<void>
 }
 
-interface GuguSupabaseClientOptions {
+export interface GuguSupabaseClientOptions {
   // @@@access-token-client — 提供后该 client 不再拥有自己的 GoTrue 会话:每个请求经回调取
   // Bearer(supabase-js 原生 accessToken 选项;误用其 .auth 会响亮抛错)。适合 schema 查询
   // client 跟随主 client 的令牌——彻底免去 setSession 同步(其内部强制远程 /auth/v1/user 来回)。
