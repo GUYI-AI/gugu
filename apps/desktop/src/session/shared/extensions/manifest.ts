@@ -5,6 +5,7 @@ import { EXTENSION_API_VERSION, EXTENSION_ASSISTANT_RULES_API_VERSION, EXTENSION
 import { networkHostAllowed } from './network-host';
 import { APP_PLATFORMS } from './app-platforms';
 import { claimTakes } from './file-openers';
+import { withoutRetiredWords } from './retired-words';
 import { INSTRUCTIONS_MAX_CHARS, SUBTITLE_MAX_CHARS } from './app-listing';
 import { BINDING_ACTION_API_VERSION, BINDING_ACTION_CAPABILITY, BINDING_NAME, CONVERSATION_BINDING_ACTIONS, CONVERSATION_SURFACE_HEADER_API_VERSION, CONVERSATION_SURFACE_HEADERS, CONVERSATION_SURFACE_PLACEMENTS } from './unread-binding';
 import { PHONE_BINDING_API_VERSION } from './phone-binding';
@@ -1027,7 +1028,8 @@ export function safeParseExtensionManifest(
   // promised to keep, so listing each field it lacks would read as a list of fixes instead of the one thing to do.
   const declared = (raw as { apiVersion?: unknown } | null)?.apiVersion;
   if (typeof declared === 'number' && declared < EXTENSION_API_VERSION_MIN_SUPPORTED) return { ok: false, issues: [`apiVersion: ${olderInterface(declared)}`] };
-  const result = extensionManifestSchema.safeParse(raw);
+  // Words the host retired are dropped first (retired-words.ts): an installed App that still declares one keeps parsing.
+  const result = extensionManifestSchema.safeParse(withoutRetiredWords(raw));
   if (result.success) return { ok: true, manifest: result.data };
   return { ok: false, issues: formatIssues(result.error) };
 }
