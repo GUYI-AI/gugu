@@ -126,7 +126,7 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/identityFace.ts",
+    "file": "apps/desktop/src/lib/account/identityFace.ts",
     "count": 1
   },
   {
@@ -146,12 +146,12 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeChannel.ts",
+    "file": "apps/desktop/src/lib/account/realtimeChannel.ts",
     "count": 8
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/src/lib/realtimeSessionManager.ts",
+    "file": "apps/desktop/src/lib/account/realtimeSessionManager.ts",
     "count": 1
   },
   {
