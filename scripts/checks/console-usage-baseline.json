@@ -27,7 +27,7 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/electron/main.ts",
-    "count": 23
+    "count": 19
   },
   {
     "rule": "console-member",
@@ -58,6 +58,11 @@
     "rule": "console-member",
     "file": "apps/desktop/electron/sessionpage/sessionpage-agent-reaper.ts",
     "count": 1
+  },
+  {
+    "rule": "console-member",
+    "file": "apps/desktop/electron/update-host.ts",
+    "count": 4
   },
   {
     "rule": "console-member",
