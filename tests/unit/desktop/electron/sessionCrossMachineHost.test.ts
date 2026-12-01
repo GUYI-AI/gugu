@@ -35,13 +35,20 @@ function install() {
     ensureSessionpageSessionReady, createLogger: () => ({ error }), CrossMachineError, AbortController,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
-  const start = source.indexOf('    // 别的机器交过来的 session 动作')
+  const start = source.indexOf('    installCrossMachineSessionHost({')
   const end = source.indexOf('    // 触发②', start)
   if (start < 0 || end < 0) throw new Error('Missing cross-machine session host wiring')
   const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  runInNewContext(outputText, globals)
+  const helper = readFileSync(new URL('../../../../apps/desktop/electron/cross-machine-host.ts', import.meta.url), 'utf8')
+  const { outputText: helperJs } = ts.transpileModule(helper, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const installCrossMachineSessionHost = runInNewContext(`${helperJs}\nexports.installCrossMachineSessionHost`, {
+    exports: {}, require: () => globals, AbortController,
+  })
+  runInNewContext(outputText, { ...globals, installCrossMachineSessionHost })
   return { ...globals, getAuth, auth, remote, error }
 }
 

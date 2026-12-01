@@ -10,7 +10,10 @@ import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
-import { createCrossMachineSessions, type CrossMachineSessions } from './cross-machine-sessions'
+import { createCrossMachineSessions, CrossMachineError, type CrossMachineSessions } from './cross-machine-sessions'
+import { appInstallFrom } from './device-action-results'
+import { readSessionpageOpenTarget } from './sessionpage/sessionpage-agent-mapping'
+import type { LocalSessionPeer } from './sessionpage/emdash-agent-registry'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 
@@ -178,4 +181,60 @@ export function sharedCrossMachineSessions(deps: CrossMachineDeps): CrossMachine
       return outcome === 'online'
     },
   }))
+}
+
+interface CrossMachineSessionHostDeps {
+  emdash: EmdashBridgeModule
+  desktopAuthProvider: () => RuntimeAuthProvider
+  crossMachine: () => CrossMachineSessions
+  localSessionPeers: (bridge: EmdashBridgeModule, auth: RuntimeAuth, sessionId?: string) => Promise<LocalSessionPeer[]>
+  ensureSessionpageSessionReady: (sessionId: string, trigger: string) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
+}
+
+export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
+  const { emdash, desktopAuthProvider, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
+  // 别的机器交过来的 session 动作:名录在宿主这一侧,其余交给会话页编排 —— 都与本机工具同一份实现。
+  emdash.setAgentSessionHost(async (name, caller, action) => {
+    const auth = await desktopAuthProvider().getAuth().catch(() => null)
+    if (!auth?.accessToken || !auth.userId) throw new CrossMachineError('host_not_signed_in', 'that machine is not signed in to 咕咕')
+    const signal = new AbortController().signal
+    return crossMachine().answer(name, caller, action, {
+      peers: (sessionId) => localSessionPeers(emdash, auth, sessionId),
+      // app_install { device } from another machine: installed here the way a card's package is — fetched and checked
+      // here (L4 10-02); the same dispatcher as this machine's app_*. D-31: that machine asks the person, as its agent's
+      // approval — `consent` says hand back the ask, or install the bytes they agreed to.
+      // #7290 A folder of the owner's from that machine comes over this channel part by part, then installs as a folder;
+      // a card by its message.
+      run: (caller, action) => action.action === 'app_manage'
+        ? emdash.runEmdashExtensionAction({ ...action, action: 'manage', consent: action.consent ?? { kind: 'return' } })
+        : action.action === 'app_install'
+          ? emdash.runEmdashExtensionAction(appInstallFrom(caller.deviceId, action))
+          : emdash.runRemoteSessionAction(caller, action as never, signal),
+      app: (caller, action) => emdash.answerAppMessage(caller, action),
+      appSpawn: (caller, action) => emdash.spawnAgentForExtension({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
+      appCall: (caller, action) => emdash.answerAppCall(caller, action),
+    })
+  })
+  // 归档「连同子会话」跨机器(owner 2026-10-01「一起收」):人点的与 agent 的同一个动作,都经这里到别的机器。
+  emdash.setOtherMachines({
+    devices: () => crossMachine().devices(),
+    isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
+    appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
+    sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
+    sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),
+    archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
+    appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
+    appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+  })
+  // 打开会话只有一条路(gugu-links.openLink):agent 的会话先看本机映射,再到它所在的机器上找;本机会话打开前先做平台恢复。
+  emdash.setSessionOpening({
+    agentSession: async (agentId, deviceId) => {
+      const here = await readSessionpageOpenTarget(agentId)
+      return here ? { sessionId: here.sessionId } : crossMachine().sessionOfAgent(agentId, deviceId)
+    },
+    ensureReady: async (sessionId) => {
+      const ready = await ensureSessionpageSessionReady(sessionId, 'sessionpage-open')
+      if (ready.status === 'failed') createLogger('sessionpage/platform').error({ sessionId, error: ready.error }, 'sessionpage-open platform recovery failed')
+    },
+  })
 }
