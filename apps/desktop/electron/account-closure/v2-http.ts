@@ -1,5 +1,5 @@
 import { egress, type Egress } from '@gugu/core/shared/egress'
-import { isAccountClosureV2ErrorCode, type AccountClosureV2ErrorCode, type AccountClosureV2Policy, type AccountClosureV2ServerState } from '../../src/platform/accountClosureV2'
+import { isAccountClosureV2ErrorCode, type AccountClosureV2ErrorCode, type AccountClosureV2Policy, type AccountClosureV2ServerState } from '../../shared/account-closure-v2'
 
 export interface ClosureV2Auth { ownerId: string; sessionId: string; accessToken: string }
 export interface ClosureV2Binding {

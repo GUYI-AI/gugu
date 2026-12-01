@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { registerDesktopClosureAgentResumeIpc, registerDesktopClosureV2Ipc } from '../../../../apps/desktop/electron/account-closure/v2-ipc'
-import type { AccountClosureV2Native } from '../../../../apps/desktop/src/platform/accountClosureV2'
+import type { AccountClosureV2Native } from '../../../../apps/desktop/shared/account-closure-v2'
 import { resumeDesktopAgentsAfterAccountClosure } from '../../../../apps/desktop/src/platform/desktopAccountClosureV2'
 const handle={localOperationId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',nativeGeneration:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',localRevision:3}
 function fixture() {

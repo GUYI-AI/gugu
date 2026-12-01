@@ -13,7 +13,7 @@ import {
   type DeviceActionsGroupView,
   type DeviceActionsRecentCall,
   type DeviceActionsState,
-} from '../../lib/deviceActionsIpc'
+} from '../../../shared/device-actions-ipc'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { platform } from '../../platform'
 import { messageForUser } from '../../lib/userFacingError'

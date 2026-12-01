@@ -21,7 +21,7 @@ import {
   SERVER_SSH_MACHINES_CHANNELS,
   type SshMachineSummary,
   type SshSignInState,
-} from '../../src/lib/serverSshMachines'
+} from '../../shared/server-ssh-machines'
 import type { DirectTerminalResolver } from '../session/main/core/pty/direct-terminal/controller'
 import type { DirectTerminalAskpass } from '../session/main/core/pty/direct-terminal/ssh-connect'
 import {

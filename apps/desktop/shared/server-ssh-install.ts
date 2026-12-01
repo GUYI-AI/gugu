@@ -4,7 +4,7 @@
 // 回答 SSH 的提问(密码 / 密钥口令 / 验证码 / 新主机指纹)。状态每变一次主进程推一份**完整快照**,渲染层不做增量合并。
 
 import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
-import type { SshKeyInstallOutcome, SshPrompt } from '../session/shared/ssh-prompt'
+import type { SshKeyInstallOutcome, SshPrompt } from '../src/session/shared/ssh-prompt'
 
 export const SERVER_SSH_INSTALL_CHANNELS = {
   /** 一行安装命令(连不上 SSH 的机器照旧用它),按桌面自己的通道拼好(invoke)。 */

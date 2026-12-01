@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AccountClosureV2Confirmation, AccountClosureV2Handle, AccountClosureV2Native, AccountClosureV2Snapshot } from '../../src/platform/accountClosureV2'
+import type { AccountClosureV2Confirmation, AccountClosureV2Handle, AccountClosureV2Native, AccountClosureV2Snapshot } from '../../shared/account-closure-v2'
 import type { createClosureOperationRecords, ClosureOperationRecord } from './operation-record'
 import type { createDesktopClosureService } from './service'
 import { ClosureV2HttpFailure, isMatchingClosureRejection, type ClosureV2Auth, type ClosureV2Binding, type ClosureV2Reply, type ClosureV2Route, type createClosureV2Http } from './v2-http'

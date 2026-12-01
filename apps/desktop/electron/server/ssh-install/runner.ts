@@ -18,8 +18,8 @@ import type {
   ServerSshInstallPrompt,
   ServerSshInstallState,
   ServerSshInstallStepId,
-} from '../../../src/lib/serverSshInstall'
-import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../src/lib/serverSshInstall'
+} from '../../../shared/server-ssh-install'
+import { SERVER_SSH_INSTALL_LOG_LINES, SERVER_SSH_INSTALL_STEPS } from '../../../shared/server-ssh-install'
 import type { DesktopPackage } from './desktop-download'
 import { existingIdentityScript, parseExistingIdentity, safeSshText, sshAccountLabel, type ExistingDeviceLookup } from './existing-account'
 import {

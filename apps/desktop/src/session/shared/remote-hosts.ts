@@ -6,7 +6,7 @@
 // 契约只在这一份(两个 bundle 都从 session/shared 取),❌ 两侧各写一份结构副本。
 //
 // 会话本身走那台机器的整套会话页宿主(`openSessionHost`,一套工作台),与本机同一套界面。
-import type { SshLinkState } from '../../lib/sshLink';
+import type { SshLinkState } from '../../../shared/ssh-link';
 import type { DeviceSessionSummary } from '@gugu/core/shared/types/chat';
 import type { ServerMachineNotice } from '@gugu/core/cloud/serverMachineHealth';
 import type { CloudComputerPresence, DeviceServerUpdate } from '@gugu/core/shared/types/deviceHost';
@@ -38,7 +38,7 @@ export type RemoteHostDevice = {
   directTerminal: boolean;
   /**
    * 远程隧道此刻怎样(只在这台电脑没有它的 SSH 映射、而它在线时报):connecting = 正在连;off = 那台机器没开远程隧道
-   * (咕咕 server 太旧 / 没配中转 / 不是咕咕 server);其余 = 连不上的原因(见 src/lib/tunnelMachines.ts)。
+   * (咕咕 server 太旧 / 没配中转 / 不是咕咕 server);其余 = 连不上的原因(见 apps/desktop/shared/tunnel-machines.ts)。
    * 连通了 / 远程 SSH 的机器 / 手机上 = 缺席。
    */
   tunnel?: 'connecting' | 'off' | 'unsupported' | 'relayDown' | 'visitorFailed' | 'sshFailed' | 'linkRefused' | 'local' | 'unreachable';

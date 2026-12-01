@@ -4,7 +4,7 @@
 // 连通了的机器与远程 SSH 的机器同一套:设备连接、终端、浏览器、端口。
 
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { RemoteHostDevice } from '../session/shared/remote-hosts'
+import type { RemoteHostDevice } from '../src/session/shared/remote-hosts'
 
 export const TUNNEL_MACHINES_CHANNELS = {
   /** 此刻要连的那些机器(invoke,TunnelWant[]):在线、中转通着、这台电脑没有它的 SSH 映射。不在单子上的收掉。 */

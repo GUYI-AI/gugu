@@ -7,7 +7,7 @@
 // 「设置 → 设备」另要三件事:每行写明「经 SSH:alice@host」并能复制地址(describe)、移除时把这条映射一并
 // 忘掉(forget)、以及「从这台机器上卸载咕咕 server」(uninstall*,经同一条 SSH 连过去停服务、删安装)。
 
-import type { ServerSshInstallFailureReason, ServerSshInstallPrompt } from './serverSshInstall'
+import type { ServerSshInstallFailureReason, ServerSshInstallPrompt } from './server-ssh-install'
 
 export const SERVER_SSH_MACHINES_CHANNELS = {
   /** 这台桌面上用 SSH 装上的机器(设备 id + 给人看的地址;invoke,回 SshMachineSummary[])。渲染层只读这一份。 */

@@ -9,7 +9,7 @@ export {
   type LocalePreference,
   type LocaleSnapshot,
   type SupportedLocale,
-} from './locale'
+} from '../../shared/locale'
 export {
   formatDate, formatNumber, formatRelativeTime, metadataSeparator,
   type FormatRelativeTimeOptions,
