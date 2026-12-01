@@ -646,18 +646,8 @@ export class SessionLife {
       throw error;
     }
     entry.life = life;
-    // Logged only after the commit accepted them: a stale event's effects never reach the log.
-    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
-    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
-      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
-    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
-      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
-      entry.attempt += 1;
-      if (this.account === null) throw new Error('Session start has no account owner');
-      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
-    } else if (effects.some(effect => effect.e === 'dispatch')) {
-      entry.reconfigured = false;
-    }
+    this.logCommitted(sessionId, event, previous, life, committed);
+    this.leaseRun(sessionId, entry, event, life, oldRun, effects);
     for (const effect of effects) if (effect.e === 'abort') oldRun?.abort.abort();
     if (life.kind !== previous.kind || (life.kind === 'starting' && previous.kind === 'starting' && life.progress.at !== previous.progress.at)) {
       entry.since = this.ports.now();
@@ -670,27 +660,30 @@ export class SessionLife {
       this.ports.removed(sessionId);
       // The internal sealed archived result of delete is never a published projection; its IO still runs below.
     } else if (previous !== life || effects.length) this.publish(sessionId, entry);
+    this.queueEffects(sessionId, entry, effects, committed, oldRun, removed);
+  }
+
+  private logCommitted(sessionId: string, event: Event, previous: Life, life: Life, committed: readonly Effect[]): void {
+    // Logged only after the commit accepted them: a stale event's effects never reach the log.
+    for (const effect of committed) if (effect.e === 'write-receipt') this.logReceipt(sessionId, effect.seq, effect.receipt);
+    if (life.kind !== previous.kind) this.ports.logger.info('session-life: transition', { sessionId, event: event.k, before: previous.kind, after: life.kind,
+      ...(event.k === 'exit' ? { exit: event.exit } : {}), ...(life.kind === 'failed' ? { cause: life.hold.cause } : {}) });
+  }
+
+  private leaseRun(sessionId: string, entry: Entry, event: Event, life: Life, oldRun: Run | null, effects: readonly Effect[]): void {
+    if (life.kind === 'starting' && (!oldRun || !same(life.gen, oldRun.gen))) {
+      entry.reconfigured = event.k === 'start' && event.origin === 'reconfigure';
+      entry.attempt += 1;
+      if (this.account === null) throw new Error('Session start has no account owner');
+      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
+    } else if (effects.some(effect => effect.e === 'dispatch')) {
+      entry.reconfigured = false;
+    }
+  }
+
+  private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(async () => {
-      for (const effect of effects) {
-        const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
-        try {
-          await this.effect(sessionId, entry, owner, effect);
-        } catch (error) {
-          // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
-          // loudly and step a fault for the session's current run. The chain itself stays resolved.
-          this.ports.failed(sessionId, error);
-          if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
-          const life = entry.life;
-          const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
-          try {
-            this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
-              unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
-          } catch (faultError) { this.ports.failed(sessionId, faultError); }
-          return;
-        }
-      }
-    }).catch(error => { this.ports.failed(sessionId, error); });
+    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch(error => { this.ports.failed(sessionId, error); });
     entry.effects = current;
     if (removed) {
       this.draining.set(sessionId, current);
@@ -705,6 +698,27 @@ export class SessionLife {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
     }).catch(error => this.ports.failed(sessionId, error));
+  }
+
+  private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
+    for (const effect of effects) {
+      const owner = 'gen' in effect && effect.gen !== null && oldRun && same(effect.gen, oldRun.gen) ? oldRun : run;
+      try {
+        await this.effect(sessionId, entry, owner, effect);
+      } catch (error) {
+        // @@@effect-fault (v3.1 #9) - the rest of this batch no longer has its preconditions: stop here, report
+        // loudly and step a fault for the session's current run. The chain itself stays resolved.
+        this.ports.failed(sessionId, error);
+        if (this.entries.get(sessionId) !== entry) return; // removed by delete: nothing left to step
+        const life = entry.life;
+        const run = life.kind === 'starting' || life.kind === 'ready' || life.kind === 'stopping' ? life.gen : null;
+        try {
+          this.send(sessionId, { k: 'fault', run, cause: toSerializedError(error),
+            unreleased: effect.e === 'teardown' ? { gen: effect.gen, have: effect.have } : null });
+        } catch (faultError) { this.ports.failed(sessionId, faultError); }
+        return;
+      }
+    }
   }
 
   private async effect(sessionId: string, entry: Entry, run: Run | null, effect: Effect): Promise<void> {
