@@ -351,9 +351,9 @@ export async function runClaimedMember(
 
 // ── durable resume RECORD (persisted BEFORE the first RPC; fail-loud on write failure) ──────────────────
 // The client mints operation + provision ids up front, so the resume pointer must carry the FULL replay
-// intent — a bare operation id is useless because a fresh provisionSingleAgent call would mint DIFFERENT ids.
+// intent — a bare operation id is useless because a fresh start would mint DIFFERENT ids.
 // Persisted per-owner (no cross-account global key), re-driven by resumeSingleAgent replaying start with the
-// SAME ids + blueprint (idempotent → never a second operation). DB findResumableOperations() is the
+// SAME ids + blueprint (idempotent → never a second operation). The DB operation row is the
 // authoritative POST-start rediscovery, NOT a substitute for this pre-ack record (pre-ack has no DB row yet).
 // ── client-only versioned source fingerprint (change-detection ONLY; SQL NEVER trusts it) ───────────────
 // ONE deterministic serialization reused for the initial resume record AND resume-time reread comparison, so a
@@ -814,21 +814,10 @@ const defaultReadHistory = async (): Promise<AgentHistoryImportInput | null> => 
 
 interface SingleProvisionDeps extends ProvisionRuntimeDeps {
   resumeStore?: ProvisionResumeStore
-  newId?: () => string
   getOwnerUserId?: () => Promise<string>
-  // Publish the durable identity immediately after remember(). The UI uses this exact record for every retry,
-  // including errors thrown before start returns a row.
-  onAttemptRecorded?: (record: ProvisionResumeRecord) => void
   // Emitted only after start_agent_provision_operation returns its durable row. Before this fence, a local record
   // is resumable but is not a valid destructive-cancel handle.
   onOperationAcknowledged?: (record: ProvisionResumeRecord) => void
-  // raw cloud memory bytes for THIS member (keyed by source) — passed SEPARATELY to start (p_memory_content).
-  memoryContent?: AgentMemoryContentInput
-  // transcript payload for the required history-import stage + its durable source reference (for resume re-read).
-  historyPayload?: AgentHistoryImportInput
-  historySource?: { filePath: string; source: string; sessionId?: string }
-  // online fast-fail before remember/start; injectable for tests (default = listDevices-derived is_online).
-  ensureDeviceOnline?: (deviceId: string) => Promise<void>
   // versioned client-only fingerprint fn (default clientSourceDigest) — reused for record + resume compare.
   computeSourceDigest?: (payload: unknown) => Promise<string>
   // resume-time local source readers (return null when the source is missing).

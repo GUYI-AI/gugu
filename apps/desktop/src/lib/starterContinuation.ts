@@ -187,7 +187,7 @@ export async function landPendingStarters(
     let groupChatId = record.groupChatId
     if (!groupChatId) {
       // Narrow durable reconciliation, not a second provision state machine. This closes the crash window where
-      // finalize committed but the caller died before bindStarterGroup/finishTeam returned.
+      // finalize committed but the caller died before binding the group.
       const operation = await getOperation(record.operationId)
       if (!isCurrent()) return landed
       if (!operation) {

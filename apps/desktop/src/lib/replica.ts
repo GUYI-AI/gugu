@@ -81,7 +81,7 @@ type Definition<A extends unknown[], V> = {
    * model declares its limits (@@@client-state-model, persistence): an entry larger than `maxBytes` is not kept (it is
    * unknown on the next start), and only the newest `maxEntries` keys of this model are kept. A refused write is said
    * (console error and a diagnostics counter), ❌ swallowed. The two snapshot blocks (account, device) stay within
-   * SNAPSHOT_BUDGET_BYTES summed over their models' limits (a test checks it).
+   * the sum of their models' limits.
    * `kept`: the part of a value the snapshot holds, when the first frame needs less than a read brings (a value whose size
    * grows with what the account has would otherwise outgrow `maxBytes` and leave the first frame empty). What it leaves
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
