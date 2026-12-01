@@ -28,6 +28,13 @@ export type SettlementQuestion = {
  */
 export type QuestionAnswer = { selected: readonly string[]; other?: string; skipped?: true };
 
+function unskippedAnswerError(question: SettlementQuestion, answer: QuestionAnswer): string | null {
+  if (new Set(answer.selected).size !== answer.selected.length) return '答案包含重复的选项'
+  if (!question.multiSelect && answer.selected.length > 1) return '单选题只能选择一项'
+  if (!question.multiSelect && !answer.selected.length && !answer.other?.trim()) return '请回答每一道题'
+  return null
+}
+
 /** Validate against this exact question generation before either a native or host answer is committed. */
 export function questionAnswerError(questions: readonly SettlementQuestion[], answers: readonly QuestionAnswer[]): string | null {
   if (answers.length !== questions.length) return '答案份数与题目不一致'
@@ -40,9 +47,8 @@ export function questionAnswerError(questions: readonly SettlementQuestion[], an
       if (answer.selected.length || answer.other?.trim()) return '跳过的题目不能包含答案'
       continue
     }
-    if (new Set(answer.selected).size !== answer.selected.length) return '答案包含重复的选项'
-    if (!question.multiSelect && answer.selected.length > 1) return '单选题只能选择一项'
-    if (!question.multiSelect && !answer.selected.length && !answer.other?.trim()) return '请回答每一道题'
+    const error = unskippedAnswerError(question, answer)
+    if (error !== null) return error
   }
   return null
 }
