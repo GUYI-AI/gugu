@@ -180,7 +180,7 @@ import {
 } from './sessionpage/host-api/session-state'
 import { MESSAGE_PREVIEW_EVENT } from '@gugu/session-core/session-record/message-preview'
 import { createDeviceLinkHost } from './server/device-link-host'
-import { desktopServerChannel } from './server/server-names'
+import './server/server-names' // load order only: used by ./ssh-machines-host
 import { serverDeviceLabel } from '@gugu/core/cloud/serverConnectVia'
 import {
   noteTunnelActivity,
@@ -192,12 +192,12 @@ import {
 } from '@gugu/core/cloud/remoteTunnel'
 import { startTunnelEndpoint, type TunnelEndpoint } from './server/tunnel-endpoint'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
-import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
-import { TUNNEL_MACHINES_CHANNELS, type TunnelWant } from '../shared/tunnel-machines'
+import './server/tunnel-machines' // load order only: used by ./ssh-machines-host
+import type { TunnelMachines } from './server/tunnel-machines'
+import '../shared/tunnel-machines' // load order only: used by ./ssh-machines-host
 import { machineDisplayName } from '@gugu/core/device/machineDisplayName'
 import {
   createDeviceRuntimeHostLoop,
-  readDeviceRuntimeOwner,
   stopRuntimeHostWithTimeout,
   runtimeAuthFromSupabaseTokens,
   clearHumanAuthSession,
@@ -495,9 +495,10 @@ import { killAccountTmuxServer, SESSION_FILE } from './server/server-layout'
 import { EXIT_CONFIG, EXIT_RESTART, EXIT_SIGNED_OUT, isSingleServerRun } from './server/server-exit'
 import { singleServerUpdater, serverUpdateRpcHandlers, callServerUpdate } from './server/server-updater'
 import { markStopped } from './server/server-keeper'
-import { registerServerSshInstallIpc } from './server/ssh-install/ipc'
-import { registerServerSshUninstallIpc } from './server/ssh-uninstall-ipc'
-import { registerSshLinkIpc } from './server/ssh-link-ipc'
+import './server/ssh-install/ipc' // load order only: used by ./ssh-machines-host
+import './server/ssh-uninstall-ipc' // load order only: used by ./ssh-machines-host
+import './server/ssh-link-ipc' // load order only: used by ./ssh-machines-host
+import type { registerSshLinkIpc } from './server/ssh-link-ipc'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import type { DeviceRpcHandlers } from '@gugu/core/cloud/deviceRpcResponder'
@@ -505,19 +506,12 @@ import type { SessionFileInput } from '@gugu/core/cloud/sessionAttachments'
 import { CrossMachineError, createCrossMachineSessions, type CrossMachineSessions } from './cross-machine-sessions'
 import { createActivitySummaryQuery } from './activity-summary-query'
 import type { RemoteSessionCaller } from '@gugu/session-core/session-record/contract'
-import { computerName, ensureGuguKey, guguKeyComment, guguKeyDir } from './server/ssh-key-install'
+import { guguKeyDir } from './server/ssh-key-install'
 import {
   createDirectTerminalResolver,
-  closeSshMasters,
-  sshControlDir,
-  configureSshControlScope,
-  runSshInBackground,
-  terminalControlPath,
   createMachineKeyInstaller,
   createSshMachineStore,
   defaultSshMachinesFile,
-  registerSshMachinesIpc,
-  sshTargetOf,
   findSshMachine,
 } from './server/ssh-machines'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
@@ -572,6 +566,7 @@ import { appInstallFrom, hoistDevicePictures } from './device-action-results'
 import { ptySessionCallerContext, sessionpageSurfaceKey } from './sessionpage/session-surface'
 import { registerSessionpageAgentIpcHandlers, registerSessionpageShellIpcHandlers } from './sessionpage-shell-ipc'
 import { configureAutoUpdater, createUpdateHost } from './update-host'
+import { installSshMachines } from './ssh-machines-host'
 
 const IS_TEST_MODE = process.env.GUGU_TEST_MODE === '1'
 // 咕咕 server(product spec):同一份主进程,没有窗口。由 server-entry.ts 置位。
@@ -2407,9 +2402,6 @@ registerDialogIpcHandlers({ mainWindow: () => mainWindow })
 const updaterSetup = configureAutoUpdater({ tier: __GUGU_TIER__ })
 const { updaterLogger, purgeUpdaterCacheOnce, reportInstallerFailuresOnce } = updaterSetup
 
-// #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
-// 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
-const serverChannel = desktopServerChannel()
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:这台桌面上用 SSH 装上的机器(本机映射,不上云)。
 const sshMachineStore = SERVER_MODE ? null : createSshMachineStore(defaultSshMachinesFile(app.getPath('userData')))
 // 这台桌面到远程 SSH 机器的设备连接,一台机器一条:窗口(经 ssh-link-ipc)与主进程(agent 的 session_* 跨机器)共用。
@@ -2418,136 +2410,23 @@ let sshLinks: ReturnType<typeof registerSshLinkIpc> | null = null
 let tunnelMachines: TunnelMachines | null = null
 // 收掉这台电脑上每条远程隧道(frpc 访问端 + ssh 共享连接)与问 tunnel.open 的频道;同步,停机两条路都调它。
 let closeTunnelMachines: (() => void) | null = null
-if (sshMachineStore) {
-  // #6264 一台机器一条认证过的连接,咕咕开着就一直在(照 VS Code Remote-SSH):套接字按这个咕咕的数据目录分开,
-  // 启动时收掉上次没正常退出留下的,退出时收掉自己的(见 ssh-machines.ts closeSshMasters)。
-  configureSshControlScope(app.getPath('userData'))
-  const leftoversClosed = new Promise<void>((resolve) => setImmediate(() => {
-    const exits: Promise<void>[] = []
-    closeSshMasters(undefined, (args) => void exits.push(runSshInBackground(args)))
-    void Promise.all(exits).then(() => resolve())
-  }))
-  app.on('will-quit', () => closeSshMasters())
-  // 桌面此刻登着的账号:映射只认同一个账号装上的机器(附件直传、卸载都按它挑机器)。
-  const currentUserId = async () => {
-    const auth = await desktopAuthProvider().getAuth().catch(() => null)
-    return auth?.userId ?? null
-  }
-  // The links' owner: the window pushes who is signed in only once it has booted, so until then it is the account this
-  // machine's device runtime last ran for (the links open at boot, below); signed out (pushed null) = none.
-  const linkOwnerId = async () => pushedHumanAuth === undefined ? readDeviceRuntimeOwner() : currentUserId()
-  registerSshMachinesIpc({ ipcMain, getWindow: () => mainWindow, store: sshMachineStore, currentUserId }) // #6264 远程 SSH 的机器:一切走设备连接(server/ssh-link.ts)
-  if (REMOTE_TUNNEL_OPEN) {
-    const tunnelLog = createLogger('server/tunnel')
-    // 问 tunnel.open 只走咕咕云(要建的正是另一条路);一台机器一条频道,与窗口那条各订各的。
-    const cloud = createDeviceRpcRequester({
-      userId: async () => (await requireAuth()).userId,
-      openPipe: async (deviceId, handlers) => openCloudDeviceRpcPipe({ supabase, deviceId, userId: async () => (await requireAuth()).userId, ...handlers }),
-    })
-    const machines = createTunnelMachines({
-      currentUserId,
-      callCloud: (deviceId, type, payload, timeoutMs) => cloud.call(deviceId, type, payload, { timeoutMs }),
-      ensureKey: () => ensureGuguKey({ dir: guguKeyDir(app.getPath('userData')), comment: guguKeyComment(computerName()) }),
-      frpcBinary: () => findFrpc(frpcCandidates({
-        env: process.env,
-        platform: process.platform,
-        arch: process.arch,
-        isPackaged: app.isPackaged,
-        resourcesPath: process.resourcesPath,
-        appPath: app.getAppPath(),
-      })),
-      // known_hosts 与 frpc 配置放共享连接那个目录(短、只有本用户进得去、路径没有空格);Windows 没有就放数据目录。
-      stateDir: () => sshControlDir() ?? join(app.getPath('userData'), 'tunnel'),
-      controlPath: terminalControlPath,
-      log: (message, fields) => tunnelLog.info(fields ?? {}, message),
-    })
-    tunnelMachines = machines
-    ipcMain.handle(TUNNEL_MACHINES_CHANNELS.want, (_event, list: unknown) => {
-      const wants = Array.isArray(list)
-        ? list.filter((w): w is TunnelWant => !!w && typeof (w as TunnelWant).deviceId === 'string' && typeof (w as TunnelWant).label === 'string')
-        : []
-      machines.want(wants)
-      return machines.state()
-    })
-    ipcMain.handle(TUNNEL_MACHINES_CHANNELS.state, () => machines.state())
-    machines.onChange((state) => {
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(TUNNEL_MACHINES_CHANNELS.changed, state)
-    })
-    closeTunnelMachines = () => {
-      machines.closeAll()
-      cloud.closeAll()
-    }
-  }
-  // #7199 第二步:设置 → 设备 → 这台电脑能做的事。
-  deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
-  const links = registerSshLinkIpc({
-    ipcMain,
-    getWindow: () => mainWindow,
-    store: sshMachineStore,
-    currentUserId: linkOwnerId,
-    installKey: createMachineKeyInstaller({
-      store: sshMachineStore,
-      keyDir: guguKeyDir(app.getPath('userData')),
-      log: (message, detail) => createLogger('server').info(detail ?? {}, message),
-    }),
-    log: (message, fields) => createLogger('server/ssh-link').info(fields ?? {}, message),
-    // 那台机器的 server 太旧、连不上:当场替它升级(与添加时装同一条通道);#6264 换成和这台桌面(按设备 id 报)匹配的那一版。
-    upgradeChannel: serverChannel,
-    readCapabilities: async deviceId => {
-      const auth = await desktopAuthProvider().getAuth()
-      if (!auth?.userId || !auth.accessToken) throw new Error('This desktop is not signed in')
-      return (await listDevices(makeIdentityClient(auth.accessToken) as unknown as DeviceTableClient, auth.userId, { deviceIds: [deviceId] }))[0]?.capabilities ?? null
-    },
-    callUpdate: (...args) => {
-      crossMachine()
-      if (!crossMachineRequester) throw new Error('The shared device requester is unavailable')
-      return crossMachineRequester.call(...args)
-    },
-    ...(tunnelMachines ? { tunnels: tunnelMachines } : {}),
-  })
-  sshLinks = links
-  app.on('will-quit', () => links.closeAll())
-  // @@@boot-links - the window asks for each machine's link only once it has booted (seconds in); open them now,
-  // beside that boot, and its own open() takes the link already up (`links.open` reuses it). After the leftover
-  // shared connections are closed, so a new link never rides one that is about to exit.
-  void Promise.all([app.whenReady(), leftoversClosed]).then(async () => {
-    const userId = await linkOwnerId()
-    if (!userId) return
-    for (const machine of sshMachineStore.list()) if (machine.ownerUserId === userId) void links.open(machine.deviceId)
-  }).catch((error: unknown) => createLogger('server/ssh-link').warn({ error: String(error) }, 'ssh link: could not open the links at boot'))
-  // 「设置 → 设备 → 从这台机器上卸载咕咕 server」:只对这台桌面用 SSH 装上的机器。
-  registerServerSshUninstallIpc({
-    ipcMain, getWindow: () => mainWindow, store: sshMachineStore, currentUserId,
-    changeRegistration: async (action, deviceId, userId, sessionId, signal) => {
-      const auth = await desktopAuthProvider().getAuth()
-      if (auth?.userId !== userId || !auth.accessToken) throw new Error('The desktop account changed during uninstall')
-      const operation = action === 'revoke' ? 'revoke_server_device_session' : 'remove_uninstalled_server_device'
-      const { data, error } = await makeIdentityClient(auth.accessToken).rpc(operation, {
-        p_device_id: deviceId, p_session_id: sessionId,
-      }).abortSignal(signal)
-      if (error) {
-        createLogger('server').warn({ action, code: error.code }, 'could not update the server registration during uninstall')
-        throw error
-      }
-      if (await currentUserId() !== userId) throw new Error('The desktop account changed during uninstall')
-      return data
-    },
-  })
-}
-if (!SERVER_MODE && sshMachineStore) {
-  registerServerSshInstallIpc({
-    getWindow: () => mainWindow,
-    getAuth: () => desktopAuthProvider().getAuth(),
-    channel: serverChannel,
-    rememberMachine: (machine) => sshMachineStore.remember(machine),
-    keyDir: guguKeyDir(app.getPath('userData')),
-    sharedControlPath: terminalControlPath,
-    machineTarget: (deviceId) => {
-      const machine = sshMachineStore.list().find((m) => m.deviceId === deviceId)
-      return machine ? sshTargetOf(machine) : null
-    },
-  })
-}
+// The shared SSH connections, device links, remote tunnels and the install / uninstall IPC: ./ssh-machines-host.
+// It writes the three lets above where this code used to; the rest of main.ts reads them as before.
+installSshMachines({
+  serverMode: SERVER_MODE,
+  sshMachineStore,
+  mainWindow: () => mainWindow,
+  pushedHumanAuth: () => pushedHumanAuth,
+  desktopAuthProvider,
+  requireAuth,
+  deviceActionsRuntime,
+  crossMachine,
+  crossMachineRequester: () => crossMachineRequester,
+  setSshLinks: (links) => { sshLinks = links },
+  tunnelMachines: () => tunnelMachines,
+  setTunnelMachines: (machines) => { tunnelMachines = machines },
+  setCloseTunnelMachines: (close) => { closeTunnelMachines = close },
+})
 
 // The rest of the auto-updater (policy and feed, update state, checks, download, install): ./update-host.
 const updateHost = createUpdateHost({
