@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { awaitFact } from '../../../support/awaitFact'
@@ -33,7 +34,10 @@ rl.on('line', (line) => {
     out({ method: 'turn/started', params: { threadId: 'th-anchor', turn: { id: turnId, status: 'inProgress' } } })
     const directive = m.params.input.find((part) => part.type === 'text' && part.text.startsWith('OUTCOME '))
     if (directive) {
-      const { retry, ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      const { retry, items = [], ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      for (const item of items) {
+        out({ method: 'item/completed', params: { threadId: 'th-anchor', turnId, item } })
+      }
       return retry
         ? out({ method: 'error', params: { threadId: 'th-anchor', turnId, willRetry: true, error: retry } })
         : out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: turnId, ...completion } } })
@@ -193,5 +197,55 @@ describe('Codex ACP turn completion', () => {
       _meta: { guguRevert: { before: 'turn-1' } },
       error: { code: -32603, message, data: { message, codexErrorInfo, httpStatusCode: 401 } },
     })
+  })
+})
+
+describe('Codex ACP tool rows', () => {
+  async function reportedTools(rig: ReturnType<typeof start>, items: object[]) {
+    const sessionId = await openSession(rig)
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ items })}`) }), 'receipt')
+    await awaitFact('turn end', () => rig.idle()[0])
+    return rig.updates.filter((update) => update.sessionUpdate === 'tool_call_update')
+  }
+
+  it('projects an image and a terminal without mixing execution output into the tool input', async () => {
+    const rig = start('legacy')
+    const path = join(dir, 'small.png')
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM1sAAAAASUVORK5CYII='
+    writeFileSync(path, Buffer.from(png, 'base64'))
+    const missing = join(dir, 'missing.png')
+    const command = 'printf ok'
+    expect(await reportedTools(rig, [
+      { type: 'imageView', id: 'picture', path: pathToFileURL(path).href },
+      { type: 'imageView', id: 'gone', path: missing },
+      { type: 'commandExecution', id: 'cmd', command, status: 'completed', durationMs: 0, cwd: dir, aggregatedOutput: 'ok', exitCode: 0 },
+      { type: 'commandExecution', id: 'default-cmd' },
+    ])).toEqual([
+      { sessionUpdate: 'tool_call_update', toolCallId: 'picture', status: 'completed', title: 'View image', kind: 'read',
+        rawInput: { path }, locations: [{ path }], content: [{ type: 'content', content: { type: 'image', mimeType: 'image/png', data: png } }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'gone', status: 'completed', title: 'View image', kind: 'read',
+        rawInput: { path: missing }, locations: [{ path: missing }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'cmd', status: 'completed', title: command, kind: 'execute',
+        rawInput: { command, cwd: dir }, content: [{ type: 'terminal', terminalId: 'cmd' }], _meta: { durationMs: 0 } },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'default-cmd', status: 'completed', title: 'Command', kind: 'execute',
+        rawInput: {}, content: [{ type: 'terminal', terminalId: 'default-cmd' }] },
+    ])
+  })
+
+  it('reports MCP content once and keeps an unrendered failure payload', async () => {
+    const rig = start('legacy')
+    const block = { type: 'text', text: 'copied' }
+    const error = { message: 'fixture failure' }
+    expect(await reportedTools(rig, [
+      { type: 'mcpToolCall', id: 'copied', server: 'fixture', tool: 'copy', arguments: { path: 'a.txt' },
+        result: { content: [block] }, status: 'completed' },
+      { type: 'mcpToolCall', id: 'failed', server: 'fixture', tool: 'copy', error, status: 'failed' },
+      { type: 'unsupported', id: 'unshown' },
+    ])).toEqual([
+      { sessionUpdate: 'tool_call_update', toolCallId: 'copied', status: 'completed', title: 'mcp__fixture__copy',
+        name: 'mcp__fixture__copy', kind: 'other', rawInput: { path: 'a.txt' }, content: [{ type: 'content', content: block }] },
+      { sessionUpdate: 'tool_call_update', toolCallId: 'failed', status: 'failed', title: 'mcp__fixture__copy',
+        name: 'mcp__fixture__copy', kind: 'other', rawOutput: error },
+    ])
   })
 })
