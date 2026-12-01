@@ -41,9 +41,9 @@ import { InnerSidebarFoldButton } from './inner-sidebar-parts';
  *  · a project → its project group; a task (agent) → the group it lives in (homeRoomOfSession, the same rule that lists it there);
  *  · the sample project → the sample's column; a person's DM, an App → none.
  */
-export type BlockHome = InnerSidebarRoomAnchor | 'sample' | null;
+type BlockHome = InnerSidebarRoomAnchor | 'sample' | null;
 
-export function blockHome(content: ScreenBlockContent | undefined, summaries: ReadonlyMap<string, ChatSummary>): BlockHome {
+function blockHome(content: ScreenBlockContent | undefined, summaries: ReadonlyMap<string, ChatSummary>): BlockHome {
   switch (content?.kind) {
     case 'chat':
     case 'chat-app':

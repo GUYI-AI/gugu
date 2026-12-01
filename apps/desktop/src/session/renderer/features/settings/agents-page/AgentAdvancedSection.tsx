@@ -27,7 +27,7 @@ import type { RegistryRow } from './installation-sources';
 
 type EnvEntry = { key: string; value: string };
 
-export interface AgentAdvancedSectionProps {
+interface AgentAdvancedSectionProps {
   agentId: string;
   children?: React.ReactNode;
   compact?: boolean;

@@ -19,10 +19,10 @@ type CliToolPrepareApi<Start> = {
 };
 
 /** 连着答不上多久就放弃(链路断了在重连;回来了接着问)。只按「多久没答上」判,❌ 按总时长:慢下载要能下完。 */
-export const CLI_PREPARE_LINK_BUDGET_MS = 90_000;
+const CLI_PREPARE_LINK_BUDGET_MS = 90_000;
 // A first question can include a cold wake, control handshake and 20-second
 // install-status read. The link retry budget must not cut that operation short.
-export const CLI_PREPARE_REQUEST_TIMEOUT_MS = CLOUD_COMPUTER_WAKE_TIMEOUT_MS + ASSISTANT_CONTROL_READY_TIMEOUT_MS + CLI_PREPARE_LINK_BUDGET_MS;
+const CLI_PREPARE_REQUEST_TIMEOUT_MS = CLOUD_COMPUTER_WAKE_TIMEOUT_MS + ASSISTANT_CONTROL_READY_TIMEOUT_MS + CLI_PREPARE_LINK_BUDGET_MS;
 const RETRY_DELAY_MS = 2_000;
 
 export async function prepareThenStartCliLogin<Start>(

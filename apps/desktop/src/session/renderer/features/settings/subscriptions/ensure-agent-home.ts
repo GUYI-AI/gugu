@@ -49,7 +49,7 @@ export async function readAgentHomeDiff(providerId: string, machine: string | nu
   return result.data
 }
 
-export async function readAgentHome(providerId: string, machine: string | null) {
+async function readAgentHome(providerId: string, machine: string | null) {
   try {
     const client = await getAgentConfigRuntimeClient(machine)
     const result = await client.scanAgentHomes({ providerIds: [providerId] })

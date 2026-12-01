@@ -98,7 +98,7 @@ export function deviceIdFromRemoteKey(key: string): string | null {
   return colon === -1 ? rest : rest.slice(0, colon);
 }
 
-export type RemoteHostState = {
+type RemoteHostState = {
   device: RemoteHostDevice;
   /** 到那台机器会话页宿主的线此刻怎样(tooOld = 那台机器上的咕咕 server 太旧)。 */
   link: MachineLinkState;
@@ -120,10 +120,10 @@ function engineOf(harness: string): string {
 }
 
 /** #7199 分机器模块里一台没醒着的云电脑:状态 + 叫醒没成的原因(见 RemoteHostsStore.cloudScope)。 */
-export type CloudScope = { state: 'asleep' | 'waking' | 'wake-failed'; failure: CloudComputerWakeFailure | null };
+type CloudScope = { state: 'asleep' | 'waking' | 'wake-failed'; failure: CloudComputerWakeFailure | null };
 
 /** #7199 这一端叫醒云电脑这件事走到哪了:在叫 / 没叫醒(带原因)。叫醒了就不再记。 */
-export type CloudWake = { status: 'waking' } | { status: 'failed'; failure: CloudComputerWakeFailure };
+type CloudWake = { status: 'waking' } | { status: 'failed'; failure: CloudComputerWakeFailure };
 
 /** 一台机器上的会话,已经换成本机认得的 id(machine-routing 的边界换名),并按会话 id 索引。 */
 type MachineSessions = { sessions: readonly SessionpageSessionSummary[]; byId: ReadonlyMap<string, SessionpageSessionSummary> };

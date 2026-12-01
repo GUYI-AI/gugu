@@ -5,7 +5,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { formatDiffLineCount } from '@renderer/utils/format-diff-line-count';
 import { cn } from '@renderer/utils/utils';
 
-export function useSessionGitDiffStats(session: SessionPageStore): {
+function useSessionGitDiffStats(session: SessionPageStore): {
   linesAdded: number;
   linesDeleted: number;
   visible: boolean;

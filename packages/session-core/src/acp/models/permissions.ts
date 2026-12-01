@@ -3,6 +3,7 @@ import { isPlanApprovalToolName, isQuestionToolName } from '../../session-record
 import type { PermissionWaitKind } from './session';
 import { toolCallItemSchema, toolCallName, toolCallLabel } from './turns/tool-calls';
 import { entityContentSchema } from './entity-content';
+import type { ReviewModeRequirements } from './review-mode';
 
 /** Structured approval context, including command and future subject variants. */
 export const permissionSubjectSchema = entityContentSchema;
@@ -111,7 +112,7 @@ const READ_ONLY_PERMISSION_MODE_PATTERN = /read[-_]?only/i;
  * 用于反查 agent 当前档属于三档里的哪一档。
  */
 export type ProviderPermissionModeMap = {
-  [K in GuguPermissionMode]?: { id: string; aliases?: readonly string[]; legs?: readonly ('acp' | 'tui')[]; reviewRequirements?: import('./review-mode').ReviewModeRequirements; billingRoutes?: readonly ('own' | 'platform')[] };
+  [K in GuguPermissionMode]?: { id: string; aliases?: readonly string[]; legs?: readonly ('acp' | 'tui')[]; reviewRequirements?: ReviewModeRequirements; billingRoutes?: readonly ('own' | 'platform')[] };
 };
 
 /** A restricted tier needs a confirmed billing route; unknown is never an own-account login. */

@@ -25,7 +25,7 @@ const NO_SOUND_HINT_MS = 8_000;
 /** 7 根波形条的倍数。 */
 const BARS = [0.75, 0.9, 0.8, 1, 0.8, 0.9, 0.75];
 
-export function useRecorder(): RecorderSnapshot {
+function useRecorder(): RecorderSnapshot {
   return useSyncExternalStore(voiceRecorder.subscribe, voiceRecorder.getSnapshot);
 }
 
@@ -54,7 +54,7 @@ export async function startVoiceNoteAndSay(
   return outcome;
 }
 
-export type VoiceNotesHostInput = {
+type VoiceNotesHostInput = {
   home: AssistantHomePlace | null;
   assistantId: string | null;
   ownerName: string | null;

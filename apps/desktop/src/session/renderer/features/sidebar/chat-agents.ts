@@ -135,7 +135,7 @@ export function chatAgentNeedsYou(entries: readonly ChatAgentEntry[]): number {
   return needsYouCount(entries.map((entry) => ({ presentation: entry.presentation, unseen: entry.unseen === true, hostOnline: entry.hostOnline })));
 }
 
-export type ChatAgentRow = {
+type ChatAgentRow = {
   projectId: string;
   sessionId: string;
   depth: number;
@@ -150,9 +150,9 @@ export type ChatAgentRow = {
  * 一张平的表最多露几个家族,其余收进「展开显示 (N)」。需要你的 ❌ 收:排在上限之后的也露,接在露出来的后面。
  * 10:提议稿那一屏露 11 行(3 个要你 + 8 个),一列 32px 的行在 800px 高的窗口里摆下话题那五行之后还放得下十来行。
  */
-export const CHAT_AGENT_LIMIT = 10;
+const CHAT_AGENT_LIMIT = 10;
 
-export type ChatAgentList = {
+type ChatAgentList = {
   rows: ChatAgentRow[];
   /** 家族数(连收起来的)。 */
   total: number;
@@ -160,7 +160,7 @@ export type ChatAgentList = {
   overflow: number;
 };
 
-export type ChatAgentDisclosure = {
+type ChatAgentDisclosure = {
   /** 展开着的父会话(与侧栏共用 expandedSessionIds)。 */
   expanded: ReadonlySet<string>;
   /** 「展开显示 (N)」点开了。 */

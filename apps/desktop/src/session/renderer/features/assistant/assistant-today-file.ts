@@ -7,7 +7,7 @@
 
 export const TODAY_FILE_NAME = 'today.json';
 
-export const BATCH_KINDS = ['morning', 'evening', 'diary'] as const;
+const BATCH_KINDS = ['morning', 'evening', 'diary'] as const;
 export type BatchKind = (typeof BATCH_KINDS)[number];
 
 export type TodayCard = { id: string; title: string; markdown: string };
@@ -21,9 +21,9 @@ export type TodayBatch = {
   messageId: string | null;
   cards: TodayCard[];
 };
-export const WIDGET_STATES = ['creating', 'ready', 'failed'] as const;
-export type WidgetState = (typeof WIDGET_STATES)[number];
-export type TodayWidget = {
+const WIDGET_STATES = ['creating', 'ready', 'failed'] as const;
+type WidgetState = (typeof WIDGET_STATES)[number];
+type TodayWidget = {
   id: string;
   title: string;
   markdown: string;
@@ -35,7 +35,7 @@ export type TodayWidget = {
 };
 
 /** 今天的一件事。时间是带时区的 ISO;全天的不看钟点。会议链接只认 https。 */
-export type DayEvent = {
+type DayEvent = {
   id: string;
   title: string;
   start: string | null;
@@ -49,21 +49,21 @@ export type DayEvent = {
   source: string | null;
 };
 /** 日程进展:它排的是哪一天(主人那边的日历日)的,和那一天的事。 */
-export type TodayDay = { localDate: string; updatedAt: string | null; events: DayEvent[] };
+type TodayDay = { localDate: string; updatedAt: string | null; events: DayEvent[] };
 
 /** 一条灵感:点了就把 prompt 接进输入框(只填不发)。分组 = category 那句人话,按第一次出现的先后。 */
 export type TodayIdea = { id: string; title: string; description: string; prompt: string; emoji: string | null; category: string | null };
-export type TodayIdeas = { updatedAt: string | null; items: TodayIdea[] };
+type TodayIdeas = { updatedAt: string | null; items: TodayIdea[] };
 
 /**
  * 自己读自己的一块(日程进展 / 灵感):没写 / 读懂了 / 这一块读不懂(如实说哪一格)。
  * 只拖累自己那一块,❌ 把整页变成「读不懂」—— 简报还在,日程那一张说清哪一格不对就够了。
  */
-export type TodayPart<T> = { state: 'none' } | { state: 'ok'; value: T } | { state: 'invalid'; problem: string };
+type TodayPart<T> = { state: 'none' } | { state: 'ok'; value: T } | { state: 'invalid'; problem: string };
 
 export type TodayFile = { version: 1; batches: TodayBatch[]; widgets: TodayWidget[]; day: TodayPart<TodayDay>; ideas: TodayPart<TodayIdeas> };
 
-export type TodayParse = { ok: true; file: TodayFile } | { ok: false; problem: string };
+type TodayParse = { ok: true; file: TodayFile } | { ok: false; problem: string };
 
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -232,17 +232,6 @@ export type TodayRead = { state: 'none' } | { state: 'ok'; file: TodayFile; upda
 /** 它早晚改这一份;没有「文件夹变了」的推送到页面这边,每分钟再问一次(与「动态」页刷新信息流同一个节奏)。 */
 export const TODAY_REFRESH_MS = 60_000;
 
-/** 读不到是哪一步(读法的 kind:signed-out / list / file-service / not-text,见 chat-folder-text.ts)。 */
-export class TodayReadError extends Error {
-  constructor(
-    readonly kind: string,
-    message: string
-  ) {
-    super(message);
-    this.name = 'TodayReadError';
-  }
-}
-
 /** 读到的文本 → 页面要的那一种;没有这个文件 = none。 */
 export function todayReadOf(file: { text: string; updatedAt: string } | null): TodayRead {
   if (!file) return { state: 'none' };
@@ -250,7 +239,7 @@ export function todayReadOf(file: { text: string; updatedAt: string } | null): T
   return parsed.ok ? { state: 'ok', file: parsed.file, updatedAt: file.updatedAt } : { state: 'invalid', problem: parsed.problem };
 }
 
-export type IdeaGroup = { label: string | null; items: TodayIdea[] };
+type IdeaGroup = { label: string | null; items: TodayIdea[] };
 
 /** 灵感按 category 分组,组的先后 = 第一次出现的先后;没写分组的归进 label = null 那一组(排在最后)。 */
 export function ideaGroups(items: readonly TodayIdea[]): IdeaGroup[] {

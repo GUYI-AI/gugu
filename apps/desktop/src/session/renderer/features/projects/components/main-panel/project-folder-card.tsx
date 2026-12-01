@@ -131,7 +131,7 @@ const FAN_MAX_ANGLE = (48 * Math.PI) / 180;
 const FAN_ROW_RISE = 30;
 
 /** 栏宽 → 0..1 的缓出量:420 起长,1200 到顶。 */
-export function fanEase(column: number): number {
+function fanEase(column: number): number {
   const t = Math.min(1, Math.max(0, (column - 420) / (1200 - 420)));
   return 1 - Math.pow(1 - t, 1.6);
 }
@@ -146,7 +146,7 @@ function jitter(key: string, salt: string, amplitude: number): number {
   return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * amplitude;
 }
 
-export type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
+type FanSlot = { x: number; y: number; rot: number; z: number; row: number };
 
 /**
  * 第 slot 张(展示顺序:0 = 前一行最右,即选中的那张)在扇面里的位置,相对纸的收起位置(中心不动时)。

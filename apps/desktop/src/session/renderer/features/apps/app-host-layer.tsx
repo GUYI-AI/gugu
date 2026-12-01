@@ -92,7 +92,7 @@ export function openAssistantLayer(extensionId: string, screen: AssistantLayerSc
 }
 
 /** The host's back control, and every reason a page may not stay (account, assistant, the App's page gone). */
-export function closeAppHostLayer(extensionId: string): void {
+function closeAppHostLayer(extensionId: string): void {
   readAppHostLayerBridge()?.close(extensionId);
 }
 

@@ -16,17 +16,17 @@ import { AcpChatTabResource } from './acp-chat-tab-resource';
 import { LazySessionConversationCard } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
-export interface AcpChatState {
+interface AcpChatState {
   sessionId: string;
   projectId?: string;
 }
 
-export interface AcpChatOpenArgs {
+interface AcpChatOpenArgs {
   sessionId: string;
   projectId?: string;
 }
 
-export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
+const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   tab,
   host,
   ctx,
@@ -74,7 +74,7 @@ export const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
   );
 });
 
-export const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
+const AcpChatTabBarItemDragPreview = observer(function AcpChatTabBarItemDragPreview({
   tab,
 }: {
   tab: ResolvedTab<AcpChatTabResource>;

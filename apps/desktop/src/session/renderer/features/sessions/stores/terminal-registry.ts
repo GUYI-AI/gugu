@@ -2,7 +2,7 @@ import { observable } from 'mobx';
 import { TerminalManagerStore } from '@renderer/features/sessions/terminals/terminal-manager';
 import { bindLocalTerminals } from '../workspace-backend/local-workspace-backend';
 
-export class TerminalRegistry {
+class TerminalRegistry {
   private readonly entries = observable.map<string, TerminalManagerStore>();
 
   acquire(sessionId: string, projectId: string): TerminalManagerStore {

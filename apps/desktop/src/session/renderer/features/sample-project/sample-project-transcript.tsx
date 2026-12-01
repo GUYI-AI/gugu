@@ -213,6 +213,6 @@ function SampleAgentSender({ name }: { name: string }) {
 }
 
 /** The sample agent's avatar: the same face every agent row draws (no corner mark: an agent's engine is not drawn on its avatar). */
-export function SampleAgentAvatar({ name, size = 32 }: { name: string; size?: number }) {
+function SampleAgentAvatar({ name, size = 32 }: { name: string; size?: number }) {
   return <Avatar name={name} avatarUrl={null} seed={SAMPLE_AGENT_SEED} size={size} isAgent />;
 }

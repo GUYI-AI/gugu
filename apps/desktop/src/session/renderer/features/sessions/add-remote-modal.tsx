@@ -28,7 +28,7 @@ import { Unknown } from '@/components/ui/Unknown';
 import { ReadFailedLine } from '@renderer/lib/ui/read-failed-line';
 import { refreshFailure } from '@/lib/replica';
 
-export type AddRemoteModalArgs = {
+type AddRemoteModalArgs = {
   projectId: string;
   projectName: string;
   branchName: string;

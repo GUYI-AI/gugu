@@ -26,7 +26,7 @@ import { SheetHeader } from './sheet-header';
 
 type AutomationTab = 'runs' | 'settings';
 
-export interface AutomationDetailViewProps {
+interface AutomationDetailViewProps {
   automation: Automation;
   onClose: () => void;
   onDelete?: (automation: Automation) => void;

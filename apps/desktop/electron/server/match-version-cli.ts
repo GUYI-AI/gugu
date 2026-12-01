@@ -11,7 +11,7 @@ import { readUpdateRecord } from './server-update-state'
 
 const ID = /^[A-Za-z0-9:_-]{1,128}$/
 
-export type MatchArgs =
+type MatchArgs =
   | { mode: 'report'; account: string | null; desktop: string; version: string; protocol: number | null }
   | { mode: 'apply'; account: string | null; version: string; now: boolean }
 
@@ -34,7 +34,7 @@ export function parseMatchArgs(args: readonly string[]): MatchArgs | { error: st
   return { mode: 'report', account, desktop, version, protocol: Number.isInteger(protocol) && protocol > 0 ? protocol : null }
 }
 
-export function formatMatchLine(fields: Record<string, string | number | boolean | null>): string {
+function formatMatchLine(fields: Record<string, string | number | boolean | null>): string {
   return `${MATCH_MARK} ${Object.entries(fields)
     .map(([key, value]) => `${key}=${value === null ? '' : typeof value === 'boolean' ? (value ? 1 : 0) : value}`)
     .join(' ')}`

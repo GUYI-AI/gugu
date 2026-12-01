@@ -70,7 +70,7 @@ async function agentHooksKind(provider: string): Promise<string> {
 // 失败在 store 里只以**领域语义**存放（见 session-failure.ts）：不成句、不认识 catalog、不读 locale。
 // 成句在渲染边界（sessionErrorMessage）发生 —— 切换语言时那条已经显示出来的错误才会跟着变，
 // 而且不需要重跑任何创建/准备流程。setup step 名与底层 message 都作为具名字段原样保存。
-export function createSessionFailure(error: CreateSessionError): SessionFailure {
+function createSessionFailure(error: CreateSessionError): SessionFailure {
   return match<CreateSessionError, SessionFailure>(error)
     .with({ type: 'project-not-found' }, () => ({ kind: 'project-not-found' }))
     .with({ type: 'harness-unavailable' }, (e) => ({
@@ -88,7 +88,7 @@ export function createSessionFailure(error: CreateSessionError): SessionFailure 
     .exhaustive();
 }
 
-export function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
+function provisionWorkspaceFailure(error: ProvisionWorkspaceError): SessionFailure {
   return match<ProvisionWorkspaceError, SessionFailure>(error)
     .with({ type: 'no-intent' }, () => ({ kind: 'workspace-no-intent' }))
     .with({ type: 'missing-workspace' }, () => ({ kind: 'workspace-missing' }))

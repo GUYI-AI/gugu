@@ -100,7 +100,7 @@ type ShelfState = DesktopMarketShelf | { status: 'loading' | 'error' };
  * 常驻的 App 页(apps-views `retained`)切走再回来不重挂,所以「打开这一页」= 每次重新看见。两次之间至少隔这么久:目录自己
  * `max-age=60`,隔不到一分钟再取,Chromium 的 HTTP 缓存答的还是同一份。
  */
-export const MARKET_REOPEN_MIN_MS = 60_000;
+const MARKET_REOPEN_MIN_MS = 60_000;
 
 /** The permissions taken back from one App, in a list read (an App it names none for has none taken back). */
 function takenBack(byApp: Record<string, string[]>, extensionId: string): string[] {

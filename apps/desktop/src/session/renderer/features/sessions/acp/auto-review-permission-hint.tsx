@@ -20,7 +20,7 @@ export function autoReviewReason(reason: string | undefined): SessionMessageLook
   return reason?.startsWith('taskConfig.review') ? reason as SessionMessageLookupKey : 'taskConfig.reviewUnavailable';
 }
 
-export function openReviewModelSetting(): void {
+function openReviewModelSetting(): void {
   window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'model', action: 'review-model' } }));
 }
 
