@@ -6,7 +6,34 @@
 import { Notification, type BrowserWindow } from 'electron'
 import { hostCopy } from './host-locale-store'
 import type { createLogger } from './lib/logger'
-import type { createNotificationGate } from './linux-notification-service'
+import {
+  NOTIFICATION_BUS_NAME,
+  PROBE_TIMEOUT_MS,
+  createNotificationGate,
+  probeBusNameHasOwner,
+  resolveSessionBusPath,
+} from './linux-notification-service'
+
+/**
+ * @@@5641 通知可用性的门。Linux 上先异步确认 `org.freedesktop.Notifications` 真的有属主,
+ * 确认通过才允许调 `Notification.isSupported()` —— 后者是同步调用,服务不在线时会把主进程
+ * 主线程冻住最长 120 秒。根因、真机读数与不这么做的理由见 linux-notification-service.ts。
+ */
+export function createDesktopNotificationGate(notificationLogger: ReturnType<typeof createLogger>): ReturnType<typeof createNotificationGate> {
+  return createNotificationGate({
+    platform: process.platform,
+    isSupported: () => Notification.isSupported(),
+    probe: async () => {
+      const uid = process.getuid?.()
+      if (uid === undefined) throw new Error('当前平台没有 uid,无法做 D-Bus EXTERNAL 认证')
+      const socketPath = resolveSessionBusPath(process.env.DBUS_SESSION_BUS_ADDRESS, uid)
+      if (socketPath === null) throw new Error('解析不出会话总线地址')
+      return probeBusNameHasOwner({ name: NOTIFICATION_BUS_NAME, socketPath, uid, timeoutMs: PROBE_TIMEOUT_MS })
+    },
+    onUnavailable: (reason) =>
+      notificationLogger.warn({ reason }, `[notification] 系统通知服务不可用,本次跳过: ${reason}`),
+  })
+}
 
 export type AppNotification = {
   title: string

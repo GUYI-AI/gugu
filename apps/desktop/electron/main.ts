@@ -50,7 +50,6 @@ import {
   BrowserWindow,
   ipcMain,
   dialog,
-  Notification,
   protocol,
   powerMonitor,
 } from 'electron'
@@ -340,13 +339,7 @@ import { createMainRendererGoneHandler, createMainRendererResponsivenessLog } fr
 import { menuCloseHandlerChannel } from '@shared/events/appEvents'
 import { createMenuCloseRouting } from './menu-close-routing'
 import './linux-pointer-media' // load order only: used by ./desktop-startup-environment
-import {
-  NOTIFICATION_BUS_NAME,
-  PROBE_TIMEOUT_MS,
-  createNotificationGate,
-  probeBusNameHasOwner,
-  resolveSessionBusPath,
-} from './linux-notification-service'
+import './linux-notification-service' // load order only: used by ./app-notification-host
 import { HostLocaleStore, hostCopy, installHostLocaleStore } from './host-locale-store'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import '../shared/host-localization' // load order only: used by ./main-window-presentation
@@ -375,7 +368,7 @@ import { installSessionTestHooks } from './session-test-hooks'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { buildDeviceActionsRuntime } from './device-actions-runtime-host'
 import { getDesktopClosureHost, getDesktopClosureV2Host, runAccountClosureV2Recovery } from './account-closure-host'
-import { createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
+import { createDesktopNotificationGate, createNativeAppNotifications, showAppNotification as showAppNotificationWith, type AppNotification, type ShowAppNotificationResult } from './app-notification-host'
 import { createRunSessionpageReap } from './sessionpage-platform-recovery-host'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createSessionAgentRosterHost } from './sessionpage/session-agent-roster-host'
@@ -428,24 +421,7 @@ const devtoolsLockLogger = createLogger('devtools-lock')
 const notificationLogger = createLogger('notification')
 const windowMenuLogger = createLogger('window-menu')
 
-/**
- * @@@5641 通知可用性的门。Linux 上先异步确认 `org.freedesktop.Notifications` 真的有属主,
- * 确认通过才允许调 `Notification.isSupported()` —— 后者是同步调用,服务不在线时会把主进程
- * 主线程冻住最长 120 秒。根因、真机读数与不这么做的理由见 linux-notification-service.ts。
- */
-const notificationGate = createNotificationGate({
-  platform: process.platform,
-  isSupported: () => Notification.isSupported(),
-  probe: async () => {
-    const uid = process.getuid?.()
-    if (uid === undefined) throw new Error('当前平台没有 uid,无法做 D-Bus EXTERNAL 认证')
-    const socketPath = resolveSessionBusPath(process.env.DBUS_SESSION_BUS_ADDRESS, uid)
-    if (socketPath === null) throw new Error('解析不出会话总线地址')
-    return probeBusNameHasOwner({ name: NOTIFICATION_BUS_NAME, socketPath, uid, timeoutMs: PROBE_TIMEOUT_MS })
-  },
-  onUnavailable: (reason) =>
-    notificationLogger.warn({ reason }, `[notification] 系统通知服务不可用,本次跳过: ${reason}`),
-})
+const notificationGate = createDesktopNotificationGate(notificationLogger)
 const deviceHeartbeatLogger = createLogger('device/heartbeat')
 const assistantRetireLogger = createLogger('assistant/retire')
 // ❌ 这里**不再**注册 uncaughtException / unhandledRejection:main.ts:1115/1120 早就有一对(@@@2125① 崩溃时
