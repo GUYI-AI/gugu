@@ -1,9 +1,9 @@
 import { normalizeMimeType } from '../imageMime.mjs'
 
-export const VOICE_ATTACHMENT_LINE_PREFIX = '[语音] durationMs='
-export const VOICE_TRANSCRIPT_LINE_PREFIX = '[转写] '
+const VOICE_ATTACHMENT_LINE_PREFIX = '[语音] durationMs='
+const VOICE_TRANSCRIPT_LINE_PREFIX = '[转写] '
 
-export interface VoiceAttachmentMeta {
+interface VoiceAttachmentMeta {
   fileName: string
   mimeType: string | null
   durationMs: number

@@ -12,7 +12,7 @@ import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
 
 export type MachineLimitKind = 'total' | 'tunnel'
 
-export type MachineLimitMachine = {
+type MachineLimitMachine = {
   machine_id: string
   label: string
   /** Every registered endpoint of this physical machine, including other versions. */

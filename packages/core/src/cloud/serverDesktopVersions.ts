@@ -11,7 +11,7 @@ export function isServerVersion(value: unknown): value is string {
 }
 
 /** 桌面随 taskhost.open 带来的那一段(形状不对 = null,❌ 带着半截往下走)。 */
-export type DesktopHello = { id: string; version: string; protocol: number | null }
+type DesktopHello = { id: string; version: string; protocol: number | null }
 
 export function parseDesktopHello(value: unknown): DesktopHello | null {
   if (!value || typeof value !== 'object') return null

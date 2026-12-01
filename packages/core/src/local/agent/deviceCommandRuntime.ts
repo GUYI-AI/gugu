@@ -61,7 +61,7 @@ import type { ChatKind } from '../../shared/types/chat'
 // @@@logging (#2382) - core 侧注入式 logger:宿主(主进程)注入 pino,没人注入就退化 console。
 const log = coreLogger('device-command-runtime')
 
-export interface AgentCreateDevicePayload {
+interface AgentCreateDevicePayload {
   agent_user_id?: unknown
   display_name?: unknown
   agent_type?: unknown
@@ -130,7 +130,7 @@ export interface AgentStopDevicePayload {
  * 停会话、删会话行、撤它排的已安排、清本机花名册与缓存。❌ 删文件(工作目录、记忆都留着:搬坏了还有退路,「清除旧家」另做)。
  * 由云端在目标设备的 agent.create 落定(settle)的同一事务里发给旧设备。
  */
-export interface AgentRetireDevicePayload {
+interface AgentRetireDevicePayload {
   agent_user_id?: unknown
   /** 搬去了哪台(日志与回显用,不参与判断)。 */
   moved_to_device_id?: unknown
@@ -300,7 +300,7 @@ export interface AgentRuntimeBridgeOptions {
   onRuntimeStateReportError?: (error: unknown) => void
 }
 
-export type AgentCreateStage =
+type AgentCreateStage =
   | 'received'
   | 'installing-agent'
   | 'starting-session'
@@ -308,7 +308,7 @@ export type AgentCreateStage =
   | 'runtime-state-reported'
   | 'failed'
 
-export interface HandleAgentCreateDeviceCommandOptions extends AgentRuntimeBridgeOptions {
+interface HandleAgentCreateDeviceCommandOptions extends AgentRuntimeBridgeOptions {
   ownerUserId?: string
   deviceId?: string
   /** Owner access token — the first-turn envelope resolves the owner's 昵称/咕咕号 with it (#5048). */
@@ -380,11 +380,11 @@ export interface HandleAgentSetModelDeviceCommandOptions {
   }) => Promise<void> | void
 }
 
-export interface HandleAgentRetireDeviceCommandOptions {
+interface HandleAgentRetireDeviceCommandOptions {
   runtimeBridge?: AgentRuntimeBridge
 }
 
-export interface AgentRetireDeviceCommandResult {
+interface AgentRetireDeviceCommandResult {
   retired: true
   gugu_user_id: string
   /** 这台机器上本来就没有它(重放 / 已经拆过)= false。 */
@@ -400,7 +400,7 @@ export interface HandleAgentStopDeviceCommandOptions {
   onRuntimeStateReportError?: (error: unknown) => void
 }
 
-export interface AgentCreateDeviceCommandResult {
+interface AgentCreateDeviceCommandResult {
   gugu_user_id: string
   chat_id: string
   agent_type: AgentType
@@ -424,13 +424,13 @@ export interface AgentDeliverDeviceCommandResult {
 // @@@held-requeue - the handler returns this (instead of completing) when the command should be retried
 // on a later tick: a transient infrastructure failure within the bounded window. The dispatcher resets
 // the command to 'pending' so it re-fetches next tick; 重派 = 重拉 = 幂等。
-export interface AgentDeliverCommandHeldResult {
+interface AgentDeliverCommandHeldResult {
   delivered: false
   held: true
   reason: string
 }
 
-export interface AgentDeliverCommandSkippedResult {
+interface AgentDeliverCommandSkippedResult {
   delivered: false
   held: false
   skipped: true
@@ -480,7 +480,7 @@ async function firstTurnSenderIdentity(
  * message_send 的 chat_id)与主人本人(message_send 的收件人);任务正文只写做什么,❌ 让 agent 自己去 message_conversations 里翻。
  * 云上开通(agent.create 的 first_task)与本机开通共用这一个函数。
  */
-export function buildFirstTaskPrompt(input: { task: string; chatId: string; ownerUserId: string; now?: Date }): string {
+function buildFirstTaskPrompt(input: { task: string; chatId: string; ownerUserId: string; now?: Date }): string {
   return buildSystemTaskEnvelope({
     messageId: randomUUID(),
     content: input.task,
@@ -1008,7 +1008,7 @@ export async function syncAgentRuntimeSessions(
  * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见),宿主不再叠通用失败条 /
  * Retry(Retry 只会把同一条再送回同一个「无人持有」)。消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
  */
-export class UndeliverableAgentCommandError extends Error {
+class UndeliverableAgentCommandError extends Error {
   readonly reason = 'undelivered' as const
   readonly disclosed: boolean
   get disclosedInChat(): boolean { return this.disclosed }
@@ -1020,7 +1020,7 @@ export class UndeliverableAgentCommandError extends Error {
 }
 
 /** The App an `agent.deliver` names cannot take it on this host: not there, off, or without its tools. Nothing was read; it can be retried once it is. */
-export class AppUnavailableForDeliveryError extends Error {
+class AppUnavailableForDeliveryError extends Error {
   readonly reason = 'appUnavailable' as const
   constructor(source: string, refusal: string) {
     super(`App ${source} cannot take this delivery: ${refusal}`)
@@ -1032,7 +1032,7 @@ export function isDisclosedUndeliverableAgentCommand(failure: unknown): boolean 
   return failure instanceof UndeliverableAgentCommandError && failure.disclosed
 }
 
-export interface DeviceCommandHoldingResolverInput {
+interface DeviceCommandHoldingResolverInput {
   client: DeviceCommandTableClient
   deviceId: string
   /** This runtime process (`claimed_by` of the rows it executes). */

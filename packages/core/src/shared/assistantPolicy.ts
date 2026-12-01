@@ -22,7 +22,7 @@ function join(dir: string, name: string): string {
 }
 
 /** 人放给助理看的资料放在这一夹(「添加与你有关的文件」)。 */
-export const ASSISTANT_RESOURCES_DIR_NAME = '给助理的资料'
+const ASSISTANT_RESOURCES_DIR_NAME = '给助理的资料'
 
 /**
  * 住电脑时它的工作目录在咕咕自己的目录里(`<咕咕目录>/assistant`)。❌ 用中文名:Claude Code 的记忆夹按目录名「非字母数字换成 -」

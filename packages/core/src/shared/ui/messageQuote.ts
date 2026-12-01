@@ -1,7 +1,7 @@
 import { markdownLiteral, readMarkdownLiteral } from '../markdownLiteral';
 import { conversationLink, parseConversationLink } from './guguLink';
 
-export type MessageQuoteSource =
+type MessageQuoteSource =
   | { kind: 'session'; sessionId: string; itemId: string }
   | { kind: 'chat'; chatId: string; messageId: string };
 

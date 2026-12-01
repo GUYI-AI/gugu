@@ -8,7 +8,7 @@ import { createFileResolver } from '../shared/fileResolver'
 import { AssistantPanelError, type AssistantPanelItem } from './assistantPanel'
 import { anySignal } from '../shared/anySignal'
 
-export type AssistantPanelBodyAccess = {
+type AssistantPanelBodyAccess = {
   signal?: AbortSignal; token: string; ownerId: string; chatId: string; accountId(): string | null | Promise<string | null>
   /** Refuse a body larger than this before reading any byte: `too-large`, its `size` on the error. Absent: no bound. */
   maxBytes?: number
@@ -33,8 +33,8 @@ function panelEndpoint(token: string, parentSignal?: AbortSignal) {
 
 /** A body is an immutable byte snapshot, never a live document: the attachment service turns an upload whose name or
  * declared type says text (.md, .json, text/*) into an editable document, so a body never declares either. */
-export const PANEL_BODY_CONTENT_TYPE = 'application/octet-stream'
-export function panelBodyFileName(label: string): string { return `${label}.bin` }
+const PANEL_BODY_CONTENT_TYPE = 'application/octet-stream'
+function panelBodyFileName(label: string): string { return `${label}.bin` }
 
 /** The existing private file upload/place path; it sends no chat message. */
 export async function uploadAssistantPanelBody(input: AssistantPanelBodyAccess & {

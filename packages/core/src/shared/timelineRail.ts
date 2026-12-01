@@ -1,6 +1,6 @@
 import { readDeliveryEnvelope, type DeliveryReadFacts } from '../local/agent/deliveryEnvelope'
 
-export type TimelineRailSenderType = 'human' | 'agent'
+type TimelineRailSenderType = 'human' | 'agent'
 
 export interface TimelineRailOptions {
   selfUserId?: string | null
@@ -8,7 +8,7 @@ export interface TimelineRailOptions {
   resolveSenderType?: (fromId: string) => TimelineRailSenderType | null | undefined
 }
 
-export interface TimelineRailMessage {
+interface TimelineRailMessage {
   text: string
   /** null is a person's direct input; deliveries retain the source and sender facts. */
   sender: DeliveryReadFacts | null

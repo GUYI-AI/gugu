@@ -2,7 +2,7 @@ import { attachmentRequest, type AttachmentsEndpoint } from './attachmentsApi'
 
 export type SessionFileInput = { file_path: string; file_name?: string; mime_type?: string }
 export type SessionAttachmentRef = { attachment_id: string; file_name: string; sha256: string; size_bytes: number; content_type: string }
-export type SessionAttachmentDownload = SessionAttachmentRef & { url: string; expires_at: string }
+type SessionAttachmentDownload = SessionAttachmentRef & { url: string; expires_at: string }
 
 export async function commitSessionAttachment(endpoint: AttachmentsEndpoint, args: {
   staging_key: string; attachment_id: string; sender_user_id: string; sender_session_id: string;

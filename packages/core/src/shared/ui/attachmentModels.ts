@@ -48,7 +48,7 @@ export interface ParsedAttachment {
 }
 
 /** 消息行上指向字节的列(messages_view 的 file_item_id / file_version / file_blob_id)和消息自己的 id。 */
-export interface MessageFileRef {
+interface MessageFileRef {
   id?: string | null
   file_item_id?: string | null
   file_version?: number | null

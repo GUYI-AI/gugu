@@ -17,14 +17,14 @@
  * GoTrue do not), the Node-side runtimes see it on every answer. The iOS native host keeps the same rule in
  * `GuguServerClock` (GuguIOSCloudBroker.swift).
  */
-export type ServerClock = {
+type ServerClock = {
   /** The backend's clock now, in epoch ms. */
   now(): number
   /** One answer: its `Date` header and the local times the request went out and the answer came back. */
   observe(date: string | null | undefined, sentAt: number, receivedAt: number): void
 }
 
-export function createServerClock(localNow: () => number = () => Date.now()): ServerClock {
+function createServerClock(localNow: () => number = () => Date.now()): ServerClock {
   let low = 0
   let high = 0
   let known = false

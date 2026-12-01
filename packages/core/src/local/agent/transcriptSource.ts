@@ -113,7 +113,7 @@ export function scanRootsOf(spec: TranscriptSourceSpec, options: TranscriptScanO
 // ── spec 作者共用的小工具（都是纯函数，放这里免得 35 份 spec 各抄一份）─────────────
 
 /** 标题上限：清单一行放得下，又不至于把整段开场白搬进列表。 */
-export const TITLE_MAX_CHARS = 120
+const TITLE_MAX_CHARS = 120
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)

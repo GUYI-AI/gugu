@@ -2,7 +2,7 @@ import { readdir, rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { cleanupOrphanedFileSinks } from './fileSnapshots.ts'
 
-export const REMOTE_FILE_TTL_MS = 60 * 60 * 1000
+const REMOTE_FILE_TTL_MS = 60 * 60 * 1000
 
 export function sanitizeRemoteFileName(value: string): string {
   const leaf = [...basename(value.replaceAll('\\', '/'))]

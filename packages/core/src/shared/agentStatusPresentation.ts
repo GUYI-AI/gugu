@@ -10,7 +10,7 @@ import type { AgentAttention, AgentStatusView, AgentWaitKind } from './agentStat
 /** 可达:只有聊天侧有这一轴(会话页与手机会话行上的会话就在那台机器上)。 */
 export type AgentReachability = 'online' | 'offline' | 'archived' | 'removed' | 'pending'
 
-export const AGENT_STATUS_TONES = [
+const AGENT_STATUS_TONES = [
   'running',
   'parked',
   'needs_user',

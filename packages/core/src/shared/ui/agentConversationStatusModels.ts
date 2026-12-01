@@ -13,10 +13,10 @@ import type {
   AgentRuntimeStatus,
 } from '../types/chat'
 
-export const AGENT_ACCOUNT_STATUSES: AgentAccountStatus[] = ['active', 'removed']
-export const AGENT_ACTIVITY_STATUSES: AgentActivityStatus[] = ['idle', 'running']
+const AGENT_ACCOUNT_STATUSES: AgentAccountStatus[] = ['active', 'removed']
+const AGENT_ACTIVITY_STATUSES: AgentActivityStatus[] = ['idle', 'running']
 
-export const DEFAULT_AGENT_ACTIVITY_STATUS: AgentActivityStatus = 'idle'
+const DEFAULT_AGENT_ACTIVITY_STATUS: AgentActivityStatus = 'idle'
 export const DEFAULT_AGENT_DISPLAY_STATUS: AgentDisplayStatus = 'offline'
 
 export const STARTING_AGENT_RUNTIME_STATUS: Extract<AgentRuntimeStatus, 'starting'> = 'starting'
@@ -29,7 +29,7 @@ export function isAgentActivityStatus(value: unknown): value is AgentActivitySta
   return typeof value === 'string' && AGENT_ACTIVITY_STATUSES.includes(value as AgentActivityStatus)
 }
 
-export function normalizeAgentActivityStatus(value: unknown): AgentActivityStatus {
+function normalizeAgentActivityStatus(value: unknown): AgentActivityStatus {
   return isAgentActivityStatus(value) ? value : DEFAULT_AGENT_ACTIVITY_STATUS
 }
 

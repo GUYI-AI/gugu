@@ -28,8 +28,8 @@ export const DEVICE_ACTION_RESULT_BACKUP_MS = 10 * 60_000
 export const DEVICE_ACTION_CONFIRMED_ARG = 'confirmed'
 export const DEVICE_ACTION_PROTOCOL_VERSION = 1
 /** 默认 30 秒,最长 300 秒(调用方给的 timeout_ms 超出就按 300 秒算)。 */
-export const DEVICE_ACTION_DEFAULT_TIMEOUT_MS = 30_000
-export const DEVICE_ACTION_MAX_TIMEOUT_MS = 300_000
+const DEVICE_ACTION_DEFAULT_TIMEOUT_MS = 30_000
+const DEVICE_ACTION_MAX_TIMEOUT_MS = 300_000
 /** 执行中报「还在跑」的间隔。调用方连续 2 个间隔(30 秒)收不到进度,就当设备在执行中失联。 */
 export const DEVICE_ACTION_PROGRESS_INTERVAL_MS = 15_000
 
@@ -99,7 +99,7 @@ export interface DeviceActionsSummary extends Omit<DeviceActionsCapability, 'act
   actions: DeviceActionSummary[]
 }
 
-export interface DeviceActionsSwitchedOff {
+interface DeviceActionsSwitchedOff {
   group: string
   /** 给 agent 看的一句话:哪个 App 没装或停用了、去哪打开。 */
   detail: string
@@ -128,7 +128,7 @@ export interface DeviceActionAccepted {
 }
 
 /** 执行中每 15 秒推的事件(`type = device.action.progress`)。 */
-export interface DeviceActionProgress {
+interface DeviceActionProgress {
   v: number
   state: 'running'
   call_id: string

@@ -104,9 +104,9 @@ export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
 export type SavedFile = { file_path: string; file_name: string; size_bytes: number; sha256: string; content_type: string; read_only?: true }
 /** Display-only pixels/playback never confer a capability to download, open or re-upload the original. */
 export type FileHandle = Extract<ResolvedFile, { status: 'ready' }>
-export type FilePreviewContent = Blob | { url: string; expiresAt: number }
+type FilePreviewContent = Blob | { url: string; expiresAt: number }
 /** An expired image's `content`: the preview its sender uploaded with it, which outlives the original's cloud copy. */
-export type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired' }> | { status: 'expired'; sha256: string | null; content?(): Promise<Blob> } | {
+type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired' }> | { status: 'expired'; sha256: string | null; content?(): Promise<Blob> } | {
   status: 'ready'; purpose: 'preview'; revision: FileRevision
   content(): Promise<FilePreviewContent>; dispose(): Promise<void>
 }

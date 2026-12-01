@@ -84,7 +84,7 @@ export type DeviceRuntimeIdentityClient = DeviceCommandTableClient &
  * 一轮 tick 被什么叫起来的。两种做的事相同,区别只在**归因**:`event` 有事件说「该取命令了」;`reconcile`
  * 是对账节拍 —— 队列本该是空的,取到了行就说明有一条没被任何事件通知过。合同见 spec device-runtime。
  */
-export type DeviceRuntimeTickTrigger = 'event' | 'reconcile'
+type DeviceRuntimeTickTrigger = 'event' | 'reconcile'
 
 export type SubscribeDeviceCommandWake = (input: {
   deviceId: string
@@ -255,17 +255,17 @@ export async function stopRuntimeHostWithTimeout(
 }
 
 // @@@1676 — 周期性 orphan 恢复的默认间隔(可注入覆盖,便于测试)。见下方使用处说明。
-export const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
+const ORPHAN_RECOVERY_INTERVAL_MS = 60_000
 // @@@activity-reconcile — activity 周期对账间隔:响应性(卡死 running 最多存活约一个周期)与写放大
 // (N 个本机 agent × 幂等 upsert)的折中。
-export const ACTIVITY_RECONCILE_INTERVAL_MS = 120_000
+const ACTIVITY_RECONCILE_INTERVAL_MS = 120_000
 // @@@safety-cadence — wake 订着时,新命令由事件送来,对账 tick(取命令 + 孤儿恢复)与定时任务重排只是兜底:5 分钟一次。
 // 没订着(从没订上 / 掉线在重连)照旧每个监督节拍一次 —— 那时它们是唯一的来源。
-export const DEVICE_SAFETY_INTERVAL_MS = 5 * 60_000
+const DEVICE_SAFETY_INTERVAL_MS = 5 * 60_000
 // @@@5912 legacy / 陈旧设备行清理的周期。它此前挂在每一拍心跳上(空闲时每 30 秒一个请求),
 // 而它清的是历史垃圾:一行多留半小时没有任何人会注意到。但也**不能只跑一次** —— 判据带时间,
 // 同一个 owner 下答案会改口(见使用处)。
-export const LEGACY_DEVICE_CLEANUP_INTERVAL_MS = 30 * 60_000
+const LEGACY_DEVICE_CLEANUP_INTERVAL_MS = 30 * 60_000
 
 function deviceRuntimeOwnerFile(env: NodeJS.ProcessEnv): string {
   return join(stateDir(env), 'device-runtime-owner.json')

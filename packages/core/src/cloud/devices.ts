@@ -41,7 +41,7 @@ export interface DeviceRpcClient {
 }
 
 /** 设备删除被绑定 agent 拦住时的哨兵前缀(DB RAISE 'DEVICE_HAS_AGENTS: N agent(s)…')。 */
-export const DEVICE_HAS_AGENTS_PREFIX = 'DEVICE_HAS_AGENTS'
+const DEVICE_HAS_AGENTS_PREFIX = 'DEVICE_HAS_AGENTS'
 
 export function isDeviceHasAgentsError(message: string): boolean {
   return message.includes(DEVICE_HAS_AGENTS_PREFIX)
@@ -257,7 +257,7 @@ export function normalizeSessionDigest(value: unknown): DeviceSessionSummary[] {
   return out
 }
 
-export function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
+function normalizeDeviceCapabilities(value: unknown): DeviceCapabilities {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { terminals: [], runtimes: [], host_runtime_capability: 0 }
   }

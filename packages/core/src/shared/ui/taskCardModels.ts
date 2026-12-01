@@ -4,7 +4,7 @@ import { parseQuestionAnswers, questionAnswerError, type SettlementQuestion } fr
 export type QuestionCardResult =
   | { state: 'answered'; answers: NonNullable<ReturnType<typeof parseQuestionAnswers>> }
   | { state: 'withdrawn' | 'discuss' }
-export type QuestionCardSettlement = QuestionCardResult & { at: string }
+type QuestionCardSettlement = QuestionCardResult & { at: string }
 
 /**
  * The cards a person's composer drops into a chat (gugu-dev#181「派任务」): a `content_type='card'` message whose
@@ -37,7 +37,7 @@ export interface TaskCard {
 }
 
 /** 「已安排」: a scheduled task, set up once; its runs do not post a card each. */
-export interface ScheduleCard {
+interface ScheduleCard {
   v: 1
   type: 'schedule'
   text: string

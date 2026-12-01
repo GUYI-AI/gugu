@@ -16,7 +16,7 @@
 import { coreLogger } from '../log'
 import { normalizeAgentType, VALID_AGENT_TYPES } from '../agentTypes'
 import { getAgentTypeLabel } from './enums/agentTypeModels'
-export type OwnedAgentLike = { display_name: string }
+type OwnedAgentLike = { display_name: string }
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -41,7 +41,7 @@ export function parseCreatedAt(value: string | undefined): number | null {
   return Number.isFinite(at) ? at : null
 }
 
-export const AGENT_NAMING_WINDOW_MS = 60_000
+const AGENT_NAMING_WINDOW_MS = 60_000
 
 /** A display-only deadline, measured from the identity (or session) creation time. */
 export function agentNamingUntil(name: string, agentType: string | null | undefined, createdAt: string | number | undefined, now: number): number | null {

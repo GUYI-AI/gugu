@@ -408,7 +408,7 @@ export interface GuguSettingsRow {
   updated_at: string
 }
 
-export type DeviceCommandStatus = 'pending' | 'running' | 'done' | 'error'
+type DeviceCommandStatus = 'pending' | 'running' | 'done' | 'error'
 
 export interface DeviceCommand {
   id: string
@@ -423,7 +423,7 @@ export interface CreateAgentOnDeviceResult {
   chatId: string
 }
 
-export type AgentRuntimeType = 'terminal' | 'powershell'
+type AgentRuntimeType = 'terminal' | 'powershell'
 
 export interface CreateAgentOptions {
   /** Death-bind: every agent is created on exactly one device. */
