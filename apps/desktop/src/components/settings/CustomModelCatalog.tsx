@@ -86,9 +86,10 @@ export function CustomModelCatalog({ list, enabled, entries, onChange, allowManu
     : ids.length === 0 && !allowManual ? 'subscriptions.connections.modelsWaiting' : null;
   const statusId = status ? `${labelId}-status` : undefined;
 
-  return <div className="subscription-connection-models">
+  // Where one model's form has its Model name field, spaced the same way.
+  return <div className="gg-model-field gg-model-field-spaced">
     <div className="flex flex-wrap items-center gap-2">
-      <span id={labelId}>{translate('subscriptions.connections.models')}</span>
+      <span id={labelId} className="gg-model-field-label">{translate('subscriptions.connections.models')}</span>
       {status && <span id={statusId} role="status" className="text-[length:var(--font-caption)]">{translate(status)}</span>}
     </div>
     <ModelCatalogPicker ids={ids} value={enabled} onChange={onChange} entries={entries} labelId={labelId} statusId={statusId} />
