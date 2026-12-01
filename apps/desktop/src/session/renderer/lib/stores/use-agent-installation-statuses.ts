@@ -455,6 +455,29 @@ export type HostDependencyInstallation = {
  * agent. `agentPayload` (optional) hydrates a synthetic installation before the
  * first probe completes so the UI can render immediately.
  */
+function installationsBeforeProbe(
+  statusEntry: { installations: Installation[] } | null, agentPayload: AgentPayload | undefined,
+): Installation[] {
+  if (statusEntry) return statusEntry.installations;
+  if (!agentPayload) return [];
+  // Synthetic installation before the first probe completes
+  const syntheticPath = agentPayload.command;
+  return [
+    {
+      id: syntheticPath ?? 'auto',
+      realpath: syntheticPath ?? 'auto',
+      pathEntry: syntheticPath,
+      isActive: true,
+      manageable: false,
+      provenance: { kind: 'unknown', confidence: 'inferred' } as const,
+      status: agentPayload.status,
+      version: agentPayload.version,
+      latestVersion: agentPayload.latestVersion,
+      updateAvailable: agentPayload.updateAvailable,
+    },
+  ];
+}
+
 export function useAgentInstallationStatus(
   id: string,
   agentPayload?: AgentPayload,
@@ -502,26 +525,7 @@ export function useAgentInstallationStatus(
   // Not read yet (or not readable): the library row's own view of this agent stands in (`agentPayload`) until it is.
   const statusEntry = statusesReading.state === 'value' ? statusesReading.value.find((s) => s.id === id) ?? null : null;
 
-  const installations = useMemo<Installation[]>(() => {
-    if (statusEntry) return statusEntry.installations;
-    if (!agentPayload) return [];
-    // Synthetic installation before the first probe completes
-    const syntheticPath = agentPayload.command;
-    return [
-      {
-        id: syntheticPath ?? 'auto',
-        realpath: syntheticPath ?? 'auto',
-        pathEntry: syntheticPath,
-        isActive: true,
-        manageable: false,
-        provenance: { kind: 'unknown', confidence: 'inferred' } as const,
-        status: agentPayload.status,
-        version: agentPayload.version,
-        latestVersion: agentPayload.latestVersion,
-        updateAvailable: agentPayload.updateAvailable,
-      },
-    ];
-  }, [statusEntry, agentPayload]);
+  const installations = useMemo(() => installationsBeforeProbe(statusEntry, agentPayload), [statusEntry, agentPayload]);
 
   // 最近一次安装失败,按**这个 agent** 取。挑选口径在 `pickLastInstallError`(带测试),
   // 这里只负责把缓存喂进去。
