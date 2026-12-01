@@ -141,7 +141,7 @@ export function clearPlatformClosureProofsForTest(): void { platformClosureRelea
  *    以同一条会话的身份重签一张(keepFromSessionId,旧票随即撤销结清)—— 计费仍归这条会话,不重不漏。
  * 没配置(测试、没有数据目录)时一切照旧。
  */
-export type PersistedRelaySession = {
+type PersistedRelaySession = {
   teamTask?: TeamTaskIdentity
   /** conversation id */
   key: string
@@ -225,7 +225,7 @@ function persistedRelayFiles(): Set<string> {
   return files
 }
 
-export type RelayRestoreResult = { restored: string[]; dropped: string[] }
+type RelayRestoreResult = { restored: string[]; dropped: string[] }
 
 type RelayRestoreInput = {
   bootTasks?: SessionBootTasks
@@ -357,7 +357,7 @@ const MAX_RENEWED_LIFETIME_MS = 8 * 60 * 60 * 1000
  * @@@test-seam 缩短盲续上限,只给实机验证「跨过上限后会话照常继续」用(真实上限是 8 小时,没法等)。
  * 不设 = 真实值;设了非正整数 = 忽略。
  */
-export const RENEW_LIFETIME_TEST_ENV = 'GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS'
+const RENEW_LIFETIME_TEST_ENV = 'GUGU_TEST_PLATFORM_RENEW_LIFETIME_MS'
 
 export function renewedLifetimeMs(env: NodeJS.ProcessEnv = process.env): number {
   const override = Number(env[RENEW_LIFETIME_TEST_ENV])
@@ -788,7 +788,7 @@ async function credentialForHelperRequest(sessionId: string): Promise<string> {
 }
 
 /** 按需签发签不出来时,agent 那一侧看到的原因(文案随宿主语言,见 host-localization credentialUnavailable)。 */
-export type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
+type PlatformCredentialUnavailableKind = keyof HostCatalog['sessionPlatform']['credentialUnavailable']
 
 /** 原因(`modelAccessFailureReason`)→ agent 界面上那一句的键。积分用完不在签发时拒(网关自己说),所以没有那一句。 */
 const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCredentialUnavailableKind> = {
@@ -801,7 +801,7 @@ const CREDENTIAL_UNAVAILABLE_COPY: Record<ModelAccessFailureReason, PlatformCred
   'team-credits-exhausted': 'teamCredits',
 }
 
-export class PlatformCredentialUnavailableError extends Error {
+class PlatformCredentialUnavailableError extends Error {
   readonly kind: PlatformCredentialUnavailableKind
   readonly code?: 'credits_exhausted'
   readonly reason_code?: import('@gugu/session-core/session-record/team-credits').TeamCreditStopReason
@@ -897,7 +897,7 @@ export function clearPlatformIssueBackoff(sessionId: string): void {
 }
 
 /** 给 agent 界面看的那一句;认不出的失败(会话已结束之类)返回 null,由调用方按内部错误处理。 */
-export function credentialUnavailableMessage(error: unknown): string | null {
+function credentialUnavailableMessage(error: unknown): string | null {
   const team = teamModelStopReason(error)
   if (team) return hostCopy().sessionPlatform.credentialUnavailable[team === 'team_credits_exhausted' ? 'teamCredits' : 'teamMonthlyCap']
   return error instanceof PlatformCredentialUnavailableError ? hostCopy().sessionPlatform.credentialUnavailable[error.kind] : null
