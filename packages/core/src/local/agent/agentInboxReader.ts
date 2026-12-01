@@ -934,6 +934,49 @@ async function prepareMessage(
     return { row, envelope: row.localSessionDirect.envelope }
   }
   if (row.app) return { row, envelope: row.app.envelope }
+  const identities = envelopeIdentities(row)
+  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
+  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  let threadContext: string | null = null
+  let bootstrapKey: string | undefined
+  const thread = startThreadSeed(agentUserId, row, deps, effectiveThreadRoot, threadSeeds, threadSeedCache)
+  if (thread) {
+    threadContext = await thread.seed
+    if (threadContext !== null) bootstrapKey = thread.key
+  }
+  const content = deliveredContent(row)
+  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
+  const chat = deliveryChat(row, deps)
+  const envelope = buildAgentDeliveryEnvelope(
+    {
+      guguUserId: agentUserId,
+      chatId: row.chatId,
+      messageId: row.id,
+      seq: row.seq,
+      senderUserId: row.senderUserId,
+      contentType: row.contentType,
+      widgetId: row.widgetId,
+      content,
+      replyTo: row.replyToMessageId && row.replyToSenderUserId
+        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
+        : null,
+      threadRootId: effectiveThreadRoot,
+      whisperTo: row.isWhisper ? row.toUserIds : null,
+      viaApp: row.viaApp ?? null,
+      viaWebhook: row.viaWebhook ?? null,
+    },
+    identities,
+    chat,
+    formatDeliveryTimestamp(row.createdAt),
+    null,
+    toolNames,
+    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
+  )
+  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
+}
+
+/** Who the envelope can name: the sender, then everyone else it names (recipients, the quoted author) that the row identifies. */
+function envelopeIdentities(row: AgentInboxUnreadRow): Map<string, GuguIdentity> {
   const identities = new Map<string, GuguIdentity>()
   if (row.senderUserId) {
     identities.set(row.senderUserId, {
@@ -951,11 +994,22 @@ async function prepareMessage(
     const identity = row.namedIdentities?.get(id)
     if (identity) identities.set(id, identity)
   }
-  // #1531:thread root 消息让 agent 的回复进它自身的 thread。
-  const effectiveThreadRoot = row.threadRootId ?? (row.isThreadRoot ? row.id : null)
+  return identities
+}
+
+/**
+ * The row's thread seed when it is still to fetch: started (or reused from the cache) and recorded in both maps, before
+ * anything awaits; null when there is no thread, no fetcher, or the thread is already bootstrapped or seeded.
+ */
+function startThreadSeed(
+  agentUserId: string,
+  row: AgentInboxUnreadRow,
+  deps: AgentInboxReaderDeps,
+  effectiveThreadRoot: string | null,
+  threadSeeds: Map<string, Promise<string | null>>,
+  threadSeedCache: Map<string, Promise<string | null>>,
+): { key: string; seed: Promise<string | null> } | null {
   const fetchThreadMessages = deps.fetchThreadMessages
-  let threadContext: string | null = null
-  let bootstrapKey: string | undefined
   if (effectiveThreadRoot && fetchThreadMessages) {
     const key = `${agentUserId}:${row.chatId}:${effectiveThreadRoot}`
     if (!threadBootstrapped.has(key) && !threadSeeds.has(key)) {
@@ -985,10 +1039,14 @@ async function prepareMessage(
       })()
       threadSeedCache.set(key, seed)
       threadSeeds.set(key, seed)
-      threadContext = await seed
-      if (threadContext !== null) bootstrapKey = key
+      return { key, seed }
     }
   }
+  return null
+}
+
+/** The words as delivered: an attachment's reference lines follow the text, then the comments sent beside it. */
+function deliveredContent(row: AgentInboxUnreadRow): string {
   // Only an attachment message is one: a text that reads like an envelope is delivered as written.
   const attachment = row.contentType === 'attachment'
     ? parseAttachmentContent(row.content, { id: row.id, file_item_id: row.fileItemId, file_version: row.fileVersion, file_blob_id: row.fileBlobId }) : null
@@ -998,36 +1056,13 @@ async function prepareMessage(
     : attachment.source.kind === 'gone' ? 'gone' : { fetch: { source_message_id: `msg:${row.id}` } }
   const item = attachment?.source.kind === 'item' ? { itemId: attachment.source.itemId, version: attachment.source.version } : null
   // The comments sent beside the words follow the message (its first line stays the message's own head), as one block.
-  const content = [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
-  const messageContext = buildAgentMentionContext(content, row.toUserIds, identities, agentUserId)
-  const chat = { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
+  return [`${row.content}${attachmentLocationLines(item, where)}`, annotationPromptText(row.annotations ?? undefined)].filter(Boolean).join('\n\n')
+}
+
+/** The chat as the envelope describes it; ownDm marks a DM or AI chat whose sender is the agent's owner. */
+function deliveryChat(row: AgentInboxUnreadRow, deps: AgentInboxReaderDeps) {
+  return { publicId: row.chatPublicId, name: row.chatName, kind: row.chatKind,
     ownDm: (row.chatKind === 'dm' || row.chatKind === 'ai') && !!deps.ownerUserId && row.senderUserId === deps.ownerUserId }
-  const envelope = buildAgentDeliveryEnvelope(
-    {
-      guguUserId: agentUserId,
-      chatId: row.chatId,
-      messageId: row.id,
-      seq: row.seq,
-      senderUserId: row.senderUserId,
-      contentType: row.contentType,
-      widgetId: row.widgetId,
-      content,
-      replyTo: row.replyToMessageId && row.replyToSenderUserId
-        ? { messageId: row.replyToMessageId, senderUserId: row.replyToSenderUserId, content: row.replyToContent ?? '' }
-        : null,
-      threadRootId: effectiveThreadRoot,
-      whisperTo: row.isWhisper ? row.toUserIds : null,
-      viaApp: row.viaApp ?? null,
-      viaWebhook: row.viaWebhook ?? null,
-    },
-    identities,
-    chat,
-    formatDeliveryTimestamp(row.createdAt),
-    null,
-    toolNames,
-    { listenMode: resolveListenModeDefault(row.listenMode), threadContext, messageContext, groupRules },
-  )
-  return { row, envelope, ...(bootstrapKey ? { bootstrapKey } : {}) }
 }
 
 /**
